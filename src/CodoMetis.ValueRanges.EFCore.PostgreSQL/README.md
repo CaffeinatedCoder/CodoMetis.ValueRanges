@@ -47,6 +47,11 @@ Good to know:
   `HasPostgresRange` to create the type, and `EnableUnmappedTypes` on the data source. The EF Core
   guide shows both in
   [TimeRange and the custom timerange type](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/efcore.md#timerange-and-the-custom-timerange-type).
+- **With migrations, the custom range types need `MapRange` too.** Add `MapRange<TimeOnly>("timerange")`,
+  `MapRange<double>("float8range")` or `MapRange<float>("float4range")` beside `UseValueRanges()`.
+  Without it the second `migrations add` fails, and for a `RangeSet` column of these types it fails
+  either way. See
+  [Map a custom range type for migrations](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/efcore.md#map-a-custom-range-type-for-migrations).
 - **`Float64Range` and `Float32Range` need the same two opt-ins.** Create the types with
   `HasPostgresRange("float8range", "double precision")`, without a `subtype_diff`, which overflows a
   GiST index over very large values, and `HasPostgresRange("float4range", "real")`. Rows holding `NaN` or an infinity throw when loaded. See

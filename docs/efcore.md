@@ -838,6 +838,41 @@ All three also need `EnableUnmappedTypes()` on the Npgsql data source, so Npgsql
 doesn't know by name. The value sets need nothing extra: `Float64Set` is a native `double
 precision[]` column, and `Float32Set` a native `real[]` column.
 
+### Map a custom range type for migrations
+
+If you use migrations, add one `MapRange` call for each custom range type in your model:
+
+```csharp
+options.UseNpgsql(connectionString, npgsql => npgsql
+    .UseValueRanges()
+    .MapRange<TimeOnly>("timerange")     // for TimeRange columns
+    .MapRange<double>("float8range")     // for Float64Range columns
+    .MapRange<float>("float4range")      // for Float32Range columns
+    .ConfigureDataSource(dataSource => dataSource.EnableUnmappedTypes()));
+```
+
+With the call, `migrations add` works every time for a `TimeRange`, `Float64Range` or `Float32Range`
+column. Without it, the first migration is scaffolded, and the next one that changes anything fails
+(`NullReferenceException`) and writes no migration.
+
+The call changes nothing else. Your properties keep this package's mapping, and the migration and
+the database are the same with and without it.
+
+Good to know:
+
+- **Why you need it.** A migration snapshot records a `TimeRange` property under Npgsql's own type,
+  `NpgsqlRange<TimeOnly>`, with the column type `timerange`. With `MapRange`, Npgsql has a mapping for
+  that pair. Without it nothing maps the pair, and EF Core fails when it compares your model with the
+  snapshot.
+- **A `RangeSet` column of these types still fails.** For a `RangeSet<TimeRange, TimeOnly>`,
+  `RangeSet<Float64Range, double>` or `RangeSet<Float32Range, float>` column, the second `migrations
+  add` fails with or without `MapRange`. Npgsql has no mapping for a multirange over a range type it
+  knows through `MapRange`, and no other option gets round that yet.
+- **Only migrations need it.** Queries, saving and `EnsureCreated()` work without the call. The
+  built-in range types need no call at all.
+- **It is a defect in this package.** [#561](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/561)
+  tracks it, for the range columns and the `RangeSet` columns alike.
+
 ## TimeRange and the custom timerange type
 
 `timerange` isn't built into PostgreSQL. To use `TimeRange` columns you need two one-line additions
@@ -856,6 +891,9 @@ options.UseNpgsql(connectionString, npgsql => npgsql
 // (call EnableUnmappedTypes() on your own NpgsqlDataSourceBuilder instead
 //  if you pass a pre-built NpgsqlDataSource to UseNpgsql)
 ```
+
+If you use migrations, add `MapRange<TimeOnly>("timerange")` too: see
+[Map a custom range type for migrations](#map-a-custom-range-type-for-migrations).
 
 Everything else works on its own. All of PostgreSQL's range and multirange operators, functions
 and aggregates are polymorphic (`anyrange`/`anymultirange`). So every LINQ query runs as SQL on the
@@ -885,6 +923,9 @@ options.UseNpgsql(connectionString, npgsql => npgsql
     .UseValueRanges()
     .ConfigureDataSource(dataSource => dataSource.EnableUnmappedTypes()));
 ```
+
+If you use migrations, add `MapRange<double>("float8range")` too, and `MapRange<float>("float4range")`
+for `Float32Range`: see [Map a custom range type for migrations](#map-a-custom-range-type-for-migrations).
 
 Every LINQ query on a `Float64Range` or `RangeSet<Float64Range, double>` column runs as SQL, as on
 the built-in types. A constant you write in the query, such as `r.Score.Contains(0.5)`, is sent as
