@@ -28,7 +28,7 @@
             the EF Core version the provider resolves, and the Roslyn they bring, which compiles the generated
             model in-process (CompiledModelJsonTests). Test-only: the shipping package never references it.
         -->
-        <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="11.0.0-rc.3.26522.148" />
+        <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="11.0.0" />
     </ItemGroup>
 
     <ItemGroup>
