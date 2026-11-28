@@ -60,8 +60,13 @@ internal sealed class RangeTypeDefinition<TRange, T> : IRangeTypeDefinition
                           ({ } n, { } v) => (Func<T, T>)(bound => v(n(bound)))
                       };
 
-        RangeTypeMapping    = new ValueRangeTypeMapping<TRange, T>(rangeStoreType, toStore, infinityText);
-        RangeSetTypeMapping = new ValueRangeSetTypeMapping<TRange, T>(multirangeStoreType, toStore, infinityText);
+        var range = new ValueRangeTypeMapping<TRange, T>(rangeStoreType, toStore, infinityText);
+        var set   = new ValueRangeSetTypeMapping<TRange, T>(multirangeStoreType, toStore, infinityText);
+
+        RangeTypeMapping            = range;
+        RangeSetTypeMapping         = set;
+        ProviderRangeTypeMapping    = range.ForProviderType();
+        ProviderRangeSetTypeMapping = set.ForProviderType();
 
         // A bound or element operand — range @> x, a constructor argument — has to reach the store as
         // the range's own bounds do: normalized (a non-UTC DateTimeOffset otherwise throws on the way to
@@ -93,6 +98,10 @@ internal sealed class RangeTypeDefinition<TRange, T> : IRangeTypeDefinition
     public RelationalTypeMapping RangeTypeMapping { get; }
 
     public RelationalTypeMapping RangeSetTypeMapping { get; }
+
+    public RelationalTypeMapping ProviderRangeTypeMapping { get; }
+
+    public RelationalTypeMapping ProviderRangeSetTypeMapping { get; }
 
     public RelationalTypeMapping? ElementTypeMapping { get; }
 
