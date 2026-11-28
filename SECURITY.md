@@ -73,7 +73,7 @@ There is no fixed end-of-support date. Each line is tied to the .NET release it 
 - **10.x**, the LTS line, targets **.NET 10** (`net10.0`, EF Core 10, PostgreSQL 16+). The intention
   is to maintain it for as long as Microsoft supports .NET 10 (LTS, until November 2028).
 - **11.x** targets **.NET 11** (`net11.0`, EF Core 11, Npgsql 11, PostgreSQL 16+), as previews until
-  .NET 11 is released. The intention is to maintain it for as long as Microsoft supports .NET 11.
+  11.0.0 is tagged. The intention is to maintain it for as long as Microsoft supports .NET 11.
 
 From 11.0.0 on, a new major means a new .NET release, and nothing else. A fix that changes what a
 call returns ships as a minor on every supported line, with a "Changed answers" section at the top of
