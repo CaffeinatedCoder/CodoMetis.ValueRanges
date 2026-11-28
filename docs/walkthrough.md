@@ -359,9 +359,9 @@ var booked = await db.Bookings
     .GroupBy(booking => booking.RoomId)
     .Select(group => group.Select(booking => booking.Period).RangeAgg())
     .SingleOrDefaultAsync()
-    ?? RangeSet<DateRange, DateOnly>.Empty;
+    ?? DateRangeSet.Empty;
 
-var open = RangeSet<DateRange, DateOnly>.From(room.Bookable.Intersect(window));
+var open = DateRangeSet.From(room.Bookable.Intersect(window));
 var free = open.Except(booked);
 ```
 
@@ -372,7 +372,7 @@ The response:
 ```
 
 `RangeAgg` runs in PostgreSQL as `range_agg`, and you get the room's bookings back as one
-`RangeSet`:
+`DateRangeSet`:
 
 ```sql
 SELECT range_agg(b."Period")
@@ -387,12 +387,12 @@ window, and leaves the free ones.
 
 What happens at this boundary:
 
-- **Adjacent bookings merge.** Ada's stay and Grace's stay touch, so the `RangeSet` holds them as
-  one range, `[2026-07-01,2026-07-07]`. A `RangeSet` never holds two ranges that overlap or touch,
+- **Adjacent bookings merge.** Ada's stay and Grace's stay touch, so the range set holds them as
+  one range, `[2026-07-01,2026-07-07]`. A range set never holds two ranges that overlap or touch,
   and PostgreSQL's multiranges follow the same rule.
-- **A `RangeSet` is a JSON string too.** It holds the multirange literal, `{[2026-07-08,2026-07-31]}`.
+- **A range set is a JSON string too.** It holds the multirange literal, `{[2026-07-08,2026-07-31]}`.
 - **No bookings is an empty set, not `null`.** With no rows there is no group, so the query returns
-  `null`, and the handler uses `RangeSet<DateRange, DateOnly>.Empty`. The Lighthouse room's July
+  `null`, and the handler uses `DateRangeSet.Empty`. The Lighthouse room's July
   is `"booked":"{}"` and `"free":"{[2026-07-01,2026-07-31]}"`.
 
 An open window gives an open answer. Ask from 28 June with no end date, `[2026-06-28,)`:

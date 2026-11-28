@@ -2,8 +2,8 @@
 
 This package lets you store the types of
 [CodoMetis.ValueRanges](https://www.nuget.org/packages/CodoMetis.ValueRanges) in PostgreSQL with
-Entity Framework Core and Npgsql. A range goes into a range column, a `RangeSet<TRange, T>` into a
-multirange column, and a value set into a native array column. Your LINQ queries over them run in
+Entity Framework Core and Npgsql. A range goes into a range column, a range set (`DateRangeSet`,
+`Int32RangeSet`, …) into a multirange column, and a value set into a native array column. Your LINQ queries over them run in
 the database as SQL, and they return the same results as the same code in memory.
 
 ```sh
@@ -24,9 +24,9 @@ EF Core picks the column from the property type:
 | Property type                   | Column type                              |
 |---------------------------------|------------------------------------------|
 | `Int32Range`                    | `int4range`                              |
-| `RangeSet<Int32Range, int>`     | `int4multirange`                         |
+| `Int32RangeSet`     | `int4multirange`                         |
 | `DateRange`                     | `daterange`                              |
-| `RangeSet<DateRange, DateOnly>` | `datemultirange`                         |
+| `DateRangeSet` | `datemultirange`                         |
 | `TimeRange`                     | `timerange` (custom type — see below)    |
 | `Float64Range`                  | `float8range` (custom type — see below)  |
 | `Float32Range`                  | `float4range` (custom type — see below)  |
@@ -95,14 +95,14 @@ Each comparison runs as one PostgreSQL operator:
 | `DoesNotExtendLeftOf` / `DoesNotExtendRightOf` | `&<` / `&>` |
 | `CompareTo` against 0 | `<`, `<=`, `>`, `>=`, `=` |
 
-`IsAdjacentTo` runs as `-|-`. All of these work on ranges and on a `RangeSet`, with either a range
+`IsAdjacentTo` runs as `-|-`. All of these work on ranges and on range sets, with either a range
 or a multirange as the argument.
 
 You can combine ranges in the database too:
 
 - **`Intersect`** runs as `*`.
 - **`Union` and `Except`** turn both sides into multiranges and run as `+` and `-`. That matches
-  their `RangeSet` return type. So the union of two disjoint ranges comes back as a real
+  the range set they return. So the union of two disjoint ranges comes back as a real
   two-element multirange, not an error.
 - **The factories** `CreateFinite`, `CreateUnboundedStart` and `CreateUnboundedEnd` run as range
   constructor calls with a guard. The guard keeps the model's rule: bounds in the wrong order give

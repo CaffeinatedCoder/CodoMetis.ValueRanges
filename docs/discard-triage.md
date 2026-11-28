@@ -15,7 +15,7 @@ usefully — which arms are covered by something mechanical and which rest on an
 
 `RangeProviderConversion`, `BridgedElementTypeMapping.Convert`, `ValueRangeTypeMapping`,
 `ValueRangeSetTypeMapping`, `YearMonthRangeTypeDefinition` (×3), `NodaTimeInteropExtensions` (×2),
-`RangeSetHelpers.FiniteLowerBound`, `RangeSet.BoundsOf`. All throw on an unrecognised variant.
+`RangeSetHelpers.FiniteLowerBound`, `RangeSetEngine.BoundsOf`. All throw on an unrecognised variant.
 Nothing to do.
 
 ## Total by construction (10)
@@ -24,10 +24,12 @@ Not shape dispatch at all, so the discard is the last case of a closed set:
 
 - **`CreateFinite` in the six continuous types** — `start.CompareTo(end) switch { > 0, 0, _ }`. The
   discard is `< 0`, the only remaining sign.
-- **`RangeSet.CollapseSingletons`, `NormalizeCollected`, `Merge()`** — switches on `Length`/`Count`
+- **`RangeSetEngine.CollapseSingletons`, `NormalizeCollected`, `Merge()`** — switches on `Length`/`Count`
   where the discard is "two or more". `Merge()` is correct only because elements are sorted, which
   is the set invariant.
-- **`RangeSet.NormalizeSingle`** — discard is "one of the three bounded shapes", all handled alike.
+- **`RangeSetEngine.NormalizeSingle`** — the discard was "one of the three bounded shapes", all handled
+  alike. Since 11.0.0 the three are named and the discard throws: the file moved under `Internals/`,
+  where `EngineDispatchConventionTests` holds every shape dispatch to that (#275).
 
 ## Correct and now swept (6)
 

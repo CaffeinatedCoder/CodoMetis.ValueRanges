@@ -22,7 +22,7 @@ Discrete types (int, long, DateOnly) implement `NextValueAfter`/`PreviousValueBe
 
 `Float64Range` and `Float32Range` (10.0) are the second and third custom domains, `Float32Range` over `float4range` with no diff function possible (`float4mi` returns `real`) and text exactly `float4out`'s, never formatted through `double`. `Float64Range` is `float8range` over finite doubles, created without a `subtype_diff` (`float8mi` overflows a GiST index over extreme values). `NaN` and the infinities are refused on every construction path and every scalar operand (`IRange<T>.NormalizeElement`), because .NET sorts `NaN` first and PostgreSQL last; its text is exactly `float8out`'s (`Internals/FloatLiteral.cs`), not .NET's shortest form (#153).
 
-`TimeRange` (v5) is the first domain beyond the six built-ins: `timerange` does not exist in PostgreSQL until the database runs `CREATE TYPE timerange AS RANGE (subtype = time)` (via `HasPostgresRange`), and the Npgsql data source needs `EnableUnmappedTypes()`. A single range cannot cross midnight — overnight windows are two-element `RangeSet`s. PostgreSQL `time`'s special value `24:00:00` is not representable in `TimeOnly`.
+`TimeRange` (v5) is the first domain beyond the six built-ins: `timerange` does not exist in PostgreSQL until the database runs `CREATE TYPE timerange AS RANGE (subtype = time)` (via `HasPostgresRange`), and the Npgsql data source needs `EnableUnmappedTypes()`. A single range cannot cross midnight — overnight windows are two-element `TimeRangeSet`s. PostgreSQL `time`'s special value `24:00:00` is not representable in `TimeOnly`.
 
 ## Domain Width and the Boundary
 
@@ -83,7 +83,7 @@ The model keeps its answer on purpose: with the switch set, the extremes reach t
 and `-|-` answers `true` there (`InfinityConversionsDisabledTests`), so a model that stopped
 stepping across an extreme would disagree with that configuration instead. `DifferentialFuzzParityTests`
 sets an adjacency row at a date extreme aside only when it disagrees in exactly this shape — memory
-`true`, both database legs `false` — and counts it; `RangeSet` merges across the extreme on both
+`true`, both database legs `false` — and counts it; a range set merges across the extreme on both
 sides because the reader canonicalizes what it loads.
 
 **An exclusive infinite bound excludes the extreme.** The same store rule means the server's real
@@ -139,7 +139,7 @@ comparing: `LocalDateRange` normalizes to ISO, `YearMonthRange` rejects non-ISO 
 | `InstantRange` | `tstzrange` | `Instant` | — |
 | `YearMonthRange` | `daterange` (month-aligned) | `YearMonth` | ✓ |
 
-Because the whole algebra (extensions, engines, `RangeSet`, parsing defaults, JSON factory) is generic over `IRange<T>`/`IRangeFactory<TRange, T>`, the satellite only defines the unions themselves plus per-type `RangeAgg`/`RangeIntersectAgg` overloads (`NodaTimeRangeAggregateExtensions`) and `Interval`/`DateInterval` interop adapters. It accesses `Internals/` (`DiscreteCanonical`, `RangeFormat`) via `InternalsVisibleTo` — the public API stays closed to third parties, preserving the exhaustive-matching guarantee. Types live in the shared `CodoMetis.ValueRanges` namespace (a `NodaTime` namespace segment would shadow the NodaTime root namespace).
+Because the whole algebra (extensions, engines, the range set engine, parsing defaults, JSON converters) is generic over `IRange<T>`/`IRangeFactory<TRange, T>`, the satellite only defines the unions and their four range set types plus per-type `RangeAgg`/`RangeIntersectAgg` overloads (`NodaTimeRangeAggregateExtensions`) and `Interval`/`DateInterval` interop adapters. It accesses `Internals/` (`DiscreteCanonical`, `RangeFormat`, `RangeSetEngine`) via `InternalsVisibleTo` — the public API stays closed to third parties, preserving the exhaustive-matching guarantee. Types live in the shared `CodoMetis.ValueRanges` namespace (a `NodaTime` namespace segment would shadow the NodaTime root namespace).
 
 Satellite-specific construction rules: `LocalDate`/`LocalDateTime` bounds normalize to the ISO calendar (`WithCalendar`) so `CompareTo` can never see mixed calendars; text I/O uses NodaTime's culture-free ISO patterns, with PostgreSQL wire-form fallbacks (space separator, numeric offsets) on parse. `YearMonth` bounds **reject** non-ISO calendars instead of normalizing — a non-ISO year-month spans parts of two ISO months, so unlike a date there is no lossless conversion. `YearMonthRange` (v5, one-month discrete step) interops with `LocalDateRange` via `ToLocalDateRange()` (total, expands months to days) and `ToYearMonthRange()` (partial, validates month alignment).
 
@@ -178,41 +178,85 @@ rather than by the compiler, which outside implementations of `IRange<T>` meet a
 
 ## Extension Methods (`RangeExtensions.cs`)
 
-Uses the C# 14 `extension` keyword. Two `extension<T>` blocks:
+Uses the C# 14 `extension` keyword. Three extension blocks:
 
 1. **Query operations** on `IRange<T>` — state checks (`IsEmpty`, `IsInfinity`, etc.), bound accessors (`LowerBound`/`UpperBound` returning `T?`, `LowerBoundInclusive`/`UpperBoundInclusive` — PostgreSQL `lower`/`upper`/`lower_inc`/`upper_inc`), containment, overlap, adjacency, directional comparisons
-2. **Set operations** on `IRangeFactory<TRange, T>` — `Intersect` (returns `TRange`), `Merge` (convex hull, `range_merge`, returns `TRange`), `Gap` (the hull minus both operands, returns `TRange`), `Union`/`Except` (return `RangeSet<TRange, T>`)
+2. **Set operations** on `IRangeFactory<TRange, T>` — `Intersect` (returns `TRange`), `Merge` (convex hull, `range_merge`, returns `TRange`), `Gap` (the hull minus both operands, returns `TRange`), and the predicates with a set operand, which take it as `IRangeSet<TRange, T>`
+3. **Set-producing operations** on `IRangeSetProducer<TRange, T, TSet>` — `Union` and `Except`, which return the range's own set type. The receiver is that interface because it is where C# can read `TSet` from: type arguments are not inferred from constraints, so a block over `TRange` could not return `Int32RangeSet` for an `Int32Range` without the caller naming it (#275)
 
 See `src/CodoMetis.ValueRanges/RangeExtensions.cs` for the full implementation.
 
 ## Aggregates (`RangeAggregateExtensions.cs`)
 
-`RangeAgg()` (→ `RangeSet`, PostgreSQL `range_agg`) and `RangeIntersectAgg()` (→ `TRange?`, `null` on empty source, PostgreSQL `range_intersect_agg`) over `IEnumerable<TRange>`. Declared as **per-type overloads** (six each) because C# cannot infer the element type `T` from `TRange` alone — constraints do not participate in type inference. A generic private core holds the intersect-fold logic. The overloads over `IEnumerable<RangeSet<TRange, T>>` (`range_agg(anymultirange)`, `range_intersect_agg(anymultirange)`) are generic instead, because the set type names both type arguments, so they serve the NodaTime types too; the aggregate translator tells the two sources apart by the method's parameter type, since `RangeAgg` returns a set either way.
+`RangeAgg()` (→ the range's set type, PostgreSQL `range_agg`) and `RangeIntersectAgg()` (→ `TRange?`, `null` on empty source, PostgreSQL `range_intersect_agg`) over `IEnumerable<TRange>`. Declared as **per-type overloads** (nine each, four more in the NodaTime satellite) because C# cannot infer the element type `T` from `TRange` alone — constraints do not participate in type inference. A generic private core holds the intersect-fold logic. The overloads over a sequence of sets (`range_agg(anymultirange)`, `range_intersect_agg(anymultirange)`) are generic instead: `RangeAgg<TSet>(IEnumerable<TSet>) where TSet : class, IRangeSetOperations<TSet>` names the set type alone, which C# does infer from the source, so they serve the NodaTime sets too. `RangeAgg` over sets unions pairwise in rounds, O(N log n) over the N ranges of n sets. The aggregate translator tells the two sources apart by the method's parameter type, since `RangeAgg` returns a set either way.
 
-## RangeSet<TRange, T> (`RangeSet.cs`)
+The per-type overloads over ranges could become two generic methods over `IEnumerable<IRangeSetProducer<TRange, T, TSet>>`: the interface has no static abstract member, so it may be a type argument (an interface that has one may not, CS8920), and `IEnumerable<out T>` carries a sequence of `Int32Range` to it. #275 left them as they are.
 
-Immutable multirange counterpart of PostgreSQL's `int4multirange`, etc. A sealed class over `ImmutableArray<TRange>` with a strict invariant:
+## Range sets (`RangeSets/`, `Internals/RangeSetEngine.cs`)
+
+Immutable multirange counterparts of PostgreSQL's `int4multirange` etc. Since 11.0.0 there is one
+sealed class per range type (`Int32RangeSet`, `DateRangeSet`, … nine in the core, four in the NodaTime
+satellite) instead of the generic `RangeSet<TRange, T>` (#275): `T` is fixed by `TRange`, C# does not
+infer it, and an open generic could not name a closed converter or be looked up by CLR type.
+
+Four interfaces in `Core/`, split by which type parameters a member names:
+
+- **`IRangeSet<TRange, T>`** — the instance view with no set type: `IReadOnlyList<TRange>`, the state
+  checks, the bound accessors, and the predicates over a value or a range. A set operand of a
+  range-receiver predicate is declared as this, so `range.IsContainedBy(set)` needs no `TSet`.
+- **`IRangeSetOperations<TSet>`** — the set type alone: `Empty`, `Infinite`, the predicates and the
+  algebra between two sets, `Complement`, `Gaps()`, `==`/`!=`, `|`/`&`/`-`. One type parameter is what
+  lets code constrained on it be inferred (the aggregates over sets).
+- **`IRangeSetFactory<TSet, TRange, T>`** — `From`, parsing and formatting, and the algebra with a
+  single range. Its internal static abstract `FromEngine` closes the family to outside
+  implementations, as `FromTrusted` does for the value sets.
+- **`IRangeSetProducer<TRange, T, TSet>`** — on the range type, no members: names the set type, for
+  `Union`/`Except` and for code generic over a range and its set (`TSet.From(…)`).
+
+None of them has a default instance member: ILCompiler traps in the instantiating stub of one on a
+shared-generic interface (#291).
+
+**The engine holds the algebra.** `RangeSetEngine<TRange, T>` is the body of the former class, a sealed
+class over `ImmutableArray<TRange>` with a strict invariant:
 
 - Sorted by lower bound
 - Pairwise disjoint, pairwise non-adjacent
 - No empty elements
 - Any `Infinity` input collapses the set to `Infinite` singleton
 
-Key methods:
+Each set type holds one engine and forwards every member to it in one line, so a fix to set semantics
+is one change, and the null rules (#350) are decided once. The types do three things themselves: keep
+`Empty` and `Infinite` as single instances (`FromEngine`), hand back the operand an operation left
+unchanged rather than a copy (`Wrap`), and pass a null set operand on as a null engine. The algebra is
+instance methods, not extensions as on the value sets, because a range set is an
+`IReadOnlyList<TRange>`: `set.Union(other)` and `set.Contains(range)` as extensions would lose to, or
+tie with, `Enumerable.Union` and `Enumerable.Contains`. `CloneDivergenceTests` (families `core range
+sets`, `nodatime range sets`) keeps the thirteen in step, and `RangeSetFamilyContractTests` holds the
+wiring the compiler does not: one set type per range, named after it, with its own closed converters
+and collection builder.
+
+Key methods of the engine:
 - `From(IEnumerable<TRange>)` — normalizes (filter → sort via `Internals/RangeSetHelpers.CompareByLowerBound` → greedy merge)
 - Bulk ops (`Union`, `Intersect`, `Except`) use O(n+m) merge-join instead of nested loops
-- Operators: `\|` for union, `&` for intersect, `-` for except; `==`/`!=` are structural equality (delegating to `Equals`)
 - State checks `IsEmpty()`/`IsUnboundedStart()`/`IsUnboundedEnd()`, bound accessors (`LowerBound` = first element's lower, `UpperBound` = last element's upper), `Merge()` (convex hull of first + last element), and `Gaps()` / `Gaps(window)` (the hull or the window minus the set)
-- Set-operand comparisons `Contains(RangeSet)`/`Overlaps(RangeSet)` delegate per element (O(m log n))
+- Set-operand comparisons `Contains(set)`/`Overlaps(set)` delegate per element (O(m log n))
 - Positional comparisons (`IsAdjacentTo`, `IsStrictlyLeftOf`/`RightOf`, `DoesNotExtendLeftOf`/`RightOf`) mirror PostgreSQL exactly: they consult the **outermost elements only**, and adjacency is **directional through the outer edges** — the operand must end where the set begins or begin where the set ends; interior boundaries (even the inner side of the first/last element) never count. Verified against live PostgreSQL in the integration suite.
-- `LowerBoundComparer` — static `IComparer<TRange>` for external sorting
 
-See `src/CodoMetis.ValueRanges/RangeSet.cs` and `src/CodoMetis.ValueRanges/RangeLowerBoundComparer.cs`.
+On each set type: the operators (`|` union, `&` intersect, `-` except; `==`/`!=` structural), and
+`LowerBoundComparer`, the static `IComparer<TRange>` for external sorting.
+
+**Generic code and expression trees.** In a method generic over `TSet`, a call binds to the interface
+member, so a query written there reaches the EF translators as `IRangeSet<Int32Range, int>.Contains`
+or `IRangeSetOperations<Int32RangeSet>.Union`, not as `Int32RangeSet`'s; `RangeTypeRegistry.TryGetBySetMember`
+resolves both forms. The operators are static abstract there, which C# refuses inside an expression
+tree (CS8927), so generic query code calls the methods.
+
+See `src/CodoMetis.ValueRanges/Internals/RangeSetEngine.cs`, `src/CodoMetis.ValueRanges/RangeSets/` and `src/CodoMetis.ValueRanges/RangeLowerBoundComparer.cs`.
 
 ## Value Set Types (`Sets/`, v6)
 
 The second type family: immutable, canonical sets of scalar values whose PostgreSQL storage
-shape is a native array — `StringSet`/`text[]` is to arrays what `RangeSet`/multirange is to
+shape is a native array — `StringSet`/`text[]` is to arrays what `DateRangeSet`/multirange is to
 ranges. Ten closed types (`StringSet`, `GuidSet`, `Int16Set`, `Int32Set`, `Int64Set`,
 `DecimalSet`, `DateSet`, `TimeSet`, `DateTimeSet`, `DateTimeOffsetSet`) plus a validated-wrapper
 arity for each of them, whose `TElement` is constrained **only on BCL interfaces**
@@ -278,8 +322,10 @@ of them; one that swallows it is rejected at the persistence boundary.
 - `RangeVariantJsonConverter<TVariant, TRange, T>` — the same literal for a value reached as one
   of the union's sealed variants; parses through the union and narrows, rejecting a literal of a
   different shape
-- `RangeJsonConverterFactory` — auto-registers for any type implementing `IRangeFactory<TRange, T>`
-  or `IValueSetFactory<TSet, T>`, or `RangeSet<TRange, T>`
+- `RangeSetJsonConverter<TSet, TRange, T>` — a range set as its multirange literal string, value and
+  dictionary key alike
+- `RangeJsonConverterFactory` — serves every type of the package that names a converter of this
+  package in its own `[JsonConverter]`
 - Extension: `AddRangeConverters()` registers all at once — redundant since 9.0.0, see below
 
 ### Type-level attributes
@@ -294,10 +340,12 @@ what each attribute names:
   the property dump.
 - **Non-generic types name a closed converter**, so a source-generated context instantiates it
   directly with no reflection.
-- **`RangeSet<TRange, T>` and the wrapper arities name `RangeJsonConverterFactory`.** An attribute
-  cannot name an open generic converter (`typeof(RangeSetJsonConverter<,>)` fails at runtime with
-  `ContainsGenericParameters`), so these name the factory, which takes the closed converter from the
-  type's own `GenericConverters` registration (see *Native AOT* below) — never from `MakeGenericType`.
+- **The wrapper arities name `RangeJsonConverterFactory`.** An attribute cannot name an open generic
+  converter (`typeof(ValueSetJsonConverter<,>)` fails at runtime with `ContainsGenericParameters`), so
+  these name the factory, which takes the closed converter from the type's own `GenericConverters`
+  registration (see *Native AOT* below) — never from `MakeGenericType`. Until 11.0.0 the generic range
+  set was the other such type; a range set type is not generic now and names
+  `RangeSetJsonConverter<TSet, TRange, T>` closed over itself, under the second rule (#275).
 
 `[TypeConverter]` follows the same three rules with `RangeTypeConverter`, `RangeVariantTypeConverter`,
 `ValueSetTypeConverter` and, for the generic types, `LiteralTypeConverter` — which `TypeDescriptor`
@@ -345,20 +393,21 @@ them out as a declared type.
 
 ### Native AOT and `GenericConverters`
 
-`RangeSet<TRange, T>` and the wrapper arities cannot name a converter closed over their own type
+The wrapper arities cannot name a converter closed over their own type
 arguments, so they name `RangeJsonConverterFactory`/`LiteralTypeConverter`, which receive only a
 `Type`. Until 9.0.0 those built the converter with `MakeGenericType` — fine under the JIT, and a
 `NotSupportedException` under Native AOT, because the instantiation over a value type
-(`RangeSetJsonConverter<DateRange, DateOnly>`) was never compiled. Whether it was depended on
+(`ValueSetJsonConverter<DateSet<Day>, Day>`) was never compiled. The generic range set had the same
+problem until 11.0.0, when each range set became a type that names its closed converter in the
+attribute (#275); `RangeSetFamilyContractTests` fails on a set type that names the factory instead. Whether it was depended on
 unrelated code elsewhere in the program, so an AOT test could pass by accident.
 
 Each generic type now registers delegates for its own closed converters from a static field
 initializer (`ConvertersRegistered`); `GenericConverters.Get` runs the type's initializer and looks
 it up. The delegates are part of the type, so they are compiled for every instantiation the program
 uses — including one it only ever deserializes, which the Native AOT consumer in
-`test/consumer-smoke-test.sh` proves for a core range set, a NodaTime range set and a wrapper set.
-Explicit registration of the eleven range sets (they are a closed set) was tried and removed: seeded
-out, the AOT consumer still passed, so it was guarding nothing. Seeding out a type's *own*
+`test/consumer-smoke-test.sh` proves for a wrapper set, and for a core and a NodaTime range set
+through their attributes. Seeding out a type's *own*
 registration fails exactly that type's cases with the registry's `NotSupportedException`.
 
 Both shipping libraries build with `IsAotCompatible`, so the trim and AOT analyzers run on every
@@ -407,8 +456,8 @@ they format themselves.
 
 - **`ValueRangesMethodCallTranslator`** — translates LINQ methods to PostgreSQL operators (`@>`, `&&`, `<@`, `<<`, `>>`, `&<`, `&>`, `-|-`, `*`, `+`, `-`) and functions (`lower`, `upper`, `lower_inc`, `upper_inc`, `isempty`, `lower_inf`, `upper_inf`, `range_merge`), for ranges and multiranges
 - **`ValueRangesAggregateMethodCallTranslator`** — translates `RangeAgg`/`RangeIntersectAgg` to `range_agg`/`range_intersect_agg` inside grouped queries, for every declaring class registered via `RangeTypeRegistry.RegisterAggregateExtensions`
-- **Type mapping** — maps range types to PostgreSQL range columns, RangeSet to multirange columns
-- **`RangeTypeRegistry`** (`Internal/`) — the single wiring point. Process-wide and additive: the seven core types (six built-ins + `timerange`) are registered up front; satellites contribute `RangeTypeDefinition`s at options-configuration time via `Register` (idempotent per range CLR type, thread-safe immutable-snapshot swap). Lookups: by range/set CLR type, by element type (the `IRange<T>`-typed-operand fallback — one range type per element type, enforced), and by store type name (first registration owns the name; BCL and NodaTime types share `daterange` etc., so store-name-only resolution stays with the BCL types)
+- **Type mapping** — maps range types to PostgreSQL range columns, range set types to multirange columns
+- **`RangeTypeRegistry`** (`Internal/`) — the single wiring point. Process-wide and additive: the seven core types (six built-ins + `timerange`) are registered up front; satellites contribute `RangeTypeDefinition`s at options-configuration time via `Register` (idempotent per range CLR type, thread-safe immutable-snapshot swap). Lookups: by range/set CLR type (the only way a set is recognized: no translator matches an open generic, and `TryGetBySetMember` also resolves a member declared on a set interface closed over a registered type), by element type (the `IRange<T>`-typed-operand fallback — one range type per element type, enforced), and by store type name (first registration owns the name; BCL and NodaTime types share `daterange` etc., so store-name-only resolution stays with the BCL types)
 - **`IRangeTypeDefinition` extension points** — `ElementTypeMapping` (default `null`: resolve the subtype mapping from the type mapping source) lets a definition supply a converting element mapping when the element CLR type is unknown to the provider (NodaTime `YearMonth` ⇄ `date`); `SupportsSqlConstruction` (default `true`) lets a definition whose model granularity is coarser than its store subtype opt out of server-side factory-constructor translation
 - **Value sets** (v6) — mirror wiring beside the range machinery:
   - **`SetTypeRegistry`** (`Internal/`, sibling of `RangeTypeRegistry`): ten closed core definitions up front; the ten core wrapper families are matched by **open generic definition** with closed instantiations built lazily and cached — no per-element registration exists, so there is nothing to misconfigure. Satellites register closed definitions via `Register` and additional families via `RegisterFamily` (the NodaTime satellite adds five of each from `UseValueRangesNodaTime()`; a family cannot be registered as closed definitions, because its element type is whatever the consumer supplies). **Deliberately no store-name lookup**: `text[]` etc. stay with the provider's native array mappings, so plain `string[]` properties and scaffolding are untouched
@@ -427,7 +476,8 @@ they format themselves.
 - `IntersectEngine.cs`, `MergeEngine.cs` — per-shape intersection and merge logic
 - `ExceptEngine.cs` — set difference with boundary inversion at cut points
 - `DiscreteCanonical.cs` — canonicalizes discrete ranges to closed form
-- `RangeOrder.cs` — PostgreSQL's range order (`range_cmp`) behind every range type's `CompareTo` and, element by element, `RangeSet.CompareTo` (`multirange_cmp`); separate from `RangeSetHelpers.CompareByLowerBound`, which orders by lower bound only so `From` can merge neighbours
+- `RangeOrder.cs` — PostgreSQL's range order (`range_cmp`) behind every range type's `CompareTo` and, element by element, a range set's `CompareTo` (`multirange_cmp`); separate from `RangeSetHelpers.CompareByLowerBound`, which orders by lower bound only so `From` can merge neighbours
+- `RangeSetEngine.cs` — the range set algebra every set type forwards to (see [Range sets](#range-sets-rangesets-internalsrangesetenginecs))
 - `RangeBoundHelpers.cs`, `RangeFormat.cs`, `RangeSetHelpers.cs` — shared utilities
 - `ValueSetCore.cs` — the value set engine: canonicalization, membership (binary search over the canonical order — `IValueSet<T>.CanonicalOrder` is the instance-side view of `CanonicalComparer` that `Contains` needs and cannot reach statically), equality, merge-scan algebra. `Union` keeps the **left** operand's representative among comparer-equal elements, the same "first in input order survives" tie-break `Canonicalize` applies; only the left-hand identity shortcut is sound, since a count matching the right operand merely means the left was a subset
 - `SetFormat.cs` — PostgreSQL array-literal parse/format for value sets (sibling of `RangeFormat`)
@@ -476,7 +526,7 @@ rename; then change only what step 1 measured.
 | Discrete / continuous | `Int32Range`, `Int64Range`, `DateRange`, `LocalDateRange`, `YearMonthRange` | `DecimalRange`, `Float64Range`, `Float32Range`, `DateTimeRange`, `DateTimeOffsetRange`, `TimeRange`, `LocalDateTimeRange`, `InstantRange` | `Finite` constructor and inclusiveness storage, the unbounded records, `CreateFinite` (canonicalizing via `DiscreteCanonical` or not), `IsDiscrete`, `NextValueAfter`/`PreviousValueBefore`, `Values`, what `Length` means |
 | Numeric / temporal | `Int32Range`, `DecimalRange`, `Int32Set`, `DecimalSet` | `DateRange`, `TimeRange`, `DateSet`, `TimeSet` and the NodaTime types | `ParseValue` through `IsoTemporal` / `NodaPatterns` rather than `T.Parse`, a pinned `FormatValue`, the strictness remark, the EF `storeValue` |
 | Primitive set / wrapper arity | `Int32Set` | `Int32Set<T>` | Copy **both**: the sweep pairs each primitive with its own arity (`primitive vs arity` family), and the arity carries `ElementJsonConverter`, the BCL-only constraint and a `GenericConverters.Register` line |
-| Core / NodaTime satellite | `DateRange`, `DateSet` | `LocalDateRange`, `LocalDateSet` | Own `ConvertersRegistered` for AOT, `NodaPatterns`, calendar normalization in `From` and `NormalizeElement`, the satellite's registration method rather than the core registry's table |
+| Core / NodaTime satellite | `DateRange`, `DateRangeSet`, `DateSet` | `LocalDateRange`, `LocalDateRangeSet`, `LocalDateSet` | Own `ConvertersRegistered` for AOT, `NodaPatterns`, calendar normalization in `From` and `NormalizeElement`, the satellite's registration method rather than the core registry's table |
 
 A new type that sits on an axis no sibling occupies (a float domain is continuous and numeric,
 like `DecimalRange`, but refuses values at construction, like `YearMonthRange.RequireIso`) copies
@@ -488,12 +538,15 @@ member as a divergence; that is what the waiver is for.
 The sweep covers the EF registrations. The rest is hand-listed, and the tests in step 4 are what
 tell you which of these you forgot:
 
-- **Core.** The closed converter pair in `Serialization/RangeJsonConverter.cs`
-  (`XRangeJsonConverter`, `XRangeSetJsonConverter`) or `ValueSetJsonConverter.cs`
-  (`XSetJsonConverter`), named by the type's `[JsonConverter]` attribute; `RangeAggregateExtensions`
-  (`RangeAgg`, `RangeIntersectAgg`); `ValueSetRangeExtensions` (`ToRangeSet`, `ToXSet`) when a range
+- **Core.** For a range type, its range set type: copy a sibling from `RangeSets/` (they differ in
+  the names, the element type and the class comment only), and name it on the range through
+  `IRangeSetProducer<XRange, T, XRangeSet>`. The named closed converters in
+  `Serialization/RangeJsonConverter.cs` (`XRangeJsonConverter`, `XRangeSetJsonConverter`) or
+  `ValueSetJsonConverter.cs` (`XSetJsonConverter`); `RangeAggregateExtensions`
+  (`RangeAgg`, `RangeIntersectAgg` over ranges; the two over sets are generic);
+  `ValueSetRangeExtensions` (`ToRangeSet`, `ToXSet`) when a range
   and a set now exist over the same element.
-- **EF Core.** A `RangeTypeDefinition<XRange, T>(rangeType, multirangeType, subtype)` row in
+- **EF Core.** A `RangeTypeDefinition<XRange, T, XRangeSet>(rangeType, multirangeType, subtype)` row in
   `RangeTypeRegistry`; a `SetTypeDefinition<XSet, T>` row and a `Bridged<P>` entry for the arity in
   `SetTypeRegistry`; typed constant operands in `ValueRangesMethodCallTranslator` if the element's
   literal is not already cast (`anyrange @> anyelement` resolves without implicit coercions). A

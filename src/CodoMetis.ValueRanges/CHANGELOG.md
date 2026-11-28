@@ -10,9 +10,15 @@ The first preview of the 11 line: the same public API as 10.4.0, on .NET 11. The
 ### Breaking
 
 - Targets `net11.0` and needs the .NET 11 runtime, one target framework per line.
+- Ranges: each range type has its own range set type, `Int32RangeSet`, `DateRangeSet` and so on, and the generic `RangeSet<TRange, T>` and `RangeSet.Create` are gone. Replace `RangeSet<(\w+)Range, [\w.]+>` with `$1RangeSet`; `Union` and `Except` return the new type with no type argument written, and literals and JSON are unchanged ([Migration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#rename-rangesettrange-t-to-the-ranges-own-set-type)).
+- Ranges: `RangeSetJsonConverter` and `RangeSetTypeConverter` name the set type first, `RangeSetJsonConverter<DateRangeSet, DateRange, DateOnly>`, and `RangeAgg` and `RangeIntersectAgg` over sets take one type argument, the set type. Generic code over a range set names it as a type parameter ([Migration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#rename-rangesettrange-t-to-the-ranges-own-set-type)).
 - Ranges: `RangeAgg()` and `RangeIntersectAgg()` skip a `null` range or set, as `range_agg` and `range_intersect_agg` skip a NULL row. With a `null` after another range, `RangeIntersectAgg()` returned `empty`, or threw after `(,)`, and `RangeAgg()` threw unless an input was `(,)` ([Migration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#check-rangeagg-and-rangeintersectagg-over-null-ranges)).
-- Ranges: `RangeSet.From`, a collection expression and `RangeSet.Create` throw `ArgumentException` for a `null` range, where they built a set holding `null`, whose `IsEmpty()` was `false`. `Union` and `Except` called on a `null` range throw too ([Migration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#keep-null-out-of-a-range-set)).
+- Ranges: a range set's `From` and a collection expression throw `ArgumentException` for a `null` range, where they built a set holding `null`, whose `IsEmpty()` was `false`. `Union` and `Except` called on a `null` range throw too ([Migration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#keep-null-out-of-a-range-set)).
 - Ranges: a predicate called on a `null` range, or given a `null` range or set, returns `false`, as a query does over a NULL column. `Contains(Empty)`, `IsContainedBy((,))` and `(,).Contains(null)` returned `true`, and `Contains(T)` and a `null` set operand threw ([Migration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#check-predicates-over-a-null-range-or-a-null-column)).
+
+### Added
+
+- Ranges: `IRangeSet<TRange, T>`, `IRangeSetOperations<TSet>`, `IRangeSetFactory<TSet, TRange, T>` and `IRangeSetProducer<TRange, T, TSet>` let generic code read, combine and build any range set ([Generic code](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/ranges.md#write-code-that-works-for-any-range-set)).
 
 ### Changed
 

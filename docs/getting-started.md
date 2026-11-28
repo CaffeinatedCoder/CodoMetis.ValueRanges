@@ -32,7 +32,7 @@ The next three steps show what the types are for.
 ### Combine stays that leave a gap
 
 A gap is a value, not an error. Call `Union` on two stays that don't overlap, and you get a
-`RangeSet` back. A `RangeSet` is a multirange in memory, and it supports the same operations as a
+`DateRangeSet` back. A range set is a multirange in memory, and it supports the same operations as a
 single range:
 
 ```csharp
@@ -40,7 +40,7 @@ var blocked = june.Union(july);        // {[2025-06-01,2025-06-08],[2025-07-01,2
 
 blocked.Count;                              // 2
 blocked.Contains(new DateOnly(2025, 6, 20));    // False — falls in the gap
-blocked.Complement();                       // everything else, as a RangeSet
+blocked.Complement();                       // everything else, as a DateRangeSet
 ```
 
 To find the free days between the stays, ask for the gaps. `Gap` gives you the range between two
@@ -126,8 +126,8 @@ public class Booking
 
     public DateRange Period { get; set; } = DateRange.Empty;
 
-    public RangeSet<DateRange, DateOnly> BlockedDays { get; set; }
-        = RangeSet<DateRange, DateOnly>.Empty;
+    public DateRangeSet BlockedDays { get; set; }
+        = DateRangeSet.Empty;
 
     public StringSet Tags { get; set; } = StringSet.Empty;
 }

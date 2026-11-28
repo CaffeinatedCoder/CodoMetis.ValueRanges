@@ -33,13 +33,13 @@ property.
 | Property type                            | Column type      |
 |------------------------------------------|------------------|
 | `LocalDateRange`                         | `daterange`      |
-| `RangeSet<LocalDateRange, LocalDate>`    | `datemultirange` |
+| `LocalDateRangeSet`    | `datemultirange` |
 | `LocalDateTimeRange`                     | `tsrange`        |
-| `RangeSet<LocalDateTimeRange, LocalDateTime>` | `tsmultirange` |
+| `LocalDateTimeRangeSet` | `tsmultirange` |
 | `InstantRange`                           | `tstzrange`      |
-| `RangeSet<InstantRange, Instant>`        | `tstzmultirange` |
+| `InstantRangeSet`        | `tstzmultirange` |
 | `YearMonthRange`                         | `daterange` (month-aligned) |
-| `RangeSet<YearMonthRange, YearMonth>`    | `datemultirange` (month-aligned) |
+| `YearMonthRangeSet`    | `datemultirange` (month-aligned) |
 
 ### Value sets
 

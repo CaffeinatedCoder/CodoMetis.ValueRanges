@@ -8,7 +8,8 @@ you create them:
 
 - **Range types.** The six element types PostgreSQL ships built-in range types for, plus
   `TimeRange`, `Float64Range` and `Float32Range`. Each range type is a discriminated union of five sealed variants.
-  `RangeSet<TRange, T>` is the matching multirange, and it is always kept normalized.
+  Each has its own range set (`Int32RangeSet`, `DateRangeSet`, …) as the matching multirange, and a
+  range set is always kept normalized.
 - **Value sets (v6).** Sets of scalar values, deduplicated and sorted, that PostgreSQL stores as a
   native array.
 
@@ -137,7 +138,7 @@ infinity throws. Limiting the element types to a checked list is what keeps the 
 
 A value set is an immutable set of scalar values in canonical form: deduplicated, sorted, and free
 of nulls. Two sets with the same values are equal. A set relates to a PostgreSQL array column the
-way `RangeSet<DateRange, DateOnly>` relates to a `datemultirange`. The .NET type is the idea, and the
+way `DateRangeSet` relates to a `datemultirange`. The .NET type is the idea, and the
 column is how it is stored.
 
 | .NET type           | Element type     | PostgreSQL column | With your own element type    |

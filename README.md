@@ -47,7 +47,7 @@ stay.ToString();                           // "[2025-06-01,2025-06-08]" — the 
 // Unboundedness is a shape, not a sentinel: this value has no End property at all.
 DateRange openEnded = DateRange.CreateUnboundedEnd(new DateOnly(2025, 6, 1));   // [2025-06-01, +∞)
 
-// A disjoint union is a real value, not an error — RangeSet is a multirange in memory.
+// A disjoint union is a real value, not an error — a DateRangeSet is a multirange in memory.
 var blocked = stay.Union(DateRange.CreateFinite(new DateOnly(2025, 7, 1), new DateOnly(2025, 7, 5)));
 blocked.Count;        // 2
 blocked.Contains(new DateOnly(2025, 6, 20));   // false — the gap
@@ -123,7 +123,8 @@ value](docs/why.md#unboundedness-is-a-shape-not-a-bound-value).
 | `Float64Range`         | `float8range` (custom) | `double`, finite only | —   |
 | `Float32Range`         | `float4range` (custom) | `float`, finite only  | —   |
 
-Each range type has a `RangeSet<TRange, T>` multirange counterpart. There are also twelve value set
+Each range type has its own range set as a multirange counterpart: `Int32RangeSet`, `DateRangeSet`,
+`TimeRangeSet` and so on. There are also twelve value set
 families (`StringSet`, `GuidSet`, `Int32Set`, … — [full table](docs/value-sets.md)). Each family
 has a version for validated wrapper types, such as the ones Vogen, Metalama or StronglyTypedId
 generate, or ones you write by hand.
@@ -137,7 +138,7 @@ and 6.
 Good to know:
 
 - **A single `TimeRange` can't cross midnight.** A 22:00–06:00 window is two ranges. A two-element
-  `RangeSet` holds exactly that, and so does its PostgreSQL multirange counterpart.
+  `TimeRangeSet` holds exactly that, and so does its PostgreSQL multirange counterpart.
 - **PostgreSQL has no built-in `timerange`.** The EF Core package maps `TimeRange` to the custom type
   that people conventionally create for this. See [TimeRange and the custom timerange
   type](docs/efcore.md#timerange-and-the-custom-timerange-type).
@@ -167,8 +168,8 @@ with a one-month step, so `[2024-01, 2024-03]` and `[2024-04, 2024-06]` are adja
 losslessly to the `LocalDateRange` that covers exactly its months, and back (`ToLocalDateRange()` /
 `ToYearMonthRange()`).
 
-The NodaTime types get the same algebra, literals, JSON support and `RangeSet` multiranges, with no
-changes. The NodaTime package also adds five value set families of its own.
+The NodaTime types get the same algebra, literals, JSON support and range sets (`LocalDateRangeSet`,
+`InstantRangeSet`, …), with no changes. The NodaTime package also adds five value set families of its own.
 
 To store them, add the NodaTime EF Core package,
 **[CodoMetis.ValueRanges.EFCore.PostgreSQL.NodaTime](https://www.nuget.org/packages/CodoMetis.ValueRanges.EFCore.PostgreSQL.NodaTime)**.
@@ -191,7 +192,7 @@ Good to know:
 |---|---|
 | **[Getting started](docs/getting-started.md)** | Go from an empty project to a first query that runs in PostgreSQL, or stay in memory with no database |
 | **[Walkthrough](docs/walkthrough.md)** | Follow one booking through a minimal API and PostgreSQL, and see what changes at each step |
-| **[Ranges and range sets](docs/ranges.md)** | Create ranges, match on their shape, ask questions about them and combine them, and hold several as one `RangeSet` |
+| **[Ranges and range sets](docs/ranges.md)** | Create ranges, match on their shape, ask questions about them and combine them, and hold several as one range set |
 | **[Value sets](docs/value-sets.md)** | Store sets of tags, codes, IDs or dates in PostgreSQL arrays, use your own element types, and convert sets to ranges |
 | **[Literals, parsing, and JSON](docs/serialization.md)** | Turn ranges and sets into PostgreSQL literals and JSON and back, bind them from configuration, and publish with Native AOT |
 | **[Entity Framework Core](docs/efcore.md)** | Store ranges and sets in PostgreSQL columns, run your LINQ queries as SQL, and see exactly what runs where |
@@ -237,7 +238,7 @@ changes. The live suite established three things before any user could trip over
   `daterange` half-open, as `[lower, upper)`, while the model keeps them closed. So `UpperBound()`
   runs as `upper(x) - 1`.
 - **The directional multirange adjacency rule.** PostgreSQL's
-  [rule](docs/ranges.md#rangeset--multirange-support) for when a range is adjacent to a multirange.
+  [rule](docs/ranges.md#range-sets--multirange-support) for when a range is adjacent to a multirange.
 - **A multirange that satisfies both `lower_inf` and `upper_inf` can still have a gap.** It is not
   the whole set of values.
 

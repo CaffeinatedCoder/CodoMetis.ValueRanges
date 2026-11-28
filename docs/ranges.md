@@ -1,8 +1,8 @@
 # Ranges and range sets
 
 This page shows you how to create ranges, match on their kind, ask questions about them and
-combine them. It also covers `RangeSet<TRange, T>`, which holds several ranges as one value, like a
-PostgreSQL multirange. Everything here runs in memory, with no database involved.
+combine them. It also covers range sets (`Int32RangeSet`, `DateRangeSet`, …). A range set holds several ranges as
+one value, like a PostgreSQL multirange. Everything here runs in memory, with no database involved.
 [Entity Framework Core](efcore.md) shows what the same calls become in SQL, and
 [What runs where](efcore.md#what-runs-where) lists exactly which ones run in the database.
 
@@ -149,7 +149,7 @@ Every query method is an extension method on `IRange<T>`. Each one works for any
 shapes.
 
 If the range you call it on, or the range or set you pass, is `null`, a query method returns
-`false`. That is what the same query returns for a NULL column in the database. The `RangeSet`
+`false`. That is what the same query returns for a NULL column in the database. The range set
 methods return `false` for a `null` range or set you pass, too.
 
 ### Check containment
@@ -240,9 +240,9 @@ Good to know:
   ([EF Core](efcore.md#store-timestamp-ranges)).
 - **Changed in 6.2.1.** Before 6.2.1, `IsAdjacentTo` returned `false` whenever the range you
   called it on was unbounded. So the relation was not symmetric, and it disagreed with PostgreSQL.
-  `RangeSet` merges neighbours after sorting them by lower bound, which always puts an
+  A range set merges neighbours after sorting them by lower bound, which always puts an
   unbounded-start element in the position of the range `IsAdjacentTo` is called on. As a result,
-  `RangeSet.From([(,0], [1,)])` returned `{(,0],[1,)}` instead of `{(,)}`. See the
+  a set built from `(,0]` and `[1,)` came back as `{(,0],[1,)}` instead of `{(,)}`. See the
   [changelog](../CHANGELOG.md).
 
 ### Measure a range
@@ -337,7 +337,7 @@ DateRange.Quarter(2026, 1).Split(DateRange.IsoWeek);   // 14 pieces, Monday to S
 ```
 
 The pieces are adjacent and hold exactly the values of the range. So
-`RangeSet<DateRange, DateOnly>.From(contract.Split(DateRange.Month))` is `{contract}` again.
+`DateRangeSet.From(contract.Split(DateRange.Month))` is `{contract}` again.
 
 Good to know:
 
@@ -450,7 +450,7 @@ Good to know:
   nullable column, the two orders differ only in where the nulls go. An ordering by `LowerBound()` or
   `UpperBound()` meets the same difference on any column, because the bound of an empty or unbounded
   range is NULL ([Read bounds](efcore.md#read-bounds-merge-ranges-and-aggregate)).
-- **This is not the set's lower-bound order.** `RangeSet<TRange, T>.LowerBoundComparer` compares only
+- **This is not the set's lower-bound order.** A set type's `LowerBoundComparer` compares only
   the lower bound, so it ties `[1,5]` with `[1,9]` ([Sort ranges the way a set does](#sort-ranges-the-way-a-set-does)).
 
 ### Read the bounds
@@ -468,13 +468,13 @@ Int32Range.CreateUnboundedStart(5, true).LowerBound(); // null — no lower boun
 Int32Range.Empty.UpperBound();                         // null
 Int32Range.Infinite.LowerBoundInclusive();             // false
 
-// On RangeSet: the first element's lower bound, the last element's upper bound.
-var set = RangeSet<Int32Range, int>.From([Int32Range.CreateFinite(1, 3), Int32Range.CreateFinite(7, 9)]);
+// On a range set: the first element's lower bound, the last element's upper bound.
+var set = Int32RangeSet.From([Int32Range.CreateFinite(1, 3), Int32Range.CreateFinite(7, 9)]);
 set.LowerBound();  // 1
 set.UpperBound();  // 9
 ```
 
-On a `RangeSet`, `LowerBound()` is the first element's lower bound, and `UpperBound()` the last
+On a range set, `LowerBound()` is the first element's lower bound, and `UpperBound()` the last
 element's upper bound.
 
 ## Move or widen a range
@@ -575,7 +575,8 @@ Every combination of shapes works, such as `Finite ∩ UnboundedStart` or
 
 ### Union of two ranges
 
-`Union` returns a `RangeSet<TRange, T>` that holds every value of both ranges.
+`Union` returns a range set that holds every value of both ranges. For two `Int32Range`s that is an
+`Int32RangeSet`, and you write no type argument to get it.
 
 ```csharp
 var a = Int32Range.CreateFinite(1, 5);
@@ -603,7 +604,7 @@ Good to know:
 ### Subtract one range from another
 
 `Except` removes from the range you call it on every value it shares with `other`. You get a
-`RangeSet<TRange, T>`, and its number of elements tells you what happened.
+range set, and its number of elements tells you what happened.
 
 ```csharp
 var range  = Int32Range.CreateFinite(1, 10);
@@ -640,12 +641,12 @@ a.Merge(b);  // [1, 12]              — one range, the gap is covered
 // Empty operands are ignored; unbounded edges span accordingly:
 Int32Range.CreateUnboundedStart(3, true).Merge(Int32Range.CreateUnboundedEnd(10)); // (-∞, +∞)
 
-// RangeSet.Merge() spans the whole set:
-RangeSet<Int32Range, int>.From([a, b]).Merge(); // [1, 12]
+// On a range set, Merge() spans the whole set:
+Int32RangeSet.From([a, b]).Merge(); // [1, 12]
 ```
 
 `Merge` ignores an empty range, and an unbounded edge stays unbounded in the result. On a
-`RangeSet`, `Merge()` covers the whole set.
+range set, `Merge()` covers the whole set.
 
 ### Find the gap between two ranges
 
@@ -681,13 +682,13 @@ versions of PostgreSQL's `range_agg` and `range_intersect_agg`:
 
 ```csharp
 new[] { Int32Range.CreateFinite(1, 5), Int32Range.CreateFinite(3, 8), Int32Range.CreateFinite(20, 25) }
-    .RangeAgg();           // { [1, 8], [20, 25] } — a normalized RangeSet
+    .RangeAgg();           // { [1, 8], [20, 25] } — a normalized Int32RangeSet
 
 new[] { Int32Range.CreateFinite(1, 10), Int32Range.CreateFinite(5, 15) }
     .RangeIntersectAgg();  // [5, 10] — the common intersection; null for an empty source
 ```
 
-- **`RangeAgg()`** returns a normalized `RangeSet` with every value of every range.
+- **`RangeAgg()`** returns a normalized range set with every value of every range.
 - **`RangeIntersectAgg()`** returns the intersection of all the ranges, or `null` when the
   sequence is empty.
 - **A `null` range is skipped**, as PostgreSQL skips a `NULL` row. So a group over a nullable
@@ -696,34 +697,39 @@ new[] { Int32Range.CreateFinite(1, 10), Int32Range.CreateFinite(5, 15) }
 Both also take a sequence of sets, as PostgreSQL's aggregates also take multiranges:
 
 ```csharp
-IntSet[] blocked =
+Int32RangeSet[] blocked =
 [
-    IntSet.From([Int32Range.CreateFinite(1, 5), Int32Range.CreateFinite(20, 25)]),
-    IntSet.From([Int32Range.CreateFinite(3, 22)])
+    Int32RangeSet.From([Int32Range.CreateFinite(1, 5), Int32Range.CreateFinite(20, 25)]),
+    Int32RangeSet.From([Int32Range.CreateFinite(3, 22)])
 ];
 
 blocked.RangeAgg();           // { [1, 25] } — every value of every set
 blocked.RangeIntersectAgg();  // { [3, 5], [20, 22] } — the values every set holds
 ```
 
-Over sets, `RangeIntersectAgg()` returns a `RangeSet`, again `null` for an empty sequence. An empty
+Over sets, `RangeIntersectAgg()` returns a range set, again `null` for an empty sequence. An empty
 set among the inputs makes it the empty set. A `null` set is skipped. These two are generic, so they
-work for every range type, the NodaTime ones included.
+work for every range set type, the NodaTime ones included.
 
 In an EF Core query, all four run as the SQL aggregates inside a `GroupBy` projection. See
 [Entity Framework Core](efcore.md).
 
-## RangeSet — multirange support
+## Range sets — multirange support
 
-`RangeSet<TRange, T>` holds several ranges as one value. It is the in-memory version of a
-PostgreSQL multirange (`int4multirange`, `nummultirange`, …). A set is immutable, and it is
-always normalized.
+Every range type has a range set type of its own, which holds several ranges as one value:
+`Int32RangeSet` for `Int32Range`, `DateRangeSet` for `DateRange`, and so on. It is the in-memory
+version of a PostgreSQL multirange (`int4multirange`, `nummultirange`, …). A set is immutable, and
+it is always normalized.
+
+The core package has nine: `Int32RangeSet`, `Int64RangeSet`, `DecimalRangeSet`, `Float64RangeSet`,
+`Float32RangeSet`, `DateRangeSet`, `DateTimeRangeSet`, `DateTimeOffsetRangeSet` and `TimeRangeSet`.
+The NodaTime package adds `LocalDateRangeSet`, `LocalDateTimeRangeSet`, `InstantRangeSet` and
+`YearMonthRangeSet`. Until 11.0.0 they were one generic type, `RangeSet<TRange, T>`
+([migration](migration.md#migration-from-v10x)).
 
 ```csharp
-using IntSet = RangeSet<Int32Range, int>;
-
 // Construction normalizes: [1, 5] and [6, 10] are adjacent for int and merge.
-var set = IntSet.From([
+var set = Int32RangeSet.From([
     Int32Range.CreateFinite(6, 10),
     Int32Range.CreateFinite(1, 5),
     Int32Range.CreateFinite(20, 30)
@@ -756,8 +762,8 @@ set.IsFinite();          // true  — non-empty and bounded at both ends
 set.IsInfinity();        // false — only the set covering the whole domain answers true
 
 // Set-operand comparisons — with a range on the left too, see below
-set.Contains(IntSet.From([Int32Range.CreateFinite(2, 8)]));   // true   (@>)
-set.Overlaps(IntSet.From([Int32Range.CreateFinite(25, 40)])); // true   (&&)
+set.Contains(Int32RangeSet.From([Int32Range.CreateFinite(2, 8)]));   // true   (@>)
+set.Overlaps(Int32RangeSet.From([Int32Range.CreateFinite(25, 40)])); // true   (&&)
 set.IsStrictlyLeftOf(Int32Range.CreateFinite(40, 50));        // true   (<<)
 set.DoesNotExtendRightOf(Int32Range.CreateFinite(1, 30));     // true   (&<)
 set.IsAdjacentTo(Int32Range.CreateFinite(31, 40));            // true   (-|-)
@@ -768,7 +774,7 @@ them overlap, and no two are adjacent. To keep those rules, creating a set:
 
 - **Drops empty ranges.**
 - **Merges ranges that overlap or are adjacent.**
-- **Collapses the set to `RangeSet<TRange, T>.Infinite` when any input is `Infinity`.**
+- **Collapses the set to `Infinite` (`Int32RangeSet.Infinite`) when any input is `Infinity`.**
 
 A `null` range is not an empty range, so it isn't dropped. Creating a set from one throws
 `ArgumentException`, wherever it stands among the inputs.
@@ -792,7 +798,7 @@ side of the first or last element
 ([verified against live PostgreSQL](../README.md#verified-against-postgresql)):
 
 ```csharp
-var three = IntSet.From([
+var three = Int32RangeSet.From([
     Int32Range.CreateFinite(1, 3), Int32Range.CreateFinite(7, 9), Int32Range.CreateFinite(20, 22)
 ]);
 three.IsAdjacentTo(Int32Range.CreateFinite(23, 25)); // true  — attaches after the last element
@@ -810,7 +816,7 @@ a single range it would be. A range has no gaps, so a range unbounded on both si
 domain. A set can be open at both ends and still have a hole:
 
 ```csharp
-var gapped = IntSet.From([
+var gapped = Int32RangeSet.From([
     Int32Range.CreateUnboundedStart(5, true),  // (-∞, 5]
     Int32Range.CreateUnboundedEnd(10)          // [10, +∞)
 ]);
@@ -820,7 +826,7 @@ gapped.IsUnboundedEnd();    // true
 gapped.Contains(7);         // false — the gap
 gapped.IsInfinity();        // false
 
-IntSet.Infinite.IsInfinity();  // true — the only set that covers everything
+Int32RangeSet.Infinite.IsInfinity();  // true — the only set that covers everything
 ```
 
 Creating a set collapses any `Infinity` input to the one-element `Infinite` set. So that set is the
@@ -832,7 +838,7 @@ You can call the comparisons on a range and pass a set. Each one is the PostgreS
 range on the left:
 
 ```csharp
-var blocked = IntSet.From([Int32Range.CreateFinite(3, 4), Int32Range.CreateFinite(8, 9)]);
+var blocked = Int32RangeSet.From([Int32Range.CreateFinite(3, 4), Int32Range.CreateFinite(8, 9)]);
 
 Int32Range.CreateFinite(1, 10).Contains(blocked);             // true   (@>)
 Int32Range.CreateFinite(8, 9).IsContainedBy(blocked);         // true   (<@)
@@ -863,7 +869,7 @@ Good to know:
 ### Find the free slots in a set
 
 ```csharp
-var booked = IntSet.From([
+var booked = Int32RangeSet.From([
     Int32Range.CreateFinite(1, 10), Int32Range.CreateFinite(20, 30), Int32Range.CreateFinite(35, 40)
 ]);
 
@@ -890,15 +896,15 @@ Good to know:
 ### Build a set with a collection expression
 
 ```csharp
-RangeSet<Int32Range, int> set = [
+Int32RangeSet set = [
     Int32Range.CreateFinite(10, 12),
     Int32Range.CreateFinite(1, 3),
     Int32Range.CreateFinite(2, 5)
 ];
 // { [1, 5], [10, 12] } — sorted and merged, not wrapped as written
 
-RangeSet<Int32Range, int> none = [];                                  // the Empty singleton
-RangeSet<Int32Range, int> all  = [Int32Range.Infinite, someRange];    // the Infinite singleton
+Int32RangeSet none = [];                                  // the Empty singleton
+Int32RangeSet all  = [Int32Range.Infinite, someRange];    // the Infinite singleton
 ```
 
 A collection expression normalizes the ranges exactly as `From` does. An empty one gives you the
@@ -906,16 +912,14 @@ A collection expression normalizes the ranges exactly as `From` does. An empty o
 
 Good to know:
 
-- **The builder is `RangeSet.Create<TRange, T>`.** It lives on the non-generic `RangeSet`, because a
-  `[CollectionBuilder]` target can't itself be generic.
-- **Prefer the collection expression to calling `Create` yourself.** C# doesn't infer type
-  arguments from constraints. It can't deduce `T` from `TRange`, so a direct call has to name both.
-- **`From` has two overloads.** There is `From(params ReadOnlySpan<TRange>)` beside
-  `From(IEnumerable<TRange>)`.
+- **The builder is the set type's own `From`.** Each set type names it in its
+  `[CollectionBuilder]`, so a collection expression and `From` run the same code.
+- **`From` has two overloads.** On `Int32RangeSet` there is `From(params ReadOnlySpan<Int32Range>)`
+  beside `From(IEnumerable<Int32Range>)`.
 
 ### Read and compare sets
 
-A set implements `IReadOnlyList<TRange>`. You can enumerate it in lower-bound order, and use
+A set implements `IReadOnlyList<T>` over its range type. You can enumerate it in lower-bound order, and use
 `Count` and the indexer. In an EF Core query, `Count` runs as SQL and the indexer runs in memory
 ([What runs where](efcore.md#what-runs-where)).
 
@@ -923,22 +927,22 @@ Sets also have structural equality, including `==` and `!=`. Two sets built from
 are equal when they normalize to the same ranges:
 
 ```csharp
-var a = IntSet.From([Int32Range.CreateFinite(1, 10)]);
-var b = IntSet.From([Int32Range.CreateFinite(1, 5), Int32Range.CreateFinite(6, 10)]);
+var a = Int32RangeSet.From([Int32Range.CreateFinite(1, 10)]);
+var b = Int32RangeSet.From([Int32Range.CreateFinite(1, 5), Int32Range.CreateFinite(6, 10)]);
 a.Equals(b);  // true — both normalize to { [1, 10] }
 a == b;       // true — same value semantics as the ranges themselves
 ```
 
-Sets implement `IComparable<RangeSet<TRange, T>>` and `IComparable` in PostgreSQL's multirange order. Two sets compare
+A set type implements `IComparable<T>` over itself, and `IComparable`, in PostgreSQL's multirange order. Two sets compare
 element by element in the [range order](#sort-ranges), and a set that runs out of elements first
 sorts first. So the empty set sorts before every other set, and `{[1,3]}` before `{[1,3],[5,7]}`.
 As for ranges, `CompareTo` returns 0 exactly when the two sets are equal.
 
 ### Sort ranges the way a set does
 
-`RangeSet<TRange, T>.LowerBoundComparer` sorts ranges by lower bound, in the same order the set uses
-inside. It is an `IComparer<TRange>` singleton. Use it to sort any `List<TRange>`, for example to
-sort your ranges before you pass them to `From`.
+Each set type's `LowerBoundComparer` sorts ranges by lower bound, in the same order the set uses
+inside. It is an `IComparer<T>` singleton over the range type. Use it to sort any list of ranges,
+for example before you pass them to `From`.
 
 ```csharp
 var unsorted = new List<Int32Range>
@@ -948,7 +952,7 @@ var unsorted = new List<Int32Range>
     Int32Range.CreateUnboundedStart(10, true)
 };
 
-unsorted.Sort(RangeSet<Int32Range, int>.LowerBoundComparer);
+unsorted.Sort(Int32RangeSet.LowerBoundComparer);
 // { (-∞, 10], [1, 5], [20, 30] }
 ```
 
@@ -964,7 +968,7 @@ where you only have the comparer type, not the set type.
 The comparer sorts in memory. Inside an EF Core query it runs in memory only, so a filter or an
 ordering that calls it fails translation; see [What runs where](efcore.md#what-runs-where).
 
-## Write generic code over any range
+## Write generic code over any range or range set
 
 The library has a set of interfaces for writing generic code:
 
@@ -977,6 +981,10 @@ The library has a set of interfaces for writing generic code:
 | `IEmptyRange<T>`           | Marker for the empty range; no bound properties                    |
 | `IInfinityRange<T>`        | Marker for the range covering the entire domain                    |
 | `IRangeFactory<TRange, T>` | Abstract static factories; also `NextValueAfter`/`PreviousValueBefore` for step-aware (discrete) types |
+| `IRangeSetProducer<TRange, T, TSet>` | On a range type: names its range set type. No members |
+| `IRangeSet<TRange, T>`     | What you read from a range set without naming its type: the elements, the bounds and the questions about a value or a range |
+| `IRangeSetOperations<TSet>` | The members that name only the set type: `Empty`, `Infinite`, `Union`, `Intersect`, `Except`, `Complement`, `Gaps` and the comparisons with another set |
+| `IRangeSetFactory<TSet, TRange, T>` | `From`, parsing and formatting, and the operations that take a single range |
 
 In all of these interfaces, `T` is constrained to `struct, IComparable<T>, IEquatable<T>`.
 
@@ -995,3 +1003,41 @@ type in the [range order](#sort-ranges).
 For the lower-bound order the set uses inside, use `RangeLowerBoundComparer<TRange, T>`, an
 `IComparer<TRange>` singleton. See
 [Sort ranges the way a set does](#sort-ranges-the-way-a-set-does).
+
+### Write code that works for any range set
+
+A range set type is not generic, so generic code names it with a type parameter of its own:
+
+```csharp
+// The parts of a window that no booking covers, for any range type.
+static TSet Free<TSet, TRange, T>(TSet booked, TRange window)
+    where TSet : IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
+    where TRange : IRangeFactory<TRange, T>, IRange<T>
+    where T : struct, IComparable<T>, IEquatable<T>
+    => booked.Gaps(window);
+
+// Reading a set needs no set type parameter: C# infers both arguments from the set you pass.
+static bool IsOpenEnded<TRange, T>(IRangeSet<TRange, T> set)
+    where TRange : IRangeFactory<TRange, T>, IRange<T>
+    where T : struct, IComparable<T>, IEquatable<T>
+    => set.IsUnboundedStart() || set.IsUnboundedEnd();
+
+// Combining sets needs only the set type, which C# infers too.
+static TSet Either<TSet>(TSet first, TSet second) where TSet : IRangeSetOperations<TSet>
+    => first.Union(second);
+```
+
+`Free` builds a `DateRangeSet` from a `DateRangeSet` and a `DateRange`, and an `InstantRangeSet`
+from the NodaTime types. You name the three type arguments when you call it, because C# doesn't
+infer a type argument from a constraint. `IsOpenEnded` and `Either` need none.
+
+Good to know:
+
+- **Two ranges give you their set through `IRangeSetProducer`.** Generic code that calls `Union` or
+  `Except` on two ranges adds `IRangeSetProducer<TRange, T, TSet>` to the range's constraints. That
+  interface is where C# reads the set type from.
+- **Call the methods in a generic EF Core query.** The operators `|`, `&` and `-` are also on the
+  interfaces, but C# doesn't allow them in an expression tree written in generic code (CS8927).
+  `Union`, `Intersect` and `Except` run as the same SQL.
+- **The set interfaces are implemented by the library's types only.** Like the range interfaces,
+  they may gain members in a minor version.
