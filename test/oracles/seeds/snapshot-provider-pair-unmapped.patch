@@ -1,0 +1,17 @@
+Seed: the type mapping source answers only for this package's own range and range set types again, so the NpgsqlRange<T> property a migration snapshot records for a custom range type has no mapping (#561)
+Oracles: CustomRangeSnapshotTests, ProviderTypedCustomRangeTests
+Fails: AModelAndItsOwnSnapshot_DifferInNothing with a NullReferenceException from EF Core's differ for every custom range and range set column, the mapping lookups of TheProvidersTypeWithACustomStoreType_IsMappedByThisPackage, and the model of ProviderTypedCustomRangeTests, whose provider-typed columns cannot be mapped
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Storage/ValueRangesTypeMappingSourcePlugin.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Storage/ValueRangesTypeMappingSourcePlugin.cs
+index 0acceb0..978230e 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Storage/ValueRangesTypeMappingSourcePlugin.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Storage/ValueRangesTypeMappingSourcePlugin.cs
+@@ -37,7 +37,7 @@ public sealed class ValueRangesTypeMappingSourcePlugin : IRelationalTypeMappingS
+         if (clrType is not null)
+         {
+             if (!RangeTypeRegistry.TryGetByClrType(clrType, out var definition, out var isSet))
+-                return storeType is null ? null : FindProviderTypeMapping(clrType, storeType);
++                return null;
+ 
+             var mapping = isSet ? definition.RangeSetTypeMapping : definition.RangeTypeMapping;
+ 

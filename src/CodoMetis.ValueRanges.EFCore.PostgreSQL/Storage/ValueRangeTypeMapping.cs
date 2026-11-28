@@ -54,6 +54,17 @@ internal sealed class ValueRangeTypeMapping<TRange, T> : RelationalTypeMapping, 
     protected override RelationalTypeMapping Clone(RelationalTypeMappingParameters parameters)
         => new ValueRangeTypeMapping<TRange, T>(parameters, _toStore, _infinityText);
 
+    /// <summary>
+    /// The same column mapped as the provider's own type, <see cref="NpgsqlRange{T}"/> with no converter:
+    /// what a migration snapshot records the property as (#561). It binds and prints as this mapping
+    /// does, since <see cref="ConfigureParameter"/> and <see cref="GenerateNonNullSqlLiteral"/> take
+    /// the provider value too.
+    /// </summary>
+    internal RelationalTypeMapping ForProviderType()
+        => new ValueRangeTypeMapping<TRange, T>(
+            new RelationalTypeMappingParameters(new CoreTypeMappingParameters(typeof(NpgsqlRange<T>)), StoreType),
+            _toStore, _infinityText);
+
     /// <inheritdoc />
     protected override void ConfigureParameter(DbParameter parameter)
     {

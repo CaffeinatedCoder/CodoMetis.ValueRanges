@@ -1561,24 +1561,25 @@
     ]
   },
   {
-    "id": "E92-custom-range-maprange-for-migrations",
-    "source": "docs/efcore.md#map-a-custom-range-type-for-migrations",
-    "quote": "With the call, `migrations add` works every time for a `TimeRange`, `Float64Range` or `Float32Range` column. Without it, the first migration is scaffolded, and the next one that changes anything fails (`NullReferenceException`) and writes no migration.",
-    "claim": "With HasPostgresRange, UseValueRanges() and MapRange<TElement>(\"<range type>\") for timerange, float8range and float4range, the snapshot `migrations add` scaffolds for a model with a TimeRange, Float64Range or Float32Range column differs from the model in nothing, as the source and as the target of EF Core's diff; without MapRange the diff with the snapshot as its target throws NullReferenceException in EF Core's relational assembly (#561). With MapRange the model's own property keeps this package's mapping and the first migration's SQL is the same as without it.",
+    "id": "E92-custom-range-migrations-need-no-extra-call",
+    "source": "docs/efcore.md#use-migrations-with-a-custom-range-type",
+    "quote": "`migrations add` works every time for a `TimeRange`, `Float64Range` or `Float32Range` column, and for a `RangeSet` column of these types.",
+    "claim": "With HasPostgresRange and UseValueRanges() alone, the snapshot `migrations add` scaffolds for a model with a column of a custom range type (TimeRange, Float64Range, Float32Range) or of its RangeSet differs from the model in nothing, as the source and as the target of EF Core's diff, because this package maps the provider's type (NpgsqlRange<T>, NpgsqlRange<T>[]) with the custom range and multirange store type (#561). A column declared as that provider type stores, loads and compares on PostgreSQL 16 and 18. The custom types are discovered from the registry; a built-in range stays Npgsql's mapping.",
     "oracle": "claim",
     "surfaces": [
       "NpgsqlValueRangesDbContextOptionsBuilderExtensions.UseValueRanges"
     ],
     "heldBy": [
-      "CustomRangeSnapshotTests"
+      "CustomRangeSnapshotTests",
+      "ProviderTypedCustomRangeTests"
     ]
   },
   {
-    "id": "E93-custom-range-set-snapshot-fails-with-maprange-too",
-    "source": "docs/efcore.md#map-a-custom-range-type-for-migrations",
-    "quote": "For a `RangeSet<TimeRange, TimeOnly>`, `RangeSet<Float64Range, double>` or `RangeSet<Float32Range, float>` column, the second `migrations add` fails with or without `MapRange`.",
-    "claim": "For a RangeSet column over TimeRange, Float64Range or Float32Range (timemultirange, float8multirange, float4multirange), the diff with the scaffolded snapshot as its target throws NullReferenceException with and without MapRange, because Npgsql's provider builds no multirange mapping over a range it knows through MapRange (#561). A built-in range column (DateRange) and its snapshot differ in nothing without any call.",
-    "oracle": "exception",
+    "id": "E93-maprange-beside-usevalueranges-changes-nothing",
+    "source": "docs/efcore.md#use-migrations-with-a-custom-range-type",
+    "quote": "With it, the migration and the database are the same, and your properties keep this package's mapping.",
+    "claim": "With MapRange for every custom range type beside UseValueRanges(), a model and its own snapshot differ in nothing both ways for the range and the range set columns, the first migration's SQL is the same as without the call, and the model's own property is mapped as this package's range type.",
+    "oracle": "claim",
     "surfaces": [
       "NpgsqlValueRangesDbContextOptionsBuilderExtensions.UseValueRanges"
     ],
