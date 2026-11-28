@@ -41,13 +41,14 @@ public sealed class NullableOperandPairProbeTests
     {
         ContainerLifecycle.RequireServer();
 
-        (string Name, DateRange? Range, RangeSet<DateRange, DateOnly>? Set, StringSet? Tags)[] values =
+        (string Name, DateRange? Range, RangeSet<DateRange, DateOnly>? Set, StringSet? Tags, Int32Range? Span)[] values =
         [
-            ("null", null, null, null),
-            ("[1,10]", Days(1, 10), Blocks(Days(1, 10)), StringSet.From(["a"])),
-            ("empty", DateRange.Empty, Blocks(), StringSet.Empty),
-            ("(,)", DateRange.Infinite, Blocks(DateRange.Infinite), StringSet.From(["a", "b"])),
-            ("[20,)", DateRange.CreateUnboundedEnd(March(20), true), Blocks(Days(20, 25), DateRange.CreateUnboundedEnd(March(27), true)), StringSet.From(["b"]))
+            ("null", null, null, null, null),
+            ("[1,10]", Days(1, 10), Blocks(Days(1, 10)), StringSet.From(["a"]), Int32Range.CreateFinite(1, 10, true, true)),
+            ("empty", DateRange.Empty, Blocks(), StringSet.Empty, Int32Range.Empty),
+            ("(,)", DateRange.Infinite, Blocks(DateRange.Infinite), StringSet.From(["a", "b"]), Int32Range.Infinite),
+            ("[20,)", DateRange.CreateUnboundedEnd(March(20), true), Blocks(Days(20, 25), DateRange.CreateUnboundedEnd(March(27), true)), StringSet.From(["b"]),
+             Int32Range.CreateUnboundedEnd(20))
         ];
         DateOnly?[] days   = [null, March(3), March(7), March(20), March(31)];
         string?[]   labels = [null, "a", "b", "c", "a"];
@@ -65,7 +66,8 @@ public sealed class NullableOperandPairProbeTests
                 seed.Rows.Add(new PairRow
                 {
                     Id = id, Flag = (a + b) % 2 == 0, Day = days[(a + 2 * b) % days.Length], Label = labels[(2 * a + b) % labels.Length],
-                    A = values[a].Range, B = values[b].Range, SetA = values[a].Set, SetB = values[b].Set, TagsA = values[a].Tags, TagsB = values[b].Tags
+                    A = values[a].Range, B = values[b].Range, SetA = values[a].Set, SetB = values[b].Set, TagsA = values[a].Tags, TagsB = values[b].Tags,
+                    N = values[a].Span, M = values[b].Span
                 });
             }
 
@@ -102,6 +104,7 @@ public sealed class NullableOperandPairProbeTests
         // does not reach, the conditional and the coalesce, are kept for them.
         var calls = Calls(Slot, operands => operands.Count > 1 || operands[0].Name.StartsWith('('));
         calls.AddRange(EqualityAndOrder(Column));
+        calls.AddRange(Forms(nameof(PairRow.N), nameof(PairRow.M)).SelectMany(BoundsOfAnIntegerRange));
 
         var failures     = new List<string>();
         var untranslated = new HashSet<string>();
@@ -150,6 +153,27 @@ public sealed class NullableOperandPairProbeTests
         }
     }
 
+    /// <summary>
+    /// <c>LowerBound()</c> and <c>UpperBound()</c> of an <see cref="Int32Range"/> operand, the one place
+    /// these sweeps leave the <see cref="DateRange"/> family (#544).
+    /// </summary>
+    /// <remarks>
+    /// A bound of a date range is <c>CASE WHEN … THEN … ELSE lower(x) END</c> since #489, and EF Core tests
+    /// a <c>CASE</c> for NULL as written. A bound of an integer range is <c>lower(x)</c> itself, which EF
+    /// Core rewrites by what the function declares: declared NULL only for a NULL argument,
+    /// <c>lower(x) IS NULL</c> becomes <c>x IS NULL</c>, and the rows holding <c>empty</c> or an unbounded
+    /// range are lost. Only this operand shows that declaration to the sweep.
+    /// </remarks>
+    private static IEnumerable<Call> BoundsOfAnIntegerRange(Operand operand)
+    {
+        foreach (var name in new[] { nameof(RangeExtensions.LowerBound), nameof(RangeExtensions.UpperBound) })
+        {
+            var bound = typeof(RangeExtensions).GetMethods().Single(m => m.Name == name && m.GetGenericArguments().Length == 1)
+                                               .MakeGenericMethod(typeof(int));
+            yield return new Call($"{operand.Name}.{name}()", Expression.Call(bound, operand.Value));
+        }
+    }
+
     public sealed class PairRow
     {
         public int Id { get; set; }
@@ -171,6 +195,10 @@ public sealed class NullableOperandPairProbeTests
         public StringSet? TagsA { get; set; }
 
         public StringSet? TagsB { get; set; }
+
+        public Int32Range? N { get; set; }
+
+        public Int32Range? M { get; set; }
     }
 
     private sealed class PairContext(string connectionString) : DbContext

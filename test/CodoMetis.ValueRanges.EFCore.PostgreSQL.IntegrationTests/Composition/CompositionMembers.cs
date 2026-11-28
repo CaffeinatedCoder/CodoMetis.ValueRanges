@@ -16,7 +16,10 @@ internal sealed record Call(string Name, Expression Body)
 /// The members of the library a query can call, discovered rather than listed, closed over one family:
 /// <see cref="DateRange"/>, its <see cref="RangeSet{TRange,T}"/> and <see cref="StringSet"/>. The
 /// composition sweeps vary how a call is composed (the join, the operands' nullability, the quantifier,
-/// the execution, the aggregate), not the type; the type axis is the other sweeps'.
+/// the execution, the aggregate), not the type; the type axis is the other sweeps'. One exception:
+/// <c>NullableOperandPairProbeTests</c> and <c>FilteredAggregateProbeTests</c> also read the bounds of an
+/// <see cref="Int32Range"/>, because a date bound is a <c>CASE</c> that hides what <c>lower()</c> and
+/// <c>upper()</c> are declared as (#544).
 /// </summary>
 /// <remarks>
 /// Every public method of <see cref="RangeExtensions"/>, of <see cref="RangeSet{TRange,T}"/> (with its

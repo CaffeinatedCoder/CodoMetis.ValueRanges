@@ -30,6 +30,12 @@ namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
 /// consumption of NULL there. An ordering by a bound puts the groups without it where PostgreSQL puts
 /// NULLs (claim E72).
 /// </para>
+/// <para>
+/// The aggregates over <see cref="AggregateRow.Span"/>, an <see cref="Int32Range"/> holding the same
+/// shapes, are consumed by <c>LowerBound()</c> and <c>UpperBound()</c> only (#544). A bound of a date
+/// range is a <c>CASE</c> since #489, which EF Core tests for NULL as written; a bound of an integer
+/// range is <c>lower(x)</c> itself, so only there does the sweep see what the function is declared as.
+/// </para>
 /// </remarks>
 [TestClass]
 public sealed class FilteredAggregateProbeTests
@@ -37,6 +43,8 @@ public sealed class FilteredAggregateProbeTests
     private static DateOnly March(int day) => new(2026, 3, day);
 
     private static DateRange Days(int from, int to) => DateRange.CreateFinite(March(from), March(to), true, true);
+
+    private static Int32Range Span(int from, int to) => Int32Range.CreateFinite(from, to, true, true);
 
     private static readonly Dictionary<int, string> Names = new()
     {
@@ -49,15 +57,15 @@ public sealed class FilteredAggregateProbeTests
     {
         ContainerLifecycle.RequireServer();
 
-        (int Key, DateRange? Period, int Weight)[] inputs =
+        (int Key, DateRange? Period, Int32Range? Span, int Weight)[] inputs =
         [
-            (1, Days(1, 10), 1), (1, Days(5, 15), 1),
-            (2, Days(1, 10), 0), (2, Days(20, 25), -1),
-            (3, null, 1), (3, null, 1),
-            (4, DateRange.Empty, 1), (4, Days(3, 8), 1),
-            (5, DateRange.Infinite, 1), (5, Days(5, 8), 0),
-            (6, null, 1), (6, Days(3, 8), 1),
-            (7, DateRange.Empty, 1)
+            (1, Days(1, 10), Span(1, 10), 1), (1, Days(5, 15), Span(5, 15), 1),
+            (2, Days(1, 10), Span(1, 10), 0), (2, Days(20, 25), Span(20, 25), -1),
+            (3, null, null, 1), (3, null, null, 1),
+            (4, DateRange.Empty, Int32Range.Empty, 1), (4, Days(3, 8), Span(3, 8), 1),
+            (5, DateRange.Infinite, Int32Range.Infinite, 1), (5, Days(5, 8), Span(5, 8), 0),
+            (6, null, null, 1), (6, Days(3, 8), Span(3, 8), 1),
+            (7, DateRange.Empty, Int32Range.Empty, 1)
         ];
 
         var connectionString = await CompositionDatabase.Create("filtered_aggregate");
@@ -67,7 +75,7 @@ public sealed class FilteredAggregateProbeTests
             seed.Keys.AddRange(Names.Keys.Select(key => new AggregateKey { Id = key }));
             seed.Rows.AddRange(inputs.Select((input, index) => new AggregateRow
             {
-                Id = index + 1, GroupKey = input.Key, Weight = input.Weight, Period = input.Period,
+                Id = index + 1, GroupKey = input.Key, Weight = input.Weight, Period = input.Period, Span = input.Span,
                 Blocks = input.Period is null ? null : RangeSet<DateRange, DateOnly>.From(input.Period)
             }));
             await seed.SaveChangesAsync();
@@ -136,7 +144,8 @@ public sealed class FilteredAggregateProbeTests
                     foreach (var item in joined.OrderBy(p => p.Id).Where(p => !Equals(p.Value, expected[p.Id].Value) && expected[p.Id].Known))
                         failures.Add($"{name} [LeftJoin GroupBy] Select, key {Names[item.Id]}: server {CompositionRunner.Show(item.Value)}, memory {CompositionRunner.Show(expected[item.Id].Value)}");
 
-                    if (consumption.Name is ".LowerBound()" or ".UpperBound()")
+                    // The ordering compares the keys as dates, so it stays with the date family.
+                    if (consumption.Name is ".LowerBound()" or ".UpperBound()" && consumption.Body.Type == typeof(DateOnly?))
                         await Order(context, name, aggregate, filter, consumption, expected, grouped.Select(p => p.Id).ToList(), failures);
 
                     judged++;
@@ -249,6 +258,12 @@ public sealed class FilteredAggregateProbeTests
                          r => r.Blocks, values => values.Cast<RangeSet<DateRange, DateOnly>>().RangeAgg());
         yield return new(nameof(AggregateRow.Blocks), OverSets(nameof(RangeAggregateExtensions.RangeIntersectAgg)), SetType,
                          r => r.Blocks, values => values.Cast<RangeSet<DateRange, DateOnly>>().RangeIntersectAgg());
+
+        // Outside the family, for the bounds alone (BoundsOfAnIntegerAggregate).
+        yield return new(nameof(AggregateRow.Span), Over(nameof(RangeAggregateExtensions.RangeAgg), typeof(Int32Range)), typeof(RangeSet<Int32Range, int>),
+                         r => r.Span, values => values.Cast<Int32Range>().RangeAgg());
+        yield return new(nameof(AggregateRow.Span), Over(nameof(RangeAggregateExtensions.RangeIntersectAgg), typeof(Int32Range)), typeof(Int32Range),
+                         r => r.Span, values => values.Cast<Int32Range>().RangeIntersectAgg());
     }
 
     /// <summary>
@@ -267,6 +282,12 @@ public sealed class FilteredAggregateProbeTests
 
     private static IEnumerable<Consumption> Consumptions(Type result)
     {
+        if (result != RangeType && result != SetType)
+        {
+            foreach (var bound in BoundsOfAnIntegerAggregate(result)) yield return bound;
+            yield break;
+        }
+
         var a        = Expression.Parameter(result, "a");
         var infinite = result == RangeType ? (Expression)Captured(DateRange.Infinite) : Captured(RangeSet<DateRange, DateOnly>.Infinite);
 
@@ -286,6 +307,23 @@ public sealed class FilteredAggregateProbeTests
 
         foreach (var call in Calls(Slot, operands => operands[0].Value == a && operands.Count <= 2))
             yield return new(call.Name, a, call.Body);
+    }
+
+    /// <summary>
+    /// <c>LowerBound()</c> and <c>UpperBound()</c> of an aggregate over <see cref="Int32Range"/>, whose
+    /// <c>lower()</c> and <c>upper()</c> reach EF Core unwrapped (#544).
+    /// </summary>
+    private static IEnumerable<Consumption> BoundsOfAnIntegerAggregate(Type result)
+    {
+        var a = Expression.Parameter(result, "a");
+        foreach (var name in new[] { nameof(RangeExtensions.LowerBound), nameof(RangeExtensions.UpperBound) })
+        {
+            Expression bound = result == typeof(Int32Range)
+                ? Expression.Call(typeof(RangeExtensions).GetMethods().Single(m => m.Name == name && m.GetGenericArguments().Length == 1)
+                                                         .MakeGenericMethod(typeof(int)), a)
+                : Expression.Call(a, result.GetMethod(name, Type.EmptyTypes)!);
+            yield return new($".{name}()", a, bound);
+        }
     }
 
     public sealed class AggregateKey
@@ -312,6 +350,8 @@ public sealed class FilteredAggregateProbeTests
         public DateRange? Period { get; set; }
 
         public RangeSet<DateRange, DateOnly>? Blocks { get; set; }
+
+        public Int32Range? Span { get; set; }
     }
 
     private sealed class AggregateContext(string connectionString) : DbContext
