@@ -86,6 +86,9 @@ internal interface IRangeTypeDefinition
     /// <summary>The <c>TRange.Empty</c> singleton, untyped.</summary>
     object EmptyRange { get; }
 
+    /// <summary>The <c>RangeSet&lt;TRange, T&gt;.Empty</c> singleton, untyped: <c>'{}'</c>, what a value set with no elements bridges to (#487).</summary>
+    object EmptyRangeSet { get; }
+
     /// <summary>The <c>RangeSet&lt;TRange, T&gt;.Infinite</c> singleton, untyped.</summary>
     object InfiniteRangeSet { get; }
 }

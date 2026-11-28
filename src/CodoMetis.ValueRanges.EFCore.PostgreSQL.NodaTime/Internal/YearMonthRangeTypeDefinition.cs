@@ -68,6 +68,8 @@ internal sealed class YearMonthRangeTypeDefinition : IRangeTypeDefinition
 
     public object EmptyRange => YearMonthRange.Empty;
 
+    public object EmptyRangeSet => RangeSet<YearMonthRange, YearMonth>.Empty;
+
     public object InfiniteRangeSet => RangeSet<YearMonthRange, YearMonth>.Infinite;
 }
 

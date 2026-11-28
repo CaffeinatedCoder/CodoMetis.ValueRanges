@@ -41,6 +41,9 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 ///   <c>Union</c> is <c>array_cat</c> (the function form of <c>||</c>) and the other three are not
 ///   translated.</item>
 ///   <item><c>Count</c> / <c>IsEmpty</c> — <c>cardinality</c>.</item>
+///   <item><c>ToRangeSet()</c> on the five discrete sets — a placeholder <see cref="ValueSetSqlGuard"/>
+///   expands into <c>range_agg</c> over the one-element range of each value (#487). The reverse
+///   conversions (<c>ToInt32Set()</c> and its siblings) enumerate, and run in memory.</item>
 /// </list>
 /// Set equality (<c>==</c>) needs no translator: EF translates scalar-mapped equality to
 /// <c>=</c> itself, which matches set equality exactly when all writers canonicalize.
@@ -83,6 +86,9 @@ internal sealed class ValueSetsMethodCallTranslator(
         IDiagnosticsLogger<DbLoggerCategory.Query> logger
     )
     {
+        if (SetTypeRegistry.IsRangeBridgeDeclaringType(method.DeclaringType))
+            return TranslateRangeBridge(method, arguments);
+
         // The switch below is the name filter: anything it does not recognize falls through to
         // null, so no separate set of known names is needed.
         if (method.DeclaringType != typeof(ValueSetExtensions))
@@ -211,6 +217,61 @@ internal sealed class ValueSetsMethodCallTranslator(
             default:
                 return null;
         }
+    }
+
+    /// <summary>
+    /// <c>set.ToRangeSet()</c> on a discrete value set (#487): <c>CASE WHEN set IS NULL THEN NULL ELSE
+    /// &lt;placeholder&gt;(set) END</c>, typed as the multirange of the range over the set's elements.
+    /// <see cref="ValueSetSqlGuard"/> builds the placeholder as <c>range_agg</c> over the one-element range
+    /// of each value, for the reason it builds canonical form: the subquery needs an alias, and a translator
+    /// has none to give.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The classes that declare the bridge are registered (<see cref="SetTypeRegistry.RegisterRangeBridgeExtensions"/>),
+    /// so the name alone never decides. Within one, <c>ToRangeSet</c> is the only direction that translates:
+    /// <c>ToInt32Set()</c> and its siblings enumerate a multirange that may be unbounded (#407), and are
+    /// declined, which leaves them to run in memory.
+    /// </para>
+    /// <para>
+    /// The operand is mapped as the set type the overload declares, and the result as the multirange the
+    /// overload returns. An overload over anything else, or one whose range is over another element type or
+    /// a continuous one, has no arm and is refused (#295).
+    /// </para>
+    /// <para>
+    /// A NULL set bridges to NULL, as EF Core's own value-producing members answer over NULL (#360). The
+    /// placeholder is reached only with a non-NULL set and never returns NULL (the empty set is <c>'{}'</c>),
+    /// so it is declared as never NULL and as propagating nothing, as <see cref="NullOverNullOperand"/> is.
+    /// </para>
+    /// </remarks>
+    private SqlExpression? TranslateRangeBridge(MethodInfo method, IReadOnlyList<SqlExpression> arguments)
+    {
+        if (method.Name != nameof(ValueSetRangeExtensions.ToRangeSet))
+            return null;
+
+        if (method.GetParameters() is not [{ ParameterType: var declared }] || arguments is not [var operand])
+            throw MissingArm.For(method);
+
+        if (!SetTypeRegistry.TryGetByClrType(declared, out var set)
+         || !RangeTypeRegistry.TryGetByClrType(method.ReturnType, out var range, out var isRangeSet)
+         || !isRangeSet || !range.IsDiscrete || range.ElementClrType != set.ElementClrType)
+            throw MissingArm.For(method, declared);
+
+        var mapped = sqlExpressionFactory.ApplyTypeMapping(Unwrap(operand), set.SetTypeMapping);
+
+        return sqlExpressionFactory.Case(
+            [
+                new CaseWhenClause(
+                    sqlExpressionFactory.IsNull(mapped),
+                    sqlExpressionFactory.Constant(null, range.RangeSetClrType, range.RangeSetTypeMapping))
+            ],
+            sqlExpressionFactory.Function(
+                ValueSetSqlGuard.RangeBridge,
+                [mapped],
+                nullable: false,
+                argumentsPropagateNullability: [false],
+                range.RangeSetClrType,
+                range.RangeSetTypeMapping));
     }
 
     /// <summary>
