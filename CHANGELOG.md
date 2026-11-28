@@ -13,6 +13,10 @@ has the rules.
 
 ## [11.0.0-preview.2]
 
+### Added
+
+- EF Core: `ToRangeSet()` on `Int32Set`, `Int64Set`, `DateSet`, `LocalDateSet` and `YearMonthSet` runs as SQL, so a set column can go under the range operators. A final `Select` runs it in the database too, where a set holding `int.MaxValue` or `long.MaxValue` fails with `integer out of range` ([Ask a range question of a set](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/efcore.md#ask-a-range-question-of-a-set-with-torangeset)).
+
 ## [11.0.0-preview.1] — 2026-11-28
 
 The first preview of the 11 line: the same public API as 10.4.0, on .NET 11. Nothing was removed or renamed. The 10.x line stays on .NET 10 ([Branches and releases](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/CONTRIBUTING.md#branches-and-releases)).
