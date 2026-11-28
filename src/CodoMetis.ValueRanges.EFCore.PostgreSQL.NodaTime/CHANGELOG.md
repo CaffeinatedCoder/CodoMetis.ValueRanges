@@ -5,7 +5,9 @@ covers all four packages, which share one version number and release together.
 
 ## [10.5.0]
 
-No change in this package.
+### Added
+
+- EF Core: `ToRangeSet()` on `LocalDateSet` and `YearMonthSet` runs as SQL, so a set column can go under the range operators, as in `r.Holidays.ToRangeSet().IsContainedBy(r.Period)`. It gives the range set memory gives, and a `YearMonthSet` element covers its whole month ([Ask a range question of a set](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/efcore.md#ask-a-range-question-of-a-set-with-torangeset)).
 
 ## [10.4.0] — 2026-10-26
 

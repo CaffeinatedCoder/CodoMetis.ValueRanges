@@ -590,7 +590,7 @@
     "id": "E31-range-client-side-only-operations",
     "source": "docs/efcore.md#what-runs-where",
     "quote": "**Runs in memory only.** These compute the right answer in memory. In a predicate they fail translation, and in the final projection EF runs them in memory instead:",
-    "claim": "Length (on every range type but Int32Range and Int64Range), Values(), Values(step), Split, Clamp (on a DateTimeRange with a DateTime stored as timestamp with time zone, which GREATEST and LEAST would compare through the session's time zone), Shift, Expand, ToRangeSet()/ToInt32Set(), the set indexer and Compare on RangeLowerBoundComparer, RangeSet.LowerBoundComparer and any IComparer of ranges or sets (decided by the operands, so also a comparer declared over IRange<T>, the non-generic IComparer and a comparer of value sets), and any other Compare(x, y) over ranges or sets (a static one, or one on a class that is no comparer, running the method called rather than IComparer<T>.Compare) each throw an EF translation exception inside a Where (an OrderBy for the comparer) and evaluate on the client with the in-memory answer inside a Select.",
+    "claim": "Length (on every range type but Int32Range and Int64Range), Values(), Values(step), Split, Clamp (on a DateTimeRange with a DateTime stored as timestamp with time zone, which GREATEST and LEAST would compare through the session's time zone), Shift, Expand, ToInt32Set() and the other conversions from a RangeSet to a value set, the set indexer and Compare on RangeLowerBoundComparer, RangeSet.LowerBoundComparer and any IComparer of ranges or sets (decided by the operands, so also a comparer declared over IRange<T>, the non-generic IComparer and a comparer of value sets), and any other Compare(x, y) over ranges or sets (a static one, or one on a class that is no comparer, running the method called rather than IComparer<T>.Compare) each throw an EF translation exception inside a Where (an OrderBy for the comparer) and evaluate on the client with the in-memory answer inside a Select.",
     "oracle": "exception",
     "surfaces": [
       "*Range.Length",
@@ -599,7 +599,6 @@
       "RangeExtensions.Clamp",
       "*Range.Shift",
       "*Range.Expand",
-      "ValueSetRangeExtensions.ToRangeSet",
       "ValueSetRangeExtensions.ToInt32Set",
       "StringSet.Item",
       "RangeLowerBoundComparer.Compare"
@@ -1464,6 +1463,39 @@
     "heldBy": [
       "StringSetCollationTests",
       "StringSetCollationIntegrationTests"
+    ]
+  },
+  {
+    "id": "E90-set-to-range-set-runs-as-sql",
+    "source": "docs/efcore.md#ask-a-range-question-of-a-set-with-torangeset",
+    "quote": "`ToRangeSet()` runs in the database. You get the `RangeSet` that holds exactly the set's values, with each run of consecutive values merged into one range, as in memory.",
+    "claim": "ToRangeSet() on Int32Set, Int64Set, DateSet, LocalDateSet and YearMonthSet runs as SQL, COALESCE((SELECT range_agg(<range>(vrN.x, vrN.x, '[]')) FROM unnest(set) AS vrN(x) WHERE vrN.x IS NOT NULL), '{}') built after EF Core's alias pass inside CASE WHEN set IS NULL THEN NULL, and matches memory over every subset of six or seven points stored canonical, out of order and twice, and with a NULL element: projected, compared by the server with the multirange memory computed and EF Core stored, counted, under Contains for each point and its neighbours, IsContainedBy, Overlaps and IsEmpty, over a server-computed Union, NULL exactly where a nullable column is, and stored by ExecuteUpdate; a YearMonthSet element spans its month and 9999-12 ends at infinity as a stored YearMonthRange does; without the decorated processor the SQL names the placeholder and no range_agg; the conversions from a RangeSet to a set stay untranslated.",
+    "oracle": "differential",
+    "surfaces": [
+      "ValueSetRangeExtensions.ToRangeSet",
+      "NodaTimeValueSetRangeExtensions.ToRangeSet"
+    ],
+    "heldBy": [
+      "RangeBridgeParityTests",
+      "RangeBridgeTranslationTests",
+      "NodaRangeBridgeTranslationTests",
+      "SqlGuardRegistrationTests",
+      "TranslationSupportProbeTests"
+    ]
+  },
+  {
+    "id": "E91-set-to-range-set-at-the-domain-boundary",
+    "source": "docs/efcore.md#ask-a-range-question-of-a-set-with-torangeset",
+    "quote": "**A set that holds `int.MaxValue` or `long.MaxValue` fails in the database.** PostgreSQL raises `integer out of range` (`PostgresException`, `22003`).",
+    "claim": "ToRangeSet() in SQL over an Int32Set or Int64Set holding the maximum raises 22003, as saving the RangeSet memory returns does, and one below the maximum bridges; over a DateSet or LocalDateSet holding an extreme alone the result is = the stored value memory computed, and beside its neighbour it counts 2 in SQL and is not = the merged value while the loaded value, Contains and the single-extreme rows equal memory's; over a YearMonthSet holding -9998-01 Count and Contains equal memory's, the value fails to load with InvalidOperationException and saving memory's result raises 22008; with Npgsql.DisableDateTimeInfinityConversions the maximum merges with its neighbour, Count, Contains and = against memory's value agree, the value fails to load with ArgumentOutOfRangeException, the minimum loads as memory computes it, and 9999-12 steps to 10000-01-01 with no infinity arm in the SQL.",
+    "oracle": "differential",
+    "surfaces": [
+      "ValueSetRangeExtensions.ToRangeSet",
+      "NodaTimeValueSetRangeExtensions.ToRangeSet"
+    ],
+    "heldBy": [
+      "RangeBridgeParityTests",
+      "RangeBridgeInfinityDisabledTests"
     ]
   },
   {
