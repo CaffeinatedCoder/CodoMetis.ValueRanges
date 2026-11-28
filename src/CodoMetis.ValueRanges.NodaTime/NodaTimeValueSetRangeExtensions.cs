@@ -16,15 +16,15 @@ public static class NodaTimeValueSetRangeExtensions
     /// <summary>
     /// Collapses runs of consecutive dates into ranges. The empty set becomes the empty range set.
     /// </summary>
-    public static RangeSet<LocalDateRange, LocalDate> ToRangeSet(this LocalDateSet set)
-        => SetRangeBridge.ToRangeSet<LocalDateRange, LocalDate>(set.Values);
+    public static LocalDateRangeSet ToRangeSet(this LocalDateSet set)
+        => SetRangeBridge.ToRangeSet<LocalDateRangeSet, LocalDateRange, LocalDate>(set.Values);
 
     /// <summary>
     /// Collapses runs of consecutive months into ranges: the twelve months of a year become one
     /// <c>[2024-01, 2024-12]</c> range. The empty set becomes the empty range set.
     /// </summary>
-    public static RangeSet<YearMonthRange, YearMonth> ToRangeSet(this YearMonthSet set)
-        => SetRangeBridge.ToRangeSet<YearMonthRange, YearMonth>(set.Values);
+    public static YearMonthRangeSet ToRangeSet(this YearMonthSet set)
+        => SetRangeBridge.ToRangeSet<YearMonthRangeSet, YearMonthRange, YearMonth>(set.Values);
 
     /// <summary>
     /// Expands every range to the dates it contains, both bounds included.
@@ -32,7 +32,7 @@ public static class NodaTimeValueSetRangeExtensions
     /// <exception cref="NotSupportedException">
     /// The set is unbounded on either side, so the expansion would not terminate.
     /// </exception>
-    public static LocalDateSet ToLocalDateSet(this RangeSet<LocalDateRange, LocalDate> ranges)
+    public static LocalDateSet ToLocalDateSet(this LocalDateRangeSet ranges)
         => LocalDateSet.From(SetRangeBridge.ToValues(ranges));
 
     /// <summary>
@@ -41,6 +41,6 @@ public static class NodaTimeValueSetRangeExtensions
     /// <exception cref="NotSupportedException">
     /// The set is unbounded on either side, so the expansion would not terminate.
     /// </exception>
-    public static YearMonthSet ToYearMonthSet(this RangeSet<YearMonthRange, YearMonth> ranges)
+    public static YearMonthSet ToYearMonthSet(this YearMonthRangeSet ranges)
         => YearMonthSet.From(SetRangeBridge.ToValues(ranges));
 }

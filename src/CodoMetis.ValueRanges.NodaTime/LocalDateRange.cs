@@ -31,7 +31,8 @@ namespace CodoMetis.ValueRanges;
 [DebuggerDisplay("{ToString(),nq}")]
 [JsonConverter(typeof(RangeJsonConverter<LocalDateRange, LocalDate>))]
 [TypeConverter(typeof(RangeTypeConverter<LocalDateRange, LocalDate>))]
-public abstract partial record LocalDateRange : IRange<LocalDate>, IRangeFactory<LocalDateRange, LocalDate>
+public abstract partial record LocalDateRange
+    : IRange<LocalDate>, IRangeFactory<LocalDateRange, LocalDate>, IRangeSetProducer<LocalDateRange, LocalDate, LocalDateRangeSet>
 {
     private LocalDateRange()
     {
@@ -384,7 +385,7 @@ public abstract partial record LocalDateRange : IRange<LocalDate>, IRangeFactory
     /// </summary>
     /// <remarks>
     /// The pieces are adjacent and hold exactly the values of the range, so
-    /// <c>RangeSet.From(range.Split(step))</c> is the range itself. The last piece is clipped to the range's end and keeps the range's upper bound. Each boundary is counted from the range's start, so a split by months keeps the start's day where the calendar has it: from January 31, the pieces start on February 28, March 31 and April 30.
+    /// <c>LocalDateRangeSet.From(range.Split(step))</c> is the range itself. The last piece is clipped to the range's end and keeps the range's upper bound. Each boundary is counted from the range's start, so a split by months keeps the start's day where the calendar has it: from January 31, the pieces start on February 28, March 31 and April 30.
     /// The empty range yields nothing. This runs in memory only; an EF Core
     /// query doesn't translate it.
     /// </remarks>

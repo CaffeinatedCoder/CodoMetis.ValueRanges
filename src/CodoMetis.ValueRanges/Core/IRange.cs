@@ -10,7 +10,7 @@ namespace CodoMetis.ValueRanges.Core;
 public interface IRange<T> where T : struct, IComparable<T>, IEquatable<T>
 {
     /// <summary>
-    /// Checks a scalar operand (<c>Contains(T)</c>, <c>Clamp(T)</c>, <c>RangeSet.Contains(T)</c>)
+    /// Checks a scalar operand (<c>Contains(T)</c>, <c>Clamp(T)</c>, a range set's <c>Contains(T)</c>)
     /// against the values the type accepts as a bound, so an element the factories refuse is refused
     /// as an operand too, loudly, rather than answered.
     /// </summary>

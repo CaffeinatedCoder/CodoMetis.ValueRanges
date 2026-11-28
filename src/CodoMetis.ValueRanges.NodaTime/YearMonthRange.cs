@@ -32,7 +32,8 @@ namespace CodoMetis.ValueRanges;
 [DebuggerDisplay("{ToString(),nq}")]
 [JsonConverter(typeof(RangeJsonConverter<YearMonthRange, YearMonth>))]
 [TypeConverter(typeof(RangeTypeConverter<YearMonthRange, YearMonth>))]
-public abstract partial record YearMonthRange : IRange<YearMonth>, IRangeFactory<YearMonthRange, YearMonth>
+public abstract partial record YearMonthRange
+    : IRange<YearMonth>, IRangeFactory<YearMonthRange, YearMonth>, IRangeSetProducer<YearMonthRange, YearMonth, YearMonthRangeSet>
 {
     private YearMonthRange()
     {
@@ -331,7 +332,7 @@ public abstract partial record YearMonthRange : IRange<YearMonth>, IRangeFactory
     /// </summary>
     /// <remarks>
     /// The pieces are adjacent and hold exactly the values of the range, so
-    /// <c>RangeSet.From(range.Split(step))</c> is the range itself. The last piece is clipped to the range's end and keeps the range's upper bound.
+    /// <c>YearMonthRangeSet.From(range.Split(step))</c> is the range itself. The last piece is clipped to the range's end and keeps the range's upper bound.
     /// The empty range yields nothing. This runs in memory only; an EF Core
     /// query doesn't translate it.
     /// </remarks>

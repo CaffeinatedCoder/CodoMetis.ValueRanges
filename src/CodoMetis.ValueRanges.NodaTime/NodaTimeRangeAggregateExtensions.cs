@@ -14,12 +14,12 @@ namespace CodoMetis.ValueRanges;
 public static class NodaTimeRangeAggregateExtensions
 {
     /// <summary>
-    /// Aggregates the ranges into a normalized <see cref="RangeSet{TRange,T}"/> —
+    /// Aggregates the ranges into a normalized range set —
     /// equivalent to the PostgreSQL <c>range_agg</c> aggregate. Overlapping and adjacent
     /// inputs are merged; empty inputs are dropped.
     /// </summary>
     /// <remarks>
-    /// An empty source yields <see cref="RangeSet{TRange,T}.Empty"/>. Note that PostgreSQL
+    /// An empty source yields the empty set. Note that PostgreSQL
     /// aggregates return <c>NULL</c> over zero rows, so the translated SQL can materialize
     /// <see langword="null"/> where the in-memory operation returns the empty set.
     /// A <see langword="null"/> range is skipped, as PostgreSQL skips a <c>NULL</c> input, so a source
@@ -27,20 +27,20 @@ public static class NodaTimeRangeAggregateExtensions
     /// </remarks>
     /// <param name="source">The ranges to aggregate.</param>
     /// <returns>A normalized set covering every value of every input range.</returns>
-    public static RangeSet<LocalDateRange, LocalDate> RangeAgg(this IEnumerable<LocalDateRange> source)
-        => RangeSet<LocalDateRange, LocalDate>.From(WithoutNulls(source));
+    public static LocalDateRangeSet RangeAgg(this IEnumerable<LocalDateRange> source)
+        => LocalDateRangeSet.From(WithoutNulls(source));
 
     /// <inheritdoc cref="RangeAgg(IEnumerable{LocalDateRange})"/>
-    public static RangeSet<LocalDateTimeRange, LocalDateTime> RangeAgg(this IEnumerable<LocalDateTimeRange> source)
-        => RangeSet<LocalDateTimeRange, LocalDateTime>.From(WithoutNulls(source));
+    public static LocalDateTimeRangeSet RangeAgg(this IEnumerable<LocalDateTimeRange> source)
+        => LocalDateTimeRangeSet.From(WithoutNulls(source));
 
     /// <inheritdoc cref="RangeAgg(IEnumerable{LocalDateRange})"/>
-    public static RangeSet<InstantRange, Instant> RangeAgg(this IEnumerable<InstantRange> source)
-        => RangeSet<InstantRange, Instant>.From(WithoutNulls(source));
+    public static InstantRangeSet RangeAgg(this IEnumerable<InstantRange> source)
+        => InstantRangeSet.From(WithoutNulls(source));
 
     /// <inheritdoc cref="RangeAgg(IEnumerable{LocalDateRange})"/>
-    public static RangeSet<YearMonthRange, YearMonth> RangeAgg(this IEnumerable<YearMonthRange> source)
-        => RangeSet<YearMonthRange, YearMonth>.From(WithoutNulls(source));
+    public static YearMonthRangeSet RangeAgg(this IEnumerable<YearMonthRange> source)
+        => YearMonthRangeSet.From(WithoutNulls(source));
 
     /// <summary>
     /// Intersects all ranges of the sequence into a single range — equivalent to the

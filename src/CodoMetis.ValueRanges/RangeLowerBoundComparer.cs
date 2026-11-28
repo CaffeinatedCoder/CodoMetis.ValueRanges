@@ -5,12 +5,12 @@ namespace CodoMetis.ValueRanges;
 
 /// <summary>
 /// An <see cref="IComparer{TRange}"/> that orders ranges by their lower bound, matching the
-/// internal sort used by <see cref="RangeSet{TRange,T}.From(IEnumerable{TRange})"/> to establish the sorted,
+/// internal sort used by <see cref="IRangeSetFactory{TSet,TRange,T}.From(IEnumerable{TRange})"/> to establish the sorted,
 /// disjoint, non-adjacent invariant.
 /// </summary>
 /// <remarks>
 /// <para>
-/// Ordering rules (identical to <see cref="RangeSet{TRange,T}.LowerBoundComparer"/>):
+/// Ordering rules (identical to each set type's <c>LowerBoundComparer</c>, which is this instance):
 /// </para>
 /// <list type="bullet">
 ///   <item><description>
@@ -23,14 +23,14 @@ namespace CodoMetis.ValueRanges;
 ///   </description></item>
 ///   <item><description>
 ///   <see cref="IEmptyRange{T}"/> and <see cref="IInfinityRange{T}"/> are not expected as
-///   inputs: a <see cref="RangeSet{TRange,T}"/> never contains them as ordinary elements,
+///   inputs: a range set never contains them as ordinary elements,
 ///   and pre-sorting inputs that still contain them is the caller's responsibility (they
-///   are filtered out by <see cref="RangeSet{TRange,T}.From(IEnumerable{TRange})"/> before sorting).
+///   are filtered out by <see cref="IRangeSetFactory{TSet,TRange,T}.From(IEnumerable{TRange})"/> before sorting).
 ///   </description></item>
 /// </list>
 /// <para>
 /// Use this comparer to sort <see cref="List{TRange}"/>s the same way the set does, for
-/// example to pre-sort inputs before handing them to <see cref="RangeSet{TRange,T}.From(IEnumerable{TRange})"/>,
+/// example to pre-sort inputs before handing them to <see cref="IRangeSetFactory{TSet,TRange,T}.From(IEnumerable{TRange})"/>,
 /// or to compare two sequences of ranges structurally.
 /// </para>
 /// </remarks>

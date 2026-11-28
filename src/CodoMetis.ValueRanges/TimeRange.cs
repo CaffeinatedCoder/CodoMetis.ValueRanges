@@ -23,7 +23,7 @@ namespace CodoMetis.ValueRanges;
 /// </para>
 /// <para>
 /// A single range cannot cross midnight — a window such as 22:00–06:00 is two ranges,
-/// naturally represented as a <see cref="RangeSet{TRange,T}"/> of two elements.
+/// naturally represented as a <see cref="TimeRangeSet"/> of two elements.
 /// PostgreSQL's <c>time</c> additionally admits the special value <c>24:00:00</c>, which
 /// <see cref="TimeOnly"/> cannot represent; express "until end of day" as an unbounded end
 /// or an inclusive upper bound of <see cref="TimeOnly.MaxValue"/>.
@@ -32,7 +32,8 @@ namespace CodoMetis.ValueRanges;
 [DebuggerDisplay("{ToString(),nq}")]
 [JsonConverter(typeof(RangeJsonConverter<TimeRange, TimeOnly>))]
 [TypeConverter(typeof(RangeTypeConverter<TimeRange, TimeOnly>))]
-public abstract partial record TimeRange : IRange<TimeOnly>, IRangeFactory<TimeRange, TimeOnly>
+public abstract partial record TimeRange
+    : IRange<TimeOnly>, IRangeFactory<TimeRange, TimeOnly>, IRangeSetProducer<TimeRange, TimeOnly, TimeRangeSet>
 {
     private TimeRange()
     {
@@ -202,7 +203,7 @@ public abstract partial record TimeRange : IRange<TimeOnly>, IRangeFactory<TimeR
     /// </summary>
     /// <remarks>
     /// The pieces are adjacent and hold exactly the values of the range, so
-    /// <c>RangeSet.From(range.Split(step))</c> is the range itself. The last piece is clipped to the range's end and keeps the range's upper bound. On a continuous type each piece but the last is half-open, so a closed range ends in a closed piece rather than a single point.
+    /// <c>TimeRangeSet.From(range.Split(step))</c> is the range itself. The last piece is clipped to the range's end and keeps the range's upper bound. On a continuous type each piece but the last is half-open, so a closed range ends in a closed piece rather than a single point.
     /// The empty range yields nothing. This runs in memory only; an EF Core
     /// query doesn't translate it.
     /// </remarks>

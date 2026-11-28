@@ -47,7 +47,7 @@ public static class RangeExtensions
         /// </returns>
         /// <remarks>
         /// Before 10.0.0 this tested the variant, so the infinite range answered <see langword="false"/> while
-        /// <c>lower_inf('(,)')</c>, the EF Core translation and the one-element <see cref="RangeSet{TRange,T}"/>
+        /// <c>lower_inf('(,)')</c>, the EF Core translation and the one-element range set
         /// all answered <see langword="true"/>.
         /// </remarks>
         public bool IsUnboundedStart() => range is IUnboundedStartRange<T> or IInfinityRange<T>;
@@ -63,7 +63,7 @@ public static class RangeExtensions
         /// </returns>
         /// <remarks>
         /// Before 10.0.0 this tested the variant, so the infinite range answered <see langword="false"/> while
-        /// <c>upper_inf('(,)')</c>, the EF Core translation and the one-element <see cref="RangeSet{TRange,T}"/>
+        /// <c>upper_inf('(,)')</c>, the EF Core translation and the one-element range set
         /// all answered <see langword="true"/>.
         /// </remarks>
         public bool IsUnboundedEnd()   => range is IUnboundedEndRange<T> or IInfinityRange<T>;
@@ -210,7 +210,7 @@ public static class RangeExtensions
             // ∅ ⊆ S for every S. "Every value in other also belongs to this range" is vacuously
             // satisfied when other has no values, so there is nothing to check and no receiver
             // shape that can refuse — the empty receiver included, since ∅ ⊆ ∅. This is also what
-            // PostgreSQL's @> answers, and what Contains(RangeSet) has always answered by
+            // PostgreSQL's @> answers, and what a set's Contains(set) has always answered by
             // iterating zero elements; before 7.0.0 the single-range overload disagreed with both.
             if (other.IsEmpty()) return true;
 
@@ -566,7 +566,7 @@ public static class RangeExtensions
         /// always <see langword="true"/> when <paramref name="other"/> is empty, as the empty set is
         /// contained by every range, the empty range included.
         /// </returns>
-        public bool Contains(RangeSet<TRange, T> other) =>
+        public bool Contains(IRangeSet<TRange, T> other) =>
             range is not null && other is not null
          && (other.IsEmpty() || (range.Contains(other[0]) && range.Contains(other[^1])));
 
@@ -580,7 +580,7 @@ public static class RangeExtensions
         /// <see langword="true"/> if one element of <paramref name="other"/> contains this range;
         /// always <see langword="true"/> for the empty range.
         /// </returns>
-        public bool IsContainedBy(RangeSet<TRange, T> other) => other is not null && other.Contains(range);
+        public bool IsContainedBy(IRangeSet<TRange, T> other) => other is not null && other.Contains(range);
 
         /// <summary>
         /// Determines whether this range shares at least one value with <paramref name="other"/> —
@@ -589,7 +589,7 @@ public static class RangeExtensions
         /// </summary>
         /// <param name="other">The set to test against.</param>
         /// <returns><see langword="true"/> if some element of <paramref name="other"/> overlaps this range.</returns>
-        public bool Overlaps(RangeSet<TRange, T> other) => other is not null && other.Overlaps(range);
+        public bool Overlaps(IRangeSet<TRange, T> other) => other is not null && other.Overlaps(range);
 
         /// <summary>
         /// Determines whether this range ends strictly before <paramref name="other"/> begins — the
@@ -600,7 +600,7 @@ public static class RangeExtensions
         /// <see langword="true"/> if this range is strictly left of the first element of
         /// <paramref name="other"/>; always <see langword="false"/> when either is empty.
         /// </returns>
-        public bool IsStrictlyLeftOf(RangeSet<TRange, T> other) =>
+        public bool IsStrictlyLeftOf(IRangeSet<TRange, T> other) =>
             other is not null && !other.IsEmpty() && range.IsStrictlyLeftOf(other[0]);
 
         /// <summary>
@@ -612,7 +612,7 @@ public static class RangeExtensions
         /// <see langword="true"/> if this range is strictly right of the last element of
         /// <paramref name="other"/>; always <see langword="false"/> when either is empty.
         /// </returns>
-        public bool IsStrictlyRightOf(RangeSet<TRange, T> other) =>
+        public bool IsStrictlyRightOf(IRangeSet<TRange, T> other) =>
             other is not null && !other.IsEmpty() && range.IsStrictlyRightOf(other[^1]);
 
         /// <summary>
@@ -630,7 +630,7 @@ public static class RangeExtensions
         /// <see langword="true"/> if the upper bound of this range does not exceed the set's;
         /// always <see langword="false"/> when either is empty.
         /// </returns>
-        public bool DoesNotExtendRightOf(RangeSet<TRange, T> other) =>
+        public bool DoesNotExtendRightOf(IRangeSet<TRange, T> other) =>
             other is not null && !other.IsEmpty() && range.DoesNotExtendRightOf(other[^1]);
 
         /// <summary>
@@ -643,7 +643,7 @@ public static class RangeExtensions
         /// <see langword="true"/> if the lower bound of this range is not below the set's;
         /// always <see langword="false"/> when either is empty.
         /// </returns>
-        public bool DoesNotExtendLeftOf(RangeSet<TRange, T> other) =>
+        public bool DoesNotExtendLeftOf(IRangeSet<TRange, T> other) =>
             other is not null && !other.IsEmpty() && range.DoesNotExtendLeftOf(other[0]);
 
         /// <summary>
@@ -657,7 +657,7 @@ public static class RangeExtensions
         /// <see langword="true"/> if this range attaches seamlessly before or after the set;
         /// always <see langword="false"/> when either is empty or infinite.
         /// </returns>
-        public bool IsAdjacentTo(RangeSet<TRange, T> other) => other is not null && other.IsAdjacentTo(range);
+        public bool IsAdjacentTo(IRangeSet<TRange, T> other) => other is not null && other.IsAdjacentTo(range);
 
         /// <summary>
         /// Returns the smallest single range containing both this range and
@@ -761,10 +761,24 @@ public static class RangeExtensions
                 : other is IInfinityRange<T>
                     ? range
                     : range.IntersectWith<TRange>(other);
+    }
 
+    // -------------------------------------------------------------------------
+    // Set-producing extensions
+    //
+    // The receiver is the interface that names the set type, because that is where C# can read it
+    // from: type arguments are not inferred from constraints, so a block over TRange alone could
+    // not return Int32RangeSet for an Int32Range without the caller writing it (#275).
+    // -------------------------------------------------------------------------
+
+    extension<TRange, T, TSet>(IRangeSetProducer<TRange, T, TSet> range)
+        where TRange : IRangeFactory<TRange, T>, IRange<T>, IRangeSetProducer<TRange, T, TSet>
+        where TSet : IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
+        where T : struct, IComparable<T>, IEquatable<T>
+    {
         /// <summary>
         /// Returns the union of this range and <paramref name="other"/> as a normalized
-        /// <see cref="RangeSet{TRange, T}"/>.
+        /// range set.
         /// </summary>
         /// <remarks>
         /// <para>
@@ -785,12 +799,12 @@ public static class RangeExtensions
         /// <returns>
         /// A normalized set containing every value of this range and of <paramref name="other"/>.
         /// </returns>
-        public RangeSet<TRange, T> Union(IRange<T> other) =>
-            RangeSet<TRange, T>.From([range, RangeBoundHelpers.RecreateAs<TRange, T>(other)]);
+        public TSet Union(IRange<T> other) =>
+            TSet.From([(TRange)range, RangeBoundHelpers.RecreateAs<TRange, T>(other)]);
 
         /// <summary>
         /// Returns what remains of this range after removing the portion that overlaps with
-        /// <paramref name="other"/>, as a normalized <see cref="RangeSet{TRange, T}"/>.
+        /// <paramref name="other"/>, as a normalized range set.
         /// </summary>
         /// <remarks>
         /// <para>
@@ -820,15 +834,15 @@ public static class RangeExtensions
         /// </remarks>
         /// <param name="other">The range whose overlap should be subtracted from this range.</param>
         /// <returns>A normalized set of the remaining pieces.</returns>
-        public RangeSet<TRange, T> Except(IRange<T> other)
+        public TSet Except(IRange<T> other)
         {
-            if (!range.Overlaps(other)) return RangeSet<TRange, T>.From([range]);
-            if (other.Contains(range)) return RangeSet<TRange, T>.Empty;
-            var (left, right) = ExceptEngine.Execute<TRange, T>(range, other);
+            var self = (TRange)range;
+            if (!self.Overlaps(other)) return TSet.From([self]);
+            if (other.Contains(self)) return TSet.Empty;
+            var (left, right) = ExceptEngine.Execute<TRange, T>(self, other);
             return right is null
-                       ? RangeSet<TRange, T>.From([left])
-                       : RangeSet<TRange, T>.From([left, right]);
+                       ? TSet.From([left])
+                       : TSet.From([left, right]);
         }
-
     }
 }

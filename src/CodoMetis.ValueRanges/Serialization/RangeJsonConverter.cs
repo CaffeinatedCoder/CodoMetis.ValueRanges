@@ -217,48 +217,54 @@ public class RangeVariantJsonConverter<TVariant, TRange, T> : JsonConverter<TVar
 }
 
 /// <summary>
-/// Serializes a <see cref="RangeSet{TRange,T}"/> as a PostgreSQL multirange literal JSON string,
-/// e.g. <c>"{[1,5],[7,10]}"</c> or <c>"{}"</c> for the empty set. As a dictionary key it writes
-/// the same literal, with no <see cref="JsonSerializerOptions.DictionaryKeyPolicy"/> applied.
+/// Serializes a range set (<see cref="Int32RangeSet"/>, <see cref="DateRangeSet"/>, …) as a
+/// PostgreSQL multirange literal JSON string, e.g. <c>"{[1,5],[7,10]}"</c> or <c>"{}"</c> for the
+/// empty set. As a dictionary key it writes the same literal, with no
+/// <see cref="JsonSerializerOptions.DictionaryKeyPolicy"/> applied.
 /// </summary>
+/// <remarks>
+/// Every range set type names its own closed instance in its <c>[JsonConverter]</c>, so nothing
+/// has to be registered and Native AOT compiles each one with the type that names it.
+/// </remarks>
+/// <typeparam name="TSet">The concrete range set type.</typeparam>
 /// <typeparam name="TRange">The concrete range type.</typeparam>
 /// <typeparam name="T">The element type of the range.</typeparam>
-public class RangeSetJsonConverter<TRange, T> : JsonConverter<RangeSet<TRange, T>>
+public class RangeSetJsonConverter<TSet, TRange, T> : JsonConverter<TSet>
+    where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
     where TRange : IRangeFactory<TRange, T>, IRange<T>
     where T : struct, IComparable<T>, IEquatable<T>
 {
     /// <inheritdoc />
-    public override RangeSet<TRange, T> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    public override TSet Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
         var s = reader.GetString()
-             ?? throw new JsonException($"Expected a non-null JSON string for a RangeSet value.");
+             ?? throw new JsonException($"Expected a non-null JSON string for a {typeof(TSet).Name} value.");
 
         return Parse(s);
     }
 
     /// <inheritdoc />
-    public override RangeSet<TRange, T> ReadAsPropertyName(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    public override TSet ReadAsPropertyName(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         => Parse(reader.GetString()!);
 
     /// <inheritdoc />
-    public override void WriteAsPropertyName(Utf8JsonWriter writer, RangeSet<TRange, T> value, JsonSerializerOptions options)
+    public override void WriteAsPropertyName(Utf8JsonWriter writer, TSet value, JsonSerializerOptions options)
         => writer.WritePropertyName(value.ToString(null, CultureInfo.InvariantCulture));
 
-    private static RangeSet<TRange, T> Parse(string s)
+    private static TSet Parse(string s)
     {
         try
         {
-            var literals = RangeFormat.SplitSetLiterals(s.AsSpan());
-            return RangeSet<TRange, T>.From(literals.Select(l => TRange.Parse(l, CultureInfo.InvariantCulture)));
+            return TSet.Parse(s.AsSpan(), CultureInfo.InvariantCulture);
         }
         catch (Exception ex)
         {
-            throw new JsonException($"Cannot parse '{LiteralExcerpt.Of(s)}' as RangeSet<{typeof(TRange).Name}, {typeof(T).Name}>.", ex);
+            throw new JsonException($"Cannot parse '{LiteralExcerpt.Of(s)}' as {typeof(TSet).Name}.", ex);
         }
     }
 
     /// <inheritdoc />
-    public override void Write(Utf8JsonWriter writer, RangeSet<TRange, T> value, JsonSerializerOptions options)
+    public override void Write(Utf8JsonWriter writer, TSet value, JsonSerializerOptions options)
         => writer.WriteStringValue(value.ToString(null, CultureInfo.InvariantCulture));
 }
 
@@ -293,29 +299,29 @@ public sealed class DateTimeOffsetRangeJsonConverter : RangeJsonConverter<DateTi
 /// <summary>JSON converter for <see cref="TimeRange"/>.</summary>
 public sealed class TimeRangeJsonConverter : RangeJsonConverter<TimeRange, TimeOnly>;
 
-/// <summary>JSON converter for <see cref="RangeSet{TRange,T}"/> of <see cref="Int32Range"/>.</summary>
-public sealed class Int32RangeSetJsonConverter : RangeSetJsonConverter<Int32Range, int>;
+/// <summary>JSON converter for <see cref="Int32RangeSet"/>.</summary>
+public sealed class Int32RangeSetJsonConverter : RangeSetJsonConverter<Int32RangeSet, Int32Range, int>;
 
-/// <summary>JSON converter for <see cref="RangeSet{TRange,T}"/> of <see cref="Int64Range"/>.</summary>
-public sealed class Int64RangeSetJsonConverter : RangeSetJsonConverter<Int64Range, long>;
+/// <summary>JSON converter for <see cref="Int64RangeSet"/>.</summary>
+public sealed class Int64RangeSetJsonConverter : RangeSetJsonConverter<Int64RangeSet, Int64Range, long>;
 
-/// <summary>JSON converter for <see cref="RangeSet{TRange,T}"/> of <see cref="DecimalRange"/>.</summary>
-public sealed class DecimalRangeSetJsonConverter : RangeSetJsonConverter<DecimalRange, decimal>;
+/// <summary>JSON converter for <see cref="DecimalRangeSet"/>.</summary>
+public sealed class DecimalRangeSetJsonConverter : RangeSetJsonConverter<DecimalRangeSet, DecimalRange, decimal>;
 
-/// <summary>JSON converter for <see cref="RangeSet{TRange,T}"/> of <see cref="Float64Range"/>.</summary>
-public sealed class Float64RangeSetJsonConverter : RangeSetJsonConverter<Float64Range, double>;
+/// <summary>JSON converter for <see cref="Float64RangeSet"/>.</summary>
+public sealed class Float64RangeSetJsonConverter : RangeSetJsonConverter<Float64RangeSet, Float64Range, double>;
 
-/// <summary>JSON converter for <see cref="RangeSet{TRange,T}"/> of <see cref="Float32Range"/>.</summary>
-public sealed class Float32RangeSetJsonConverter : RangeSetJsonConverter<Float32Range, float>;
+/// <summary>JSON converter for <see cref="Float32RangeSet"/>.</summary>
+public sealed class Float32RangeSetJsonConverter : RangeSetJsonConverter<Float32RangeSet, Float32Range, float>;
 
-/// <summary>JSON converter for <see cref="RangeSet{TRange,T}"/> of <see cref="DateRange"/>.</summary>
-public sealed class DateRangeSetJsonConverter : RangeSetJsonConverter<DateRange, DateOnly>;
+/// <summary>JSON converter for <see cref="DateRangeSet"/>.</summary>
+public sealed class DateRangeSetJsonConverter : RangeSetJsonConverter<DateRangeSet, DateRange, DateOnly>;
 
-/// <summary>JSON converter for <see cref="RangeSet{TRange,T}"/> of <see cref="DateTimeRange"/>.</summary>
-public sealed class DateTimeRangeSetJsonConverter : RangeSetJsonConverter<DateTimeRange, DateTime>;
+/// <summary>JSON converter for <see cref="DateTimeRangeSet"/>.</summary>
+public sealed class DateTimeRangeSetJsonConverter : RangeSetJsonConverter<DateTimeRangeSet, DateTimeRange, DateTime>;
 
-/// <summary>JSON converter for <see cref="RangeSet{TRange,T}"/> of <see cref="DateTimeOffsetRange"/>.</summary>
-public sealed class DateTimeOffsetRangeSetJsonConverter : RangeSetJsonConverter<DateTimeOffsetRange, DateTimeOffset>;
+/// <summary>JSON converter for <see cref="DateTimeOffsetRangeSet"/>.</summary>
+public sealed class DateTimeOffsetRangeSetJsonConverter : RangeSetJsonConverter<DateTimeOffsetRangeSet, DateTimeOffsetRange, DateTimeOffset>;
 
-/// <summary>JSON converter for <see cref="RangeSet{TRange,T}"/> of <see cref="TimeRange"/>.</summary>
-public sealed class TimeRangeSetJsonConverter : RangeSetJsonConverter<TimeRange, TimeOnly>;
+/// <summary>JSON converter for <see cref="TimeRangeSet"/>.</summary>
+public sealed class TimeRangeSetJsonConverter : RangeSetJsonConverter<TimeRangeSet, TimeRange, TimeOnly>;

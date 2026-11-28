@@ -20,7 +20,8 @@ namespace CodoMetis.ValueRanges;
 [DebuggerDisplay("{ToString(),nq}")]
 [JsonConverter(typeof(RangeJsonConverter<Int32Range, int>))]
 [TypeConverter(typeof(RangeTypeConverter<Int32Range, int>))]
-public abstract partial record Int32Range : IRange<int>, IRangeFactory<Int32Range, int>
+public abstract partial record Int32Range
+    : IRange<int>, IRangeFactory<Int32Range, int>, IRangeSetProducer<Int32Range, int, Int32RangeSet>
 {
     private Int32Range()
     {
@@ -220,7 +221,7 @@ public abstract partial record Int32Range : IRange<int>, IRangeFactory<Int32Rang
     /// </summary>
     /// <remarks>
     /// The pieces are adjacent and hold exactly the values of the range, so
-    /// <c>RangeSet.From(range.Split(step))</c> is the range itself. The last piece is clipped to the range's end and keeps the range's upper bound.
+    /// <c>Int32RangeSet.From(range.Split(step))</c> is the range itself. The last piece is clipped to the range's end and keeps the range's upper bound.
     /// The empty range yields nothing. This runs in memory only; an EF Core
     /// query doesn't translate it.
     /// </remarks>

@@ -8,7 +8,7 @@ namespace CodoMetis.ValueRanges.Core;
 /// default implementations of <see cref="IParsable{TSelf}"/> and <see cref="IFormattable"/>
 /// using the PostgreSQL range literal format (e.g. <c>[1,5)</c>, <c>empty</c>, <c>(,)</c>).
 /// Every range type this library ships implements it; it is what the set operation extension
-/// methods (<c>Intersect</c>, <c>Union</c>, <c>Except</c>), <see cref="RangeSet{TRange,T}"/> and the
+/// methods (<c>Intersect</c>, <c>Union</c>, <c>Except</c>), the range sets and the
 /// JSON and <see cref="System.ComponentModel.TypeConverter"/> support are written against.
 /// </summary>
 /// <remarks>

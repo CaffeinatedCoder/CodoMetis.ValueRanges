@@ -6,7 +6,7 @@ using static RangeBoundHelpers;
 
 internal static class MergeEngine
 {
-    // One switch over the shape pair. The only callers are RangeSet's greedy merges, which reach
+    // One switch over the shape pair. The only callers are the range set engine's greedy merges, which reach
     // this behind `current.Overlaps(next) || current.IsAdjacentTo(next)` — both false for an empty
     // operand — and behind Normalize, which collapses any Infinity input to the Infinite singleton
     // before an element ever reaches here. Those pairs therefore have no arm and throw rather than

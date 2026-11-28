@@ -5,8 +5,9 @@ using CodoMetis.ValueRanges.Core;
 namespace CodoMetis.ValueRanges.Serialization;
 
 /// <summary>
-/// Serializes a value <em>declared</em> as one of the range or value set interfaces —
-/// <see cref="IRange{T}"/>, its five shape interfaces, or <see cref="IValueSet{T}"/> — through the
+/// Serializes a value <em>declared</em> as one of the range, range set or value set interfaces —
+/// <see cref="IRange{T}"/>, its five shape interfaces, <see cref="IRangeSetProducer{TRange,T,TSet}"/>,
+/// <see cref="IRangeSet{TRange,T}"/> or <see cref="IValueSet{T}"/> — through the
 /// converter of its runtime type, so it writes the same literal or array as when it is declared as
 /// that type. Reading into such a declaration is refused with <see cref="NotSupportedException"/>.
 /// </summary>
@@ -43,9 +44,10 @@ public sealed class InterfaceDeclaredJsonConverter : JsonConverter<object>
     public override object Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
         var declared = Display(typeToConvert);
-        var concrete = typeToConvert.IsGenericType && typeToConvert.GetGenericTypeDefinition() == typeof(IValueSet<>)
-                           ? "the value set type (StringSet, Int32Set<OrderId>, …)"
-                           : "the range type (Int32Range, DateRange, …), one of its variants, or RangeSet<TRange, T>";
+        var definition = typeToConvert.IsGenericType ? typeToConvert.GetGenericTypeDefinition() : null;
+        var concrete = definition == typeof(IValueSet<>)    ? "the value set type (StringSet, Int32Set<OrderId>, …)"
+                     : definition == typeof(IRangeSet<,>) ? "the range set type (Int32RangeSet, DateRangeSet, …)"
+                                                          : "the range type (Int32Range, DateRange, …) or one of its variants";
 
         throw new NotSupportedException(
             $"A value declared as {declared} cannot be read from JSON: the interface does not say which type to "
@@ -64,6 +66,8 @@ public sealed class InterfaceDeclaredJsonConverter : JsonConverter<object>
         || definition == typeof(IUnboundedEndRange<>)
         || definition == typeof(IEmptyRange<>)
         || definition == typeof(IInfinityRange<>)
+        || definition == typeof(IRangeSetProducer<,,>)
+        || definition == typeof(IRangeSet<,>)
         || definition == typeof(IValueSet<>);
 
     private static string Display(Type type)

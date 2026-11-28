@@ -91,17 +91,20 @@ public class RangeVariantTypeConverter<TVariant, TRange, T> : LiteralTypeConvert
 }
 
 /// <summary>
-/// Converts a <see cref="RangeSet{TRange,T}"/> to and from its PostgreSQL multirange literal,
-/// e.g. <c>{[1,5],[7,10]}</c>.
+/// Converts a range set (<see cref="Int32RangeSet"/>, <see cref="DateRangeSet"/>, …) to and from its
+/// PostgreSQL multirange literal, e.g. <c>{[1,5],[7,10]}</c>.
 /// </summary>
-/// <typeparam name="TRange">The range type.</typeparam>
+/// <typeparam name="TSet">The concrete range set type.</typeparam>
+/// <typeparam name="TRange">The concrete range type the set is composed of.</typeparam>
 /// <typeparam name="T">The element type of the ranges.</typeparam>
-public class RangeSetTypeConverter<TRange, T> : LiteralTypeConverterBase<RangeSet<TRange, T>>
+public class RangeSetTypeConverter<TSet, TRange, T> : LiteralTypeConverterBase<TSet>
+    where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
     where TRange : IRangeFactory<TRange, T>, IRange<T>
     where T : struct, IComparable<T>, IEquatable<T>
 {
-    private protected override RangeSet<TRange, T> Parse(string s)
-        => RangeSet<TRange, T>.Parse(s, CultureInfo.InvariantCulture);
+    // The span overload, named: in generic code a string argument binds to it anyway, because
+    // ISpanParsable hides IParsable's Parse (#142).
+    private protected override TSet Parse(string s) => TSet.Parse(s.AsSpan(), CultureInfo.InvariantCulture);
 }
 
 /// <summary>
@@ -117,10 +120,10 @@ public class ValueSetTypeConverter<TSet, T> : LiteralTypeConverterBase<TSet>
 }
 
 /// <summary>
-/// The <see cref="TypeConverter"/> named by the generic types — <see cref="RangeSet{TRange,T}"/>
-/// and the validated-wrapper value set arities — which an attribute cannot close over their type
-/// arguments. <see cref="TypeDescriptor"/> constructs it with the closed type, and it delegates to
-/// that type's <see cref="RangeSetTypeConverter{TRange,T}"/> or <see cref="ValueSetTypeConverter{TSet,T}"/>.
+/// The <see cref="TypeConverter"/> named by the generic types — the validated-wrapper value set
+/// arities — which an attribute cannot close over their type arguments.
+/// <see cref="TypeDescriptor"/> constructs it with the closed type, and it delegates to that type's
+/// <see cref="ValueSetTypeConverter{TSet,T}"/>.
 /// </summary>
 public sealed class LiteralTypeConverter : TypeConverter
 {
