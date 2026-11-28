@@ -5,7 +5,9 @@ covers all four packages, which share one version number and release together.
 
 ## [10.5.0]
 
-No change in this package.
+### Fixed
+
+- Docs: with migrations, a `TimeRange`, `Float64Range` or `Float32Range` column needs `MapRange` beside `UseValueRanges()`, or the second `migrations add` fails with a `NullReferenceException`. A `RangeSet` column of these types fails either way until the defect is fixed ([EF Core](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/efcore.md#map-a-custom-range-type-for-migrations), [#561](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/561)).
 
 ## [10.4.0] — 2026-10-26
 
