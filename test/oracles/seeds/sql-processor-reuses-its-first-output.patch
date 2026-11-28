@@ -9,7 +9,7 @@ index 32f9040..2f81d86 100644
 @@ -80,11 +80,13 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
          // NULLs are given the column type every operator on them needs before the guard judges the
          // final tree (#290).
-         // RangeSet.Count is built here too, after EF Core's alias pass, so it can't be skipped silently either (#484).
+         // A range set's Count is built here too, after EF Core's alias pass, so it can't be skipped silently either (#484).
 +        private readonly System.Collections.Concurrent.ConcurrentDictionary<Expression, Expression> _processed = new(ReferenceEqualityComparer.Instance);
 +
          public override Expression Process(Expression queryExpression, ParametersCacheDecorator parametersDecorator)

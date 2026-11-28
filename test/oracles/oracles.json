@@ -114,6 +114,12 @@
     "against": "a null range refused, never stored or dropped, through every way to build a range set of every range type"
   },
   {
+    "class": "RangeSetFamilyContractTests",
+    "project": "CodoMetis.ValueRanges.Conventions.Tests",
+    "kind": "claim",
+    "against": "the family's wiring, for every discovered range type: exactly one range set type named after it, its own closed JSON and type converters, its own collection builder, single Empty and Infinite instances"
+  },
+  {
     "class": "RangeNullPredicateContractTests",
     "project": "CodoMetis.ValueRanges.Conventions.Tests",
     "kind": "claim",

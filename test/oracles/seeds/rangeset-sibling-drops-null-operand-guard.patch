@@ -1,0 +1,18 @@
+Seed: Int64RangeSet.Overlaps(Int64RangeSet) reads the operand's engine without the null-conditional its twelve siblings have, so a null set throws where every other set type answers false
+Oracles: CloneDivergenceTests, RangeNullPredicateContractTests
+Fails: core range sets · Int64RangeSet · Overlaps(Int64RangeSet): a lone body beside eight siblings, which no waiver explains; and Overlaps(null Int64RangeSet) on every probe set of Int64Range, which throws NullReferenceException
+History: planted with #275: the thirteen set types are hand-written forwards to one engine, and a forward that differs in one of them is the defect the family can have that the generic type could not
+
+diff --git a/src/CodoMetis.ValueRanges/RangeSets/Int64RangeSet.cs b/src/CodoMetis.ValueRanges/RangeSets/Int64RangeSet.cs
+index 1b883bd..d5cc813 100644
+--- a/src/CodoMetis.ValueRanges/RangeSets/Int64RangeSet.cs
++++ b/src/CodoMetis.ValueRanges/RangeSets/Int64RangeSet.cs
+@@ -144,7 +144,7 @@ public sealed class Int64RangeSet
+     public bool Overlaps(IRange<long> range) => _core.Overlaps(range);
+ 
+     /// <inheritdoc cref="IRangeSetOperations{TSet}.Overlaps(TSet)"/>
+-    public bool Overlaps(Int64RangeSet other) => _core.Overlaps(other?._core);
++    public bool Overlaps(Int64RangeSet other) => _core.Overlaps(other._core);
+ 
+     /// <inheritdoc cref="IRangeSet{TRange,T}.IsAdjacentTo(IRange{T})"/>
+     public bool IsAdjacentTo(IRange<long> other) => _core.IsAdjacentTo(other);

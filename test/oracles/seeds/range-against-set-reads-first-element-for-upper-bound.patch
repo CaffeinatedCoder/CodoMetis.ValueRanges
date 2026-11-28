@@ -3,13 +3,13 @@ Oracles: ShapeMatrixParityTests, ContinuousMultirangeParityTests
 Fails: DoesNotExtendRightOf with a range on the left and a set of two or more elements whose first element ends before the range does
 
 diff --git a/src/CodoMetis.ValueRanges/RangeExtensions.cs b/src/CodoMetis.ValueRanges/RangeExtensions.cs
-index f9c492c..d6796dd 100644
+index ff22d9d..834df84 100644
 --- a/src/CodoMetis.ValueRanges/RangeExtensions.cs
 +++ b/src/CodoMetis.ValueRanges/RangeExtensions.cs
-@@ -618,7 +618,7 @@ public static class RangeExtensions
+@@ -631,7 +631,7 @@ public static class RangeExtensions
          /// always <see langword="false"/> when either is empty.
          /// </returns>
-         public bool DoesNotExtendRightOf(RangeSet<TRange, T> other) =>
+         public bool DoesNotExtendRightOf(IRangeSet<TRange, T> other) =>
 -            other is not null && !other.IsEmpty() && range.DoesNotExtendRightOf(other[^1]);
 +            other is not null && !other.IsEmpty() && range.DoesNotExtendRightOf(other[0]);
  
