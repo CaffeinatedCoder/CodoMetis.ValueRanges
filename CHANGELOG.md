@@ -21,6 +21,10 @@ has the rules.
 
 - EF Core: `ToRangeSet()` on `Int32Set`, `Int64Set`, `DateSet`, `LocalDateSet` and `YearMonthSet` runs as SQL, so a set column can go under the range operators, as in `b.Days.ToRangeSet().IsContainedBy(b.Stay)` ([Ask a range question of a set](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/efcore.md#ask-a-range-question-of-a-set-with-torangeset)).
 
+### Fixed
+
+- EF Core: `migrations add` works a second time for a model with a `TimeRange`, `Float64Range` or `Float32Range` column, or a `RangeSet` of one. It failed with a `NullReferenceException`, because nothing mapped the `NpgsqlRange<T>` property a snapshot records for a custom range type. `MapRange` is no longer needed ([EF Core](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/efcore.md#use-migrations-with-a-custom-range-type), [#561](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/561)).
+
 ## [11.0.0-preview.1] — 2026-11-28
 
 The first preview of the 11 line: the same public API as 10.4.0, on .NET 11. Nothing was removed or renamed. The 10.x line stays on .NET 10 ([Branches and releases](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/CONTRIBUTING.md#branches-and-releases)).

@@ -887,6 +887,35 @@ All three also need `EnableUnmappedTypes()` on the Npgsql data source, so Npgsql
 doesn't know by name. The value sets need nothing extra: `Float64Set` is a native `double
 precision[]` column, and `Float32Set` a native `real[]` column.
 
+### Use migrations with a custom range type
+
+From 11.0.0-preview.2 on, migrations need no extra call. `migrations add` works every time for a
+`TimeRange`, `Float64Range` or `Float32Range` column, and for a `RangeSet` column of these types.
+
+Earlier versions (11.0.0-preview.1, and 10.4.0 and before) scaffold the first migration, and the
+next one that changes anything fails (`NullReferenceException`) and writes no migration. In those
+versions, add one `MapRange` call for each custom range type in your model:
+
+```csharp
+options.UseNpgsql(connectionString, npgsql => npgsql
+    .UseValueRanges()
+    .MapRange<TimeOnly>("timerange")     // for TimeRange columns
+    .MapRange<double>("float8range")     // for Float64Range columns
+    .MapRange<float>("float4range")      // for Float32Range columns
+    .ConfigureDataSource(dataSource => dataSource.EnableUnmappedTypes()));
+```
+
+Good to know:
+
+- **The call covers only the range columns there.** In those versions a `RangeSet` column of these
+  types fails with or without `MapRange`. Upgrade to get migrations for such a column.
+- **You can leave the call in after you upgrade.** With it, the migration and the database are the
+  same, and your properties keep this package's mapping.
+- **Why it failed.** A migration snapshot records a `TimeRange` property under Npgsql's own type,
+  `NpgsqlRange<TimeOnly>`, with the column type `timerange`. Nothing mapped that pair, so EF Core
+  failed when it compared your model with the snapshot. This package maps the pair now
+  ([#561](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/561)).
+
 ## TimeRange and the custom timerange type
 
 `timerange` isn't built into PostgreSQL. To use `TimeRange` columns you need two one-line additions

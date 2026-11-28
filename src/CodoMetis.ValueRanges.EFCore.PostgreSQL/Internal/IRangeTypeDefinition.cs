@@ -83,6 +83,16 @@ internal interface IRangeTypeDefinition
     /// <summary>The type mapping for the set (multirange) type.</summary>
     RelationalTypeMapping RangeSetTypeMapping { get; }
 
+    /// <summary>
+    /// The range column mapped as the provider's own type (<c>NpgsqlRange&lt;T&gt;</c>), which is what a
+    /// migration snapshot records a range property as. <see langword="null"/> where the definition has
+    /// none: the type mapping source then leaves the pair to the provider (#561).
+    /// </summary>
+    RelationalTypeMapping? ProviderRangeTypeMapping => null;
+
+    /// <summary>The multirange column mapped as the provider's own type (<c>NpgsqlRange&lt;T&gt;[]</c>); see <see cref="ProviderRangeTypeMapping"/>.</summary>
+    RelationalTypeMapping? ProviderRangeSetTypeMapping => null;
+
     /// <summary>The <c>TRange.Empty</c> singleton, untyped.</summary>
     object EmptyRange { get; }
 
