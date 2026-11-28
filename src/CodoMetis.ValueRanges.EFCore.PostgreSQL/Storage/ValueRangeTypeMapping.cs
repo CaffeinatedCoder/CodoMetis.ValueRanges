@@ -25,7 +25,7 @@ internal sealed class ValueRangeTypeMapping<TRange, T> : RelationalTypeMapping, 
     private readonly Func<T, string?>? _infinityText;
 
     /// <param name="storeType">The PostgreSQL type, e.g. <c>tsrange</c>.</param>
-    /// <param name="toStore">A bound as the store holds it — see <see cref="RangeTypeDefinition{TRange,T}"/>.</param>
+    /// <param name="toStore">A bound as the store holds it — see <see cref="RangeTypeDefinition{TRange,T,TSet}"/>.</param>
     /// <param name="infinityText"><c>-infinity</c> / <c>infinity</c> for a bound Npgsql maps to it.</param>
     internal ValueRangeTypeMapping(string storeType, Func<T, T>? toStore, Func<T, string?>? infinityText)
         : base(new RelationalTypeMappingParameters(
@@ -103,7 +103,7 @@ internal sealed class ValueRangeTypeMapping<TRange, T> : RelationalTypeMapping, 
 
     // Npgsql 11 accepts a WITHOUT OVERLAPS key or a PERIOD foreign key only over a mapping that implements
     // INpgsqlRangeTypeMapping; it checks the mapping, not the store type name (#150). The comparer it asks for
-    // orders key values in the update pipeline. Every range type and RangeSet is already IComparable<T> in
+    // orders key values in the update pipeline. Every range type and range set type is already IComparable<T> in
     // PostgreSQL's order, so EF's default applies and none is supplied. Npgsql reads the interface nowhere else.
     // It lives in Npgsql's Storage.Internal.Mapping namespace, so a new Npgsql major may move it;
     // NativeTemporalKeyTests fails if the check stops passing.

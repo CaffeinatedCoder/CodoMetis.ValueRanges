@@ -1,3 +1,4 @@
+using CodoMetis.ValueRanges.Core;
 using System.Linq.Expressions;
 using System.Reflection;
 using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
@@ -13,7 +14,7 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The rewrite turns the <see cref="RangeSet{TRange,T}"/> operators (<c>|</c>, <c>&amp;</c>,
+/// The rewrite turns the range set operators (<c>|</c>, <c>&amp;</c>,
 /// <c>-</c>) into their <c>Union</c> / <c>Intersect</c> / <c>Except</c> method-call equivalents.
 /// EF Core translates user-defined operators as plain SQL binary operators without consulting
 /// method call translators; the rewrite routes them through
@@ -23,7 +24,7 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// one parameter per element, because neither can be bound as one array parameter — see
 /// <see cref="CollectionParameterExpander"/>. A fourth makes <c>CompareTo</c> with a null range on
 /// either side answer in SQL as <c>Comparer&lt;T&gt;.Default</c> does — see <see cref="NullOperandCompareToRewriter"/>.
-/// A fifth keeps <c>RangeSet.Contains</c> out of EF Core's own rewrite of <c>Contains</c> on a
+/// A fifth keeps a range set's <c>Contains</c> out of EF Core's own rewrite of <c>Contains</c> on a
 /// read-only collection — see <see cref="RangeSetContainsRewriter"/>.
 /// </para>
 /// <para>
@@ -77,7 +78,7 @@ public sealed class ValueRangesQueryExpressionInterceptor : IQueryExpressionInte
     /// the collection read it from <c>VALUES</c>. This is the SQL a constant or inline collection
     /// already produced. Equality of two canonical arrays is set equality, and range equality is the
     /// range <c>==</c> translation, so the answer is the one the same expression gives in memory. A
-    /// collection of <see cref="RangeSet{TRange,T}"/> is left alone: <c>NpgsqlRange&lt;T&gt;[][]</c>
+    /// collection of range sets is left alone: <c>NpgsqlRange&lt;T&gt;[][]</c>
     /// infers as a multirange array, which is what it is.
     /// </para>
     /// <para>
@@ -339,14 +340,14 @@ public sealed class ValueRangesQueryExpressionInterceptor : IQueryExpressionInte
     }
 
     /// <summary>
-    /// Turns <c>set.Contains(x)</c> on a <see cref="RangeSet{TRange,T}"/> into the static
+    /// Turns <c>set.Contains(x)</c> on a range set into the static
     /// <see cref="RangeSetContains"/> call that stands for it.
     /// </summary>
     /// <remarks>
     /// EF Core 11 (and an EF Core 10 patch, dotnet/efcore#37081) rewrites every method named
     /// <c>Contains</c> on an <see cref="IReadOnlyCollection{T}"/> into <c>Queryable.Contains</c> over
-    /// the element type before translation. A <see cref="RangeSet{TRange,T}"/> is a read-only list of
-    /// its ranges, so <c>Contains(T)</c>, <c>Contains(IRange&lt;T&gt;)</c> and <c>Contains(RangeSet)</c>
+    /// the element type before translation. A range set is a read-only list of
+    /// its ranges, so <c>Contains(T)</c>, <c>Contains(IRange&lt;T&gt;)</c> and <c>Contains(set)</c>
     /// all matched, and the two whose operand is not a range failed inside EF Core with an
     /// <see cref="ArgumentException"/> before any translator ran (#287). The static form has a
     /// declaring type that is not a collection, which EF Core's rewrite does not touch;
@@ -379,7 +380,7 @@ public sealed class ValueRangesQueryExpressionInterceptor : IQueryExpressionInte
     /// </para>
     /// <para>
     /// By the time a query compiles, the comparer is a query parameter. Typed as
-    /// <see cref="IComparer{T}"/>, as <see cref="RangeSet{TRange,T}.LowerBoundComparer"/> is, its value is
+    /// <see cref="IComparer{T}"/>, as a set type's <c>LowerBoundComparer</c> is, its value is
     /// unknown, and one compiled query serves every comparer the same code passes. So every comparer over a
     /// range or set type is kept out of SQL, <see cref="Comparer{T}.Default"/> included: <c>CompareTo</c>
     /// is the call that runs in SQL in the range order.
@@ -447,8 +448,8 @@ public sealed class ValueRangesQueryExpressionInterceptor : IQueryExpressionInte
 
         protected override Expression VisitBinary(BinaryExpression node)
         {
-            if (node.Method is { DeclaringType: { IsGenericType: true } declaringType } operatorMethod
-             && declaringType.GetGenericTypeDefinition() == typeof(RangeSet<,>)
+            if (node.Method is { DeclaringType: { } declaringType } operatorMethod
+             && RangeTypeRegistry.TryGetByClrType(declaringType, out _, out var isSet) && isSet
              && OperatorEquivalent(operatorMethod.Name) is { } methodName)
             {
                 // Both Union/Intersect/Except overloads (range and set operand) exist;
@@ -465,9 +466,9 @@ public sealed class ValueRangesQueryExpressionInterceptor : IQueryExpressionInte
         private static string? OperatorEquivalent(string operatorMethodName)
             => operatorMethodName switch
                {
-                   "op_BitwiseOr"   => nameof(RangeSet<,>.Union),
-                   "op_BitwiseAnd"  => nameof(RangeSet<,>.Intersect),
-                   "op_Subtraction" => nameof(RangeSet<,>.Except),
+                   "op_BitwiseOr"   => nameof(IRangeSetOperations<>.Union),
+                   "op_BitwiseAnd"  => nameof(IRangeSetOperations<>.Intersect),
+                   "op_Subtraction" => nameof(IRangeSetOperations<>.Except),
                    _                => null
                };
     }

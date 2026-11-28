@@ -2,12 +2,14 @@ using System.Collections.Frozen;
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 
+using CodoMetis.ValueRanges.Core;
+
 namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
 
 /// <summary>
 /// The single place where range types are wired to PostgreSQL. The six built-in range types
 /// are registered up front; satellite packages (e.g. the NodaTime companion) contribute
-/// additional <see cref="RangeTypeDefinition{TRange,T}"/>s via <see cref="Register"/> at
+/// additional <see cref="RangeTypeDefinition{TRange,T,TSet}"/>s via <see cref="Register"/> at
 /// options-configuration time — mappings, multirange support, and all query translations
 /// follow automatically.
 /// </summary>
@@ -31,41 +33,41 @@ internal static class RangeTypeRegistry
 
     private static volatile Snapshot Current = BuildSnapshot(
         [
-            new RangeTypeDefinition<Int32Range, int>("int4range", "int4multirange", "integer"),
-            new RangeTypeDefinition<Int64Range, long>("int8range", "int8multirange", "bigint"),
-            new RangeTypeDefinition<DecimalRange, decimal>("numrange", "nummultirange", "numeric"),
+            new RangeTypeDefinition<Int32Range, int, Int32RangeSet>("int4range", "int4multirange", "integer"),
+            new RangeTypeDefinition<Int64Range, long, Int64RangeSet>("int8range", "int8multirange", "bigint"),
+            new RangeTypeDefinition<DecimalRange, decimal, DecimalRangeSet>("numrange", "nummultirange", "numeric"),
 
             // `float8range` is not built into PostgreSQL: the database needs
             // `CREATE TYPE float8range AS RANGE (subtype = float8)` — deliberately without a
             // subtype_diff, since float8mi overflows building a GiST index over extreme values — and
             // the Npgsql data source needs EnableUnmappedTypes(), as for `timerange` below. The range
             // holds finite numbers only, and so does every operand.
-            new RangeTypeDefinition<Float64Range, double>(
+            new RangeTypeDefinition<Float64Range, double, Float64RangeSet>(
                 "float8range", "float8multirange", "double precision", normalizeValue: FiniteFloat.Require),
 
             // `float4range` likewise: `CREATE TYPE float4range AS RANGE (subtype = float4)`. There is no
             // subtype_diff to leave out — float4mi returns real, and a diff function must return float8.
-            new RangeTypeDefinition<Float32Range, float>(
+            new RangeTypeDefinition<Float32Range, float, Float32RangeSet>(
                 "float4range", "float4multirange", "real", normalizeValue: FiniteFloat.Require),
 
             // The temporal definitions end in StoreTemporal: bounds truncated to the store's
             // microsecond and the extremes written as infinity, exactly as Npgsql sends them, so a
             // JSON document and a SQL literal carry the value a parameter would.
             // A bound reader answers an exclusive infinite bound as memory loads it, one day inside (#489).
-            new RangeTypeDefinition<DateRange, DateOnly>(
+            new RangeTypeDefinition<DateRange, DateOnly, DateRangeSet>(
                 "daterange", "datemultirange", "date", infinityText: StoreTemporal.InfinityText,
                 exclusiveInfinity: (DateOnly.MinValue, new DateOnly(1, 1, 2), DateOnly.MaxValue, new DateOnly(9999, 12, 30))),
 
             // PostgreSQL `timestamp` has no time zone: Npgsql rejects UTC-kinded values, so
             // bounds are written as wall-clock time with DateTimeKind.Unspecified.
-            new RangeTypeDefinition<DateTimeRange, DateTime>(
+            new RangeTypeDefinition<DateTimeRange, DateTime, DateTimeRangeSet>(
                 "tsrange", "tsmultirange", "timestamp without time zone",
                 value => DateTime.SpecifyKind(value, DateTimeKind.Unspecified),
                 StoreTemporal.Truncate, StoreTemporal.InfinityText),
 
             // PostgreSQL `timestamptz` stores an instant: Npgsql requires offset zero, so bounds
             // are normalized to UTC. This preserves the instant (DateTimeOffset compares by UTC ticks).
-            new RangeTypeDefinition<DateTimeOffsetRange, DateTimeOffset>(
+            new RangeTypeDefinition<DateTimeOffsetRange, DateTimeOffset, DateTimeOffsetRangeSet>(
                 "tstzrange", "tstzmultirange", "timestamp with time zone",
                 value => value.ToUniversalTime(),
                 StoreTemporal.Truncate, StoreTemporal.InfinityText),
@@ -73,7 +75,7 @@ internal static class RangeTypeRegistry
             // `timerange` is not built into PostgreSQL: the database needs
             // `CREATE TYPE timerange AS RANGE (subtype = time)` (e.g. via HasPostgresRange)
             // and the Npgsql data source needs EnableUnmappedTypes() to put it on the wire.
-            new RangeTypeDefinition<TimeRange, TimeOnly>(
+            new RangeTypeDefinition<TimeRange, TimeOnly, TimeRangeSet>(
                 "timerange", "timemultirange", "time without time zone", storeValue: StoreTemporal.Truncate)
         ],
         [typeof(RangeAggregateExtensions)]);
@@ -198,6 +200,34 @@ internal static class RangeTypeRegistry
         }
 
         (definition, isSet) = (null, false);
+        return false;
+    }
+
+    /// <summary>
+    /// The definition a range set member belongs to, by the type that declares it: a registered set type
+    /// (<c>Int32RangeSet.Union</c>), or one of the set interfaces closed over a registered type
+    /// (<c>IRangeSet&lt;Int32Range, int&gt;.Contains</c>, <c>IRangeSetOperations&lt;Int32RangeSet&gt;.Union</c>),
+    /// which is what a query written in code generic over the set calls.
+    /// </summary>
+    public static bool TryGetBySetMember(Type? declaringType, [NotNullWhen(true)] out IRangeTypeDefinition? definition)
+    {
+        definition = null;
+        if (declaringType is null) return false;
+
+        if (TryGetByClrType(declaringType, out definition, out var isSet)) return isSet;
+
+        if (declaringType is not { IsInterface: true, IsGenericType: true }) return false;
+
+        var open     = declaringType.GetGenericTypeDefinition();
+        var argument = declaringType.GetGenericArguments()[0];
+
+        // IRangeSet<TRange, T> names the range; the other two name the set.
+        if (open == typeof(IRangeSet<,>))
+            return TryGetByClrType(argument, out definition, out isSet) && !isSet;
+
+        if (open == typeof(IRangeSetOperations<>) || open == typeof(IRangeSetFactory<,,>))
+            return TryGetByClrType(argument, out definition, out isSet) && isSet;
+
         return false;
     }
 

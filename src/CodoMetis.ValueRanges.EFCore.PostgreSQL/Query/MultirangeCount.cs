@@ -11,7 +11,7 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 #pragma warning disable EF1001
 
 /// <summary>
-/// Builds <c>RangeSet&lt;TRange, T&gt;.Count</c> on the final SQL tree: the number of ranges in a multirange,
+/// Builds a range set's <c>Count</c> on the final SQL tree: the number of ranges in a multirange,
 /// <c>(SELECT count(*)::integer FROM unnest(x) AS vcN)</c> (#484).
 /// </summary>
 /// <remarks>
@@ -29,7 +29,7 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// </para>
 /// <para>
 /// No canonical-form caveat applies, unlike <c>array_cat</c>: PostgreSQL stores and returns a multirange
-/// merged, sorted and without empty ranges, which is the form a loaded <see cref="RangeSet{TRange,T}"/> holds,
+/// merged, sorted and without empty ranges, which is the form a loaded range set holds,
 /// so the count is of the ranges memory reads. <c>count(*)</c> over <c>unnest(NULL)</c> is <c>0</c>, not
 /// NULL; the translator puts the placeholder inside <c>CASE WHEN x IS NULL THEN NULL</c> for that.
 /// </para>

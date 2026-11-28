@@ -11,8 +11,10 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
 /// </summary>
 /// <typeparam name="TRange">The range type, e.g. <c>DateRange</c>.</typeparam>
 /// <typeparam name="T">The element type of the range.</typeparam>
-internal sealed class RangeTypeDefinition<TRange, T> : IRangeTypeDefinition
-    where TRange : class, IRangeFactory<TRange, T>, IRange<T>
+/// <typeparam name="TSet">The range set type of <typeparamref name="TRange"/>, e.g. <c>DateRangeSet</c>.</typeparam>
+internal sealed class RangeTypeDefinition<TRange, T, TSet> : IRangeTypeDefinition
+    where TRange : class, IRangeFactory<TRange, T>, IRange<T>, IRangeSetProducer<TRange, T, TSet>
+    where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
     where T : struct, IComparable<T>, IEquatable<T>
 {
     /// <param name="rangeStoreType">The range store type, e.g. <c>tsrange</c>.</param>
@@ -61,7 +63,7 @@ internal sealed class RangeTypeDefinition<TRange, T> : IRangeTypeDefinition
                       };
 
         RangeTypeMapping    = new ValueRangeTypeMapping<TRange, T>(rangeStoreType, toStore, infinityText);
-        RangeSetTypeMapping = new ValueRangeSetTypeMapping<TRange, T>(multirangeStoreType, toStore, infinityText);
+        RangeSetTypeMapping = new ValueRangeSetTypeMapping<TSet, TRange, T>(multirangeStoreType, toStore, infinityText);
 
         // A bound or element operand — range @> x, a constructor argument — has to reach the store as
         // the range's own bounds do: normalized (a non-UTC DateTimeOffset otherwise throws on the way to
@@ -77,7 +79,7 @@ internal sealed class RangeTypeDefinition<TRange, T> : IRangeTypeDefinition
 
     public Type ElementClrType => typeof(T);
 
-    public Type RangeSetClrType => typeof(RangeSet<TRange, T>);
+    public Type RangeSetClrType => typeof(TSet);
 
     public string RangeStoreType { get; }
 
@@ -98,5 +100,5 @@ internal sealed class RangeTypeDefinition<TRange, T> : IRangeTypeDefinition
 
     public object EmptyRange => TRange.Empty;
 
-    public object InfiniteRangeSet => RangeSet<TRange, T>.Infinite;
+    public object InfiniteRangeSet => TSet.Infinite;
 }

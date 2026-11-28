@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Storage;
 
 /// <summary>
-/// Resolves type mappings for all range types and their <see cref="RangeSet{TRange,T}"/>
+/// Resolves type mappings for all range types and their range set
 /// counterparts, by CLR type (model building) or by store type name (migrations,
 /// scaffolding, <c>HasColumnType</c>).
 /// </summary>

@@ -1,15 +1,16 @@
 using System.Reflection;
 using CodoMetis.ValueRanges.Core;
+using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
 
 namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 
 /// <summary>
-/// The three <c>RangeSet&lt;TRange, T&gt;.Contains</c> overloads as static calls, which is the form a
+/// The three <c>Contains</c> overloads of a range set as static calls, which is the form a
 /// query holds them in from the moment <see cref="ValueRangesQueryExpressionInterceptor"/> has seen it.
 /// </summary>
 /// <remarks>
 /// <para>
-/// <see cref="RangeSet{TRange,T}"/> is an <see cref="IReadOnlyList{T}"/> of its ranges. From EF Core
+/// A range set is an <see cref="IReadOnlyList{T}"/> of its ranges. From EF Core
 /// 11 on (and an EF Core 10 patch carrying dotnet/efcore#37081), a method named <c>Contains</c> on any
 /// <see cref="IReadOnlyCollection{T}"/> is rewritten by EF Core, before translation, into
 /// <c>Queryable.Contains</c> over the collection's <em>element</em> type — <c>TRange</c> — so
@@ -26,20 +27,23 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// </remarks>
 internal static class RangeSetContains
 {
-    /// <summary><see cref="RangeSet{TRange,T}.Contains(T)"/>.</summary>
-    public static bool Value<TRange, T>(RangeSet<TRange, T> set, T value)
+    /// <summary><see cref="IRangeSet{TRange,T}.Contains(T)"/>.</summary>
+    public static bool Value<TSet, TRange, T>(TSet set, T value)
+        where TSet : IRangeSet<TRange, T>
         where TRange : IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
         => set.Contains(value);
 
-    /// <summary><see cref="RangeSet{TRange,T}.Contains(IRange{T})"/>.</summary>
-    public static bool Range<TRange, T>(RangeSet<TRange, T> set, IRange<T> range)
+    /// <summary><see cref="IRangeSet{TRange,T}.Contains(IRange{T})"/>.</summary>
+    public static bool Range<TSet, TRange, T>(TSet set, IRange<T> range)
+        where TSet : IRangeSet<TRange, T>
         where TRange : IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
         => set.Contains(range);
 
-    /// <summary><see cref="RangeSet{TRange,T}.Contains(RangeSet{TRange,T})"/>.</summary>
-    public static bool Set<TRange, T>(RangeSet<TRange, T> set, RangeSet<TRange, T> other)
+    /// <summary><see cref="IRangeSetOperations{TSet}.Contains(TSet)"/>.</summary>
+    public static bool Set<TSet, TRange, T>(TSet set, TSet other)
+        where TSet : IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
         where TRange : IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
         => set.Contains(other);
@@ -49,10 +53,12 @@ internal static class RangeSetContains
     private static readonly MethodInfo SetMethod   = typeof(RangeSetContains).GetMethod(nameof(Set))!;
 
     /// <summary>
-    /// The static form of a <c>RangeSet&lt;TRange, T&gt;.Contains</c> instance method, closed over the
-    /// set's type arguments, or <see langword="null"/> for any other method.
+    /// The static form of a range set's <c>Contains</c> instance method, closed over the set, its range
+    /// and its element type, or <see langword="null"/> for any other method.
     /// </summary>
     /// <remarks>
+    /// The set is found through <see cref="RangeTypeRegistry"/> by the type that declares the method: a
+    /// set type, or a set interface closed over one, which is how code generic over the set calls it.
     /// Each overload is matched by its operand type: the set, <c>IRange&lt;T&gt;</c> or <c>T</c>. Any other
     /// one-argument <c>Contains</c> has no static form here and is refused with <see cref="MissingArm"/>,
     /// naming it. Handed to the value form, as it was before #320, it failed in <c>Expression.Call</c> with an
@@ -60,19 +66,19 @@ internal static class RangeSetContains
     /// </remarks>
     public static MethodInfo? Equivalent(MethodInfo instanceMethod)
     {
-        if (instanceMethod is not { Name: nameof(RangeSet<,>.Contains), IsStatic: false, DeclaringType: { IsGenericType: true } declaringType }
-         || declaringType.GetGenericTypeDefinition() != typeof(RangeSet<,>)
+        if (instanceMethod is not { Name: nameof(IRangeSet<,>.Contains), IsStatic: false }
+         || !RangeTypeRegistry.TryGetBySetMember(instanceMethod.DeclaringType, out var definition)
          || instanceMethod.GetParameters() is not [{ ParameterType: var operand }])
             return null;
 
-        var arguments = declaringType.GetGenericArguments();
-        var element   = arguments[1];
+        var set     = definition.RangeSetClrType;
+        var element = definition.ElementClrType;
 
-        var open = operand == declaringType                               ? SetMethod
+        var open = operand == set                                     ? SetMethod
                  : operand == typeof(IRange<>).MakeGenericType(element) ? RangeMethod
                  : operand == element                                   ? ValueMethod
                                                                         : throw MissingArm.For(instanceMethod, operand);
 
-        return open.MakeGenericMethod(arguments);
+        return open.MakeGenericMethod(set, definition.RangeClrType, element);
     }
 }

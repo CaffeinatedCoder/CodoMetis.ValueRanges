@@ -11,7 +11,7 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
 /// <para>
 /// Rebuilding matters as much as the bounds. A range narrower than a microsecond has two equal bounds
 /// once truncated, and the factory collapses <c>[x,x)</c> to <c>empty</c> exactly as PostgreSQL does
-/// when the parameter arrives; a multirange is rebuilt through <c>RangeSet.From</c>, which merges the
+/// when the parameter arrives; a multirange is rebuilt through the set type's <c>From</c>, which merges the
 /// ranges that truncation made touch, as the server merges them. Without that, the document would
 /// hold a range the server would never have stored for the same value.
 /// </para>
@@ -27,11 +27,12 @@ internal static class RangeStoreText
         where T : struct, IComparable<T>, IEquatable<T>
         => Write(Normalize(range, normalize), infinityText);
 
-    internal static string Format<TRange, T>(RangeSet<TRange, T> set, Func<T, T> normalize, Func<T, string?> infinityText)
+    internal static string Format<TSet, TRange, T>(TSet set, Func<T, T> normalize, Func<T, string?> infinityText)
+        where TSet : IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
         where TRange : IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
     {
-        var normalized = RangeSet<TRange, T>.From([.. set.Select(range => Normalize(range, normalize))]);
+        var normalized = TSet.From([.. set.Select(range => Normalize(range, normalize))]);
         return "{" + string.Join(",", normalized.Select(range => Write(range, infinityText))) + "}";
     }
 

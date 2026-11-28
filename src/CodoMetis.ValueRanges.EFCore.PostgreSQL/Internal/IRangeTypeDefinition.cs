@@ -15,7 +15,7 @@ internal interface IRangeTypeDefinition
     /// <summary>The element type of the range, e.g. <see cref="DateOnly"/>.</summary>
     Type ElementClrType { get; }
 
-    /// <summary>The corresponding set type, e.g. <c>RangeSet&lt;DateRange, DateOnly&gt;</c>.</summary>
+    /// <summary>The range's own set type, e.g. <c>DateRangeSet</c>.</summary>
     Type RangeSetClrType { get; }
 
     /// <summary>
@@ -86,6 +86,6 @@ internal interface IRangeTypeDefinition
     /// <summary>The <c>TRange.Empty</c> singleton, untyped.</summary>
     object EmptyRange { get; }
 
-    /// <summary>The <c>RangeSet&lt;TRange, T&gt;.Infinite</c> singleton, untyped.</summary>
+    /// <summary>The set type's <c>Infinite</c> singleton, untyped.</summary>
     object InfiniteRangeSet { get; }
 }
