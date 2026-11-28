@@ -53,14 +53,14 @@ public class JsonDictionaryKeyTests
     [TestMethod]
     public void RangeSetKeys_RoundTrip()
     {
-        var year = RangeSet<DateRange, DateOnly>.From([H1, H2]);
-        var keyed = new Dictionary<RangeSet<DateRange, DateOnly>, int> { [year] = 365 };
+        var year = DateRangeSet.From([H1, H2]);
+        var keyed = new Dictionary<DateRangeSet, int> { [year] = 365 };
 
         var json = JsonSerializer.Serialize(keyed);
 
         // H1 and H2 are adjacent, so the canonical multirange is one range.
         Assert.AreEqual("""{"{[2026-01-01,2026-12-31]}":365}""", json);
-        CollectionAssert.AreEquivalent(keyed, JsonSerializer.Deserialize<Dictionary<RangeSet<DateRange, DateOnly>, int>>(json));
+        CollectionAssert.AreEquivalent(keyed, JsonSerializer.Deserialize<Dictionary<DateRangeSet, int>>(json));
     }
 
     /// <summary>
@@ -104,7 +104,7 @@ public class JsonDictionaryKeyTests
             () => JsonSerializer.Deserialize<Dictionary<DateRange, string>>(
                 """{"[2026-01-01,2026-01-31]":"a","[2026-01-01,2026-02-01)":"b"}""", options));
         Assert.ThrowsExactly<JsonException>(
-            () => JsonSerializer.Deserialize<Dictionary<RangeSet<Int32Range, int>, string>>(
+            () => JsonSerializer.Deserialize<Dictionary<Int32RangeSet, string>>(
                 """{"{[1,5]}":"a","{[1,3],[4,5]}":"b"}""", options));
     }
 
@@ -137,7 +137,7 @@ public class JsonDictionaryKeyTests
     [TestMethod]
     public void MalformedRangeSetKey_IsAJsonException()
         => Assert.ThrowsExactly<JsonException>(
-            () => JsonSerializer.Deserialize<Dictionary<RangeSet<Int32Range, int>, int>>("""{"{[1,":1}"""));
+            () => JsonSerializer.Deserialize<Dictionary<Int32RangeSet, int>>("""{"{[1,":1}"""));
 
     [TestMethod]
     public void KeyOfTheWrongShape_IsRefusedForAVariantKey()

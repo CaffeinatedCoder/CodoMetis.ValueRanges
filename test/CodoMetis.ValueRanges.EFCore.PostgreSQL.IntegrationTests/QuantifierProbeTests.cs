@@ -10,7 +10,7 @@ namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
 
 /// <summary>
 /// Quantifiers over captured lists, compound Boolean predicates and predicates over a value-producing
-/// member, over nullable range, <see cref="RangeSet{TRange,T}"/>, value set and element columns, held
+/// member, over nullable range, <see cref="IRangeSet{TRange,T}"/>, value set and element columns, held
 /// against <see cref="NullRule"/> over the rows as loaded and by metamorphic relations inside the
 /// database that need no memory answer (#377).
 /// </summary>
@@ -33,7 +33,7 @@ public sealed class QuantifierProbeTests
 
     private static DateRange Days(int from, int to) => DateRange.CreateFinite(March(from), March(to), true, true);
 
-    private static RangeSet<DateRange, DateOnly> Blocks(params DateRange[] ranges) => RangeSet<DateRange, DateOnly>.From(ranges);
+    private static DateRangeSet Blocks(params DateRange[] ranges) => DateRangeSet.From(ranges);
 
     private static readonly ParameterExpression Row = Expression.Parameter(typeof(QuantRow), "r");
 
@@ -102,10 +102,10 @@ public sealed class QuantifierProbeTests
             ["range"] = [("[]", new List<DateRange>()), ("[[3,8]]", new List<DateRange> { Days(3, 8) }), ("[[3,8],[3,8]]", new List<DateRange> { Days(3, 8), Days(3, 8) }),
                          ("[null,[3,8]]", new List<DateRange> { null!, Days(3, 8) }),
                          ("[empty,(,),[3,8],[20,)]", new List<DateRange> { DateRange.Empty, DateRange.Infinite, Days(3, 8), DateRange.CreateUnboundedEnd(March(20), true) })],
-            ["set"] = [("[]", new List<RangeSet<DateRange, DateOnly>>()), ("[{[3,8]}]", new List<RangeSet<DateRange, DateOnly>> { Blocks(Days(3, 8)) }),
-                       ("[{[3,8]},{[3,8]}]", new List<RangeSet<DateRange, DateOnly>> { Blocks(Days(3, 8)), Blocks(Days(3, 8)) }),
-                       ("[null,{[3,8]}]", new List<RangeSet<DateRange, DateOnly>> { null!, Blocks(Days(3, 8)) }),
-                       ("[{},{(,)}]", new List<RangeSet<DateRange, DateOnly>> { Blocks(), Blocks(DateRange.Infinite) })],
+            ["set"] = [("[]", new List<DateRangeSet>()), ("[{[3,8]}]", new List<DateRangeSet> { Blocks(Days(3, 8)) }),
+                       ("[{[3,8]},{[3,8]}]", new List<DateRangeSet> { Blocks(Days(3, 8)), Blocks(Days(3, 8)) }),
+                       ("[null,{[3,8]}]", new List<DateRangeSet> { null!, Blocks(Days(3, 8)) }),
+                       ("[{},{(,)}]", new List<DateRangeSet> { Blocks(), Blocks(DateRange.Infinite) })],
             ["values"] = [("[]", new List<StringSet>()), ("[{a}]", new List<StringSet> { StringSet.From(["a"]) }),
                           ("[{a},{a}]", new List<StringSet> { StringSet.From(["a"]), StringSet.From(["a"]) }),
                           ("[null,{a}]", new List<StringSet> { null!, StringSet.From(["a"]) }),
@@ -216,7 +216,7 @@ public sealed class QuantifierProbeTests
             ("r.Period.IsStrictlyLeftOf(@[20,25])", Range1(nameof(RangeExtensions.IsStrictlyLeftOf), period, Captured(Days(20, 25)))),
             ("r.Period.LowerBound() == null", Expression.Equal(Expression.Call(typeof(RangeExtensions), nameof(RangeExtensions.LowerBound), [ElementType], period),
                                                                Expression.Constant(null, typeof(DateOnly?)))),
-            ("r.Blocks.Contains(@2026-03-07)", Expression.Call(blocks, SetType.GetMethod(nameof(RangeSet<,>.Contains), [ElementType])!, Captured(March(7)))),
+            ("r.Blocks.Contains(@2026-03-07)", Expression.Call(blocks, SetType.GetMethod(nameof(DateRangeSet.Contains), [ElementType])!, Captured(March(7)))),
             ("r.Tags.Contains(@a)", Expression.Call(Methods.Single(m => m.DeclaringType == typeof(ValueSetExtensions) && m.Name == nameof(ValueSetExtensions.Contains)), tags, Captured("a"))),
             ("r.Tags.IsSubsetOf(@{a,b})", Expression.Call(Methods.Single(m => m.DeclaringType == typeof(ValueSetExtensions) && m.Name == nameof(ValueSetExtensions.IsSubsetOf)),
                                                          tags, Captured(StringSet.From(["a", "b"])))),
@@ -290,8 +290,8 @@ public sealed class QuantifierProbeTests
                     calls.Add(new Call($"{inner.Name}.Overlaps(@[3,8])", Range1(nameof(RangeExtensions.Overlaps), inner.Body, Captured(Days(3, 8)))));
                     break;
                 case "set":
-                    calls.Add(new Call($"{inner.Name}.IsEmpty()", Expression.Call(inner.Body, SetType.GetMethod(nameof(RangeSet<,>.IsEmpty))!)));
-                    calls.Add(new Call($"{inner.Name}.Contains(@2026-03-07)", Expression.Call(inner.Body, SetType.GetMethod(nameof(RangeSet<,>.Contains), [ElementType])!, Captured(March(7)))));
+                    calls.Add(new Call($"{inner.Name}.IsEmpty()", Expression.Call(inner.Body, SetType.GetMethod(nameof(DateRangeSet.IsEmpty))!)));
+                    calls.Add(new Call($"{inner.Name}.Contains(@2026-03-07)", Expression.Call(inner.Body, SetType.GetMethod(nameof(DateRangeSet.Contains), [ElementType])!, Captured(March(7)))));
                     break;
                 default:
                     calls.Add(new Call($"{inner.Name}.IsEmpty", Expression.Property(inner.Body, nameof(StringSet.IsEmpty))));
@@ -372,7 +372,7 @@ public sealed class QuantifierProbeTests
 
         public DateRange? Period { get; set; }
 
-        public RangeSet<DateRange, DateOnly>? Blocks { get; set; }
+        public DateRangeSet? Blocks { get; set; }
 
         public StringSet? Tags { get; set; }
 

@@ -146,7 +146,7 @@ public sealed class MappingParityTests
             AssertMapped(source, rangeType, "range type");
 
             var element = ElementTypeOf(rangeType, typeof(IRange<>));
-            AssertMapped(source, typeof(RangeSet<,>).MakeGenericType(rangeType, element), "multirange");
+            AssertMapped(source, RangeProbes.SetTypeOf(rangeType), "multirange");
         }
     }
 
@@ -190,7 +190,7 @@ public sealed class MappingParityTests
             AssertMapped(source, rangeType, "range type");
 
             var element = ElementTypeOf(rangeType, typeof(IRange<>));
-            AssertMapped(source, typeof(RangeSet<,>).MakeGenericType(rangeType, element), "multirange");
+            AssertMapped(source, RangeProbes.SetTypeOf(rangeType), "multirange");
         }
     }
 

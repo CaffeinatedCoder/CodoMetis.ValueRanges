@@ -10,7 +10,7 @@ namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
 
 /// <summary>
 /// <c>EFCore.ComplexIndexes.PostgreSQL</c> over the columns this package maps: a <see cref="DateRange"/>,
-/// a <see cref="RangeSet{TRange,T}"/> of them (<c>datemultirange</c>) and a <see cref="TimeRange"/> (the
+/// a <see cref="CodoMetis.ValueRanges.Core.IRangeSet{TRange,T}"/> of them (<c>datemultirange</c>) and a <see cref="TimeRange"/> (the
 /// custom <c>timerange</c>). Neither package references the other; that package accepts a period or an
 /// overlap column by its store type name (anything ending in <c>range</c>), and every mapping here carries
 /// one. The reference is test-only.
@@ -44,7 +44,7 @@ public class ComplexIndexesCrossTests
         Id     = 1,
         RoomId = 1,
         Period = DateRange.CreateFinite(new DateOnly(2024, 1, 1), new DateOnly(2024, 1, 10)),
-        Days   = RangeSet<DateRange, DateOnly>.From([DateRange.CreateFinite(new DateOnly(2024, 2, 1), new DateOnly(2024, 2, 5))]),
+        Days   = DateRangeSet.From([DateRange.CreateFinite(new DateOnly(2024, 2, 1), new DateOnly(2024, 2, 5))]),
         Hours  = TimeRange.CreateFinite(new TimeOnly(9, 0), new TimeOnly(10, 0)),
     };
 
@@ -53,7 +53,7 @@ public class ComplexIndexesCrossTests
         Id     = 2,
         RoomId = 1,
         Period = DateRange.CreateFinite(new DateOnly(2024, 1, 11), new DateOnly(2024, 1, 20)),
-        Days   = RangeSet<DateRange, DateOnly>.From([DateRange.CreateFinite(new DateOnly(2024, 2, 6), new DateOnly(2024, 2, 10))]),
+        Days   = DateRangeSet.From([DateRange.CreateFinite(new DateOnly(2024, 2, 6), new DateOnly(2024, 2, 10))]),
         Hours  = TimeRange.CreateFinite(new TimeOnly(10, 0), new TimeOnly(11, 0)),
     };
 
@@ -70,7 +70,7 @@ public class ComplexIndexesCrossTests
             Id     = 10,
             RoomId = 1,
             Period = DateRange.CreateFinite(new DateOnly(2025, 1, 1), new DateOnly(2025, 1, 10)),
-            Days   = RangeSet<DateRange, DateOnly>.From([DateRange.CreateFinite(new DateOnly(2025, 2, 1), new DateOnly(2025, 2, 5))]),
+            Days   = DateRangeSet.From([DateRange.CreateFinite(new DateOnly(2025, 2, 1), new DateOnly(2025, 2, 5))]),
             Hours  = TimeRange.CreateFinite(new TimeOnly(15, 0), new TimeOnly(16, 0)),
         };
 
@@ -79,7 +79,7 @@ public class ComplexIndexesCrossTests
                    nameof(Slot.Period) => far with { Period = DateRange.CreateFinite(new DateOnly(2024, 1, 10), new DateOnly(2024, 1, 11)) },
                    nameof(Slot.Days) => far with
                    {
-                       Days = RangeSet<DateRange, DateOnly>.From([DateRange.CreateFinite(new DateOnly(2024, 2, 5), new DateOnly(2024, 2, 6))])
+                       Days = DateRangeSet.From([DateRange.CreateFinite(new DateOnly(2024, 2, 5), new DateOnly(2024, 2, 6))])
                    },
                    nameof(Slot.Hours) => far with { Hours = TimeRange.CreateFinite(new TimeOnly(9, 30), new TimeOnly(10, 30)) },
                    _                  => throw new ArgumentOutOfRangeException(nameof(column), column, null)
@@ -371,7 +371,7 @@ public class ComplexIndexesCrossTests
 
         public DateRange Period { get; set; } = DateRange.Empty;
 
-        public RangeSet<DateRange, DateOnly> Days { get; set; } = RangeSet<DateRange, DateOnly>.Empty;
+        public DateRangeSet Days { get; set; } = DateRangeSet.Empty;
 
         public TimeRange Hours { get; set; } = TimeRange.Empty;
     }

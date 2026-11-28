@@ -12,7 +12,7 @@ namespace CodoMetis.ValueRanges.Tests;
 /// <c>(,)</c> answered <see langword="false"/> in memory and <see langword="true"/> on the server (#109).
 /// </summary>
 /// <remarks>
-/// <see cref="RangeSet{TRange,T}"/> declares its own <c>IsEmpty</c>/<c>IsUnboundedStart</c>/
+/// <see cref="IRangeSet{TRange,T}"/> declares its own <c>IsEmpty</c>/<c>IsUnboundedStart</c>/
 /// <c>IsUnboundedEnd</c> over the element list; those are covered by
 /// <see cref="RangeSetComparisonTests"/>.
 /// </remarks>
@@ -64,7 +64,7 @@ public class RangeShapePredicateTests
 
     /// <summary>
     /// <c>lower_inf('(,)')</c> and <c>upper_inf('(,)')</c> are both <see langword="true"/> in PostgreSQL,
-    /// and so is the one-element <see cref="RangeSet{TRange,T}"/> holding it; the range answered
+    /// and so is the one-element <see cref="IRangeSet{TRange,T}"/> holding it; the range answered
     /// <see langword="false"/> until 10.0.0.
     /// </summary>
     [TestMethod]
@@ -75,8 +75,8 @@ public class RangeShapePredicateTests
         Assert.IsTrue(DecimalRange.Infinite.IsUnboundedStart());
         Assert.IsTrue(DateRange.Infinite.IsUnboundedEnd());
 
-        Assert.AreEqual(RangeSet<Int32Range, int>.From(Int32Range.Infinite).IsUnboundedStart(), Int32Range.Infinite.IsUnboundedStart());
-        Assert.AreEqual(RangeSet<Int32Range, int>.From(Int32Range.Infinite).IsUnboundedEnd(), Int32Range.Infinite.IsUnboundedEnd());
+        Assert.AreEqual(Int32RangeSet.From(Int32Range.Infinite).IsUnboundedStart(), Int32Range.Infinite.IsUnboundedStart());
+        Assert.AreEqual(Int32RangeSet.From(Int32Range.Infinite).IsUnboundedEnd(), Int32Range.Infinite.IsUnboundedEnd());
     }
 
     /// <summary>

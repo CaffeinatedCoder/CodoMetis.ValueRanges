@@ -20,11 +20,11 @@ public sealed class StoreTypeNameResolutionTests
         ["int4range", typeof(Int32Range)], ["int8range", typeof(Int64Range)], ["numrange", typeof(DecimalRange)],
         ["daterange", typeof(DateRange)], ["tsrange", typeof(DateTimeRange)], ["tstzrange", typeof(DateTimeOffsetRange)],
         ["timerange", typeof(TimeRange)], ["float8range", typeof(Float64Range)], ["float4range", typeof(Float32Range)],
-        ["int4multirange", typeof(RangeSet<Int32Range, int>)], ["int8multirange", typeof(RangeSet<Int64Range, long>)],
-        ["nummultirange", typeof(RangeSet<DecimalRange, decimal>)], ["datemultirange", typeof(RangeSet<DateRange, DateOnly>)],
-        ["tsmultirange", typeof(RangeSet<DateTimeRange, DateTime>)], ["tstzmultirange", typeof(RangeSet<DateTimeOffsetRange, DateTimeOffset>)],
-        ["timemultirange", typeof(RangeSet<TimeRange, TimeOnly>)], ["float8multirange", typeof(RangeSet<Float64Range, double>)],
-        ["float4multirange", typeof(RangeSet<Float32Range, float>)]
+        ["int4multirange", typeof(Int32RangeSet)], ["int8multirange", typeof(Int64RangeSet)],
+        ["nummultirange", typeof(DecimalRangeSet)], ["datemultirange", typeof(DateRangeSet)],
+        ["tsmultirange", typeof(DateTimeRangeSet)], ["tstzmultirange", typeof(DateTimeOffsetRangeSet)],
+        ["timemultirange", typeof(TimeRangeSet)], ["float8multirange", typeof(Float64RangeSet)],
+        ["float4multirange", typeof(Float32RangeSet)]
     ];
 
     [TestMethod]

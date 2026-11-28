@@ -39,7 +39,8 @@ public sealed class TypeConverterContractTests
             Reflect.InvokeGeneric(typeof(TypeConverterContractTests), nameof(AssertRangeShapes), rangeType, elementType);
     }
 
-    private static void AssertRangeShapes<TRange, T>()
+    private static void AssertRangeShapes<TRange, T, TSet>()
+        where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
         where TRange : IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
     {
@@ -62,8 +63,8 @@ public sealed class TypeConverterContractTests
                 $"{label}: the variant's converter accepted '{otherShape}', a literal of another shape. "
               + "Is the variant missing its own [TypeConverter], inheriting the union's?");
 
-            var set = RangeSet<TRange, T>.From([range]);
-            AssertRoundTrip(label + " as RangeSet", typeof(RangeSet<TRange, T>), set, set.ToString(null, CultureInfo.InvariantCulture));
+            var set = TSet.From([range]);
+            AssertRoundTrip(label + " as RangeSet", typeof(TSet), set, set.ToString(null, CultureInfo.InvariantCulture));
         }
     }
 

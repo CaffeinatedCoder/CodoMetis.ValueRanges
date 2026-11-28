@@ -5,7 +5,7 @@ namespace CodoMetis.ValueRanges.Tests;
 
 /// <summary>
 /// The multirange half of the small-model oracle: every subset of a tiny universe is built as a
-/// <see cref="RangeSet{TRange,T}"/>, and every ordered pair is checked against set theory — for
+/// <see cref="IRangeSet{TRange,T}"/>, and every ordered pair is checked against set theory — for
 /// both the values the result holds and the elements it holds them in.
 /// </summary>
 /// <remarks>
@@ -71,25 +71,26 @@ public class SmallModelMultirangeOracleTests
 
     [TestMethod]
     public void Int32Multirange_EverySubset_IsCanonical()
-        => SweepSubsets<Int32Range, int>("Int32Range", index => index);
+        => SweepSubsets<Int32Range, int, Int32RangeSet>("Int32Range", index => index);
 
     [TestMethod]
     public void Int32Multirange_EveryOrderedPair_MatchesSetTheory()
-        => SweepPairs<Int32Range, int>("Int32Range", index => index);
+        => SweepPairs<Int32Range, int, Int32RangeSet>("Int32Range", index => index);
 
     [TestMethod]
     public void DateMultirange_EverySubset_IsCanonical()
-        => SweepSubsets<DateRange, DateOnly>("DateRange", Day);
+        => SweepSubsets<DateRange, DateOnly, DateRangeSet>("DateRange", Day);
 
     [TestMethod]
     public void DateMultirange_EveryOrderedPair_MatchesSetTheory()
-        => SweepPairs<DateRange, DateOnly>("DateRange", Day);
+        => SweepPairs<DateRange, DateOnly, DateRangeSet>("DateRange", Day);
 
     private static DateOnly Day(int index) => new DateOnly(2024, 6, 15).AddDays(index);
 
     // ---------------------------------------------------------------- per-subset
 
-    private static void SweepSubsets<TRange, T>(string domain, Func<int, T> valueOf)
+    private static void SweepSubsets<TRange, T, TSet>(string domain, Func<int, T> valueOf)
+        where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
         where TRange : IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
     {
@@ -98,7 +99,7 @@ public class SmallModelMultirangeOracleTests
 
         foreach (var model in AllSubsets())
         {
-            var set = Build<TRange, T>(model, valueOf);
+            var set = Build<TRange, T, TSet>(model, valueOf);
 
             Check(failures, domain, "From", model, set, valueOf);
 
@@ -106,7 +107,7 @@ public class SmallModelMultirangeOracleTests
             // Anything else means normalization is not a fixed point and the invariant depends on
             // how the set was reached.
             Check(failures, domain, "From(its own elements)", model,
-                  RangeSet<TRange, T>.From([.. set]), valueOf);
+                  TSet.From([.. set]), valueOf);
 
             // Building from maximal runs hands From input that is already canonical and asks it to
             // do nothing, so on its own it never reaches the normalization path at all. Shattering
@@ -115,7 +116,7 @@ public class SmallModelMultirangeOracleTests
             // discretely adjacent neighbours, and the one a seeded defect walked straight through
             // while every other check here stayed green.
             Check(failures, domain, "From(shattered, reversed)", model,
-                  RangeSet<TRange, T>.From([.. Shatter<TRange, T>(model, valueOf).Reverse()]), valueOf);
+                  TSet.From([.. Shatter<TRange, T>(model, valueOf).Reverse()]), valueOf);
 
             var complement = set.Complement();
             Check(failures, domain, "Complement", Difference(universe, model), complement, valueOf);
@@ -130,12 +131,13 @@ public class SmallModelMultirangeOracleTests
 
     // ---------------------------------------------------------------- per-pair
 
-    private static void SweepPairs<TRange, T>(string domain, Func<int, T> valueOf)
+    private static void SweepPairs<TRange, T, TSet>(string domain, Func<int, T> valueOf)
+        where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
         where TRange : IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
     {
         var failures = new List<string>();
-        var subsets  = AllSubsets().Select(model => (Model: model, Set: Build<TRange, T>(model, valueOf))).ToList();
+        var subsets  = AllSubsets().Select(model => (Model: model, Set: Build<TRange, T, TSet>(model, valueOf))).ToList();
         int checks   = 0;
 
         foreach (var (leftModel, left) in subsets)
@@ -217,7 +219,7 @@ public class SmallModelMultirangeOracleTests
         string        domain,
         string        operation,
         HashSet<int>  expected,
-        RangeSet<TRange, T> actual,
+        IRangeSet<TRange, T> actual,
         Func<int, T>  valueOf
     )
         where TRange : IRangeFactory<TRange, T>, IRange<T>
@@ -253,10 +255,11 @@ public class SmallModelMultirangeOracleTests
         }
     }
 
-    private static RangeSet<TRange, T> Build<TRange, T>(HashSet<int> model, Func<int, T> valueOf)
+    private static TSet Build<TRange, T, TSet>(HashSet<int> model, Func<int, T> valueOf)
+        where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
         where TRange : IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
-        => RangeSet<TRange, T>.From(
+        => TSet.From(
             [.. Runs(model).Select(run => run switch
                 {
                     // Grid 0 and GridMax are the values no bound names in the single-range oracle;
@@ -268,7 +271,7 @@ public class SmallModelMultirangeOracleTests
                 })]);
 
     /// <summary>
-    /// The same values as <see cref="Build{TRange,T}"/> but deliberately non-canonical: one range
+    /// The same values as <see cref="Build{TRange,T,TSet}"/> but deliberately non-canonical: one range
     /// per grid point, so every neighbour within a run is adjacent and must be merged away. The
     /// first and last elements keep their run's unboundedness, so the collapse of an unbounded
     /// element into its neighbour — and of a full run into <c>Infinity</c> — is exercised too.
@@ -301,7 +304,7 @@ public class SmallModelMultirangeOracleTests
         return runs;
     }
 
-    private static HashSet<int> ModelOfSet<TRange, T>(RangeSet<TRange, T> set, Func<int, T> valueOf)
+    private static HashSet<int> ModelOfSet<TRange, T>(IRangeSet<TRange, T> set, Func<int, T> valueOf)
         where TRange : IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
         => [.. Enumerable.Range(0, GridMax + 1).Where(index => set.Contains(valueOf(index)))];

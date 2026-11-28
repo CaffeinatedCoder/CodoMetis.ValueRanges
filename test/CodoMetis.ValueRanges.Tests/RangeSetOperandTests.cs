@@ -1,10 +1,10 @@
 namespace CodoMetis.ValueRanges.Tests;
 
-using DecimalSet = RangeSet<DecimalRange, decimal>;
-using IntSet = RangeSet<Int32Range, int>;
+using DecimalSet = DecimalRangeSet;
+using IntSet = Int32RangeSet;
 
 /// <summary>
-/// A range with a <see cref="RangeSet{TRange,T}"/> on the right — PostgreSQL's
+/// A range with a <see cref="CodoMetis.ValueRanges.Core.IRangeSet{TRange,T}"/> on the right — PostgreSQL's
 /// <c>anyrange op anymultirange</c> operators — and <c>RangeSet.IsContainedBy</c>.
 /// </summary>
 /// <remarks>

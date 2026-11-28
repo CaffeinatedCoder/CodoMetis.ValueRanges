@@ -20,7 +20,7 @@ public sealed class ExtremesValues
     public LocalDateTimeRange                NWall     { get; set; } = LocalDateTimeRange.Empty;
     public InstantRange                      NInst     { get; set; } = InstantRange.Empty;
     public LocalDateRange                    NDay      { get; set; } = LocalDateRange.Empty;
-    public RangeSet<DateTimeRange, DateTime> WallMulti { get; set; } = RangeSet<DateTimeRange, DateTime>.Empty;
+    public DateTimeRangeSet WallMulti { get; set; } = DateTimeRangeSet.Empty;
     public DateTimeSet                       WallSet   { get; set; } = DateTimeSet.Empty;
     public DateTimeOffsetSet                 StzSet    { get; set; } = DateTimeOffsetSet.Empty;
     public DateSet                           DaySet    { get; set; } = DateSet.Empty;

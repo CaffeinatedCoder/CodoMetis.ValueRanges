@@ -98,8 +98,8 @@ public class IntegerLiteralGrammarTests
         Assert.AreEqual(Int32Set.From(1000, 15, 5), Int32Set.Parse("{1_000,0o17,0b101}", CultureInfo.InvariantCulture));
         Assert.AreEqual(Int16Set.From(short.MinValue), Int16Set.Parse("{-0x8000}", CultureInfo.InvariantCulture));
         Assert.AreEqual(
-            RangeSet<Int32Range, int>.From([Int32Range.CreateFinite(1, 2)]),
-            RangeSet<Int32Range, int>.Parse("{[0b1,0x2]}", CultureInfo.InvariantCulture));
+            Int32RangeSet.From([Int32Range.CreateFinite(1, 2)]),
+            Int32RangeSet.Parse("{[0b1,0x2]}", CultureInfo.InvariantCulture));
     }
 
     /// <summary>
@@ -132,7 +132,7 @@ public class IntegerLiteralGrammarTests
     public void Literals_RejectANul()
     {
         Assert.IsFalse(Int32Range.TryParse("[1\0,5)", CultureInfo.InvariantCulture, out _));
-        Assert.IsFalse(RangeSet<Int64Range, long>.TryParse("{[1\0,5)}", CultureInfo.InvariantCulture, out _));
+        Assert.IsFalse(Int64RangeSet.TryParse("{[1\0,5)}", CultureInfo.InvariantCulture, out _));
         Assert.IsFalse(Int16Set.TryParse("{\"31\0\"}", CultureInfo.InvariantCulture, out _));
         Assert.IsFalse(Int32Set.TryParse("{31\0}", CultureInfo.InvariantCulture, out _));
         Assert.ThrowsExactly<JsonException>(() => JsonSerializer.Deserialize<Int32Range>("\"[1\\u0000,5)\""));

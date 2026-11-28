@@ -70,7 +70,7 @@ public sealed class ExecuteUpdateJsonTests
         var instant = DateTimeOffsetRange.CreateFinite(
             new DateTimeOffset(2026, 1, 1, 9, 30, 0, TimeSpan.Zero), new DateTimeOffset(2026, 1, 1, 17, 0, 0, TimeSpan.Zero));
         var window  = InstantRange.CreateFinite(Instant.FromUtc(2026, 1, 1, 9, 30), Instant.FromUtc(2026, 1, 1, 17, 0));
-        var blocks  = RangeSet<DateRange, DateOnly>.From(DateRange.CreateFinite(new DateOnly(2026, 3, 1), new DateOnly(2026, 3, 31)));
+        var blocks  = DateRangeSet.From(DateRange.CreateFinite(new DateOnly(2026, 3, 1), new DateOnly(2026, 3, 31)));
 
         await using (var update = new IntegrationDbContext())
         {
@@ -248,7 +248,7 @@ public sealed class ExecuteUpdateJsonTests
         var outcomes = new List<string>();
         await Attempt(9631, "range",          "42804", s => s.SetProperty(r => r.Doc.MaybeSeats, (Int32Range?)null));
         await Attempt(9632, "temporal range", "42804", s => s.SetProperty(r => r.Doc.MaybeWindow, (DateTimeOffsetRange?)null));
-        await Attempt(9633, "multirange",     "42804", s => s.SetProperty(r => r.Doc.Blocks, (RangeSet<DateRange, DateOnly>)null!));
+        await Attempt(9633, "multirange",     "42804", s => s.SetProperty(r => r.Doc.Blocks, (DateRangeSet)null!));
         await Attempt(9634, "value set",      "refused", s => s.SetProperty(r => r.Doc.MaybeTags, (StringSet?)null));
 
         Assert.AreEqual(0, outcomes.Count, "Unexpected outcomes:\n" + string.Join("\n", outcomes));

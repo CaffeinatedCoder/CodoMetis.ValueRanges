@@ -20,7 +20,7 @@ public sealed class EfCore11ShapeTests
 
     /// <summary>
     /// EF Core 11 rewrites every <c>Contains</c> on an <see cref="IReadOnlyCollection{T}"/> into
-    /// <c>Queryable.Contains</c> over the element type, which for a <see cref="RangeSet{TRange,T}"/> is
+    /// <c>Queryable.Contains</c> over the element type, which for a <see cref="CodoMetis.ValueRanges.Core.IRangeSet{TRange,T}"/> is
     /// the range; the operand of <c>Contains(T)</c> and <c>Contains(RangeSet)</c> is not one, and the
     /// rewrite threw <see cref="ArgumentException"/> inside EF Core (#287). The interceptor hands the
     /// three overloads over as static calls, which translate to <c>@&gt;</c> as before.
@@ -28,7 +28,7 @@ public sealed class EfCore11ShapeTests
     [TestMethod]
     public void RangeSetContains_EveryOverload_TranslatesToContainment_NotEfCoresCollectionContains()
     {
-        var other = RangeSet<DateRange, DateOnly>.From([DateRange.CreateFinite(Day, Day.AddDays(2))]);
+        var other = DateRangeSet.From([DateRange.CreateFinite(Day, Day.AddDays(2))]);
 
         StringAssert.Contains(Sql(db => db.Bookings.Where(b => b.BlockedDays.Contains(Day))),      "b.\"BlockedDays\" @> DATE '2024-06-15'");
         StringAssert.Contains(Sql(db => db.Bookings.Where(b => b.BlockedDays.Contains(b.Period))), "b.\"BlockedDays\" @> b.\"Period\"");

@@ -26,14 +26,14 @@ public class Booking
 
     public TimeRange OpeningHours { get; set; } = TimeRange.Empty;
 
-    public RangeSet<TimeRange, TimeOnly> OpeningWindows { get; set; } = RangeSet<TimeRange, TimeOnly>.Empty;
+    public TimeRangeSet OpeningWindows { get; set; } = TimeRangeSet.Empty;
 
-    public RangeSet<DateRange, DateOnly> BlockedDays { get; set; } = RangeSet<DateRange, DateOnly>.Empty;
+    public DateRangeSet BlockedDays { get; set; } = DateRangeSet.Empty;
 
     /// <summary>A nullable multirange column, for the NULL test around <c>RangeSet.Count</c> (#484).</summary>
-    public RangeSet<DateRange, DateOnly>? MaybeBlockedDays { get; set; }
+    public DateRangeSet? MaybeBlockedDays { get; set; }
 
-    public RangeSet<Int32Range, int> SeatBlocks { get; set; } = RangeSet<Int32Range, int>.Empty;
+    public Int32RangeSet SeatBlocks { get; set; } = Int32RangeSet.Empty;
 
     public DateOnly Day { get; set; }
 

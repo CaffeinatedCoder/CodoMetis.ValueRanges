@@ -74,7 +74,8 @@ public sealed class JsonDefaultContractTests
             Reflect.InvokeGeneric(typeof(JsonDefaultContractTests), nameof(AssertRangeShapes), rangeType, elementType);
     }
 
-    private static void AssertRangeShapes<TRange, T>()
+    private static void AssertRangeShapes<TRange, T, TSet>()
+        where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
         where TRange : IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
     {
@@ -112,11 +113,11 @@ public sealed class JsonDefaultContractTests
                     $"{label}: declared as {declared.Name}, a read was not refused.");
             }
 
-            var set         = RangeSet<TRange, T>.From([range]);
+            var set         = TSet.From([range]);
             var expectedSet = JsonSerializer.Serialize(set, Registered);
             Assert.AreEqual(expectedSet, JsonSerializer.Serialize(set, Unregistered),
                 $"{label}: as a RangeSet, the unregistered wire form differs.");
-            Assert.AreEqual(set, JsonSerializer.Deserialize<RangeSet<TRange, T>>(expectedSet, Unregistered),
+            Assert.AreEqual(set, JsonSerializer.Deserialize<TSet>(expectedSet, Unregistered),
                 $"{label}: as a RangeSet, did not read back.");
 
             AssertKey(label, range, expected);

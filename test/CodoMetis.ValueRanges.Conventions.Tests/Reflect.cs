@@ -25,9 +25,10 @@ internal static class Reflect
     {
         try
         {
-            return (TResult)host.GetMethod(method, BindingFlags.NonPublic | BindingFlags.Static)!
-                                .MakeGenericMethod(typeArguments)
-                                .Invoke(null, arguments)!;
+            var definition = host.GetMethod(method, BindingFlags.NonPublic | BindingFlags.Static)!;
+
+            return (TResult)definition.MakeGenericMethod(WithSetType(definition, typeArguments))
+                                      .Invoke(null, arguments)!;
         }
         catch (TargetInvocationException wrapped) when (wrapped.InnerException is { } actual)
         {
@@ -35,4 +36,18 @@ internal static class Reflect
             throw;
         }
     }
+
+    /// <summary>
+    /// The type arguments a helper over a range needs, when it also builds the range's set.
+    /// </summary>
+    /// <remarks>
+    /// The sweeps discover (range, element) pairs. A helper that builds sets is declared
+    /// <c>&lt;TRange, T, TSet&gt;</c>, since a range set type is not generic over its range (#275);
+    /// its set type follows from the range (<see cref="RangeProbes.SetTypeOf"/>), so it is added here
+    /// and a sweep keeps passing the pair it discovered.
+    /// </remarks>
+    private static Type[] WithSetType(MethodInfo definition, Type[] typeArguments) =>
+        definition.GetGenericArguments() is [.., { Name: "TSet" }] parameters && parameters.Length == typeArguments.Length + 1
+            ? [.. typeArguments, RangeProbes.SetTypeOf(typeArguments[0])]
+            : typeArguments;
 }

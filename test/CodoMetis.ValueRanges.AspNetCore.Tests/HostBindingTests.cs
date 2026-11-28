@@ -9,7 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CodoMetis.ValueRanges.AspNetCore.Tests;
 
-public sealed record Booking(DateRange Period, RangeSet<DateRange, DateOnly> Blocks, StringSet Tags);
+public sealed record Booking(DateRange Period, DateRangeSet Blocks, StringSet Tags);
 
 [ApiController]
 [Route("mvc")]

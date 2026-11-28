@@ -49,7 +49,7 @@ public sealed class RangeOrderParityTests
         await connection.OpenAsync();
 
         foreach (var (range, element) in FuzzTypes.Ranges)
-            lines.AddRange(await (Task<List<string>>)method.MakeGenericMethod(range, element).Invoke(null, [connection])!);
+            lines.AddRange(await (Task<List<string>>)RangeProbes.Close(method, range, element).Invoke(null, [connection])!);
 
         Candidates.Verdict(nameof(RangeOrderParityTests), lines,
             "CompareTo orders ranges or multiranges differently from PostgreSQL");
@@ -74,7 +74,7 @@ public sealed class RangeOrderParityTests
         {
             Id         = 39001 + index,
             Seats      = range,
-            SeatBlocks = RangeSet<Int32Range, int>.From([range, Int32Range.CreateFinite(20 + index, 30)])
+            SeatBlocks = Int32RangeSet.From([range, Int32Range.CreateFinite(20 + index, 30)])
         }).ToList();
 
         await using (var seed = new IntegrationDbContext())
@@ -84,7 +84,7 @@ public sealed class RangeOrderParityTests
         }
 
         var probe    = Int32Range.CreateFinite(1, 5);
-        var probeSet = RangeSet<Int32Range, int>.From([probe, Int32Range.CreateFinite(25, 30)]);
+        var probeSet = Int32RangeSet.From([probe, Int32Range.CreateFinite(25, 30)]);
 
         await using var context = new IntegrationDbContext();
         var mine = context.Reservations.Where(r => r.Id >= 39001 && r.Id <= 39000 + seats.Length);
@@ -107,7 +107,7 @@ public sealed class RangeOrderParityTests
         // A null operand: null sorts before every range, so > 0, >= 0 and != 0 hold for every row and
         // the other three for none. SQL's "col > NULL" is NULL, which returned no rows for any (#220).
         Int32Range? none = null;
-        RangeSet<Int32Range, int>? noSet = null;
+        Int32RangeSet? noSet = null;
 
         await Agree("null <",  r => r.Seats.CompareTo(none) < 0);
         await Agree("null <=", r => r.Seats.CompareTo(none) <= 0);
@@ -169,7 +169,7 @@ public sealed class RangeOrderParityTests
         {
             Id     = index + 1,
             Seats  = range,
-            Blocks = range is null ? null : RangeSet<Int32Range, int>.From([range])
+            Blocks = range is null ? null : Int32RangeSet.From([range])
         }).ToList();
 
         await using (var seed = new NullableOrderContext(connectionString))
@@ -190,8 +190,8 @@ public sealed class RangeOrderParityTests
 
         foreach (var (operandName, operand, setOperand) in new[]
                  {
-                     ("null", (Int32Range?)null, (RangeSet<Int32Range, int>?)null),
-                     ("[1,5]", Int32Range.CreateFinite(1, 5), RangeSet<Int32Range, int>.From([Int32Range.CreateFinite(1, 5)]))
+                     ("null", (Int32Range?)null, (Int32RangeSet?)null),
+                     ("[1,5]", Int32Range.CreateFinite(1, 5), Int32RangeSet.From([Int32Range.CreateFinite(1, 5)]))
                  })
         foreach (var op in operators)
         foreach (var k in new[] { -1, 0, 1 })
@@ -202,7 +202,7 @@ public sealed class RangeOrderParityTests
             failures.AddRange(await Mismatch($"range {form}", ComparePredicate(r => r.Seats, operand, op, k, callOnLeft),
                                              row => Holds(Comparer<Int32Range>.Default.Compare(row.Seats, operand), op, k, callOnLeft)));
             failures.AddRange(await Mismatch($"multirange {form}", ComparePredicate(r => r.Blocks, setOperand, op, k, callOnLeft),
-                                             row => Holds(Comparer<RangeSet<Int32Range, int>>.Default.Compare(row.Blocks, setOperand), op, k, callOnLeft)));
+                                             row => Holds(Comparer<Int32RangeSet>.Default.Compare(row.Blocks, setOperand), op, k, callOnLeft)));
         }
 
         // ExecuteUpdate reads the same predicate (#256: CompareTo(none) == 1 updated no row).
@@ -241,7 +241,7 @@ public sealed class RangeOrderParityTests
         {
             Id     = index + 1,
             Seats  = range,
-            Blocks = range is null ? null : RangeSet<Int32Range, int>.From([range])
+            Blocks = range is null ? null : Int32RangeSet.From([range])
         }).ToList();
 
         await using (var seed = new NullableOrderContext(connectionString))
@@ -255,8 +255,8 @@ public sealed class RangeOrderParityTests
 
         foreach (var (name, operand, setOperand) in new[]
                  {
-                     ("null", (Int32Range?)null, (RangeSet<Int32Range, int>?)null),
-                     ("[1,5]", Int32Range.CreateFinite(1, 5), RangeSet<Int32Range, int>.From([Int32Range.CreateFinite(1, 5)]))
+                     ("null", (Int32Range?)null, (Int32RangeSet?)null),
+                     ("[1,5]", Int32Range.CreateFinite(1, 5), Int32RangeSet.From([Int32Range.CreateFinite(1, 5)]))
                  })
         {
             var ranges = await context.Rows.OrderBy(r => r.Id).Select(r => r.Seats!.CompareTo(operand)).ToListAsync();
@@ -264,7 +264,7 @@ public sealed class RangeOrderParityTests
                                       $"range CompareTo({name}) projected");
 
             var sets = await context.Rows.OrderBy(r => r.Id).Select(r => r.Blocks!.CompareTo(setOperand)).ToListAsync();
-            CollectionAssert.AreEqual(rows.Select(r => Comparer<RangeSet<Int32Range, int>>.Default.Compare(r.Blocks, setOperand)).ToList(), sets,
+            CollectionAssert.AreEqual(rows.Select(r => Comparer<Int32RangeSet>.Default.Compare(r.Blocks, setOperand)).ToList(), sets,
                                       $"multirange CompareTo({name}) projected");
 
             var ordered = await context.Rows.OrderBy(r => r.Seats!.CompareTo(operand)).ThenBy(r => r.Id).Select(r => r.Id).ToListAsync();
@@ -327,7 +327,7 @@ public sealed class RangeOrderParityTests
 
         public Int32Range? Seats { get; set; }
 
-        public RangeSet<Int32Range, int>? Blocks { get; set; }
+        public Int32RangeSet? Blocks { get; set; }
 
         public int Marker { get; set; }
     }
@@ -357,7 +357,8 @@ public sealed class RangeOrderParityTests
             => modelBuilder.Entity<NullableOrderRow>().Property(r => r.Id).ValueGeneratedNever();
     }
 
-    private static async Task<List<string>> Sweep<TRange, T>(NpgsqlConnection connection)
+    private static async Task<List<string>> Sweep<TRange, T, TSet>(NpgsqlConnection connection)
+        where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
         where TRange : IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
     {
@@ -385,12 +386,12 @@ public sealed class RangeOrderParityTests
 
         // Every non-empty range alone, and two-element sets that share a first element with a
         // singleton, so the element-by-element comparison and the shorter-set-first rule both decide.
-        var sets = new List<(string Name, RangeSet<TRange, T> Value)> { ("{}", RangeSet<TRange, T>.Empty) };
-        sets.AddRange(ranges.Where(r => !r.Value.IsEmpty()).Select(r => ($"{{{r.Name}}}", RangeSet<TRange, T>.From([r.Value]))));
-        sets.Add(("{[lo,lo],[hi,hi]}", RangeSet<TRange, T>.From([ranges[6].Value, ranges[7].Value])));
-        sets.Add(("{(,lo),(hi,)}",     RangeSet<TRange, T>.From([ranges[9].Value, ranges[15].Value])));
-        sets.Add(("{(,lo),[hi,hi]}",   RangeSet<TRange, T>.From([ranges[9].Value, ranges[7].Value])));
-        sets.Add(("{[lo,lo],(hi,)}",   RangeSet<TRange, T>.From([ranges[6].Value, ranges[15].Value])));
+        var sets = new List<(string Name, TSet Value)> { ("{}", TSet.Empty) };
+        sets.AddRange(ranges.Where(r => !r.Value.IsEmpty()).Select(r => ($"{{{r.Name}}}", TSet.From([r.Value]))));
+        sets.Add(("{[lo,lo],[hi,hi]}", TSet.From([ranges[6].Value, ranges[7].Value])));
+        sets.Add(("{(,lo),(hi,)}",     TSet.From([ranges[9].Value, ranges[15].Value])));
+        sets.Add(("{(,lo),[hi,hi]}",   TSet.From([ranges[9].Value, ranges[7].Value])));
+        sets.Add(("{[lo,lo],(hi,)}",   TSet.From([ranges[6].Value, ranges[15].Value])));
 
         var failures = new List<string>();
         failures.AddRange(await Compare(connection, typeof(TRange).Name, ranges));

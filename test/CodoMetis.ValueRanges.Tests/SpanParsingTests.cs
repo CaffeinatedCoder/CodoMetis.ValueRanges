@@ -1,7 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using CodoMetis.ValueRanges.Core;
-using IntSet = CodoMetis.ValueRanges.RangeSet<CodoMetis.ValueRanges.Int32Range, int>;
+using IntSet = CodoMetis.ValueRanges.Int32RangeSet;
 
 namespace CodoMetis.ValueRanges.Tests;
 

@@ -35,7 +35,7 @@ public sealed class DecimalPrecisionTests
         Assert.ThrowsExactly<FormatException>(() => DecimalRange.Parse($"[{text},)".AsSpan(), null));
         Assert.IsFalse(DecimalRange.TryParse($"[{text},)", null, out _));
         Assert.IsFalse(DecimalRange.TryParse($"(,{text}]".AsSpan(), null, out _));
-        Assert.ThrowsExactly<FormatException>(() => RangeSet<DecimalRange, decimal>.Parse($"{{[{text},)}}", null));
+        Assert.ThrowsExactly<FormatException>(() => DecimalRangeSet.Parse($"{{[{text},)}}", null));
         Assert.ThrowsExactly<JsonException>(() => JsonSerializer.Deserialize<DecimalRange>($"\"[{text},)\""));
         Assert.ThrowsExactly<FormatException>(() => TypeDescriptor.GetConverter(typeof(DecimalRange)).ConvertFromInvariantString($"[{text},)"));
 

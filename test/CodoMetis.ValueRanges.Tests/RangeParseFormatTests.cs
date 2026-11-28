@@ -214,7 +214,7 @@ public class RangeParseFormatTests
         Assert.ThrowsExactly<JsonException>(() => JsonSerializer.Deserialize<Int32Range>(JsonSerializer.Serialize(literal)));
         Assert.ThrowsExactly<JsonException>(() => JsonSerializer.Deserialize<Int32Range.Finite>(JsonSerializer.Serialize(literal)));
         Assert.Throws<Exception>(() => TypeDescriptor.GetConverter(typeof(Int32Range)).ConvertFromInvariantString(literal));
-        Assert.IsFalse(RangeSet<Int32Range, int>.TryParse($"{{{literal},[7,9]}}", CultureInfo.InvariantCulture, out _));
+        Assert.IsFalse(Int32RangeSet.TryParse($"{{{literal},[7,9]}}", CultureInfo.InvariantCulture, out _));
     }
 
     [TestMethod]

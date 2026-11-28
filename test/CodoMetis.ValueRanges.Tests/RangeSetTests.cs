@@ -1,6 +1,5 @@
 using CodoMetis.ValueRanges.Core;
-using IntSet = CodoMetis.ValueRanges.RangeSet<CodoMetis.ValueRanges.Int32Range, int>;
-using DecimalRangeSet = CodoMetis.ValueRanges.RangeSet<CodoMetis.ValueRanges.DecimalRange, decimal>;
+using IntSet = CodoMetis.ValueRanges.Int32RangeSet;
 
 namespace CodoMetis.ValueRanges.Tests;
 

@@ -78,13 +78,13 @@ public class RangeRoundTripTests
     {
         ContainerLifecycle.RequireDatabase();
 
-        var blocked = RangeSet<DateRange, DateOnly>.From([
+        var blocked = DateRangeSet.From([
             DateRange.CreateFinite(new DateOnly(2024, 6, 1), new DateOnly(2024, 6, 10)),
             DateRange.CreateFinite(new DateOnly(2024, 8, 1), new DateOnly(2024, 8, 15))
         ]);
 
         // Unsorted, overlapping input — normalization must survive the round-trip.
-        var seatBlocks = RangeSet<Int32Range, int>.From([
+        var seatBlocks = Int32RangeSet.From([
             Int32Range.CreateFinite(20, 30),
             Int32Range.CreateFinite(1, 5),
             Int32Range.CreateFinite(4, 10)

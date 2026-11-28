@@ -23,7 +23,7 @@ namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
 /// Both aggregates are folds, so a subset sweep is the natural exhaustive form: each subset of the
 /// universe is one group, the group's rows are its ranges, and the server's fold has to equal the
 /// client's. Both element domains are swept because <c>range_agg</c> merges what
-/// <see cref="RangeSet{TRange,T}"/> merges — which over a discrete domain includes the pairs that
+/// <see cref="IRangeSet{TRange,T}"/> merges — which over a discrete domain includes the pairs that
 /// are adjacent only after canonicalization, and over a continuous one the pairs whose
 /// inclusivities happen to meet.
 /// </para>
@@ -42,13 +42,14 @@ public sealed class RangeAggregateParityTests
 
     private const int Subsets = 1 << UniverseSize;
 
-    private sealed class AggregateRow<TRange, T>
+    private sealed class AggregateRow<TRange, T, TSet>
+        where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
         where TRange : class, IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
     {
         public int Key { get; set; }
 
-        public RangeSet<TRange, T> Aggregated { get; set; } = RangeSet<TRange, T>.Empty;
+        public TSet Aggregated { get; set; } = TSet.Empty;
 
         public TRange? Intersected { get; set; }
     }
@@ -75,11 +76,11 @@ public sealed class RangeAggregateParityTests
             ("(,)",     Int32Range.Infinite)
         ];
 
-        await SweepEverySubsetOfInputs<Int32Range, int>(
+        await SweepEverySubsetOfInputs<Int32Range, int, Int32RangeSet>(
             "Int32Range", 30_000, universe,
             static (row, range) => row.Seats = range,
             rows => rows.GroupBy(r => r.GroupKey)
-                        .Select(g => new AggregateRow<Int32Range, int>
+                        .Select(g => new AggregateRow<Int32Range, int, Int32RangeSet>
                         {
                             Key         = g.Key,
                             Aggregated  = g.Select(r => r.Seats).RangeAgg(),
@@ -111,11 +112,11 @@ public sealed class RangeAggregateParityTests
             ("(,)",   DecimalRange.Infinite)
         ];
 
-        await SweepEverySubsetOfInputs<DecimalRange, decimal>(
+        await SweepEverySubsetOfInputs<DecimalRange, decimal, DecimalRangeSet>(
             "DecimalRange", 40_000, universe,
             static (row, range) => row.Price = range,
             rows => rows.GroupBy(r => r.GroupKey)
-                        .Select(g => new AggregateRow<DecimalRange, decimal>
+                        .Select(g => new AggregateRow<DecimalRange, decimal, DecimalRangeSet>
                         {
                             Key         = g.Key,
                             Aggregated  = g.Select(r => r.Price).RangeAgg(),
@@ -155,7 +156,7 @@ public sealed class RangeAggregateParityTests
         var byGroup = await context.Reservations
             .Where(r => r.GroupKey >= 30_900 && r.GroupKey <= 30_903)
             .GroupBy(r => r.GroupKey)
-            .Select(g => new AggregateRow<Int32Range, int>
+            .Select(g => new AggregateRow<Int32Range, int, Int32RangeSet>
             {
                 Key         = g.Key,
                 Aggregated  = g.Select(r => r.Seats).RangeAgg(),
@@ -170,11 +171,11 @@ public sealed class RangeAggregateParityTests
 
         // range_agg drops empty inputs: a group of nothing but empties aggregates to the empty
         // multirange, not to a multirange holding an empty element.
-        Assert.AreEqual(RangeSet<Int32Range, int>.Empty, empties.Aggregated);
-        Assert.AreEqual(RangeSet<Int32Range, int>.Empty, new[] { Int32Range.Empty, Int32Range.Empty }.RangeAgg());
+        Assert.AreEqual(Int32RangeSet.Empty, empties.Aggregated);
+        Assert.AreEqual(Int32RangeSet.Empty, new[] { Int32Range.Empty, Int32Range.Empty }.RangeAgg());
 
-        Assert.AreEqual(RangeSet<Int32Range, int>.From([finite]), emptyPlus.Aggregated);
-        Assert.AreEqual(RangeSet<Int32Range, int>.From([finite]), new[] { Int32Range.Empty, finite }.RangeAgg());
+        Assert.AreEqual(Int32RangeSet.From([finite]), emptyPlus.Aggregated);
+        Assert.AreEqual(Int32RangeSet.From([finite]), new[] { Int32Range.Empty, finite }.RangeAgg());
 
         // …while range_intersect_agg does not drop them: one empty input empties the fold.
         Assert.AreEqual(Int32Range.Empty, empties.Intersected);
@@ -182,9 +183,9 @@ public sealed class RangeAggregateParityTests
         Assert.AreEqual(Int32Range.Empty, new[] { Int32Range.Empty, finite }.RangeIntersectAgg());
 
         // The infinite range absorbs under range_agg and is the identity under the intersection.
-        Assert.AreEqual(RangeSet<Int32Range, int>.Infinite, infinite.Aggregated);
+        Assert.AreEqual(Int32RangeSet.Infinite, infinite.Aggregated);
         Assert.AreEqual(finite, infinite.Intersected);
-        Assert.AreEqual(RangeSet<Int32Range, int>.Infinite, allInfinite.Aggregated);
+        Assert.AreEqual(Int32RangeSet.Infinite, allInfinite.Aggregated);
         Assert.AreEqual(Int32Range.Infinite, allInfinite.Intersected);
 
         static async Task Seed(params (int GroupKey, Int32Range Range)[] rows)
@@ -231,7 +232,7 @@ public sealed class RangeAggregateParityTests
         Assert.IsTrue(reader.GetBoolean(0), "range_agg over zero rows is NULL");
         Assert.IsTrue(reader.GetBoolean(1), "range_intersect_agg over zero rows is NULL");
 
-        Assert.AreEqual(RangeSet<Int32Range, int>.Empty, Array.Empty<Int32Range>().RangeAgg(),
+        Assert.AreEqual(Int32RangeSet.Empty, Array.Empty<Int32Range>().RangeAgg(),
                         "the in-memory aggregate answers the empty set where the server answers NULL");
         Assert.IsNull(Array.Empty<Int32Range>().RangeIntersectAgg(),
                       "the intersection aggregate agrees with the server on zero rows");
@@ -261,12 +262,12 @@ public sealed class RangeAggregateParityTests
 
         LocalDate March(int day) => new(2026, 3, day);
         Int32Range[] seats = [Int32Range.Empty, Int32Range.CreateFinite(1, 5), Int32Range.CreateFinite(3, 8), Int32Range.Infinite];
-        RangeSet<Int32Range, int>[] blocks =
+        Int32RangeSet[] blocks =
         [
-            RangeSet<Int32Range, int>.Empty,
-            RangeSet<Int32Range, int>.From([Int32Range.CreateFinite(1, 5)]),
-            RangeSet<Int32Range, int>.From([Int32Range.CreateFinite(3, 8), Int32Range.CreateFinite(20, 30)]),
-            RangeSet<Int32Range, int>.Infinite
+            Int32RangeSet.Empty,
+            Int32RangeSet.From([Int32Range.CreateFinite(1, 5)]),
+            Int32RangeSet.From([Int32Range.CreateFinite(3, 8), Int32Range.CreateFinite(20, 30)]),
+            Int32RangeSet.Infinite
         ];
         LocalDateRange[] days = [LocalDateRange.Empty, LocalDateRange.CreateFinite(March(1), March(5)), LocalDateRange.CreateFinite(March(3), March(8)), LocalDateRange.Infinite];
         const int size = 4;
@@ -355,7 +356,7 @@ public sealed class RangeAggregateParityTests
 
         // The empty set of the same type as a RangeAgg result, for the zero-rows comparison.
         static object Empty(object set) =>
-            set.GetType().GetProperty(nameof(RangeSet<Int32Range, int>.Empty))!.GetValue(null)!;
+            set.GetType().GetProperty(nameof(Int32RangeSet.Empty))!.GetValue(null)!;
 
         static string Show(object? value) => value?.ToString() ?? "NULL";
 
@@ -371,7 +372,7 @@ public sealed class RangeAggregateParityTests
 
         public Int32Range? Seats { get; set; }
 
-        public RangeSet<Int32Range, int>? Blocks { get; set; }
+        public Int32RangeSet? Blocks { get; set; }
 
         public LocalDateRange? Days { get; set; }
     }
@@ -417,15 +418,16 @@ public sealed class RangeAggregateParityTests
     /// written in the test, which is a different claim and a weaker one: the first draft did that,
     /// and a seeded defect in <c>RangeIntersectAgg</c> walked through this sweep untouched.
     /// </remarks>
-    private static async Task SweepEverySubsetOfInputs<TRange, T>(
+    private static async Task SweepEverySubsetOfInputs<TRange, T, TSet>(
         string                                                              family,
         int                                                                 block,
         (string Name, TRange Range)[]                                       universe,
         Action<Reservation, TRange>                                         assign,
-        Func<IQueryable<Reservation>, IQueryable<AggregateRow<TRange, T>>>  project,
-        Func<IEnumerable<TRange>, RangeSet<TRange, T>>                      inMemoryAgg,
+        Func<IQueryable<Reservation>, IQueryable<AggregateRow<TRange, T, TSet>>>  project,
+        Func<IEnumerable<TRange>, TSet>                      inMemoryAgg,
         Func<IEnumerable<TRange>, TRange?>                                  inMemoryIntersect
     )
+        where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
         where TRange : class, IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
     {
@@ -513,15 +515,16 @@ public sealed class RangeAggregateParityTests
     // range_intersect_agg(anymultirange)
     // -------------------------------------------------------------------------
 
-    private sealed class SetAggregateRow<TRange, T>
+    private sealed class SetAggregateRow<TRange, T, TSet>
+        where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
         where TRange : class, IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
     {
         public int Key { get; set; }
 
-        public RangeSet<TRange, T> Aggregated { get; set; } = RangeSet<TRange, T>.Empty;
+        public TSet Aggregated { get; set; } = TSet.Empty;
 
-        public RangeSet<TRange, T>? Intersected { get; set; }
+        public TSet? Intersected { get; set; }
     }
 
     /// <summary>
@@ -534,25 +537,25 @@ public sealed class RangeAggregateParityTests
     {
         ContainerLifecycle.RequireDatabase();
 
-        static RangeSet<Int32Range, int> Set(params Int32Range[] ranges) => RangeSet<Int32Range, int>.From(ranges);
+        static Int32RangeSet Set(params Int32Range[] ranges) => Int32RangeSet.From(ranges);
 
-        (string Name, RangeSet<Int32Range, int> Set)[] universe =
+        (string Name, Int32RangeSet Set)[] universe =
         [
-            ("{}",                 RangeSet<Int32Range, int>.Empty),
+            ("{}",                 Int32RangeSet.Empty),
             ("{[1,5]}",            Set(Int32Range.CreateFinite(1, 5))),
             ("{[1,5],[20,30]}",    Set(Int32Range.CreateFinite(1, 5), Int32Range.CreateFinite(20, 30))),
             ("{[3,8]}",            Set(Int32Range.CreateFinite(3, 8))),
             ("{[6,10],[40,50]}",   Set(Int32Range.CreateFinite(6, 10), Int32Range.CreateFinite(40, 50))), // [6,10] meets [1,5]
             ("{(,0]}",             Set(Int32Range.CreateUnboundedStart(0, true))),
             ("{[25,)}",            Set(Int32Range.CreateUnboundedEnd(25))),
-            ("{(,)}",              RangeSet<Int32Range, int>.Infinite)
+            ("{(,)}",              Int32RangeSet.Infinite)
         ];
 
-        await SweepEverySubsetOfSets<Int32Range, int>(
+        await SweepEverySubsetOfSets<Int32Range, int, Int32RangeSet>(
             "RangeSet<Int32Range>", 93_000, universe,
             static (row, set) => row.SeatBlocks = set,
             rows => rows.GroupBy(r => r.GroupKey)
-                        .Select(g => new SetAggregateRow<Int32Range, int>
+                        .Select(g => new SetAggregateRow<Int32Range, int, Int32RangeSet>
                         {
                             Key         = g.Key,
                             Aggregated  = g.Select(r => r.SeatBlocks).RangeAgg(),
@@ -567,25 +570,25 @@ public sealed class RangeAggregateParityTests
         ContainerLifecycle.RequireDatabase();
 
         static LocalDate D(int month, int day) => new(2026, month, day);
-        static RangeSet<LocalDateRange, LocalDate> Set(params LocalDateRange[] ranges) => RangeSet<LocalDateRange, LocalDate>.From(ranges);
+        static LocalDateRangeSet Set(params LocalDateRange[] ranges) => LocalDateRangeSet.From(ranges);
 
-        (string Name, RangeSet<LocalDateRange, LocalDate> Set)[] universe =
+        (string Name, LocalDateRangeSet Set)[] universe =
         [
-            ("{}",                RangeSet<LocalDateRange, LocalDate>.Empty),
+            ("{}",                LocalDateRangeSet.Empty),
             ("{[Jan,Mar]}",       Set(LocalDateRange.CreateFinite(D(1, 1), D(3, 31)))),
             ("{[Jan,Feb],[Jun]}", Set(LocalDateRange.CreateFinite(D(1, 1), D(2, 28)), LocalDateRange.CreateFinite(D(6, 1), D(6, 30)))),
             ("{[Mar,May]}",       Set(LocalDateRange.CreateFinite(D(3, 1), D(5, 31)))),
             ("{[Apr],[Nov,Dec]}", Set(LocalDateRange.CreateFinite(D(4, 1), D(4, 30)), LocalDateRange.CreateFinite(D(11, 1), D(12, 31)))),
             ("{(,Jan]}",          Set(LocalDateRange.CreateUnboundedStart(D(1, 31), true))),
             ("{[Oct,)}",          Set(LocalDateRange.CreateUnboundedEnd(D(10, 1)))),
-            ("{(,)}",             RangeSet<LocalDateRange, LocalDate>.Infinite)
+            ("{(,)}",             LocalDateRangeSet.Infinite)
         ];
 
-        await SweepEverySubsetOfSets<LocalDateRange, LocalDate>(
+        await SweepEverySubsetOfSets<LocalDateRange, LocalDate, LocalDateRangeSet>(
             "RangeSet<LocalDateRange>", 94_000, universe,
             static (row, set) => row.NodaBlockedDays = set,
             rows => rows.GroupBy(r => r.GroupKey)
-                        .Select(g => new SetAggregateRow<LocalDateRange, LocalDate>
+                        .Select(g => new SetAggregateRow<LocalDateRange, LocalDate, LocalDateRangeSet>
                         {
                             Key         = g.Key,
                             Aggregated  = g.Select(r => r.NodaBlockedDays).RangeAgg(),
@@ -594,16 +597,17 @@ public sealed class RangeAggregateParityTests
     }
 
     /// <summary>
-    /// <see cref="SweepEverySubsetOfInputs{TRange,T}"/> for a multirange column. The expected values
+    /// <see cref="SweepEverySubsetOfInputs{TRange,T,TSet}"/> for a multirange column. The expected values
     /// come from the shipped generic aggregates, called here on the same subsets in both orders.
     /// </summary>
-    private static async Task SweepEverySubsetOfSets<TRange, T>(
+    private static async Task SweepEverySubsetOfSets<TRange, T, TSet>(
         string                                                                family,
         int                                                                   block,
-        (string Name, RangeSet<TRange, T> Set)[]                              universe,
-        Action<Reservation, RangeSet<TRange, T>>                              assign,
-        Func<IQueryable<Reservation>, IQueryable<SetAggregateRow<TRange, T>>> project
+        (string Name, TSet Set)[]                                              universe,
+        Action<Reservation, TSet>                              assign,
+        Func<IQueryable<Reservation>, IQueryable<SetAggregateRow<TRange, T, TSet>>> project
     )
+        where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
         where TRange : class, IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
     {

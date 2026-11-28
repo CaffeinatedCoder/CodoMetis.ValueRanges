@@ -1,5 +1,4 @@
-using IntSet = CodoMetis.ValueRanges.RangeSet<CodoMetis.ValueRanges.Int32Range, int>;
-using DateRangeSet = CodoMetis.ValueRanges.RangeSet<CodoMetis.ValueRanges.DateRange, System.DateOnly>;
+using IntSet = CodoMetis.ValueRanges.Int32RangeSet;
 
 namespace CodoMetis.ValueRanges.Tests;
 

@@ -119,6 +119,6 @@ public sealed class NodaModelMappingTests
         Assert.AreEqual("daterange", mappingSource.FindMapping(typeof(LocalDateRange))?.StoreType);
         Assert.AreEqual(
             "tstzmultirange",
-            mappingSource.FindMapping(typeof(RangeSet<InstantRange, Instant>))?.StoreType);
+            mappingSource.FindMapping(typeof(InstantRangeSet))?.StoreType);
     }
 }

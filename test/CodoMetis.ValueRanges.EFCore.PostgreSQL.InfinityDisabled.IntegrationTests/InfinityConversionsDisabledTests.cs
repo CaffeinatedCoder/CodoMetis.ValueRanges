@@ -36,7 +36,7 @@ public sealed class InfinityConversionsDisabledTests
         NWall     = LocalDateTimeRange.CreateFinite(NWallAt, LocalDateTime.MaxIsoValue, endInclusive: true),
         NInst     = InstantRange.CreateFinite(Noda, Instant.MaxValue, endInclusive: true),
         NDay      = LocalDateRange.CreateFinite(NDayAt, LocalDate.MaxIsoValue, endInclusive: false),
-        WallMulti = RangeSet<DateTimeRange, DateTime>.From(DateTimeRange.CreateFinite(DateTime.MinValue, Wall)),
+        WallMulti = DateTimeRangeSet.From(DateTimeRange.CreateFinite(DateTime.MinValue, Wall)),
         WallSet   = DateTimeSet.From(DateTime.MinValue, Wall, DateTime.MaxValue),
         StzSet    = DateTimeOffsetSet.From(DateTimeOffset.MinValue, DateTimeOffset.MaxValue),
         DaySet    = DateSet.From(DateOnly.MinValue, DateOnly.MaxValue),

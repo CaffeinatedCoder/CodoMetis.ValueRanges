@@ -40,7 +40,7 @@ public sealed class DeclaredNullabilityTests
 
     private static DateRange Days(int from, int to) => DateRange.CreateFinite(March(from), March(to), true, true);
 
-    private static RangeSet<DateRange, DateOnly> Blocks(params DateRange[] ranges) => RangeSet<DateRange, DateOnly>.From(ranges);
+    private static DateRangeSet Blocks(params DateRange[] ranges) => DateRangeSet.From(ranges);
 
     private static readonly ParameterExpression Row = Expression.Parameter(typeof(DeclaredRow), "r");
 
@@ -66,7 +66,7 @@ public sealed class DeclaredNullabilityTests
         var connectionString = await CompositionDatabase.Create("declared_nullability");
         await using var seed = new DeclaredContext(connectionString, null);
         await seed.Database.EnsureCreatedAsync();
-        (DateRange? Range, RangeSet<DateRange, DateOnly>? Set, StringSet? Tags, DateOnly? Day, string? Label)[] values =
+        (DateRange? Range, DateRangeSet? Set, StringSet? Tags, DateOnly? Day, string? Label)[] values =
         [
             (null, null, null, null, null),
             (Days(1, 10), Blocks(Days(1, 10)), StringSet.From(["a"]), March(7), "a"),
@@ -97,7 +97,7 @@ public sealed class DeclaredNullabilityTests
             : [new("@[3,8]", Captured(Days(3, 8)), false), new("@null", Captured<DateRange>(null!), true)],
         "set" => position == 0
             ? [new("r.Blocks", Column(nameof(DeclaredRow.Blocks)), true), new("r.RequiredBlocks", Column(nameof(DeclaredRow.RequiredBlocks)), false)]
-            : [new("@{[3,8]}", Captured(Blocks(Days(3, 8))), false), new("@null", Captured<RangeSet<DateRange, DateOnly>>(null!), true)],
+            : [new("@{[3,8]}", Captured(Blocks(Days(3, 8))), false), new("@null", Captured<DateRangeSet>(null!), true)],
         "values" => position == 0
             ? [new("r.Tags", Column(nameof(DeclaredRow.Tags)), true), new("r.RequiredTags", Column(nameof(DeclaredRow.RequiredTags)), false)]
             : [new("@{a}", Captured(StringSet.From(["a"])), false), new("@null", Captured<StringSet>(null!), true)],
@@ -322,9 +322,9 @@ public sealed class DeclaredNullabilityTests
 
         public DateRange Required { get; set; } = DateRange.Empty;
 
-        public RangeSet<DateRange, DateOnly>? Blocks { get; set; }
+        public DateRangeSet? Blocks { get; set; }
 
-        public RangeSet<DateRange, DateOnly> RequiredBlocks { get; set; } = RangeSet<DateRange, DateOnly>.Empty;
+        public DateRangeSet RequiredBlocks { get; set; } = DateRangeSet.Empty;
 
         public StringSet? Tags { get; set; }
 

@@ -7,7 +7,8 @@ using NodaTime;
 namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests.Fuzzing;
 
 /// <summary>One fuzz row of a range type: two ranges and two multiranges, all drawn for the same row.</summary>
-public sealed class FuzzRangeRow<TRange, T>
+public sealed class FuzzRangeRow<TRange, T, TSet>
+    where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
     where TRange : class, IRangeFactory<TRange, T>, IRange<T>
     where T : struct, IComparable<T>, IEquatable<T>
 {
@@ -17,9 +18,9 @@ public sealed class FuzzRangeRow<TRange, T>
 
     public TRange Right { get; set; } = TRange.Empty;
 
-    public RangeSet<TRange, T> LeftSet { get; set; } = RangeSet<TRange, T>.Empty;
+    public TSet LeftSet { get; set; } = TSet.Empty;
 
-    public RangeSet<TRange, T> RightSet { get; set; } = RangeSet<TRange, T>.Empty;
+    public TSet RightSet { get; set; } = TSet.Empty;
 }
 
 /// <summary>One fuzz row of a value set type.</summary>
@@ -117,9 +118,9 @@ public sealed class FuzzDbContext : DbContext
     {
         foreach (var (range, element) in FuzzTypes.Ranges)
         {
-            var row = modelBuilder.Entity(typeof(FuzzRangeRow<,>).MakeGenericType(range, element));
+            var row = modelBuilder.Entity(typeof(FuzzRangeRow<,,>).MakeGenericType(range, element, RangeProbes.SetTypeOf(range)));
             row.ToTable($"fuzz_{FuzzTypes.Name(range)}");
-            row.Property(nameof(FuzzRangeRow<Int32Range, int>.Id)).ValueGeneratedNever();
+            row.Property(nameof(FuzzRangeRow<Int32Range, int, Int32RangeSet>.Id)).ValueGeneratedNever();
         }
 
         foreach (var (set, element, _) in FuzzTypes.Sets)

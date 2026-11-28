@@ -29,7 +29,7 @@ public class ClientSideOnlyProjectionTests
             NodaPeriod = LocalDateRange.CreateFinite(new LocalDate(2026, 6, 3), new LocalDate(2026, 6, 5)),
             BillingPeriod = YearMonthRange.CreateFinite(new YearMonth(2026, 6), new YearMonth(2026, 8)),
             Codes      = Int32Set.From([5, 1, 2, 3]),
-            SeatBlocks = RangeSet<Int32Range, int>.From([Int32Range.CreateFinite(1, 2), Int32Range.CreateFinite(4, 4)]),
+            SeatBlocks = Int32RangeSet.From([Int32Range.CreateFinite(1, 2), Int32Range.CreateFinite(4, 4)]),
             Tags       = StringSet.From(["b", "a"]),
         };
 

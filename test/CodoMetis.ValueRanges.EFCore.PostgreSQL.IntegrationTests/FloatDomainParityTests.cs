@@ -213,7 +213,7 @@ public sealed class FloatDomainParityTests
 
         foreach (var literal in MultirangeLiterals)
             refused += await Compare(literal, "float8multirange", "Bands",
-                                     text => RangeSet<Float64Range, double>.TryParse(text, CultureInfo.InvariantCulture, out var b) ? b.ToString() : null,
+                                     text => Float64RangeSet.TryParse(text, CultureInfo.InvariantCulture, out var b) ? b.ToString() : null,
                                      row => row.Bands?.ToString());
 
         foreach (var literal in SingleRangeLiterals)
@@ -228,7 +228,7 @@ public sealed class FloatDomainParityTests
 
         foreach (var literal in SingleMultirangeLiterals)
             refused += await Compare(literal, "float4multirange", "SingleBands",
-                                     text => RangeSet<Float32Range, float>.TryParse(text, CultureInfo.InvariantCulture, out var b) ? b.ToString() : null,
+                                     text => Float32RangeSet.TryParse(text, CultureInfo.InvariantCulture, out var b) ? b.ToString() : null,
                                      row => row.SingleBands?.ToString());
 
         Assert.IsEmpty(failures, "The float families disagree with PostgreSQL:\n" + string.Join("\n", failures));
@@ -444,13 +444,13 @@ public sealed class FloatRow
 
     public Float64Set? Set { get; set; }
 
-    public RangeSet<Float64Range, double>? Bands { get; set; }
+    public Float64RangeSet? Bands { get; set; }
 
     public Float32Range? SingleRange { get; set; }
 
     public Float32Set? SingleSet { get; set; }
 
-    public RangeSet<Float32Range, float>? SingleBands { get; set; }
+    public Float32RangeSet? SingleBands { get; set; }
 
     public double? Ratio { get; set; }
 }

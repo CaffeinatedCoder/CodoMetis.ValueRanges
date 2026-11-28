@@ -5,9 +5,9 @@ using CodoMetis.ValueRanges.Core;
 namespace CodoMetis.ValueRanges.Conventions.Tests;
 
 /// <summary>
-/// Every public member a query can call on a range, a <see cref="RangeSet{TRange,T}"/> or a value set,
+/// Every public member a query can call on a range, a <see cref="IRangeSet{TRange,T}"/> or a value set,
 /// discovered from the public API of the two libraries, one key per overload:
-/// <c>RangeExtensions.Overlaps(IRange&lt;T&gt;, IRange&lt;T&gt;)</c>, <c>RangeSet.Contains(T)</c>,
+/// <c>RangeExtensions.Overlaps(IRange&lt;T&gt;, IRange&lt;T&gt;)</c>, <c>DateRangeSet.Contains(DateOnly)</c>,
 /// <c>StringSet.Count</c>, <c>DateRange.Month(DateOnly)</c>.
 /// </summary>
 /// <remarks>
@@ -22,7 +22,7 @@ namespace CodoMetis.ValueRanges.Conventions.Tests;
 /// value set. Static properties and fields (<c>Empty</c>, <c>Infinite</c>) are constants, which EF Core
 /// evaluates on the client and sends as a parameter, so they are not listed. The sealed variants are not
 /// listed either: a query sees a column as its union. Generic families keep their type parameters in the
-/// key (<c>RangeSet.Union(RangeSet&lt;TRange, T&gt;)</c>, <c>StringSet&lt;T&gt;.Count</c>), so one entry
+/// key (<c>StringSet&lt;T&gt;.Count</c>), so one entry
 /// classifies the family and the probe runs it over every closed type.
 /// </para>
 /// </remarks>
@@ -77,7 +77,7 @@ internal static class QueryMembers
         if (declaring.IsGenericTypeDefinition)
         {
             Type closedType;
-            if (declaring == typeof(RangeSet<,>) || declaring == typeof(RangeLowerBoundComparer<,>))
+            if (declaring == typeof(RangeLowerBoundComparer<,>))
             {
                 if (rangeSet is null) return null;
                 closedType = declaring.MakeGenericType(value, element);
@@ -91,18 +91,24 @@ internal static class QueryMembers
             return closedType.GetMemberWithSameMetadataDefinitionAs(member.Info);
         }
 
-        if (IsValue(declaring)) return declaring == value ? member.Info : null;
+        // A range set type is not generic (#275): its members are its own, as a range type's are.
+        if (IsValue(declaring)) return declaring == value || declaring == rangeSet ? member.Info : null;
 
         if (member.Info is not MethodInfo method) return null;
         if (method.IsGenericMethodDefinition)
         {
             try
             {
-                method = method.GetGenericArguments().Length switch
+                // One type parameter is the element (RangeExtensions over IRange<T>) or the set type alone
+                // (the aggregates over sets); three are a range, its element and its set (Union, Except).
+                method = method.GetGenericArguments() switch
                 {
-                    1 => method.MakeGenericMethod(element),
-                    2 => method.MakeGenericMethod(value, element),
-                    _ => throw new ArgumentException("arity")
+                    [var only] when rangeSet is not null && only.GetGenericParameterConstraints().Any(c => c.IsGenericType && c.GetGenericTypeDefinition() == typeof(IRangeSetOperations<>))
+                           => method.MakeGenericMethod(rangeSet),
+                    [_]    => method.MakeGenericMethod(element),
+                    [_, _] => method.MakeGenericMethod(value, element),
+                    [_, _, _] when rangeSet is not null => method.MakeGenericMethod(value, element, rangeSet),
+                    _      => throw new ArgumentException("arity")
                 };
             }
             catch (ArgumentException)
@@ -159,16 +165,16 @@ internal static class QueryMembers
         if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IEnumerable<>)) type = type.GetGenericArguments()[0];
         if (type.IsGenericParameter) return type.GetGenericParameterConstraints().Any(IsValue);
 
-        return Implements(type, typeof(IRange<>)) || Implements(type, typeof(IValueSet<>))
-            || (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(RangeSet<,>))
+        return Implements(type, typeof(IRange<>)) || Implements(type, typeof(IValueSet<>)) || Implements(type, typeof(IRangeSet<,>))
             || (type.IsGenericType && type.GetGenericTypeDefinition() is var definition
-                && (definition == typeof(IRange<>) || definition == typeof(IValueSet<>) || definition == typeof(IValueSetFactory<,>) || definition == typeof(IRangeFactory<,>)));
+                && (definition == typeof(IRange<>) || definition == typeof(IValueSet<>) || definition == typeof(IValueSetFactory<,>) || definition == typeof(IRangeFactory<,>)
+                 || definition == typeof(IRangeSet<,>) || definition == typeof(IRangeSetOperations<>) || definition == typeof(IRangeSetFactory<,,>) || definition == typeof(IRangeSetProducer<,,>)));
     }
 
     private static bool Implements(Type type, Type open) =>
         type.GetInterfaces().Any(i => i.IsGenericType && i.GetGenericTypeDefinition() == open);
 
-    /// <summary>A type as C# writes it, type parameters kept: <c>IRange&lt;T&gt;</c>, <c>RangeSet&lt;TRange, T&gt;</c>, <c>DateOnly?</c>.</summary>
+    /// <summary>A type as C# writes it, type parameters kept: <c>IRange&lt;T&gt;</c>, <c>StringSet&lt;T&gt;</c>, <c>DateOnly?</c>.</summary>
     internal static string Name(Type type)
     {
         if (type.IsByRef) return $"ref {Name(type.GetElementType()!)}";

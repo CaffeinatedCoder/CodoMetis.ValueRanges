@@ -60,7 +60,7 @@ public class NodaTimeRangeOrderTests
             Assert.AreEqual(x.Equals(y), x.CompareTo(y) == 0, $"{x} vs {y}");
             Assert.AreEqual(Math.Sign(x.CompareTo(y)), -Math.Sign(y.CompareTo(x)), $"{x} vs {y}");
 
-            var (setX, setY) = (RangeSet<InstantRange, Instant>.From([x]), RangeSet<InstantRange, Instant>.From([y]));
+            var (setX, setY) = (InstantRangeSet.From([x]), InstantRangeSet.From([y]));
             Assert.AreEqual(Math.Sign(x.CompareTo(y)), Math.Sign(setX.CompareTo(setY)), $"{{{x}}} vs {{{y}}}");
         }
     }

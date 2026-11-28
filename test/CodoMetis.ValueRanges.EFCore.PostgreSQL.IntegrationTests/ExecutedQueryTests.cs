@@ -85,7 +85,7 @@ public class ExecutedQueryTests
         DateOnly June(int day) => new(2025, 6, day);
 
         var period  = DateRange.CreateFinite(June(1), June(8));
-        var blocked = RangeSet<DateRange, DateOnly>.From(
+        var blocked = DateRangeSet.From(
             [DateRange.CreateFinite(June(3), June(5)), DateRange.CreateFinite(June(20), June(25))]);
         await Seed(new Reservation { Id = 2025, Period = period, BlockedDays = blocked });
 
@@ -313,7 +313,7 @@ public class ExecutedQueryTests
 
         // Three elements so that adjacency against the interior gap is observable:
         // PostgreSQL (and the in-memory implementation) consider outermost elements only.
-        var seatBlocks = RangeSet<Int32Range, int>.From([
+        var seatBlocks = Int32RangeSet.From([
             Int32Range.CreateFinite(1, 3),
             Int32Range.CreateFinite(7, 9),
             Int32Range.CreateFinite(20, 22)
@@ -322,8 +322,8 @@ public class ExecutedQueryTests
 
         var interiorAdjacent = Int32Range.CreateFinite(10, 12); // touches only the interior [7,9]
         var outerAdjacent    = Int32Range.CreateFinite(23, 25); // attaches after the last element
-        var subset           = RangeSet<Int32Range, int>.From([Int32Range.CreateFinite(2, 3), Int32Range.CreateFinite(20, 21)]);
-        var disjoint         = RangeSet<Int32Range, int>.From([Int32Range.CreateFinite(30, 40)]);
+        var subset           = Int32RangeSet.From([Int32Range.CreateFinite(2, 3), Int32Range.CreateFinite(20, 21)]);
+        var disjoint         = Int32RangeSet.From([Int32Range.CreateFinite(30, 40)]);
 
         await using var context = new IntegrationDbContext();
 
@@ -440,19 +440,19 @@ public class ExecutedQueryTests
     {
         ContainerLifecycle.RequireDatabase();
 
-        var infinite = RangeSet<Int32Range, int>.Infinite;
+        var infinite = Int32RangeSet.Infinite;
 
-        var gapped = RangeSet<Int32Range, int>.From([
+        var gapped = Int32RangeSet.From([
             Int32Range.CreateUnboundedStart(5, true),
             Int32Range.CreateUnboundedEnd(10)
         ]);
 
-        var bounded = RangeSet<Int32Range, int>.From([
+        var bounded = Int32RangeSet.From([
             Int32Range.CreateFinite(1, 3),
             Int32Range.CreateFinite(20, 22)
         ]);
 
-        var empty = RangeSet<Int32Range, int>.Empty;
+        var empty = Int32RangeSet.Empty;
 
         await Seed(
             new Reservation { Id = 2071, SeatBlocks = infinite },
@@ -524,11 +524,11 @@ public class ExecutedQueryTests
     {
         ContainerLifecycle.RequireDatabase();
 
-        var blocks = RangeSet<Int32Range, int>.From([
+        var blocks = Int32RangeSet.From([
             Int32Range.CreateFinite(1, 3),
             Int32Range.CreateFinite(20, 22)
         ]);
-        var bridging = RangeSet<Int32Range, int>.From([Int32Range.CreateFinite(4, 19)]);
+        var bridging = Int32RangeSet.From([Int32Range.CreateFinite(4, 19)]);
 
         await Seed(new Reservation { Id = 2081, SeatBlocks = blocks });
 
@@ -655,7 +655,7 @@ public class ExecutedQueryTests
         ];
         await Seed([.. shapes.Select((shape, index) => new Reservation
         {
-            Id = 2700 + index, Seats = shape, SeatBlocks = RangeSet<Int32Range, int>.From(shape)
+            Id = 2700 + index, Seats = shape, SeatBlocks = Int32RangeSet.From(shape)
         })]);
 
         await using var context = new IntegrationDbContext();
@@ -760,9 +760,10 @@ public class ExecutedQueryTests
     /// <paramref name="max"/> are the <c>??</c> fallbacks; they must round-trip through the column's
     /// element type, or the projection disagrees for that reason alone.
     /// </summary>
-    private static async Task<List<string>> BoundNullSweep<TRange, T>(
-        int firstId, Expression<Func<Reservation, TRange>> column, Expression<Func<Reservation, RangeSet<TRange, T>>> set,
+    private static async Task<List<string>> BoundNullSweep<TRange, T, TSet>(
+        int firstId, Expression<Func<Reservation, TRange>> column, Expression<Func<Reservation, TSet>> set,
         T a, T v, T b, T min, T max)
+        where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
         where TRange : class, IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
     {
@@ -787,7 +788,7 @@ public class ExecutedQueryTests
         {
             var row = new Reservation { Id = firstId + index };
             property.SetValue(row, shape.Range);
-            setProperty.SetValue(row, RangeSet<TRange, T>.From(shape.Range));
+            setProperty.SetValue(row, TSet.From(shape.Range));
             rows.Add(row);
             names[row.Id] = shape.Name;
         }
@@ -808,7 +809,7 @@ public class ExecutedQueryTests
         await Sweep($"{property.Name} ({typeof(TRange).Name})",
                     Bound<IRange<T>>(column.Body, (_, x) => x.LowerBound()), Bound<IRange<T>>(column.Body, (_, x) => x.UpperBound()));
         await Sweep($"{setProperty.Name} (RangeSet<{typeof(TRange).Name}>)",
-                    Bound<RangeSet<TRange, T>>(setColumn, (_, x) => x.LowerBound()), Bound<RangeSet<TRange, T>>(setColumn, (_, x) => x.UpperBound()));
+                    Bound<TSet>(setColumn, (_, x) => x.LowerBound()), Bound<TSet>(setColumn, (_, x) => x.UpperBound()));
 
         return failures;
 
@@ -986,13 +987,13 @@ public class ExecutedQueryTests
     /// Every Boolean predicate over a nullable range, multirange and value set column, with the column
     /// on either side, in a filter, a negated filter and a projection, against the same expression over
     /// the rows as loaded (#355). The predicates are discovered (every public <c>bool</c> member of
-    /// <see cref="RangeExtensions"/>, of <see cref="RangeSet{TRange,T}"/> and of
+    /// <see cref="RangeExtensions"/>, of <see cref="IRangeSet{TRange,T}"/> and of
     /// <see cref="ValueSetExtensions"/>), so one added later is swept with no edit here.
     /// </summary>
     /// <remarks>
     /// A predicate with a NULL range, multirange or value set on either side is <c>false</c>, and its
     /// negation <c>true</c>: what EF Core answers for its own types, and what the range predicates answer
-    /// in memory for a null (#350). Where memory throws for a null instead (a <see cref="RangeSet{TRange,T}"/>
+    /// in memory for a null (#350). Where memory throws for a null instead (a <see cref="IRangeSet{TRange,T}"/>
     /// member called on a null set, or a value set predicate, which refuses a null set), the expected
     /// answer is that rule rather than the exception. A predicate EF Core cannot translate is counted and
     /// left out. The columns live in a database of their own, so the shared schema keeps its required
@@ -1007,14 +1008,14 @@ public class ExecutedQueryTests
 
         DateOnly March(int day) => new(2026, 3, day);
         DateRange Days(int from, int to) => DateRange.CreateFinite(March(from), March(to), true, true);
-        (DateRange? Period, RangeSet<DateRange, DateOnly>? Blocks, StringSet? Tags)[] values =
+        (DateRange? Period, DateRangeSet? Blocks, StringSet? Tags)[] values =
         [
             (null, null, null),
-            (Days(1, 10), RangeSet<DateRange, DateOnly>.From(Days(1, 10)), StringSet.From(["a"])),
-            (DateRange.Empty, RangeSet<DateRange, DateOnly>.Empty, StringSet.Empty),
-            (DateRange.Infinite, RangeSet<DateRange, DateOnly>.Infinite, StringSet.From(["a", "b"])),
+            (Days(1, 10), DateRangeSet.From(Days(1, 10)), StringSet.From(["a"])),
+            (DateRange.Empty, DateRangeSet.Empty, StringSet.Empty),
+            (DateRange.Infinite, DateRangeSet.Infinite, StringSet.From(["a", "b"])),
             (DateRange.CreateUnboundedEnd(March(20), true),
-             RangeSet<DateRange, DateOnly>.From(Days(20, 25), DateRange.CreateUnboundedEnd(March(27), true)),
+             DateRangeSet.From(Days(20, 25), DateRange.CreateUnboundedEnd(March(27), true)),
              StringSet.From(["b"]))
         ];
 
@@ -1032,19 +1033,22 @@ public class ExecutedQueryTests
         var rows = await context.Rows.AsNoTracking().OrderBy(r => r.Id).ToListAsync();
         var row  = Expression.Parameter(typeof(NullablePredicateRow), "r");
 
+        // A set operand: the set type, or IRangeSet<DateRange, DateOnly>, which a range-receiver predicate declares.
+        static bool IsSet(Type parameter) => parameter == typeof(DateRangeSet) || parameter == typeof(IRangeSet<DateRange, DateOnly>);
+
         // What each parameter can be given besides a column, as (value, declared type) so a captured
         // range is typed as its union, not as the shape it happens to be.
         (object Value, Type Type)[] Probes(Type parameter) =>
             parameter == typeof(DateOnly)                      ? [(March(3), typeof(DateOnly))]
           : parameter == typeof(string)                        ? [("a", typeof(string))]
           : parameter.IsAssignableFrom(typeof(StringSet))      ? [(StringSet.From(["a"]), typeof(StringSet)), (StringSet.Empty, typeof(StringSet))]
-          : parameter == typeof(RangeSet<DateRange, DateOnly>) ? [(RangeSet<DateRange, DateOnly>.From(Days(3, 8)), parameter), (RangeSet<DateRange, DateOnly>.Empty, parameter)]
+          : IsSet(parameter)                                  ? [(DateRangeSet.From(Days(3, 8)), typeof(DateRangeSet)), (DateRangeSet.Empty, typeof(DateRangeSet))]
           :                                                      [(Days(1, 5), typeof(DateRange)), (DateRange.Empty, typeof(DateRange)), (DateRange.Infinite, typeof(DateRange))];
 
         // The nullable column a parameter can take, if any.
         string? ColumnFor(Type parameter) =>
             parameter.IsAssignableFrom(typeof(DateRange))      ? nameof(NullablePredicateRow.Period)
-          : parameter == typeof(RangeSet<DateRange, DateOnly>) ? nameof(NullablePredicateRow.Blocks)
+          : IsSet(parameter)                                  ? nameof(NullablePredicateRow.Blocks)
           : parameter.IsAssignableFrom(typeof(StringSet))      ? nameof(NullablePredicateRow.Tags)
           :                                                      null;
 
@@ -1101,7 +1105,7 @@ public class ExecutedQueryTests
         }
 
         // The set's own predicates, called on the multirange column and with a column as the operand.
-        foreach (var method in typeof(RangeSet<DateRange, DateOnly>)
+        foreach (var method in typeof(DateRangeSet)
                               .GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
                               .Where(method => method.ReturnType == typeof(bool) && method.Name != nameof(Equals)
                                             && method.GetParameters().Length <= 1))
@@ -1117,7 +1121,7 @@ public class ExecutedQueryTests
                 predicates.Add(($"{method.Name}({value}) on Blocks", Expression.Call(blocks, method, Captured(value, type))));
 
             if (ColumnFor(parameter.ParameterType) is { } operand)
-                foreach (var (value, type) in Probes(typeof(RangeSet<DateRange, DateOnly>)))
+                foreach (var (value, type) in Probes(typeof(DateRangeSet)))
                     predicates.Add(($"{value}.{method.Name}({operand})", Expression.Call(Captured(value, type), method, Column(operand))));
         }
 
@@ -1188,7 +1192,7 @@ public class ExecutedQueryTests
 
         public DateRange? Period { get; set; }
 
-        public RangeSet<DateRange, DateOnly>? Blocks { get; set; }
+        public DateRangeSet? Blocks { get; set; }
 
         public StringSet? Tags { get; set; }
     }

@@ -139,7 +139,7 @@ public sealed class LiteralGrammarParityTests
         await Compare("daterange", DateRangeLiterals,
             literal => DateRange.TryParse(literal, CultureInfo.InvariantCulture, out var r) ? r.ToString() : "refused");
         await Compare("int4multirange", Int4MultirangeLiterals,
-            literal => RangeSet<Int32Range, int>.TryParse(literal, CultureInfo.InvariantCulture, out var r) ? r.ToString() : "refused");
+            literal => Int32RangeSet.TryParse(literal, CultureInfo.InvariantCulture, out var r) ? r.ToString() : "refused");
 
         Assert.IsEmpty(failures, "Range literals read differently:\n" + string.Join("\n", failures));
 

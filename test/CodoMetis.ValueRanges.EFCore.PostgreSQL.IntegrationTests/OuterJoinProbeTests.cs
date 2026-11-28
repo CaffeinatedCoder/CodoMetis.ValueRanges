@@ -7,7 +7,7 @@ using static CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests.Compositio
 namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
 
 /// <summary>
-/// The NULL an outer join produces from a <b>required</b> column: every range, <see cref="RangeSet{TRange,T}"/>
+/// The NULL an outer join produces from a <b>required</b> column: every range, <see cref="CodoMetis.ValueRanges.Core.IRangeSet{TRange,T}"/>
 /// and value set member over the child of a parent that has none, reached through
 /// <c>GroupJoin</c>/<c>DefaultIfEmpty</c>, <c>LeftJoin</c> and an optional navigation, against
 /// <see cref="NullRule"/> over the rows as loaded (#375).
@@ -34,7 +34,7 @@ public sealed class OuterJoinProbeTests
 
     private static DateRange Days(int from, int to) => DateRange.CreateFinite(March(from), March(to), true, true);
 
-    private static RangeSet<DateRange, DateOnly> Blocks(params DateRange[] ranges) => RangeSet<DateRange, DateOnly>.From(ranges);
+    private static DateRangeSet Blocks(params DateRange[] ranges) => DateRangeSet.From(ranges);
 
     [TestMethod]
     public async Task EveryMember_OverAMissingChild_AnswersAsRuleC()
@@ -200,7 +200,7 @@ public sealed class OuterJoinProbeTests
 
         public DateRange Window { get; set; } = DateRange.Empty;
 
-        public RangeSet<DateRange, DateOnly> WindowBlocks { get; set; } = RangeSet<DateRange, DateOnly>.Empty;
+        public DateRangeSet WindowBlocks { get; set; } = DateRangeSet.Empty;
 
         public StringSet Labels { get; set; } = StringSet.Empty;
 
@@ -216,7 +216,7 @@ public sealed class OuterJoinProbeTests
 
         public DateRange Period { get; set; } = DateRange.Empty;
 
-        public RangeSet<DateRange, DateOnly> Blocks { get; set; } = RangeSet<DateRange, DateOnly>.Empty;
+        public DateRangeSet Blocks { get; set; } = DateRangeSet.Empty;
 
         public StringSet Tags { get; set; } = StringSet.Empty;
 

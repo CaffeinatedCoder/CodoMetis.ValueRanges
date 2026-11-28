@@ -562,7 +562,7 @@ public class SetJsonConverterTests
     private sealed class NullableSets
     {
         public StringSet? Tags { get; set; }
-        public RangeSet<Int32Range, int>? Blocks { get; set; }
+        public Int32RangeSet? Blocks { get; set; }
     }
 
     /// <summary>
@@ -574,7 +574,7 @@ public class SetJsonConverterTests
     public void NullAndEmpty_StayDistinct_ForSetsAndMultiranges()
     {
         var absent = JsonSerializer.Serialize(new NullableSets());
-        var empty  = JsonSerializer.Serialize(new NullableSets { Tags = StringSet.Empty, Blocks = RangeSet<Int32Range, int>.Empty });
+        var empty  = JsonSerializer.Serialize(new NullableSets { Tags = StringSet.Empty, Blocks = Int32RangeSet.Empty });
 
         Assert.AreEqual("""{"Tags":null,"Blocks":null}""", absent);
         Assert.AreEqual("""{"Tags":[],"Blocks":"{}"}""", empty);
@@ -585,7 +585,7 @@ public class SetJsonConverterTests
         Assert.IsNull(readAbsent.Tags);
         Assert.IsNull(readAbsent.Blocks);
         Assert.AreEqual(StringSet.Empty, readEmpty.Tags);
-        Assert.AreEqual(RangeSet<Int32Range, int>.Empty, readEmpty.Blocks);
+        Assert.AreEqual(Int32RangeSet.Empty, readEmpty.Blocks);
     }
 
     /// <summary>

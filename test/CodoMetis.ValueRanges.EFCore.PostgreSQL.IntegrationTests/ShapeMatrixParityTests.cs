@@ -244,7 +244,7 @@ public sealed class ShapeMatrixParityTests
     // A range on the left, a multirange on the right
     // -------------------------------------------------------------------------
 
-    private static bool InMemory<TRange, T>(string predicate, TRange a, RangeSet<TRange, T> b)
+    private static bool InMemory<TRange, T>(string predicate, TRange a, IRangeSet<TRange, T> b)
         where TRange : IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
         => predicate switch
@@ -266,18 +266,19 @@ public sealed class ShapeMatrixParityTests
     /// (<c>anymultirange &lt;@ anyrange</c>), over every range shape and every set built from at
     /// most two shapes — so every set has a first and a last element that differ.
     /// </summary>
-    private static async Task AssertRangeSetMatrixAgrees<TRange, T>(
+    private static async Task AssertRangeSetMatrixAgrees<TRange, T, TSet>(
         string rangeType,
         string multirangeType,
         (string Name, TRange Range)[] shapes
     )
+        where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
         where TRange : IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
     {
-        var sets = new List<(string Name, RangeSet<TRange, T> Set)> { ("{}", RangeSet<TRange, T>.Empty) };
+        var sets = new List<(string Name, TSet Set)> { ("{}", TSet.Empty) };
         for (var i = 0; i < shapes.Length; i++)
         for (var j = i; j < shapes.Length; j++)
-            sets.Add(($"{{{shapes[i].Name} {shapes[j].Name}}}", RangeSet<TRange, T>.From([shapes[i].Range, shapes[j].Range])));
+            sets.Add(($"{{{shapes[i].Name} {shapes[j].Name}}}", TSet.From([shapes[i].Range, shapes[j].Range])));
 
         var cases = new List<(string Label, bool Expected)>();
         var sql   = new List<string>();
@@ -316,7 +317,7 @@ public sealed class ShapeMatrixParityTests
     {
         ContainerLifecycle.RequireDatabase();
 
-        await AssertRangeSetMatrixAgrees<Int32Range, int>("int4range", "int4multirange",
+        await AssertRangeSetMatrixAgrees<Int32Range, int, Int32RangeSet>("int4range", "int4multirange",
         [
             ("empty",   Int32Range.Empty),
             ("[1,5]",   Int32Range.CreateFinite(1, 5)),
@@ -338,7 +339,7 @@ public sealed class ShapeMatrixParityTests
 
         DateOnly D(int month, int day) => new(2024, month, day);
 
-        await AssertRangeSetMatrixAgrees<DateRange, DateOnly>("daterange", "datemultirange",
+        await AssertRangeSetMatrixAgrees<DateRange, DateOnly, DateRangeSet>("daterange", "datemultirange",
         [
             ("empty",     DateRange.Empty),
             ("[Jan,Mar]", DateRange.CreateFinite(D(1, 1), D(3, 31))),
@@ -370,20 +371,20 @@ public sealed class ShapeMatrixParityTests
         ContainerLifecycle.RequireDatabase();
 
         var finite = Int32Range.CreateFinite(1, 5);
-        var set    = RangeSet<Int32Range, int>.From([finite]);
+        var set    = Int32RangeSet.From([finite]);
 
         Assert.IsTrue(finite.Contains(Int32Range.Empty));
         Assert.IsTrue(Int32Range.Empty.IsContainedBy(finite));
         Assert.IsTrue(Int32Range.Infinite.Contains(Int32Range.Empty));
         Assert.IsTrue(Int32Range.Empty.Contains(Int32Range.Empty), "∅ ⊆ ∅");
         Assert.IsTrue(set.Contains(Int32Range.Empty));
-        Assert.IsTrue(set.Contains(RangeSet<Int32Range, int>.Empty));
-        Assert.IsTrue(RangeSet<Int32Range, int>.Empty.Contains(Int32Range.Empty),
+        Assert.IsTrue(set.Contains(Int32RangeSet.Empty));
+        Assert.IsTrue(Int32RangeSet.Empty.Contains(Int32Range.Empty),
             "the empty set contains the empty range, as From makes them the same value");
 
         // …while the converse still fails: ∅ contains nothing non-empty.
         Assert.IsFalse(Int32Range.Empty.Contains(finite));
-        Assert.IsFalse(RangeSet<Int32Range, int>.Empty.Contains(finite));
+        Assert.IsFalse(Int32RangeSet.Empty.Contains(finite));
 
         var server = await Evaluate(
         [
@@ -448,12 +449,13 @@ public sealed class ShapeMatrixParityTests
     /// the comparison is about the value, not its rendering.
     /// </para>
     /// </remarks>
-    private static async Task AssertAlgebraAgrees<TRange, T>(
+    private static async Task AssertAlgebraAgrees<TRange, T, TSet>(
         string rangeType,
         string multirangeType,
         (string Name, TRange Range)[] shapes
     )
-        where TRange : IRangeFactory<TRange, T>, IRange<T>
+        where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
+        where TRange : IRangeFactory<TRange, T>, IRange<T>, IRangeSetProducer<TRange, T, TSet>
         where T : struct, IComparable<T>, IEquatable<T>
     {
         var labels = new List<(string Label, bool IsSet, string Model)>();
@@ -471,10 +473,10 @@ public sealed class ShapeMatrixParityTests
             labels.Add(($"Merge '{leftName}' ⊔ '{rightName}'", false, Literal(left.Merge(right)!)));
             sql.Add($"range_merge({a}, {b})");
 
-            labels.Add(($"Union '{leftName}' ∪ '{rightName}'", true, left.Union(right).ToString()));
+            labels.Add(($"Union '{leftName}' ∪ '{rightName}'", true, left.Union(right).ToString()!));
             sql.Add($"{setA} + {setB}");
 
-            labels.Add(($"Except '{leftName}' ∖ '{rightName}'", true, left.Except(right).ToString()));
+            labels.Add(($"Except '{leftName}' ∖ '{rightName}'", true, left.Except(right).ToString()!));
             sql.Add($"{setA} - {setB}");
 
             // PostgreSQL has no gap function; this is the form the EF Core translation emits.
@@ -484,11 +486,11 @@ public sealed class ShapeMatrixParityTests
             // The two set forms over the pair's union, which has a gap exactly when the pair does,
             // and the uncovered part of the right operand as a window.
             var pair = left.Union(right);
-            labels.Add(($"Gaps '{leftName}' ∪ '{rightName}'", true, pair.Gaps().ToString()));
+            labels.Add(($"Gaps '{leftName}' ∪ '{rightName}'", true, pair.Gaps().ToString()!));
             sql.Add($"{multirangeType}(range_merge({setA} + {setB})) - ({setA} + {setB})");
 
             labels.Add(($"Gaps(window '{rightName}') of '{leftName}'", true,
-                        RangeSet<TRange, T>.From([left]).Gaps(right).ToString()));
+                        TSet.From([left]).Gaps(right).ToString()!));
             sql.Add($"{setB} - {setA}");
         }
 
@@ -505,7 +507,7 @@ public sealed class ShapeMatrixParityTests
             try
             {
                 asModel = isSet
-                              ? RangeSet<TRange, T>.Parse(text, CultureInfo.InvariantCulture).ToString()
+                              ? StringOverloads.Parse<TSet>(text, CultureInfo.InvariantCulture).ToString()!
                               : Literal(StringOverloads.Parse<TRange>(text, CultureInfo.InvariantCulture)!);
             }
             catch (Exception exception)
@@ -527,7 +529,7 @@ public sealed class ShapeMatrixParityTests
     {
         ContainerLifecycle.RequireDatabase();
 
-        await AssertAlgebraAgrees<Int32Range, int>("int4range", "int4multirange",
+        await AssertAlgebraAgrees<Int32Range, int, Int32RangeSet>("int4range", "int4multirange",
         [
             ("empty",   Int32Range.Empty),
             ("[1,5]",   Int32Range.CreateFinite(1, 5)),
@@ -553,7 +555,7 @@ public sealed class ShapeMatrixParityTests
     {
         ContainerLifecycle.RequireDatabase();
 
-        await AssertAlgebraAgrees<DecimalRange, decimal>("numrange", "nummultirange",
+        await AssertAlgebraAgrees<DecimalRange, decimal, DecimalRangeSet>("numrange", "nummultirange",
         [
             ("empty", DecimalRange.Empty),
             ("[1,5)", DecimalRange.CreateFinite(1m, 5m)),
@@ -577,7 +579,7 @@ public sealed class ShapeMatrixParityTests
     {
         ContainerLifecycle.RequireDatabase();
 
-        await AssertAlgebraAgrees<Float64Range, double>("float8range", "float8multirange",
+        await AssertAlgebraAgrees<Float64Range, double, Float64RangeSet>("float8range", "float8multirange",
         [
             ("empty", Float64Range.Empty),
             ("[1,5)", Float64Range.CreateFinite(1, 5)),
@@ -601,7 +603,7 @@ public sealed class ShapeMatrixParityTests
     {
         ContainerLifecycle.RequireDatabase();
 
-        await AssertAlgebraAgrees<Float32Range, float>("float4range", "float4multirange",
+        await AssertAlgebraAgrees<Float32Range, float, Float32RangeSet>("float4range", "float4multirange",
         [
             ("empty", Float32Range.Empty),
             ("[1,5)", Float32Range.CreateFinite(1, 5)),
@@ -628,7 +630,7 @@ public sealed class ShapeMatrixParityTests
 
         DateOnly D(int month, int day) => new(2024, month, day);
 
-        await AssertAlgebraAgrees<DateRange, DateOnly>("daterange", "datemultirange",
+        await AssertAlgebraAgrees<DateRange, DateOnly, DateRangeSet>("daterange", "datemultirange",
         [
             ("empty",     DateRange.Empty),
             ("[Jan,Mar]", DateRange.CreateFinite(D(1, 1), D(3, 31))),

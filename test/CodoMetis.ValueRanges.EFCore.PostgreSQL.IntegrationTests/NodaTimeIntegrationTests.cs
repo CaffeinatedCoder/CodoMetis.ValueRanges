@@ -4,8 +4,7 @@ using NodaTime;
 
 namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
 
-using DateSet    = RangeSet<LocalDateRange, LocalDate>;
-using InstantRangeSet = RangeSet<InstantRange, Instant>;
+using DateSet    = LocalDateRangeSet;
 
 /// <summary>
 /// Live-PostgreSQL coverage for the NodaTime range types: value round-trips (including the

@@ -41,7 +41,7 @@ public sealed class YearMonthBoundParityTests
         var rows = ranges.Select((range, index) => new Reservation
         {
             Id = 7301 + index, GroupKey = 7300, BillingPeriod = range,
-            BillingPeriods = RangeSet<YearMonthRange, YearMonth>.From(range, YearMonthRange.CreateFinite(Ym(2, 1), Ym(2, 2)))
+            BillingPeriods = YearMonthRangeSet.From(range, YearMonthRange.CreateFinite(Ym(2, 1), Ym(2, 2)))
         }).ToArray();
         await using (var seed = new IntegrationDbContext())
         {

@@ -87,7 +87,7 @@ public sealed class MigrationScaffoldTests
 
         public TimeRange OpeningHours { get; set; } = TimeRange.Empty;
 
-        public RangeSet<TimeRange, TimeOnly> OpeningWindows { get; set; } = RangeSet<TimeRange, TimeOnly>.Empty;
+        public TimeRangeSet OpeningWindows { get; set; } = TimeRangeSet.Empty;
     }
 
     private sealed class TimeRangeMigrationContext : DbContext

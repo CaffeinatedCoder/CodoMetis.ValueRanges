@@ -21,7 +21,7 @@ namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
 /// <summary>
 /// <c>docs/efcore.md#reject-overlapping-rows-with-npgsqls-temporal-keys-postgresql-18</c>: Npgsql 11's own
 /// <c>HasKey(…).WithoutOverlaps()</c> and <c>WithPeriod()</c> foreign keys over the columns this package
-/// maps — a <see cref="DateRange"/>, a <see cref="RangeSet{TRange,T}"/> of them (<c>datemultirange</c>), a
+/// maps — a <see cref="DateRange"/>, a <see cref="CodoMetis.ValueRanges.Core.IRangeSet{TRange,T}"/> of them (<c>datemultirange</c>), a
 /// <see cref="TimeRange"/> (the custom <c>timerange</c>) and a <see cref="YearMonthRange"/>.
 /// </summary>
 /// <remarks>
@@ -71,9 +71,9 @@ public class NativeTemporalKeyTests
     [TestMethod]
     public Task MultirangeKey_RejectsAnOverlap_AndAcceptsAdjacentAndOtherKeys()
         => KeyHolds("datemultirange",
-                    RangeSet<DateRange, DateOnly>.From([Days(2, 1, 5), Days(2, 20, 25)]),
-                    RangeSet<DateRange, DateOnly>.From([Days(2, 6, 10)]),
-                    RangeSet<DateRange, DateOnly>.From([Days(2, 5, 6)]));
+                    DateRangeSet.From([Days(2, 1, 5), Days(2, 20, 25)]),
+                    DateRangeSet.From([Days(2, 6, 10)]),
+                    DateRangeSet.From([Days(2, 5, 6)]));
 
     [TestMethod]
     public Task TimeRangeKey_RejectsAnOverlap_AndAcceptsAdjacentAndOtherKeys()
@@ -193,7 +193,7 @@ public class NativeTemporalKeyTests
     }
 
     /// <summary>
-    /// Every range type and its <see cref="RangeSet{TRange,T}"/>: the mapping the plugin resolves implements
+    /// Every range type and its <see cref="CodoMetis.ValueRanges.Core.IRangeSet{TRange,T}"/>: the mapping the plugin resolves implements
     /// <see cref="INpgsqlRangeTypeMapping"/>, and a <c>WITHOUT OVERLAPS</c> key over it passes Npgsql's model
     /// validation. Discovered, so a new range type is covered with no edit here.
     /// </summary>
@@ -204,7 +204,7 @@ public class NativeTemporalKeyTests
 
         foreach (var (range, element) in FuzzTypes.Ranges)
         {
-            foreach (var period in new[] { range, typeof(RangeSet<,>).MakeGenericType(range, element) })
+            foreach (var period in new[] { range, RangeProbes.SetTypeOf(range) })
             {
                 using var context = (DbContext)Activator.CreateInstance(
                     typeof(KeyContext<>).MakeGenericType(period), "Host=localhost;Database=unused", true)!;

@@ -47,13 +47,13 @@ public class MultirangeCoverageTests
         ContainerLifecycle.RequireDatabase();
 
         // Beyond 2^53, where a value that detoured through a double would come back changed.
-        var tickets = RangeSet<Int64Range, long>.From([
+        var tickets = Int64RangeSet.From([
             Int64Range.CreateFinite(1L, 5L),
             Int64Range.CreateFinite(9_007_199_254_740_993L, 9_007_199_254_740_999L)
         ]);
 
         // Trailing-zero scale, which numrange preserves and a double would not.
-        var prices = RangeSet<DecimalRange, decimal>.From([
+        var prices = DecimalRangeSet.From([
             DecimalRange.CreateFinite(1.50m, 2.25m),
             DecimalRange.CreateFinite(10m, 20m)
         ]);
@@ -81,7 +81,7 @@ public class MultirangeCoverageTests
         ContainerLifecycle.RequireDatabase();
 
         // tsrange is wall-clock: Unspecified in, Unspecified out.
-        var wallClock = RangeSet<DateTimeRange, DateTime>.From([
+        var wallClock = DateTimeRangeSet.From([
             DateTimeRange.CreateFinite(
                 new DateTime(2024, 1, 1, 9, 30, 15, DateTimeKind.Unspecified),
                 new DateTime(2024, 1, 1, 17, 0, 0, DateTimeKind.Unspecified)),
@@ -91,7 +91,7 @@ public class MultirangeCoverageTests
         ]);
 
         // tstzrange stores an instant; the offset is normalized away, the instant is not.
-        var instants = RangeSet<DateTimeOffsetRange, DateTimeOffset>.From([
+        var instants = DateTimeOffsetRangeSet.From([
             DateTimeOffsetRange.CreateFinite(
                 new DateTimeOffset(2024, 6, 1, 12, 0, 0, TimeSpan.FromHours(2)),
                 new DateTimeOffset(2024, 6, 1, 18, 0, 0, TimeSpan.FromHours(2)))
@@ -119,7 +119,7 @@ public class MultirangeCoverageTests
     {
         ContainerLifecycle.RequireDatabase();
 
-        var windows = RangeSet<LocalDateTimeRange, LocalDateTime>.From([
+        var windows = LocalDateTimeRangeSet.From([
             LocalDateTimeRange.CreateFinite(
                 new LocalDateTime(2024, 1, 1, 9, 30, 15), new LocalDateTime(2024, 1, 1, 17, 0, 0)),
             LocalDateTimeRange.CreateFinite(
@@ -145,10 +145,10 @@ public class MultirangeCoverageTests
     {
         ContainerLifecycle.RequireDatabase();
 
-        var tickets = RangeSet<Int64Range, long>.From([
+        var tickets = Int64RangeSet.From([
             Int64Range.CreateFinite(1L, 5L), Int64Range.CreateFinite(20L, 30L)
         ]);
-        var prices = RangeSet<DecimalRange, decimal>.From([DecimalRange.CreateFinite(1m, 5m)]);
+        var prices = DecimalRangeSet.From([DecimalRange.CreateFinite(1m, 5m)]);
 
         await Seed(new Reservation { Id = 9104, TicketBlocks = tickets, PriceBands = prices });
 
@@ -209,8 +209,8 @@ public class MultirangeCoverageTests
             Price        = DecimalRange.CreateFinite(1m, 10m),
             Period       = DateRange.CreateFinite(new DateOnly(2024, 1, 1), new DateOnly(2024, 12, 31)),
             OpeningHours = TimeRange.CreateFinite(new TimeOnly(9, 0), new TimeOnly(17, 0)),
-            TicketBlocks = RangeSet<Int64Range, long>.From([Int64Range.CreateFinite(1L, 10L)]),
-            SeatBlocks   = RangeSet<Int32Range, int>.From([Int32Range.CreateFinite(1, 10)])
+            TicketBlocks = Int64RangeSet.From([Int64Range.CreateFinite(1L, 10L)]),
+            SeatBlocks   = Int32RangeSet.From([Int32Range.CreateFinite(1, 10)])
         });
 
         await using var context = new IntegrationDbContext();

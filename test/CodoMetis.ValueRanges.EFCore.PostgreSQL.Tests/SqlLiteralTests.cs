@@ -43,11 +43,11 @@ public sealed class SqlLiteralTests
     public void RangeSet_Multirange() =>
         Assert.AreEqual(
             "'{[1,5],[8,10]}'::int4multirange",
-            LiteralOf(RangeSet<Int32Range, int>.From([Int32Range.CreateFinite(8, 10), Int32Range.CreateFinite(1, 5)])));
+            LiteralOf(Int32RangeSet.From([Int32Range.CreateFinite(8, 10), Int32Range.CreateFinite(1, 5)])));
 
     [TestMethod]
     public void EmptyRangeSet() =>
-        Assert.AreEqual("'{}'::datemultirange", LiteralOf(RangeSet<DateRange, DateOnly>.Empty));
+        Assert.AreEqual("'{}'::datemultirange", LiteralOf(DateRangeSet.Empty));
 
     // -- Validated wrapper arities: what the element-to-primitive bridge actually produces --
     //

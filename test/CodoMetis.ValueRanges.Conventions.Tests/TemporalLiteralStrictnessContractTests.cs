@@ -111,7 +111,8 @@ public sealed class TemporalLiteralStrictnessContractTests
         Assert.IsEmpty(failures, "HH:mm is not accepted uniformly:\n" + string.Join("\n", failures));
     }
 
-    private static IEnumerable<string> RangeHoursMinutesFailures<TRange, T>()
+    private static IEnumerable<string> RangeHoursMinutesFailures<TRange, T, TSet>()
+        where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
         where TRange : IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
     {
@@ -130,8 +131,8 @@ public sealed class TemporalLiteralStrictnessContractTests
             Check(failures, label, "JSON", expected, () => JsonSerializer.Deserialize<TRange>(JsonSerializer.Serialize(literal))!);
             Check(failures, label, "TypeConverter", expected,
                 () => (TRange)TypeDescriptor.GetConverter(typeof(TRange)).ConvertFromInvariantString(literal)!);
-            Check(failures, label, "RangeSet.Parse", RangeSet<TRange, T>.From([expected]),
-                () => RangeSet<TRange, T>.Parse($"{{{literal}}}", CultureInfo.InvariantCulture));
+            Check(failures, label, "RangeSet.Parse", TSet.From([expected]),
+                () => StringOverloads.Parse<TSet>($"{{{literal}}}", CultureInfo.InvariantCulture));
         }
 
         return failures;
@@ -210,16 +211,18 @@ public sealed class TemporalLiteralStrictnessContractTests
           + $"{KnownTemporalTypes} known to exist: {string.Join(", ", checkedTypes)}.");
     }
 
-    private static object? AssertRangeRefuses<TRange, T>()
+    private static object? AssertRangeRefuses<TRange, T, TSet>()
+        where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
         where TRange : IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
     {
         foreach (var element in NonIso[typeof(T)])
-            RefusesElement<TRange, T>(element);
+            RefusesElement<TRange, T, TSet>(element);
         return null;
     }
 
-    private static void RefusesElement<TRange, T>(string element)
+    private static void RefusesElement<TRange, T, TSet>(string element)
+        where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
         where TRange : IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
     {
@@ -235,7 +238,7 @@ public sealed class TemporalLiteralStrictnessContractTests
 
         var multirange = $"{{{literal}}}";
         Assert.ThrowsExactly<FormatException>(
-            () => RangeSet<TRange, T>.Parse(multirange, CultureInfo.InvariantCulture), $"{label}: RangeSet.Parse accepted it.");
+            () => StringOverloads.Parse<TSet>(multirange, CultureInfo.InvariantCulture), $"{label}: RangeSet.Parse accepted it.");
     }
 
     private static object? AssertSetRefuses<TSet, T, TPrimitive>()

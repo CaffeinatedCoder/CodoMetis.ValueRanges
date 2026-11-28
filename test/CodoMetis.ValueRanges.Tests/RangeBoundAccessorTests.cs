@@ -1,12 +1,11 @@
-using DateRangeSet = CodoMetis.ValueRanges.RangeSet<CodoMetis.ValueRanges.DateRange, System.DateOnly>;
-using IntSet = CodoMetis.ValueRanges.RangeSet<CodoMetis.ValueRanges.Int32Range, int>;
+using IntSet = CodoMetis.ValueRanges.Int32RangeSet;
 
 namespace CodoMetis.ValueRanges.Tests;
 
 /// <summary>
 /// Covers <c>LowerBound</c>/<c>UpperBound</c>/<c>LowerBoundInclusive</c>/<c>UpperBoundInclusive</c> —
 /// the PostgreSQL <c>lower</c>/<c>upper</c>/<c>lower_inc</c>/<c>upper_inc</c> equivalents — on all
-/// five range shapes and on <see cref="RangeSet{TRange,T}"/>.
+/// five range shapes and on <see cref="CodoMetis.ValueRanges.Core.IRangeSet{TRange,T}"/>.
 /// </summary>
 [TestClass]
 public class RangeBoundAccessorTests

@@ -182,13 +182,13 @@ public sealed class FloatCheckConstraintTests
 
         public Float64Range? Score { get; set; }
 
-        public RangeSet<Float64Range, double>? Bands { get; set; }
+        public Float64RangeSet? Bands { get; set; }
 
         public Float64Set? Weights { get; set; }
 
         public Float32Range? Score4 { get; set; }
 
-        public RangeSet<Float32Range, float>? Bands4 { get; set; }
+        public Float32RangeSet? Bands4 { get; set; }
 
         public Float32Set? Weights4 { get; set; }
     }

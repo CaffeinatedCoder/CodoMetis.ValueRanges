@@ -179,7 +179,7 @@ public sealed class EfCore11RetargetTests
             {
                 Id           = Id + 2,
                 OpeningHours = TimeRange.CreateFinite(new TimeOnly(9, 0), new TimeOnly(17, 0)),
-                SeatBlocks   = RangeSet<Int32Range, int>.From([Int32Range.CreateFinite(1, 5), Int32Range.CreateFinite(10, 20)])
+                SeatBlocks   = Int32RangeSet.From([Int32Range.CreateFinite(1, 5), Int32Range.CreateFinite(10, 20)])
             });
             await write.SaveChangesAsync();
         }
@@ -193,7 +193,7 @@ public sealed class EfCore11RetargetTests
         var noon = new TimeOnly(12, 0);
         var late = TimeRange.CreateFinite(new TimeOnly(16, 0), new TimeOnly(18, 0));
         var band = Int32Range.CreateFinite(3, 12);
-        var more = RangeSet<Int32Range, int>.From([Int32Range.CreateFinite(30, 40)]);
+        var more = Int32RangeSet.From([Int32Range.CreateFinite(30, 40)]);
 
         yield return ("timerange contains",   db => db.Set<Reservation>().Where(r => r.OpeningHours.Contains(noon)));
         yield return ("timerange overlaps",   db => db.Set<Reservation>().Where(r => r.OpeningHours.Overlaps(late)));

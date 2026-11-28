@@ -26,9 +26,9 @@ public partial class Reservation
 
     public DateTimeOffsetRange InstantTime { get; set; } = DateTimeOffsetRange.Empty;
 
-    public RangeSet<DateRange, DateOnly> BlockedDays { get; set; } = RangeSet<DateRange, DateOnly>.Empty;
+    public DateRangeSet BlockedDays { get; set; } = DateRangeSet.Empty;
 
-    public RangeSet<Int32Range, int> SeatBlocks { get; set; } = RangeSet<Int32Range, int>.Empty;
+    public Int32RangeSet SeatBlocks { get; set; } = Int32RangeSet.Empty;
 
     // NodaTime range types — same PostgreSQL column types as their BCL counterparts,
     // mapped by the NodaTime satellite package in the same model.
@@ -38,35 +38,35 @@ public partial class Reservation
 
     public InstantRange NodaWindow { get; set; } = InstantRange.Empty;
 
-    public RangeSet<LocalDateRange, LocalDate> NodaBlockedDays { get; set; } = RangeSet<LocalDateRange, LocalDate>.Empty;
+    public LocalDateRangeSet NodaBlockedDays { get; set; } = LocalDateRangeSet.Empty;
 
-    public RangeSet<InstantRange, Instant> NodaWindows { get; set; } = RangeSet<InstantRange, Instant>.Empty;
+    public InstantRangeSet NodaWindows { get; set; } = InstantRangeSet.Empty;
 
     // A custom PostgreSQL range type — CREATE TYPE timerange AS RANGE (subtype = time),
     // declared via HasPostgresRange below; PostgreSQL auto-creates timemultirange.
     public TimeRange OpeningHours { get; set; } = TimeRange.Empty;
 
-    public RangeSet<TimeRange, TimeOnly> OpeningWindows { get; set; } = RangeSet<TimeRange, TimeOnly>.Empty;
+    public TimeRangeSet OpeningWindows { get; set; } = TimeRangeSet.Empty;
 
     // Another custom range type — CREATE TYPE float8range AS RANGE (subtype = float8), without a
     // subtype_diff (#153); PostgreSQL auto-creates float8multirange.
     public Float64Range Score { get; set; } = Float64Range.Empty;
 
-    public RangeSet<Float64Range, double> ScoreBands { get; set; } = RangeSet<Float64Range, double>.Empty;
+    public Float64RangeSet ScoreBands { get; set; } = Float64RangeSet.Empty;
 
     public double Ratio { get; set; }
 
     // float4range, likewise custom (#153).
     public Float32Range Load { get; set; } = Float32Range.Empty;
 
-    public RangeSet<Float32Range, float> LoadBands { get; set; } = RangeSet<Float32Range, float>.Empty;
+    public Float32RangeSet LoadBands { get; set; } = Float32RangeSet.Empty;
 
     public float Share { get; set; }
 
     // Month granularity, stored as a month-aligned daterange — no custom type needed.
     public YearMonthRange BillingPeriod { get; set; } = YearMonthRange.Empty;
 
-    public RangeSet<YearMonthRange, YearMonth> BillingPeriods { get; set; } = RangeSet<YearMonthRange, YearMonth>.Empty;
+    public YearMonthRangeSet BillingPeriods { get; set; } = YearMonthRangeSet.Empty;
 
     public int GroupKey { get; set; }
 
@@ -76,17 +76,17 @@ public partial class Reservation
     // mapped to a column, so nothing proved their store type, their literal form or their
     // round trip. Every one is covered by MultirangeCoverageTests.
 
-    public RangeSet<Int64Range, long> TicketBlocks { get; set; } = RangeSet<Int64Range, long>.Empty;
+    public Int64RangeSet TicketBlocks { get; set; } = Int64RangeSet.Empty;
 
-    public RangeSet<DecimalRange, decimal> PriceBands { get; set; } = RangeSet<DecimalRange, decimal>.Empty;
+    public DecimalRangeSet PriceBands { get; set; } = DecimalRangeSet.Empty;
 
-    public RangeSet<DateTimeRange, DateTime> WallClockWindows { get; set; } = RangeSet<DateTimeRange, DateTime>.Empty;
+    public DateTimeRangeSet WallClockWindows { get; set; } = DateTimeRangeSet.Empty;
 
-    public RangeSet<DateTimeOffsetRange, DateTimeOffset> InstantWindows { get; set; } =
-        RangeSet<DateTimeOffsetRange, DateTimeOffset>.Empty;
+    public DateTimeOffsetRangeSet InstantWindows { get; set; } =
+        DateTimeOffsetRangeSet.Empty;
 
-    public RangeSet<LocalDateTimeRange, LocalDateTime> NodaWallClocks { get; set; } =
-        RangeSet<LocalDateTimeRange, LocalDateTime>.Empty;
+    public LocalDateTimeRangeSet NodaWallClocks { get; set; } =
+        LocalDateTimeRangeSet.Empty;
 
     // -- Element-typed scalars, so a range constructor can be built from columns server-side --
 

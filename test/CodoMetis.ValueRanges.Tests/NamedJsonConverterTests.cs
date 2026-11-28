@@ -71,7 +71,8 @@ public class NamedJsonConverterTests
 
     /// <summary>
     /// The converter's name must match the type it converts: <c>XJsonConverter</c> converts
-    /// <c>X</c>, and <c>XRangeSetJsonConverter</c> converts <c>RangeSet&lt;XRange, T&gt;</c>.
+    /// <c>X</c>, a range set included (<c>DateRangeSetJsonConverter</c> converts
+    /// <c>DateRangeSet</c>). No converted type is generic any more (#275).
     /// </summary>
     [TestMethod]
     [DynamicData(nameof(ConverterCases))]
@@ -80,15 +81,8 @@ public class NamedJsonConverterTests
         var converter = (JsonConverter)Activator.CreateInstance(converterType)!;
         var converted = ConvertedType(converterType);
 
-        var expected = converterType.Name.EndsWith("RangeSetJsonConverter", StringComparison.Ordinal)
-                           ? $"RangeSet`1[{converterType.Name[..^"RangeSetJsonConverter".Length]}Range]"
-                           : converterType.Name[..^"JsonConverter".Length];
-
-        var actual = converted.IsGenericType
-                         ? $"RangeSet`1[{converted.GetGenericArguments()[0].Name}]"
-                         : converted.Name;
-
-        Assert.AreEqual(expected, actual, converterType.Name);
+        Assert.IsFalse(converted.IsGenericType, $"{converterType.Name} converts the generic {converted}");
+        Assert.AreEqual(converterType.Name[..^"JsonConverter".Length], converted.Name, converterType.Name);
         Assert.IsTrue(converter.CanConvert(converted), $"{converterType.Name} cannot convert {converted}");
     }
 
@@ -116,14 +110,13 @@ public class NamedJsonConverterTests
     /// <summary>A non-empty, non-default instance of a range, multirange or set type.</summary>
     private static object Sample(Type family)
     {
-        if (family.IsGenericType)   // RangeSet<TRange, T>
+        if (family.GetInterfaces().FirstOrDefault(i => i.IsGenericType && i.Name.StartsWith("IRangeSet`", StringComparison.Ordinal))
+            is { } rangeSet)
         {
-            var rangeType = family.GetGenericArguments()[0];
-            var one       = family.GetMethod("From", [rangeType.MakeArrayType()])
-                         ?? family.GetMethods().First(m => m.Name == "From" && m.GetParameters().Length == 1);
+            var rangeType = rangeSet.GetGenericArguments()[0];
             var array     = Array.CreateInstance(rangeType, 1);
             array.SetValue(Sample(rangeType), 0);
-            return one.Invoke(null, [array])!;
+            return family.GetMethod("From", [typeof(IEnumerable<>).MakeGenericType(rangeType)])!.Invoke(null, [array])!;
         }
 
         if (family.Name.EndsWith("Range", StringComparison.Ordinal))

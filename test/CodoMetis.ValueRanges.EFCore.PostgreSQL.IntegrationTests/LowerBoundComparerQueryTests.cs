@@ -14,7 +14,7 @@ namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
 /// SQL in the range order: with <c>p = [2026-03-01,2026-03-10]</c>, <c>[2026-03-01,)</c> and
 /// <c>[2026-03-01,2026-03-03]</c> compared as 1 and -1 where memory compares them as 0, and
 /// <c>Where(… == 0)</c> selected one row of the three. The comparer is reached directly, through
-/// <see cref="IComparer{T}"/>, and through <see cref="RangeSet{TRange,T}.LowerBoundComparer"/>, which a query
+/// <see cref="IComparer{T}"/>, and through <see cref="RangeLowerBoundComparer{TRange,T}"/>, which a query
 /// cannot tell apart once it is a parameter; <see cref="Comparer{T}.Default"/> goes the same way. A NULL
 /// column sorts first, as the comparer says. The operands decide, not the type <c>Compare</c> declares: a
 /// comparer over <see cref="IRange{T}"/>, the non-generic <see cref="System.Collections.IComparer"/> and a
@@ -78,7 +78,7 @@ public sealed class LowerBoundComparerQueryTests
         // Every row, the NULL one first in the comparer's order (-1).
         await Agree("RangeLowerBoundComparer.Instance.Compare", r => RangeLowerBoundComparer<DateRange, DateOnly>.Instance.Compare(r.Period, p));
         await Agree("IComparer<DateRange>.Compare", r => viaInterface.Compare(r.Period, p));
-        await Agree("RangeSet.LowerBoundComparer.Compare", r => RangeSet<DateRange, DateOnly>.LowerBoundComparer.Compare(p, r.Period));
+        await Agree("RangeSet.LowerBoundComparer.Compare", r => DateRangeSet.LowerBoundComparer.Compare(p, r.Period));
         await Agree("Comparer<DateRange>.Default.Compare", r => Comparer<DateRange>.Default.Compare(r.Period, p));
 
         // As locals, so each comparer is a query parameter, as in the filter test.
@@ -114,7 +114,7 @@ public sealed class LowerBoundComparerQueryTests
         [
             context.Rows.Where(r => RangeLowerBoundComparer<DateRange, DateOnly>.Instance.Compare(r.Period, p) == 0),
             context.Rows.Where(r => viaInterface.Compare(r.Period, p) == 0),
-            context.Rows.Where(r => RangeSet<DateRange, DateOnly>.LowerBoundComparer.Compare(r.Period, p) <= 0),
+            context.Rows.Where(r => DateRangeSet.LowerBoundComparer.Compare(r.Period, p) <= 0),
             context.Rows.OrderBy(r => RangeLowerBoundComparer<DateRange, DateOnly>.Instance.Compare(r.Period, p)),
             context.Rows.Where(r => overInterface.Compare(r.Period, p) == 0),
             context.Rows.OrderBy(r => overInterface.Compare(r.Period, p)),

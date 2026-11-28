@@ -1,6 +1,5 @@
 using System.Globalization;
 using NodaTime;
-using YearMonthRangeSet = CodoMetis.ValueRanges.RangeSet<CodoMetis.ValueRanges.YearMonthRange, NodaTime.YearMonth>;
 
 namespace CodoMetis.ValueRanges.NodaTime.Tests;
 

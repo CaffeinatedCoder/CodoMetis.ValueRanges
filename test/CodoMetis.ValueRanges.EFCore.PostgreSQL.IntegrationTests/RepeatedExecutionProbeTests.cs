@@ -37,7 +37,7 @@ public sealed class RepeatedExecutionProbeTests
 
     private static DateRange Days(int from, int to) => DateRange.CreateFinite(March(from), March(to), true, true);
 
-    private static RangeSet<DateRange, DateOnly> Blocks(params DateRange[] ranges) => RangeSet<DateRange, DateOnly>.From(ranges);
+    private static DateRangeSet Blocks(params DateRange[] ranges) => DateRangeSet.From(ranges);
 
     private static readonly ParameterExpression Row = Expression.Parameter(typeof(RepeatRow), "r");
 
@@ -62,9 +62,9 @@ public sealed class RepeatedExecutionProbeTests
         ["range"] = Walk(("[]", new List<DateRange>()), ("[[3,8]]", new List<DateRange> { Days(3, 8) }), ("[[3,8],[3,8]]", new List<DateRange> { Days(3, 8), Days(3, 8) }),
                          ("[null,(,)]", new List<DateRange> { null!, DateRange.Infinite }), ("[]", new List<DateRange>()))
                     .Select(v => (v.Name, v.Value!)).ToArray(),
-        ["set"] = Walk(("[]", new List<RangeSet<DateRange, DateOnly>>()), ("[{[3,8]}]", new List<RangeSet<DateRange, DateOnly>> { Blocks(Days(3, 8)) }),
-                       ("[{[3,8]},{[3,8]}]", new List<RangeSet<DateRange, DateOnly>> { Blocks(Days(3, 8)), Blocks(Days(3, 8)) }),
-                       ("[null,{}]", new List<RangeSet<DateRange, DateOnly>> { null!, Blocks() }), ("[]", new List<RangeSet<DateRange, DateOnly>>()))
+        ["set"] = Walk(("[]", new List<DateRangeSet>()), ("[{[3,8]}]", new List<DateRangeSet> { Blocks(Days(3, 8)) }),
+                       ("[{[3,8]},{[3,8]}]", new List<DateRangeSet> { Blocks(Days(3, 8)), Blocks(Days(3, 8)) }),
+                       ("[null,{}]", new List<DateRangeSet> { null!, Blocks() }), ("[]", new List<DateRangeSet>()))
                   .Select(v => (v.Name, v.Value!)).ToArray(),
         ["values"] = Walk(("[]", new List<StringSet>()), ("[{a}]", new List<StringSet> { StringSet.From(["a"]) }),
                           ("[{a},{a}]", new List<StringSet> { StringSet.From(["a"]), StringSet.From(["a"]) }),
@@ -376,7 +376,7 @@ public sealed class RepeatedExecutionProbeTests
 
         public DateRange? Period { get; set; }
 
-        public RangeSet<DateRange, DateOnly>? Blocks { get; set; }
+        public DateRangeSet? Blocks { get; set; }
 
         public StringSet? Tags { get; set; }
     }

@@ -14,7 +14,7 @@ internal sealed record Call(string Name, Expression Body)
 
 /// <summary>
 /// The members of the library a query can call, discovered rather than listed, closed over one family:
-/// <see cref="DateRange"/>, its <see cref="RangeSet{TRange,T}"/> and <see cref="StringSet"/>. The
+/// <see cref="DateRange"/>, its <see cref="CodoMetis.ValueRanges.Core.IRangeSet{TRange,T}"/> and <see cref="StringSet"/>. The
 /// composition sweeps vary how a call is composed (the join, the operands' nullability, the quantifier,
 /// the execution, the aggregate), not the type; the type axis is the other sweeps'. One exception:
 /// <c>NullableOperandPairProbeTests</c> and <c>FilteredAggregateProbeTests</c> also read the bounds of an
@@ -22,7 +22,7 @@ internal sealed record Call(string Name, Expression Body)
 /// <c>upper()</c> are declared as (#544).
 /// </summary>
 /// <remarks>
-/// Every public method of <see cref="RangeExtensions"/>, of <see cref="RangeSet{TRange,T}"/> (with its
+/// Every public method of <see cref="RangeExtensions"/>, of <see cref="CodoMetis.ValueRanges.Core.IRangeSet{TRange,T}"/> (with its
 /// operators) and of <see cref="ValueSetExtensions"/>, plus the value set's <c>Count</c> and <c>IsEmpty</c>
 /// properties. A member EF Core cannot translate is found by the sweep (it throws "could not be
 /// translated") and counted, not judged.
@@ -31,7 +31,7 @@ internal static class CompositionMembers
 {
     public static readonly Type RangeType    = typeof(DateRange);
     public static readonly Type ElementType  = typeof(DateOnly);
-    public static readonly Type SetType      = typeof(RangeSet<DateRange, DateOnly>);
+    public static readonly Type SetType      = typeof(DateRangeSet);
     public static readonly Type ValueSetType = typeof(StringSet);
 
     private static readonly string[] NotQueryable =
@@ -44,14 +44,16 @@ internal static class CompositionMembers
     {
         var methods = new List<MethodInfo>();
 
-        foreach (var (declaring, one, two) in new[]
+        // RangeExtensions closes over the element, the range and its element, or all three with the range's
+        // set type (Union and Except, which answer a set).
+        foreach (var (declaring, one, two, three) in new[]
                  {
-                     (typeof(RangeExtensions), new[] { ElementType }, new[] { RangeType, ElementType }),
-                     (typeof(ValueSetExtensions), new[] { typeof(string) }, new[] { ValueSetType, typeof(string) })
+                     (typeof(RangeExtensions), new[] { ElementType }, new[] { RangeType, ElementType }, new[] { RangeType, ElementType, SetType }),
+                     (typeof(ValueSetExtensions), new[] { typeof(string) }, new[] { ValueSetType, typeof(string) }, Type.EmptyTypes)
                  })
         {
             methods.AddRange(declaring.GetMethods(BindingFlags.Public | BindingFlags.Static)
-                                      .Select(method => Close(method, one, two))
+                                      .Select(method => Close(method, one, two, three))
                                       .OfType<MethodInfo>()
                                       .Where(method => method.GetParameters().Length is 1 or 2));
         }
@@ -67,7 +69,7 @@ internal static class CompositionMembers
                           .ThenBy(method => string.Join(",", method.GetParameters().Select(p => p.ParameterType.Name)), StringComparer.Ordinal)];
     }
 
-    private static MethodInfo? Close(MethodInfo method, Type[] one, Type[] two)
+    private static MethodInfo? Close(MethodInfo method, Type[] one, Type[] two, Type[] three)
     {
         try
         {
@@ -76,6 +78,7 @@ internal static class CompositionMembers
                 0 => method,
                 1 => method.MakeGenericMethod(one),
                 2 => method.MakeGenericMethod(two),
+                3 when three.Length == 3 => method.MakeGenericMethod(three),
                 _ => null
             };
         }

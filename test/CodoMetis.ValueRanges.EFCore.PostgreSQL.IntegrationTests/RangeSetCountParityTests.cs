@@ -40,53 +40,53 @@ namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
 public sealed class RangeSetCountParityTests
 {
     [TestMethod]
-    public Task Int32Range_CountsAsMemoryDoes() => Run<Int32Range, int>("int4", [int.MinValue, -1, 0, 1, 5, int.MaxValue - 1], int.MinValue, int.MaxValue);
+    public Task Int32Range_CountsAsMemoryDoes() => Run<Int32Range, int, Int32RangeSet>("int4", [int.MinValue, -1, 0, 1, 5, int.MaxValue - 1], int.MinValue, int.MaxValue);
 
     [TestMethod]
-    public Task Int64Range_CountsAsMemoryDoes() => Run<Int64Range, long>("int8", [long.MinValue, 0, 1, 5, long.MaxValue - 1], long.MinValue, long.MaxValue);
+    public Task Int64Range_CountsAsMemoryDoes() => Run<Int64Range, long, Int64RangeSet>("int8", [long.MinValue, 0, 1, 5, long.MaxValue - 1], long.MinValue, long.MaxValue);
 
     [TestMethod]
-    public Task DecimalRange_CountsAsMemoryDoes() => Run<DecimalRange, decimal>("numeric", [-1.5m, 0m, 0.5m, 2m, 2.000m]);
+    public Task DecimalRange_CountsAsMemoryDoes() => Run<DecimalRange, decimal, DecimalRangeSet>("numeric", [-1.5m, 0m, 0.5m, 2m, 2.000m]);
 
     [TestMethod]
-    public Task Float64Range_CountsAsMemoryDoes() => Run<Float64Range, double>("float8", [double.MinValue, -1.5, -0.0, 0.0, 2.25, double.MaxValue]);
+    public Task Float64Range_CountsAsMemoryDoes() => Run<Float64Range, double, Float64RangeSet>("float8", [double.MinValue, -1.5, -0.0, 0.0, 2.25, double.MaxValue]);
 
     [TestMethod]
-    public Task Float32Range_CountsAsMemoryDoes() => Run<Float32Range, float>("float4", [float.MinValue, -1.5f, 0.0f, 2.25f, float.MaxValue]);
+    public Task Float32Range_CountsAsMemoryDoes() => Run<Float32Range, float, Float32RangeSet>("float4", [float.MinValue, -1.5f, 0.0f, 2.25f, float.MaxValue]);
 
     [TestMethod]
-    public Task DateRange_CountsAsMemoryDoes() => Run<DateRange, DateOnly>(
+    public Task DateRange_CountsAsMemoryDoes() => Run<DateRange, DateOnly, DateRangeSet>(
         "date", [DateOnly.MinValue, new(1, 1, 2), new(2026, 1, 1), new(2026, 1, 2), new(2026, 1, 15), new(9999, 12, 30), DateOnly.MaxValue],
         DateOnly.MinValue, DateOnly.MaxValue);
 
     [TestMethod]
-    public Task DateTimeRange_CountsAsMemoryDoes() => Run<DateTimeRange, DateTime>(
+    public Task DateTimeRange_CountsAsMemoryDoes() => Run<DateTimeRange, DateTime, DateTimeRangeSet>(
         "timestamp", [DateTime.MinValue, new(2026, 1, 1), new(2026, 1, 1, 12, 30, 0), new(2026, 1, 2), DateTime.MaxValue]);
 
     [TestMethod]
-    public Task DateTimeOffsetRange_CountsAsMemoryDoes() => Run<DateTimeOffsetRange, DateTimeOffset>(
+    public Task DateTimeOffsetRange_CountsAsMemoryDoes() => Run<DateTimeOffsetRange, DateTimeOffset, DateTimeOffsetRangeSet>(
         "timestamptz",
         [DateTimeOffset.MinValue, new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero), new(2026, 1, 1, 12, 30, 0, TimeSpan.Zero), DateTimeOffset.MaxValue]);
 
     [TestMethod]
-    public Task TimeRange_CountsAsMemoryDoes() => Run<TimeRange, TimeOnly>(
+    public Task TimeRange_CountsAsMemoryDoes() => Run<TimeRange, TimeOnly, TimeRangeSet>(
         "time", [TimeOnly.MinValue, new(8, 0), new(12, 30), new(17, 0), new(23, 59, 59, 999, 999)]);
 
     [TestMethod]
-    public Task LocalDateRange_CountsAsMemoryDoes() => Run<LocalDateRange, LocalDate>(
+    public Task LocalDateRange_CountsAsMemoryDoes() => Run<LocalDateRange, LocalDate, LocalDateRangeSet>(
         "localdate", [new(1, 1, 1), new(2026, 1, 1), new(2026, 1, 2), new(2026, 1, 15), new(9999, 12, 30), LocalDate.MaxIsoValue],
         LocalDate.MinIsoValue, LocalDate.MaxIsoValue);
 
     [TestMethod]
-    public Task LocalDateTimeRange_CountsAsMemoryDoes() => Run<LocalDateTimeRange, LocalDateTime>(
+    public Task LocalDateTimeRange_CountsAsMemoryDoes() => Run<LocalDateTimeRange, LocalDateTime, LocalDateTimeRangeSet>(
         "localdatetime", [LocalDateTime.MinIsoValue, new(2026, 1, 1, 0, 0), new(2026, 1, 1, 12, 30), LocalDateTime.MaxIsoValue]);
 
     [TestMethod]
-    public Task InstantRange_CountsAsMemoryDoes() => Run<InstantRange, Instant>(
+    public Task InstantRange_CountsAsMemoryDoes() => Run<InstantRange, Instant, InstantRangeSet>(
         "instant", [Instant.MinValue, Instant.FromUtc(2026, 1, 1, 0, 0), Instant.FromUtc(2026, 1, 1, 12, 30), Instant.MaxValue]);
 
     [TestMethod]
-    public Task YearMonthRange_CountsAsMemoryDoes() => Run<YearMonthRange, YearMonth>(
+    public Task YearMonthRange_CountsAsMemoryDoes() => Run<YearMonthRange, YearMonth, YearMonthRangeSet>(
         "yearmonth", [new(1, 1), new(2026, 1), new(2026, 2), new(2026, 7), new(9999, 11), new(9999, 12)],
         max: new YearMonth(9999, 12));
 
@@ -108,20 +108,21 @@ public sealed class RangeSetCountParityTests
         Assert.AreEqual(0, missing.Count, $"RangeSet.Count runs as SQL on every range type, but these have no parity test here: {string.Join(", ", missing)}");
     }
 
-    private static async Task Run<TRange, T>(string name, T[] points, T? min = null, T? max = null)
+    private static async Task Run<TRange, T, TSet>(string name, T[] points, T? min = null, T? max = null)
+        where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
         where TRange : class, IRange<T>, IRangeFactory<TRange, T>
         where T : struct, IComparable<T>, IEquatable<T>
     {
         ContainerLifecycle.RequireServer();
         var connectionString = await CompositionDatabase.Create($"count_{name}");
-        var sets = Sets<TRange, T>(points);
+        var sets = Sets<TRange, T, TSet>(points);
 
-        await using (var seed = new CountContext<TRange, T>(connectionString))
+        await using (var seed = new CountContext<TRange, T, TSet>(connectionString))
         {
             await seed.Database.EnsureCreatedAsync();
             for (var i = 0; i < sets.Count; i++)
             {
-                seed.Rows.Add(new CountOf<TRange, T>
+                seed.Rows.Add(new CountOf<TRange, T, TSet>
                 {
                     Id     = i + 1,
                     A      = sets[i],
@@ -133,20 +134,20 @@ public sealed class RangeSetCountParityTests
             await seed.SaveChangesAsync();
         }
 
-        await using var context = new CountContext<TRange, T>(connectionString);
+        await using var context = new CountContext<TRange, T, TSet>(connectionString);
         var loaded = await context.Rows.AsNoTracking().OrderBy(r => r.Id).ToListAsync();
         Assert.AreEqual(sets.Count, loaded.Count);
         string Describe(int id) => loaded.Single(r => r.Id == id) is var r ? $"{id} (A {r.A}, B {r.B}, MaybeA {r.MaybeA?.ToString() ?? "NULL"})" : "";
 
         // Operands with a bound at the element type's extreme: their computed multirange is the documented boundary.
-        bool AtExtreme(RangeSet<TRange, T> set) => set.Any(range => range.LowerBound() is { } l && (l.Equals(min) || l.Equals(max))
+        bool AtExtreme(IRangeSet<TRange, T> set) => set.Any(range => range.LowerBound() is { } l && (l.Equals(min) || l.Equals(max))
                                                                  || range.UpperBound() is { } u && (u.Equals(min) || u.Equals(max)));
         var inside = loaded.Where(r => !AtExtreme(r.A) && !AtExtreme(r.B)).ToList();
         var insideIds = inside.Select(r => r.Id).ToList();
         Assert.IsTrue(inside.Count * 3 > loaded.Count, $"Only {inside.Count} of {loaded.Count} rows stay away from the extremes");
 
         var failures = new List<string>();
-        foreach (var (call, lambda, computed) in Calls<TRange, T>())
+        foreach (var (call, lambda, computed) in Calls<TRange, T, TSet>())
         {
             var (source, rows) = computed
                 ? (context.Rows.AsNoTracking().Where(r => insideIds.Contains(r.Id)), inside)
@@ -176,12 +177,13 @@ public sealed class RangeSetCountParityTests
     }
 
     /// <summary>Each call, and whether it counts a multirange the server computes rather than a stored one.</summary>
-    private static IEnumerable<(string Name, LambdaExpression Lambda, bool Computed)> Calls<TRange, T>()
+    private static IEnumerable<(string Name, LambdaExpression Lambda, bool Computed)> Calls<TRange, T, TSet>()
+        where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
         where TRange : class, IRange<T>, IRangeFactory<TRange, T>
         where T : struct, IComparable<T>, IEquatable<T>
     {
-        (string, LambdaExpression, bool) Count(string name, Expression<Func<CountOf<TRange, T>, int>> lambda, bool computed = true) => (name, lambda, computed);
-        (string, LambdaExpression, bool) Predicate(string name, Expression<Func<CountOf<TRange, T>, bool>> lambda, bool computed = true) => (name, lambda, computed);
+        (string, LambdaExpression, bool) Count(string name, Expression<Func<CountOf<TRange, T, TSet>, int>> lambda, bool computed = true) => (name, lambda, computed);
+        (string, LambdaExpression, bool) Predicate(string name, Expression<Func<CountOf<TRange, T, TSet>, bool>> lambda, bool computed = true) => (name, lambda, computed);
 
         yield return Count("r.A.Count", r => r.A.Count, computed: false);
         yield return Count("r.MaybeA.Count", r => r.MaybeA!.Count, computed: false);
@@ -198,7 +200,8 @@ public sealed class RangeSetCountParityTests
     /// The empty set, every range the factories build from <paramref name="points"/> alone, and each range with
     /// two others: the next one built (which often touches or overlaps it) and one further on.
     /// </summary>
-    private static List<RangeSet<TRange, T>> Sets<TRange, T>(T[] points)
+    private static List<TSet> Sets<TRange, T, TSet>(T[] points)
+        where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
         where TRange : class, IRange<T>, IRangeFactory<TRange, T>
         where T : struct, IComparable<T>, IEquatable<T>
     {
@@ -222,12 +225,12 @@ public sealed class RangeSetCountParityTests
         }
 
         ranges = [.. ranges.Where(range => !range.IsEmpty()).Distinct()];
-        var sets = new List<RangeSet<TRange, T>> { RangeSet<TRange, T>.Empty };
+        var sets = new List<TSet> { TSet.Empty };
         for (var i = 0; i < ranges.Count; i++)
         {
-            sets.Add(RangeSet<TRange, T>.From([ranges[i]]));
-            sets.Add(RangeSet<TRange, T>.From([ranges[i], ranges[(i + 1) % ranges.Count]]));
-            sets.Add(RangeSet<TRange, T>.From([ranges[i], ranges[(i + 1) % ranges.Count], ranges[(i + ranges.Count / 2) % ranges.Count]]));
+            sets.Add(TSet.From([ranges[i]]));
+            sets.Add(TSet.From([ranges[i], ranges[(i + 1) % ranges.Count]]));
+            sets.Add(TSet.From([ranges[i], ranges[(i + 1) % ranges.Count], ranges[(i + ranges.Count / 2) % ranges.Count]]));
         }
 
         return sets;
@@ -241,24 +244,26 @@ public sealed class RangeSetCountParityTests
         }
     }
 
-    public sealed class CountOf<TRange, T>
+    public sealed class CountOf<TRange, T, TSet>
+        where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
         where TRange : class, IRange<T>, IRangeFactory<TRange, T>
         where T : struct, IComparable<T>, IEquatable<T>
     {
         public int Id { get; set; }
 
-        public RangeSet<TRange, T> A { get; set; } = RangeSet<TRange, T>.Empty;
+        public TSet A { get; set; } = TSet.Empty;
 
-        public RangeSet<TRange, T> B { get; set; } = RangeSet<TRange, T>.Empty;
+        public TSet B { get; set; } = TSet.Empty;
 
-        public RangeSet<TRange, T>? MaybeA { get; set; }
+        public TSet? MaybeA { get; set; }
     }
 
-    private sealed class CountContext<TRange, T>(string connectionString) : DbContext
+    private sealed class CountContext<TRange, T, TSet>(string connectionString) : DbContext
+        where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
         where TRange : class, IRange<T>, IRangeFactory<TRange, T>
         where T : struct, IComparable<T>, IEquatable<T>
     {
-        public DbSet<CountOf<TRange, T>> Rows => Set<CountOf<TRange, T>>();
+        public DbSet<CountOf<TRange, T, TSet>> Rows => Set<CountOf<TRange, T, TSet>>();
 
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
             => optionsBuilder.UseNpgsql(
@@ -270,7 +275,7 @@ public sealed class RangeSetCountParityTests
             modelBuilder.HasPostgresRange("timerange", "time");
             modelBuilder.HasPostgresRange("float8range", "double precision");
             modelBuilder.HasPostgresRange("float4range", "real");
-            modelBuilder.Entity<CountOf<TRange, T>>(row =>
+            modelBuilder.Entity<CountOf<TRange, T, TSet>>(row =>
             {
                 row.ToTable("count_rows");
                 row.Property(r => r.Id).ValueGeneratedNever();

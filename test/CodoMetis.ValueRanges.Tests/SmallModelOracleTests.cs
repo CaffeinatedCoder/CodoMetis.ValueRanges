@@ -89,7 +89,7 @@ public class SmallModelOracleTests
 
     [TestMethod]
     public void Int32Range_EveryOrderedPair_MatchesSetTheory()
-        => Sweep<Int32Range, int>("Int32Range", IntCases(), IntGridMax, index => index);
+        => Sweep<Int32Range, int, Int32RangeSet>("Int32Range", IntCases(), IntGridMax, index => index);
 
     // ---------------------------------------------------------------- DecimalRange (continuous)
 
@@ -99,7 +99,7 @@ public class SmallModelOracleTests
 
     [TestMethod]
     public void DecimalRange_EveryOrderedPair_MatchesSetTheory()
-        => Sweep<DecimalRange, decimal>("DecimalRange", DecimalCases(), DecimalGridMax, index => index * 0.5m);
+        => Sweep<DecimalRange, decimal, DecimalRangeSet>("DecimalRange", DecimalCases(), DecimalGridMax, index => index * 0.5m);
 
     // ---------------------------------------------------------------- enumeration
 
@@ -419,13 +419,14 @@ public class SmallModelOracleTests
 
     // ---------------------------------------------------------------- the sweep
 
-    private static void Sweep<TRange, T>(
+    private static void Sweep<TRange, T, TSet>(
         string             domain,
         List<Case<TRange>> cases,
         int                gridMax,
         Func<int, T>       valueOf
     )
-        where TRange : class, IRangeFactory<TRange, T>, IRange<T>
+        where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
+        where TRange : class, IRangeFactory<TRange, T>, IRange<T>, IRangeSetProducer<TRange, T, TSet>
         where T : struct, IComparable<T>, IEquatable<T>
     {
         var failures = new List<string>();
@@ -463,8 +464,8 @@ public class SmallModelOracleTests
                 // --- the same questions at the set arities. Two of the four bugs were the
                 //     single-range overload and a set overload disagreeing, so an operation
                 //     lifted through RangeSet.From([r]) must give the lifted answer.
-                var liftedA = RangeSet<TRange, T>.From([a.Range]);
-                var liftedB = RangeSet<TRange, T>.From([b.Range]);
+                var liftedA = TSet.From([a.Range]);
+                var liftedB = TSet.From([b.Range]);
 
                 Check("Set.Contains(range)",  liftedA.Contains(b.Range), b.Model.IsSubsetOf(a.Model));
                 Check("Set.Contains(set)",    liftedA.Contains(liftedB), b.Model.IsSubsetOf(a.Model));
@@ -500,7 +501,7 @@ public class SmallModelOracleTests
         HashSet<int> ModelOfRange(TRange range) =>
             [.. Enumerable.Range(0, gridMax + 1).Where(k => range.Contains(valueOf(k)))];
 
-        HashSet<int> ModelOfSet(RangeSet<TRange, T> set) =>
+        HashSet<int> ModelOfSet(IRangeSet<TRange, T> set) =>
             [.. Enumerable.Range(0, gridMax + 1).Where(k => set.Contains(valueOf(k)))];
     }
 

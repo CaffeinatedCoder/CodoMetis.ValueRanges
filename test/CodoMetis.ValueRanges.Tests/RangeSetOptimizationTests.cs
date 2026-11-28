@@ -1,15 +1,14 @@
 using System.Globalization;
 using CodoMetis.ValueRanges.Core;
-using IntSet = CodoMetis.ValueRanges.RangeSet<CodoMetis.ValueRanges.Int32Range, int>;
-using DecimalRangeSet = CodoMetis.ValueRanges.RangeSet<CodoMetis.ValueRanges.DecimalRange, decimal>;
+using IntSet = CodoMetis.ValueRanges.Int32RangeSet;
 
 namespace CodoMetis.ValueRanges.Tests;
 
 /// <summary>
 /// Edge cases that specifically exercise the optimized code paths in
-/// <see cref="RangeSet{TRange,T}"/>: binary-search queries on multi-element sets,
+/// <see cref="IRangeSet{TRange,T}"/>: binary-search queries on multi-element sets,
 /// merge-join set operations, the O(|other|) complement walk, and the new
-/// <see cref="RangeSet{TRange,T}.LowerBoundComparer"/>. These complement the
+/// <see cref="RangeLowerBoundComparer{TRange,T}"/>. These complement the
 /// behavioral tests in <see cref="RangeSetTests"/>.
 /// </summary>
 [TestClass]
@@ -619,8 +618,8 @@ public class RangeSetOptimizationTests
     [TestMethod]
     public void LowerBoundComparer_IsTheSameInstanceAsRangeLowerBoundComparer()
     {
-        Assert.AreSame(RangeLowerBoundComparer<Int32Range, int>.Instance, RangeSet<Int32Range, int>.LowerBoundComparer);
-        Assert.AreSame(RangeLowerBoundComparer<DateRange, DateOnly>.Instance, RangeSet<DateRange, DateOnly>.LowerBoundComparer);
+        Assert.AreSame(RangeLowerBoundComparer<Int32Range, int>.Instance, Int32RangeSet.LowerBoundComparer);
+        Assert.AreSame(RangeLowerBoundComparer<DateRange, DateOnly>.Instance, DateRangeSet.LowerBoundComparer);
     }
 
     [TestMethod]
@@ -633,7 +632,7 @@ public class RangeSetOptimizationTests
             Int32Range.CreateFinite(10, 15)
         };
 
-        unsorted.Sort(RangeSet<Int32Range, int>.LowerBoundComparer);
+        unsorted.Sort(Int32RangeSet.LowerBoundComparer);
 
         CollectionAssert.AreEqual(
             new[]
@@ -655,7 +654,7 @@ public class RangeSetOptimizationTests
             Int32Range.CreateFinite(20, 30)
         };
 
-        unsorted.Sort(RangeSet<Int32Range, int>.LowerBoundComparer);
+        unsorted.Sort(Int32RangeSet.LowerBoundComparer);
 
         Assert.IsInstanceOfType<IUnboundedStartRange<int>>(unsorted[0]);
         Assert.AreEqual(Int32Range.CreateFinite(1, 5),   unsorted[1]);
@@ -673,7 +672,7 @@ public class RangeSetOptimizationTests
             DecimalRange.CreateFinite(5m, 10m, startInclusive: true,  endInclusive: true)
         };
 
-        unsorted.Sort(RangeSet<DecimalRange, decimal>.LowerBoundComparer);
+        unsorted.Sort(DecimalRangeSet.LowerBoundComparer);
 
         Assert.IsTrue(((IFiniteRange<decimal>)unsorted[0]).StartInclusive);
         Assert.IsFalse(((IFiniteRange<decimal>)unsorted[1]).StartInclusive);

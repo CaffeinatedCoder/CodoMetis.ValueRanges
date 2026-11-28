@@ -5,6 +5,11 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+#if !NET11_0_OR_GREATER
+// The 10.x packages this project pins spell a range set RangeSet<DateRange, DateOnly>. From 11.0.0 on
+// each range type has its own set type, DateRangeSet, which this file and docs/walkthrough.md use.
+using DateRangeSet = CodoMetis.ValueRanges.RangeSet<CodoMetis.ValueRanges.DateRange, System.DateOnly>;
+#endif
 
 namespace Bookings;
 
@@ -16,7 +21,7 @@ public record RoomResult(int Id, string Name, StringSet Features);
 
 public record RoomSearch(DateRange Stay, StringSet Features, List<RoomResult> Rooms);
 
-public record Availability(int RoomId, DateRange Window, RangeSet<DateRange, DateOnly> Booked, RangeSet<DateRange, DateOnly> Free);
+public record Availability(int RoomId, DateRange Window, DateRangeSet Booked, DateRangeSet Free);
 
 public static class BookingApi
 {
@@ -100,9 +105,9 @@ public static class BookingApi
             .GroupBy(booking => booking.RoomId)
             .Select(group => group.Select(booking => booking.Period).RangeAgg())
             .SingleOrDefaultAsync()
-            ?? RangeSet<DateRange, DateOnly>.Empty;
+            ?? DateRangeSet.Empty;
 
-        var open = RangeSet<DateRange, DateOnly>.From(room.Bookable.Intersect(window));
+        var open = DateRangeSet.From(room.Bookable.Intersect(window));
         var free = open.Except(booked);
 
         return TypedResults.Ok(new Availability(id, window, booked, free));

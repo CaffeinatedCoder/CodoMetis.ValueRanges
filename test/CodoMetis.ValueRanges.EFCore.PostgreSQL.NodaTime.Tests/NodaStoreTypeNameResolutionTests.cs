@@ -20,8 +20,8 @@ public sealed class NodaStoreTypeNameResolutionTests
     [
         ["daterange", typeof(DateInterval)], ["tsrange", typeof(NpgsqlRange<LocalDateTime>)], ["tstzrange", typeof(Interval)],
         ["int4range", typeof(Int32Range)], ["timerange", typeof(TimeRange)],
-        ["datemultirange", typeof(RangeSet<DateRange, DateOnly>)], ["tsmultirange", typeof(RangeSet<DateTimeRange, DateTime>)],
-        ["tstzmultirange", typeof(RangeSet<DateTimeOffsetRange, DateTimeOffset>)]
+        ["datemultirange", typeof(DateRangeSet)], ["tsmultirange", typeof(DateTimeRangeSet)],
+        ["tstzmultirange", typeof(DateTimeOffsetRangeSet)]
     ];
 
     [TestMethod]

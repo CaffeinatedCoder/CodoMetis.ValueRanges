@@ -244,7 +244,7 @@ public sealed class NodaQueryTranslationTests
     [TestMethod]
     public void RangeSet_Equality_TranslatesToEquals()
     {
-        var set = RangeSet<LocalDateRange, LocalDate>.From([Range]);
+        var set = LocalDateRangeSet.From([Range]);
         var sql = Sql(db => db.Reservations.Where(r => r.BlockedDays == set));
         StringAssert.Contains(sql, "r.\"BlockedDays\" = @");
     }

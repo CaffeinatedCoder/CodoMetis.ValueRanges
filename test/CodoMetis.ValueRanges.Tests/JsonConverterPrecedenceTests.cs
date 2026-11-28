@@ -62,7 +62,7 @@ public class JsonConverterPrecedenceTests
     public void AddRangeConverters_IsRedundantButHarmless()
     {
         var registered = new JsonSerializerOptions().AddRangeConverters();
-        var set        = RangeSet<DateRange, DateOnly>.From([FirstHalf2026]);
+        var set        = DateRangeSet.From([FirstHalf2026]);
 
         Assert.AreEqual(JsonSerializer.Serialize(FirstHalf2026), JsonSerializer.Serialize(FirstHalf2026, registered));
         Assert.AreEqual(JsonSerializer.Serialize(set), JsonSerializer.Serialize(set, registered));
@@ -77,18 +77,18 @@ public class JsonConverterPrecedenceTests
     public void SourceGeneratedContext_UsesTheLiteral()
     {
         var ctx      = PrecedenceJsonContext.Default;
-        var set      = RangeSet<DateRange, DateOnly>.From([FirstHalf2026]);
+        var set      = DateRangeSet.From([FirstHalf2026]);
         var finite   = (DateRange.Finite)FirstHalf2026;
         var keys     = StringSet<TestPermission>.From(TestPermission.Parse("users.read", null));
 
         Assert.AreEqual("\"[2026-01-01,2026-06-30]\"", JsonSerializer.Serialize(FirstHalf2026, ctx.DateRange));
         Assert.AreEqual("\"[2026-01-01,2026-06-30]\"", JsonSerializer.Serialize(finite, ctx.Finite));
-        Assert.AreEqual("\"{[2026-01-01,2026-06-30]}\"", JsonSerializer.Serialize(set, ctx.RangeSetDateRangeDateOnly));
+        Assert.AreEqual("\"{[2026-01-01,2026-06-30]}\"", JsonSerializer.Serialize(set, ctx.DateRangeSet));
         Assert.AreEqual("""["users.read"]""", JsonSerializer.Serialize(keys, ctx.StringSetTestPermission));
         Assert.AreEqual("""["a","b"]""", JsonSerializer.Serialize(StringSet.From("b", "a"), ctx.StringSet));
 
         Assert.AreEqual(FirstHalf2026, JsonSerializer.Deserialize("\"[2026-01-01,2026-06-30]\"", ctx.DateRange));
-        Assert.AreEqual(set, JsonSerializer.Deserialize("\"{[2026-01-01,2026-06-30]}\"", ctx.RangeSetDateRangeDateOnly));
+        Assert.AreEqual(set, JsonSerializer.Deserialize("\"{[2026-01-01,2026-06-30]}\"", ctx.DateRangeSet));
     }
 
     // -----------------------------------------------------------------------
@@ -189,7 +189,7 @@ public class JsonConverterPrecedenceTests
     public void RangeSetConverterOnTheOptions_ReachesObjectDeclarations()
     {
         var options = new JsonSerializerOptions { Converters = { new TaggedRangeSetConverter() } };
-        var set     = RangeSet<Int32Range, int>.From([OneTwo]);
+        var set     = Int32RangeSet.From([OneTwo]);
 
         Assert.AreEqual("\"set\"", JsonSerializer.Serialize(set, options));
         Assert.AreEqual("\"set\"", JsonSerializer.Serialize<object>(set, options));
@@ -221,12 +221,12 @@ public class JsonConverterPrecedenceTests
                    : throw new JsonException($"Expected a tagged literal, got '{s}'.");
     }
 
-    private sealed class TaggedRangeSetConverter : JsonConverter<RangeSet<Int32Range, int>>
+    private sealed class TaggedRangeSetConverter : JsonConverter<Int32RangeSet>
     {
-        public override RangeSet<Int32Range, int> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        public override Int32RangeSet Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
             => throw new NotSupportedException();
 
-        public override void Write(Utf8JsonWriter writer, RangeSet<Int32Range, int> value, JsonSerializerOptions options)
+        public override void Write(Utf8JsonWriter writer, Int32RangeSet value, JsonSerializerOptions options)
             => writer.WriteStringValue("set");
     }
 
@@ -246,7 +246,7 @@ public class JsonConverterPrecedenceTests
 
 [JsonSerializable(typeof(DateRange))]
 [JsonSerializable(typeof(DateRange.Finite))]
-[JsonSerializable(typeof(RangeSet<DateRange, DateOnly>))]
+[JsonSerializable(typeof(DateRangeSet))]
 [JsonSerializable(typeof(StringSet<TestPermission>))]
 [JsonSerializable(typeof(StringSet))]
 // A set converter resolves its element contract through the options, so a context must list the
