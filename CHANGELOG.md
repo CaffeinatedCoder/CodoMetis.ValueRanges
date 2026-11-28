@@ -13,6 +13,10 @@ has the rules.
 
 ## [10.5.0]
 
+### Fixed
+
+- Docs: with migrations, a `TimeRange`, `Float64Range` or `Float32Range` column needs `MapRange` beside `UseValueRanges()`, or the second `migrations add` fails with a `NullReferenceException`. A `RangeSet` column of these types fails either way until the defect is fixed ([EF Core](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/efcore.md#map-a-custom-range-type-for-migrations), [#561](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/561)).
+
 ## [10.4.0] — 2026-10-26
 
 Some calls answer differently: [Changed answers in 10.4.0](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#changed-answers-in-1040).

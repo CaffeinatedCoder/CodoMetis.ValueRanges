@@ -1467,6 +1467,32 @@
     ]
   },
   {
+    "id": "E92-custom-range-maprange-for-migrations",
+    "source": "docs/efcore.md#map-a-custom-range-type-for-migrations",
+    "quote": "With the call, `migrations add` works every time for a `TimeRange`, `Float64Range` or `Float32Range` column. Without it, the first migration is scaffolded, and the next one that changes anything fails (`NullReferenceException`) and writes no migration.",
+    "claim": "With HasPostgresRange, UseValueRanges() and MapRange<TElement>(\"<range type>\") for timerange, float8range and float4range, the snapshot `migrations add` scaffolds for a model with a TimeRange, Float64Range or Float32Range column differs from the model in nothing, as the source and as the target of EF Core's diff; without MapRange the diff with the snapshot as its target throws NullReferenceException in EF Core's relational assembly (#561). With MapRange the model's own property keeps this package's mapping and the first migration's SQL is the same as without it.",
+    "oracle": "claim",
+    "surfaces": [
+      "NpgsqlValueRangesDbContextOptionsBuilderExtensions.UseValueRanges"
+    ],
+    "heldBy": [
+      "CustomRangeSnapshotTests"
+    ]
+  },
+  {
+    "id": "E93-custom-range-set-snapshot-fails-with-maprange-too",
+    "source": "docs/efcore.md#map-a-custom-range-type-for-migrations",
+    "quote": "For a `RangeSet<TimeRange, TimeOnly>`, `RangeSet<Float64Range, double>` or `RangeSet<Float32Range, float>` column, the second `migrations add` fails with or without `MapRange`.",
+    "claim": "For a RangeSet column over TimeRange, Float64Range or Float32Range (timemultirange, float8multirange, float4multirange), the diff with the scaffolded snapshot as its target throws NullReferenceException with and without MapRange, because Npgsql's provider builds no multirange mapping over a range it knows through MapRange (#561). A built-in range column (DateRange) and its snapshot differ in nothing without any call.",
+    "oracle": "exception",
+    "surfaces": [
+      "NpgsqlValueRangesDbContextOptionsBuilderExtensions.UseValueRanges"
+    ],
+    "heldBy": [
+      "CustomRangeSnapshotTests"
+    ]
+  },
+  {
     "id": "J01-tostring-is-postgres-literal",
     "source": "docs/serialization.md#print-a-range-as-a-literal",
     "quote": "`ToString()` and `IFormattable.ToString(format, provider)` both give you the PostgreSQL range literal.",
