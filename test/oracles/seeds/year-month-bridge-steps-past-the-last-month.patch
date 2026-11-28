@@ -1,0 +1,20 @@
+Seed: 9999-12 in a YearMonthSet steps to 10000-01-01 like any other month, instead of ending at infinity as a stored YearMonthRange does while Npgsql's infinity conversions are on
+Oracles: RangeBridgeParityTests
+Fails: every YearMonthSet holding 9999-12: the projection fails to load (no LocalDate holds 10000-01-01), and the bridge is not = the stored multirange
+History: measured for #487 before the translation was written; never shipped
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+@@ -870,11 +870,6 @@ internal static class ValueSetSqlGuard
+                         typeof(bool), _boolMapping),
+                     closed)
+             };
+-            if (StoreTemporal.InfinityConversions)
+-                arms.Add(new CaseWhenClause(
+-                    new SqlBinaryExpression(ExpressionType.Equal, x, new SqlConstantExpression(coarse.Last, x.Type, elementMapping), typeof(bool), _boolMapping),
+-                    Range(x, new SqlFragmentExpression("'infinity'", x.Type, elementMapping), "[]")));
+-
+             return new CaseExpression(arms, Range(x, next, "[)"));
+ 
+             SqlExpression Range(SqlExpression lower, SqlExpression upper, string bounds) => new SqlFunctionExpression(
