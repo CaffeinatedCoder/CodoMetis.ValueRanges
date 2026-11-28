@@ -510,6 +510,15 @@
     ]
   },
   {
+    "class": "RangeBridgeParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "memory's ToRangeSet() over the subset each row was built from, for Int32Set, Int64Set, DateSet, LocalDateSet and YearMonthSet over every subset of six or seven points, stored canonical, out of order and twice, and with a NULL element: the bridge projected, compared by the server with the multirange memory computed and EF Core stored, counted, asked for each point and its neighbours, under a range and a multirange operator and IsEmpty, over a server-computed Union, over a nullable column, and stored by ExecuteUpdate",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
     "class": "StringSetCollationTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests",
     "kind": "exception",
