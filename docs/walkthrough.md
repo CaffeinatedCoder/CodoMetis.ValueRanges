@@ -9,6 +9,10 @@ it against the packages on every pull request, runs it against PostgreSQL, and c
 SQL statement and stored value on this page. The code blocks are quoted from the sample's source, and
 a test fails when the two differ.
 
+The packages come in two lines, 10.x for .NET 10 and 11.x for .NET 11, and the one sample serves
+both. Its code differs between them in a single place, which this page shows once for each line
+([.NET 10 and .NET 11](#net-10-and-net-11)).
+
 At each step, the page says what happens to the values there, or that nothing does. Four things can
 happen at a boundary:
 
@@ -46,6 +50,40 @@ Good to know:
   it. CI moves it to the version in the repository, and to that version's framework, before it runs
   the requests on this page. To do the same, clone the repository and run
   `./test/consumer-smoke-test.sh`.
+
+### .NET 10 and .NET 11
+
+`Bookings.csproj` names the newest release on NuGet and the framework that release targets. Until
+11.0.0 is released that is a 10.x package on .NET 10. To run the sample on .NET 11, change its
+`TargetFramework` to `net11.0` and its package reference to an 11.x version, which is a preview
+until 11.0.0 is released.
+
+You change nothing else, because the source holds the code for both lines:
+
+| | .NET 10 | .NET 11 |
+|---|---|---|
+| Packages | 10.x, on EF Core 10 and Npgsql 10 | 11.x, on EF Core 11 and Npgsql 11 |
+| The type that holds several ranges | `RangeSet<DateRange, DateOnly>` | `DateRangeSet` |
+| Everything else in the sample | the same code | the same code |
+
+Where the code differs, the sample has it twice under `#if NET11_0_OR_GREATER`, and this page shows
+both versions, marked **.NET 11** and **.NET 10**. That happens once, in
+[Find the free nights](#find-the-free-nights). The requests, the responses, the SQL and the stored
+rows on this page are the same on both lines.
+
+Good to know:
+
+- **Both versions are built.** CI builds the .NET 11 code against the packages in the repository and
+  runs it, and builds the .NET 10 code against the release `Bookings.csproj` names.
+  `./test/consumer-smoke-test.sh` also runs the .NET 10 build through every request on this page
+  when a .NET 10 runtime is installed.
+- **The two versions are the same code with another type name.** A test fails when they differ in
+  anything else. Going from 10.x to 11.x is that rename
+  ([migration](migration.md#rename-rangesettrange-t-to-the-ranges-own-set-type)).
+- **Other ways to reject double bookings differ between the lines.** The sample uses explicit SQL,
+  which works on both. On .NET 11, Npgsql's own temporal keys are a second way, and on .NET 10
+  `EFCore.ComplexIndexes.PostgreSQL` is
+  ([Indexing a range column, and preventing overlaps](efcore.md#indexing-a-range-column-and-preventing-overlaps)).
 
 ## Model rooms and bookings
 
@@ -352,7 +390,11 @@ The last endpoint answers "which nights in July are still free in the Harbour ro
 curl -G http://localhost:5000/rooms/1/availability --data-urlencode 'window=[2026-07-01,2026-07-31]'
 ```
 
-<!-- sample: samples/Bookings/BookingApi.cs -->
+The handler works with sets of ranges, and this is the one place where the two package lines differ.
+
+**.NET 11**, with the 11.x packages. Each range type has its own set type, here `DateRangeSet`:
+
+<!-- sample: samples/Bookings/BookingApi.cs for: .NET 11 -->
 ```csharp
 var booked = await db.Bookings
     .Where(booking => booking.RoomId == id && booking.Period.Overlaps(window))
@@ -365,14 +407,44 @@ var open = DateRangeSet.From(room.Bookable.Intersect(window));
 var free = open.Except(booked);
 ```
 
-The response:
+**.NET 10**, with the 10.x packages. One generic type holds the ranges, and you write the element
+type too:
+
+<!-- sample: samples/Bookings/BookingApi.cs for: .NET 10 -->
+```csharp
+var booked = await db.Bookings
+    .Where(booking => booking.RoomId == id && booking.Period.Overlaps(window))
+    .GroupBy(booking => booking.RoomId)
+    .Select(group => group.Select(booking => booking.Period).RangeAgg())
+    .SingleOrDefaultAsync()
+    ?? RangeSet<DateRange, DateOnly>.Empty;
+
+var open = RangeSet<DateRange, DateOnly>.From(room.Bookable.Intersect(window));
+var free = open.Except(booked);
+```
+
+The response type names the same type. On .NET 11:
+
+<!-- sample: samples/Bookings/BookingApi.cs for: .NET 11 -->
+```csharp
+public record Availability(int RoomId, DateRange Window, DateRangeSet Booked, DateRangeSet Free);
+```
+
+On .NET 10:
+
+<!-- sample: samples/Bookings/BookingApi.cs for: .NET 10 -->
+```csharp
+public record Availability(int RoomId, DateRange Window, RangeSet<DateRange, DateOnly> Booked, RangeSet<DateRange, DateOnly> Free);
+```
+
+`RangeAgg()`, `Except` and the queries are the same calls on both lines, and so is the response:
 
 ```json
 {"roomId":1,"window":"[2026-07-01,2026-07-31]","booked":"{[2026-07-01,2026-07-07]}","free":"{[2026-07-08,2026-07-31]}"}
 ```
 
 `RangeAgg` runs in PostgreSQL as `range_agg`, and you get the room's bookings back as one
-`DateRangeSet`:
+range set:
 
 ```sql
 SELECT range_agg(b."Period")
@@ -392,7 +464,7 @@ What happens at this boundary:
   and PostgreSQL's multiranges follow the same rule.
 - **A range set is a JSON string too.** It holds the multirange literal, `{[2026-07-08,2026-07-31]}`.
 - **No bookings is an empty set, not `null`.** With no rows there is no group, so the query returns
-  `null`, and the handler uses `DateRangeSet.Empty`. The Lighthouse room's July
+  `null`, and the handler uses the empty set. The Lighthouse room's July
   is `"booked":"{}"` and `"free":"{[2026-07-01,2026-07-31]}"`.
 
 An open window gives an open answer. Ask from 28 June with no end date, `[2026-06-28,)`:

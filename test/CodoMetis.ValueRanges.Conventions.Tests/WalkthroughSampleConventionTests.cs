@@ -14,9 +14,18 @@ namespace CodoMetis.ValueRanges.Conventions.Tests;
 /// sample alone, fails here.
 /// </summary>
 /// <remarks>
+/// <para>
 /// The marker is an HTML comment on the line before the fence, so the page renders without it:
 /// <c>&lt;!-- sample: samples/Bookings/BookingApi.cs --&gt;</c>. A block of another language may carry one
 /// too, and is then checked the same way.
+/// </para>
+/// <para>
+/// The sample serves two package lines, 10.x on .NET 10 and 11.x on .NET 11, and holds the code that
+/// differs between them twice, under <c>#if NET11_0_OR_GREATER</c> and its <c>#else</c>. A block that
+/// quotes one of the two says which: <c>&lt;!-- sample: … for: .NET 11 --&gt;</c>. Such a block must lie
+/// in that branch, every branch the page quotes must be shown for both lines, and the two branches must
+/// be the same code up to the name of the range set type (#275).
+/// </para>
 /// </remarks>
 [TestClass]
 public sealed class WalkthroughSampleConventionTests
@@ -30,7 +39,16 @@ public sealed class WalkthroughSampleConventionTests
     /// <summary>The languages of the blocks that show what the running sample printed or stored.</summary>
     private static readonly string[] OutputLanguages = ["json", "sql", "text"];
 
-    private static readonly Regex Marker = new(@"^<!--\s*sample:\s*(?<path>\S+)\s*-->\s*$");
+    private static readonly Regex Marker = new(@"^<!--\s*sample:\s*(?<path>\S+)(?:\s+for:\s*\.NET\s*(?<major>\d+))?\s*-->\s*$");
+
+    /// <summary>The symbol the sample branches on: defined when it is built for the 11.x packages.</summary>
+    private const string LineSymbol = "NET11_0_OR_GREATER";
+
+    /// <summary>
+    /// The rename from the 10.x set type to the 11.x one, as <c>docs/migration.md</c> gives it:
+    /// <c>RangeSet&lt;DateRange, DateOnly&gt;</c> becomes <c>DateRangeSet</c>.
+    /// </summary>
+    private static readonly Regex GenericRangeSet = new(@"RangeSet<(\w+)Range, [\w.]+>");
 
     [TestMethod]
     public void EveryCSharpBlock_NamesTheSampleFileItQuotes()
@@ -68,6 +86,104 @@ public sealed class WalkthroughSampleConventionTests
 
         Assert.AreEqual(0, problems.Count,
             string.Join(Environment.NewLine, problems.Prepend($"{Walkthrough} quotes code the sample no longer has (edit both together):")));
+    }
+
+    [TestMethod]
+    public void EveryBlockForOneLine_IsInThatBranchOfTheSample_AndShownForBoth()
+    {
+        var problems = new List<string>();
+        var shown    = new Dictionary<(string Path, int Region), HashSet<int>>();
+        var forALine = 0;
+
+        foreach (var block in Blocks().Where(block => block.Path is not null))
+        {
+            var file = Path.Combine(RepoLayout.Root.FullName, block.Path!);
+            if (!File.Exists(file)) continue; // EveryQuotedBlock_IsInTheSampleFileItNames reports it
+
+            var lines = File.ReadAllLines(file);
+            var start = IndexOfQuote(lines, block.Lines);
+            if (start < 0) continue;
+
+            var branch = Branches(lines).FirstOrDefault(b => start > b.Start && start + block.Lines.Count - 1 < b.End);
+
+            if (branch is null)
+            {
+                if (block.Major is not null)
+                    problems.Add($"line {block.Line}: marked for .NET {block.Major}, but the code it quotes is outside every #if {LineSymbol} branch of {block.Path}, so it is the same on both lines");
+                continue;
+            }
+
+            forALine++;
+            if (block.Major is null)
+                problems.Add($"line {block.Line}: quotes the .NET {branch.Major} branch of {block.Path} without saying so; mark it 'for: .NET {branch.Major}' and show the other line's code too");
+            else if (block.Major != branch.Major)
+                problems.Add($"line {block.Line}: marked for .NET {block.Major}, but quotes the .NET {branch.Major} branch of {block.Path}");
+
+            if (!shown.TryGetValue((block.Path!, branch.Region), out var majors))
+                shown[(block.Path!, branch.Region)] = majors = [];
+            majors.Add(branch.Major);
+        }
+
+        foreach (var (region, majors) in shown.Where(pair => pair.Value.Count < 2))
+            problems.Add($"{region.Path}: the page shows the .NET {majors.Single()} code of a part that differs between the lines, and not the other line's");
+
+        // The page shows the lines' difference today. Without this floor, a page that lost its markers would
+        // check nothing; when the sample no longer branches (#550), the floor goes with the branches.
+        if (SampleSources().Any(source => Branches(File.ReadAllLines(source)).Count > 0))
+            Assert.IsTrue(forALine >= 2, $"{Walkthrough} shows {forALine} blocks for one package line, though the sample branches on {LineSymbol}.");
+
+        Assert.AreEqual(0, problems.Count,
+            string.Join(Environment.NewLine, problems.Prepend($"{Walkthrough} and the sample disagree on what differs between .NET 10 and .NET 11:")));
+    }
+
+    [TestMethod]
+    public void TheTwoLinesOfTheSample_DifferInTheRangeSetTypeAlone()
+    {
+        var problems = new List<string>();
+        var regions  = 0;
+
+        foreach (var source in SampleSources())
+        {
+            var lines    = File.ReadAllLines(source);
+            var relative = Path.GetRelativePath(RepoLayout.Root.FullName, source);
+
+            // A directive this test does not understand would let a branch go unread.
+            foreach (var (text, index) in lines.Select((line, index) => (line.Trim(), index)))
+                if (text.StartsWith("#if", StringComparison.Ordinal) && text != $"#if {LineSymbol}" || text.StartsWith("#elif", StringComparison.Ordinal))
+                    problems.Add($"{relative}:{index + 1}: '{text}' — the sample branches on '#if {LineSymbol}' with an '#else' only");
+
+            foreach (var pair in Branches(lines).GroupBy(branch => branch.Region))
+            {
+                regions++;
+                var net11 = pair.SingleOrDefault(branch => branch.Major == 11);
+                var net10 = pair.SingleOrDefault(branch => branch.Major == 10);
+                if (net11 is null || net10 is null)
+                {
+                    problems.Add($"{relative}:{pair.First().Start + 1}: an #if {LineSymbol} without an #else, so one line has no code here");
+                    continue;
+                }
+
+                var newer = Code(lines, net11);
+                var older = Code(lines, net10).Select(line => GenericRangeSet.Replace(line, "$1RangeSet")).ToList();
+
+                if (!older.Any(line => line.Contains("RangeSet", StringComparison.Ordinal)) || Code(lines, net10).SequenceEqual(newer))
+                    problems.Add($"{relative}:{net11.Start + 1}: the two branches do not differ in a range set type, so the #if is not needed");
+                else if (!newer.SequenceEqual(older))
+                    problems.Add($"{relative}:{net11.Start + 1}: the .NET 10 branch is not the .NET 11 branch with RangeSet<XRange, T> for XRangeSet:"
+                               + Environment.NewLine + "    .NET 11: " + string.Join(" ", newer.Except(older))
+                               + Environment.NewLine + "    .NET 10: " + string.Join(" ", older.Except(newer)));
+            }
+        }
+
+        Assert.AreEqual(0, problems.Count,
+            string.Join(Environment.NewLine, problems.Prepend(
+                "The sample's .NET 10 and .NET 11 code must be the same code with the other range set type name (docs/migration.md gives the rename):")));
+
+        // The sample pins a release of the 10.x line while main is the 11 line, which is why it branches.
+        // When it moves to an 11 release the branches go (#550), and so does this floor.
+        var sampleMajor = XDocument.Load(Path.Combine(RepoLayout.Root.FullName, SampleProject)).Descendants("TargetFramework").Single().Value.Trim();
+        if (sampleMajor == "net10.0")
+            Assert.IsTrue(regions >= 2, $"Found {regions} #if {LineSymbol} regions in the sample; it should show the set type both ways while it pins a 10.x release.");
     }
 
     [TestMethod]
@@ -112,10 +228,58 @@ public sealed class WalkthroughSampleConventionTests
                 $"{SampleProject} references {(string?)reference.Attribute("Include")} at a version other than {release}, the newest release on nuget.org.");
     }
 
-    /// <summary>The lines of <paramref name="block"/>, in order and adjacent, somewhere in <paramref name="file"/>, each indented alike.</summary>
-    private static bool Quotes(string[] file, IReadOnlyList<string> block)
+    /// <summary>The sample's C# sources, without what the build writes.</summary>
+    private static IEnumerable<string> SampleSources()
     {
-        if (block.Count == 0) return false;
+        var root = Path.Combine(RepoLayout.Root.FullName, Path.GetDirectoryName(SampleProject)!);
+        return Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories)
+                        .Where(file => !Path.GetRelativePath(root, file).Split(Path.DirectorySeparatorChar).Any(part => part is "bin" or "obj"))
+                        .Order(StringComparer.Ordinal);
+    }
+
+    /// <summary>One side of an <c>#if NET11_0_OR_GREATER</c> region: the lines strictly between its directives.</summary>
+    private sealed record Branch(int Region, int Major, int Start, int End);
+
+    /// <summary>The branches of every <c>#if NET11_0_OR_GREATER … #else … #endif</c> in a file, the #if side as .NET 11.</summary>
+    private static List<Branch> Branches(string[] lines)
+    {
+        var branches = new List<Branch>();
+        int region = 0, open = -1, otherwise = -1;
+
+        for (var index = 0; index < lines.Length; index++)
+        {
+            var text = lines[index].Trim();
+            if (text == $"#if {LineSymbol}")
+            {
+                (open, otherwise) = (index, -1);
+            }
+            else if (text == "#else" && open >= 0)
+            {
+                otherwise = index;
+            }
+            else if (text == "#endif" && open >= 0)
+            {
+                branches.Add(new Branch(region, 11, open, otherwise >= 0 ? otherwise : index));
+                if (otherwise >= 0) branches.Add(new Branch(region, 10, otherwise, index));
+                (region, open, otherwise) = (region + 1, -1, -1);
+            }
+        }
+
+        return branches;
+    }
+
+    /// <summary>A branch's code: its lines without blank lines and comments, trimmed.</summary>
+    private static List<string> Code(string[] lines, Branch branch) =>
+        [.. lines[(branch.Start + 1)..branch.End].Select(line => line.Trim())
+                                                 .Where(line => line.Length > 0 && !line.StartsWith("//", StringComparison.Ordinal))];
+
+    /// <summary>The lines of <paramref name="block"/>, in order and adjacent, somewhere in <paramref name="file"/>, each indented alike.</summary>
+    private static bool Quotes(string[] file, IReadOnlyList<string> block) => IndexOfQuote(file, block) >= 0;
+
+    /// <summary>The index of the first line of that run, or -1.</summary>
+    private static int IndexOfQuote(string[] file, IReadOnlyList<string> block)
+    {
+        if (block.Count == 0) return -1;
 
         var lines = file.Select(line => line.TrimEnd()).ToArray();
         for (var start = 0; start + block.Count <= lines.Length; start++)
@@ -133,10 +297,10 @@ public sealed class WalkthroughSampleConventionTests
                 all = expected.Length == 0 ? actual.Length == 0 : actual == indent + expected;
             }
 
-            if (all) return true;
+            if (all) return start;
         }
 
-        return false;
+        return -1;
     }
 
     private static string Single(XDocument project, string property) =>
@@ -160,12 +324,13 @@ public sealed class WalkthroughSampleConventionTests
             for (index++; index < lines.Length && !lines[index].TrimStart().StartsWith("```", StringComparison.Ordinal); index++)
                 body.Add(lines[index].Length >= indent ? lines[index][indent..].TrimEnd() : lines[index].TrimEnd());
 
-            blocks.Add(new Block(start + 1, language, marker.Success ? marker.Groups["path"].Value : null, body));
+            blocks.Add(new Block(start + 1, language, marker.Success ? marker.Groups["path"].Value : null, body,
+                                 marker.Success && marker.Groups["major"].Success ? int.Parse(marker.Groups["major"].Value) : null));
         }
 
         Assert.AreNotEqual(0, blocks.Count, $"{Walkthrough} has no code blocks.");
         return blocks;
     }
 
-    private sealed record Block(int Line, string Language, string? Path, IReadOnlyList<string> Lines);
+    private sealed record Block(int Line, string Language, string? Path, IReadOnlyList<string> Lines, int? Major);
 }

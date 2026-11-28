@@ -5,13 +5,12 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
-#if !NET11_0_OR_GREATER
-// The 10.x packages this project pins spell a range set RangeSet<DateRange, DateOnly>. From 11.0.0 on
-// each range type has its own set type, DateRangeSet, which this file and docs/walkthrough.md use.
-using DateRangeSet = CodoMetis.ValueRanges.RangeSet<CodoMetis.ValueRanges.DateRange, System.DateOnly>;
-#endif
 
 namespace Bookings;
+
+// One source for both package lines. The 10.x packages target .NET 10 and the 11.x packages .NET 11,
+// so the target framework says which API the project is built against. The two differ in one place
+// here, the type of a set of ranges, and both spellings are written out under #if.
 
 public record BookingRequest(int RoomId, string Guest, DateRange Stay, DateTimeOffsetRange? Arrival);
 
@@ -21,7 +20,13 @@ public record RoomResult(int Id, string Name, StringSet Features);
 
 public record RoomSearch(DateRange Stay, StringSet Features, List<RoomResult> Rooms);
 
+#if NET11_0_OR_GREATER
+// 11.x: each range type has its own range set type.
 public record Availability(int RoomId, DateRange Window, DateRangeSet Booked, DateRangeSet Free);
+#else
+// 10.x: one generic set type, with the element type written out.
+public record Availability(int RoomId, DateRange Window, RangeSet<DateRange, DateOnly> Booked, RangeSet<DateRange, DateOnly> Free);
+#endif
 
 public static class BookingApi
 {
@@ -100,6 +105,7 @@ public static class BookingApi
         if (room is null)
             return TypedResults.NotFound();
 
+#if NET11_0_OR_GREATER
         var booked = await db.Bookings
             .Where(booking => booking.RoomId == id && booking.Period.Overlaps(window))
             .GroupBy(booking => booking.RoomId)
@@ -109,6 +115,17 @@ public static class BookingApi
 
         var open = DateRangeSet.From(room.Bookable.Intersect(window));
         var free = open.Except(booked);
+#else
+        var booked = await db.Bookings
+            .Where(booking => booking.RoomId == id && booking.Period.Overlaps(window))
+            .GroupBy(booking => booking.RoomId)
+            .Select(group => group.Select(booking => booking.Period).RangeAgg())
+            .SingleOrDefaultAsync()
+            ?? RangeSet<DateRange, DateOnly>.Empty;
+
+        var open = RangeSet<DateRange, DateOnly>.From(room.Bookable.Intersect(window));
+        var free = open.Except(booked);
+#endif
 
         return TypedResults.Ok(new Availability(id, window, booked, free));
     }

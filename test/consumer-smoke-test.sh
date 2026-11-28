@@ -668,34 +668,77 @@ stop_walkthrough() {
     fi
 }
 
+# $1 is "line" (the sample moved to the version under test and this line's framework, built against the
+# feed) or "pinned" (the sample as it is checked in: the release it names, from nuget.org, on that
+# release's framework). The requests and the assertions are the same for both.
 walkthrough_consumer() {
-    local app="$work/walkthrough" out="$work/walkthrough.out" log="$work/walkthrough.log" stored="$work/walkthrough.stored"
+    local mode="$1"
+    local name="walkthrough" label="the version under test" app_tfm="$tfm" app_version="$version" origin="the feed"
+    if [[ "$mode" == pinned ]]; then
+        name="walkthrough-pinned" label="as checked in" app_tfm="$sample_tfm" app_version="$sample_version" origin="nuget.org"
+    fi
+    local app="$work/$name" out="$work/$name.out" log="$work/$name.log" stored="$work/$name.stored"
     local image="${VALUERANGES_POSTGRES_IMAGE:-postgres:16-alpine}"
 
-    if ! docker info >/dev/null 2>&1; then
-        if [[ "${CI:-}" == "true" ]]; then
-            echo "  FAIL: walkthrough: Docker is unavailable, and CI=true makes the live consumer mandatory"
-            failed=1
-        else
-            echo "==> walkthrough: skipped, Docker is unavailable (CI=true makes this a failure)"
-        fi
-        return
-    fi
-
-    echo "==> walkthrough: samples/Bookings, CodoMetis.ValueRanges.EFCore.PostgreSQL, $image"
+    echo "==> walkthrough ($label): samples/Bookings, CodoMetis.ValueRanges.EFCore.PostgreSQL $app_version, $app_tfm"
     cp -R "$repo_root/samples/Bookings" "$app"
     rm -rf "${app:?}/bin" "${app:?}/obj"
     cd "$app"
-    write_nuget_config
-    # The sample in the repository names the newest release on nuget.org and the framework it targets,
-    # so it restores anywhere. Here it moves to the version under test and this line's framework.
-    sed -i.bak "s|<TargetFramework>[^<]*</TargetFramework>|<TargetFramework>$tfm</TargetFramework>|" Bookings.csproj
-    rm -f Bookings.csproj.bak
-    grep -qF "<TargetFramework>$tfm</TargetFramework>" Bookings.csproj || { echo "  FAIL: walkthrough: could not retarget Bookings.csproj to $tfm"; failed=1; return; }
-    run dotnet add package CodoMetis.ValueRanges.EFCore.PostgreSQL --version "$version"
+    if [[ "$mode" == pinned ]]; then
+        # What a reader gets who copies the project: the release it names, from nuget.org alone. The
+        # packages of the working tree play no part, so no source mapping to the feed.
+        cat > nuget.config <<XML
+<?xml version="1.0" encoding="utf-8"?>
+<configuration>
+  <packageSources>
+    <clear />
+    <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
+  </packageSources>
+</configuration>
+XML
+    else
+        write_nuget_config
+        # The sample in the repository names the newest release on nuget.org and the framework it targets,
+        # so it restores anywhere. Here it moves to the version under test and this line's framework.
+        sed -i.bak "s|<TargetFramework>[^<]*</TargetFramework>|<TargetFramework>$tfm</TargetFramework>|" Bookings.csproj
+        rm -f Bookings.csproj.bak
+        grep -qF "<TargetFramework>$tfm</TargetFramework>" Bookings.csproj || { echo "  FAIL: walkthrough: could not retarget Bookings.csproj to $tfm"; failed=1; return; }
+        run dotnet add package CodoMetis.ValueRanges.EFCore.PostgreSQL --version "$version"
+    fi
     run dotnet build
     run dotnet list package --include-transitive
-    echo "$output" > "$work/walkthrough.packages"
+    echo "$output" > "$work/$name.packages"
+
+    # Which API the sample was compiled against. docs/walkthrough.md shows the availability code once per
+    # package line, and the sample holds both under #if: the 10.x packages have one generic set type,
+    # RangeSet<DateRange, DateOnly>, and from 11.0.0 each range type has its own, DateRangeSet (#275). The
+    # type names are in the assembly's metadata, so a build that took the other branch fails here.
+    local dll="$app/bin/Debug/$app_tfm/Bookings.dll" major="${app_tfm#net}"
+    major="${major%%.*}"
+    if (( major >= 11 )); then
+        assert_contains 'DateRangeSet' "$dll" "walkthrough ($label): built against the 11.x API, DateRangeSet"
+        assert_absent 'RangeSet`2' "$dll" "walkthrough ($label): the 10.x RangeSet<TRange, T> is not referenced"
+    else
+        assert_contains 'RangeSet`2' "$dll" "walkthrough ($label): built against the 10.x API, RangeSet<DateRange, DateOnly>"
+        assert_absent 'DateRangeSet' "$dll" "walkthrough ($label): the 11.x DateRangeSet is not referenced"
+    fi
+
+    # The pinned sample runs where its runtime is installed. Elsewhere it stops here, built and checked
+    # for its API: CI installs this line's SDK alone, and the answers are asserted on this line's build.
+    if [[ "$mode" == pinned ]] && ! dotnet --list-runtimes | grep -qF "Microsoft.AspNetCore.App ${app_tfm#net}."; then
+        echo "  walkthrough ($label): built; not run, no ${app_tfm} runtime is installed here"
+        return
+    fi
+
+    if ! docker info >/dev/null 2>&1; then
+        if [[ "${CI:-}" == "true" ]]; then
+            echo "  FAIL: walkthrough ($label): Docker is unavailable, and CI=true makes the live consumer mandatory"
+            failed=1
+        else
+            echo "==> walkthrough ($label): built; not run, Docker is unavailable (CI=true makes this a failure)"
+        fi
+        return
+    fi
 
     # Published on a free loopback port. The wait is for a TCP connection, not the socket: the image's
     # entrypoint runs initdb behind a temporary server that listens on the socket only, then restarts.
@@ -720,7 +763,7 @@ walkthrough_consumer() {
     # assembly rather than `dotnet run`, so the process stopped below is the app itself.
     ConnectionStrings__Bookings="Host=127.0.0.1;Port=$port;Database=bookings;Username=postgres;Password=postgres" \
     ASPNETCORE_URLS="http://127.0.0.1:0" \
-        dotnet "bin/Debug/$tfm/Bookings.dll" > "$log" 2>&1 &
+        dotnet "bin/Debug/$app_tfm/Bookings.dll" > "$log" 2>&1 &
     app_pid=$!
     local base=""
     for i in $(seq 1 120); do
@@ -741,9 +784,9 @@ walkthrough_consumer() {
     call() {
         local name="$1" status
         shift
-        : > "$work/walkthrough.body"
-        status="$(curl -s --max-time 30 -o "$work/walkthrough.body" -w '%{http_code}' "$@" || true)"
-        echo "$name $status $(cat "$work/walkthrough.body")" >> "$out"
+        : > "$work/$name.body"
+        status="$(curl -s --max-time 30 -o "$work/$name.body" -w '%{http_code}' "$@" || true)"
+        echo "$name $status $(cat "$work/$name.body")" >> "$out"
     }
     local json=(-H 'Content-Type: application/json')
     call search            -G "$base/rooms" --data-urlencode 'stay=[2026-07-01,2026-07-05)' --data-urlencode 'features={sea-view,balcony}'
@@ -773,10 +816,10 @@ walkthrough_consumer() {
     kill -0 "$app_pid" 2>/dev/null || { echo "  the app exited early:"; tail -40 "$log" | sed 's/^/      /'; }
     stop_walkthrough
 
-    echo "==> walkthrough: asserting"
-    assert_contains "> CodoMetis.ValueRanges.EFCore.PostgreSQL " "$work/walkthrough.packages" "the EF Core package resolved from the feed"
-    if grep -E "> CodoMetis\.ValueRanges(\.EFCore\.PostgreSQL)? " "$work/walkthrough.packages" | grep -qvF " $version"; then
-        echo "  FAIL: a CodoMetis package resolved at a version other than $version"
+    echo "==> walkthrough ($label): asserting"
+    assert_contains "> CodoMetis.ValueRanges.EFCore.PostgreSQL " "$work/$name.packages" "the EF Core package resolved from $origin"
+    if grep -E "> CodoMetis\.ValueRanges(\.EFCore\.PostgreSQL)? " "$work/$name.packages" | grep -qvF " $app_version"; then
+        echo "  FAIL: a CodoMetis package resolved at a version other than $app_version"
         failed=1
     fi
 
@@ -812,7 +855,11 @@ walkthrough_consumer() {
     assert_contains 'WHERE b."RoomId" = @id AND b."Period" && @window' "$log" "availability: the room's bookings in the window"
     assert_contains 'GROUP BY b."RoomId"' "$log" "availability: one group per room"
     assert_contains 'LIMIT 2' "$log" "availability: SingleOrDefault"
-    assert_contains 'EXCLUDE USING gist ("RoomId" WITH =, "Period" WITH &&);' "$log" "the migration adds the exclusion constraint"
+    # EF Core 11 logs the statements of a migration it applies; EF Core 10 logs only that it applies one.
+    # The constraint itself is read from pg_constraint below, for both.
+    if [[ "$mode" != pinned ]]; then
+        assert_contains 'EXCLUDE USING gist ("RoomId" WITH =, "Period" WITH &&);' "$log" "the migration adds the exclusion constraint"
+    fi
 
     # What PostgreSQL stores: its own half-open daterange text, UTC with six fraction digits, an open end.
     assert_line '1|[2026-07-01,2026-07-05)|["2026-07-01 13:00:00.123456+00","2026-07-01 16:00:00+00")' "$stored" "stored: PostgreSQL's daterange text, the arrival in UTC to the microsecond"
@@ -823,7 +870,23 @@ walkthrough_consumer() {
     assert_line 'ex_bookings_room_period EXCLUDE USING gist ("RoomId" WITH =, "Period" WITH &&)' "$stored" "the exclusion constraint exists"
 }
 
-walkthrough_consumer
+walkthrough_consumer line
+
+# The sample as it is checked in names the newest release on nuget.org and that release's framework.
+# While that is another package line than this one, the sample holds that line's code under #if too, and
+# docs/walkthrough.md shows it beside this line's. Nothing else compiles that branch, so it is built here
+# against the release it names, and run where its runtime is installed. Once the sample names a release of
+# this line the two builds are the same build, and this is skipped.
+sample_tfm="$(sed -n 's|.*<TargetFramework>\([^<]*\)</TargetFramework>.*|\1|p' "$repo_root/samples/Bookings/Bookings.csproj" | head -1)"
+sample_version="$(sed -n 's|.*Include="CodoMetis.ValueRanges.EFCore.PostgreSQL" Version="\([^"]*\)".*|\1|p' "$repo_root/samples/Bookings/Bookings.csproj" | head -1)"
+if [[ -z "$sample_tfm" || -z "$sample_version" ]]; then
+    echo "  FAIL: walkthrough: could not read the framework and package version of samples/Bookings/Bookings.csproj"
+    failed=1
+elif [[ "$sample_tfm" != "$tfm" ]]; then
+    walkthrough_consumer pinned
+else
+    echo "==> walkthrough (as checked in): the sample names this line ($sample_tfm), built once above"
+fi
 
 # ── EF Core + EFCore.ComplexIndexes.PostgreSQL: a joint consumer ─────────────────────────────────
 #

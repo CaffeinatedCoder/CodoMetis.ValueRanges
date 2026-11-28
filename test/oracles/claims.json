@@ -4370,7 +4370,7 @@
   {
     "id": "T16-walkthrough-range-agg",
     "source": "docs/walkthrough.md#find-the-free-nights",
-    "quote": "`RangeAgg` runs in PostgreSQL as `range_agg`, and you get the room's bookings back as one `DateRangeSet`:",
+    "quote": "`RangeAgg` runs in PostgreSQL as `range_agg`, and you get the room's bookings back as one range set:",
     "claim": "GroupBy(...).Select(g => g.Select(b => b.Period).RangeAgg()) translates to range_agg and loads as a DateRangeSet.",
     "oracle": "claim",
     "surfaces": [
@@ -4419,6 +4419,20 @@
     ],
     "heldBy": [
       "WalkthroughSampleTests"
+    ]
+  },
+  {
+    "id": "T20-walkthrough-two-lines-one-difference",
+    "source": "docs/walkthrough.md#net-10-and-net-11",
+    "quote": "**The two versions are the same code with another type name.** A test fails when they differ in anything else.",
+    "claim": "samples/Bookings holds the code for the 10.x and the 11.x packages under #if NET11_0_OR_GREATER; every such region has both branches, the .NET 10 branch equals the .NET 11 branch once RangeSet<XRange, T> is replaced by XRangeSet, and every block the page marks for one line quotes that branch and is shown for the other line too.",
+    "oracle": "claim",
+    "surfaces": [
+      "*RangeSet.From",
+      "*RangeSet.Empty"
+    ],
+    "heldBy": [
+      "WalkthroughSampleConventionTests"
     ]
   },
   {
