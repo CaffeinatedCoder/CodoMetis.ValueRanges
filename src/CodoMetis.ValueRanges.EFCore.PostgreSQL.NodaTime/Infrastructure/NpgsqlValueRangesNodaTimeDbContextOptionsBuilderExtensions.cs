@@ -205,6 +205,7 @@ public static class NpgsqlValueRangesNodaTimeDbContextOptionsBuilderExtensions
             SetTypeRegistry.RegisterFamily(family, factory);
 
         RangeTypeRegistry.RegisterAggregateExtensions(typeof(NodaTimeRangeAggregateExtensions));
+        SetTypeRegistry.RegisterRangeBridgeExtensions(typeof(NodaTimeValueSetRangeExtensions));
 
         return optionsBuilder.UseNodaTime().UseValueRanges();
     }
