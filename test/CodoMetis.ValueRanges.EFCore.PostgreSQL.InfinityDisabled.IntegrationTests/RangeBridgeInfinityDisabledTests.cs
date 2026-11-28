@@ -61,6 +61,9 @@ public sealed class RangeBridgeInfinityDisabledTests
         Assert.AreEqual(1, await context.Rows.Where(r => r.Id == 1).Select(r => r.NodaDays.ToRangeSet().Count).SingleAsync(), "Count: one range, as in memory");
         Assert.IsTrue(await context.Rows.AnyAsync(r => r.Id == 1 && r.NodaDays.ToRangeSet().Contains(LocalDate.MaxIsoValue)), "Contains(LocalDate.MaxIsoValue)");
         Assert.IsTrue(await context.Rows.AnyAsync(r => r.Id == 1 && r.NodaDays.ToRangeSet() == memory), "= the value memory computes");
+
+        await Assert.ThrowsExactlyAsync<ArgumentOutOfRangeException>(
+            () => context.Rows.Where(r => r.Id == 1).Select(r => r.NodaDays.ToRangeSet()).SingleAsync(), "the row ends at 10000-01-01, which no LocalDate holds");
     }
 
     /// <summary>

@@ -723,8 +723,9 @@ Good to know:
   that holds the last date and a `YearMonthSet` that holds 9999-12 give a range that ends on
   10000-01-01, which .NET's date types can't hold (`ArgumentOutOfRangeException`). Filters over all
   three still answer as memory does.
-- **In the final `Select` it runs as SQL too.** So the errors above show there as well. If you need
-  one of those values, select the set and convert it after loading.
+- **In the final `Select` it runs as SQL too.** So the errors and the extra range above show there
+  as well. If you need the in-memory answer, select the set and convert it after loading
+  ([Migration](migration.md#check-a-final-select-of-torangeset-at-the-ends-of-a-domain)).
 - **A `NULL` element another tool wrote is skipped.** A set never holds one
   ([Rows written by other tools](#rows-written-by-other-tools)).
 - **The other direction runs in memory.** `ToInt32Set()`, `ToDateSet()` and their siblings list every

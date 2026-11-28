@@ -5,9 +5,13 @@ covers all four packages, which share one version number and release together.
 
 ## [11.0.0-preview.2]
 
+### Breaking
+
+- EF Core: a final `Select` of `ToRangeSet()` runs in the database, where it ran in memory and returned the range set. A set holding `int.MaxValue` or `long.MaxValue` fails there with `integer out of range`, and a few results at a date type's ends don't load or count one range more. Call `AsEnumerable()` first for the in-memory answer ([#487](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/487), [Migration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#check-a-final-select-of-torangeset-at-the-ends-of-a-domain)).
+
 ### Added
 
-- EF Core: `ToRangeSet()` on `Int32Set`, `Int64Set` and `DateSet` runs as SQL, so a set column can go under the range operators. A final `Select` runs it in the database too, where a set holding `int.MaxValue` or `long.MaxValue` fails with `integer out of range` ([Ask a range question of a set](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/efcore.md#ask-a-range-question-of-a-set-with-torangeset)).
+- EF Core: `ToRangeSet()` on `Int32Set`, `Int64Set` and `DateSet` runs as SQL, so a set column can go under the range operators, as in `b.Days.ToRangeSet().IsContainedBy(b.Stay)` ([Ask a range question of a set](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/efcore.md#ask-a-range-question-of-a-set-with-torangeset)).
 
 ## [11.0.0-preview.1] — 2026-11-28
 
