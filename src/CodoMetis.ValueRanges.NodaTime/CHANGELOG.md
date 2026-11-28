@@ -3,6 +3,10 @@
 The changes that affect the NodaTime package. The [root changelog](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/CHANGELOG.md)
 covers all four packages, which share one version number and release together.
 
+## [11.0.0-preview.2]
+
+No change in this package.
+
 ## [11.0.0-preview.1] — 2026-11-28
 
 The first preview of the 11 line: the same public API as 10.4.0, on .NET 11. The 10.x line stays on .NET 10.
