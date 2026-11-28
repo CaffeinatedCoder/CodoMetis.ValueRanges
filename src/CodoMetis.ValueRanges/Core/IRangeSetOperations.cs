@@ -15,6 +15,13 @@ namespace CodoMetis.ValueRanges.Core;
 public interface IRangeSetOperations<TSet> : IEquatable<TSet>, IComparable<TSet>
     where TSet : IRangeSetOperations<TSet>
 {
+    /// <summary>
+    /// The union of any number of sets, in one pass. Internal: it is what <c>RangeAgg()</c> over sets
+    /// runs, and it keeps this interface, like <see cref="IRangeSetFactory{TSet,TRange,T}"/>, to the
+    /// set types of this package family.
+    /// </summary>
+    internal static abstract TSet UnionAll(IEnumerable<TSet> sets);
+
     /// <summary>The empty set — contains no ranges and no values.</summary>
     static abstract TSet Empty { get; }
 

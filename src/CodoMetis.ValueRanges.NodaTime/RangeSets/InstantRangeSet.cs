@@ -68,6 +68,10 @@ public sealed class InstantRangeSet
     static InstantRangeSet IRangeSetFactory<InstantRangeSet, InstantRange, Instant>.FromEngine(RangeSetEngine<InstantRange, Instant> engine)
         => FromEngine(engine);
 
+    // RangeAgg over sets: the engine unions any number of sets in one pass.
+    static InstantRangeSet IRangeSetOperations<InstantRangeSet>.UnionAll(IEnumerable<InstantRangeSet> sets)
+        => FromEngine(RangeSetEngine<InstantRange, Instant>.UnionAll(sets.Select(static set => set._core)));
+
     // An operation that changed nothing hands back the operand it was given, not a copy.
     private InstantRangeSet Wrap(RangeSetEngine<InstantRange, Instant> core)
         => ReferenceEquals(core, _core) ? this : FromEngine(core);

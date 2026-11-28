@@ -68,6 +68,10 @@ public sealed class LocalDateRangeSet
     static LocalDateRangeSet IRangeSetFactory<LocalDateRangeSet, LocalDateRange, LocalDate>.FromEngine(RangeSetEngine<LocalDateRange, LocalDate> engine)
         => FromEngine(engine);
 
+    // RangeAgg over sets: the engine unions any number of sets in one pass.
+    static LocalDateRangeSet IRangeSetOperations<LocalDateRangeSet>.UnionAll(IEnumerable<LocalDateRangeSet> sets)
+        => FromEngine(RangeSetEngine<LocalDateRange, LocalDate>.UnionAll(sets.Select(static set => set._core)));
+
     // An operation that changed nothing hands back the operand it was given, not a copy.
     private LocalDateRangeSet Wrap(RangeSetEngine<LocalDateRange, LocalDate> core)
         => ReferenceEquals(core, _core) ? this : FromEngine(core);

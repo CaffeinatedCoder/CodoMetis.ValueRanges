@@ -124,29 +124,12 @@ public static class RangeAggregateExtensions
     /// A <see langword="null"/> set is skipped, as PostgreSQL skips a <c>NULL</c> input.
     /// As with the range overloads, PostgreSQL returns <c>NULL</c> over zero rows.
     /// </remarks>
-    /// <param name="source">The sets to aggregate.</param>
+    /// <param name="source">The sets to aggregate. The element type is nullable, so a sequence read from a nullable property needs no cast.</param>
     /// <typeparam name="TSet">The range set type, inferred from the source: <c>sets.RangeAgg()</c>.</typeparam>
     /// <returns>A normalized set covering every value of every input set.</returns>
-    public static TSet RangeAgg<TSet>(this IEnumerable<TSet> source)
+    public static TSet RangeAgg<TSet>(this IEnumerable<TSet?> source)
         where TSet : class, IRangeSetOperations<TSet>
-    {
-        var sets = WithoutNulls(source).ToList();
-        if (sets.Count == 0) return TSet.Empty;
-
-        // Pairwise, in rounds: each round walks every element once, so n sets cost O(N log n) element
-        // steps over their N ranges. A running union would walk the growing result once per set.
-        while (sets.Count > 1)
-        {
-            var merged = new List<TSet>((sets.Count + 1) / 2);
-            for (var i = 0; i + 1 < sets.Count; i += 2)
-                merged.Add(sets[i].Union(sets[i + 1]));
-
-            if (sets.Count % 2 == 1) merged.Add(sets[^1]);
-            sets = merged;
-        }
-
-        return sets[0];
-    }
+        => TSet.UnionAll(WithoutNulls(source));
 
     /// <summary>
     /// Intersects all sets of the sequence into one set — equivalent to the PostgreSQL
@@ -158,12 +141,12 @@ public static class RangeAggregateExtensions
     /// inputs, give the empty set. A <see langword="null"/> set is skipped, as
     /// PostgreSQL skips a <c>NULL</c> input, so a source of nothing but nulls is an empty source.
     /// </remarks>
-    /// <param name="source">The sets to intersect.</param>
+    /// <param name="source">The sets to intersect. The element type is nullable, as for <c>RangeAgg</c>.</param>
     /// <typeparam name="TSet">The range set type, inferred from the source: <c>sets.RangeIntersectAgg()</c>.</typeparam>
     /// <returns>
     /// The values common to every input set, or <see langword="null"/> for an empty source.
     /// </returns>
-    public static TSet? RangeIntersectAgg<TSet>(this IEnumerable<TSet> source)
+    public static TSet? RangeIntersectAgg<TSet>(this IEnumerable<TSet?> source)
         where TSet : class, IRangeSetOperations<TSet>
     {
         TSet? accumulator = null;

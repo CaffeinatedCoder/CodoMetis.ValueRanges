@@ -71,6 +71,10 @@ public sealed class Float32RangeSet
     static Float32RangeSet IRangeSetFactory<Float32RangeSet, Float32Range, float>.FromEngine(RangeSetEngine<Float32Range, float> engine)
         => FromEngine(engine);
 
+    // RangeAgg over sets: the engine unions any number of sets in one pass.
+    static Float32RangeSet IRangeSetOperations<Float32RangeSet>.UnionAll(IEnumerable<Float32RangeSet> sets)
+        => FromEngine(RangeSetEngine<Float32Range, float>.UnionAll(sets.Select(static set => set._core)));
+
     // An operation that changed nothing hands back the operand it was given, not a copy.
     private Float32RangeSet Wrap(RangeSetEngine<Float32Range, float> core)
         => ReferenceEquals(core, _core) ? this : FromEngine(core);

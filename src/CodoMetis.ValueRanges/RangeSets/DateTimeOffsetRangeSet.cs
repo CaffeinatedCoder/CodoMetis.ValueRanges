@@ -67,6 +67,10 @@ public sealed class DateTimeOffsetRangeSet
     static DateTimeOffsetRangeSet IRangeSetFactory<DateTimeOffsetRangeSet, DateTimeOffsetRange, DateTimeOffset>.FromEngine(RangeSetEngine<DateTimeOffsetRange, DateTimeOffset> engine)
         => FromEngine(engine);
 
+    // RangeAgg over sets: the engine unions any number of sets in one pass.
+    static DateTimeOffsetRangeSet IRangeSetOperations<DateTimeOffsetRangeSet>.UnionAll(IEnumerable<DateTimeOffsetRangeSet> sets)
+        => FromEngine(RangeSetEngine<DateTimeOffsetRange, DateTimeOffset>.UnionAll(sets.Select(static set => set._core)));
+
     // An operation that changed nothing hands back the operand it was given, not a copy.
     private DateTimeOffsetRangeSet Wrap(RangeSetEngine<DateTimeOffsetRange, DateTimeOffset> core)
         => ReferenceEquals(core, _core) ? this : FromEngine(core);

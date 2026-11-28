@@ -75,6 +75,10 @@ public sealed class TimeRangeSet
     static TimeRangeSet IRangeSetFactory<TimeRangeSet, TimeRange, TimeOnly>.FromEngine(RangeSetEngine<TimeRange, TimeOnly> engine)
         => FromEngine(engine);
 
+    // RangeAgg over sets: the engine unions any number of sets in one pass.
+    static TimeRangeSet IRangeSetOperations<TimeRangeSet>.UnionAll(IEnumerable<TimeRangeSet> sets)
+        => FromEngine(RangeSetEngine<TimeRange, TimeOnly>.UnionAll(sets.Select(static set => set._core)));
+
     // An operation that changed nothing hands back the operand it was given, not a copy.
     private TimeRangeSet Wrap(RangeSetEngine<TimeRange, TimeOnly> core)
         => ReferenceEquals(core, _core) ? this : FromEngine(core);

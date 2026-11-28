@@ -72,6 +72,10 @@ public sealed class YearMonthRangeSet
     static YearMonthRangeSet IRangeSetFactory<YearMonthRangeSet, YearMonthRange, YearMonth>.FromEngine(RangeSetEngine<YearMonthRange, YearMonth> engine)
         => FromEngine(engine);
 
+    // RangeAgg over sets: the engine unions any number of sets in one pass.
+    static YearMonthRangeSet IRangeSetOperations<YearMonthRangeSet>.UnionAll(IEnumerable<YearMonthRangeSet> sets)
+        => FromEngine(RangeSetEngine<YearMonthRange, YearMonth>.UnionAll(sets.Select(static set => set._core)));
+
     // An operation that changed nothing hands back the operand it was given, not a copy.
     private YearMonthRangeSet Wrap(RangeSetEngine<YearMonthRange, YearMonth> core)
         => ReferenceEquals(core, _core) ? this : FromEngine(core);

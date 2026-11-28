@@ -188,7 +188,7 @@ See `src/CodoMetis.ValueRanges/RangeExtensions.cs` for the full implementation.
 
 ## Aggregates (`RangeAggregateExtensions.cs`)
 
-`RangeAgg()` (→ the range's set type, PostgreSQL `range_agg`) and `RangeIntersectAgg()` (→ `TRange?`, `null` on empty source, PostgreSQL `range_intersect_agg`) over `IEnumerable<TRange>`. Declared as **per-type overloads** (nine each, four more in the NodaTime satellite) because C# cannot infer the element type `T` from `TRange` alone — constraints do not participate in type inference. A generic private core holds the intersect-fold logic. The overloads over a sequence of sets (`range_agg(anymultirange)`, `range_intersect_agg(anymultirange)`) are generic instead: `RangeAgg<TSet>(IEnumerable<TSet>) where TSet : class, IRangeSetOperations<TSet>` names the set type alone, which C# does infer from the source, so they serve the NodaTime sets too. `RangeAgg` over sets unions pairwise in rounds, O(N log n) over the N ranges of n sets. The aggregate translator tells the two sources apart by the method's parameter type, since `RangeAgg` returns a set either way.
+`RangeAgg()` (→ the range's set type, PostgreSQL `range_agg`) and `RangeIntersectAgg()` (→ `TRange?`, `null` on empty source, PostgreSQL `range_intersect_agg`) over `IEnumerable<TRange>`. Declared as **per-type overloads** (nine each, four more in the NodaTime satellite) because C# cannot infer the element type `T` from `TRange` alone — constraints do not participate in type inference. A generic private core holds the intersect-fold logic. The overloads over a sequence of sets (`range_agg(anymultirange)`, `range_intersect_agg(anymultirange)`) are generic instead: `RangeAgg<TSet>(IEnumerable<TSet?>) where TSet : class, IRangeSetOperations<TSet>` names the set type alone, which C# does infer from the source, so they serve the NodaTime sets too, and a fourteenth set type with no new overload. The element type is nullable because the aggregates skip a null, so the sets of a nullable property need no cast. `RangeAgg` over sets calls the interface's internal `UnionAll`, which each set type forwards to the engine: every range of every set into one sort and one greedy merge, the cost the generic `RangeSet<TRange, T>` aggregate had through `From(sets.SelectMany(…))`. A running union costs two to three times as much over many small sets (measured for #275). The aggregate translator tells the two sources apart by the method's parameter type, since `RangeAgg` returns a set either way.
 
 The per-type overloads over ranges could become two generic methods over `IEnumerable<IRangeSetProducer<TRange, T, TSet>>`: the interface has no static abstract member, so it may be a type argument (an interface that has one may not, CS8920), and `IEnumerable<out T>` carries a sequence of `Int32Range` to it. #275 left them as they are.
 
@@ -206,7 +206,8 @@ Four interfaces in `Core/`, split by which type parameters a member names:
   range-receiver predicate is declared as this, so `range.IsContainedBy(set)` needs no `TSet`.
 - **`IRangeSetOperations<TSet>`** — the set type alone: `Empty`, `Infinite`, the predicates and the
   algebra between two sets, `Complement`, `Gaps()`, `==`/`!=`, `|`/`&`/`-`. One type parameter is what
-  lets code constrained on it be inferred (the aggregates over sets).
+  lets code constrained on it be inferred (the aggregates over sets). Its internal static abstract
+  `UnionAll` is the one-pass union behind `RangeAgg()`, and closes this interface too.
 - **`IRangeSetFactory<TSet, TRange, T>`** — `From`, parsing and formatting, and the algebra with a
   single range. Its internal static abstract `FromEngine` closes the family to outside
   implementations, as `FromTrusted` does for the value sets.

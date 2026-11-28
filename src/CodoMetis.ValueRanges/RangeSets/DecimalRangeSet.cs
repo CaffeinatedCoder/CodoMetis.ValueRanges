@@ -67,6 +67,10 @@ public sealed class DecimalRangeSet
     static DecimalRangeSet IRangeSetFactory<DecimalRangeSet, DecimalRange, decimal>.FromEngine(RangeSetEngine<DecimalRange, decimal> engine)
         => FromEngine(engine);
 
+    // RangeAgg over sets: the engine unions any number of sets in one pass.
+    static DecimalRangeSet IRangeSetOperations<DecimalRangeSet>.UnionAll(IEnumerable<DecimalRangeSet> sets)
+        => FromEngine(RangeSetEngine<DecimalRange, decimal>.UnionAll(sets.Select(static set => set._core)));
+
     // An operation that changed nothing hands back the operand it was given, not a copy.
     private DecimalRangeSet Wrap(RangeSetEngine<DecimalRange, decimal> core)
         => ReferenceEquals(core, _core) ? this : FromEngine(core);

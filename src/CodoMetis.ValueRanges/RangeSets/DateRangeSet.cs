@@ -67,6 +67,10 @@ public sealed class DateRangeSet
     static DateRangeSet IRangeSetFactory<DateRangeSet, DateRange, DateOnly>.FromEngine(RangeSetEngine<DateRange, DateOnly> engine)
         => FromEngine(engine);
 
+    // RangeAgg over sets: the engine unions any number of sets in one pass.
+    static DateRangeSet IRangeSetOperations<DateRangeSet>.UnionAll(IEnumerable<DateRangeSet> sets)
+        => FromEngine(RangeSetEngine<DateRange, DateOnly>.UnionAll(sets.Select(static set => set._core)));
+
     // An operation that changed nothing hands back the operand it was given, not a copy.
     private DateRangeSet Wrap(RangeSetEngine<DateRange, DateOnly> core)
         => ReferenceEquals(core, _core) ? this : FromEngine(core);

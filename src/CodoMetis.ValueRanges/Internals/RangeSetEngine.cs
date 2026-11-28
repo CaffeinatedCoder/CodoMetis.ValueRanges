@@ -43,6 +43,38 @@ internal sealed class RangeSetEngine<TRange, T> : IReadOnlyList<TRange>
     public static RangeSetEngine<TRange, T> From(params ReadOnlySpan<TRange> ranges)
         => CollapseSingletons(Normalize(ranges));
 
+    // The union of any number of sets: range_agg over multiranges. Every input already holds the
+    // invariant, so its elements go straight into the sort and greedy merge From ends in, with none
+    // of From's per-range checks: one pass over all N ranges and one sort, as the generic
+    // RangeSet<TRange, T> aggregate did through From(sets.SelectMany(…)). A running union would
+    // walk the growing result once per set.
+    public static RangeSetEngine<TRange, T> UnionAll(IEnumerable<RangeSetEngine<TRange, T>> sets)
+    {
+        RangeSetEngine<TRange, T>? first   = null;
+        List<TRange>?              working = null;
+
+        foreach (var set in sets)
+        {
+            if (set.IsInfiniteSet) return Infinite;
+            if (set._elements.IsEmpty) continue;
+
+            if (first is null)
+            {
+                first = set;
+                continue;
+            }
+
+            working ??= [.. first._elements];
+            working.AddRange(set._elements);
+        }
+
+        // No set, or one: nothing to merge. Two sets and more can merge into the infinite one,
+        // (,5] with [3,), so the result is collapsed as every other is.
+        return working is null
+                   ? first ?? Empty
+                   : CollapseSingletons(GreedyMerge(working, alreadySorted: false));
+    }
+
     // Applies the singleton collapses (empty → Empty, single Infinity → Infinite) to an
     // already-normalized array. Used by From and by the merge-join set operations, which
     // produce output that already satisfies the invariant and so can skip re-normalization.
