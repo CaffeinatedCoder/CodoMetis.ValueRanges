@@ -9,6 +9,11 @@ covers all four packages, which share one version number and release together.
 
 - Ranges: `LocalDateRangeSet`, `LocalDateTimeRangeSet`, `InstantRangeSet` and `YearMonthRangeSet` are the range sets of the NodaTime ranges, where they were `RangeSet<LocalDateRange, LocalDate>` and its three siblings. Replace `RangeSet<(\w+)Range, [\w.]+>` with `$1RangeSet`; literals and JSON are unchanged ([Migration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#rename-rangesettrange-t-to-the-ranges-own-set-type)).
 - Ranges: the set operations and operators of `LocalDateRangeSet`, `LocalDateTimeRangeSet`, `InstantRangeSet` and `YearMonthRangeSet` throw `ArgumentNullException` for a `null` range or set. They threw `NullReferenceException` or `ArgumentException`. The combining methods of the NodaTime ranges follow the core package ([#350](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/350), [Migration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#guard-the-combining-methods-against-a-null-range)).
+- Ranges: a switch expression over the five kinds of `LocalDateRange`, `LocalDateTimeRange`, `InstantRange` or `YearMonthRange` that has a `null` arm and a last `_` arm no longer compiles (`CS8510`). Remove that arm. A record derived from one of them no longer compiles either (`CS9382`) ([#149](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/149), [Migration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#remove-the-last-arm-of-a-switch-that-also-handles-null)).
+
+### Added
+
+- Ranges: `LocalDateRange`, `LocalDateTimeRange`, `InstantRange` and `YearMonthRange` are `closed` records (C# 15), so the compiler checks a switch over their five kinds. Five arms are complete with no `_ => throw`, and `CS8509` names a kind you left out ([Pattern matching](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/ranges.md#the-compiler-checks-that-your-switch-is-complete)).
 
 ### Fixed
 

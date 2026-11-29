@@ -1,0 +1,31 @@
+Seed: one range type loses its closed mark and is an abstract record again, so the compiler no longer knows its five kinds are all there are
+Oracles: ClosedUnionCompilerTests
+Fails: every C# 15 row of TimeRange: five arms warn CS8509, the discard beside a null arm is accepted, and a record derived in another assembly compiles
+History: every release before 11.0.0, where the union was closed only at run time (#149)
+
+diff --git a/src/CodoMetis.ValueRanges/RangeVariantParsing.cs b/src/CodoMetis.ValueRanges/RangeVariantParsing.cs
+index 5d4434d..fa6379e 100644
+--- a/src/CodoMetis.ValueRanges/RangeVariantParsing.cs
++++ b/src/CodoMetis.ValueRanges/RangeVariantParsing.cs
+@@ -990,7 +990,7 @@ public closed partial record DateTimeOffsetRange
+     }
+ }
+ 
+-public closed partial record TimeRange
++public abstract partial record TimeRange
+ {
+     public sealed partial record EmptyRange
+     {
+diff --git a/src/CodoMetis.ValueRanges/TimeRange.cs b/src/CodoMetis.ValueRanges/TimeRange.cs
+index 12b56f8..cf54c7e 100644
+--- a/src/CodoMetis.ValueRanges/TimeRange.cs
++++ b/src/CodoMetis.ValueRanges/TimeRange.cs
+@@ -32,7 +32,7 @@ namespace CodoMetis.ValueRanges;
+ [DebuggerDisplay("{ToString(),nq}")]
+ [JsonConverter(typeof(RangeJsonConverter<TimeRange, TimeOnly>))]
+ [TypeConverter(typeof(RangeTypeConverter<TimeRange, TimeOnly>))]
+-public closed partial record TimeRange
++public abstract partial record TimeRange
+     : IRange<TimeOnly>, IRangeFactory<TimeRange, TimeOnly>, IRangeSetProducer<TimeRange, TimeOnly, TimeRangeSet>
+ {
+     private TimeRange()

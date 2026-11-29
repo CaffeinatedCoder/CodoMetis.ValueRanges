@@ -3501,8 +3501,8 @@
   },
   {
     "id": "R32-union-closed-at-construction",
-    "source": "docs/ranges.md#why-the-discard-arm-must-throw",
-    "quote": "The five shapes are the only ranges that can exist. A record derived from a range type compiles, because C# gives every record a protected copy constructor, but the first `new` of it throws (`InvalidOperationException`). Only the five variants nested in the type can be constructed.",
+    "source": "docs/ranges.md#the-compiler-checks-that-your-switch-is-complete",
+    "quote": "A type built with reflection, or in a language that doesn't read the mark, still can't become a sixth shape: constructing it throws (`InvalidOperationException`).",
     "claim": "For every range union, constructing a type derived from it outside the union — chaining to the copy constructor as a derived record does — throws InvalidOperationException naming the union, while a `with` on each of the five variants still yields an equal value of the same variant.",
     "oracle": "exception",
     "surfaces": [
@@ -3870,6 +3870,40 @@
     ],
     "heldBy": [
       "RangeNullValueContractTests"
+    ]
+  },
+  {
+    "id": "R52-switch-over-the-shapes-is-complete",
+    "source": "docs/ranges.md#the-compiler-checks-that-your-switch-is-complete",
+    "quote": "**A switch expression over the five shapes needs no discard arm.**",
+    "claim": "For every range type of both libraries, consumer code compiled against the built assemblies at C# 15 compiles a switch expression over the five variants with no diagnostic, with or without a null arm; with one variant left out it warns CS8509 naming that variant; a record derived from the range type in another assembly is the error CS9382; and at C# 14 the five arms warn CS8509 as before 11.0.0.",
+    "oracle": "claim",
+    "surfaces": [
+      "*Range.Empty",
+      "*Range.Infinite",
+      "*Range.CreateFinite",
+      "*Range.CreateUnboundedStart",
+      "*Range.CreateUnboundedEnd"
+    ],
+    "heldBy": [
+      "ClosedUnionCompilerTests"
+    ]
+  },
+  {
+    "id": "R53-discard-beside-null-is-rejected",
+    "source": "docs/ranges.md#the-compiler-checks-that-your-switch-is-complete",
+    "quote": "If the switch also has a `null` arm, nothing is left for the discard arm, and the compiler rejects it (`CS8510`).",
+    "claim": "For every range type of both libraries, a consumer's switch expression at C# 15 with a null arm, the five variants and a last discard arm is the error CS8510, while the five variants and a discard arm without a null arm compile with no diagnostic, and at C# 14 both compile.",
+    "oracle": "claim",
+    "surfaces": [
+      "*Range.Empty",
+      "*Range.Infinite",
+      "*Range.CreateFinite",
+      "*Range.CreateUnboundedStart",
+      "*Range.CreateUnboundedEnd"
+    ],
+    "heldBy": [
+      "ClosedUnionCompilerTests"
     ]
   },
   {
@@ -4549,8 +4583,8 @@
   {
     "id": "T20-walkthrough-two-lines-one-difference",
     "source": "docs/walkthrough.md#net-10-and-net-11",
-    "quote": "**The two versions are the same code with another type name.** A test fails when they differ in anything else.",
-    "claim": "samples/Bookings holds the code for the 10.x and the 11.x packages under #if NET11_0_OR_GREATER; every such region has both branches, the .NET 10 branch equals the .NET 11 branch once RangeSet<XRange, T> is replaced by XRangeSet, and every block the page marks for one line quotes that branch and is shown for the other line too.",
+    "quote": "**The two versions are the same code with another type name and one switch arm less.** A test fails when they differ in anything else.",
+    "claim": "samples/Bookings holds the code for the 10.x and the 11.x packages under #if NET11_0_OR_GREATER; every such region has both branches, the .NET 10 branch equals the .NET 11 branch once RangeSet<XRange, T> is replaced by XRangeSet and the last arm that throws is taken out of a switch over a range's kinds, and every block the page marks for one line quotes that branch and is shown for the other line too.",
     "oracle": "claim",
     "surfaces": [
       "*RangeSet.From",

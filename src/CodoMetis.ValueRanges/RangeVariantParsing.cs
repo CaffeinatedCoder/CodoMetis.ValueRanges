@@ -6,7 +6,7 @@ using CodoMetis.ValueRanges.Internals;
 
 namespace CodoMetis.ValueRanges;
 
-public abstract partial record Int32Range
+public closed partial record Int32Range
 {
     public sealed partial record EmptyRange
     {
@@ -129,7 +129,7 @@ public abstract partial record Int32Range
     }
 }
 
-public abstract partial record Int64Range
+public closed partial record Int64Range
 {
     public sealed partial record EmptyRange
     {
@@ -252,7 +252,7 @@ public abstract partial record Int64Range
     }
 }
 
-public abstract partial record DecimalRange
+public closed partial record DecimalRange
 {
     public sealed partial record EmptyRange
     {
@@ -375,7 +375,7 @@ public abstract partial record DecimalRange
     }
 }
 
-public abstract partial record Float64Range
+public closed partial record Float64Range
 {
     public sealed partial record EmptyRange
     {
@@ -498,7 +498,7 @@ public abstract partial record Float64Range
     }
 }
 
-public abstract partial record Float32Range
+public closed partial record Float32Range
 {
     public sealed partial record EmptyRange
     {
@@ -621,7 +621,7 @@ public abstract partial record Float32Range
     }
 }
 
-public abstract partial record DateRange
+public closed partial record DateRange
 {
     public sealed partial record EmptyRange
     {
@@ -744,7 +744,7 @@ public abstract partial record DateRange
     }
 }
 
-public abstract partial record DateTimeRange
+public closed partial record DateTimeRange
 {
     public sealed partial record EmptyRange
     {
@@ -867,7 +867,7 @@ public abstract partial record DateTimeRange
     }
 }
 
-public abstract partial record DateTimeOffsetRange
+public closed partial record DateTimeOffsetRange
 {
     public sealed partial record EmptyRange
     {
@@ -990,7 +990,7 @@ public abstract partial record DateTimeOffsetRange
     }
 }
 
-public abstract partial record TimeRange
+public closed partial record TimeRange
 {
     public sealed partial record EmptyRange
     {

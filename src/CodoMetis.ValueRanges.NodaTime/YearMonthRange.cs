@@ -32,7 +32,7 @@ namespace CodoMetis.ValueRanges;
 [DebuggerDisplay("{ToString(),nq}")]
 [JsonConverter(typeof(RangeJsonConverter<YearMonthRange, YearMonth>))]
 [TypeConverter(typeof(RangeTypeConverter<YearMonthRange, YearMonth>))]
-public abstract partial record YearMonthRange
+public closed partial record YearMonthRange
     : IRange<YearMonth>, IRangeFactory<YearMonthRange, YearMonth>, IRangeSetProducer<YearMonthRange, YearMonth, YearMonthRangeSet>
 {
     private YearMonthRange()

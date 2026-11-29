@@ -21,7 +21,7 @@ namespace CodoMetis.ValueRanges;
 [DebuggerDisplay("{ToString(),nq}")]
 [JsonConverter(typeof(RangeJsonConverter<DecimalRange, decimal>))]
 [TypeConverter(typeof(RangeTypeConverter<DecimalRange, decimal>))]
-public abstract partial record DecimalRange
+public closed partial record DecimalRange
     : IRange<decimal>, IRangeFactory<DecimalRange, decimal>, IRangeSetProducer<DecimalRange, decimal, DecimalRangeSet>
 {
     private DecimalRange()

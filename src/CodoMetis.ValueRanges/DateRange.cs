@@ -21,7 +21,7 @@ namespace CodoMetis.ValueRanges;
 [DebuggerDisplay("{ToString(),nq}")]
 [JsonConverter(typeof(RangeJsonConverter<DateRange, DateOnly>))]
 [TypeConverter(typeof(RangeTypeConverter<DateRange, DateOnly>))]
-public abstract partial record DateRange
+public closed partial record DateRange
     : IRange<DateOnly>, IRangeFactory<DateRange, DateOnly>, IRangeSetProducer<DateRange, DateOnly, DateRangeSet>
 {
     private DateRange()

@@ -32,7 +32,7 @@ namespace CodoMetis.ValueRanges;
 [DebuggerDisplay("{ToString(),nq}")]
 [JsonConverter(typeof(RangeJsonConverter<TimeRange, TimeOnly>))]
 [TypeConverter(typeof(RangeTypeConverter<TimeRange, TimeOnly>))]
-public abstract partial record TimeRange
+public closed partial record TimeRange
     : IRange<TimeOnly>, IRangeFactory<TimeRange, TimeOnly>, IRangeSetProducer<TimeRange, TimeOnly, TimeRangeSet>
 {
     private TimeRange()

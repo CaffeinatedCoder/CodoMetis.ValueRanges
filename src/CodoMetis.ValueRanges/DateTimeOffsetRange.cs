@@ -22,7 +22,7 @@ namespace CodoMetis.ValueRanges;
 [DebuggerDisplay("{ToString(),nq}")]
 [JsonConverter(typeof(RangeJsonConverter<DateTimeOffsetRange, DateTimeOffset>))]
 [TypeConverter(typeof(RangeTypeConverter<DateTimeOffsetRange, DateTimeOffset>))]
-public abstract partial record DateTimeOffsetRange
+public closed partial record DateTimeOffsetRange
     : IRange<DateTimeOffset>, IRangeFactory<DateTimeOffsetRange, DateTimeOffset>, IRangeSetProducer<DateTimeOffsetRange, DateTimeOffset, DateTimeOffsetRangeSet>
 {
     private DateTimeOffsetRange()

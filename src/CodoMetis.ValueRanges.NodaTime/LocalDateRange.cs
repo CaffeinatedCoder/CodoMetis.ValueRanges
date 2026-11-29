@@ -31,7 +31,7 @@ namespace CodoMetis.ValueRanges;
 [DebuggerDisplay("{ToString(),nq}")]
 [JsonConverter(typeof(RangeJsonConverter<LocalDateRange, LocalDate>))]
 [TypeConverter(typeof(RangeTypeConverter<LocalDateRange, LocalDate>))]
-public abstract partial record LocalDateRange
+public closed partial record LocalDateRange
     : IRange<LocalDate>, IRangeFactory<LocalDateRange, LocalDate>, IRangeSetProducer<LocalDateRange, LocalDate, LocalDateRangeSet>
 {
     private LocalDateRange()

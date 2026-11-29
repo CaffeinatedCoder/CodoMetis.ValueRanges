@@ -20,7 +20,7 @@ namespace CodoMetis.ValueRanges;
 [DebuggerDisplay("{ToString(),nq}")]
 [JsonConverter(typeof(RangeJsonConverter<Int32Range, int>))]
 [TypeConverter(typeof(RangeTypeConverter<Int32Range, int>))]
-public abstract partial record Int32Range
+public closed partial record Int32Range
     : IRange<int>, IRangeFactory<Int32Range, int>, IRangeSetProducer<Int32Range, int, Int32RangeSet>
 {
     private Int32Range()

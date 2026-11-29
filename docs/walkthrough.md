@@ -64,11 +64,12 @@ You change nothing else, because the source holds the code for both lines:
 |---|---|---|
 | Packages | 10.x, on EF Core 10 and Npgsql 10 | 11.x, on EF Core 11 and Npgsql 11 |
 | The type that holds several ranges | `RangeSet<DateRange, DateOnly>` | `DateRangeSet` |
+| A switch over the five kinds of range | ends in an arm that throws | has no such arm: the compiler knows the five are all |
 | Everything else in the sample | the same code | the same code |
 
 Where the code differs, the sample has it twice under `#if NET11_0_OR_GREATER`, and this page shows
-both versions, marked **.NET 11** and **.NET 10**. That happens once, in
-[Find the free nights](#find-the-free-nights). The requests, the responses, the SQL and the stored
+both versions, marked **.NET 11** and **.NET 10**. That happens twice, in
+[Validate the stay](#validate-the-stay) and in [Find the free nights](#find-the-free-nights). The requests, the responses, the SQL and the stored
 rows on this page are the same on both lines.
 
 Good to know:
@@ -77,9 +78,10 @@ Good to know:
   runs it, and builds the .NET 10 code against the release `Bookings.csproj` names.
   `./test/consumer-smoke-test.sh` also runs the .NET 10 build through every request on this page
   when a .NET 10 runtime is installed.
-- **The two versions are the same code with another type name.** A test fails when they differ in
-  anything else. Going from 10.x to 11.x is that rename
-  ([migration](migration.md#rename-rangesettrange-t-to-the-ranges-own-set-type)).
+- **The two versions are the same code with another type name and one switch arm less.** A test fails when they differ in anything else.
+  Going from 10.x to 11.x is that rename
+  ([migration](migration.md#rename-rangesettrange-t-to-the-ranges-own-set-type)) and that arm
+  ([migration](migration.md#remove-the-last-arm-of-a-switch-that-also-handles-null)).
 - **Other ways to reject double bookings differ between the lines.** The sample uses explicit SQL,
   which works on both. On .NET 11, Npgsql's own temporal keys are a second way, and on .NET 10
   `EFCore.ComplexIndexes.PostgreSQL` is
@@ -223,9 +225,27 @@ What happens at this boundary:
 ## Validate the stay
 
 The handler checks the stay before it queries anything. A range comes in five kinds, called shapes,
-and a switch over them says what is wrong:
+and a switch over them says what is wrong.
 
-<!-- sample: samples/Bookings/BookingApi.cs -->
+**.NET 11**, with the 11.x packages. The compiler knows the five kinds are all there are, so the
+switch is complete, and it warns you if you leave one out:
+
+<!-- sample: samples/Bookings/BookingApi.cs for: .NET 11 -->
+```csharp
+static string? CheckStay(DateRange? stay) => stay switch
+{
+    null => "Give the stay.",
+    DateRange.Finite { Length: > 30 } => "A stay is at most 30 nights.",
+    DateRange.Finite => null,
+    DateRange.EmptyRange => "The stay has no nights.",
+    DateRange.UnboundedStart or DateRange.UnboundedEnd or DateRange.Infinity => "The stay needs a first and a last night.",
+};
+```
+
+**.NET 10**, with the 10.x packages. The compiler can't see that, so a last arm that throws
+completes the switch:
+
+<!-- sample: samples/Bookings/BookingApi.cs for: .NET 10 -->
 ```csharp
 static string? CheckStay(DateRange? stay) => stay switch
 {
@@ -253,9 +273,10 @@ Good to know:
 - **A JSON `null` reaches the handler.** System.Text.Json doesn't check nullable annotations unless
   you turn on `RespectNullableAnnotations`. So `"stay":null`, or a body with no `stay`, binds as
   `null` although `Stay` isn't nullable, and the `null` arm turns it into a 400.
-- **The discard arm is there for the compiler.** The five shapes are the only ones that can exist,
-  but C# can't prove it. [Pattern matching](ranges.md#pattern-matching) explains why the discard
-  should throw.
+- **The last arm of the .NET 10 version is there for the compiler.** The five shapes are the only
+  ones that can exist. With the 11.x packages the compiler knows it, and beside the `null` arm it
+  rejects a last arm that nothing can reach
+  ([The compiler checks that your switch is complete](ranges.md#the-compiler-checks-that-your-switch-is-complete)).
 
 ## Book a room
 
@@ -390,7 +411,7 @@ The last endpoint answers "which nights in July are still free in the Harbour ro
 curl -G http://localhost:5000/rooms/1/availability --data-urlencode 'window=[2026-07-01,2026-07-31]'
 ```
 
-The handler works with sets of ranges, and this is the one place where the two package lines differ.
+The handler works with sets of ranges, and the two package lines name that type differently.
 
 **.NET 11**, with the 11.x packages. Each range type has its own set type, here `DateRangeSet`:
 

@@ -21,27 +21,20 @@ namespace CodoMetis.ValueRanges.Conventions.Tests;
 /// Since 10.0.0 each union declares the copy constructor itself and refuses any runtime type that
 /// is not nested in the union. This class plays the consumer against every discovered union: it
 /// emits a derived type whose constructor chains to the copy constructor, exactly as the compiler
-/// would for the record above, and expects construction to throw. The hand-written
-/// <see cref="Rogue"/> is the same thing in source, for the one union a reader can see. The
-/// <c>with</c> path the copy constructor exists for is checked on every variant of every union,
-/// so a seal that also refused the real variants would fail here too.
+/// did for the record above, and expects construction to throw. The <c>with</c> path the copy
+/// constructor exists for is checked on every variant of every union, so a seal that also refused
+/// the real variants would fail here too.
+/// </para>
+/// <para>
+/// Since 11.0.0 the unions are <c>closed</c> (#149), so the C# compiler refuses that record in
+/// source (CS9382, <see cref="ClosedUnionCompilerTests"/>) and the hand-written one this class held
+/// no longer compiles. The mark is the compiler's and only assembly-scoped; a type emitted or
+/// written in another language still reaches the copy constructor, so the runtime seal stays.
 /// </para>
 /// </remarks>
 [TestClass]
 public sealed class ClosedUnionContractTests
 {
-    /// <summary>The consumer's sixth variant, as the compiler accepts it.</summary>
-    private sealed record Rogue(Int32Range Seed) : Int32Range(Seed);
-
-    [TestMethod]
-    public void Int32Range_RefusesASubtypeDeclaredInAnotherAssembly()
-    {
-        var thrown = Assert.ThrowsExactly<InvalidOperationException>(() => new Rogue(Int32Range.CreateFinite(1, 10)));
-
-        StringAssert.Contains(thrown.Message, nameof(Rogue));
-        StringAssert.Contains(thrown.Message, nameof(Int32Range));
-    }
-
     [TestMethod]
     public void EveryUnion_RefusesAnEmittedSubtype_AndStillCopiesItsOwnVariants()
     {

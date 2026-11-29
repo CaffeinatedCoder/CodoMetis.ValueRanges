@@ -50,6 +50,9 @@ public sealed class WalkthroughSampleConventionTests
     /// </summary>
     private static readonly Regex GenericRangeSet = new(@"RangeSet<(\w+)Range, [\w.]+>");
 
+    /// <summary>The arm a C# 14 switch over a range's kinds ends in, and a C# 15 one leaves out (#149).</summary>
+    private const string LastArm = "_ => throw new UnreachableException(),";
+
     [TestMethod]
     public void EveryCSharpBlock_NamesTheSampleFileItQuotes()
     {
@@ -137,7 +140,7 @@ public sealed class WalkthroughSampleConventionTests
     }
 
     [TestMethod]
-    public void TheTwoLinesOfTheSample_DifferInTheRangeSetTypeAlone()
+    public void TheTwoLinesOfTheSample_DifferInTheRangeSetTypeAndTheLastArmOfASwitch()
     {
         var problems = new List<string>();
         var regions  = 0;
@@ -163,13 +166,18 @@ public sealed class WalkthroughSampleConventionTests
                     continue;
                 }
 
+                // What the 11 line changes for a consumer: the set type's name (#275), and the last arm
+                // of a switch over a range's kinds, which the compiler no longer needs and, beside a
+                // null arm, no longer accepts (#149).
                 var newer = Code(lines, net11);
-                var older = Code(lines, net10).Select(line => GenericRangeSet.Replace(line, "$1RangeSet")).ToList();
+                var older = Code(lines, net10).Where(line => line.Trim() != LastArm)
+                                              .Select(line => GenericRangeSet.Replace(line, "$1RangeSet")).ToList();
 
-                if (!older.Any(line => line.Contains("RangeSet", StringComparison.Ordinal)) || Code(lines, net10).SequenceEqual(newer))
-                    problems.Add($"{relative}:{net11.Start + 1}: the two branches do not differ in a range set type, so the #if is not needed");
+                if (Code(lines, net10).SequenceEqual(newer))
+                    problems.Add($"{relative}:{net11.Start + 1}: the two branches are the same code, so the #if is not needed");
                 else if (!newer.SequenceEqual(older))
-                    problems.Add($"{relative}:{net11.Start + 1}: the .NET 10 branch is not the .NET 11 branch with RangeSet<XRange, T> for XRangeSet:"
+                    problems.Add($"{relative}:{net11.Start + 1}: the .NET 10 branch is not the .NET 11 branch with RangeSet<XRange, T> for XRangeSet"
+                               + $" and '{LastArm}' closing a switch:"
                                + Environment.NewLine + "    .NET 11: " + string.Join(" ", newer.Except(older))
                                + Environment.NewLine + "    .NET 10: " + string.Join(" ", older.Except(newer)));
             }
@@ -177,7 +185,7 @@ public sealed class WalkthroughSampleConventionTests
 
         Assert.AreEqual(0, problems.Count,
             string.Join(Environment.NewLine, problems.Prepend(
-                "The sample's .NET 10 and .NET 11 code must be the same code with the other range set type name (docs/migration.md gives the rename):")));
+                "The sample's .NET 10 code must be its .NET 11 code with the other range set type name and a last switch arm that throws (docs/migration.md gives both):")));
 
         // The sample pins a release of the 10.x line while main is the 11 line, which is why it branches.
         // When it moves to an 11 release the branches go (#550), and so does this floor.

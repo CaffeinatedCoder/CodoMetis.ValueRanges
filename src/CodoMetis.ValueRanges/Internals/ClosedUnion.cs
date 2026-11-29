@@ -4,7 +4,7 @@ namespace CodoMetis.ValueRanges.Internals;
 /// The runtime seal on a range union: the check every union's copy constructor runs.
 /// </summary>
 /// <remarks>
-/// A union is an abstract record with a private constructor and its variants nested inside it,
+/// A union is a closed record with a private constructor and its variants nested inside it,
 /// and the private constructor is what the documentation used to credit for keeping the union
 /// closed. It never did. The compiler synthesizes a copy constructor on every non-sealed record
 /// for <c>with</c> expressions, and refuses to let it be private (CS8878), so a record declared
@@ -13,6 +13,11 @@ namespace CodoMetis.ValueRanges.Internals;
 /// rather than throwing. Each union therefore declares the copy constructor itself and calls
 /// <see cref="Require{TUnion}"/>, which accepts exactly the types nested in the union and throws
 /// for anything else, at construction and before the value can reach a switch.
+/// <para>
+/// Since 11.0.0 the unions are <c>closed</c> (C# 15, #149), so the C# compiler refuses such a record
+/// in another assembly (CS9382). That mark is read by the C# 15 compiler only, so this check stays
+/// for a type emitted through reflection or written in a language that does not read it.
+/// </para>
 /// </remarks>
 internal static class ClosedUnion
 {
