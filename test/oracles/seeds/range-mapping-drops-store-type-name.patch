@@ -1,6 +1,6 @@
 Seed: the range and multirange mappings drop their store type name and carry the element store type (date, time without time zone), so no mapped column ends in range
-Oracles: ComplexIndexesCrossTests
-Fails: HasTemporalConstraint refuses every period as not a range or multirange type; the exclusion constraints and GiST indexes find no && operator or GiST operator class for the element type
+Oracles: SchemaKitCrossTests
+Fails: the columns are created as their element type, so the exclusion constraints and GiST indexes find no && operator or GiST operator class for it (on release/10.x, HasTemporalConstraint refuses every period as not a range or multirange type)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeTypeDefinition.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeTypeDefinition.cs
 index 731448a..2aa2afb 100644

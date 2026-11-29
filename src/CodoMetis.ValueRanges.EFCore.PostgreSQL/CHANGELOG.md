@@ -15,6 +15,7 @@ covers all four packages, which share one version number and release together.
 
 - EF Core: `ToRangeSet()` on `Int32Set`, `Int64Set` and `DateSet` runs as SQL, so a set column can go under the range operators, as in `b.Days.ToRangeSet().IsContainedBy(b.Stay)` ([Ask a range question of a set](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/efcore.md#ask-a-range-question-of-a-set-with-torangeset)).
 - EF Core: `Union`, `Add`, `Intersect` and `Except` on `StringSet` and `StringSet<TElement>` give the deduplicated, sorted set in SQL, sorted by `convert_to(x, 'UTF8')`. So `GroupBy`, `Distinct`, `OrderBy`, a `Union` of queries, `Contains` over several sets and an `ExecuteUpdate` value run over one, where they threw ([Combine sets with `Union`](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/efcore.md#combine-sets-with-union)).
+- EF Core: the package is tested beside `CodoMetis.EFCore.SchemaKit.PostgreSQL` 11.0.0-preview.3, the EF Core 11 successor of `EFCore.ComplexIndexes`. Its exclusion constraints and GiST indexes work over a `DateRange`, a range set and a `TimeRange` column, declared with `WithUncheckedOperator(x => x.Period, "&&")` ([Reject overlapping rows with an exclusion constraint](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/efcore.md#reject-overlapping-rows-with-an-exclusion-constraint)).
 
 ### Fixed
 

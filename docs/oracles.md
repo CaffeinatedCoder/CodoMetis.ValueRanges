@@ -64,8 +64,8 @@ One entry per sentence a consumer-facing document states about behaviour, in a f
   (under its target framework) holds nothing on that line. When a holder is compiled out on one line
   only, keep it in `heldBy` and record it in **`compiled-out.json`** (class, project, the issue that
   compiles it back, why). `tools/oracles.cs status` then lists the claims it held alone as unheld, and
-  `seeds` skips its seeds. A record whose class is compiled again fails as stale. Since #321,
-  `ComplexIndexesCrossTests` is the one record on the 11 line, until #333.
+  `seeds` skips its seeds. A record whose class is compiled again fails as stale. From #321
+  to #333, `ComplexIndexesCrossTests` was the one record on the 11 line; the file holds none now.
 
 The claim sources, in order of authority: `README.md`, `docs/ranges.md`, `docs/value-sets.md`,
 `docs/serialization.md`, `docs/efcore.md`, `docs/getting-started.md`, `docs/walkthrough.md`, then the
