@@ -9,11 +9,11 @@ namespace CodoMetis.ValueRanges.Internals;
 /// membership; which one to store is a question of density.
 /// </summary>
 /// <remarks>
-/// Both directions are client-side. PostgreSQL turns an array into a multirange only by
-/// aggregating one-element ranges (<c>range_agg</c>), and the reverse only by enumerating each
-/// range, and doing it in SQL would move a
-/// row's whole contents through the server to answer a question the client already has the data
-/// for.
+/// This is the in-memory half. The EF Core package runs <see cref="ToRangeSet{TSet,TRange,T}"/> in the
+/// database as well, as <c>range_agg</c> over the one-element range of each value, which is what lets a
+/// set column go under a range operator in a filter. <see cref="ToValues{TRange,T}"/> runs in memory
+/// only: PostgreSQL turns a multirange into an array only by enumerating each range, and the set may
+/// be unbounded.
 /// </remarks>
 internal static class SetRangeBridge
 {

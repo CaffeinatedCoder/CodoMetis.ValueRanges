@@ -57,7 +57,7 @@ public class ClientSideOnlyProjectionTests
                 MonthOf   = LocalDateRange.Month(r.NodaPeriod.LowerBound()!.Value),
                 WeekOf    = LocalDateRange.IsoWeek(r.NodaPeriod.LowerBound()!.Value),
                 QuarterOf = YearMonthRange.Quarter(r.BillingPeriod.LowerBound()!.Value),
-                RangeSet = r.Codes.ToRangeSet(),
+                // ToRangeSet() translates (#487, RangeBridgeParityTests); the reverse conversions enumerate, and stay in memory.
                 Set      = r.SeatBlocks.ToInt32Set(),
                 First    = r.Tags[0],
             })
@@ -79,7 +79,6 @@ public class ClientSideOnlyProjectionTests
             .Select(r => r.Id)
             .ToListAsync();
         CollectionAssert.AreEqual(new[] { Id }, inJune, "Period.IsContainedBy(DateRange.Month(2026, 6))");
-        Assert.AreEqual(row.Codes.ToRangeSet(), server.RangeSet, "ToRangeSet()");
         Assert.AreEqual(row.SeatBlocks.ToInt32Set(), server.Set, "ToInt32Set()");
         Assert.AreEqual(row.Tags[0], server.First, "set[0]");
     }

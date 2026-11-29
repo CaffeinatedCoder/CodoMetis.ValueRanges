@@ -28,7 +28,7 @@ public sealed class ClientSideOnlyTranslationTests
         ["Split(period)", (Func<TestDbContext, IQueryable<Booking>>)(db => db.Bookings.Where(b => b.Period.Split(DateRange.Month).Count() > 1))],
         // The calendar factories over a column translate on DateRange (#191); the NodaTime forms stay in memory
         // (NodaCalendarFactoryClientSideTests).
-        ["ToRangeSet()", (Func<TestDbContext, IQueryable<Booking>>)(db => db.Bookings.Where(b => b.Codes.ToRangeSet().Contains(5)))],
+        // ToRangeSet() translates (#487); the reverse conversions enumerate, and stay in memory (#407).
         ["ToInt32Set()", (Func<TestDbContext, IQueryable<Booking>>)(db => db.Bookings.Where(b => b.SeatBlocks.ToInt32Set().Contains(5)))],
         ["set[0]", (Func<TestDbContext, IQueryable<Booking>>)(db => db.Bookings.Where(b => b.Tags[0] == "a"))],
         // EF Core reads any Compare(x, y) as the natural order, which for a range is not the lower-bound order (#385).

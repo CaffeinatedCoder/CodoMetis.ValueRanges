@@ -79,6 +79,36 @@ public sealed class MissingArmTests
         StringAssert.Contains(refusal.Message, $"has no translation for an operand of type {operand.Name}");
     }
 
+    /// <summary>
+    /// <c>ToRangeSet</c> is recognized by its declaring class and maps its operand as the set it declares and its
+    /// result as the multirange it returns (#487). An overload over a set that has no range of its own, a
+    /// multirange over another element type, and one over a continuous domain have no arm.
+    /// </summary>
+    [TestMethod]
+    [DataRow(typeof(StringSet), typeof(Int32RangeSet), "ToRangeSet(StringSet) has no translation for an operand of type StringSet")]
+    [DataRow(typeof(Int32Set), typeof(Int64RangeSet), "ToRangeSet(Int32Set) has no translation for an operand of type Int32Set")]
+    [DataRow(typeof(DecimalSet), typeof(DecimalRangeSet), "ToRangeSet(DecimalSet) has no translation for an operand of type DecimalSet")]
+    [DataRow(typeof(int), typeof(Int32RangeSet), "ToRangeSet(Int32) has no translation for an operand of type Int32")]
+    public void RangeBridge_WithAnOperandOrResultOfAnotherType_IsRefusedNamingIt(Type operand, Type returns, string expected)
+    {
+        var overload   = new Overload(typeof(ValueSetRangeExtensions), nameof(ValueSetRangeExtensions.ToRangeSet), returns, isStatic: true, operand);
+        var translator = new ValueSetsMethodCallTranslator(Factory, Mappings);
+
+        var refusal = Assert.ThrowsExactly<UnreachableException>(() => translator.Translate(null, overload, [Operand(operand)], Logger));
+
+        StringAssert.Contains(refusal.Message, expected);
+    }
+
+    /// <summary>A consumer's own <c>ToRangeSet</c> is not the bridge: only the registered classes are (#487).</summary>
+    [TestMethod]
+    public void RangeBridge_DeclaredElsewhere_IsDeclined()
+    {
+        var overload   = new Overload(typeof(MissingArmTests), nameof(ValueSetRangeExtensions.ToRangeSet), typeof(Int32RangeSet), isStatic: true, typeof(Int32Set));
+        var translator = new ValueSetsMethodCallTranslator(Factory, Mappings);
+
+        Assert.IsNull(translator.Translate(null, overload, [Operand(typeof(Int32Set))], Logger));
+    }
+
     [TestMethod]
     public void Aggregate_OverASourceOfAnotherType_IsRefusedNamingIt()
     {

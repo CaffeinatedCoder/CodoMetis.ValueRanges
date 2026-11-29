@@ -345,6 +345,21 @@
     ]
   },
   {
+    "class": "CustomRangeSnapshotTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests",
+    "kind": "claim",
+    "against": "EF Core's own differ over a model and the snapshot `migrations add` scaffolds for it, compiled and initialized as the tools do, both ways, for a column of every range type whose store type Npgsql alone does not map and of its range set, with and without MapRange; and the type mapping source asked for the provider's type with the custom store type"
+  },
+  {
+    "class": "ProviderTypedCustomRangeTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "claim",
+    "against": "a live server, for columns declared as NpgsqlRange<TimeOnly> over timerange, its array over timemultirange and NpgsqlRange<double> over float8range: stored, loaded, compared as a parameter and as a constant, and tracked for a change",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
     "class": "ComplexIndexesCrossTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
     "kind": "claim",
@@ -511,6 +526,15 @@
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
     "kind": "differential",
     "against": "memory over the loaded rows, for LowerBound() and UpperBound() of YearMonthRange and its RangeSet over every shape between five months (9999-12 among them), each compared with each month by ==, < and > in a filter",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
+    "class": "RangeBridgeParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "memory's ToRangeSet() over the subset each row was built from, for Int32Set, Int64Set, DateSet, LocalDateSet and YearMonthSet over every subset of six or seven points, stored canonical, out of order and twice, and with a NULL element: the bridge projected, compared by the server with the multirange memory computed and EF Core stored, counted, asked for each point and its neighbours, under a range and a multirange operator and IsEmpty, over a server-computed Union, over a nullable column, and stored by ExecuteUpdate",
     "needs": [
       "docker"
     ]

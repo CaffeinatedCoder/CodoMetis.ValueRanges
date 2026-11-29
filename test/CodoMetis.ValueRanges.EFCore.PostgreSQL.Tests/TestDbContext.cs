@@ -58,6 +58,9 @@ public class Booking
 
     public Int32Set Codes { get; set; } = Int32Set.Empty;
 
+    /// <summary>A nullable set column, for the NULL test around <c>ToRangeSet()</c> (#487).</summary>
+    public Int32Set? MaybeCodes { get; set; }
+
     public Int64Set BigCodes { get; set; } = Int64Set.Empty;
 
     public DecimalSet Rates { get; set; } = DecimalSet.Empty;

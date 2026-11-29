@@ -3,6 +3,12 @@
 The changes that affect the NodaTime package. The [root changelog](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/CHANGELOG.md)
 covers all four packages, which share one version number and release together.
 
+## [11.0.0-preview.2]
+
+### Breaking
+
+- Ranges: `LocalDateRangeSet`, `LocalDateTimeRangeSet`, `InstantRangeSet` and `YearMonthRangeSet` are the range sets of the NodaTime ranges, where they were `RangeSet<LocalDateRange, LocalDate>` and its three siblings. Replace `RangeSet<(\w+)Range, [\w.]+>` with `$1RangeSet`; literals and JSON are unchanged ([Migration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#rename-rangesettrange-t-to-the-ranges-own-set-type)).
+
 ## [11.0.0-preview.1] — 2026-11-28
 
 The first preview of the 11 line: the same public API as 10.4.0, on .NET 11. The 10.x line stays on .NET 10.
@@ -10,7 +16,6 @@ The first preview of the 11 line: the same public API as 10.4.0, on .NET 11. The
 ### Breaking
 
 - Targets `net11.0` and needs the .NET 11 runtime, one target framework per line.
-- Ranges: `LocalDateRangeSet`, `LocalDateTimeRangeSet`, `InstantRangeSet` and `YearMonthRangeSet` are the range sets of the NodaTime ranges, where they were `RangeSet<LocalDateRange, LocalDate>` and its three siblings. Replace `RangeSet<(\w+)Range, [\w.]+>` with `$1RangeSet`; literals and JSON are unchanged ([Migration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#rename-rangesettrange-t-to-the-ranges-own-set-type)).
 - Ranges: `RangeAgg()` and `RangeIntersectAgg()` over `LocalDateRange`, `LocalDateTimeRange`, `InstantRange` and `YearMonthRange` skip a `null` range, as `range_agg` and `range_intersect_agg` skip a NULL row. With a `null` after another range, `RangeIntersectAgg()` returned `empty`, or threw after `(,)`, and `RangeAgg()` threw unless an input was `(,)` ([Migration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#check-rangeagg-and-rangeintersectagg-over-null-ranges)).
 
 ### Changed

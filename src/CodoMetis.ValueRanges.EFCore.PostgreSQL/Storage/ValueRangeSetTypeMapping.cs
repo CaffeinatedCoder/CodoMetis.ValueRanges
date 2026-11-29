@@ -2,6 +2,7 @@ using System.Collections;
 using System.Data.Common;
 using CodoMetis.ValueRanges.Core;
 using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Npgsql;
@@ -56,6 +57,23 @@ internal sealed class ValueRangeSetTypeMapping<TSet, TRange, T> : RelationalType
     /// <inheritdoc />
     protected override RelationalTypeMapping Clone(RelationalTypeMappingParameters parameters)
         => new ValueRangeSetTypeMapping<TSet, TRange, T>(parameters, _toStore, _infinityText);
+
+    /// <summary>
+    /// The same column mapped as the provider's own type, an <see cref="NpgsqlRange{T}"/> array with no
+    /// converter: what a migration snapshot records the property as (#561). An array is compared and
+    /// copied element by element, where EF Core's default for an array is the reference.
+    /// </summary>
+    internal RelationalTypeMapping ForProviderType()
+        => new ValueRangeSetTypeMapping<TSet, TRange, T>(
+            new RelationalTypeMappingParameters(
+                new CoreTypeMappingParameters(
+                    typeof(NpgsqlRange<T>[]),
+                    comparer: new ValueComparer<NpgsqlRange<T>[]>(
+                        (left, right) => left == right || left != null && right != null && left.SequenceEqual(right),
+                        ranges => ranges.Aggregate(0, (hash, range) => HashCode.Combine(hash, range.GetHashCode())),
+                        ranges => ranges.ToArray())),
+                StoreType),
+            _toStore, _infinityText);
 
     /// <inheritdoc />
     protected override void ConfigureParameter(DbParameter parameter)

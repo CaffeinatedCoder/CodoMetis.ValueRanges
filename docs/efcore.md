@@ -682,6 +682,55 @@ Good to know:
   in memory, one layer down. The other set types sort the same way in both, which is why their
   `Union` is deduplicated and sorted in the database.
 
+### Ask a range question of a set with `ToRangeSet`
+
+```csharp
+// Are all the blackout days inside the booked period?
+bookings.Where(b => b.BlackoutDays.ToRangeSet().IsContainedBy(b.Period));
+
+// WHERE COALESCE((
+//     SELECT range_agg(daterange(vr0.x, vr0.x, '[]'))
+//     FROM unnest(b."BlackoutDays") AS vr0(x)
+//     WHERE vr0.x IS NOT NULL), '{}'::datemultirange) <@ b."Period"
+```
+
+`ToRangeSet()` runs in the database. You get the range set that holds exactly the set's values,
+with each run of consecutive values merged into one range, as in memory. So you can put a set under
+every range operator that runs as SQL: `IsContainedBy`, `Overlaps`, `Contains`, `Count` and the
+rest. It works on the five set types whose values have a next value:
+`Int32Set`, `Int64Set` and `DateSet`, and `LocalDateSet` and `YearMonthSet` in the NodaTime package.
+
+Good to know:
+
+- **The empty set gives the empty range set, and a `null` set gives `null`.** A predicate over a
+  `null` set is `false`, as for every other set operation.
+- **A `YearMonthSet` element covers its whole month.** The column holds the first day of each month,
+  and the range runs to the first day of the next. So 2024-11, 2024-12 and 2025-01 merge into
+  `[2024-11,2025-01]`, as in memory.
+- **A set that holds `int.MaxValue` or `long.MaxValue` fails in the database.** PostgreSQL raises
+  `integer out of range` (`PostgresException`, `22003`). It stores a range of whole numbers as
+  `[x, x+1)`, and the largest number has no `x+1`. Saving the range set that memory returns fails
+  the same way ([Domain width](architecture.md#domain-width-and-the-boundary)). To get that value,
+  load the set and call `ToRangeSet()` on it.
+- **A date at the extreme stays a range of its own in a query.** Npgsql writes `DateOnly.MinValue`
+  and `MaxValue` as `-infinity` and `infinity`, and no date is next to those. So for a set that holds
+  9999-12-30 and 9999-12-31, `Count` gives 2 in the database and 1 in memory, and `==` against the
+  merged value is `false`. The loaded value is the same as in memory, and `Contains` and the other
+  operators agree. With `Npgsql.DisableDateTimeInfinityConversions` the extremes are dates and merge.
+- **Three results can't be loaded.** Each is a value that can't be saved and read back either. A
+  `YearMonthSet` that holds NodaTime's first month, -9998-01, gives a range that no `YearMonthRange`
+  reads (`InvalidOperationException`). With `Npgsql.DisableDateTimeInfinityConversions`, a date set
+  that holds the last date and a `YearMonthSet` that holds 9999-12 give a range that ends on
+  10000-01-01, which .NET's date types can't hold (`ArgumentOutOfRangeException`). Filters over all
+  three still answer as memory does.
+- **In the final `Select` it runs as SQL too.** So the errors and the extra range above show there
+  as well. If you need the in-memory answer, select the set and convert it after loading
+  ([Migration](migration.md#check-a-final-select-of-torangeset-at-the-ends-of-a-domain)).
+- **A `NULL` element another tool wrote is skipped.** A set never holds one
+  ([Rows written by other tools](#rows-written-by-other-tools)).
+- **The other direction runs in memory.** `ToInt32Set()`, `ToDateSet()` and their siblings list every
+  value of a range set, which may be unbounded ([What runs where](#what-runs-where)).
+
 ### Index a value set column
 
 A GIN index is ordinary EF configuration, and the package isn't involved:
@@ -837,6 +886,35 @@ your model, and the rest works as for the built-in ones:
 All three also need `EnableUnmappedTypes()` on the Npgsql data source, so Npgsql can send a type it
 doesn't know by name. The value sets need nothing extra: `Float64Set` is a native `double
 precision[]` column, and `Float32Set` a native `real[]` column.
+
+### Use migrations with a custom range type
+
+From 11.0.0-preview.2 on, migrations need no extra call. `migrations add` works every time for a
+`TimeRange`, `Float64Range` or `Float32Range` column, and for a range set column of these types.
+
+Earlier versions (11.0.0-preview.1, and 10.4.0 and before) scaffold the first migration, and the
+next one that changes anything fails (`NullReferenceException`) and writes no migration. In those
+versions, add one `MapRange` call for each custom range type in your model:
+
+```csharp
+options.UseNpgsql(connectionString, npgsql => npgsql
+    .UseValueRanges()
+    .MapRange<TimeOnly>("timerange")     // for TimeRange columns
+    .MapRange<double>("float8range")     // for Float64Range columns
+    .MapRange<float>("float4range")      // for Float32Range columns
+    .ConfigureDataSource(dataSource => dataSource.EnableUnmappedTypes()));
+```
+
+Good to know:
+
+- **The call covers only the range columns there.** In those versions a range set column of these
+  types fails with or without `MapRange`. Upgrade to get migrations for such a column.
+- **You can leave the call in after you upgrade.** With it, the migration and the database are the
+  same, and your properties keep this package's mapping.
+- **Why it failed.** A migration snapshot records a `TimeRange` property under Npgsql's own type,
+  `NpgsqlRange<TimeOnly>`, with the column type `timerange`. Nothing mapped that pair, so EF Core
+  failed when it compared your model with the snapshot. This package maps the pair now
+  ([#561](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/561)).
 
 ## TimeRange and the custom timerange type
 
@@ -1017,6 +1095,7 @@ don't count; see
 | | `Union`, `Add`, `Intersect`, `Except`, except on text | `ARRAY(SELECT DISTINCT ON … FROM unnest(…) WITH ORDINALITY …)`, deduplicated and sorted; `array_cat` or a plain filter where order and duplicates can't change the answer |
 | | `Union`, `Add`, `Intersect` and `Except` on text | `array_cat` or a filter of the first set, left unsorted; under `Count`, `count(DISTINCT …)`, and under `==` and `!=`, `@>` both ways |
 | | `Remove` | `array_remove` |
+| | `ToRangeSet()` on `Int32Set`, `Int64Set`, `DateSet`, `LocalDateSet` and `YearMonthSet` | `range_agg` over the one-element range of each value, and `'{}'` for the empty set |
 | Both families | `==`/`!=` and `Equals` on a column | `=`, `<>` |
 
 **Runs in memory only.** These compute the right answer in memory. In a predicate they fail
@@ -1026,7 +1105,7 @@ translation, and in the final projection EF runs them in memory instead:
 |---|---|
 | `Length` on the other range types | Not translated. A temporal range open to `infinity` differs: PostgreSQL fails (`cannot subtract infinite dates`) where memory returns a finite length. On `Int32Range` and `Int64Range` it runs as SQL. |
 | `Values()` and `Values(step)` on a discrete range, `Split` on any range | Not translated. Each returns a sequence, which in SQL would be `generate_series` wrapped in `ARRAY(SELECT …)`. A long range produces one element per step. |
-| `ToRangeSet()` / `ToInt32Set()` and the other bridge conversions | Not translated. An array becomes a multirange through `range_agg` over one-element ranges, which needs care at the element type's extremes: `[2147483647,2147483647]` can't be built as an `int4range`. A multirange becomes an array only by enumerating it, as `Values` does. |
+| `ToInt32Set()`, `ToInt64Set()`, `ToDateSet()`, `ToLocalDateSet()` and `ToYearMonthSet()` | Not translated. A multirange becomes an array only by listing every value in it, as `Values` does, and it may be unbounded. The other direction, [`ToRangeSet()`](#ask-a-range-question-of-a-set-with-torangeset), runs as SQL. |
 | `Shift`, `Expand` on any range | Not translated. Rebuilding the range from `lower(x) + d` differs from memory unless each case is handled: the empty range becomes `(,)`, `time` wraps at midnight where `TimeRange` throws, and a bound moved past the last date .NET holds throws in memory where PostgreSQL returns a later date. A bound at `infinity` stays there in both. |
 | `LocalDateRange.Month`, `Quarter`, `Year` and `IsoWeek`, and `YearMonthRange.Quarter` and `Year`, with an argument read from a column | Not translated. PostgreSQL has no dates before 4714-11-24 BC, so the month and the year that hold its first day have no start, and the database would fail where memory returns a range. That holds with Npgsql's infinity conversions on or off. Built from values your code passes in, the range is computed in memory and sent as one constant, so comparing a column against a month runs as SQL. On `DateRange` these run as SQL. |
 | `Clamp(value)` on a `DateTimeRange`, with a `DateTime` stored as `timestamp with time zone` | Not translated. Npgsql stores a `DateTime` property as `timestamp with time zone` unless you map it otherwise, and a `DateTimeRange` as a `tsrange`. `GREATEST` and `LEAST` would compare the two through the session's time zone, while memory compares the clock times. Map the property with `HasColumnType("timestamp without time zone")` and `Clamp` runs as SQL. |
@@ -1067,7 +1146,8 @@ Good to know:
   more.** `(,)` minus `[int.MinValue,0]` is `(,-2147483648),[1,)` in PostgreSQL, which counts 2. In
   memory it is `[1,)`, because no `int` lies below `int.MinValue`. A date at `DateOnly.MinValue` or
   `MaxValue` is adjacent to nothing in the database, so a union across it counts 2 there and 1 in
-  memory. A stored multirange counts the same either way
+  memory, and so does `ToRangeSet()` over a set that holds it and the day beside it. A stored
+  multirange counts the same either way
   ([Domain width](architecture.md#domain-width-and-the-boundary)).
 - **An in-memory operation inside a `Where` fails loudly.** EF throws rather than silently fetching
   the whole table, and that is the intended behaviour.

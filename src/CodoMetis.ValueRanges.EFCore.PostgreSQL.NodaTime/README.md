@@ -117,6 +117,14 @@ reservations.Where(r => r.Holidays.Union(closures) == all);  // ARRAY((SELECT DI
 
 `Contains` always runs as `@>`, never as `= ANY`, so a plain GIN index on the column serves it.
 
+`ToRangeSet()` on `LocalDateSet` and `YearMonthSet` runs as SQL too, as `range_agg` over the range of
+each value, so a set column can go under the range operators:
+
+```csharp
+reservations.Where(r => r.Holidays.ToRangeSet().IsContainedBy(r.Period));
+reservations.Where(r => r.BillingMonths.ToRangeSet().Overlaps(r.BillingPeriod));  // each month covers its days
+```
+
 Good to know:
 
 - **All five NodaTime sets get the same translations.** That includes their versions with your own
