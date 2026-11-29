@@ -1144,6 +1144,28 @@ selected the NULL rows in memory and not in the database.
   `LowerBound()` and `UpperBound()` already did.
 - **This change is in 11.0.0 only.** On 10.x these calls keep the answers in the table.
 
+### Check JSON for a property declared as a factory interface
+
+A property declared as `IRangeFactory<TRange, T>` or `IValueSetFactory<TSet, T>` is now written as
+the range's literal or the set's array:
+
+```csharp
+record Stay(IRangeFactory<DateRange, DateOnly> Period);
+
+JsonSerializer.Serialize(new Stay(DateRange.CreateFinite(new DateOnly(2026, 3, 1), new DateOnly(2026, 3, 5))));
+// 10.x:    {"Period":{}}
+// 11.0.0:  {"Period":"[2026-03-01,2026-03-05]"}
+```
+
+On 10.x the value was lost, with no error. Your JSON changes only where a property has one of
+these two types, which is rare outside generic code.
+
+- **Reading is unchanged.** Reading into such a property throws `NotSupportedException`, as it did
+  and as it does for the other interfaces. Declare the concrete type to read
+  ([Declare a range as `object`, a shape or an interface](serialization.md#declare-a-range-as-object-a-shape-or-an-interface)).
+- **The new set interfaces are written the same way.** `IRangeSetOperations<TSet>` and
+  `IRangeSetFactory<TSet, TRange, T>` write the set's literal.
+
 ### Rewrite stored string sets that are in the old order
 
 `StringSet` and `StringSet<TElement>` now sort by Unicode code point. Before 11.0.0 they sorted with

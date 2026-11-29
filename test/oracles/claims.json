@@ -1982,7 +1982,7 @@
     "id": "J21-interface-declared-write-read",
     "source": "docs/serialization.md#declare-a-range-as-object-a-shape-or-an-interface",
     "quote": "Reading into an interface throws `NotSupportedException`, because the interface doesn't say which type to construct. Declare the concrete type instead; it reads the same JSON.",
-    "claim": "A property declared as IRange<T>, a shape interface or IValueSet<T> writes the runtime type's literal or array, and Deserialize into it throws NotSupportedException while null round-trips.",
+    "claim": "A property declared as any interface of the package that the value implements (IRange<T>, a shape interface, IRangeFactory<TRange, T>, IRangeSetProducer, IRangeSet<TRange, T>, IRangeSetOperations<TSet>, IRangeSetFactory, IValueSet<T>, IValueSetFactory<TSet, T>) writes the runtime type's literal or array, and Deserialize into it throws NotSupportedException while null round-trips.",
     "oracle": "exception",
     "surfaces": [
       "*Range.CreateFinite",
@@ -1991,7 +1991,8 @@
     ],
     "heldBy": [
       "InterfaceDeclaredJsonTests",
-      "JsonOptionsProbeTests"
+      "JsonOptionsProbeTests",
+      "JsonDefaultContractTests"
     ]
   },
   {
@@ -2760,6 +2761,19 @@
     ],
     "heldBy": [
       "RangeNullValueContractTests"
+    ]
+  },
+  {
+    "id": "M23-factory-interface-declared-writes-the-literal",
+    "source": "docs/migration.md#check-json-for-a-property-declared-as-a-factory-interface",
+    "quote": "A property declared as `IRangeFactory<TRange, T>` or `IValueSetFactory<TSet, T>` is now written as the range's literal or the set's array:",
+    "claim": "For every discovered range type, range set type and value set type, a value declared as each interface of the core namespace it implements, the factory and operations interfaces included, is written by System.Text.Json with nothing registered as the JSON its own type writes, and a read into that declaration throws NotSupportedException.",
+    "oracle": "silent-default",
+    "surfaces": [
+      "InterfaceDeclaredJsonConverter.*"
+    ],
+    "heldBy": [
+      "JsonDefaultContractTests"
     ]
   },
   {
