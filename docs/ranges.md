@@ -1055,5 +1055,8 @@ Good to know:
 - **Call the methods in a generic EF Core query.** The operators `|`, `&` and `-` are also on the
   interfaces, but C# doesn't allow them in an expression tree written in generic code (CS8927).
   `Union`, `Intersect` and `Except` run as the same SQL.
+- **A set typed as one of its interfaces queries as the set type does.** In an EF Core query, a
+  method you call on an `IRangeSet<TRange, T>` or an `IRangeSetOperations<TSet>` runs as the same SQL
+  as on `DateRangeSet`. That holds for a parameter of your own method and for a column you cast.
 - **The set interfaces are implemented by the library's types only.** Like the range interfaces,
   they may gain members in a minor version.
