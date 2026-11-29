@@ -235,7 +235,7 @@ internal sealed class YearMonthTypeMapping : RelationalTypeMapping
         => value.Calendar == CalendarSystem.Iso
                ? value.OnDayOfMonth(1)
                : throw new ArgumentException(
-                     $"A YearMonth operand must be in the ISO calendar; got {value} ({value.Calendar}). "
+                     $"A YearMonth operand must be in the ISO calendar; got {YearMonthPattern.Iso.Format(value)} ({value.Calendar.Id}). "
                    + "A non-ISO year-month spans parts of two ISO months and has no lossless ISO equivalent.");
 
     internal YearMonthTypeMapping()

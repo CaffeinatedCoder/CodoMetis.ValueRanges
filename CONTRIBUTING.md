@@ -246,7 +246,7 @@ shows no Markdown, and fails when the section is missing or empty (`Directory.Bu
 An oracle test checks the library against an independent answer over generated cases instead of a
 hand-written expectation: set theory over every representable range of a small universe
 (`SmallModelOracleTests`), PostgreSQL over every ordered pair of shapes (`ShapeMatrixParityTests`),
-the invariant literal under five cultures for every discovered type (`LiteralCultureContractTests`).
+the invariant literal under six cultures for every discovered type (`LiteralCultureContractTests`).
 [docs/oracles.md](docs/oracles.md) describes the machinery around them, which lives under
 `test/oracles/`:
 

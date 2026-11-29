@@ -53,7 +53,7 @@ public sealed class YearMonthSet : IValueSet<YearMonth>, IValueSetFactory<YearMo
         => value.Calendar == CalendarSystem.Iso
                ? value
                : throw new ArgumentException(
-                     $"YearMonthSet elements must be in the ISO calendar; got {value} ({value.Calendar}). "
+                     $"YearMonthSet elements must be in the ISO calendar; got {NodaPatterns.YearMonth.Format(value)} ({value.Calendar.Id}). "
                    + "A non-ISO year-month spans parts of two ISO months and has no lossless ISO equivalent.");
 
     // Element-level operations (Contains, Add, Remove) validate their probe through the same

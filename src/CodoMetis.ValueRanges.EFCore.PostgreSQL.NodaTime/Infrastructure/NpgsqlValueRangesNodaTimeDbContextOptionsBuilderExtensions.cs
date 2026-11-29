@@ -165,7 +165,7 @@ public static class NpgsqlValueRangesNodaTimeDbContextOptionsBuilderExtensions
         => date.Day == 1
                ? date.ToYearMonth()
                : throw new InvalidOperationException(
-                     $"A YearMonthSet<T> column must hold first-of-month dates; got {date}. "
+                     $"A YearMonthSet<T> column must hold first-of-month dates; got {LocalDatePattern.Iso.Format(date)}. "
                    + "The stored array is corrupt for this mapping.");
 
     /// <summary>

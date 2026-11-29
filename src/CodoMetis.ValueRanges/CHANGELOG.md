@@ -5,7 +5,9 @@ covers all four packages, which share one version number and release together.
 
 ## [10.5.0]
 
-No change in this package.
+### Fixed
+
+- Ranges: `Shift` and `Expand` throw the documented `OverflowException` under every culture when a bound would land on the day that stands for infinity. Under `ar-SA` they threw `ArgumentOutOfRangeException`, because the message formatted the day with the current culture. A message now names a value as its literal text, `9999-12-30` ([#552](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/552)).
 
 ## [10.4.0] — 2026-10-26
 

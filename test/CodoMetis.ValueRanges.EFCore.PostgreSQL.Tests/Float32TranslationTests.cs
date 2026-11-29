@@ -100,6 +100,34 @@ public sealed class Float32TranslationTests
         Assert.IsTrue(Chain(error).Any(ex => ex is ArgumentException && ex.Message.Contains("finite numbers only")), error.ToString());
     }
 
+    /// <summary>
+    /// The refusal names the value as <c>NaN</c> under every culture (#552): interpolated with the
+    /// current one it was the culture's own word for it, <c>ناعدد</c> under <c>fa-IR</c>.
+    /// </summary>
+    [TestMethod]
+    public void NonFiniteParameter_IsRefusedWithTheSameMessageUnderEveryCulture()
+    {
+        var nan      = float.NaN;
+        var original = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            foreach (var culture in (string[])["fa-IR", "ar-SA", "de-DE", "sv-SE"])
+            {
+                System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.GetCultureInfo(culture);
+                using var context = new ScoreContext();
+                var query = context.Scorecards.Where(s => s.Score.Contains(nan));
+
+                var error = Assert.Throws<Exception>(() => query.ToQueryString());
+                Assert.IsTrue(Chain(error).Any(ex => ex is ArgumentException && ex.Message.Contains("finite numbers only; got NaN.")),
+                              $"Under {culture}: {error}");
+            }
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = original;
+        }
+    }
+
     private static IEnumerable<Exception> Chain(Exception? exception)
     {
         for (; exception is not null; exception = exception.InnerException) yield return exception;
