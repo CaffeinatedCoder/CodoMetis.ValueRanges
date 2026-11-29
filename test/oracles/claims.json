@@ -3866,6 +3866,22 @@
     ]
   },
   {
+    "id": "R54-interface-typed-set-queries-as-the-set-type",
+    "source": "docs/ranges.md#write-code-that-works-for-any-range-set",
+    "quote": "In an EF Core query, a method you call on an `IRangeSet<TRange, T>` or an `IRangeSetOperations<TSet>` runs as the same SQL as on `DateRangeSet`. That holds for a parameter of your own method and for a column you cast.",
+    "claim": "A range set member called in a query on a receiver typed IRangeSet<TRange, T> or IRangeSetOperations<TSet>, as a captured value and as a column cast to the interface, gives the SQL of the same call on the set type: the three Contains overloads, the predicates and Union, Intersect, Except and Complement, in a filter and in a final projection, for a core set type and a NodaTime one; and code generic over the set gives it too.",
+    "oracle": "claim",
+    "surfaces": [
+      "IRangeSet.Contains",
+      "IRangeSetOperations.Contains",
+      "IRangeSetOperations.Union"
+    ],
+    "heldBy": [
+      "InterfaceTypedRangeSetQueryTranslationTests",
+      "GenericRangeSetQueryTranslationTests"
+    ]
+  },
+  {
     "id": "S01-canonical-set",
     "source": "docs/value-sets.md#value-sets",
     "quote": "Every set is immutable and deduplicated, sorted, and free of nulls.",
