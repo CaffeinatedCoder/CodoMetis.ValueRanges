@@ -193,40 +193,40 @@ public sealed class TimeRangeSet
     // -------------------------------------------------------------------------
 
     /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.Union(TRange)"/>
-    public TimeRangeSet Union(TimeRange other) => Wrap(_core.Union(other));
+    public TimeRangeSet Union(TimeRange other) => Wrap(_core.Union(Argument.NotNull(other)));
 
     /// <inheritdoc cref="IRangeSetOperations{TSet}.Union(TSet)"/>
-    public TimeRangeSet Union(TimeRangeSet other) => Wrap(_core.Union(other._core), other);
+    public TimeRangeSet Union(TimeRangeSet other) => Wrap(_core.Union(Argument.NotNull(other)._core), other);
 
     /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.op_BitwiseOr(TSet,TRange)"/>
-    public static TimeRangeSet operator |(TimeRangeSet left, TimeRange right) => left.Union(right);
+    public static TimeRangeSet operator |(TimeRangeSet left, TimeRange right) => Argument.NotNull(left).Union(Argument.NotNull(right));
 
     /// <inheritdoc cref="IRangeSetOperations{TSet}.op_BitwiseOr(TSet,TSet)"/>
-    public static TimeRangeSet operator |(TimeRangeSet left, TimeRangeSet right) => left.Union(right);
+    public static TimeRangeSet operator |(TimeRangeSet left, TimeRangeSet right) => Argument.NotNull(left).Union(Argument.NotNull(right));
 
     /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.Intersect(TRange)"/>
-    public TimeRangeSet Intersect(TimeRange other) => Wrap(_core.Intersect(other));
+    public TimeRangeSet Intersect(TimeRange other) => Wrap(_core.Intersect(Argument.NotNull(other)));
 
     /// <inheritdoc cref="IRangeSetOperations{TSet}.Intersect(TSet)"/>
-    public TimeRangeSet Intersect(TimeRangeSet other) => Wrap(_core.Intersect(other._core), other);
+    public TimeRangeSet Intersect(TimeRangeSet other) => Wrap(_core.Intersect(Argument.NotNull(other)._core), other);
 
     /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.op_BitwiseAnd(TSet,TRange)"/>
-    public static TimeRangeSet operator &(TimeRangeSet left, TimeRange right) => left.Intersect(right);
+    public static TimeRangeSet operator &(TimeRangeSet left, TimeRange right) => Argument.NotNull(left).Intersect(Argument.NotNull(right));
 
     /// <inheritdoc cref="IRangeSetOperations{TSet}.op_BitwiseAnd(TSet,TSet)"/>
-    public static TimeRangeSet operator &(TimeRangeSet left, TimeRangeSet right) => left.Intersect(right);
+    public static TimeRangeSet operator &(TimeRangeSet left, TimeRangeSet right) => Argument.NotNull(left).Intersect(Argument.NotNull(right));
 
     /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.Except(TRange)"/>
-    public TimeRangeSet Except(TimeRange other) => Wrap(_core.Except(other));
+    public TimeRangeSet Except(TimeRange other) => Wrap(_core.Except(Argument.NotNull(other)));
 
     /// <inheritdoc cref="IRangeSetOperations{TSet}.Except(TSet)"/>
-    public TimeRangeSet Except(TimeRangeSet other) => Wrap(_core.Except(other._core), other);
+    public TimeRangeSet Except(TimeRangeSet other) => Wrap(_core.Except(Argument.NotNull(other)._core), other);
 
     /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.op_Subtraction(TSet,TRange)"/>
-    public static TimeRangeSet operator -(TimeRangeSet left, TimeRange right) => left.Except(right);
+    public static TimeRangeSet operator -(TimeRangeSet left, TimeRange right) => Argument.NotNull(left).Except(Argument.NotNull(right));
 
     /// <inheritdoc cref="IRangeSetOperations{TSet}.op_Subtraction(TSet,TSet)"/>
-    public static TimeRangeSet operator -(TimeRangeSet left, TimeRangeSet right) => left.Except(right);
+    public static TimeRangeSet operator -(TimeRangeSet left, TimeRangeSet right) => Argument.NotNull(left).Except(Argument.NotNull(right));
 
     /// <inheritdoc cref="IRangeSetOperations{TSet}.Complement"/>
     public TimeRangeSet Complement() => Wrap(_core.Complement());
@@ -235,7 +235,7 @@ public sealed class TimeRangeSet
     public TimeRangeSet Gaps() => Wrap(_core.Gaps());
 
     /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.Gaps(TRange)"/>
-    public TimeRangeSet Gaps(TimeRange window) => Wrap(_core.Gaps(window));
+    public TimeRangeSet Gaps(TimeRange window) => Wrap(_core.Gaps(Argument.NotNull(window)));
 
     /// <inheritdoc cref="IRangeSet{TRange,T}.Merge"/>
     public TimeRange Merge() => _core.Merge();

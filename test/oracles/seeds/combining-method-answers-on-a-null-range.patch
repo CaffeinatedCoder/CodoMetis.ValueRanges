@@ -1,0 +1,21 @@
+Seed: Intersect loses its null guard, so a null range on either side reads as "no overlap" and the call answers Empty where a NULL column gives NULL in a query
+Oracles: RangeNullValueContractTests
+Fails: every Intersect row of every range type: a null range it is called on, a null operand and both return empty where ArgumentNullException is the rule
+History: shipped until 10.x, where it stays documented as undefined; decided as rule (c) on 2026-10-24 and fixed in 11.0.0 (#350)
+
+diff --git a/src/CodoMetis.ValueRanges/RangeExtensions.cs b/src/CodoMetis.ValueRanges/RangeExtensions.cs
+index fc3674b..af1b81a 100644
+--- a/src/CodoMetis.ValueRanges/RangeExtensions.cs
++++ b/src/CodoMetis.ValueRanges/RangeExtensions.cs
+@@ -781,11 +781,6 @@ public static class RangeExtensions
+         /// </exception>
+         public TRange Intersect(IRange<T> other)
+         {
+-            // Overlaps answers false for a null on either side, which read as "no overlap" and
+-            // returned Empty for a range that was not there.
+-            ArgumentNullException.ThrowIfNull(range);
+-            ArgumentNullException.ThrowIfNull(other);
+-
+             return !range.Overlaps(other)
+                        ? TRange.Empty
+                        : other is IInfinityRange<T>

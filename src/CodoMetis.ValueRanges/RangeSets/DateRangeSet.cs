@@ -185,40 +185,40 @@ public sealed class DateRangeSet
     // -------------------------------------------------------------------------
 
     /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.Union(TRange)"/>
-    public DateRangeSet Union(DateRange other) => Wrap(_core.Union(other));
+    public DateRangeSet Union(DateRange other) => Wrap(_core.Union(Argument.NotNull(other)));
 
     /// <inheritdoc cref="IRangeSetOperations{TSet}.Union(TSet)"/>
-    public DateRangeSet Union(DateRangeSet other) => Wrap(_core.Union(other._core), other);
+    public DateRangeSet Union(DateRangeSet other) => Wrap(_core.Union(Argument.NotNull(other)._core), other);
 
     /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.op_BitwiseOr(TSet,TRange)"/>
-    public static DateRangeSet operator |(DateRangeSet left, DateRange right) => left.Union(right);
+    public static DateRangeSet operator |(DateRangeSet left, DateRange right) => Argument.NotNull(left).Union(Argument.NotNull(right));
 
     /// <inheritdoc cref="IRangeSetOperations{TSet}.op_BitwiseOr(TSet,TSet)"/>
-    public static DateRangeSet operator |(DateRangeSet left, DateRangeSet right) => left.Union(right);
+    public static DateRangeSet operator |(DateRangeSet left, DateRangeSet right) => Argument.NotNull(left).Union(Argument.NotNull(right));
 
     /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.Intersect(TRange)"/>
-    public DateRangeSet Intersect(DateRange other) => Wrap(_core.Intersect(other));
+    public DateRangeSet Intersect(DateRange other) => Wrap(_core.Intersect(Argument.NotNull(other)));
 
     /// <inheritdoc cref="IRangeSetOperations{TSet}.Intersect(TSet)"/>
-    public DateRangeSet Intersect(DateRangeSet other) => Wrap(_core.Intersect(other._core), other);
+    public DateRangeSet Intersect(DateRangeSet other) => Wrap(_core.Intersect(Argument.NotNull(other)._core), other);
 
     /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.op_BitwiseAnd(TSet,TRange)"/>
-    public static DateRangeSet operator &(DateRangeSet left, DateRange right) => left.Intersect(right);
+    public static DateRangeSet operator &(DateRangeSet left, DateRange right) => Argument.NotNull(left).Intersect(Argument.NotNull(right));
 
     /// <inheritdoc cref="IRangeSetOperations{TSet}.op_BitwiseAnd(TSet,TSet)"/>
-    public static DateRangeSet operator &(DateRangeSet left, DateRangeSet right) => left.Intersect(right);
+    public static DateRangeSet operator &(DateRangeSet left, DateRangeSet right) => Argument.NotNull(left).Intersect(Argument.NotNull(right));
 
     /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.Except(TRange)"/>
-    public DateRangeSet Except(DateRange other) => Wrap(_core.Except(other));
+    public DateRangeSet Except(DateRange other) => Wrap(_core.Except(Argument.NotNull(other)));
 
     /// <inheritdoc cref="IRangeSetOperations{TSet}.Except(TSet)"/>
-    public DateRangeSet Except(DateRangeSet other) => Wrap(_core.Except(other._core), other);
+    public DateRangeSet Except(DateRangeSet other) => Wrap(_core.Except(Argument.NotNull(other)._core), other);
 
     /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.op_Subtraction(TSet,TRange)"/>
-    public static DateRangeSet operator -(DateRangeSet left, DateRange right) => left.Except(right);
+    public static DateRangeSet operator -(DateRangeSet left, DateRange right) => Argument.NotNull(left).Except(Argument.NotNull(right));
 
     /// <inheritdoc cref="IRangeSetOperations{TSet}.op_Subtraction(TSet,TSet)"/>
-    public static DateRangeSet operator -(DateRangeSet left, DateRangeSet right) => left.Except(right);
+    public static DateRangeSet operator -(DateRangeSet left, DateRangeSet right) => Argument.NotNull(left).Except(Argument.NotNull(right));
 
     /// <inheritdoc cref="IRangeSetOperations{TSet}.Complement"/>
     public DateRangeSet Complement() => Wrap(_core.Complement());
@@ -227,7 +227,7 @@ public sealed class DateRangeSet
     public DateRangeSet Gaps() => Wrap(_core.Gaps());
 
     /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.Gaps(TRange)"/>
-    public DateRangeSet Gaps(DateRange window) => Wrap(_core.Gaps(window));
+    public DateRangeSet Gaps(DateRange window) => Wrap(_core.Gaps(Argument.NotNull(window)));
 
     /// <inheritdoc cref="IRangeSet{TRange,T}.Merge"/>
     public DateRange Merge() => _core.Merge();

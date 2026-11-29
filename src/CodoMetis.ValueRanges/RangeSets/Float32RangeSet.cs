@@ -189,40 +189,40 @@ public sealed class Float32RangeSet
     // -------------------------------------------------------------------------
 
     /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.Union(TRange)"/>
-    public Float32RangeSet Union(Float32Range other) => Wrap(_core.Union(other));
+    public Float32RangeSet Union(Float32Range other) => Wrap(_core.Union(Argument.NotNull(other)));
 
     /// <inheritdoc cref="IRangeSetOperations{TSet}.Union(TSet)"/>
-    public Float32RangeSet Union(Float32RangeSet other) => Wrap(_core.Union(other._core), other);
+    public Float32RangeSet Union(Float32RangeSet other) => Wrap(_core.Union(Argument.NotNull(other)._core), other);
 
     /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.op_BitwiseOr(TSet,TRange)"/>
-    public static Float32RangeSet operator |(Float32RangeSet left, Float32Range right) => left.Union(right);
+    public static Float32RangeSet operator |(Float32RangeSet left, Float32Range right) => Argument.NotNull(left).Union(Argument.NotNull(right));
 
     /// <inheritdoc cref="IRangeSetOperations{TSet}.op_BitwiseOr(TSet,TSet)"/>
-    public static Float32RangeSet operator |(Float32RangeSet left, Float32RangeSet right) => left.Union(right);
+    public static Float32RangeSet operator |(Float32RangeSet left, Float32RangeSet right) => Argument.NotNull(left).Union(Argument.NotNull(right));
 
     /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.Intersect(TRange)"/>
-    public Float32RangeSet Intersect(Float32Range other) => Wrap(_core.Intersect(other));
+    public Float32RangeSet Intersect(Float32Range other) => Wrap(_core.Intersect(Argument.NotNull(other)));
 
     /// <inheritdoc cref="IRangeSetOperations{TSet}.Intersect(TSet)"/>
-    public Float32RangeSet Intersect(Float32RangeSet other) => Wrap(_core.Intersect(other._core), other);
+    public Float32RangeSet Intersect(Float32RangeSet other) => Wrap(_core.Intersect(Argument.NotNull(other)._core), other);
 
     /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.op_BitwiseAnd(TSet,TRange)"/>
-    public static Float32RangeSet operator &(Float32RangeSet left, Float32Range right) => left.Intersect(right);
+    public static Float32RangeSet operator &(Float32RangeSet left, Float32Range right) => Argument.NotNull(left).Intersect(Argument.NotNull(right));
 
     /// <inheritdoc cref="IRangeSetOperations{TSet}.op_BitwiseAnd(TSet,TSet)"/>
-    public static Float32RangeSet operator &(Float32RangeSet left, Float32RangeSet right) => left.Intersect(right);
+    public static Float32RangeSet operator &(Float32RangeSet left, Float32RangeSet right) => Argument.NotNull(left).Intersect(Argument.NotNull(right));
 
     /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.Except(TRange)"/>
-    public Float32RangeSet Except(Float32Range other) => Wrap(_core.Except(other));
+    public Float32RangeSet Except(Float32Range other) => Wrap(_core.Except(Argument.NotNull(other)));
 
     /// <inheritdoc cref="IRangeSetOperations{TSet}.Except(TSet)"/>
-    public Float32RangeSet Except(Float32RangeSet other) => Wrap(_core.Except(other._core), other);
+    public Float32RangeSet Except(Float32RangeSet other) => Wrap(_core.Except(Argument.NotNull(other)._core), other);
 
     /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.op_Subtraction(TSet,TRange)"/>
-    public static Float32RangeSet operator -(Float32RangeSet left, Float32Range right) => left.Except(right);
+    public static Float32RangeSet operator -(Float32RangeSet left, Float32Range right) => Argument.NotNull(left).Except(Argument.NotNull(right));
 
     /// <inheritdoc cref="IRangeSetOperations{TSet}.op_Subtraction(TSet,TSet)"/>
-    public static Float32RangeSet operator -(Float32RangeSet left, Float32RangeSet right) => left.Except(right);
+    public static Float32RangeSet operator -(Float32RangeSet left, Float32RangeSet right) => Argument.NotNull(left).Except(Argument.NotNull(right));
 
     /// <inheritdoc cref="IRangeSetOperations{TSet}.Complement"/>
     public Float32RangeSet Complement() => Wrap(_core.Complement());
@@ -231,7 +231,7 @@ public sealed class Float32RangeSet
     public Float32RangeSet Gaps() => Wrap(_core.Gaps());
 
     /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.Gaps(TRange)"/>
-    public Float32RangeSet Gaps(Float32Range window) => Wrap(_core.Gaps(window));
+    public Float32RangeSet Gaps(Float32Range window) => Wrap(_core.Gaps(Argument.NotNull(window)));
 
     /// <inheritdoc cref="IRangeSet{TRange,T}.Merge"/>
     public Float32Range Merge() => _core.Merge();

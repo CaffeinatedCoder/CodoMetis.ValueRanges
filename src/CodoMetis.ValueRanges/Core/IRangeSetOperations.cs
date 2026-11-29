@@ -134,6 +134,7 @@ public interface IRangeSetOperations<TSet> : IEquatable<TSet>, IComparable<TSet>
     /// sorted stream in O(n + m) (rather than re-sorting the concatenation), then the
     /// greedy neighbour-merge runs once over the merged stream.
     /// </remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="other"/> is <see langword="null"/>.</exception>
     TSet Union(TSet other);
 
     /// <summary>
@@ -142,6 +143,7 @@ public interface IRangeSetOperations<TSet> : IEquatable<TSet>, IComparable<TSet>
     /// <param name="left">The set to add to.</param>
     /// <param name="right">The set to combine with.</param>
     /// <returns>A normalized set containing every value of both sets.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="left"/> or <paramref name="right"/> is <see langword="null"/>.</exception>
     static abstract TSet operator |(TSet left, TSet right);
 
     /// <summary>
@@ -158,6 +160,7 @@ public interface IRangeSetOperations<TSet> : IEquatable<TSet>, IComparable<TSet>
     /// real gaps of whichever input advanced — so the private constructor is used directly,
     /// skipping the re-normalization that <see cref="IRangeSetFactory{TSet,TRange,T}.From(IEnumerable{TRange})"/> would perform.
     /// </remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="other"/> is <see langword="null"/>.</exception>
     TSet Intersect(TSet other);
 
     /// <summary>
@@ -166,6 +169,7 @@ public interface IRangeSetOperations<TSet> : IEquatable<TSet>, IComparable<TSet>
     /// <param name="left">The set to intersect.</param>
     /// <param name="right">The set to intersect with.</param>
     /// <returns>A normalized set containing the values common to both sets.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="left"/> or <paramref name="right"/> is <see langword="null"/>.</exception>
     static abstract TSet operator &(TSet left, TSet right);
 
     /// <summary>
@@ -183,6 +187,7 @@ public interface IRangeSetOperations<TSet> : IEquatable<TSet>, IComparable<TSet>
     /// O(|other| · normalization) cost of subtracting one element at a time and
     /// re-normalizing after each step.
     /// </remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="other"/> is <see langword="null"/>.</exception>
     TSet Except(TSet other);
 
     /// <summary>
@@ -191,6 +196,7 @@ public interface IRangeSetOperations<TSet> : IEquatable<TSet>, IComparable<TSet>
     /// <param name="left">The set to subtract from.</param>
     /// <param name="right">The set to subtract.</param>
     /// <returns>A normalized set of the remaining pieces.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="left"/> or <paramref name="right"/> is <see langword="null"/>.</exception>
     static abstract TSet operator -(TSet left, TSet right);
 
     /// <summary>

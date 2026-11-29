@@ -110,6 +110,11 @@ predicates follow the same rule in a query, though in memory they throw for a `n
 nullable column read with `.Value`.
 `CompareTo` keeps its own rule for a NULL column ([Sort ranges](ranges.md#sort-ranges)).
 
+The methods that return a range or a set are different. In a query, `Intersect`, `Gap`, `Merge`, `Union` and `Except` give NULL when the column or the range you pass is NULL.
+In memory there is no range to return, so they throw `ArgumentNullException` for a `null` range.
+When you run the same expression over loaded rows, check the column first:
+`b.Period is null ? null : b.Period.Intersect(other)`.
+
 ### Read bounds, merge ranges and aggregate
 
 Since v4 you can also read bounds, merge ranges, aggregate per group and compare multiranges:

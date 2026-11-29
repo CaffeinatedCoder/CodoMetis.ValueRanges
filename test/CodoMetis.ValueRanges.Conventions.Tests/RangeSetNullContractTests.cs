@@ -74,13 +74,13 @@ public sealed class RangeSetNullContractTests
               + "overload refuses it. The two construction paths must agree.");
         }
 
-        // The extensions that build a set from the range they are called on. Throws, not
-        // ThrowsExactly: #350 turns a null receiver into ArgumentNullException, which is one.
-        Assert.Throws<ArgumentException>(
+        // The extensions that build a set from the range they are called on refuse a null one before
+        // it reaches From (#350); RangeNullValueContractTests holds every operand and the parameter named.
+        Assert.ThrowsExactly<ArgumentNullException>(
             () => RangeExtensions.Union<TRange, T, TSet>(missing, finite),
             $"{name}: Union on a null range built a set holding null.");
 
-        Assert.Throws<ArgumentException>(
+        Assert.ThrowsExactly<ArgumentNullException>(
             () => RangeExtensions.Except<TRange, T, TSet>(missing, finite),
             $"{name}: Except on a null range built a set holding null.");
     }

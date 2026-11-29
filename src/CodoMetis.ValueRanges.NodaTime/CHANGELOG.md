@@ -8,6 +8,7 @@ covers all four packages, which share one version number and release together.
 ### Breaking
 
 - Ranges: `LocalDateRangeSet`, `LocalDateTimeRangeSet`, `InstantRangeSet` and `YearMonthRangeSet` are the range sets of the NodaTime ranges, where they were `RangeSet<LocalDateRange, LocalDate>` and its three siblings. Replace `RangeSet<(\w+)Range, [\w.]+>` with `$1RangeSet`; literals and JSON are unchanged ([Migration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#rename-rangesettrange-t-to-the-ranges-own-set-type)).
+- Ranges: the set operations and operators of `LocalDateRangeSet`, `LocalDateTimeRangeSet`, `InstantRangeSet` and `YearMonthRangeSet` throw `ArgumentNullException` for a `null` range or set. They threw `NullReferenceException` or `ArgumentException`. The combining methods of the NodaTime ranges follow the core package ([#350](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/350), [Migration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#guard-the-combining-methods-against-a-null-range)).
 
 ### Fixed
 

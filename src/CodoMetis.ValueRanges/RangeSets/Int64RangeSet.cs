@@ -185,40 +185,40 @@ public sealed class Int64RangeSet
     // -------------------------------------------------------------------------
 
     /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.Union(TRange)"/>
-    public Int64RangeSet Union(Int64Range other) => Wrap(_core.Union(other));
+    public Int64RangeSet Union(Int64Range other) => Wrap(_core.Union(Argument.NotNull(other)));
 
     /// <inheritdoc cref="IRangeSetOperations{TSet}.Union(TSet)"/>
-    public Int64RangeSet Union(Int64RangeSet other) => Wrap(_core.Union(other._core), other);
+    public Int64RangeSet Union(Int64RangeSet other) => Wrap(_core.Union(Argument.NotNull(other)._core), other);
 
     /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.op_BitwiseOr(TSet,TRange)"/>
-    public static Int64RangeSet operator |(Int64RangeSet left, Int64Range right) => left.Union(right);
+    public static Int64RangeSet operator |(Int64RangeSet left, Int64Range right) => Argument.NotNull(left).Union(Argument.NotNull(right));
 
     /// <inheritdoc cref="IRangeSetOperations{TSet}.op_BitwiseOr(TSet,TSet)"/>
-    public static Int64RangeSet operator |(Int64RangeSet left, Int64RangeSet right) => left.Union(right);
+    public static Int64RangeSet operator |(Int64RangeSet left, Int64RangeSet right) => Argument.NotNull(left).Union(Argument.NotNull(right));
 
     /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.Intersect(TRange)"/>
-    public Int64RangeSet Intersect(Int64Range other) => Wrap(_core.Intersect(other));
+    public Int64RangeSet Intersect(Int64Range other) => Wrap(_core.Intersect(Argument.NotNull(other)));
 
     /// <inheritdoc cref="IRangeSetOperations{TSet}.Intersect(TSet)"/>
-    public Int64RangeSet Intersect(Int64RangeSet other) => Wrap(_core.Intersect(other._core), other);
+    public Int64RangeSet Intersect(Int64RangeSet other) => Wrap(_core.Intersect(Argument.NotNull(other)._core), other);
 
     /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.op_BitwiseAnd(TSet,TRange)"/>
-    public static Int64RangeSet operator &(Int64RangeSet left, Int64Range right) => left.Intersect(right);
+    public static Int64RangeSet operator &(Int64RangeSet left, Int64Range right) => Argument.NotNull(left).Intersect(Argument.NotNull(right));
 
     /// <inheritdoc cref="IRangeSetOperations{TSet}.op_BitwiseAnd(TSet,TSet)"/>
-    public static Int64RangeSet operator &(Int64RangeSet left, Int64RangeSet right) => left.Intersect(right);
+    public static Int64RangeSet operator &(Int64RangeSet left, Int64RangeSet right) => Argument.NotNull(left).Intersect(Argument.NotNull(right));
 
     /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.Except(TRange)"/>
-    public Int64RangeSet Except(Int64Range other) => Wrap(_core.Except(other));
+    public Int64RangeSet Except(Int64Range other) => Wrap(_core.Except(Argument.NotNull(other)));
 
     /// <inheritdoc cref="IRangeSetOperations{TSet}.Except(TSet)"/>
-    public Int64RangeSet Except(Int64RangeSet other) => Wrap(_core.Except(other._core), other);
+    public Int64RangeSet Except(Int64RangeSet other) => Wrap(_core.Except(Argument.NotNull(other)._core), other);
 
     /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.op_Subtraction(TSet,TRange)"/>
-    public static Int64RangeSet operator -(Int64RangeSet left, Int64Range right) => left.Except(right);
+    public static Int64RangeSet operator -(Int64RangeSet left, Int64Range right) => Argument.NotNull(left).Except(Argument.NotNull(right));
 
     /// <inheritdoc cref="IRangeSetOperations{TSet}.op_Subtraction(TSet,TSet)"/>
-    public static Int64RangeSet operator -(Int64RangeSet left, Int64RangeSet right) => left.Except(right);
+    public static Int64RangeSet operator -(Int64RangeSet left, Int64RangeSet right) => Argument.NotNull(left).Except(Argument.NotNull(right));
 
     /// <inheritdoc cref="IRangeSetOperations{TSet}.Complement"/>
     public Int64RangeSet Complement() => Wrap(_core.Complement());
@@ -227,7 +227,7 @@ public sealed class Int64RangeSet
     public Int64RangeSet Gaps() => Wrap(_core.Gaps());
 
     /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.Gaps(TRange)"/>
-    public Int64RangeSet Gaps(Int64Range window) => Wrap(_core.Gaps(window));
+    public Int64RangeSet Gaps(Int64Range window) => Wrap(_core.Gaps(Argument.NotNull(window)));
 
     /// <inheritdoc cref="IRangeSet{TRange,T}.Merge"/>
     public Int64Range Merge() => _core.Merge();
