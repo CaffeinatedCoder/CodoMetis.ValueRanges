@@ -69,7 +69,7 @@ public interface IValueSetFactory<TSet, T> : ISpanParsable<TSet>, IFormattable
     /// decimal range interpolated as <c>[1,5,2)</c>, which parses back as <c>[1,52)</c>.
     /// </remarks>
     virtual static string FormatValue(T value, string? format, IFormatProvider? provider)
-        => value is IFormattable f ? f.ToString(format, provider ?? CultureInfo.InvariantCulture) : value.ToString()!;
+        => value is IFormattable f ? f.ToString(format, provider ?? CultureInfo.InvariantCulture) : Convert.ToString(value, CultureInfo.InvariantCulture)!;
 
     /// <summary>
     /// A last-resort element converter for JSON, used only when

@@ -57,7 +57,7 @@
     "class": "LiteralCultureContractTests",
     "project": "CodoMetis.ValueRanges.Conventions.Tests",
     "kind": "metamorphic",
-    "against": "the invariant literal under five current cultures, for every discovered type and shape"
+    "against": "the invariant literal under six current cultures, for every discovered type and shape"
   },
   {
     "class": "LiteralProviderContractTests",
@@ -303,7 +303,7 @@
     "class": "CultureEntryPointProbeTests",
     "project": "CodoMetis.ValueRanges.Conventions.Tests",
     "kind": "metamorphic",
-    "against": "the invariant culture's reading and writing, for every discovered range, multirange and set type × twelve read and five write entry points with no host (Parse, TryParse, TypeConverter, configuration binding, JSON, interpolation) × four current cultures (test/oracles/axes.md)"
+    "against": "the invariant culture's reading and writing, for every discovered range, multirange and set type × twelve read and five write entry points with no host (Parse, TryParse, TypeConverter, configuration binding, JSON, interpolation) × five current cultures (test/oracles/axes.md)"
   },
   {
     "class": "HostCultureProbeTests",
@@ -544,5 +544,17 @@
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests",
     "kind": "exception",
     "against": "the documented rejections of a collation that may not compare bytes on a string set comparison: on the set column when the model is built, EF.Functions.Collate over the set, and a value compared with the set under its column's collation or EF.Functions.Collate, directly, through a derived table's or a set operation's column, a concatenation or a CASE result, on the runtime model; a byte-order collation, an explicit \"C\" and a CASE that only tests the column translate"
+  },
+  {
+    "class": "MessageCultureTests",
+    "project": "CodoMetis.ValueRanges.Tests",
+    "kind": "metamorphic",
+    "against": "the exception and message under the invariant culture, for Shift and Expand onto the infinity sentinel and a Split period that does not hold its day, under ar-SA, th-TH, fa-IR, de-DE and sv-SE"
+  },
+  {
+    "class": "SqlTextCultureTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests",
+    "kind": "metamorphic",
+    "against": "the message DateRange.IsoWeek over a column raises in SQL, translated under ar-SA, th-TH, fa-IR, de-DE and sv-SE, each as a query shape of its own so none comes from EF Core's cache"
   }
 ]

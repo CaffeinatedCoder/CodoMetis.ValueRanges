@@ -19,8 +19,11 @@ namespace CodoMetis.ValueRanges.Conventions.Tests;
 [TestClass]
 public sealed class LiteralCultureContractTests
 {
-    /// <summary>Comma decimal separator; U+2212 minus; Arabic decimal separator and bidi marks; a non-Gregorian calendar.</summary>
-    private static readonly string[] Cultures = ["de-DE", "sv-SE", "fa-IR", "th-TH"];
+    /// <summary>
+    /// Comma decimal separator; U+2212 minus; Arabic decimal separator and bidi marks; a non-Gregorian
+    /// calendar; a calendar that covers 1900 to 2077 only and throws for a date outside it (#552).
+    /// </summary>
+    private static readonly string[] Cultures = ["de-DE", "sv-SE", "fa-IR", "th-TH", "ar-SA"];
 
     [TestMethod]
     public void EveryRangeShape_FormatsTheInvariantLiteral_InAnyCurrentCulture()

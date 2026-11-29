@@ -216,7 +216,7 @@ internal static class FloatLiteral
             }
         }
 
-        throw new InvalidOperationException($"No {maxDigits}-digit decimal reads back as {shortest}.");
+        throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture, $"No {maxDigits}-digit decimal reads back as {shortest}."));
     }
 
     private static int SignificantDigits(string shortest)

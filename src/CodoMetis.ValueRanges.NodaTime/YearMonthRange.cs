@@ -58,7 +58,7 @@ public abstract partial record YearMonthRange
         => value.Calendar == CalendarSystem.Iso
                ? value
                : throw new ArgumentException(
-                     $"YearMonthRange bounds must be in the ISO calendar; got {value} ({value.Calendar}). "
+                     $"YearMonthRange bounds must be in the ISO calendar; got {NodaPatterns.YearMonth.Format(value)} ({value.Calendar.Id}). "
                    + "A non-ISO year-month spans parts of two ISO months and has no lossless ISO equivalent.");
 
     /// <summary>

@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
 
 /// <summary>
@@ -15,7 +17,7 @@ internal static class FiniteFloat
         => double.IsFinite(value)
                ? value
                : throw new ArgumentException(
-                     $"float8range, float8multirange and double precision[] operands are finite numbers only; got {value}. "
+                     $"float8range, float8multirange and double precision[] operands are finite numbers only; got {value.ToString(CultureInfo.InvariantCulture)}. "
                    + "Float64Range and Float64Set hold no NaN or infinity, so no query over them can be answered for one.",
                      nameof(value));
 
@@ -23,7 +25,7 @@ internal static class FiniteFloat
         => float.IsFinite(value)
                ? value
                : throw new ArgumentException(
-                     $"float4range, float4multirange and real[] operands are finite numbers only; got {value}. "
+                     $"float4range, float4multirange and real[] operands are finite numbers only; got {value.ToString(CultureInfo.InvariantCulture)}. "
                    + "Float32Range and Float32Set hold no NaN or infinity, so no query over them can be answered for one.",
                      nameof(value));
 }

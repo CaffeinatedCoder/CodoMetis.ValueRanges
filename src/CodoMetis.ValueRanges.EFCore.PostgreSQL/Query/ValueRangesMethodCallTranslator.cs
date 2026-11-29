@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Linq.Expressions;
 using System.Reflection;
 using CodoMetis.ValueRanges.Core;
@@ -31,6 +32,11 @@ internal sealed class ValueRangesMethodCallTranslator(
 ) : IMethodCallTranslator
 {
     // -- RangeExtensions query operations: extension<T>(IRange<T>) --
+
+    // The last day a date holds, as SQL text. Written once with the invariant culture: formatted with
+    // the current one it is outside ar-SA's calendar, which threw during translation, and th-TH wrote
+    // 10542-12-31 into SQL that EF Core then cached for every culture (#552).
+    private static readonly string LastDayText = DateOnly.MaxValue.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     private static readonly MethodInfo ContainsValueMethod = GetExtensionMethod(
         nameof(RangeExtensions.Contains), method => method.GetParameters()[1].ParameterType.IsGenericParameter);
@@ -734,7 +740,7 @@ internal sealed class ValueRangesMethodCallTranslator(
             "IsoWeek" when Takes(method, typeof(int), typeof(int))
                 => OfParts(definition, MondayOf(operands[0], operands[1], name, definition), Interval(weeks: 1),
                            Both(Is(0, 1), Is(1, 1)), Both(Is(0, 9999), Is(1, 52)),
-                           Raise([$"{name}: week ", Text(operands[1]), " of ", Text(operands[0]), $" ends after {DateOnly.MaxValue:yyyy-MM-dd}"], date, ElementMapping(definition))),
+                           Raise([$"{name}: week ", Text(operands[1]), " of ", Text(operands[0]), $" ends after {LastDayText}"], date, ElementMapping(definition))),
             _ => throw MissingArm.For(method)
         };
 
@@ -777,7 +783,7 @@ internal sealed class ValueRangesMethodCallTranslator(
                 new CaseWhenClause(
                     inLast,
                     last is null
-                        ? Raise([$"{name}: the week of ", Text(value), $" ends after {DateOnly.MaxValue:yyyy-MM-dd}"], definition.ElementClrType, mapping)
+                        ? Raise([$"{name}: the week of ", Text(value), $" ends after {LastDayText}"], definition.ElementClrType, mapping)
                         : sqlExpressionFactory.Constant(last.End, mapping)),
                 new CaseWhenClause(inFirst, sqlExpressionFactory.Constant(first.End, mapping))
             ],
@@ -879,7 +885,7 @@ internal sealed class ValueRangesMethodCallTranslator(
                         sqlExpressionFactory.LessThanOrEqual(year, Int(DateOnly.MaxValue.Year))),
                     year)
             ],
-            Raise([$"{name}: the year ", Text(year), $" is outside {DateOnly.MinValue.Year} to {DateOnly.MaxValue.Year}"], typeof(int), IntMapping));
+            Raise([$"{name}: the year ", Text(year), string.Create(CultureInfo.InvariantCulture, $" is outside {DateOnly.MinValue.Year} to {DateOnly.MaxValue.Year}")], typeof(int), IntMapping));
 
     /// <summary><c>quarter * 3 - 2</c>, a month outside 1 to 12 for every quarter outside 1 to 4, which <c>make_date</c> refuses.</summary>
     private SqlExpression FirstMonthOf(SqlExpression quarter)
@@ -894,7 +900,8 @@ internal sealed class ValueRangesMethodCallTranslator(
     /// <summary><c>'1 month -1 day'::interval</c> and the like: a period's length less the day that ends it.</summary>
     private SqlExpression Interval(int years = 0, int months = 0, int weeks = 0)
     {
-        var length = years > 0 ? $"{years} year" : months > 0 ? $"{months} month" : $"{weeks} week";
+        var (count, unit) = years > 0 ? (years, "year") : months > 0 ? (months, "month") : (weeks, "week");
+        var length        = string.Create(CultureInfo.InvariantCulture, $"{count} {unit}");
         return sqlExpressionFactory.Convert(
             sqlExpressionFactory.Constant($"{length} -1 day", TextMapping), typeof(TimeSpan),
             typeMappingSource.FindMapping(typeof(TimeSpan), "interval"));

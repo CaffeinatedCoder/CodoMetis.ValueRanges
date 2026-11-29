@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Linq.Expressions;
 using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Infrastructure;
 using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
@@ -703,7 +704,7 @@ internal static class ValueSetSqlGuard
             SqlExpression source, Func<ColumnExpression, SqlExpression>? filter, bool canonical, ISetTypeDefinition definition,
             SqlFunctionExpression placeholder)
         {
-            var alias          = "vr" + _aliases++;
+            var alias          = "vr" + (_aliases++).ToString(CultureInfo.InvariantCulture);
             var elementMapping = definition.ElementTypeMapping
                               ?? typeMappingSource.FindMapping(definition.ElementClrType, definition.ElementStoreType);
             var x              = new ColumnExpression("x", alias, definition.ElementClrType, elementMapping, nullable: true);
@@ -783,7 +784,7 @@ internal static class ValueSetSqlGuard
                 ? foundRange
                 : throw new InvalidOperationException($"No range set type is registered for '{placeholder.Type}'.");
 
-            var alias          = "vr" + _aliases++;
+            var alias          = "vr" + (_aliases++).ToString(CultureInfo.InvariantCulture);
             var elementMapping = set.ElementTypeMapping ?? typeMappingSource.FindMapping(set.ElementClrType, set.ElementStoreType);
             var x              = new ColumnExpression("x", alias, set.ElementClrType, elementMapping, nullable: true);
 
@@ -928,7 +929,7 @@ internal static class ValueSetSqlGuard
                 : throw new InvalidOperationException($"No value set type is registered for '{counted.Type}'.");
 
             var set            = Multiset(counted);
-            var alias          = "vr" + _aliases++;
+            var alias          = "vr" + (_aliases++).ToString(CultureInfo.InvariantCulture);
             var elementMapping = definition.ElementTypeMapping
                               ?? typeMappingSource.FindMapping(definition.ElementClrType, definition.ElementStoreType);
             var x              = new ColumnExpression("x", alias, definition.ElementClrType, elementMapping, nullable: true);

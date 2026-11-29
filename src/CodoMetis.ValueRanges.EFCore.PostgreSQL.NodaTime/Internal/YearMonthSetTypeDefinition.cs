@@ -3,6 +3,7 @@ using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Storage;
 using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.NodaTime.Storage;
 using Microsoft.EntityFrameworkCore.Storage;
 using NodaTime;
+using NodaTime.Text;
 
 namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.NodaTime.Internal;
 // EF1001 here is EF's analyzer reading CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal
@@ -24,14 +25,14 @@ internal sealed class YearMonthSetTypeDefinition : ISetTypeDefinition
         => element.Calendar == CalendarSystem.Iso
                ? element.OnDayOfMonth(1)
                : throw new ArgumentException(
-                     $"YearMonthSet elements must be in the ISO calendar; got {element} ({element.Calendar}). "
+                     $"YearMonthSet elements must be in the ISO calendar; got {YearMonthPattern.Iso.Format(element)} ({element.Calendar.Id}). "
                    + "A non-ISO year-month spans parts of two ISO months and has no lossless ISO equivalent.");
 
     internal static YearMonth FromPrimitive(LocalDate primitive)
         => primitive.Day == 1
                ? primitive.ToYearMonth()
                : throw new InvalidOperationException(
-                     $"A YearMonthSet column must hold first-of-month dates; got {primitive}. "
+                     $"A YearMonthSet column must hold first-of-month dates; got {LocalDatePattern.Iso.Format(primitive)}. "
                    + "The stored array is corrupt for this mapping.");
 
     public Type SetClrType => typeof(YearMonthSet);

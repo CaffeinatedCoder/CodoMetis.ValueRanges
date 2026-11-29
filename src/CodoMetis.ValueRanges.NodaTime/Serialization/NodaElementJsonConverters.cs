@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using CodoMetis.ValueRanges.Core;
@@ -60,7 +61,7 @@ internal sealed class IsoCalendarElementJsonConverter<TSet, T>(Func<T, CalendarS
         var calendar = calendarOf(value);
         if (calendar != CalendarSystem.Iso)
             throw new ArgumentException(
-                $"{typeof(T).Name} values must use the ISO calendar to be serialized; got {value} in the {calendar.Id} "
+                $"{typeof(T).Name} values must use the ISO calendar to be serialized; got {TSet.FormatValue(value, null, CultureInfo.InvariantCulture)} in the {calendar.Id} "
               + "calendar. Its ISO 8601 text would spell the fields of that calendar and read back as a different "
               + $"{typeof(T).Name}. Convert it first with WithCalendar(CalendarSystem.Iso).",
                 nameof(value));

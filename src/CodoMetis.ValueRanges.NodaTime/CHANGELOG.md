@@ -9,6 +9,10 @@ covers all four packages, which share one version number and release together.
 
 - Ranges: `LocalDateRangeSet`, `LocalDateTimeRangeSet`, `InstantRangeSet` and `YearMonthRangeSet` are the range sets of the NodaTime ranges, where they were `RangeSet<LocalDateRange, LocalDate>` and its three siblings. Replace `RangeSet<(\w+)Range, [\w.]+>` with `$1RangeSet`; literals and JSON are unchanged ([Migration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#rename-rangesettrange-t-to-the-ranges-own-set-type)).
 
+### Fixed
+
+- Ranges: the messages of `ToYearMonthRange`, `Split`, `Shift` and `Expand`, and the one for a non-ISO date in JSON, name a date as ISO text, `2026-01-02`. They wrote it in the current culture's long date pattern and words ([#552](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/552)).
+
 ## [11.0.0-preview.1] — 2026-11-28
 
 The first preview of the 11 line: the same public API as 10.4.0, on .NET 11. The 10.x line stays on .NET 10.

@@ -286,7 +286,7 @@ DocFX from the Markdown files as they are, so you edit `docs/` as usual and noth
 An oracle test checks the library against an independent answer over generated cases instead of a
 hand-written expectation: set theory over every representable range of a small universe
 (`SmallModelOracleTests`), PostgreSQL over every ordered pair of shapes (`ShapeMatrixParityTests`),
-the invariant literal under five cultures for every discovered type (`LiteralCultureContractTests`).
+the invariant literal under six cultures for every discovered type (`LiteralCultureContractTests`).
 [docs/oracles.md](docs/oracles.md) describes the machinery around them, which lives under
 `test/oracles/`:
 

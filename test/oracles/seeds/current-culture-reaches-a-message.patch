@@ -1,0 +1,31 @@
+Seed: a message and the SQL text of a raise format a date with the current culture: under ar-SA Shift onto the infinity sentinel throws ArgumentOutOfRangeException and DateRange.IsoWeek over a column does not translate, and under th-TH the raised SQL names the year 10542
+Oracles: MessageCultureTests, SqlTextCultureTests
+Fails: the Shift, Expand and timestamp rows (another exception under ar-SA, another message under the other four cultures); both IsoWeek overloads (no translation under ar-SA, 10542-12-31 under th-TH)
+History: shipped until 10.4.0 and 11.0.0-preview.1, found by the pre-release sweep before v11.0.0-preview.1 (#552)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs
+index 0ee8c4e..ea9d34b 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs
+@@ -36,7 +36,7 @@ internal sealed class ValueRangesMethodCallTranslator(
+     // The last day a date holds, as SQL text. Written once with the invariant culture: formatted with
+     // the current one it is outside ar-SA's calendar, which threw during translation, and th-TH wrote
+     // 10542-12-31 into SQL that EF Core then cached for every culture (#552).
+-    private static readonly string LastDayText = DateOnly.MaxValue.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
++    private static readonly string LastDayText = DateOnly.MaxValue.ToString("yyyy-MM-dd");
+ 
+     private static readonly MethodInfo ContainsValueMethod = GetExtensionMethod(
+         nameof(RangeExtensions.Contains), method => method.GetParameters()[1].ParameterType.IsGenericParameter);
+diff --git a/src/CodoMetis.ValueRanges/Internals/RangeArithmetic.cs b/src/CodoMetis.ValueRanges/Internals/RangeArithmetic.cs
+index 76a4679..0f1a29e 100644
+--- a/src/CodoMetis.ValueRanges/Internals/RangeArithmetic.cs
++++ b/src/CodoMetis.ValueRanges/Internals/RangeArithmetic.cs
+@@ -67,7 +67,7 @@ internal static class RangeArithmetic
+         where T : struct, IComparable<T>, IEquatable<T>
+         => isInfinity(moved)
+                ? throw new OverflowException(
+-                   $"The moved bound would be {TRange.FormatValue(moved, null, CultureInfo.InvariantCulture)}, which stands for PostgreSQL's infinity; a finite bound cannot move there.")
++                   $"The moved bound would be {moved}, which stands for PostgreSQL's infinity; a finite bound cannot move there.")
+                : moved;
+ 
+     /// <summary>

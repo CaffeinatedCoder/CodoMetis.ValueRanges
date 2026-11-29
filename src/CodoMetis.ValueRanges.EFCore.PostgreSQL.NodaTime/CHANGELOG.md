@@ -14,6 +14,10 @@ covers all four packages, which share one version number and release together.
 
 - EF Core: `ToRangeSet()` on `LocalDateSet` and `YearMonthSet` runs as SQL, so a set column can go under the range operators, as in `r.Holidays.ToRangeSet().IsContainedBy(r.Period)`. It gives the range set memory gives, and a `YearMonthSet` element covers its whole month ([Ask a range question of a set](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/efcore.md#ask-a-range-question-of-a-set-with-torangeset)).
 
+### Fixed
+
+- EF Core: the message for a `YearMonthSet` column that holds a day other than a first of the month names the day as ISO text, `2024-06-02`. It wrote it in the current culture's long date pattern and words ([#552](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/552)).
+
 ## [11.0.0-preview.1] — 2026-11-28
 
 The first preview of the 11 line: the same public API as 10.4.0, on .NET 11, EF Core 11 and Npgsql 11. The 10.x line stays on .NET 10.

@@ -55,15 +55,19 @@ internal static class RangeArithmetic
         where TRange : IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
         => Move<TRange, T>(range,
-                           value => lowerIsInfinity(value) ? value : Finite(lower(value), lowerIsInfinity),
-                           value => upperIsInfinity(value) ? value : Finite(upper(value), upperIsInfinity));
+                           value => lowerIsInfinity(value) ? value : Finite<TRange, T>(lower(value), lowerIsInfinity),
+                           value => upperIsInfinity(value) ? value : Finite<TRange, T>(upper(value), upperIsInfinity));
 
     // A finite bound stays finite: landing on the value that stands for an infinity is a move past
-    // the last finite value, and throws as one does.
-    private static T Finite<T>(T moved, Func<T, bool> isInfinity)
+    // the last finite value, and throws as one does. The message names the bound as its literal
+    // text: formatted with the current culture, 9999-12-31 is outside ar-SA's calendar, and that
+    // threw ArgumentOutOfRangeException in place of this exception (#552).
+    private static T Finite<TRange, T>(T moved, Func<T, bool> isInfinity)
+        where TRange : IRangeFactory<TRange, T>
+        where T : struct, IComparable<T>, IEquatable<T>
         => isInfinity(moved)
                ? throw new OverflowException(
-                   $"The moved bound would be {moved}, which stands for PostgreSQL's infinity; a finite bound cannot move there.")
+                   $"The moved bound would be {TRange.FormatValue(moved, null, CultureInfo.InvariantCulture)}, which stands for PostgreSQL's infinity; a finite bound cannot move there.")
                : moved;
 
     /// <summary>

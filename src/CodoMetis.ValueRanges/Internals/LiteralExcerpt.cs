@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace CodoMetis.ValueRanges.Internals;
 
 /// <summary>
@@ -17,7 +19,7 @@ internal static class LiteralExcerpt
     internal const int MaxLength = 64;
 
     internal static string Of(ReadOnlySpan<char> s)
-        => s.Length <= MaxLength ? s.ToString() : $"{s[..MaxLength]}… ({s.Length} characters)";
+        => s.Length <= MaxLength ? s.ToString() : string.Create(CultureInfo.InvariantCulture, $"{s[..MaxLength]}… ({s.Length} characters)");
 
     internal static string Of(string? s) => Of(s.AsSpan());
 }
