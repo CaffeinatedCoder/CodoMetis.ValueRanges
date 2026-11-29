@@ -4,14 +4,14 @@ Fails: the ragged rows of the malformed dimension decoration family for every va
 History: the 10.0.0 nested-empty reading (#128) as first written (#231)
 
 diff --git a/src/CodoMetis.ValueRanges/Internals/SetFormat.cs b/src/CodoMetis.ValueRanges/Internals/SetFormat.cs
-index 67e0810..0d4a755 100644
+index 7b803f9..ef4b442 100644
 --- a/src/CodoMetis.ValueRanges/Internals/SetFormat.cs
 +++ b/src/CodoMetis.ValueRanges/Internals/SetFormat.cs
-@@ -166,7 +166,7 @@ internal static class SetFormat
+@@ -167,7 +167,7 @@ internal static class SetFormat
                  if (s[position] == '}')
                  {
                      position++;
--                    return $"{count},{child}";
+-                    return string.Create(CultureInfo.InvariantCulture, $"{count},{child}");
 +                    return $"n,{child}";
                  }
  

@@ -14,6 +14,10 @@ covers all four packages, which share one version number and release together.
 
 - Ranges: `IRangeSet<TRange, T>`, `IRangeSetOperations<TSet>`, `IRangeSetFactory<TSet, TRange, T>` and `IRangeSetProducer<TRange, T, TSet>` let generic code read, combine and build any range set ([Generic code](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/ranges.md#write-code-that-works-for-any-range-set)).
 
+### Fixed
+
+- Ranges: `Shift` and `Expand` throw the documented `OverflowException` under every culture when a bound would land on the day that stands for infinity. Under `ar-SA` they threw `ArgumentOutOfRangeException`, because the message formatted the day with the current culture. A message now names a value as its literal text, `9999-12-30` ([#552](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/552)).
+
 ## [11.0.0-preview.1] — 2026-11-28
 
 The first preview of the 11 line: the same public API as 10.4.0, on .NET 11. The 10.x line stays on .NET 10.

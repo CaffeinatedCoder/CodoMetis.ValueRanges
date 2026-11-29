@@ -22,8 +22,9 @@ namespace CodoMetis.ValueRanges.Conventions.Tests;
 /// culture left alone. Neither sees an entry point that reaches for <see cref="CultureInfo.CurrentCulture"/>
 /// itself — a <c>Parse</c> with a null provider, a <see cref="TypeConverter"/> handed a null culture,
 /// configuration binding, a JSON converter. This class keeps the product: twelve read and five write entry
-/// points, through the union and the sealed variant, under four cultures that each break a different
-/// assumption (comma decimal separator, U+2212 minus, a Persian and a Buddhist calendar). The host entry
+/// points, through the union and the sealed variant, under five cultures that each break a different
+/// assumption (comma decimal separator, U+2212 minus, a Persian and a Buddhist calendar, and ar-SA's
+/// UmAlQura calendar, which covers 1900 to 2077 only and throws for a date outside it, #552). The host entry
 /// points (MVC, minimal APIs, <c>RequestLocalization</c>) are <c>HostCultureProbeTests</c> in the
 /// AspNetCore test project.
 /// </para>
@@ -38,7 +39,7 @@ namespace CodoMetis.ValueRanges.Conventions.Tests;
 public sealed class CultureEntryPointProbeTests
 {
     /// <summary>The culture axis: comma decimal separator; U+2212 minus; Persian calendar and Arabic separators; Buddhist calendar.</summary>
-    private static readonly string[] Cultures = ["de-DE", "sv-SE", "fa-IR", "th-TH"];
+    private static readonly string[] Cultures = ["de-DE", "sv-SE", "fa-IR", "th-TH", "ar-SA"];
 
     /// <summary>One row per discovered type; the row's label is the prefix every failure line and candidate row starts with.</summary>
     public sealed record ProbeRow(string Label, Func<List<string>, int> Sweep)
@@ -78,8 +79,8 @@ public sealed class CultureEntryPointProbeTests
         var failures = new List<string>();
         var checks   = row.Sweep(failures);
 
-        // Four cultures × at least two values × at least twelve entry points.
-        Assert.IsTrue(checks >= 96, $"{row}: only {checks} checks ran.");
+        // Five cultures × at least two values × at least twelve entry points.
+        Assert.IsTrue(checks >= 120, $"{row}: only {checks} checks ran.");
 
         Candidates.Verdict(nameof(CultureEntryPointProbeTests), failures,
             $"{row}: of {checks} checks, these disagree with the invariant literal", rowPrefix: row.Label + " ");

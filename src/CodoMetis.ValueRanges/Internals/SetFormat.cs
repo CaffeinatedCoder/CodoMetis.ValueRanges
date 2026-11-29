@@ -51,7 +51,7 @@ internal static class SetFormat
         {
             // A decoration names at least one element, and array_in refuses it on {} and {{}} alike.
             if (decorated)
-                throw new FormatException($"The input string '{LiteralExcerpt.Of(s)}' is empty but its dimension decoration names {declared} element(s).");
+                throw new FormatException(string.Create(CultureInfo.InvariantCulture, $"The input string '{LiteralExcerpt.Of(s)}' is empty but its dimension decoration names {declared} element(s)."));
             return TSet.Empty;
         }
 
@@ -73,8 +73,9 @@ internal static class SetFormat
 
         // array_in counts the elements as written, duplicates included, before the set deduplicates them.
         if (decorated && values.Count != declared)
-            throw new FormatException(
-                $"The input string '{LiteralExcerpt.Of(s)}' holds {values.Count} element(s) but its dimension decoration names {declared}.");
+            throw new FormatException(string.Create(
+                CultureInfo.InvariantCulture,
+                $"The input string '{LiteralExcerpt.Of(s)}' holds {values.Count} element(s) but its dimension decoration names {declared}."));
 
         // Routing through From re-canonicalizes, so unsorted or duplicated literals — e.g. an
         // array written by hand or by another tool — normalize on parse.
@@ -166,7 +167,7 @@ internal static class SetFormat
                 if (s[position] == '}')
                 {
                     position++;
-                    return $"{count},{child}";
+                    return string.Create(CultureInfo.InvariantCulture, $"{count},{child}");
                 }
 
                 if (s[position++] != ',') return null;

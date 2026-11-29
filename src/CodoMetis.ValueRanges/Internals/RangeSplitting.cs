@@ -1,3 +1,4 @@
+using System.Globalization;
 using CodoMetis.ValueRanges.Core;
 
 namespace CodoMetis.ValueRanges.Internals;
@@ -41,7 +42,7 @@ internal static class RangeSplitting
         if (range is IEmptyRange<T>) return [];
 
         var finite = Bounded<T>(range, "split");
-        return SplitWalk<TRange, T>(finite, FirstBoundary(finite, next), next);
+        return SplitWalk<TRange, T>(finite, FirstBoundary<TRange, T>(finite, next), next);
     }
 
     /// <summary>
@@ -56,7 +57,7 @@ internal static class RangeSplitting
         if (range is IEmptyRange<T>) return [];
 
         var finite = Bounded<T>(range, "enumerate");
-        return ValuesWalk(finite, FirstBoundary(finite, next), next);
+        return ValuesWalk(finite, FirstBoundary<TRange, T>(finite, next), next);
     }
 
     /// <summary>
@@ -113,12 +114,18 @@ internal static class RangeSplitting
             var piece = period(from);
             if (piece is not IFiniteRange<T> finite || !piece.Contains(from))
                 throw new ArgumentException(
-                    $"The period function returned {piece} for {from}; it must return a bounded range that holds the value it is given.",
+                    $"The period function returned {piece} for {Text<TRange, T>(from)}; it must return a bounded range that holds the value it is given.",
                     nameof(period));
 
             return TRange.NextValueAfter(finite.End);
         };
     }
+
+    // A value in a message is its literal text, never the current culture's (#552).
+    private static string Text<TRange, T>(T value)
+        where TRange : IRangeFactory<TRange, T>
+        where T : struct, IComparable<T>, IEquatable<T>
+        => TRange.FormatValue(value, null, CultureInfo.InvariantCulture);
 
     private static IFiniteRange<T> Bounded<T>(IRange<T> range, string verb)
         where T : struct, IComparable<T>, IEquatable<T>
@@ -127,14 +134,15 @@ internal static class RangeSplitting
                $"Cannot {verb} an unbounded range ('{range}'): the sequence would not terminate. "
              + "Intersect it with a bounded range first.");
 
-    private static T? FirstBoundary<T>(IFiniteRange<T> range, Boundary<T> next)
+    private static T? FirstBoundary<TRange, T>(IFiniteRange<T> range, Boundary<T> next)
+        where TRange : IRangeFactory<TRange, T>
         where T : struct, IComparable<T>, IEquatable<T>
     {
         var first = next(range.Start, 1);
         if (first is { } boundary && boundary.CompareTo(range.Start) <= 0)
             throw new ArgumentOutOfRangeException(
                 "step",
-                $"The step must move the start forward, and from {range.Start} it does not: it is zero or less, "
+                $"The step must move the start forward, and from {Text<TRange, T>(range.Start)} it does not: it is zero or less, "
               + "or too small for the element type to tell apart at that size (decimal near its maximum).");
 
         return first;
@@ -168,7 +176,7 @@ internal static class RangeSplitting
             to = next(from, checked(++n));
 
             if (to is { } after && after.CompareTo(from) <= 0)
-                throw new InvalidOperationException($"The step stopped moving forward at {from}.");
+                throw new InvalidOperationException($"The step stopped moving forward at {Text<TRange, T>(from)}.");
         }
     }
 
