@@ -900,9 +900,11 @@ A search and replace with a regular expression renames almost everything:
 |---|---|
 | `RangeSet<(\w+)Range, [\w.]+>` | `$1RangeSet` |
 
-Run it over your whole project, the EF Core migrations included. A migration's designer file and the
-model snapshot name the property type, so they need the rename to compile. The column types
-(`datemultirange`, `int4multirange`, …) are the same, so no new migration follows from it.
+Run it over your whole project. Your EF Core migrations and the model snapshot need no change. They
+name the column's provider type, such as `NpgsqlRange<DateOnly>[]`, and never the set type, in seed
+data too. The column types (`datemultirange`, `int4multirange`, …) are the same, so no new migration
+follows from the rename. A compiled model does name the set type, so generate it again
+(`dotnet ef dbcontext optimize`).
 
 What a set does is unchanged: the methods and operators, the literal (`{[1,3],[5,7]}`), the JSON
 text, the column type and the SQL of every query. `Union` and `Except` on two ranges return the new
@@ -1204,12 +1206,34 @@ WHERE tags <> ARRAY(SELECT x FROM unnest(tags) AS u(x) ORDER BY convert_to(x, 'U
   `bookings` and `tags` with your table and column.
 - **Check first whether you have such rows.** Run the statement's `WHERE` clause in a
   `SELECT count(*)`. Most data has none.
-- **A string set inside a JSON column needs no update.** It is stored as its literal and sorted
-  when it is read.
+- **A string set inside a JSON column is in the old order too.** See the next statement.
 - **In a query, the set operations on text now give the sorted set.** `GroupBy`, `Distinct`,
   `OrderBy`, a `Union` of queries, `Contains` over a list of several sets and an `ExecuteUpdate`
   value threw over a text `Union`, `Add`, `Intersect` or `Except`, and now run
   ([Combine sets with `Union`](efcore.md#combine-sets-with-union)).
+
+A string set inside a JSON column is stored as its literal, so a document 10.x wrote holds the old
+order as well. Loading sorts it, and in the database `==` is `false` in the same way until the
+document is rewritten. This statement rewrites the `Tags` property of a `jsonb` column `doc`, in the
+documents whose order changes:
+
+```sql
+UPDATE bookings
+SET doc = jsonb_set(doc, '{Tags}', to_jsonb(
+    ARRAY(SELECT x FROM unnest((doc #>> '{Tags}')::text[]) AS u(x) ORDER BY convert_to(x, 'UTF8'))::text))
+WHERE (doc #>> '{Tags}')::text[]
+   <> ARRAY(SELECT x FROM unnest((doc #>> '{Tags}')::text[]) AS u(x) ORDER BY convert_to(x, 'UTF8'));
+```
+
+- **Run it for every string set property of every JSON column.** Replace `bookings`, `doc` and
+  `Tags` with your table, column and property.
+- **For a nested property, write its path.** `'{Address,Tags}'` in all four places rewrites `Tags`
+  inside `Address`.
+- **A document without the property, or with `null` there, is left alone.**
+- **Saving an entity rewrites the set in one case only.** A document mapped as a complex type is
+  written whole when you change a property inside it, and its sets are then in the new order. A
+  `text[]` column and a document mapped as an owned entity keep the old order, because EF Core
+  writes only what changed.
 
 ### Check value set `Union` and `Remove` over NULL in queries
 
