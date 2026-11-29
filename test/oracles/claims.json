@@ -284,7 +284,7 @@
     ],
     "heldBy": [
       "ExclusionConstraintTests",
-      "ComplexIndexesCrossTests"
+      "SchemaKitCrossTests"
     ]
   },
   {
@@ -751,8 +751,8 @@
   {
     "id": "E40-complexindexes-accepts-mapped-range-columns",
     "source": "docs/efcore.md#reject-overlapping-rows-with-an-exclusion-constraint",
-    "quote": "It accepts a range column mapped by this package exactly as it accepts an `NpgsqlRange<T>`. That works because the constraint is declared over the *column*, and these types map as ordinary scalars:",
-    "claim": "EFCore.ComplexIndexes.PostgreSQL 5.4 accepts a DateRange, a DateRangeSet and a TimeRange (custom timerange) property as the overlap column of HasExclusionConstraint (builder and shorthand overloads) and as the period of HasTemporalConstraint: with UseNpgsqlComplexIndexes() the create script and EnsureCreated render EXCLUDE USING gist (\"RoomId\" WITH =, \"<column>\" WITH &&) on PostgreSQL 16 and 18 and UNIQUE (\"RoomId\", \"<column>\" WITHOUT OVERLAPS) on PostgreSQL 18, which pg_get_constraintdef reads back.",
+    "quote": "declares one from your model, over any range or range set column this package maps.",
+    "claim": "A model that declares CodoMetis.EFCore.SchemaKit.PostgreSQL exclusion constraints (pg.Equal(key).WithUncheckedOperator(column, \"&&\")) over a DateRange, a DateRangeSet (datemultirange) and a TimeRange (timerange) column mapped by this package renders EXCLUDE USING gist (\"RoomId\" WITH =, \"<column>\" WITH &&) for each in the create script, on PostgreSQL 16 and 18, with UseSchemaKit() beside UseValueRanges() inside UseNpgsql.",
     "oracle": "claim",
     "surfaces": [
       "NpgsqlValueRangesDbContextOptionsBuilderExtensions.UseValueRanges",
@@ -760,14 +760,14 @@
       "TimeRange.CreateFinite"
     ],
     "heldBy": [
-      "ComplexIndexesCrossTests"
+      "SchemaKitCrossTests"
     ]
   },
   {
     "id": "E41-overlap-rejected-as-23p01",
     "source": "docs/efcore.md#reject-overlapping-rows-with-an-exclusion-constraint",
     "quote": "Now a second booking for the same room whose `Period` overlaps an existing one fails. PostgreSQL raises `23P01` (`exclusion_violation`), and you get a `DbUpdateException` wrapping a `PostgresException` that names the constraint.",
-    "claim": "A row whose DateRange, DateRangeSet or TimeRange overlaps an existing row's for the same key fails SaveChanges with a DbUpdateException wrapping a PostgresException of SqlState 23P01 whose ConstraintName is the constraint over that column, for an exclusion constraint (raw SQL on PostgreSQL 17, ComplexIndexes on 16 and 18) and a ComplexIndexes temporal constraint on 18; rows for another key and adjacent rows are saved, and the rejected row is not.",
+    "claim": "A row whose DateRange, DateRangeSet or TimeRange overlaps an existing row's for the same key fails SaveChanges with a DbUpdateException wrapping a PostgresException of SqlState 23P01 whose ConstraintName is the constraint over that column, for an exclusion constraint (raw SQL on PostgreSQL 17, SchemaKit on 16 and 18); rows for another key and adjacent rows are saved, and the rejected row is not.",
     "oracle": "exception",
     "surfaces": [
       "NpgsqlValueRangesDbContextOptionsBuilderExtensions.UseValueRanges",
@@ -775,35 +775,35 @@
       "TimeRange.CreateFinite"
     ],
     "heldBy": [
-      "ComplexIndexesCrossTests",
+      "SchemaKitCrossTests",
       "ExclusionConstraintTests"
     ]
   },
   {
     "id": "E42-ensurecreated-skips-exclusion-constraints",
     "source": "docs/efcore.md#reject-overlapping-rows-with-an-exclusion-constraint",
-    "quote": "`EnsureCreated()` builds the > schema through the runtime differ, which doesn't know about them. The table is created, the > constraint silently isn't, and overlapping rows are accepted.",
-    "claim": "Without a runtime registration of ComplexIndexes' differ (UseNpgsqlComplexIndexes()), EnsureCreated over a model with HasExclusionConstraint creates the table with no exclusion constraint (pg_constraint holds no contype 'x' for it) and two overlapping rows for the same key are both saved.",
-    "oracle": "silent-default",
+    "quote": "**Without `UseSchemaKit()` the model is rejected.** Declaring a constraint throws when the model is built (`InvalidOperationException`), and the message names `UseSchemaKit()`.",
+    "claim": "A context that declares a SchemaKit exclusion constraint over a column this package maps without UseSchemaKit() on its options throws InvalidOperationException naming UseSchemaKit() when its model is built, before any server is reached.",
+    "oracle": "exception",
     "surfaces": [
       "NpgsqlValueRangesDbContextOptionsBuilderExtensions.UseValueRanges"
     ],
     "heldBy": [
-      "ComplexIndexesCrossTests"
+      "SchemaKitCrossTests"
     ]
   },
   {
     "id": "E43-gist-index-serves-range-operators",
     "source": "docs/efcore.md#indexing-a-range-column-and-preventing-overlaps",
     "quote": "The index serves `&&`, `@>`, `<@` and the positional operators.",
-    "claim": "A GiST index over a daterange (HasIndex().HasMethod(\"gist\")), a datemultirange or a timerange column (ComplexIndexes' HasComplexIndex with UseGist()) is chosen by the planner, with sequential scans off, for &&, @>, <@, <<, >>, &<, &> and -|- against an operand of the column's type, and Overlaps over the mapped column translates to && and returns the overlapping rows.",
+    "claim": "A GiST index over a daterange (HasIndex().HasMethod(\"gist\")), a datemultirange or a timerange column (SchemaKit's pg.Gist) is chosen by the planner, with sequential scans off, for &&, @>, <@, <<, >>, &<, &> and -|- against an operand of the column's type, and Overlaps over the mapped column translates to && and returns the overlapping rows.",
     "oracle": "claim",
     "surfaces": [
       "NpgsqlValueRangesDbContextOptionsBuilderExtensions.UseValueRanges",
       "RangeExtensions.Overlaps"
     ],
     "heldBy": [
-      "ComplexIndexesCrossTests"
+      "SchemaKitCrossTests"
     ]
   },
   {
@@ -910,85 +910,16 @@
     ]
   },
   {
-    "id": "E48-temporal-key-over-mapped-columns",
-    "source": "docs/efcore.md#reject-overlapping-rows-with-a-temporal-key-postgresql-18",
-    "quote": "`EFCore.ComplexIndexes.PostgreSQL` declares one with `HasTemporalConstraint`, over any range or multirange column this package maps:",
-    "claim": "HasTemporalConstraint over a DateRange, a DateRangeSet and a TimeRange column, with UseNpgsqlComplexIndexes(), renders UNIQUE (\"RoomId\", \"<column>\" WITHOUT OVERLAPS) in the create script and creates it with EnsureCreated on PostgreSQL 18, which pg_get_constraintdef reads back verbatim.",
-    "oracle": "claim",
-    "surfaces": [
-      "NpgsqlValueRangesDbContextOptionsBuilderExtensions.UseValueRanges",
-      "DateRange.CreateFinite",
-      "TimeRange.CreateFinite"
-    ],
-    "heldBy": [
-      "ComplexIndexesCrossTests"
-    ]
-  },
-  {
-    "id": "E49-temporal-key-rejects-overlap",
-    "source": "docs/efcore.md#reject-overlapping-rows-with-a-temporal-key-postgresql-18",
-    "quote": "A second booking for the same room whose `Period` overlaps an existing one fails with a `DbUpdateException` wrapping a `PostgresException`. Its `SqlState` is `23P01` and its `ConstraintName` is the constraint's name. Bookings for another room, and adjacent bookings, are saved.",
-    "claim": "Under a temporal key on PostgreSQL 18, a row overlapping an existing row for the same key in a DateRange, DateRangeSet or TimeRange column fails SaveChanges with DbUpdateException wrapping PostgresException 23P01 naming the constraint; adjacent rows (adjacent multiranges included) and rows for another key are saved.",
-    "oracle": "exception",
-    "surfaces": [
-      "DateRange.CreateFinite",
-      "TimeRange.CreateFinite",
-      "*RangeSet*.From"
-    ],
-    "heldBy": [
-      "ComplexIndexesCrossTests"
-    ]
-  },
-  {
-    "id": "E50-temporal-foreign-key-coverage",
-    "source": "docs/efcore.md#reject-overlapping-rows-with-a-temporal-key-postgresql-18",
-    "quote": "A booking passes when the room's availabilities cover its period together, even across two adjacent rows. A booking that runs past them, or names a room with no availability, fails with `SqlState` `23503` (`foreign_key_violation`).",
-    "claim": "HasTemporalForeignKey over DateRange columns renders and creates FOREIGN KEY (\"RoomId\", PERIOD \"Period\") REFERENCES \"Availabilities\"(\"RoomId\", PERIOD \"Period\") on PostgreSQL 18; a dependent period covered by two adjacent principal rows is saved, and one past them or for a key with no principal row fails with DbUpdateException wrapping PostgresException 23503 naming the constraint.",
-    "oracle": "exception",
-    "surfaces": [
-      "DateRange.CreateFinite"
-    ],
-    "heldBy": [
-      "ComplexIndexesCrossTests"
-    ]
-  },
-  {
-    "id": "E51-temporal-key-needs-postgres-18",
-    "source": "docs/efcore.md#reject-overlapping-rows-with-a-temporal-key-postgresql-18",
-    "quote": "Older servers reject `WITHOUT OVERLAPS` as a syntax error.",
-    "claim": "EnsureCreated over a model with HasTemporalConstraint on PostgreSQL 16 throws PostgresException 42601.",
-    "oracle": "exception",
-    "surfaces": [
-      "NpgsqlValueRangesDbContextOptionsBuilderExtensions.UseValueRanges"
-    ],
-    "heldBy": [
-      "ComplexIndexesCrossTests"
-    ]
-  },
-  {
-    "id": "E52-temporal-key-creates-btree-gist",
-    "source": "docs/efcore.md#reject-overlapping-rows-with-a-temporal-key-postgresql-18",
-    "quote": "ComplexIndexes adds `CREATE EXTENSION IF NOT EXISTS btree_gist` to the schema.",
-    "claim": "After EnsureCreated with a temporal key or temporal foreign key in a fresh PostgreSQL 18 database, pg_extension holds btree_gist.",
-    "oracle": "claim",
-    "surfaces": [
-      "NpgsqlValueRangesDbContextOptionsBuilderExtensions.UseValueRanges"
-    ],
-    "heldBy": [
-      "ComplexIndexesCrossTests"
-    ]
-  },
-  {
     "id": "E53-ensurecreated-with-complexindexes-registration",
     "source": "docs/efcore.md#reject-overlapping-rows-with-an-exclusion-constraint",
-    "quote": "Use migrations, add the constraint with > explicit SQL, or call `UseNpgsqlComplexIndexes()` on the options. That registers the package's > differ for `EnsureCreated()` too, so the constraints are created.",
-    "claim": "With UseNpgsqlComplexIndexes() on the options, EnsureCreated creates the exclusion constraints (PostgreSQL 16 and 18) and temporal constraints (18) the model declares, and an overlap is rejected; without it none is created.",
+    "quote": "**`EnsureCreated()` creates the constraint too**, as a migration does.",
+    "claim": "With UseSchemaKit() on the options, EnsureCreated() creates the declared exclusion constraints: an overlapping row in each of the three columns is then rejected with 23P01 naming its constraint, and adjacent rows and rows for another key are saved.",
     "oracle": "claim",
     "surfaces": [
       "NpgsqlValueRangesDbContextOptionsBuilderExtensions.UseValueRanges"
     ],
     "heldBy": [
-      "ComplexIndexesCrossTests"
+      "SchemaKitCrossTests"
     ]
   },
   {
@@ -1651,6 +1582,21 @@
     "heldBy": [
       "NullableOperandPairProbeTests",
       "ExecutedQueryTests"
+    ]
+  },
+  {
+    "id": "E95-exclusion-over-the-range-alone",
+    "source": "docs/efcore.md#reject-overlapping-rows-with-an-exclusion-constraint",
+    "quote": "**To reject every overlap, whatever the room, declare the range alone.** `pg.Exclusion(pg.WithUncheckedOperator(b => b.Period, \"&&\"), name: \"ex_booking_period\")` creates `EXCLUDE USING gist (\"Period\" WITH &&)`.",
+    "claim": "A SchemaKit exclusion constraint whose only element is pg.WithUncheckedOperator(column, \"&&\") over a DateRange, a DateRangeSet or a TimeRange column renders EXCLUDE USING gist (\"<column>\" WITH &&) in the create script; on PostgreSQL 16 and 18 a row for another room that overlaps an existing row in one column is rejected with 23P01 naming that column's constraint, and an adjacent row is saved.",
+    "oracle": "claim",
+    "surfaces": [
+      "NpgsqlValueRangesDbContextOptionsBuilderExtensions.UseValueRanges",
+      "DateRange.CreateFinite",
+      "TimeRange.CreateFinite"
+    ],
+    "heldBy": [
+      "SchemaKitCrossTests"
     ]
   },
   {

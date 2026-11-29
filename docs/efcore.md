@@ -281,32 +281,36 @@ find the slot free. Only a database constraint is atomic.
 
 ### Reject overlapping rows with an exclusion constraint
 
-> **On EF Core 11, `EFCore.ComplexIndexes.PostgreSQL` is succeeded by `CodoMetis.EFCore.SchemaKit.PostgreSQL`.**
-> ComplexIndexes 5.x stays on EF Core 10, so you can't install it beside the 11 packages. SchemaKit
-> is on NuGet as a preview, and this package isn't tested beside it yet
-> ([#333](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/333)). Until it is, use
-> the 10.x packages with ComplexIndexes 5.x, or add the constraint with explicit SQL in a migration.
-> Temporal keys don't wait for it: on EF Core 11, use
-> [Npgsql's temporal keys](#reject-overlapping-rows-with-npgsqls-temporal-keys-postgresql-18).
-
 PostgreSQL's tool for this is an exclusion constraint.
-[`EFCore.ComplexIndexes.PostgreSQL`](https://www.nuget.org/packages/EFCore.ComplexIndexes.PostgreSQL)
-declares one from your model. It accepts a range column mapped by this package exactly as it accepts
-an `NpgsqlRange<T>`. That works because the constraint is declared over the *column*, and these
-types map as ordinary scalars:
+[`CodoMetis.EFCore.SchemaKit.PostgreSQL`](https://www.nuget.org/packages/CodoMetis.EFCore.SchemaKit.PostgreSQL)
+declares one from your model, over any range or range set column this package maps. SchemaKit is a preview on NuGet until its
+own 11.0.0. Turn on both packages inside `UseNpgsql`:
 
 ```csharp
-modelBuilder.Entity<Booking>().HasExclusionConstraint(ex => ex
-    .WithEquality(b => b.RoomId)     // same room …
-    .WithOverlaps(b => b.Period)     // … must not overlap in time
-    .HasName("ex_booking_room_period"));
+options.UseNpgsql(connectionString, npgsql =>
+{
+    npgsql.UseValueRanges();
+    npgsql.UseSchemaKit();
+});
+```
+
+Then declare the constraint on the entity:
+
+```csharp
+modelBuilder.Entity<Booking>().DeclarePostgres(pg =>
+[
+    pg.Exclusion(
+        pg.Equal(b => b.RoomId)                          // same room …
+          .WithUncheckedOperator(b => b.Period, "&&"),   // … must not overlap in time
+        name: "ex_booking_room_period")
+]);
 ```
 
 The migration creates this:
 
 ```sql
-CREATE EXTENSION IF NOT EXISTS btree_gist;   -- injected automatically for the scalar `=` element
-ALTER TABLE "Bookings" ADD CONSTRAINT "ex_booking_room_period"
+CREATE EXTENSION IF NOT EXISTS btree_gist;   -- added for the scalar `=` element
+ALTER TABLE "Bookings" ADD CONSTRAINT ex_booking_room_period
   EXCLUDE USING gist ("RoomId" WITH =, "Period" WITH &&);
 ```
 
@@ -319,16 +323,25 @@ raises `23P01` (`exclusion_violation`), and you get a `DbUpdateException` wrappi
   `[2024-01-01, 2024-01-10]` and `[2024-01-11, 2024-01-20]` are *adjacent, not overlapping*, and
   both are saved. That is the same distinction `IsAdjacentTo` and `Overlaps` draw in memory.
 
-> **`EnsureCreated()` creates exclusion constraints only with `UseNpgsqlComplexIndexes()`.** A design-time service
-> emits them, and `dotnet ef migrations add` loads it automatically. `EnsureCreated()` builds the
-> schema through the runtime differ, which doesn't know about them. The table is created, the
-> constraint silently isn't, and overlapping rows are accepted. This was verified: a table from
-> `EnsureCreated()` carries zero exclusion constraints. Use migrations, add the constraint with
-> explicit SQL, or call `UseNpgsqlComplexIndexes()` on the options. That registers the package's
-> differ for `EnsureCreated()` too, so the constraints are created.
+Good to know:
 
-Everything in this section was run against PostgreSQL 17 with a `DateRange` property, including
-the rejected overlap and the accepted adjacent pair.
+- **`WithUncheckedOperator` names the operator as text.** SchemaKit's typed `Overlaps` takes Npgsql's
+  own range types, and a range of this package isn't one of them. PostgreSQL checks the operator
+  when it creates the constraint. A typed form is planned
+  ([#540](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/540)).
+- **To reject every overlap, whatever the room, declare the range alone.**
+  `pg.Exclusion(pg.WithUncheckedOperator(b => b.Period, "&&"), name: "ex_booking_period")` creates
+  `EXCLUDE USING gist ("Period" WITH &&)`. This form needs SchemaKit 11.0.0-preview.3 or later.
+- **`EnsureCreated()` creates the constraint too**, as a migration does.
+- **Without `UseSchemaKit()` the model is rejected.** Declaring a constraint throws when the model is built (`InvalidOperationException`), and the message names `UseSchemaKit()`.
+- **Pin the SchemaKit preview you tested.** Its previews change API and stored form between them.
+- **On the 10.x packages, use `EFCore.ComplexIndexes.PostgreSQL`.** It stays on EF Core 10, so you
+  can't install it beside the 11 packages
+  ([10.x guide](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/release/10.x/docs/efcore.md#reject-overlapping-rows-with-an-exclusion-constraint)).
+
+Everything in this section was run against PostgreSQL 16 and 18 with
+`CodoMetis.EFCore.SchemaKit.PostgreSQL` 11.0.0-preview.3, over a `DateRange`, a `DateRangeSet` and a
+`TimeRange` column, including the rejected overlap and the accepted adjacent pair.
 
 ### Reject overlapping rows with Npgsql's temporal keys (PostgreSQL 18)
 
@@ -389,71 +402,13 @@ Good to know:
   schema, because the key indexes the scalar column with GiST.
 - **Migrations and `EnsureCreated()` both create the key.** It is part of EF Core's own model, so no
   extra registration is needed.
+- **On the 10.x packages, temporal keys come from `EFCore.ComplexIndexes.PostgreSQL`.** Npgsql 10
+  has none of its own
+  ([10.x guide](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/release/10.x/docs/efcore.md#reject-overlapping-rows-with-a-temporal-key-postgresql-18)).
 
 Everything in this section was run against PostgreSQL 18 with Npgsql 11.0.0, over a `DateRange`,
 a `DateRangeSet`, a `TimeRange` and a `YearMonthRange` column for the key, and a
 `DateRange` column for the foreign key.
-
-### Reject overlapping rows with a temporal key (PostgreSQL 18)
-
-On the 10.x line (EF Core 10), Npgsql has no temporal keys of its own, and this section declares them
-through `EFCore.ComplexIndexes.PostgreSQL` instead. On EF Core 11, use
-[Npgsql's temporal keys](#reject-overlapping-rows-with-npgsqls-temporal-keys-postgresql-18).
-ComplexIndexes 5.x can't be installed beside the 11 packages, and its EF Core 11 successor,
-`CodoMetis.EFCore.SchemaKit.PostgreSQL`, is a preview this package isn't tested beside yet.
-
-PostgreSQL 18 has this rule built in, as a temporal key: a `UNIQUE` constraint whose last column is a
-range column marked `WITHOUT OVERLAPS`. `EFCore.ComplexIndexes.PostgreSQL` declares one with
-`HasTemporalConstraint`, over any range or multirange column this package maps:
-
-```csharp
-modelBuilder.Entity<Booking>()
-    .HasTemporalConstraint(b => b.RoomId, b => b.Period, "uq_booking_room_period");
-```
-
-The constraint it creates reads back from PostgreSQL as:
-
-```sql
-UNIQUE ("RoomId", "Period" WITHOUT OVERLAPS)
-```
-
-The rule is the exclusion constraint's. A second booking for the same room whose `Period` overlaps
-an existing one fails with a `DbUpdateException` wrapping a `PostgresException`. Its `SqlState` is
-`23P01` and its `ConstraintName` is the constraint's name. Bookings for another room, and adjacent
-bookings, are saved.
-
-A temporal foreign key goes one step further. It requires each row's period to lie inside the
-periods the referenced rows hold for the same key:
-
-```csharp
-modelBuilder.Entity<Availability>()
-    .HasTemporalConstraint(a => a.RoomId, a => a.Period, "uq_availability_room_period");
-
-modelBuilder.Entity<Booking>()
-    .HasTemporalForeignKey<Booking, Availability>(
-        b => b.RoomId, b => b.Period, a => a.RoomId, a => a.Period, "fk_booking_room_period");
-```
-
-That gives `FOREIGN KEY ("RoomId", PERIOD "Period") REFERENCES "Availabilities"("RoomId", PERIOD "Period")`.
-A booking passes when the room's availabilities cover its period together, even across two adjacent
-rows. A booking that runs past them, or names a room with no availability, fails with `SqlState`
-`23503` (`foreign_key_violation`). PostgreSQL requires the referenced columns to carry a temporal key,
-which is why `Availability` declares one.
-
-Good to know:
-
-- **It needs PostgreSQL 18.** Older servers reject `WITHOUT OVERLAPS` as a syntax error. On 16 and
-  17, use the [exclusion constraint](#reject-overlapping-rows-with-an-exclusion-constraint) above.
-- **`btree_gist` is created for you.** The constraint indexes the scalar key with GiST, which needs
-  the extension, and ComplexIndexes adds `CREATE EXTENSION IF NOT EXISTS btree_gist` to the schema.
-- **`EnsureCreated()` needs `UseNpgsqlComplexIndexes()`**, exactly as for the exclusion constraint.
-- **The API is ComplexIndexes'.** This package adds nothing for temporal keys. They work because
-  every range and multirange type here maps to a column whose store type ends in `range`, which is
-  what `HasTemporalConstraint` accepts.
-
-Everything in this section was run against PostgreSQL 18 with `EFCore.ComplexIndexes.PostgreSQL`
-5.4.0, over a `DateRange`, a `DateRangeSet` and a `TimeRange` column for the
-temporal key, and a `DateRange` column for the foreign key.
 
 ## Store a value set in an array column
 

@@ -21,8 +21,8 @@
 # probe inside the repository can turn green by accident; one is the booking service of
 # docs/walkthrough.md (samples/Bookings), copied out of the repository and run as a web app against
 # a PostgreSQL container, asserting on its HTTP responses, its SQL and the rows it stores; and one
-# installs the EF package next to EFCore.ComplexIndexes.PostgreSQL from nuget.org, the pairing
-# docs/efcore.md recommends for exclusion and temporal constraints, which neither package references.
+# installs the EF package next to CodoMetis.EFCore.SchemaKit.PostgreSQL from nuget.org, the pairing
+# docs/efcore.md recommends for exclusion constraints, which neither package references.
 #
 # Usage: consumer-smoke-test.sh [feed-directory]
 #   With no argument the packages are packed fresh. Pass a directory of existing .nupkg files
@@ -924,29 +924,23 @@ else
     echo "==> walkthrough (as checked in): the sample names this line ($sample_tfm), built once above"
 fi
 
-# ── EF Core + EFCore.ComplexIndexes.PostgreSQL: a joint consumer ─────────────────────────────────
+# ── EF Core + CodoMetis.EFCore.SchemaKit.PostgreSQL: a joint consumer ────────────────────────────
 #
-# The other package accepts a temporal-constraint period or an exclusion-constraint column by its store
-# type name, so the pairing only works if the packaged mappings carry their range store types. The
-# integration suite proves it against PostgreSQL through a test-only reference; this proves the two
-# packages restore and compose in one consumer, from the feeds a consumer uses. GenerateCreateScript
-# runs the other package's differ (registered by UseNpgsqlComplexIndexes()), which renders the same
-# statements a migration would, and needs no database.
+# SchemaKit is the EF Core 11 successor of EFCore.ComplexIndexes, and it owns the model differ and the
+# migrations SQL generator, which this package never replaces. The integration suite holds this
+# package's columns under its exclusion constraints on a live server through a test-only reference
+# (SchemaKitCrossTests, #333); this proves the two packages restore and compose in one consumer, from
+# the feeds a consumer uses. GenerateCreateScript runs SchemaKit's differ, which renders the statements
+# a migration would, and needs no database.
 #
-# Only on the 10 line until EFCore.ComplexIndexes.PostgreSQL ships its own 11.0.0-preview.1
-# (CaffeinatedCoder/EFCore.ComplexIndexes#38): 5.4.x pins Npgsql.EntityFrameworkCore.PostgreSQL to
-# [10.0.0, 11.0.0), which a net11.0 consumer cannot restore. CaffeinatedCoder/EFCore.ComplexIndexes#42
-# moves the version and drops the condition (#103).
-complex_indexes_version=5.4.0
+# One preview, named exactly, as in the integration project: SchemaKit's previews change API and
+# stored form between them. On release/10.x this consumer pairs the package with
+# EFCore.ComplexIndexes.PostgreSQL 5.x.
+schemakit_version=11.0.0-preview.3
 
-if [[ "$tfm" != "net10.0" ]]; then
-    echo "==> complexindexes: skipped on $tfm until EFCore.ComplexIndexes.PostgreSQL supports it (CaffeinatedCoder/EFCore.ComplexIndexes#38)"
-    finish
-fi
-
-cat > "$work/complexindexes.cs" <<'CSHARP'
+cat > "$work/schemakit.cs" <<'CSHARP'
+using CodoMetis.EFCore.SchemaKit.PostgreSQL;
 using CodoMetis.ValueRanges;
-using EFCore.ComplexIndexes.PostgreSQL;
 using Microsoft.EntityFrameworkCore;
 
 await using var db = new SmokeContext();
@@ -970,38 +964,42 @@ public sealed class SmokeContext : DbContext
     public DbSet<Booking> Bookings => Set<Booking>();
 
     protected override void OnConfiguring(DbContextOptionsBuilder options)
-        => options.UseNpgsql("Host=localhost;Database=smoke", npgsql => npgsql.UseValueRanges())
-                  .UseNpgsqlComplexIndexes();
+        => options.UseNpgsql("Host=localhost;Database=smoke", npgsql =>
+        {
+            npgsql.UseValueRanges();
+            npgsql.UseSchemaKit();
+        });
 
     protected override void OnModelCreating(ModelBuilder model)
     {
         model.HasPostgresRange("timerange", "time");
-        model.Entity<Booking>(booking =>
-        {
-            booking.HasExclusionConstraint(ex => ex.WithEquality(b => b.RoomId).WithOverlaps(b => b.Period).HasName("ex_period"));
-            booking.HasTemporalConstraint(b => b.RoomId, b => b.Days, "uq_days");
-            booking.HasTemporalConstraint(b => b.RoomId, b => b.Hours, "uq_hours");
-        });
+        model.Entity<Booking>().DeclarePostgres(pg =>
+        [
+            pg.Exclusion(pg.Equal(b => b.RoomId).WithUncheckedOperator(b => b.Period, "&&"), name: "ex_period"),
+            pg.Exclusion(pg.Equal(b => b.RoomId).WithUncheckedOperator(b => b.Days, "&&"), name: "ex_days"),
+            pg.Exclusion(pg.Equal(b => b.RoomId).WithUncheckedOperator(b => b.Hours, "&&"), name: "ex_hours")
+        ]);
     }
 }
 CSHARP
 
-scaffold_consumer complexindexes CodoMetis.ValueRanges.EFCore.PostgreSQL "EFCore.ComplexIndexes.PostgreSQL@$complex_indexes_version"
+scaffold_consumer schemakit CodoMetis.ValueRanges.EFCore.PostgreSQL "CodoMetis.EFCore.SchemaKit.PostgreSQL@$schemakit_version"
 
-echo "==> complexindexes: asserting"
-for pair in "CodoMetis.ValueRanges.EFCore.PostgreSQL $version" "EFCore.ComplexIndexes.PostgreSQL $complex_indexes_version"; do
+echo "==> schemakit: asserting"
+for pair in "CodoMetis.ValueRanges.EFCore.PostgreSQL $version" "CodoMetis.EFCore.SchemaKit.PostgreSQL $schemakit_version"; do
     id="${pair% *}" expected="${pair#* }"
-    assert_contains "> $id " "$work/complexindexes.packages" "$id installed"
-    if grep -F "> $id " "$work/complexindexes.packages" | grep -qvF " $expected"; then
+    assert_contains "> $id " "$work/schemakit.packages" "$id installed"
+    if grep -F "> $id " "$work/schemakit.packages" | grep -qvF " $expected"; then
         echo "  FAIL: $id resolved at a version other than $expected"
-        grep -F "> $id " "$work/complexindexes.packages" | sed 's/^/      /'
+        grep -F "> $id " "$work/schemakit.packages" | sed 's/^/      /'
         failed=1
     fi
 done
-assert_contains 'CREATE TYPE timerange AS RANGE'                                    "$work/complexindexes.out" "HasPostgresRange creates timerange"
-assert_contains '"Period" daterange NOT NULL'                                       "$work/complexindexes.out" "DateRange column is daterange"
-assert_contains 'EXCLUDE USING gist ("RoomId" WITH =, "Period" WITH &&)'            "$work/complexindexes.out" "exclusion constraint over a DateRange column"
-assert_contains 'UNIQUE ("RoomId", "Days" WITHOUT OVERLAPS)'                        "$work/complexindexes.out" "temporal constraint over a range set (datemultirange) column"
-assert_contains 'UNIQUE ("RoomId", "Hours" WITHOUT OVERLAPS)'                       "$work/complexindexes.out" "temporal constraint over a TimeRange (timerange) column"
+assert_contains 'CREATE EXTENSION IF NOT EXISTS btree_gist'                         "$work/schemakit.out" "SchemaKit brings btree_gist for the scalar key"
+assert_contains 'CREATE TYPE timerange AS RANGE'                                    "$work/schemakit.out" "HasPostgresRange creates timerange"
+assert_contains '"Period" daterange NOT NULL'                                       "$work/schemakit.out" "DateRange column is daterange"
+assert_contains 'EXCLUDE USING gist ("RoomId" WITH =, "Period" WITH &&)'            "$work/schemakit.out" "exclusion constraint over a DateRange column"
+assert_contains 'EXCLUDE USING gist ("RoomId" WITH =, "Days" WITH &&)'              "$work/schemakit.out" "exclusion constraint over a range set (datemultirange) column"
+assert_contains 'EXCLUDE USING gist ("RoomId" WITH =, "Hours" WITH &&)'             "$work/schemakit.out" "exclusion constraint over a TimeRange (timerange) column"
 
 finish

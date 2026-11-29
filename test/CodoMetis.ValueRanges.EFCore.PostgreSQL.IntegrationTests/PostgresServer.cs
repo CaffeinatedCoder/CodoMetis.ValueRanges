@@ -6,7 +6,7 @@ namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
 /// The server each integration project's shared container runs, linked into both so they cannot
 /// disagree. The image comes from <see cref="ImageVariable"/> and defaults to the 10.x floor, so a local
 /// run tests the oldest supported server; CI runs one leg per supported major (16 and 18). Tests that
-/// start servers of their own versions (<c>ComplexIndexesCrossTests</c>,
+/// start servers of their own versions (<c>SchemaKitCrossTests</c>,
 /// <c>LiteralGrammarParityTests.NestedEmptyArrays_…</c>) are unaffected.
 /// </summary>
 /// <remarks>
