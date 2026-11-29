@@ -63,6 +63,37 @@ public sealed class MigrationScaffoldTests
         StringAssert.Contains(sql, "\"OpeningWindows\" timemultirange NOT NULL");
     }
 
+    /// <summary>
+    /// <c>docs/migration.md#rename-rangesettrange-t-to-the-ranges-own-set-type</c>: a migration, its
+    /// designer file and the model snapshot name the column's provider type and never a type of this
+    /// package, in seed data too, so the rename from <c>RangeSet&lt;TRange, T&gt;</c> leaves them alone
+    /// (#582). The guide said they needed the rename to compile.
+    /// </summary>
+    [TestMethod]
+    public void ScaffoldedMigration_NamesTheProviderTypes_AndNoTypeOfThisPackage()
+    {
+        using var context = new SeededContext();
+        var migration = DesignTimeServices(context).GetRequiredService<IMigrationsScaffolder>()
+                                                    .ScaffoldMigration("Initial", "Consumer.Migrations");
+
+        foreach (var (file, code) in new[] { ("migration", migration.MigrationCode), ("designer file", migration.MetadataCode), ("snapshot", migration.SnapshotCode) })
+        {
+            // The using for the context's own namespace names the package's root namespace; nothing else may.
+            var named = Regex.Matches(code, @"\b(?:\w+Range(?:Set)?|\w+Set)\b(?!\s*=)")
+                             .Select(match => match.Value)
+                             .Where(name => name is not ("NpgsqlRange" or "DbSet") && !name.StartsWith("Has", StringComparison.Ordinal))
+                             .Distinct()
+                             .ToList();
+            Assert.IsEmpty(named, $"The {file} names {string.Join(", ", named)}:{Environment.NewLine}{code}");
+        }
+
+        StringAssert.Contains(migration.SnapshotCode, "b.Property<NpgsqlRange<DateOnly>[]>(\"Blocked\")");
+        StringAssert.Contains(migration.SnapshotCode, "b.Property<NpgsqlRange<DateOnly>>(\"Stay\")");
+        StringAssert.Contains(migration.SnapshotCode, "b.Property<string[]>(\"Tags\")");
+        StringAssert.Contains(migration.SnapshotCode, "Blocked = new[] { new NpgsqlTypes.NpgsqlRange<System.DateOnly>(");
+        StringAssert.Contains(migration.MigrationCode, "migrationBuilder.InsertData(");
+    }
+
     private static string MigrationSql()
     {
         using var context = new TimeRangeMigrationContext();
@@ -88,6 +119,34 @@ public sealed class MigrationScaffoldTests
         public TimeRange OpeningHours { get; set; } = TimeRange.Empty;
 
         public TimeRangeSet OpeningWindows { get; set; } = TimeRangeSet.Empty;
+    }
+
+    private sealed class SeededStay
+    {
+        public int Id { get; set; }
+
+        public DateRange Stay { get; set; } = DateRange.Empty;
+
+        public DateRangeSet Blocked { get; set; } = DateRangeSet.Empty;
+
+        public StringSet Tags { get; set; } = StringSet.Empty;
+    }
+
+    private sealed class SeededContext : DbContext
+    {
+        public DbSet<SeededStay> Stays => Set<SeededStay>();
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+            => optionsBuilder.UseNpgsql("Host=localhost;Database=design_time", npgsql => npgsql.UseValueRanges());
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+            => modelBuilder.Entity<SeededStay>().HasData(new SeededStay
+            {
+                Id      = 1,
+                Stay    = DateRange.CreateFinite(new DateOnly(2026, 1, 1), new DateOnly(2026, 1, 5)),
+                Blocked = DateRangeSet.From([DateRange.CreateFinite(new DateOnly(2026, 2, 1), new DateOnly(2026, 2, 3))]),
+                Tags    = StringSet.From("a", "b")
+            });
     }
 
     private sealed class TimeRangeMigrationContext : DbContext
