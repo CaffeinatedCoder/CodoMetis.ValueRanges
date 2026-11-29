@@ -3,17 +3,17 @@ Oracles: ComplexIndexesCrossTests
 Fails: HasTemporalConstraint refuses every period as not a range or multirange type; the exclusion constraints and GiST indexes find no && operator or GiST operator class for the element type
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeTypeDefinition.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeTypeDefinition.cs
-index 1784eae..2bdc836 100644
+index 731448a..2aa2afb 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeTypeDefinition.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeTypeDefinition.cs
-@@ -60,8 +60,8 @@ internal sealed class RangeTypeDefinition<TRange, T> : IRangeTypeDefinition
+@@ -62,8 +62,8 @@ internal sealed class RangeTypeDefinition<TRange, T, TSet> : IRangeTypeDefinitio
                            ({ } n, { } v) => (Func<T, T>)(bound => v(n(bound)))
                        };
  
 -        var range = new ValueRangeTypeMapping<TRange, T>(rangeStoreType, toStore, infinityText);
--        var set   = new ValueRangeSetTypeMapping<TRange, T>(multirangeStoreType, toStore, infinityText);
+-        var set   = new ValueRangeSetTypeMapping<TSet, TRange, T>(multirangeStoreType, toStore, infinityText);
 +        var range = new ValueRangeTypeMapping<TRange, T>(elementStoreType, toStore, infinityText);
-+        var set   = new ValueRangeSetTypeMapping<TRange, T>(elementStoreType, toStore, infinityText);
++        var set   = new ValueRangeSetTypeMapping<TSet, TRange, T>(elementStoreType, toStore, infinityText);
  
          RangeTypeMapping            = range;
          RangeSetTypeMapping         = set;
