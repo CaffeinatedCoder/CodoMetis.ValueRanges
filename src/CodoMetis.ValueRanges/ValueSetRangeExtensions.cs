@@ -20,9 +20,10 @@ namespace CodoMetis.ValueRanges;
 /// each cost more than the values.
 /// </para>
 /// <para>
-/// Both directions run client-side; an EF Core query translates neither. PostgreSQL turns an
-/// array into a multirange only by aggregating one-element ranges (<c>range_agg</c>), and the
-/// reverse only by enumerating each range.
+/// In an EF Core query, <c>ToRangeSet()</c> runs in the database, as <c>range_agg</c> over the
+/// one-element range of each value, so a set column can go under the range operators. The
+/// conversions back to a set run in memory only: PostgreSQL turns a multirange into an array only
+/// by enumerating each range, and a range set may be unbounded.
 /// </para>
 /// </remarks>
 public static class ValueSetRangeExtensions
