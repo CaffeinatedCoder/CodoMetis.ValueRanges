@@ -845,6 +845,10 @@ Some queries return different rows, and the compiler can't show you where, so ch
   range.** Some calls returned `empty` or the other range, and others threw
   `NullReferenceException`, depending on the range you passed
   ([details](#guard-the-combining-methods-against-a-null-range)).
+- **A string set sorts by Unicode code point.** It sorted by UTF-16 code unit, which puts an emoji
+  before a character from U+E000 to U+FFFF. `Values`, the literal and the JSON array of such a set
+  change order, and a stored row that holds such a pair needs one update
+  ([details](#rewrite-stored-string-sets-that-are-in-the-old-order)).
 - **EF Core: a value set `Union` or `Remove` over NULL is NULL in a query.** A `Select` loaded the
   other set, where `Where(… == null)` selected the row
   ([details](#check-value-set-union-and-remove-over-null-in-queries)).
@@ -871,8 +875,8 @@ Some queries return different rows, and the compiler can't show you where, so ch
 
 All but two of these also shipped in a 10.x minor: the first four in 10.2.0, the value set `Union`
 and the `RangeLowerBoundComparer` change in 10.3.0, and the next four in 10.4.0. If you upgrade from
-10.4.0 or later, only the `null` range in the combining methods and the final `Select` of
-`ToRangeSet()` are new.
+10.4.0 or later, only the `null` range in the combining methods, the order of a string set and the
+final `Select` of `ToRangeSet()` are new.
 
 ### Rename `RangeSet<TRange, T>` to the range's own set type
 
@@ -1139,6 +1143,51 @@ selected the NULL rows in memory and not in the database.
 - **`Clamp` now returns `null` for a `null` range**, where it threw `NullReferenceException`.
   `LowerBound()` and `UpperBound()` already did.
 - **This change is in 11.0.0 only.** On 10.x these calls keep the answers in the table.
+
+### Rewrite stored string sets that are in the old order
+
+`StringSet` and `StringSet<TElement>` now sort by Unicode code point. Before 11.0.0 they sorted with
+`StringComparer.Ordinal`, which compares UTF-16 code units.
+
+The two orders differ in one case only: between a character at or above U+10000, which UTF-16
+writes as two code units (most emoji, and rarer scripts), and a character from U+E000 to U+FFFF
+(the private use area, and forms such as the halfwidth `｡`). The old order put the first before the
+second, and code point order puts it after. Strings without such a pair sort as before.
+
+```csharp
+var set = StringSet.From(["😀", "｡", "b", "a"]);
+// 10.x:   {a,b,😀,｡}
+// 11.0.0: {a,b,｡,😀}
+```
+
+What changes for a set that holds such a pair:
+
+- **The order of `Values`, the indexer, the literal and the JSON array.** `Contains`, `Count`, `==`
+  and the subset methods give the same answers, because they don't depend on the order.
+- **A row stored by 10.x is in the old order.** Loading it sorts it, so your code sees the new
+  order. In the database, `==` between that column and a set built in 11.0.0 is `false` until the
+  row is rewritten, and so is `==` against the result of a `Union`, `Add`, `Intersect` or `Except`
+  in a query, which is now sorted.
+
+Rewrite the rows once, after you deploy 11.0.0. This statement touches only the rows whose order
+changes:
+
+```sql
+UPDATE bookings
+SET tags = ARRAY(SELECT x FROM unnest(tags) AS u(x) ORDER BY convert_to(x, 'UTF8'))
+WHERE tags <> ARRAY(SELECT x FROM unnest(tags) AS u(x) ORDER BY convert_to(x, 'UTF8'));
+```
+
+- **Run it for every `text[]` column that holds a `StringSet` or `StringSet<TElement>`.** Replace
+  `bookings` and `tags` with your table and column.
+- **Check first whether you have such rows.** Run the statement's `WHERE` clause in a
+  `SELECT count(*)`. Most data has none.
+- **A string set inside a JSON column needs no update.** It is stored as its literal and sorted
+  when it is read.
+- **In a query, the set operations on text now give the sorted set.** `GroupBy`, `Distinct`,
+  `OrderBy`, a `Union` of queries, `Contains` over a list of several sets and an `ExecuteUpdate`
+  value threw over a text `Union`, `Add`, `Intersect` or `Except`, and now run
+  ([Combine sets with `Union`](efcore.md#combine-sets-with-union)).
 
 ### Check value set `Union` and `Remove` over NULL in queries
 

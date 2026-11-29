@@ -362,9 +362,9 @@
   {
     "id": "E17-set-client-side-ops-fail-translation",
     "source": "docs/efcore.md#store-a-value-set-in-an-array-column",
-    "quote": "On `StringSet` and `StringSet<TElement>`, `Union`, `Add`, `Intersect` and `Except` run as SQL with the result left unsorted. PostgreSQL sorts `text` by the database collation rather than ordinally, so it can't build the order your sets have in memory. They run where order and repeats don't count, and the query throws everywhere else",
-    "claim": "On StringSet and StringSet<TElement>, Intersect, Except and Add translate to unsorted placeholders the SQL guard builds (a filter of the first array, array_cat with a one-element array) and run where order and repeats don't count: under @>, <@ and &&, IsEmpty, a null test, Count (count(DISTINCT …)), == and != (mutual containment) and the outermost projection; ordering by one throws.",
-    "oracle": "exception",
+    "quote": "On `StringSet` and `StringSet<TElement>` the subquery sorts by the elements' UTF-8 bytes, `convert_to(vr0.x, 'UTF8')`, where the other set types sort by the element itself.",
+    "claim": "On StringSet and StringSet<TElement>, Union, Add, Intersect and Except translate to the canonical subquery the SQL guard builds, with DISTINCT ON and ORDER BY over convert_to(x, 'UTF8') followed by the ordinality, under ==, Count and an ordering; under @>, <@, && and IsEmpty they are the bare concatenation or filter.",
+    "oracle": "claim",
     "surfaces": [
       "ValueSetExtensions.Intersect",
       "ValueSetExtensions.Except",
@@ -380,8 +380,8 @@
   {
     "id": "E18-union-derived-allowed-compositions",
     "source": "docs/efcore.md#combine-sets-with-union",
-    "quote": "It follows every value derived from one of these four: the operation itself, `array_remove` over one, a conditional or `??` that may return one, and a subquery or `Concat` column that projects one. Such a value may feed: - **`@>`, `<@` and `&&`**, that is `Contains`, `Overlaps`, and the subset and superset methods. - **`Remove`, `IsEmpty` and `Count`.** - **`==` and `!=`.** - **A null test.** - **The outermost projection**, which is loaded and so put in canonical form.",
-    "claim": "A server-side Union, Add, Intersect or Except of text sets (StringSet, StringSet<TElement>), or a value derived from one, composed under Contains/Overlaps/the subset family/Remove/IsEmpty/a null test, counted (count(DISTINCT …)), compared with == or != (mutual containment), or materialized in the outer projection executes and equals the in-memory result, over rows stored canonical, out of order and twice, and through a derived table's column.",
+    "quote": "`Union`, `Add`, `Intersect` and `Except` give the deduplicated, sorted set on every set type. You can use the result anywhere: compare it, count it, group and sort by it, and store it with `ExecuteUpdate`.",
+    "claim": "A server-side Union, Add, Intersect or Except of text sets (StringSet, StringSet<TElement>), or a value derived from one, executes and equals the in-memory result wherever it is used: under Contains/Overlaps/the subset family/Remove/IsEmpty/a null test, counted, compared with == or !=, grouped by, under Distinct, ordered by, in a deduplicating set operation of two queries, among a list of several sets, materialized in the outer projection and stored by ExecuteUpdate, over rows stored canonical, out of order and twice, and through a derived table's column.",
     "oracle": "differential",
     "surfaces": [
       "ValueSetExtensions.Union",
@@ -395,15 +395,16 @@
       "SetQueryTranslationTests",
       "CanonicalSetOperationParityTests",
       "SetOperatorParityTests",
-      "DifferentialFuzzParityTests"
+      "DifferentialFuzzParityTests",
+      "SetCollectionContainsTests"
     ]
   },
   {
     "id": "E19-union-derived-refusals",
     "source": "docs/efcore.md#combine-sets-with-union",
-    "quote": "Anything else throws, including: - **`GroupBy`, `Distinct` and `OrderBy`.** - **`Union`, `Intersect` and `Except` of queries.** - **`Contains` over a list of several sets.** - **An `ExecuteUpdate` value.** It would store the unsorted array, and from then on `==` against that row would be wrong for good.",
-    "claim": "For text sets (StringSet, StringSet<TElement>), executing a query whose translated SQL feeds a Union-, Add-, Intersect- or Except-derived array into GROUP BY, DISTINCT, ORDER BY, a deduplicating set operation, IN, or an UPDATE setter throws before the SQL is sent, however the query was written, and the row is unchanged.",
-    "oracle": "exception",
+    "quote": "A string set sorts by Unicode code point, and the bytes of UTF-8 are in that order.",
+    "claim": "For the text sets (StringSet, StringSet<TElement>), a Union, Add, Intersect or Except computed in the database over elements that UTF-16 code units and code points order apart (a supplementary character beside one in U+E000 to U+FFFF) is stored by ExecuteUpdate as the array memory builds, compared with = on the server, and every pair of strings compares in memory as its UTF-8 bytes do.",
+    "oracle": "differential",
     "surfaces": [
       "ValueSetExtensions.Union",
       "ValueSetExtensions.Add",
@@ -411,17 +412,15 @@
       "ValueSetExtensions.Except"
     ],
     "heldBy": [
-      "UnionCanonicalityTests",
-      "SetQueryTranslationTests",
-      "CanonicalSetTranslationTests",
       "CanonicalSetOperationParityTests",
-      "SetCollectionTranslationTests"
+      "StringSetCodePointOrderTests",
+      "CanonicalSetTranslationTests"
     ]
   },
   {
     "id": "E20-guard-fails-closed",
     "source": "docs/efcore.md#combine-sets-with-union",
-    "quote": "Suppose something replaces that service after `UseValueRanges()`, such as a `ReplaceService` call or another extension that replaces it rather than decorating it. Then every query with one of them running as SQL fails with PostgreSQL's `function valueranges_union_without_sql_guard(…) does not exist`, instead of running as if the check weren't there.",
+    "quote": "Suppose something replaces that service after `UseValueRanges()`, such as a `ReplaceService` call or another extension that replaces it rather than decorating it. Then every query with one of them running as SQL fails with PostgreSQL's `function valueranges_canonical_union_without_sql_guard(…) does not exist`, instead of running as a bare concatenation.",
     "claim": "With the IRelationalParameterBasedSqlProcessorFactory replaced after UseValueRanges(), a query containing a server-side Union of text sets fails on the server with an undefined-function error naming valueranges_union_without_sql_guard, and Add, Intersect and Except name their own placeholders.",
     "oracle": "exception",
     "surfaces": [
@@ -1383,7 +1382,7 @@
   {
     "id": "E78-canonical-set-operations-run-as-sql",
     "source": "docs/efcore.md#store-a-value-set-in-an-array-column",
-    "quote": "`Union`, `Add`, `Intersect` and `Except` run as SQL too, on every set type except the two text ones. The result is deduplicated and sorted, as in memory, so you can compare it, count it, group by it and store it",
+    "quote": "`Union`, `Add`, `Intersect` and `Except` run as SQL too, on every set type. The result is deduplicated and sorted, as in memory, so you can compare it, count it, group by it and store it",
     "claim": "For every value set family but text (closed, wrapper arity and NodaTime), Union, Add, Intersect and Except in a query give the set memory gives under ==, Count, GroupBy, Distinct, OrderBy, a deduplicating set operation, IN, a conditional, a coalesce, a derived-table column, a final Select and an ExecuteUpdate value, on PostgreSQL 16 and 18.",
     "oracle": "differential",
     "surfaces": [
@@ -1434,7 +1433,7 @@
   {
     "id": "E81-canonical-set-placeholders-fail-closed",
     "source": "docs/efcore.md#combine-sets-with-union",
-    "quote": "On the other set types the check also builds the deduplicated form, so their `Union`, `Add`, `Intersect` and `Except` fail the same way, naming `valueranges_canonical_union_without_sql_guard` or its `add`, `intersect` or `except` sibling.",
+    "quote": "Until the check builds it, a `Union` carries the placeholder name `valueranges_canonical_union_without_sql_guard`, and `Add`, `Intersect` and `Except` carry its `add`, `intersect` and `except` siblings.",
     "claim": "With the IRelationalParameterBasedSqlProcessorFactory replaced after UseValueRanges(), a non-text Union, Add, Intersect or Except reaches the SQL as valueranges_canonical_union_without_sql_guard, valueranges_canonical_add_without_sql_guard, valueranges_canonical_intersect_without_sql_guard or valueranges_canonical_except_without_sql_guard, with no array_cat and no unnest.",
     "oracle": "exception",
     "surfaces": [
@@ -1450,7 +1449,7 @@
   {
     "id": "E82-canonical-set-operations-over-rows-of-other-tools",
     "source": "docs/efcore.md#rows-written-by-other-tools",
-    "quote": "`Union`, `Add`, `Intersect` and `Except` don't depend on it either. On every set type except text they deduplicate and sort whatever the row holds. On text, `Count` over them counts the distinct elements and `==` compares by mutual containment. Either way, comparing or counting their result gives the answer memory gives, even over such a row.",
+    "quote": "`Union`, `Add`, `Intersect` and `Except` don't depend on it either. On every set type they deduplicate and sort whatever the row holds.",
     "claim": "Over rows another tool stored out of order with duplicates, or with a NULL element on either side, a Union, Add, Intersect or Except compared with == or counted gives memory's answer over the stored set: on non-text sets through the deduplicated form, which drops the NULL element; on text through count(DISTINCT …), which skips it, and mutual containment.",
     "oracle": "differential",
     "surfaces": [
@@ -1508,7 +1507,7 @@
   {
     "id": "E86-string-set-collation-compares-bytes",
     "source": "docs/efcore.md#store-a-value-set-in-an-array-column",
-    "quote": "**A string set column compares its elements by the column's collation.** Memory compares them ordinally. A case- or accent-insensitive collation would make `Contains`, the subset operators, `==` and `Remove` answer differently in the database, and `Remove` in `ExecuteUpdate` would delete elements memory keeps. So building the model throws for a collation on a `StringSet` or `StringSet<TElement>` property unless it compares bytes: `\"C\"`, `\"POSIX\"`, `ucs_basic`, `pg_c_utf8` or `default`. `EF.Functions.Collate` over a string set throws the same way.",
+    "quote": "**A string set column compares its elements by the column's collation.** Memory compares them exactly, character for character. A case- or accent-insensitive collation would make `Contains`, the subset operators, `==` and `Remove` answer differently in the database, and `Remove` in `ExecuteUpdate` would delete elements memory keeps. So building the model throws for a collation on a `StringSet` or `StringSet<TElement>` property unless it compares bytes: `\"C\"`, `\"POSIX\"`, `ucs_basic`, `pg_c_utf8` or `default`. `EF.Functions.Collate` over a string set throws the same way.",
     "claim": "Building a model with UseCollation on a StringSet or StringSet<T> column throws InvalidOperationException naming the property unless the collation is C, POSIX, ucs_basic, pg_c_utf8 or default, which map with the collation; a string set inside a JSON document is not checked; a query over EF.Functions.Collate on a string set with any other collation throws, in a predicate, an equality and a projection; and a column collated \"C\" answers Contains, Overlaps, Remove and ExecuteUpdate with Remove as memory does.",
     "oracle": "exception",
     "surfaces": [
@@ -3955,8 +3954,8 @@
   {
     "id": "S03-string-sets-sort-ordinal",
     "source": "docs/value-sets.md#why-every-set-is-sorted-and-deduplicated",
-    "quote": "**String-backed sets sort ordinal.** They never use a culture-sensitive comparison.",
-    "claim": "StringSet and StringSet<T> order elements by StringComparer.Ordinal over the text form (uppercase before lowercase, umlauts after z) under any culture, and Contains/Remove find elements by that order; every non-string family orders by the element's own comparison (10 after 2, chronological, Guid.CompareTo) and a wrapper arity by its backing primitive; StringSet<T> with a culture-comparing element still orders ordinally over the text form.",
+    "quote": "**String-backed sets sort by Unicode code point.** They never use a culture-sensitive comparison.",
+    "claim": "StringSet and StringSet<T> order elements by Unicode code point over the text form (uppercase before lowercase, umlauts after z, a supplementary character after one in U+E000 to U+FFFF, as the strings' UTF-8 bytes order) under any culture, and Contains/Remove find elements by that order; every non-string family orders by the element's own comparison (10 after 2, chronological, Guid.CompareTo) and a wrapper arity by its backing primitive; StringSet<T> with a culture-comparing element still orders by code point over the text form.",
     "oracle": "claim",
     "surfaces": [
       "StringSet.From",
@@ -3970,7 +3969,8 @@
       "ValueSetContractTests",
       "SetAlgebraTests",
       "SetRangeBridgeTests",
-      "SetElementBridgeTests"
+      "SetElementBridgeTests",
+      "StringSetCodePointOrderTests"
     ]
   },
   {

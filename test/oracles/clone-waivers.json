@@ -4,7 +4,7 @@
     "unit": "StringSet",
     "member": "CanonicalComparer",
     "kind": "extra",
-    "reason": "text sorts ordinal, never by culture: StringSet exposes the comparer the other families leave to Comparer<T>.Default (AGENTS.md, value sets)"
+    "reason": "text sorts by code point, never by culture: StringSet exposes the comparer the other families leave to Comparer<T>.Default (AGENTS.md, value sets)"
   },
   {
     "family": "core value sets",
@@ -18,28 +18,28 @@
     "unit": "StringSet",
     "member": "From(IEnumerable<$T>)",
     "kind": "lone body",
-    "reason": "canonicalizes with the ordinal comparer: Comparer<string>.Default is culture order, and the stored array must sort as text does (AGENTS.md, value sets)"
+    "reason": "canonicalizes with the code point comparer: Comparer<string>.Default is culture order, and the stored array must sort as its UTF-8 bytes do (AGENTS.md, value sets)"
   },
   {
     "family": "core value sets",
     "unit": "StringSet",
     "member": "From(ReadOnlySpan<$T>)",
     "kind": "lone body",
-    "reason": "canonicalizes with the ordinal comparer: Comparer<string>.Default is culture order, and the stored array must sort as text does (AGENTS.md, value sets)"
+    "reason": "canonicalizes with the code point comparer: Comparer<string>.Default is culture order, and the stored array must sort as its UTF-8 bytes do (AGENTS.md, value sets)"
   },
   {
     "family": "core value sets",
     "unit": "StringSet",
     "member": "From<TElement>(ReadOnlySpan<TElement>)",
     "kind": "lone body",
-    "reason": "the string arity orders by its elements' ordinal text, so TElement need not be IComparable; every other arity sorts by the element's own order"
+    "reason": "the string arity orders by its elements' text, by code point, so TElement need not be IComparable; every other arity sorts by the element's own order"
   },
   {
     "family": "core value sets",
     "unit": "StringSet",
     "member": "IValueSet<$T>.CanonicalOrder",
     "kind": "extra",
-    "reason": "the ordinal comparer must also be the search order, or Contains misses present elements (AGENTS.md); the other families search by the element's own order"
+    "reason": "the code point comparer must also be the search order, or Contains misses present elements (AGENTS.md); the other families search by the element's own order"
   },
   {
     "family": "core value sets",
@@ -67,28 +67,28 @@
     "unit": "StringSet<TElement>",
     "member": "<type>",
     "kind": "lone body",
-    "reason": "the string arity orders by its elements' ordinal text, so TElement need not be IComparable; every other arity constrains it"
+    "reason": "the string arity orders by its elements' text, by code point, so TElement need not be IComparable; every other arity constrains it"
   },
   {
     "family": "core wrapper arities",
     "unit": "StringSet<TElement>",
     "member": "CanonicalComparer",
     "kind": "extra",
-    "reason": "ordinal order over the element's invariant text; the other arities use Comparer<TElement>.Default, which for a generated wrapper delegates to the backing primitive"
+    "reason": "code point order over the element's invariant text; the other arities use Comparer<TElement>.Default, which for a generated wrapper delegates to the backing primitive"
   },
   {
     "family": "core wrapper arities",
     "unit": "StringSet<TElement>",
     "member": "From(IEnumerable<$T>)",
     "kind": "lone body",
-    "reason": "canonicalizes with the ordinal comparer: Comparer<string>.Default is culture order, and the stored array must sort as text does (AGENTS.md, value sets)"
+    "reason": "canonicalizes with the code point comparer: Comparer<string>.Default is culture order, and the stored array must sort as its UTF-8 bytes do (AGENTS.md, value sets)"
   },
   {
     "family": "core wrapper arities",
     "unit": "StringSet<TElement>",
     "member": "From(ReadOnlySpan<$T>)",
     "kind": "lone body",
-    "reason": "canonicalizes with the ordinal comparer: Comparer<string>.Default is culture order, and the stored array must sort as text does (AGENTS.md, value sets)"
+    "reason": "canonicalizes with the code point comparer: Comparer<string>.Default is culture order, and the stored array must sort as its UTF-8 bytes do (AGENTS.md, value sets)"
   },
   {
     "family": "core wrapper arities",

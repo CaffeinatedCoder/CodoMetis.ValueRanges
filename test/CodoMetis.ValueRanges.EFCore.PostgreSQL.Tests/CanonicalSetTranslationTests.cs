@@ -215,7 +215,7 @@ public sealed class CanonicalSetTranslationTests
     }
 
     [TestMethod]
-    public void EveryFamilyButText_Canonicalizes()
+    public void EveryFamilyButText_CanonicalizesByTheStoreTypesOwnOrder()
     {
         var columns = SetColumns.Where(c => !IsText(c)).ToList();
         Assert.IsGreaterThanOrEqualTo(15, columns.Count, "the model holds too few set columns");
@@ -230,11 +230,13 @@ public sealed class CanonicalSetTranslationTests
     }
 
     /// <summary>
-    /// Text has no canonical form in SQL (#479), so its count is of the distinct elements of the unsorted
-    /// result (#485), and an ordering, which would see the order, is still refused.
+    /// Text is canonical in SQL since 11.0.0 (#479): sorted and deduplicated by the elements' UTF-8 bytes,
+    /// which are in code point order as a string set is in memory. So its count is <c>cardinality</c> of
+    /// that array, and an ordering by it translates, where both were written around an unsorted
+    /// concatenation or refused.
     /// </summary>
     [TestMethod]
-    public void Text_CountsDistinctElements_AndStillRefusesWhereOrderMatters()
+    public void Text_CanonicalizesByItsUtf8Bytes_AndOrdersLikeEveryOtherFamily()
     {
         var columns = SetColumns.Where(IsText).ToList();
         Assert.AreEqual(2, columns.Count, "StringSet and StringSet<TestKey>");
@@ -244,9 +246,13 @@ public sealed class CanonicalSetTranslationTests
         foreach (var operation in new[] { "Union", "Intersect", "Except" })
         {
             var sql = CountOf(db, column, operation).ToQueryString();
-            StringAssert.Contains(sql, "count(DISTINCT (vr", $"{column.Name}.{operation}");
-            Assert.DoesNotContain("DISTINCT ON", sql, $"{column.Name}.{operation}");
-            Assert.ThrowsExactly<InvalidOperationException>(() => OrderedBy(db, column, operation).ToQueryString(), $"{column.Name}.{operation}");
+            StringAssert.Contains(sql, "SELECT DISTINCT ON (convert_to(vr0.x, 'UTF8')) vr0.x", $"{column.Name}.{operation}");
+            StringAssert.Contains(sql, "ORDER BY convert_to(vr0.x, 'UTF8'), vr0.ordinality", $"{column.Name}.{operation}");
+            Assert.DoesNotContain("count(DISTINCT", sql, $"{column.Name}.{operation}");
+
+            var ordered = OrderedBy(db, column, operation).ToQueryString();
+            StringAssert.Contains(ordered, "ORDER BY ARRAY((", $"{column.Name}.{operation}");
+            StringAssert.Contains(ordered, "DISTINCT ON (convert_to(vr0.x, 'UTF8'))", $"{column.Name}.{operation}");
         }
     }
 

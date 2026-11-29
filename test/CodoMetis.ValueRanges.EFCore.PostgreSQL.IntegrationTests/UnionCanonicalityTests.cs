@@ -11,22 +11,23 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Query.Internal;
 namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
 
 /// <summary>
-/// A text value set <c>Union</c> computed on the server is <c>array_cat</c> — a concatenation, with
-/// duplicates and in operand order. Each test here either executes a composition that is correct
-/// for a concatenation, or that the guard rewrites so it is (equality and <c>Count</c>, #485), and
-/// compares the answer with the same expression in memory, or executes one that is not and asserts it
-/// is refused — by running the query, never by inspecting its SQL.
+/// A text value set <c>Union</c> computed on the server answers, groups, sorts and stores as the same
+/// expression does in memory. Each test executes one composition and compares, by running the query and
+/// never by inspecting its SQL.
 /// </summary>
 /// <remarks>
 /// <para>
-/// The data is the probe that found the gaps: <c>{a,c} ∪ {a,b}</c> is <c>{a,c,a,b}</c> on the
-/// server and <c>{a,b,c}</c> in memory, and <c>{b,c} ∪ {a,b}</c> is <c>{b,c,a,b}</c> — so the two
-/// rows have equal unions in memory and different ones on the server.
+/// The data is the probe that found the gaps: concatenated, <c>{a,c} ∪ {a,b}</c> is <c>{a,c,a,b}</c>
+/// and <c>{b,c} ∪ {a,b}</c> is <c>{b,c,a,b}</c>, where memory holds <c>{a,b,c}</c> for both. So a
+/// union that is not sorted and deduplicated makes the two rows differ under <c>=</c>, <c>GROUP BY</c>,
+/// <c>DISTINCT</c> and <c>ORDER BY</c>, and counts four elements.
 /// </para>
 /// <para>
-/// Up to 9.0.0 the refusal was a LINQ pattern match on <c>==</c>/<c>Equals</c> inside a list of
-/// operators, plus <c>Count</c> over a bare union. Every shape in the refused group below translated
-/// and answered wrongly; the refusal now runs on the final SQL tree (<c>ValueSetSqlGuard</c>).
+/// Since 11.0.0 a string set sorts by code point, which PostgreSQL sorts by too
+/// (<c>convert_to(x, 'UTF8')</c>), so the union is built canonical like every other family's (#479).
+/// Until then it was left a concatenation: up to 9.0.0 every shape below translated and answered
+/// wrongly, then the SQL guard refused them, and from 10.4.0 equality and <c>Count</c> were rewritten
+/// so that order and repeats did not matter (#485) while the rest stayed refused.
 /// </para>
 /// </remarks>
 [TestClass]
@@ -89,12 +90,6 @@ public sealed class UnionCanonicalityTests
         public StringSet U { get; init; } = StringSet.Empty;
     }
 
-    private static async Task AssertRefused(Func<Task> query, string mentioning)
-    {
-        var refusal = await Assert.ThrowsExactlyAsync<InvalidOperationException>(query);
-        StringAssert.Contains(refusal.Message, mentioning);
-    }
-
     [TestMethod]
     public void TheData_IsWhatTheTestsAssume()
     {
@@ -102,9 +97,7 @@ public sealed class UnionCanonicalityTests
         Assert.AreEqual(Target, StringSet.From("b", "c").Union(Operand));
     }
 
-    // -- Refused: each translated, and answered differently from memory, before 9.0.0 --
-
-    // -- Equality: two sets are equal when each contains the other, whatever the order and repeats (#485) --
+    // -- Equality: the union is a canonical array, so = compares what memory compares --
 
     /// <summary>The first row's tags, and both rows' as loaded, for the expectations.</summary>
     private static async Task<List<Reservation>> Loaded(IntegrationDbContext context)
@@ -200,59 +193,69 @@ public sealed class UnionCanonicalityTests
                         await FirstRow(context).CountAsync(r => r.Tags.Union(Operand).Remove("z") == Target));
     }
 
+    // -- Refused until 11.0.0: each sees the order and the repeats of a concatenation --
+
     [TestMethod]
-    public async Task MembershipAmongUnions_IsRefused()
+    public async Task MembershipAmongUnions_AnswersAsMemoryDoes()
     {
         await using var context = await Context();
 
         // Membership is equality against each candidate: the first row's union is among the second
-        // row's in memory, and {a,c,a,b} is not among {b,c,a,b} on the server.
+        // row's in memory, and {a,c,a,b} was not among {b,c,a,b} on the server.
         Assert.AreEqual(StringSet.From("b", "c").Union(Operand), StringSet.From("a", "c").Union(Operand));
-        await AssertRefused(
-            () => FirstRow(context).CountAsync(r => context.Reservations.Where(o => o.Id == Second)
-                                                           .Select(o => o.Tags.Union(Operand))
-                                                           .Contains(r.Tags.Union(Operand))),
-            "equality");
+        Assert.AreEqual(1, await FirstRow(context).CountAsync(r => context.Reservations.Where(o => o.Id == Second)
+                                                                          .Select(o => o.Tags.Union(Operand))
+                                                                          .Contains(r.Tags.Union(Operand))));
     }
 
     [TestMethod]
-    public async Task GroupingByAUnion_IsRefused()
+    public async Task GroupingByAUnion_FormsTheGroupsMemoryForms()
     {
         await using var context = await Context();
+        var rows = await Loaded(context);
 
-        // Was: 2 groups, where memory forms 1 group of 2.
-        await AssertRefused(
-            () => Rows(context).GroupBy(r => r.Tags.Union(Operand)).Select(g => g.Count()).ToListAsync(), "GROUP BY");
+        // Concatenated: 2 groups, where memory forms 1 group of 2.
+        var expected = rows.GroupBy(r => r.Tags.Union(Operand)).Select(g => g.Count()).Order().ToList();
+        CollectionAssert.AreEqual(new[] { 2 }, expected);
+        CollectionAssert.AreEqual(expected, (await Rows(context).GroupBy(r => r.Tags.Union(Operand)).Select(g => g.Count()).ToListAsync()).Order().ToList());
     }
 
     [TestMethod]
-    public async Task DistinctOverAUnion_IsRefused()
+    public async Task DistinctOverAUnion_KeepsWhatMemoryKeeps()
     {
         await using var context = await Context();
 
-        // Was: 2, where memory counts 1.
-        await AssertRefused(() => Rows(context).Select(r => r.Tags.Union(Operand)).Distinct().CountAsync(), "DISTINCT");
-        await AssertRefused(() => Rows(context).Select(r => r.Tags.Union(Operand)).Distinct().ToListAsync(), "DISTINCT");
+        // Concatenated: 2, where memory counts 1.
+        Assert.AreEqual(1, await Rows(context).Select(r => r.Tags.Union(Operand)).Distinct().CountAsync());
+        CollectionAssert.AreEqual(new[] { Target }, await Rows(context).Select(r => r.Tags.Union(Operand)).Distinct().ToListAsync());
     }
 
     [TestMethod]
-    public async Task OrderingByAUnion_IsRefused()
+    public async Task OrderingByAUnion_SortsAsMemoryDoes()
     {
         await using var context = await Context();
+        var rows = await Loaded(context);
 
-        await AssertRefused(() => Rows(context).OrderBy(r => r.Tags.Union(Operand)).Select(r => r.Id).ToListAsync(), "ORDER BY");
+        // The two unions are equal, so the second key decides, descending to tell it from the default order.
+        // Concatenated, {a,c,a,b} sorted before {b,c,a,b} and the first key decided.
+        var expected = rows.OrderBy(r => string.Join("\0", r.Tags.Union(Operand).Values), StringComparer.Ordinal)
+                           .ThenByDescending(r => r.Id).Select(r => r.Id).ToList();
+        CollectionAssert.AreEqual(new[] { Second, First }, expected);
+        CollectionAssert.AreEqual(
+            expected,
+            await Rows(context).OrderBy(r => r.Tags.Union(Operand)).ThenByDescending(r => r.Id).Select(r => r.Id).ToListAsync());
     }
 
     [TestMethod]
-    public async Task ADeduplicatingSetOperationOverAUnion_IsRefused()
+    public async Task ADeduplicatingSetOperationOverAUnion_KeepsOneRow()
     {
         await using var context = await Context();
 
-        await AssertRefused(
-            () => FirstRow(context).Select(r => r.Tags.Union(Operand))
+        CollectionAssert.AreEqual(
+            new[] { Target },
+            await FirstRow(context).Select(r => r.Tags.Union(Operand))
                                    .Union(context.Reservations.Where(r => r.Id == Second).Select(r => r.Tags.Union(Operand)))
-                                   .ToListAsync(),
-            "set operation");
+                                   .ToListAsync());
     }
 
     [TestMethod]
@@ -274,7 +277,7 @@ public sealed class UnionCanonicalityTests
     }
 
     [TestMethod]
-    public async Task ExecuteUpdateToAUnion_IsRefused_AndTheRowIsUnchanged()
+    public async Task ExecuteUpdateToAUnion_StoresTheCanonicalArray()
     {
         // A row of its own, so that a regression corrupts nothing the other tests read.
         const int updated = 12003;
@@ -284,18 +287,18 @@ public sealed class UnionCanonicalityTests
             await write.SaveChangesAsync();
         }
 
-        // Was: the row stored {a,c,a,b}, after which server-side equality and Count on it were wrong.
+        // Concatenated, the row stored {a,c,a,b}, after which server-side equality and Count on it were
+        // wrong; so this was refused until 11.0.0.
         await using (var context = new IntegrationDbContext())
         {
-            await AssertRefused(
-                () => context.Reservations.Where(r => r.Id == updated)
-                             .ExecuteUpdateAsync(s => s.SetProperty(r => r.Tags, r => r.Tags.Union(Operand))),
-                "ExecuteUpdate");
+            Assert.AreEqual(1, await context.Reservations.Where(r => r.Id == updated)
+                                            .ExecuteUpdateAsync(s => s.SetProperty(r => r.Tags, r => r.Tags.Union(Operand))));
         }
 
-        var original = StringSet.From("a", "c");
+        // = sees order and repeats, so it holds only for the array memory builds.
         await using var read = new IntegrationDbContext();
-        Assert.AreEqual(1, await read.Reservations.CountAsync(r => r.Id == updated && r.Tags == original && r.Tags.Count == 2));
+        Assert.AreEqual(1, await read.Reservations.CountAsync(r => r.Id == updated && r.Tags == Target && r.Tags.Count == 3));
+        Assert.AreEqual(Target, (await read.Reservations.AsNoTracking().SingleAsync(r => r.Id == updated)).Tags);
     }
 
     // -- Still translated, and agreeing with memory --
@@ -379,9 +382,9 @@ public sealed class UnionCanonicalityTests
 
     /// <summary>
     /// A later <c>ReplaceService</c> of the processor factory drops the decorator the guard runs from.
-    /// Before the final 9.0.0 review the refused shapes then ran silently and answered as in 8.x — here,
-    /// no rows where memory finds both. Every server-side <c>Union</c> now fails instead, harmless
-    /// compositions included: only the guard turns the translator's placeholder into <c>array_cat</c>.
+    /// Before the final 9.0.0 review a <c>Union</c> then ran as a bare concatenation and answered as in
+    /// 8.x — here, no rows where memory finds both. Every server-side <c>Union</c> now fails instead,
+    /// harmless compositions included: only the guard builds the translator's placeholder.
     /// </summary>
     [TestMethod]
     public async Task WithTheProcessorFactoryReplaced_AUnionFailsInsteadOfAnsweringWrongly()
@@ -403,7 +406,7 @@ public sealed class UnionCanonicalityTests
         {
             var refusal = await Assert.ThrowsExactlyAsync<PostgresException>(query);
             Assert.AreEqual(PostgresErrorCodes.UndefinedFunction, refusal.SqlState);
-            StringAssert.Contains(refusal.MessageText, "valueranges_union_without_sql_guard");
+            StringAssert.Contains(refusal.MessageText, "valueranges_canonical_union_without_sql_guard");
         }
     }
 

@@ -297,17 +297,17 @@ public sealed class SetCollectionContainsTests
     }
 
     [TestMethod]
-    public async Task ContainsOfAServerSideUnion_IsStillRefused()
+    public async Task ContainsOfAServerSideUnion_AnswersAsMemoryDoes()
     {
         await using var context = await Context();
 
-        // In memory {a,b} ∪ {a,b} is {a,b}, which is wanted; on the server it is {a,b,a,b}, which
-        // equals neither set. IN is equality against each, so it is refused like ==.
+        // In memory {a,b} ∪ {a,b} is {a,b}, which is wanted. IN is equality against each candidate, and
+        // a concatenation, {a,b,a,b}, equals neither set, so this was refused until a text union became
+        // canonical in SQL (#479).
         var wanted = new List<StringSet> { StringSet.From("a", "b"), StringSet.From("x") };
+        var loaded = await Rows(context).AsNoTracking().ToListAsync();
 
-        var refusal = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
-            () => Rows(context).CountAsync(r => wanted.Contains(r.Tags.Union(r.Tags))));
-
-        StringAssert.Contains(refusal.Message, "equality");
+        Assert.AreEqual(loaded.Count(r => wanted.Contains(r.Tags.Union(r.Tags))),
+                        await Rows(context).CountAsync(r => wanted.Contains(r.Tags.Union(r.Tags))));
     }
 }

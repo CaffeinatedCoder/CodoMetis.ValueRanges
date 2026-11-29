@@ -1,0 +1,27 @@
+Seed: the string-backed sets sort by UTF-16 code unit again (StringComparer.Ordinal), which puts a character at or above U+10000 before one in U+E000 to U+FFFF, an order PostgreSQL cannot sort by
+Oracles: StringSetCodePointOrderTests, CanonicalSetOperationParityTests
+Fails: every probe pair with a supplementary character against one in U+E000 to U+FFFF, and a set holding 😀 and ｡; in the database, a text Union, Add, Intersect or Except stored by ExecuteUpdate is in code point order and no longer equals the set memory builds
+History: the order of every release before 11.0.0 (#479)
+
+diff --git a/src/CodoMetis.ValueRanges/Sets/StringSet.cs b/src/CodoMetis.ValueRanges/Sets/StringSet.cs
+index 9ad831b..9b2a38a 100644
+--- a/src/CodoMetis.ValueRanges/Sets/StringSet.cs
++++ b/src/CodoMetis.ValueRanges/Sets/StringSet.cs
+@@ -73,7 +73,7 @@ public sealed class StringSet : IValueSet<string>, IValueSetFactory<StringSet, s
+     /// Until 11.0.0 this was <see cref="StringComparer.Ordinal"/>, which compares UTF-16 code units and
+     /// puts a character at or above U+10000 before one in U+E000 to U+FFFF.
+     /// </remarks>
+-    public static IComparer<string> CanonicalComparer => CodePointOrder.Instance;
++    public static IComparer<string> CanonicalComparer => StringComparer.Ordinal;
+ 
+     IComparer<string> IValueSet<string>.CanonicalOrder => CanonicalComparer;
+ 
+@@ -246,7 +246,7 @@ public sealed class StringSet<TElement> :
+     /// Canonical order: code point order over the element's invariant text form (see the class remarks).
+     /// </summary>
+     public static IComparer<TElement> CanonicalComparer { get; } = Comparer<TElement>.Create(
+-        static (x, y) => CodePointOrder.Instance.Compare(
++        static (x, y) => string.CompareOrdinal(
+             x.ToString(null, CultureInfo.InvariantCulture),
+             y.ToString(null, CultureInfo.InvariantCulture)));
+ 

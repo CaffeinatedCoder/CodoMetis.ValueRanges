@@ -38,12 +38,13 @@ internal interface ISetTypeDefinition
     RelationalTypeMapping? ElementTypeMapping => null;
 
     /// <summary>
-    /// Whether PostgreSQL orders and compares the element store type as the set's canonical comparer
-    /// does, so that <c>Union</c>, <c>Add</c>, <c>Intersect</c> and <c>Except</c> can build canonical form
-    /// in SQL (#478). <see langword="false"/> for text, which <c>ORDER BY</c> sorts by the database
-    /// collation rather than ordinally (#479): those operations stay refused where order matters.
+    /// Whether canonical form in SQL sorts the elements by their UTF-8 bytes, <c>convert_to(x, 'UTF8')</c>,
+    /// rather than by the store type's own order. <see langword="true"/> for the text families: PostgreSQL
+    /// sorts <c>text</c> by the database collation, and a string set by Unicode code point, which is the
+    /// order of the bytes of UTF-8 on every server encoding (#479). Every other family's store type sorts
+    /// as its canonical comparer does (#478).
     /// </summary>
-    bool CanonicalizesInSql { get; }
+    bool SortsByUtf8Bytes => false;
 
     /// <summary>The <c>TSet.Empty</c> singleton, untyped.</summary>
     object EmptySet { get; }

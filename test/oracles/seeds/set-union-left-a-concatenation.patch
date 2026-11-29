@@ -1,0 +1,18 @@
+Seed: a Union or Add is built as the bare array_cat wherever it is used, so = and Count see its order and its repeats
+Oracles: UnionCanonicalityTests, CanonicalSetOperationParityTests
+Fails: {a,c} ∪ {a,b} == {a,b,c} and its Count on the two text rows, grouping, Distinct, ordering and the stored ExecuteUpdate value; the Union and Add rows of every family whose operands share an element or arrive out of order
+History: the 8.x translation of Union, which answered false for equal sets; guarded from 9.0.0, canonical for every family but text from 10.4.0 (#478) and for text from 11.0.0 (#479)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+index a18613a..7c36773 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+@@ -533,7 +533,7 @@ internal static class ValueSetSqlGuard
+                     var concatenation = new SqlFunctionExpression(
+                         "array_cat", [left, placeholder.Name is CanonicalAdd ? Singleton(right, definition) : right],
+                         nullable: false, argumentsPropagateNullability: [false, false], placeholder.Type, placeholder.TypeMapping);
+-                    return canonical ? Subquery(concatenation, filter: null, canonical: true, definition, placeholder) : concatenation;
++                    return concatenation;
+ 
+                 case CanonicalIntersect:
+                     return Subquery(left, x => Contains(right, x, definition), canonical, definition, placeholder);

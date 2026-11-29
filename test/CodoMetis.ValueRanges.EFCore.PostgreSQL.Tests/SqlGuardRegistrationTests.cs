@@ -50,17 +50,17 @@ public sealed class SqlGuardRegistrationTests
         Assert.IsInstanceOfType<ValueRangesParameterBasedSqlProcessorFactory>(
             context.GetService<IRelationalParameterBasedSqlProcessorFactory>());
 
-        // And the guard actually runs through it.
-        Assert.ThrowsExactly<InvalidOperationException>(
-            () => context.Bookings.OrderBy(b => b.Tags.Union(Wanted)).ToQueryString());
+        // And the guard actually runs through it: only it builds the placeholder.
+        AssertBuiltByTheGuard(context.Bookings.OrderBy(b => b.Tags.Union(Wanted)).ToQueryString());
     }
 
     /// <summary>
     /// A later <c>ReplaceService</c> (or another extension replacing the same service) drops the
     /// decorator, and with it the guard. Up to the final 9.0.0 review that was silent: the
-    /// <c>Union</c> translated to <c>array_cat</c> and every refused query answered as in 8.x. The
-    /// translator now emits a placeholder that only the guard renames, so without the guard the SQL
-    /// names a function PostgreSQL does not have (executed in <c>UnionCanonicalityTests</c>).
+    /// <c>Union</c> translated to <c>array_cat</c>, which answers wrongly under <c>=</c>. The translator
+    /// emits a placeholder that only the guard builds, so without the guard the SQL names a function
+    /// PostgreSQL does not have (executed in <c>UnionCanonicalityTests</c>). Text takes the same
+    /// placeholder as every other family since 11.0.0 (#479).
     /// </summary>
     [TestMethod]
     public void AReplacedProcessorFactory_SendsNoArrayCat()
@@ -68,13 +68,13 @@ public sealed class SqlGuardRegistrationTests
         using var context = new ReplacedFactoryContext();
         Assert.IsInstanceOfType<PlainProcessorFactory>(context.GetService<IRelationalParameterBasedSqlProcessorFactory>());
 
-        var refused  = context.Bookings.Where(b => b.Tags.Union(Wanted) == Wanted).Select(b => b.Id).ToQueryString();
+        var compared = context.Bookings.Where(b => b.Tags.Union(Wanted) == Wanted).Select(b => b.Id).ToQueryString();
         var harmless = context.Bookings.Where(b => b.Tags.Union(Wanted).Contains("a")).Select(b => b.Id).ToQueryString();
 
-        foreach (var sql in new[] { refused, harmless })
+        foreach (var sql in new[] { compared, harmless })
         {
             Assert.IsFalse(sql.Contains("array_cat(", StringComparison.Ordinal), sql);
-            StringAssert.Contains(sql, UnguardedUnion + "(");
+            StringAssert.Contains(sql, UnionPlaceholder + "(");
         }
     }
 
@@ -162,14 +162,20 @@ public sealed class SqlGuardRegistrationTests
 
         var sql = context.Bookings.Where(b => b.Tags.Union(Wanted).Contains("a")).Select(b => b.Id).ToQueryString();
         StringAssert.Contains(sql, "array_cat(");
-        Assert.IsFalse(sql.Contains(UnguardedUnion, StringComparison.Ordinal), sql);
+        Assert.IsFalse(sql.Contains(UnionPlaceholder, StringComparison.Ordinal), sql);
 
-        Assert.ThrowsExactly<InvalidOperationException>(
-            () => context.Bookings.OrderBy(b => b.Tags.Union(Wanted)).ToQueryString());
+        AssertBuiltByTheGuard(context.Bookings.OrderBy(b => b.Tags.Union(Wanted)).ToQueryString());
     }
 
     /// <summary>The name PostgreSQL reports when the guard did not run — part of the documented contract.</summary>
-    private const string UnguardedUnion = "valueranges_union_without_sql_guard";
+    private const string UnionPlaceholder = "valueranges_canonical_union_without_sql_guard";
+
+    /// <summary>A text <c>Union</c> in its canonical form, which only the guard writes.</summary>
+    private static void AssertBuiltByTheGuard(string sql)
+    {
+        StringAssert.Contains(sql, "SELECT DISTINCT ON (convert_to(vr0.x, 'UTF8')) vr0.x");
+        Assert.IsFalse(sql.Contains("without_sql_guard", StringComparison.Ordinal), sql);
+    }
 
     private sealed class ExternalProviderContext(DbContextOptions<ExternalProviderContext> options) : DbContext(options)
     {

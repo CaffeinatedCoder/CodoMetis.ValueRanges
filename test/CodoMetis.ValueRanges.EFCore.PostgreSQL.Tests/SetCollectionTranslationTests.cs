@@ -135,24 +135,26 @@ public sealed class SetCollectionTranslationTests
     }
 
     /// <summary>
-    /// Membership among several sets is an <c>IN</c>, which compares arrays as written, so it stays refused over a
-    /// server-side text <c>Union</c>. EF Core writes a single candidate as <c>==</c>, which compares by mutual
-    /// containment (#485).
+    /// Membership among several sets is an <c>IN</c>, which compares arrays as written. Over a server-side
+    /// text <c>Union</c> the array is canonical since 11.0.0 (#479), so it translates like any other
+    /// family's; until then it was refused. EF Core writes a single candidate as <c>=</c>.
     /// </summary>
     [TestMethod]
-    public void Contains_OfAServerSideUnion_IsRefusedAmongSeveral_AndComparedAsEqualityForOne()
+    public void Contains_OfAServerSideUnion_ComparesTheCanonicalArray_AmongSeveralAndForOne()
     {
         var several = new List<StringSet> { StringSet.From("a", "b"), StringSet.From("c") };
         var one     = new List<StringSet> { StringSet.From("a", "b") };
         using var context = new TestDbContext();
 
-        var refusal = Assert.ThrowsExactly<InvalidOperationException>(
-            () => context.Bookings.Where(b => several.Contains(b.Tags.Union(b.Tags))).ToQueryString());
-        StringAssert.Contains(refusal.Message, "Contains over a sequence of sets");
-
-        StringAssert.Contains(
-            context.Bookings.Where(b => one.Contains(b.Tags.Union(b.Tags))).ToQueryString(),
-            "array_cat(b.\"Tags\", b.\"Tags\") @> ");
+        foreach (var sql in new[]
+                 {
+                     context.Bookings.Where(b => several.Contains(b.Tags.Union(b.Tags))).ToQueryString(),
+                     context.Bookings.Where(b => one.Contains(b.Tags.Union(b.Tags))).ToQueryString()
+                 })
+        {
+            StringAssert.Contains(sql, "SELECT DISTINCT ON (convert_to(vr0.x, 'UTF8')) vr0.x");
+            StringAssert.Contains(sql, "FROM unnest(array_cat(b.\"Tags\", b.\"Tags\")) WITH ORDINALITY AS vr0(x)");
+        }
     }
 
     [TestMethod]

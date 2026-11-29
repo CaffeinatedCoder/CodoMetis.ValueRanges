@@ -166,9 +166,8 @@ public sealed class SetQueryTranslationTests
     [TestMethod]
     public void Add_OnText_IsAConcatenation_WhereOrderAndRepeatsDontCount()
     {
-        // Canonical order would mean sorting in SQL, and text sorts by the database collation
-        // rather than ordinally (#479). So Add stays unsorted, under the uses that ignore that (#485).
-        // The other families canonicalize (CanonicalSetTranslationTests).
+        // IsEmpty ignores order and repeats, so Add gets the bare concatenation there; under == or Count
+        // it is the canonical subquery, sorted by the elements' UTF-8 bytes (#479).
         StringAssert.Contains(Sql(db => db.Bookings.Where(b => b.Tags.Add("x").IsEmpty)),
                               "cardinality(array_cat(b.\"Tags\", ARRAY['x']::text[])) = 0");
     }
@@ -199,85 +198,91 @@ public sealed class SetQueryTranslationTests
     }
 
     // -------------------------------------------------------------------------
-    // Union on text — array_cat; the server value re-canonicalizes on read
+    // Union on text — canonical in SQL since 11.0.0, sorted by the elements' UTF-8 bytes (#479)
     // -------------------------------------------------------------------------
+
+    /// <summary>The canonical form of <c>b.Tags.Union(Wanted)</c>, on one line.</summary>
+    private const string CanonicalUnion =
+        "ARRAY(( SELECT DISTINCT ON (convert_to(vr0.x, 'UTF8')) vr0.x "
+      + "FROM unnest(array_cat(b.\"Tags\", ARRAY['a','b']::text[])) WITH ORDINALITY AS vr0(x) "
+      + "WHERE vr0.x IS NOT NULL ORDER BY convert_to(vr0.x, 'UTF8'), vr0.ordinality))";
+
+    /// <summary>The SQL with every run of white space as one space, so a pin does not depend on EF Core's indentation.</summary>
+    private static string Flat(string sql) => System.Text.RegularExpressions.Regex.Replace(sql, @"\s+", " ");
 
     [TestMethod]
     public void Union_InPredicate()
     {
+        // Containment ignores order and repeats, so the cheaper concatenation is enough for it.
         var sql = Sql(db => db.Bookings.Where(b => b.Tags.Union(Wanted).Contains("x")));
         StringAssert.Contains(sql, "array_cat(b.\"Tags\", ARRAY['a','b']::text[]) @> ARRAY['x']::text[]");
     }
 
     [TestMethod]
-    public void Union_Equality_ComparesByMutualContainment()
+    public void Union_Equality_ComparesTheCanonicalArray()
     {
-        // array_cat concatenates, and array equality is sensitive to both multiplicity and order, so
-        // = would answer false for sets that are equal in memory: {a,c} ∪ {a,b} differs from {a,b,c}
-        // by the repeated a, and {a,c} ∪ {b} by order alone. Two sets are equal when each contains the
-        // other, which neither changes (#485).
-        const string same = "array_cat(b.\"Tags\", ARRAY['a','b']::text[]) @> ARRAY['a','b']::text[] AND ARRAY['a','b']::text[] @> array_cat(b.\"Tags\", ARRAY['a','b']::text[])";
+        // Array equality sees order and repeats, so the union is built sorted and deduplicated. Until
+        // 11.0.0 PostgreSQL could not sort text as a string set does, and == was written as mutual
+        // containment over an unsorted concatenation (#485); by code point it can (#479).
+        StringAssert.Contains(Flat(Sql(db => db.Bookings.Where(b => b.Tags.Union(Wanted) == Wanted))), $"{CanonicalUnion} = ARRAY['a','b']::text[]");
+        StringAssert.Contains(Flat(Sql(db => db.Bookings.Where(b => b.Tags.Union(Wanted) != Wanted))), $"{CanonicalUnion} <> ARRAY['a','b']::text[]");
+        StringAssert.Contains(Flat(Sql(db => db.Bookings.Where(b => b.Tags.Union(Wanted).Equals(Wanted)))), $"{CanonicalUnion} = ARRAY['a','b']::text[]");
 
-        StringAssert.Contains(Sql(db => db.Bookings.Where(b => b.Tags.Union(Wanted) == Wanted)), same);
-        StringAssert.Contains(Sql(db => db.Bookings.Where(b => b.Tags.Union(Wanted) != Wanted)), $"NOT ({same})");
-        StringAssert.Contains(Sql(db => db.Bookings.Where(b => b.Tags.Union(Wanted).Equals(Wanted))), same);
-
-        // And through array_remove, which keeps an unsorted array unsorted.
-        StringAssert.Contains(Sql(db => db.Bookings.Where(b => b.Tags.Union(Wanted).Remove("x") == Wanted)),
-                              "array_remove(array_cat(b.\"Tags\", ARRAY['a','b']::text[]), 'x') @> ARRAY['a','b']::text[] AND");
+        // array_remove keeps a sorted, deduplicated array sorted and deduplicated.
+        StringAssert.Contains(Flat(Sql(db => db.Bookings.Where(b => b.Tags.Union(Wanted).Remove("x") == Wanted))),
+                              $"array_remove({CanonicalUnion}, 'x') = ARRAY['a','b']::text[]");
     }
 
     [TestMethod]
     public void Union_EqualityAndCount_InAProjection_RunAsSql()
     {
-        // In a projection EF emitted SELECT array_cat(…) = @p, which answered false against live PostgreSQL
-        // for {a,c} ∪ {a,b} = {a,b,c}, and Count declined the union and ran in memory. Both run as SQL now
-        // (#485), and UnionCanonicalityTests runs them against a server.
-        StringAssert.Contains(Sql(db => db.Bookings.Select(b => (object?)(b.Tags.Union(Wanted) == Wanted))),
-                              "array_cat(b.\"Tags\", ARRAY['a','b']::text[]) @> ARRAY['a','b']::text[] AND");
-        StringAssert.Contains(Sql(db => db.Bookings.Select(b => (object?)b.Tags.Union(Wanted).Count)),
-                              "count(DISTINCT (vr0.x))::int\n    FROM unnest(array_cat(b.\"Tags\", ARRAY['a','b']::text[])) AS vr0(x)");
+        // A projection that compares or counts is not read as a set, so it gets the canonical form too.
+        // UnionCanonicalityTests runs both against a server.
+        StringAssert.Contains(Flat(Sql(db => db.Bookings.Select(b => (object?)(b.Tags.Union(Wanted) == Wanted)))),
+                              $"{CanonicalUnion} = ARRAY['a','b']::text[]");
+        StringAssert.Contains(Flat(Sql(db => db.Bookings.Select(b => (object?)b.Tags.Union(Wanted).Count))),
+                              $"cardinality({CanonicalUnion})");
     }
 
     [TestMethod]
     public void Equality_WithoutAUnion_StillTranslates()
     {
-        // The refusal is scoped to a server-computed union: comparing a column against a
-        // canonical value is ordinary array equality and stays translatable.
         var sql = Sql(db => db.Bookings.Where(b => b.Tags == Wanted));
         StringAssert.Contains(sql, "ARRAY['a','b']::text[]");
     }
 
     [TestMethod]
-    public void Union_InsensitivePredicates_StillTranslate()
+    public void Union_InsensitivePredicates_TakeTheConcatenation()
     {
-        // The operators that ignore order and multiplicity keep composing on a union — that is
-        // the whole reason array_cat is an acceptable translation for it.
-        StringAssert.Contains(Sql(db => db.Bookings.Where(b => b.Tags.Union(Wanted).IsSupersetOf(Wanted))),
-                              "array_cat");
-        StringAssert.Contains(Sql(db => db.Bookings.Where(b => b.Tags.Union(Wanted).Overlaps(Wanted))),
-                              "array_cat");
-        StringAssert.Contains(Sql(db => db.Bookings.Where(b => b.Tags.Union(Wanted).IsProperSubsetOf(Wanted))),
-                              "array_cat");
+        // The operators that ignore order and repeats get the bare concatenation, which costs a
+        // fifteenth of the canonical subquery.
+        foreach (var sql in new[]
+                 {
+                     Sql(db => db.Bookings.Where(b => b.Tags.Union(Wanted).IsSupersetOf(Wanted))),
+                     Sql(db => db.Bookings.Where(b => b.Tags.Union(Wanted).Overlaps(Wanted))),
+                     Sql(db => db.Bookings.Where(b => b.Tags.Union(Wanted).IsProperSubsetOf(Wanted)))
+                 })
+        {
+            StringAssert.Contains(sql, "array_cat");
+            Assert.DoesNotContain("DISTINCT ON", sql);
+        }
     }
 
     [TestMethod]
-    public void Union_Count_CountsDistinctElements()
+    public void Union_Count_CountsTheCanonicalArray()
     {
-        // array_cat concatenates, so cardinality would count shared elements twice. The distinct
-        // elements are the set's (#485).
-        StringAssert.Contains(Sql(db => db.Bookings.Where(b => b.Tags.Union(Wanted).Count > 2)),
-                              "count(DISTINCT (vr0.x))::int\n    FROM unnest(array_cat(b.\"Tags\", ARRAY['a','b']::text[])) AS vr0(x)) > 2");
+        // A concatenation would count a shared element twice; the canonical array holds it once.
+        StringAssert.Contains(Flat(Sql(db => db.Bookings.Where(b => b.Tags.Union(Wanted).Count > 2))),
+                              $"cardinality({CanonicalUnion}) > 2");
     }
 
     [TestMethod]
-    public void Union_Remove_Count_CountsDistinctElements()
+    public void Union_Remove_Count_CountsTheCanonicalArray()
     {
-        // array_remove keeps an unsorted array unsorted, so a concatenation wrapped in one is still one.
-        // Matching only the outermost call let this through as cardinality: against live PostgreSQL,
-        // {a,c}.Union({a,b}).Remove("x") counted 4 where the in-memory expression is {a,b,c}, 3.
-        StringAssert.Contains(Sql(db => db.Bookings.Where(b => b.Tags.Union(Wanted).Remove("x").Count > 2)),
-                              "FROM unnest(array_remove(array_cat(b.\"Tags\", ARRAY['a','b']::text[]), 'x')) AS vr0(x)) > 2");
+        // Against live PostgreSQL, {a,c}.Union({a,b}).Remove("x") once counted 4 where memory holds
+        // {a,b,c}, 3: array_remove kept the concatenation a concatenation.
+        StringAssert.Contains(Flat(Sql(db => db.Bookings.Where(b => b.Tags.Union(Wanted).Remove("x").Count > 2))),
+                              $"cardinality(array_remove({CanonicalUnion}, 'x')) > 2");
     }
 
     [TestMethod]
