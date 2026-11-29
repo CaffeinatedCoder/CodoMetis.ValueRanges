@@ -185,40 +185,40 @@ public sealed class DecimalRangeSet
     // -------------------------------------------------------------------------
 
     /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.Union(TRange)"/>
-    public DecimalRangeSet Union(DecimalRange other) => Wrap(_core.Union(other));
+    public DecimalRangeSet Union(DecimalRange other) => Wrap(_core.Union(Argument.NotNull(other)));
 
     /// <inheritdoc cref="IRangeSetOperations{TSet}.Union(TSet)"/>
-    public DecimalRangeSet Union(DecimalRangeSet other) => Wrap(_core.Union(other._core), other);
+    public DecimalRangeSet Union(DecimalRangeSet other) => Wrap(_core.Union(Argument.NotNull(other)._core), other);
 
     /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.op_BitwiseOr(TSet,TRange)"/>
-    public static DecimalRangeSet operator |(DecimalRangeSet left, DecimalRange right) => left.Union(right);
+    public static DecimalRangeSet operator |(DecimalRangeSet left, DecimalRange right) => Argument.NotNull(left).Union(Argument.NotNull(right));
 
     /// <inheritdoc cref="IRangeSetOperations{TSet}.op_BitwiseOr(TSet,TSet)"/>
-    public static DecimalRangeSet operator |(DecimalRangeSet left, DecimalRangeSet right) => left.Union(right);
+    public static DecimalRangeSet operator |(DecimalRangeSet left, DecimalRangeSet right) => Argument.NotNull(left).Union(Argument.NotNull(right));
 
     /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.Intersect(TRange)"/>
-    public DecimalRangeSet Intersect(DecimalRange other) => Wrap(_core.Intersect(other));
+    public DecimalRangeSet Intersect(DecimalRange other) => Wrap(_core.Intersect(Argument.NotNull(other)));
 
     /// <inheritdoc cref="IRangeSetOperations{TSet}.Intersect(TSet)"/>
-    public DecimalRangeSet Intersect(DecimalRangeSet other) => Wrap(_core.Intersect(other._core), other);
+    public DecimalRangeSet Intersect(DecimalRangeSet other) => Wrap(_core.Intersect(Argument.NotNull(other)._core), other);
 
     /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.op_BitwiseAnd(TSet,TRange)"/>
-    public static DecimalRangeSet operator &(DecimalRangeSet left, DecimalRange right) => left.Intersect(right);
+    public static DecimalRangeSet operator &(DecimalRangeSet left, DecimalRange right) => Argument.NotNull(left).Intersect(Argument.NotNull(right));
 
     /// <inheritdoc cref="IRangeSetOperations{TSet}.op_BitwiseAnd(TSet,TSet)"/>
-    public static DecimalRangeSet operator &(DecimalRangeSet left, DecimalRangeSet right) => left.Intersect(right);
+    public static DecimalRangeSet operator &(DecimalRangeSet left, DecimalRangeSet right) => Argument.NotNull(left).Intersect(Argument.NotNull(right));
 
     /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.Except(TRange)"/>
-    public DecimalRangeSet Except(DecimalRange other) => Wrap(_core.Except(other));
+    public DecimalRangeSet Except(DecimalRange other) => Wrap(_core.Except(Argument.NotNull(other)));
 
     /// <inheritdoc cref="IRangeSetOperations{TSet}.Except(TSet)"/>
-    public DecimalRangeSet Except(DecimalRangeSet other) => Wrap(_core.Except(other._core), other);
+    public DecimalRangeSet Except(DecimalRangeSet other) => Wrap(_core.Except(Argument.NotNull(other)._core), other);
 
     /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.op_Subtraction(TSet,TRange)"/>
-    public static DecimalRangeSet operator -(DecimalRangeSet left, DecimalRange right) => left.Except(right);
+    public static DecimalRangeSet operator -(DecimalRangeSet left, DecimalRange right) => Argument.NotNull(left).Except(Argument.NotNull(right));
 
     /// <inheritdoc cref="IRangeSetOperations{TSet}.op_Subtraction(TSet,TSet)"/>
-    public static DecimalRangeSet operator -(DecimalRangeSet left, DecimalRangeSet right) => left.Except(right);
+    public static DecimalRangeSet operator -(DecimalRangeSet left, DecimalRangeSet right) => Argument.NotNull(left).Except(Argument.NotNull(right));
 
     /// <inheritdoc cref="IRangeSetOperations{TSet}.Complement"/>
     public DecimalRangeSet Complement() => Wrap(_core.Complement());
@@ -227,7 +227,7 @@ public sealed class DecimalRangeSet
     public DecimalRangeSet Gaps() => Wrap(_core.Gaps());
 
     /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.Gaps(TRange)"/>
-    public DecimalRangeSet Gaps(DecimalRange window) => Wrap(_core.Gaps(window));
+    public DecimalRangeSet Gaps(DecimalRange window) => Wrap(_core.Gaps(Argument.NotNull(window)));
 
     /// <inheritdoc cref="IRangeSet{TRange,T}.Merge"/>
     public DecimalRange Merge() => _core.Merge();

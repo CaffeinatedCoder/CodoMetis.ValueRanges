@@ -836,6 +836,10 @@ Some queries return different rows, and the compiler can't show you where, so ch
 - **A predicate over a `null` range or a NULL column is `false`.** In memory, some predicates returned
   `true` or threw. In a query, a negated predicate dropped the NULL rows and a projected one threw
   ([details](#check-predicates-over-a-null-range-or-a-null-column)).
+- **`Intersect`, `Gap`, `Merge`, `Union` and `Except` throw `ArgumentNullException` for a `null`
+  range.** Some calls returned `empty` or the other range, and others threw
+  `NullReferenceException`, depending on the range you passed
+  ([details](#guard-the-combining-methods-against-a-null-range)).
 - **EF Core: a value set `Union` or `Remove` over NULL is NULL in a query.** A `Select` loaded the
   other set, where `Where(… == null)` selected the row
   ([details](#check-value-set-union-and-remove-over-null-in-queries)).
@@ -860,9 +864,10 @@ Some queries return different rows, and the compiler can't show you where, so ch
   load, or count one range more
   ([details](#check-a-final-select-of-torangeset-at-the-ends-of-a-domain)).
 
-The first four also shipped in 10.2.0, the next two in 10.3.0, and the next four in 10.4.0. If you
-upgrade from 10.2.0 or later, you've already met the first four, from 10.3.0 or later the first six,
-and from 10.4.0 or later the first ten. The last one is new.
+All but two of these also shipped in a 10.x minor: the first four in 10.2.0, the value set `Union`
+and the `RangeLowerBoundComparer` change in 10.3.0, and the next four in 10.4.0. If you upgrade from
+10.4.0 or later, only the `null` range in the combining methods and the final `Select` of
+`ToRangeSet()` are new.
 
 ### Rename `RangeSet<TRange, T>` to the range's own set type
 
@@ -1052,6 +1057,40 @@ range factory over a NULL element is NULL, where it built `empty` (`CreateFinite
   selected before.
 - **`CompareTo` and `==` keep their own rules for a NULL column** ([Sort ranges](ranges.md#sort-ranges)).
 - **Value sets still throw in memory for a `null` set.** Only the query changes for them.
+
+### Guard the combining methods against a `null` range
+
+Check code that calls `Intersect`, `Gap`, `Merge`, `Union` or `Except` with a range that can be
+`null`, either the range you call it on or the range you pass. They now throw
+`ArgumentNullException`. So do a range set's `Union`, `Intersect`, `Except` and `Gaps(window)` and
+its operators `|`, `&` and `-`, for a `null` range or set you pass.
+
+Before, the result depended on the method and on the other range. With `nothing` as a `null`
+`DateRange` and `week` as a bounded one:
+
+| Call | Before 11.0.0 | Now |
+|---|---|---|
+| `nothing.Intersect(week)`, `week.Intersect(nothing)` | `empty` | throws `ArgumentNullException` |
+| `nothing.Gap(DateRange.Empty)`, `DateRange.Empty.Gap(nothing)` | `empty` | throws `ArgumentNullException` |
+| `nothing.Merge(DateRange.Infinite)`, `DateRange.Infinite.Merge(nothing)` | `(,)` | throws `ArgumentNullException` |
+| `nothing.Merge(DateRange.Empty)` | `null` | throws `ArgumentNullException` |
+| `week.Except(nothing)` | `{week}` | throws `ArgumentNullException` |
+| `nothing.Merge(week)`, `nothing.Gap(week)`, `week.Union(nothing)` | throws `NullReferenceException` | throws `ArgumentNullException` |
+| `nothing.Union(week)`, `nothing.Except(week)`, `set.Union(nothing)` | throws `ArgumentException` | throws `ArgumentNullException`, which is one |
+| `set.Union(nullSet)`, `set \| nullSet` | throws `NullReferenceException` | throws `ArgumentNullException` |
+
+A query is unchanged: over a NULL column these methods give NULL, as before. The answers that went
+away were the ones that disagreed with it. `Where(b => b.Period!.Intersect(p) == DateRange.Empty)`
+selected the NULL rows in memory and not in the database.
+
+- **Search for these calls on a nullable range.** A `!` that silenced the nullable warning, as in
+  `b.Period!.Intersect(p)`, often marks the place.
+- **Check for `null` where a range can be missing.** Write
+  `b.Period is null ? null : b.Period.Intersect(p)`, or filter the rows first with
+  `Where(b => b.Period != null)`.
+- **`Clamp` now returns `null` for a `null` range**, where it threw `NullReferenceException`.
+  `LowerBound()` and `UpperBound()` already did.
+- **This change is in 11.0.0 only.** On 10.x these calls keep the answers in the table.
 
 ### Check value set `Union` and `Remove` over NULL in queries
 

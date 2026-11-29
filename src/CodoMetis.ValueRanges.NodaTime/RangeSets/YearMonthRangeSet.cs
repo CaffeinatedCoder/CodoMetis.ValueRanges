@@ -190,40 +190,40 @@ public sealed class YearMonthRangeSet
     // -------------------------------------------------------------------------
 
     /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.Union(TRange)"/>
-    public YearMonthRangeSet Union(YearMonthRange other) => Wrap(_core.Union(other));
+    public YearMonthRangeSet Union(YearMonthRange other) => Wrap(_core.Union(Argument.NotNull(other)));
 
     /// <inheritdoc cref="IRangeSetOperations{TSet}.Union(TSet)"/>
-    public YearMonthRangeSet Union(YearMonthRangeSet other) => Wrap(_core.Union(other._core), other);
+    public YearMonthRangeSet Union(YearMonthRangeSet other) => Wrap(_core.Union(Argument.NotNull(other)._core), other);
 
     /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.op_BitwiseOr(TSet,TRange)"/>
-    public static YearMonthRangeSet operator |(YearMonthRangeSet left, YearMonthRange right) => left.Union(right);
+    public static YearMonthRangeSet operator |(YearMonthRangeSet left, YearMonthRange right) => Argument.NotNull(left).Union(Argument.NotNull(right));
 
     /// <inheritdoc cref="IRangeSetOperations{TSet}.op_BitwiseOr(TSet,TSet)"/>
-    public static YearMonthRangeSet operator |(YearMonthRangeSet left, YearMonthRangeSet right) => left.Union(right);
+    public static YearMonthRangeSet operator |(YearMonthRangeSet left, YearMonthRangeSet right) => Argument.NotNull(left).Union(Argument.NotNull(right));
 
     /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.Intersect(TRange)"/>
-    public YearMonthRangeSet Intersect(YearMonthRange other) => Wrap(_core.Intersect(other));
+    public YearMonthRangeSet Intersect(YearMonthRange other) => Wrap(_core.Intersect(Argument.NotNull(other)));
 
     /// <inheritdoc cref="IRangeSetOperations{TSet}.Intersect(TSet)"/>
-    public YearMonthRangeSet Intersect(YearMonthRangeSet other) => Wrap(_core.Intersect(other._core), other);
+    public YearMonthRangeSet Intersect(YearMonthRangeSet other) => Wrap(_core.Intersect(Argument.NotNull(other)._core), other);
 
     /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.op_BitwiseAnd(TSet,TRange)"/>
-    public static YearMonthRangeSet operator &(YearMonthRangeSet left, YearMonthRange right) => left.Intersect(right);
+    public static YearMonthRangeSet operator &(YearMonthRangeSet left, YearMonthRange right) => Argument.NotNull(left).Intersect(Argument.NotNull(right));
 
     /// <inheritdoc cref="IRangeSetOperations{TSet}.op_BitwiseAnd(TSet,TSet)"/>
-    public static YearMonthRangeSet operator &(YearMonthRangeSet left, YearMonthRangeSet right) => left.Intersect(right);
+    public static YearMonthRangeSet operator &(YearMonthRangeSet left, YearMonthRangeSet right) => Argument.NotNull(left).Intersect(Argument.NotNull(right));
 
     /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.Except(TRange)"/>
-    public YearMonthRangeSet Except(YearMonthRange other) => Wrap(_core.Except(other));
+    public YearMonthRangeSet Except(YearMonthRange other) => Wrap(_core.Except(Argument.NotNull(other)));
 
     /// <inheritdoc cref="IRangeSetOperations{TSet}.Except(TSet)"/>
-    public YearMonthRangeSet Except(YearMonthRangeSet other) => Wrap(_core.Except(other._core), other);
+    public YearMonthRangeSet Except(YearMonthRangeSet other) => Wrap(_core.Except(Argument.NotNull(other)._core), other);
 
     /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.op_Subtraction(TSet,TRange)"/>
-    public static YearMonthRangeSet operator -(YearMonthRangeSet left, YearMonthRange right) => left.Except(right);
+    public static YearMonthRangeSet operator -(YearMonthRangeSet left, YearMonthRange right) => Argument.NotNull(left).Except(Argument.NotNull(right));
 
     /// <inheritdoc cref="IRangeSetOperations{TSet}.op_Subtraction(TSet,TSet)"/>
-    public static YearMonthRangeSet operator -(YearMonthRangeSet left, YearMonthRangeSet right) => left.Except(right);
+    public static YearMonthRangeSet operator -(YearMonthRangeSet left, YearMonthRangeSet right) => Argument.NotNull(left).Except(Argument.NotNull(right));
 
     /// <inheritdoc cref="IRangeSetOperations{TSet}.Complement"/>
     public YearMonthRangeSet Complement() => Wrap(_core.Complement());
@@ -232,7 +232,7 @@ public sealed class YearMonthRangeSet
     public YearMonthRangeSet Gaps() => Wrap(_core.Gaps());
 
     /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.Gaps(TRange)"/>
-    public YearMonthRangeSet Gaps(YearMonthRange window) => Wrap(_core.Gaps(window));
+    public YearMonthRangeSet Gaps(YearMonthRange window) => Wrap(_core.Gaps(Argument.NotNull(window)));
 
     /// <inheritdoc cref="IRangeSet{TRange,T}.Merge"/>
     public YearMonthRange Merge() => _core.Merge();

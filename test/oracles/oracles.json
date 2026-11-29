@@ -120,6 +120,12 @@
     "against": "the family's wiring, for every discovered range type: exactly one range set type named after it, its own closed JSON and type converters, its own collection builder, single Empty and Infinite instances"
   },
   {
+    "class": "RangeNullValueContractTests",
+    "project": "CodoMetis.ValueRanges.Conventions.Tests",
+    "kind": "exception",
+    "against": "ArgumentNullException naming the null parameter from every member that returns a range or a range set (the range extensions, a set's instance members and its operators), and null from every member that returns a bound or a value, with a null range or set on either side, for every range type"
+  },
+  {
     "class": "RangeNullPredicateContractTests",
     "project": "CodoMetis.ValueRanges.Conventions.Tests",
     "kind": "claim",

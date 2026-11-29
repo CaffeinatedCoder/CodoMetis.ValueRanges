@@ -380,6 +380,7 @@ value falls outside of.
 Good to know:
 
 - **The empty range returns `null`.** There is no value to snap to.
+- **A `null` range returns `null` too**, as `LowerBound()` and `UpperBound()` do for one.
 - **An unbounded side never constrains.** Clamping into `(-∞, 10]` only ever pulls a value down.
 - **`Clamp` runs as SQL on every range type.** The one exception is a `DateTimeRange` clamping a
   `DateTime` stored with a time zone, which runs in memory ([What runs where](efcore.md#what-runs-where)).
@@ -477,6 +478,8 @@ set.UpperBound();  // 9
 On a range set, `LowerBound()` is the first element's lower bound, and `UpperBound()` the last
 element's upper bound.
 
+For a `null` range, `LowerBound()`, `UpperBound()` and `Clamp` return `null`. That is what the same call returns for a NULL column in a query.
+
 ## Move or widen a range
 
 `Shift` moves a range, and `Expand` grows it on both sides. Both keep the shape and the
@@ -554,6 +557,10 @@ Good to know:
 
 The set operations are extension methods on the range types. They are written against
 `IRangeFactory<TRange, T>`, which every range type in the library implements.
+
+If the range you call one on, or the range you pass, is `null`, `Intersect`, `Union`, `Except`, `Merge` and `Gap` throw `ArgumentNullException`.
+A range that isn't there has no intersection or union to return. Check for `null` first when a
+range can be missing, as a nullable column is after you load it.
 
 ### Intersect two ranges
 
@@ -778,6 +785,8 @@ them overlap, and no two are adjacent. To keep those rules, creating a set:
 
 A `null` range is not an empty range, so it isn't dropped. Creating a set from one throws
 `ArgumentException`, wherever it stands among the inputs.
+
+A set's `Union`, `Intersect`, `Except` and `Gaps(window)`, and its operators `|`, `&` and `-`, throw `ArgumentNullException` for a `null` range or set you pass.
 
 What the example shows:
 

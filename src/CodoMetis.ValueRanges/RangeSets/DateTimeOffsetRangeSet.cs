@@ -185,40 +185,40 @@ public sealed class DateTimeOffsetRangeSet
     // -------------------------------------------------------------------------
 
     /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.Union(TRange)"/>
-    public DateTimeOffsetRangeSet Union(DateTimeOffsetRange other) => Wrap(_core.Union(other));
+    public DateTimeOffsetRangeSet Union(DateTimeOffsetRange other) => Wrap(_core.Union(Argument.NotNull(other)));
 
     /// <inheritdoc cref="IRangeSetOperations{TSet}.Union(TSet)"/>
-    public DateTimeOffsetRangeSet Union(DateTimeOffsetRangeSet other) => Wrap(_core.Union(other._core), other);
+    public DateTimeOffsetRangeSet Union(DateTimeOffsetRangeSet other) => Wrap(_core.Union(Argument.NotNull(other)._core), other);
 
     /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.op_BitwiseOr(TSet,TRange)"/>
-    public static DateTimeOffsetRangeSet operator |(DateTimeOffsetRangeSet left, DateTimeOffsetRange right) => left.Union(right);
+    public static DateTimeOffsetRangeSet operator |(DateTimeOffsetRangeSet left, DateTimeOffsetRange right) => Argument.NotNull(left).Union(Argument.NotNull(right));
 
     /// <inheritdoc cref="IRangeSetOperations{TSet}.op_BitwiseOr(TSet,TSet)"/>
-    public static DateTimeOffsetRangeSet operator |(DateTimeOffsetRangeSet left, DateTimeOffsetRangeSet right) => left.Union(right);
+    public static DateTimeOffsetRangeSet operator |(DateTimeOffsetRangeSet left, DateTimeOffsetRangeSet right) => Argument.NotNull(left).Union(Argument.NotNull(right));
 
     /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.Intersect(TRange)"/>
-    public DateTimeOffsetRangeSet Intersect(DateTimeOffsetRange other) => Wrap(_core.Intersect(other));
+    public DateTimeOffsetRangeSet Intersect(DateTimeOffsetRange other) => Wrap(_core.Intersect(Argument.NotNull(other)));
 
     /// <inheritdoc cref="IRangeSetOperations{TSet}.Intersect(TSet)"/>
-    public DateTimeOffsetRangeSet Intersect(DateTimeOffsetRangeSet other) => Wrap(_core.Intersect(other._core), other);
+    public DateTimeOffsetRangeSet Intersect(DateTimeOffsetRangeSet other) => Wrap(_core.Intersect(Argument.NotNull(other)._core), other);
 
     /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.op_BitwiseAnd(TSet,TRange)"/>
-    public static DateTimeOffsetRangeSet operator &(DateTimeOffsetRangeSet left, DateTimeOffsetRange right) => left.Intersect(right);
+    public static DateTimeOffsetRangeSet operator &(DateTimeOffsetRangeSet left, DateTimeOffsetRange right) => Argument.NotNull(left).Intersect(Argument.NotNull(right));
 
     /// <inheritdoc cref="IRangeSetOperations{TSet}.op_BitwiseAnd(TSet,TSet)"/>
-    public static DateTimeOffsetRangeSet operator &(DateTimeOffsetRangeSet left, DateTimeOffsetRangeSet right) => left.Intersect(right);
+    public static DateTimeOffsetRangeSet operator &(DateTimeOffsetRangeSet left, DateTimeOffsetRangeSet right) => Argument.NotNull(left).Intersect(Argument.NotNull(right));
 
     /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.Except(TRange)"/>
-    public DateTimeOffsetRangeSet Except(DateTimeOffsetRange other) => Wrap(_core.Except(other));
+    public DateTimeOffsetRangeSet Except(DateTimeOffsetRange other) => Wrap(_core.Except(Argument.NotNull(other)));
 
     /// <inheritdoc cref="IRangeSetOperations{TSet}.Except(TSet)"/>
-    public DateTimeOffsetRangeSet Except(DateTimeOffsetRangeSet other) => Wrap(_core.Except(other._core), other);
+    public DateTimeOffsetRangeSet Except(DateTimeOffsetRangeSet other) => Wrap(_core.Except(Argument.NotNull(other)._core), other);
 
     /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.op_Subtraction(TSet,TRange)"/>
-    public static DateTimeOffsetRangeSet operator -(DateTimeOffsetRangeSet left, DateTimeOffsetRange right) => left.Except(right);
+    public static DateTimeOffsetRangeSet operator -(DateTimeOffsetRangeSet left, DateTimeOffsetRange right) => Argument.NotNull(left).Except(Argument.NotNull(right));
 
     /// <inheritdoc cref="IRangeSetOperations{TSet}.op_Subtraction(TSet,TSet)"/>
-    public static DateTimeOffsetRangeSet operator -(DateTimeOffsetRangeSet left, DateTimeOffsetRangeSet right) => left.Except(right);
+    public static DateTimeOffsetRangeSet operator -(DateTimeOffsetRangeSet left, DateTimeOffsetRangeSet right) => Argument.NotNull(left).Except(Argument.NotNull(right));
 
     /// <inheritdoc cref="IRangeSetOperations{TSet}.Complement"/>
     public DateTimeOffsetRangeSet Complement() => Wrap(_core.Complement());
@@ -227,7 +227,7 @@ public sealed class DateTimeOffsetRangeSet
     public DateTimeOffsetRangeSet Gaps() => Wrap(_core.Gaps());
 
     /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.Gaps(TRange)"/>
-    public DateTimeOffsetRangeSet Gaps(DateTimeOffsetRange window) => Wrap(_core.Gaps(window));
+    public DateTimeOffsetRangeSet Gaps(DateTimeOffsetRange window) => Wrap(_core.Gaps(Argument.NotNull(window)));
 
     /// <inheritdoc cref="IRangeSet{TRange,T}.Merge"/>
     public DateTimeOffsetRange Merge() => _core.Merge();

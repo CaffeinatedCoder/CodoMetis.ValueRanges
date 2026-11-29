@@ -41,6 +41,7 @@ public interface IRangeSetFactory<TSet, TRange, T> : IRangeSetOperations<TSet>, 
     /// A normalized set containing every value of this set and of <paramref name="other"/>;
     /// the range is merged into existing elements where it overlaps or is adjacent.
     /// </returns>
+    /// <exception cref="ArgumentNullException"><paramref name="other"/> is <see langword="null"/>.</exception>
     TSet Union(TRange other);
 
     /// <summary>
@@ -52,6 +53,7 @@ public interface IRangeSetFactory<TSet, TRange, T> : IRangeSetOperations<TSet>, 
     /// A normalized set containing every value of <paramref name="left"/> and of <paramref name="right"/>;
     /// the range is merged into existing elements where it overlaps or is adjacent.
     /// </returns>
+    /// <exception cref="ArgumentNullException"><paramref name="left"/> or <paramref name="right"/> is <see langword="null"/>.</exception>
     static abstract TSet operator |(TSet left, TRange right);
 
     /// <summary>
@@ -62,6 +64,7 @@ public interface IRangeSetFactory<TSet, TRange, T> : IRangeSetOperations<TSet>, 
     /// A set containing, for each element, its overlap with <paramref name="other"/>;
     /// <see cref="IRangeSetOperations{TSet}.Empty"/> when nothing overlaps.
     /// </returns>
+    /// <exception cref="ArgumentNullException"><paramref name="other"/> is <see langword="null"/>.</exception>
     TSet Intersect(TRange other);
 
     /// <summary>
@@ -73,6 +76,7 @@ public interface IRangeSetFactory<TSet, TRange, T> : IRangeSetOperations<TSet>, 
     /// A set containing, for each element of <paramref name="left"/>, its overlap with <paramref name="right"/>;
     /// <see cref="IRangeSetOperations{TSet}.Empty"/> when nothing overlaps.
     /// </returns>
+    /// <exception cref="ArgumentNullException"><paramref name="left"/> or <paramref name="right"/> is <see langword="null"/>.</exception>
     static abstract TSet operator &(TSet left, TRange right);
 
     /// <summary>
@@ -83,6 +87,7 @@ public interface IRangeSetFactory<TSet, TRange, T> : IRangeSetOperations<TSet>, 
     /// A normalized set of the remaining pieces; an element split by
     /// <paramref name="other"/> contributes both of its parts.
     /// </returns>
+    /// <exception cref="ArgumentNullException"><paramref name="other"/> is <see langword="null"/>.</exception>
     TSet Except(TRange other);
 
     /// <summary>
@@ -94,6 +99,7 @@ public interface IRangeSetFactory<TSet, TRange, T> : IRangeSetOperations<TSet>, 
     /// A normalized set of the remaining pieces; an element split by
     /// <paramref name="right"/> contributes both of its parts.
     /// </returns>
+    /// <exception cref="ArgumentNullException"><paramref name="left"/> or <paramref name="right"/> is <see langword="null"/>.</exception>
     static abstract TSet operator -(TSet left, TRange right);
 
     /// <summary>
@@ -111,6 +117,7 @@ public interface IRangeSetFactory<TSet, TRange, T> : IRangeSetOperations<TSet>, 
     /// <paramref name="window"/> minus this set; <see cref="IRangeSetOperations{TSet}.Empty"/> when the set covers the
     /// whole window or the window is empty.
     /// </returns>
+    /// <exception cref="ArgumentNullException"><paramref name="window"/> is <see langword="null"/>.</exception>
     TSet Gaps(TRange window);
 
     /// <summary>

@@ -171,9 +171,15 @@ public static class RangeExtensions
         /// pair this with <c>Contains</c> when the distinction matters.
         /// </remarks>
         /// <param name="value">The value to bring into the range.</param>
-        /// <returns>The clamped value, or <see langword="null"/> for the empty range.</returns>
+        /// <returns>
+        /// The clamped value, or <see langword="null"/> for the empty range and for a range that is
+        /// <see langword="null"/>, as <c>LowerBound()</c> and <c>UpperBound()</c> return it.
+        /// </returns>
         public T? Clamp(T value)
         {
+            // A range that is not there has no value to snap to, as a NULL column has none in a query.
+            if (range is null) return null;
+
             value = range.NormalizeElement(value);
             return range switch
             {
@@ -670,8 +676,15 @@ public static class RangeExtensions
         /// </remarks>
         /// <param name="other">The range to span together with this range.</param>
         /// <returns>The convex hull of the two operands.</returns>
+        /// <exception cref="ArgumentNullException">
+        /// The range this is called on, or <paramref name="other"/>, is <see langword="null"/>. A range
+        /// that is not there has no result here; before 11.0.0 the answer depended on the operand.
+        /// </exception>
         public TRange Merge(IRange<T> other)
         {
+            ArgumentNullException.ThrowIfNull(range);
+            ArgumentNullException.ThrowIfNull(other);
+
             if (range.IsEmpty()) return RecreateAs<TRange, T>(other);
             if (other.IsEmpty()) return range;
             if (range.IsInfinity() || other.IsInfinity()) return TRange.Infinite;
@@ -726,8 +739,15 @@ public static class RangeExtensions
         /// </remarks>
         /// <param name="other">The range on the other side of the gap.</param>
         /// <returns>The range between the two operands, or <see cref="IRangeFactory{TRange,T}.Empty"/>.</returns>
+        /// <exception cref="ArgumentNullException">
+        /// The range this is called on, or <paramref name="other"/>, is <see langword="null"/>. A range
+        /// that is not there has no result here; before 11.0.0 the answer depended on the operand.
+        /// </exception>
         public TRange Gap(IRange<T> other)
         {
+            ArgumentNullException.ThrowIfNull(range);
+            ArgumentNullException.ThrowIfNull(other);
+
             if (range.IsEmpty() || other.IsEmpty() || range.Overlaps(other)) return TRange.Empty;
 
             // Decided on the pair, never on the receiver's shape: two disjoint non-empty ranges
@@ -755,12 +775,23 @@ public static class RangeExtensions
         /// The intersection of this range and <paramref name="other"/>,
         /// or <see cref="IRangeFactory{TRange,T}.Empty"/> if the ranges do not overlap.
         /// </returns>
-        public TRange Intersect(IRange<T> other) =>
-            !range.Overlaps(other)
-                ? TRange.Empty
-                : other is IInfinityRange<T>
-                    ? range
-                    : range.IntersectWith<TRange>(other);
+        /// <exception cref="ArgumentNullException">
+        /// The range this is called on, or <paramref name="other"/>, is <see langword="null"/>. A range
+        /// that is not there has no result here; before 11.0.0 the answer depended on the operand.
+        /// </exception>
+        public TRange Intersect(IRange<T> other)
+        {
+            // Overlaps answers false for a null on either side, which read as "no overlap" and
+            // returned Empty for a range that was not there.
+            ArgumentNullException.ThrowIfNull(range);
+            ArgumentNullException.ThrowIfNull(other);
+
+            return !range.Overlaps(other)
+                       ? TRange.Empty
+                       : other is IInfinityRange<T>
+                           ? range
+                           : range.IntersectWith<TRange>(other);
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -799,8 +830,17 @@ public static class RangeExtensions
         /// <returns>
         /// A normalized set containing every value of this range and of <paramref name="other"/>.
         /// </returns>
-        public TSet Union(IRange<T> other) =>
-            TSet.From([(TRange)range, RangeBoundHelpers.RecreateAs<TRange, T>(other)]);
+        /// <exception cref="ArgumentNullException">
+        /// The range this is called on, or <paramref name="other"/>, is <see langword="null"/>. A range
+        /// that is not there has no result here; before 11.0.0 the answer depended on the operand.
+        /// </exception>
+        public TSet Union(IRange<T> other)
+        {
+            ArgumentNullException.ThrowIfNull(range);
+            ArgumentNullException.ThrowIfNull(other);
+
+            return TSet.From([(TRange)range, RangeBoundHelpers.RecreateAs<TRange, T>(other)]);
+        }
 
         /// <summary>
         /// Returns what remains of this range after removing the portion that overlaps with
@@ -834,8 +874,15 @@ public static class RangeExtensions
         /// </remarks>
         /// <param name="other">The range whose overlap should be subtracted from this range.</param>
         /// <returns>A normalized set of the remaining pieces.</returns>
+        /// <exception cref="ArgumentNullException">
+        /// The range this is called on, or <paramref name="other"/>, is <see langword="null"/>. A range
+        /// that is not there has no result here; before 11.0.0 the answer depended on the operand.
+        /// </exception>
         public TSet Except(IRange<T> other)
         {
+            ArgumentNullException.ThrowIfNull(range);
+            ArgumentNullException.ThrowIfNull(other);
+
             var self = (TRange)range;
             if (!self.Overlaps(other)) return TSet.From([self]);
             if (other.Contains(self)) return TSet.Empty;

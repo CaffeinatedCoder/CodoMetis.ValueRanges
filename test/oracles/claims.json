@@ -1637,6 +1637,24 @@
     ]
   },
   {
+    "id": "E94-combining-methods-over-null-are-null",
+    "source": "docs/efcore.md#query-ranges-with-linq",
+    "quote": "In a query, `Intersect`, `Gap`, `Merge`, `Union` and `Except` give NULL when the column or the range you pass is NULL.",
+    "claim": "Over two nullable range operands (columns, a conditional and a coalesce of them), Intersect, Gap, Merge, Union and Except in a filter and a final Select give NULL when either operand is NULL and memory's value otherwise; a row whose in-memory call throws ArgumentNullException has no answer to disagree with.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Intersect",
+      "RangeExtensions.Gap",
+      "RangeExtensions.Merge",
+      "RangeExtensions.Union",
+      "RangeExtensions.Except"
+    ],
+    "heldBy": [
+      "NullableOperandPairProbeTests",
+      "ExecutedQueryTests"
+    ]
+  },
+  {
     "id": "J01-tostring-is-postgres-literal",
     "source": "docs/serialization.md#print-a-range-as-a-literal",
     "quote": "`ToString()` and `IFormattable.ToString(format, provider)` both give you the PostgreSQL range literal.",
@@ -2784,6 +2802,22 @@
     ]
   },
   {
+    "id": "M22-set-operations-refuse-a-null",
+    "source": "docs/ranges.md#range-sets--multirange-support",
+    "quote": "A set's `Union`, `Intersect`, `Except` and `Gaps(window)`, and its operators `|`, `&` and `-`, throw `ArgumentNullException` for a `null` range or set you pass.",
+    "claim": "For every range set type of both libraries, every instance member that takes a range or a set and returns a set throws ArgumentNullException naming its parameter for a null operand, and every operator returning a set does for a null on either side, naming the first null.",
+    "oracle": "exception",
+    "surfaces": [
+      "*RangeSet*.Union",
+      "*RangeSet*.Intersect",
+      "*RangeSet*.Except",
+      "*RangeSet*.Gaps"
+    ],
+    "heldBy": [
+      "RangeNullValueContractTests"
+    ]
+  },
+  {
     "id": "R01-createfinite-degenerate-is-empty",
     "source": "docs/ranges.md#create-a-range",
     "quote": "**An impossible range comes back empty.** `CreateFinite()` returns `Empty` when the bounds form an empty or inverted interval. Examples are `start > end`, or equal bounds that are both exclusive.",
@@ -3804,6 +3838,38 @@
     ],
     "heldBy": [
       "RangeNullPredicateContractTests"
+    ]
+  },
+  {
+    "id": "R50-combining-methods-refuse-a-null",
+    "source": "docs/ranges.md#combine-two-ranges",
+    "quote": "If the range you call one on, or the range you pass, is `null`, `Intersect`, `Union`, `Except`, `Merge` and `Gap` throw `ArgumentNullException`.",
+    "claim": "For every range type of both libraries, Intersect, Union, Except, Merge and Gap throw ArgumentNullException with null as the range they are called on, as the operand, or both, against every shape on the other side, naming the parameter that is null (the receiver when both are).",
+    "oracle": "exception",
+    "surfaces": [
+      "RangeExtensions.Intersect",
+      "RangeExtensions.Union",
+      "RangeExtensions.Except",
+      "RangeExtensions.Merge",
+      "RangeExtensions.Gap"
+    ],
+    "heldBy": [
+      "RangeNullValueContractTests"
+    ]
+  },
+  {
+    "id": "R51-bounds-and-clamp-null-for-a-null",
+    "source": "docs/ranges.md#read-the-bounds",
+    "quote": "For a `null` range, `LowerBound()`, `UpperBound()` and `Clamp` return `null`.",
+    "claim": "For every range type of both libraries, LowerBound(), UpperBound() and Clamp(value) return null, without throwing, when the range they are called on is null.",
+    "oracle": "claim",
+    "surfaces": [
+      "RangeExtensions.LowerBound",
+      "RangeExtensions.UpperBound",
+      "RangeExtensions.Clamp"
+    ],
+    "heldBy": [
+      "RangeNullValueContractTests"
     ]
   },
   {
