@@ -101,9 +101,9 @@ The shape is part of the static type, so you can't read a bound that isn't there
 - **An `EmptyRange` carries no bound information at all.**
 - **You can't build an invalid state.** The types rule it out by construction.
 
-These five are the only ranges that can exist. The base type's constructor is private, so no code
-outside the library can add a sixth. A switch over the five is therefore complete in fact, though
-C# can't prove it ([pattern matching](docs/ranges.md#pattern-matching)).
+These five are the only ranges that can exist, and the compiler knows it: every range type is a
+`closed` record (C# 15). A switch over the five is complete with five arms, and the compiler warns
+when you leave one out ([pattern matching](docs/ranges.md#pattern-matching)).
 
 The shape is also what keeps *"there is no upper bound"* apart from *"the upper bound is the largest
 representable value"*. See [Unboundedness is a shape, not a bound

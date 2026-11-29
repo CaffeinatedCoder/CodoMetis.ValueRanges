@@ -9,8 +9,9 @@ using Npgsql;
 namespace Bookings;
 
 // One source for both package lines. The 10.x packages target .NET 10 and the 11.x packages .NET 11,
-// so the target framework says which API the project is built against. The two differ in one place
-// here, the type of a set of ranges, and both spellings are written out under #if.
+// so the target framework says which API the project is built against. The two differ in two places
+// here, the type of a set of ranges and the switch over a range's kinds, and both spellings are
+// written out under #if.
 
 public record BookingRequest(int RoomId, string Guest, DateRange Stay, DateTimeOffsetRange? Arrival);
 
@@ -130,6 +131,16 @@ public static class BookingApi
         return TypedResults.Ok(new Availability(id, window, booked, free));
     }
 
+#if NET11_0_OR_GREATER
+    static string? CheckStay(DateRange? stay) => stay switch
+    {
+        null => "Give the stay.",
+        DateRange.Finite { Length: > 30 } => "A stay is at most 30 nights.",
+        DateRange.Finite => null,
+        DateRange.EmptyRange => "The stay has no nights.",
+        DateRange.UnboundedStart or DateRange.UnboundedEnd or DateRange.Infinity => "The stay needs a first and a last night.",
+    };
+#else
     static string? CheckStay(DateRange? stay) => stay switch
     {
         null => "Give the stay.",
@@ -139,6 +150,7 @@ public static class BookingApi
         DateRange.UnboundedStart or DateRange.UnboundedEnd or DateRange.Infinity => "The stay needs a first and a last night.",
         _ => throw new UnreachableException(),
     };
+#endif
 
     static IResult Invalid(string field, string problem) =>
         TypedResults.ValidationProblem(new Dictionary<string, string[]> { [field] = [problem] });

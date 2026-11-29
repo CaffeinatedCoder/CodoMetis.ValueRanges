@@ -248,6 +248,19 @@ var bare = JsonSerializer.Serialize(new Dictionary<Int32Range, Int32Range> { [b]
 Console.WriteLine($"json-unregistered={bare}");
 Console.WriteLine($"roundtrip-unregistered={JsonSerializer.Deserialize<Dictionary<Int32Range, Int32Range>>(bare)![b] == a}");
 
+// The compiler knows a range's five kinds are all there are (#149): a switch over them has no last
+// arm. The mark has to arrive with the package, so a missing one is an error here, not a warning.
+#pragma warning error CS8509
+var kind = parsed switch
+{
+    Int32Range.EmptyRange     => "empty",
+    Int32Range.Finite         => "finite",
+    Int32Range.UnboundedStart => "unbounded-start",
+    Int32Range.UnboundedEnd   => "unbounded-end",
+    Int32Range.Infinity       => "infinity",
+};
+Console.WriteLine($"kind={kind}");
+
 // A value set: canonical order on construction, membership.
 StringSet tags = ["b", "a", "b"];
 Console.WriteLine($"set={tags}");
@@ -261,6 +274,7 @@ assert_contains "> CodoMetis.ValueRanges " "$work/core.packages" "the core packa
 assert_contains "parsed=[1,3]"    "$work/core.out" "a literal parses and prints back canonically"
 assert_contains "intersect=[5,10]" "$work/core.out" "intersection is computed and canonical"
 assert_contains "overlaps=True"   "$work/core.out" "overlap predicate"
+assert_contains "kind=finite"     "$work/core.out" "a switch over the five kinds compiles with no last arm"
 assert_contains 'json="[1,10]"'   "$work/core.out" "JSON converter writes the literal form"
 assert_contains "roundtrip=True"  "$work/core.out" "JSON round trip is lossless"
 assert_contains 'json-unregistered={"[5,20]":"[1,10]"}' "$work/core.out" "JSON without registration writes the literal, as value and as dictionary key"
@@ -292,6 +306,26 @@ var h1 = DateRange.CreateFinite(new DateOnly(2026, 1, 1), new DateOnly(2026, 6, 
 Case("aot-range", () => JsonSerializer.Serialize(h1, ctx.DateRange));
 Case("aot-variant", () => JsonSerializer.Deserialize("\"[2026-01-01,2026-06-30]\"", ctx.Finite)!.ToString());
 Case("aot-key", () => JsonSerializer.Serialize(new Dictionary<DateRange, int> { [h1] = 181 }, ctx.DictionaryDateRangeInt32));
+
+// A switch over the five kinds with no last arm, over a core and a NodaTime range (#149): the closed
+// mark arrives with each package, and the native binary takes the right arm.
+#pragma warning error CS8509
+Case("aot-kind", () => h1 switch
+{
+    DateRange.EmptyRange     => "empty",
+    DateRange.Finite         => "finite",
+    DateRange.UnboundedStart => "unbounded-start",
+    DateRange.UnboundedEnd   => "unbounded-end",
+    DateRange.Infinity       => "infinity",
+});
+Case("aot-noda-kind", () => LocalDateRange.CreateUnboundedEnd(new LocalDate(2026, 1, 1)) switch
+{
+    LocalDateRange.EmptyRange     => "empty",
+    LocalDateRange.Finite         => "finite",
+    LocalDateRange.UnboundedStart => "unbounded-start",
+    LocalDateRange.UnboundedEnd   => "unbounded-end",
+    LocalDateRange.Infinity       => "infinity",
+});
 
 // Range sets: each set type names its own closed converter (#275). Until 11.0.0 the set was one generic
 // type, whose converter came from a registration, and before 9.0.0 from MakeGenericType, which failed here.
@@ -538,6 +572,8 @@ fi
 assert_contains 'aot-range="[2026-01-01,2026-06-30]"'          "$work/aot.native.out" "AOT: a range serializes through its attribute"
 assert_contains 'aot-variant=[2026-01-01,2026-06-30]'          "$work/aot.native.out" "AOT: a variant deserializes"
 assert_contains 'aot-key={"[2026-01-01,2026-06-30]":181}'      "$work/aot.native.out" "AOT: a range is a dictionary key"
+assert_contains 'aot-kind=finite'                              "$work/aot.native.out" "AOT: a switch over the five kinds compiles with no last arm"
+assert_contains 'aot-noda-kind=unbounded-end'                  "$work/aot.native.out" "AOT: so does one over a NodaTime range"
 assert_contains 'aot-rangeset="{[2026-01-01,2026-06-30]}"'     "$work/aot.native.out" "AOT: a range set serializes"
 assert_contains 'aot-rangeset-read={[1,5],[7,10]}'             "$work/aot.native.out" "AOT: a range set the program never constructs deserializes"
 assert_contains 'aot-noda-rangeset-read={[2026-01-01,2026-01-31]}' "$work/aot.native.out" "AOT: a NodaTime range set the program never constructs deserializes"

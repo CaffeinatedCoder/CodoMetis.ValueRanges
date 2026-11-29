@@ -488,7 +488,7 @@ in order, starting with the most likely to affect you:
   `null` and ran the handler ([details](#bind-a-shape-typed-parameter)).
 - **A record derived from a range type now throws `InvalidOperationException` when it is
   constructed.** It compiled, and the range methods answered `false` for it. Use the five variants
-  the factories return ([details](ranges.md#why-the-discard-arm-must-throw)).
+  the factories return ([details](ranges.md#the-compiler-checks-that-your-switch-is-complete)).
 
 ### Check `IsUnboundedStart()` and `IsUnboundedEnd()` on the infinite range
 
@@ -823,6 +823,11 @@ type per range type, such as `DateRangeSet` and `Int32RangeSet`
 ([details](#rename-rangesettrange-t-to-the-ranges-own-set-type)). Nothing else was removed or
 renamed.
 
+One kind of switch stops compiling, and the compiler shows you each one. Every range type is now a
+`closed` record, so a switch expression over its five kinds that also has a `null` arm no longer
+takes a last `_` arm
+([details](#remove-the-last-arm-of-a-switch-that-also-handles-null)).
+
 Some queries return different rows, and the compiler can't show you where, so check these:
 
 - **EF Core: a bound tested for `null` in a query selects the rows memory selects.**
@@ -930,6 +935,49 @@ Good to know:
   there. Code that names a set type is unaffected.
 - **Sharing code with a 10.x project.** Give the 10.x side the new name with an alias:
   `using DateRangeSet = CodoMetis.ValueRanges.RangeSet<CodoMetis.ValueRanges.DateRange, System.DateOnly>;`
+
+### Remove the last arm of a switch that also handles `null`
+
+Every range type is now a `closed` record, a C# 15 feature. The compiler knows the five kinds
+(`Finite`, `UnboundedStart`, `UnboundedEnd`, `Infinity`, `EmptyRange`) are all there are, so a
+switch expression over them is complete with five arms.
+
+A last arm that throws, which you needed before, still compiles in most switches. It stops compiling
+in one: a switch that has a `null` arm as well. The five kinds and `null` leave nothing for the
+last arm, and the compiler rejects it (`CS8510`, "The pattern is unreachable").
+
+```csharp
+// Before 11.0.0
+static string? CheckStay(DateRange? stay) => stay switch
+{
+    null                    => "Give the stay.",
+    DateRange.Finite        => null,
+    DateRange.EmptyRange    => "The stay has no nights.",
+    DateRange.UnboundedStart or DateRange.UnboundedEnd or DateRange.Infinity
+                            => "The stay needs a first and a last night.",
+    _                       => throw new UnreachableException(),   // CS8510 in 11.0.0
+};
+
+// 11.0.0: remove the last arm
+static string? CheckStay(DateRange? stay) => stay switch
+{
+    null                    => "Give the stay.",
+    DateRange.Finite        => null,
+    DateRange.EmptyRange    => "The stay has no nights.",
+    DateRange.UnboundedStart or DateRange.UnboundedEnd or DateRange.Infinity
+                            => "The stay needs a first and a last night.",
+};
+```
+
+- **Build, and fix each `CS8510` the compiler reports.** It names the line of the arm to remove.
+- **Your other switches keep compiling.** Without a `null` arm, a `_` arm takes `null` as far as
+  the compiler can tell, so it stays valid. You can remove it there too, and the compiler then
+  warns `CS8509` when a kind is missing.
+- **A record derived from a range type no longer compiles** (`CS9382`). Since 10.0.0 constructing
+  one threw `InvalidOperationException`.
+- **Nothing changes at C# 14 or lower.** A project that sets `LangVersion` below 15 compiles as
+  before: five arms warn `CS8509`, and the last arm stays
+  ([The compiler checks that your switch is complete](ranges.md#the-compiler-checks-that-your-switch-is-complete)).
 
 ### Check bound comparisons with `null` in queries
 

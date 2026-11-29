@@ -89,8 +89,9 @@ Each range is a discriminated union of five kinds of range: `Finite`, `Unbounded
 - **Neither has a nullable bound.**
 
 So invalid states can't be represented. You can't declare your own subtype either, which makes these
-five the only ranges that can exist. A switch over them is therefore complete in fact. C# can't
-prove that, though, so a switch expression still needs a discard arm that is never reached
+five the only ranges that can exist. Each range type is a `closed` record (C# 15), so the compiler
+knows that: a switch over the five is complete with five arms, and the compiler warns when you
+leave one out
 ([pattern matching](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/ranges.md#pattern-matching)).
 
 ```csharp

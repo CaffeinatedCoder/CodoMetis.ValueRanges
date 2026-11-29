@@ -64,8 +64,8 @@ value to misread:
 ```csharp
 DateRange openEnded = DateRange.CreateUnboundedEnd(new DateOnly(2025, 6, 1));   // [2025-06-01,)
 
-// The five shapes are the only ones that can exist, so these arms are complete in fact.
-// C# still cannot prove that, so a switch expression needs a discard — make it throw.
+// The five shapes are the only ones that can exist, and the compiler knows it:
+// the switch is complete with these five arms.
 var description = openEnded switch
 {
     DateRange.Finite f          => $"{f.Start} to {f.End}",
@@ -73,14 +73,12 @@ var description = openEnded switch
     DateRange.UnboundedStart u  => $"until {u.End}",
     DateRange.EmptyRange        => "no dates",
     DateRange.Infinity          => "always",
-    _                           => throw new UnreachableException(),   // System.Diagnostics
 };
 ```
 
-Don't skip the discard arm. Without it, the switch warns `CS8509`, and that warning is a build
-**error** in any project that treats warnings as errors. [Pattern matching](ranges.md#pattern-matching)
-explains why C# can't see that the five arms are complete, and why the discard should throw instead
-of returning a value.
+If you leave a shape out, the compiler warns `CS8509` and names it. The check needs C# 15, which a
+`net11.0` project uses by default
+([The compiler checks that your switch is complete](ranges.md#the-compiler-checks-that-your-switch-is-complete)).
 
 ### Work with sets of values
 

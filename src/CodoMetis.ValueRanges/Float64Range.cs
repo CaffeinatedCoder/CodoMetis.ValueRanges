@@ -35,7 +35,7 @@ namespace CodoMetis.ValueRanges;
 [DebuggerDisplay("{ToString(),nq}")]
 [JsonConverter(typeof(RangeJsonConverter<Float64Range, double>))]
 [TypeConverter(typeof(RangeTypeConverter<Float64Range, double>))]
-public abstract partial record Float64Range
+public closed partial record Float64Range
     : IRange<double>, IRangeFactory<Float64Range, double>, IRangeSetProducer<Float64Range, double, Float64RangeSet>
 {
     private Float64Range()

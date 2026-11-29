@@ -104,9 +104,11 @@ string Describe(Int32Range range) => range switch
     Int32Range.UnboundedStart s => $"(-∞, {s.End}]",
     Int32Range.UnboundedEnd e   => $"[{e.Start}, +∞)",
     Int32Range.Infinity         => "(-∞, +∞)",
-    _                           => throw new UnreachableException(),   // System.Diagnostics
 };
 ```
+
+The five arms are the whole switch. The compiler knows the five shapes are all there are, so it asks
+for no arm after them ([details](#the-compiler-checks-that-your-switch-is-complete)).
 
 Every shape that carries a bound also deconstructs into exactly what its constructor takes. So
 positional patterns and deconstruction work on all of them:
@@ -124,23 +126,28 @@ A continuous type has no two-value form, on purpose. If you passed only the boun
 `CreateFinite`, they would pick up its half-open default, and `(1.5,2]` would come back as
 `[1.5,2)`.
 
-### Why the discard arm must throw
+### The compiler checks that your switch is complete
 
-The five shapes are the only ranges that can exist. A record derived from a range type compiles,
-because C# gives every record a protected copy constructor, but the first `new` of it throws
-(`InvalidOperationException`). Only the five variants nested in the type can be constructed. Your
-five arms are complete in fact, and the discard arm can never run.
+The five shapes are the only ranges that can exist. Since 11.0.0 every range type is a `closed`
+record, a C# 15 feature, so the compiler knows that too:
 
-C# can't prove that, though. Its exhaustiveness check doesn't reason about a closed class
-hierarchy. So a switch *expression* over the shapes warns `CS8509` unless it has a discard arm.
-Adding a `null` arm doesn't help: the warning moves to `not null`.
+- **A switch expression over the five shapes needs no discard arm.**
+- **If you leave a shape out, the compiler warns `CS8509` and names it.** In a project that treats
+  warnings as errors, the build fails.
+- **A record derived from a range type doesn't compile outside the library** (`CS9382`).
 
-Keep the discard arm, and make it **throw** rather than return a value. The library follows the
-same rule in its own shape dispatches, for the same reason. A fallback that returns a plausible
-answer is how four range-algebra bugs stayed hidden ([architecture](architecture.md)).
+Your project needs C# 15 for the check, which a `net11.0` project uses unless you set `LangVersion`
+lower. At C# 14 or lower the compiler doesn't read the mark. The switch then warns `CS8509` with
+five arms, as it did before 11.0.0, and you keep a discard arm.
 
 Good to know:
 
+- **A discard arm you already have still compiles, with one exception.** Beside the five arms, a `_`
+  arm takes `null`, so the compiler has a use for it. If the switch also has a `null` arm, nothing is left for the discard arm, and the compiler rejects it (`CS8510`).
+  Remove it there ([migration](migration.md#remove-the-last-arm-of-a-switch-that-also-handles-null)).
+- **If you keep a discard arm, make it throw** rather than return a value. A fallback that returns
+  a plausible answer is how four range-algebra bugs stayed hidden ([architecture](architecture.md)).
+- **The check is the compiler's.** A type built with reflection, or in a language that doesn't read the mark, still can't become a sixth shape: constructing it throws (`InvalidOperationException`).
 - **A switch *statement* needs no discard arm.** `if`/`is` chains aren't affected either.
 
 ## Ask questions about a range

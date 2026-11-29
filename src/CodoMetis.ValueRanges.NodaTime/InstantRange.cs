@@ -27,7 +27,7 @@ namespace CodoMetis.ValueRanges;
 [DebuggerDisplay("{ToString(),nq}")]
 [JsonConverter(typeof(RangeJsonConverter<InstantRange, Instant>))]
 [TypeConverter(typeof(RangeTypeConverter<InstantRange, Instant>))]
-public abstract partial record InstantRange
+public closed partial record InstantRange
     : IRange<Instant>, IRangeFactory<InstantRange, Instant>, IRangeSetProducer<InstantRange, Instant, InstantRangeSet>
 {
     private InstantRange()

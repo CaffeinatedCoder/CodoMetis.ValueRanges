@@ -7,7 +7,7 @@ using CodoMetis.ValueRanges.Internals;
 
 namespace CodoMetis.ValueRanges;
 
-public abstract partial record LocalDateRange
+public closed partial record LocalDateRange
 {
     public sealed partial record EmptyRange
     {
@@ -130,7 +130,7 @@ public abstract partial record LocalDateRange
     }
 }
 
-public abstract partial record LocalDateTimeRange
+public closed partial record LocalDateTimeRange
 {
     public sealed partial record EmptyRange
     {
@@ -253,7 +253,7 @@ public abstract partial record LocalDateTimeRange
     }
 }
 
-public abstract partial record InstantRange
+public closed partial record InstantRange
 {
     public sealed partial record EmptyRange
     {
@@ -376,7 +376,7 @@ public abstract partial record InstantRange
     }
 }
 
-public abstract partial record YearMonthRange
+public closed partial record YearMonthRange
 {
     public sealed partial record EmptyRange
     {
