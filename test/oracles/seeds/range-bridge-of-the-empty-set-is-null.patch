@@ -1,0 +1,20 @@
+Seed: ToRangeSet() in SQL is the bare range_agg subquery, without COALESCE(…, '{}'): range_agg over no rows is NULL, where memory answers the empty range set
+Oracles: RangeBridgeParityTests
+Fails: every set type's empty set, and a set holding only a NULL element: projected NULL, not = the stored '{}', and dropped by IsEmpty() and IsContainedBy
+History: measured for #487 before the translation was written; never shipped
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+@@ -804,10 +804,7 @@ internal static class ValueSetSqlGuard
+                 limit: null,
+                 sqlAliasManager: new SqlAliasManager());
+ 
+-            return new SqlFunctionExpression(
+-                "COALESCE",
+-                [new ScalarSubqueryExpression(select), new SqlConstantExpression(range.EmptyRangeSet, placeholder.Type, placeholder.TypeMapping)],
+-                nullable: false, argumentsPropagateNullability: [false, false], placeholder.Type, placeholder.TypeMapping);
++            return new ScalarSubqueryExpression(select);
+         }
+ 
+         /// <summary>

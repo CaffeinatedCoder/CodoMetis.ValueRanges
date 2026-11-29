@@ -851,10 +851,14 @@ where, so check these:
 - **EF Core: a `YearMonthRange` upper bound compares with a month in a query as in memory.** On
   `[2026-01,2026-01]`, `UpperBound() == 2026-01` was `false` in a query and `true` in memory
   ([details](#check-yearmonthrange-upper-bounds-compared-in-queries)).
+- **EF Core: a final `Select` of `ToRangeSet()` runs in the database.** It ran in memory and returned
+  the range set. A set that holds the first or last value of its element type can now fail, not
+  load, or count one range more
+  ([details](#check-a-final-select-of-torangeset-at-the-ends-of-a-domain)).
 
-The first four also shipped in 10.2.0, the next two in 10.3.0, and the last four in 10.4.0. If you
+The first four also shipped in 10.2.0, the next two in 10.3.0, and the next four in 10.4.0. If you
 upgrade from 10.2.0 or later, you've already met the first four, from 10.3.0 or later the first six,
-and from 10.4.0 or later all ten.
+and from 10.4.0 or later the first ten. The last one is new.
 
 ### Check bound comparisons with `null` in queries
 
@@ -1112,6 +1116,60 @@ as before.
 - **`Clamp` on a `YearMonthRange` first runs as SQL in 10.4.0.** Before, it ran in memory in a final
   projection and failed translation in a filter, so only `UpperBound()` gave other answers.
 - **`LowerBound()` doesn't change.** It always read the first day of the month.
+
+### Check a final `Select` of `ToRangeSet()` at the ends of a domain
+
+Check EF Core queries whose final `Select` calls `ToRangeSet()` on an `Int32Set`, `Int64Set`,
+`DateSet`, `LocalDateSet` or `YearMonthSet` column. Only a set that holds the first or last value of
+its element type is affected.
+
+`ToRangeSet()` now runs in the database
+([Ask a range question of a set](efcore.md#ask-a-range-question-of-a-set-with-torangeset)). Before, a
+final `Select` loaded the set and converted it in memory, so every row gave the range set. Now the
+database builds it, and at the ends of a domain it gives something else:
+
+| The set holds | Before | Now |
+|---|---|---|
+| `int.MaxValue`, in an `Int32Set` | the range set | the query fails: `integer out of range` (`PostgresException`, `22003`) |
+| `long.MaxValue`, in an `Int64Set` | the range set | the query fails: `bigint out of range` (`PostgresException`, `22003`) |
+| -9998-01, NodaTime's first month, in a `YearMonthSet` | the range set | the row doesn't load (`InvalidOperationException`) |
+| the last date, in a `DateSet` or `LocalDateSet`, with `Npgsql.DisableDateTimeInfinityConversions` | the range set | the row doesn't load (`ArgumentOutOfRangeException`) |
+| 9999-12, in a `YearMonthSet`, with `Npgsql.DisableDateTimeInfinityConversions` | the range set | the row doesn't load (`ArgumentOutOfRangeException`) |
+
+In each case, the range set that memory returns can't be stored in a multirange column and read back
+either. Saving `[int.MaxValue,int.MaxValue]` fails with the same `22003`, because PostgreSQL stores
+a range of whole numbers as `[x, x+1)`. So the query fails where the value doesn't fit, and it
+doesn't return a different one.
+
+One more case returns a different value. It needs Npgsql's default infinity conversions, a date set
+that holds the first or last date and the day beside it, and a `Select` that counts or compares the
+result in the database:
+
+| Query, on a `DateSet` holding 9999-12-30 and 9999-12-31 | Before | Now |
+|---|---|---|
+| `Select(b => b.Days.ToRangeSet())` | `{[9999-12-30,9999-12-31]}` | `{[9999-12-30,9999-12-31]}` |
+| `Select(b => b.Days.ToRangeSet().Count)` | 1 | 2 |
+| `Select(b => b.Days.ToRangeSet() == merged)` | `true` | `false` |
+
+Npgsql writes the last date as `infinity`, and no date is next to that, so the two days stay two
+ranges until the row loads
+([Domain width](architecture.md#domain-width-and-the-boundary)).
+
+To keep the in-memory answer, call `AsEnumerable()` before the `Select` that converts:
+
+```csharp
+// Runs in the database now:
+db.Bookings.Select(b => b.Codes.ToRangeSet());
+
+// Loads the set and converts it in memory, as before:
+db.Bookings.Select(b => b.Codes).AsEnumerable().Select(codes => codes.ToRangeSet());
+```
+
+- **A `Where` doesn't change an answer.** Before, a filter over `ToRangeSet()` failed to translate.
+  Now it runs. Over a set that holds `int.MaxValue` or `long.MaxValue` it fails with the same
+  `22003`, and over the other sets above it answers as memory does.
+- **A set your code passes in is not affected.** `ToRangeSet()` on a parameter still runs in memory
+  before the query.
 
 ### Move `RangeLowerBoundComparer` out of queries
 

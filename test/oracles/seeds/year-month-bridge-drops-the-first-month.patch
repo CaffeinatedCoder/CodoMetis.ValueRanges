@@ -1,0 +1,24 @@
+Seed: A YearMonthSet element that is not finite steps a month like any other: -infinity + 1 month is -infinity, so the range is empty and range_agg drops it
+Oracles: RangeBridgeParityTests
+Fails: a YearMonthSet holding -9998-01, which is stored as -infinity: Count is one short and Contains(-9998-01) is false
+History: measured for #487 before the translation was written; never shipped
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+@@ -862,14 +862,7 @@ internal static class ValueSetSqlGuard
+                     typeof(DateTime), typeMappingSource.FindMapping(typeof(DateTime), "timestamp without time zone")),
+                 x.Type, elementMapping);
+ 
+-            var arms = new List<CaseWhenClause>
+-            {
+-                new(new SqlUnaryExpression(
+-                        ExpressionType.Not,
+-                        new SqlFunctionExpression("isfinite", [x], nullable: true, argumentsPropagateNullability: [true], typeof(bool), _boolMapping),
+-                        typeof(bool), _boolMapping),
+-                    closed)
+-            };
++            var arms = new List<CaseWhenClause>();
+             if (StoreTemporal.InfinityConversions)
+                 arms.Add(new CaseWhenClause(
+                     new SqlBinaryExpression(ExpressionType.Equal, x, new SqlConstantExpression(coarse.Last, x.Type, elementMapping), typeof(bool), _boolMapping),

@@ -8,8 +8,9 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// Wraps the provider's <see cref="IRelationalParameterBasedSqlProcessorFactory"/> so that every
 /// processor it creates runs <see cref="EmptyCollectionRewriter"/>, <see cref="ValueSetSqlGuard"/> and
 /// <see cref="MultirangeCount"/> over its result — the guard is also what turns a translated <c>Union</c>
-/// into <c>array_cat</c>, and <see cref="MultirangeCount"/> what builds <c>RangeSet.Count</c>, so a query
-/// that bypasses this decorator fails on the server instead of skipping either.
+/// into <c>array_cat</c> and builds <c>ToRangeSet()</c> (#487), and <see cref="MultirangeCount"/> what builds
+/// <c>RangeSet.Count</c>, so a query that bypasses this decorator fails on the server instead of skipping
+/// any of them.
 /// </summary>
 /// <remarks>
 /// <para>

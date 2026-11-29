@@ -97,9 +97,14 @@
     }
   },
   {
+    "members": "*ValueSetRangeExtensions.ToRangeSet(*",
+    "support": "server",
+    "reason": "docs/efcore.md#what-runs-where: COALESCE((SELECT range_agg(<range>(x, x, '[]')) FROM unnest(set) AS x WHERE x IS NOT NULL), '{}'), built after EF Core's alias pass, and NULL for a NULL set (#487); a YearMonthSet element spans its month"
+  },
+  {
     "members": "*ValueSetRangeExtensions.*",
     "support": "client",
-    "reason": "docs/efcore.md#what-runs-where: not translated. An array becomes a multirange through range_agg over one-element ranges, which needs care at the element type's extremes ([2147483647,2147483647] can't be built as an int4range); a multirange becomes an array only by enumerating it, as Values does"
+    "reason": "docs/efcore.md#what-runs-where: the conversions from a RangeSet to a value set (ToInt32Set and its siblings) are not translated. A multirange becomes an array only by enumerating it, as Values does"
   },
   {
     "members": "NodaTimeInteropExtensions.*",
