@@ -3,7 +3,9 @@
 The changes that affect the EF Core (Npgsql) package. The [root changelog](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/CHANGELOG.md)
 covers all four packages, which share one version number and release together.
 
-## [11.0.0-preview.2]
+## [11.0.0-preview.2] — 2026-11-30
+
+The property type of a multirange column was renamed, and some queries and stored string sets answer differently: [Migration from v10.x](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#migration-from-v10x).
 
 ### Breaking
 
