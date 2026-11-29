@@ -1,4 +1,6 @@
+using System.Text.Json.Serialization;
 using CodoMetis.ValueRanges.Internals;
+using CodoMetis.ValueRanges.Serialization;
 
 namespace CodoMetis.ValueRanges.Core;
 
@@ -15,6 +17,7 @@ namespace CodoMetis.ValueRanges.Core;
 /// <typeparam name="TSet">The concrete range set type.</typeparam>
 /// <typeparam name="TRange">The concrete range type the set is composed of.</typeparam>
 /// <typeparam name="T">The element type of the ranges.</typeparam>
+[JsonConverter(typeof(InterfaceDeclaredJsonConverter))]
 public interface IRangeSetFactory<TSet, TRange, T> : IRangeSetOperations<TSet>, ISpanParsable<TSet>, IFormattable
     where TSet : IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
     where TRange : IRangeFactory<TRange, T>, IRange<T>

@@ -1,0 +1,17 @@
+Seed: IRangeSetOperations<TSet> carries no [JsonConverter]: a set declared as the interface is written as {} with no error, and the read is not refused by this package
+Oracles: JsonDefaultContractTests
+Fails: every range set type declared as IRangeSetOperations<TSet>
+History: the factory and operations interfaces carried no converter before 11.0.0 (#579); the convention test skipped interfaces with static abstract members as not declarable
+
+diff --git a/src/CodoMetis.ValueRanges/Core/IRangeSetOperations.cs b/src/CodoMetis.ValueRanges/Core/IRangeSetOperations.cs
+index 8f2116b..d3a7228 100644
+--- a/src/CodoMetis.ValueRanges/Core/IRangeSetOperations.cs
++++ b/src/CodoMetis.ValueRanges/Core/IRangeSetOperations.cs
+@@ -15,7 +15,6 @@ namespace CodoMetis.ValueRanges.Core;
+ /// generic method each instead of one overload per set type.
+ /// </remarks>
+ /// <typeparam name="TSet">The concrete range set type.</typeparam>
+-[JsonConverter(typeof(InterfaceDeclaredJsonConverter))]
+ public interface IRangeSetOperations<TSet> : IEquatable<TSet>, IComparable<TSet>
+     where TSet : IRangeSetOperations<TSet>
+ {

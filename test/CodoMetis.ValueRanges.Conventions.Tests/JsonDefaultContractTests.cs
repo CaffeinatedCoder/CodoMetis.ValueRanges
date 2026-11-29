@@ -99,19 +99,10 @@ public sealed class JsonDefaultContractTests
             Assert.AreEqual(range, JsonSerializer.Deserialize(expected, variant, Unregistered),
                 $"{label}: did not read back through its variant.");
 
-            // Declared as an interface — IRange<T> and the shape interface — the write goes through
-            // the runtime type's converter, and a read is refused rather than property-dumped.
-            var interfaces = DeclarableInterfacesOf(variant);
-            Assert.IsTrue(interfaces.Count >= 2,
-                $"{label}: found {interfaces.Count} declarable interfaces, expected IRange<T> and a shape interface.");
-            foreach (var declared in interfaces)
-            {
-                Assert.AreEqual(expected, JsonSerializer.Serialize(range, declared, Unregistered),
-                    $"{label}: declared as {declared.Name}, the wire form differs. Is the interface missing "
-                  + "[JsonConverter(typeof(InterfaceDeclaredJsonConverter))]?");
-                Assert.ThrowsExactly<NotSupportedException>(() => JsonSerializer.Deserialize(expected, declared, Unregistered),
-                    $"{label}: declared as {declared.Name}, a read was not refused.");
-            }
+            // Declared as an interface — IRange<T>, the shape interface, the factory and the producer —
+            // the write goes through the runtime type's converter, and a read is refused rather than
+            // property-dumped.
+            AssertDeclaredAsEachInterface(label, range, expected, atLeast: 4);
 
             var set         = TSet.From([range]);
             var expectedSet = JsonSerializer.Serialize(set, Registered);
@@ -119,6 +110,7 @@ public sealed class JsonDefaultContractTests
                 $"{label}: as a RangeSet, the unregistered wire form differs.");
             Assert.AreEqual(set, JsonSerializer.Deserialize<TSet>(expectedSet, Unregistered),
                 $"{label}: as a RangeSet, did not read back.");
+            AssertDeclaredAsEachInterface($"{label} as a range set", set, expectedSet, atLeast: 3);
 
             AssertKey(label, range, expected);
             AssertKey(label, set, expectedSet);
@@ -201,14 +193,32 @@ public sealed class JsonDefaultContractTests
     }
 
     /// <summary>
-    /// The package's interfaces a value can be declared as: those in the core namespace a variant
-    /// implements, minus the factory interfaces, whose static abstract members rule them out as a
-    /// declared type. Discovered, so a new shape interface is checked with no edit here.
+    /// Declared as each of the package's interfaces it implements, <paramref name="value"/> writes
+    /// <paramref name="expected"/>, and a read into that declaration is refused.
     /// </summary>
-    private static List<Type> DeclarableInterfacesOf(Type variant)
-        => [.. variant.GetInterfaces()
-                      .Where(i => i.Namespace == typeof(IRange<>).Namespace
-                               && !i.GetMethods().Any(m => m is { IsStatic: true, IsAbstract: true }))];
+    /// <remarks>
+    /// Every interface in the core namespace counts, the factory and operations interfaces too. Their
+    /// static abstract members rule them out as a type argument (CS8920), not as the type of a property,
+    /// a field or a record parameter, and until #579 this test left them out: a set declared as
+    /// <c>IRangeSetOperations&lt;DateRangeSet&gt;</c> was written as <c>{}</c>. The declared type is
+    /// handed over as a <see cref="Type"/>, which is how a property of that type reaches the serializer.
+    /// Discovered, so a new interface is checked with no edit here.
+    /// </remarks>
+    private static void AssertDeclaredAsEachInterface(string label, object value, string expected, int atLeast)
+    {
+        var interfaces = value.GetType().GetInterfaces().Where(i => i.Namespace == typeof(IRange<>).Namespace).ToList();
+        Assert.IsGreaterThanOrEqualTo(atLeast, interfaces.Count,
+            $"{label}: found {interfaces.Count} of the package's interfaces ({string.Join(", ", interfaces.Select(i => i.Name))}), expected at least {atLeast}.");
+
+        foreach (var declared in interfaces)
+        {
+            Assert.AreEqual(expected, JsonSerializer.Serialize(value, declared, Unregistered),
+                $"{label}: declared as {declared.Name}, the wire form differs. Is the interface missing "
+              + "[JsonConverter(typeof(InterfaceDeclaredJsonConverter))]?");
+            Assert.ThrowsExactly<NotSupportedException>(() => JsonSerializer.Deserialize(expected, declared, Unregistered),
+                $"{label}: declared as {declared.Name}, a read was not refused.");
+        }
+    }
 
     /// <summary>
     /// As a dictionary key the value is the same literal as its value form, and reads back.
@@ -249,10 +259,8 @@ public sealed class JsonDefaultContractTests
             Assert.AreEqual(set, JsonSerializer.Deserialize<TSet>(expected, Unregistered),
                 $"{label}: did not read back.");
 
-            Assert.AreEqual(expected, JsonSerializer.Serialize<IValueSet<T>>(set, Unregistered),
-                $"{label}: declared as IValueSet<T>, the wire form differs.");
-            Assert.ThrowsExactly<NotSupportedException>(() => JsonSerializer.Deserialize<IValueSet<T>>(expected, Unregistered),
-                $"{label}: declared as IValueSet<T>, a read was not refused.");
+            // IValueSet<T> and IValueSetFactory<TSet, T>.
+            AssertDeclaredAsEachInterface(label, set, expected, atLeast: 2);
         }
     }
 }

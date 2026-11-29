@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.Json.Serialization;
 using CodoMetis.ValueRanges.Internals;
+using CodoMetis.ValueRanges.Serialization;
 
 namespace CodoMetis.ValueRanges.Core;
 
@@ -16,6 +17,7 @@ namespace CodoMetis.ValueRanges.Core;
 /// </summary>
 /// <typeparam name="TSet">The concrete set type being constructed.</typeparam>
 /// <typeparam name="T">The element type of the set.</typeparam>
+[JsonConverter(typeof(InterfaceDeclaredJsonConverter))]
 public interface IValueSetFactory<TSet, T> : ISpanParsable<TSet>, IFormattable
     where TSet : IValueSetFactory<TSet, T>, IValueSet<T>
     where T : IEquatable<T>

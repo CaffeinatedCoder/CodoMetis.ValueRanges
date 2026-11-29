@@ -1,3 +1,6 @@
+using System.Text.Json.Serialization;
+using CodoMetis.ValueRanges.Serialization;
+
 namespace CodoMetis.ValueRanges.Core;
 
 /// <summary>
@@ -12,6 +15,7 @@ namespace CodoMetis.ValueRanges.Core;
 /// generic method each instead of one overload per set type.
 /// </remarks>
 /// <typeparam name="TSet">The concrete range set type.</typeparam>
+[JsonConverter(typeof(InterfaceDeclaredJsonConverter))]
 public interface IRangeSetOperations<TSet> : IEquatable<TSet>, IComparable<TSet>
     where TSet : IRangeSetOperations<TSet>
 {
