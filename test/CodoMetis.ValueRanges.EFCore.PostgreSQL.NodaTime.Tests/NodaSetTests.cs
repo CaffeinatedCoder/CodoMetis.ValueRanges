@@ -161,6 +161,38 @@ public sealed class NodaSetTests
             () => Sql(db => db.Reservations.Where(r => r.BillingMonths.Contains(coptic))));
     }
 
+    /// <summary>
+    /// A stored array that holds a day other than a first of the month is refused with the day as ISO
+    /// text under every culture (#552): interpolated with the current one, NodaTime wrote it in that
+    /// culture's long date pattern and words.
+    /// </summary>
+    [TestMethod]
+    public void ACorruptYearMonthArray_IsRefusedWithTheSameMessageUnderEveryCulture()
+    {
+        using var context = new NodaTestDbContext();
+        var entity   = context.Model.FindEntityType(typeof(Reservation))!;
+        var original = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            foreach (var culture in (string[])["", "ar-SA", "th-TH", "fa-IR", "de-DE", "sv-SE"])
+            {
+                System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.GetCultureInfo(culture);
+
+                foreach (var name in (string[])[nameof(Reservation.BillingMonths), nameof(Reservation.WrappedMonths)])
+                {
+                    var converter = entity.FindProperty(name)!.GetTypeMapping().Converter!;
+                    var error     = Assert.ThrowsExactly<InvalidOperationException>(
+                        () => converter.ConvertFromProvider(new[] { new LocalDate(2024, 6, 2) }), $"{name} under '{culture}'.");
+                    StringAssert.Contains(error.Message, "must hold first-of-month dates; got 2024-06-02.", $"{name} under '{culture}'.");
+                }
+            }
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = original;
+        }
+    }
+
     [TestMethod]
     public void YearMonthSet_ConstantSet_RendersDateArrayLiteral()
     {

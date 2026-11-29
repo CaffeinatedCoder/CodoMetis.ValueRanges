@@ -1,3 +1,4 @@
+using CodoMetis.ValueRanges.Internals;
 using NodaTime;
 
 namespace CodoMetis.ValueRanges;
@@ -146,11 +147,11 @@ public static class NodaTimeInteropExtensions
         => date.Day == 1
                ? date.ToYearMonth()
                : throw new InvalidOperationException(
-                     $"The date range bound {date} is not the first day of a month; the range covers a partial month and cannot convert to a YearMonthRange.");
+                     $"The date range bound {NodaPatterns.Date.Format(date)} is not the first day of a month; the range covers a partial month and cannot convert to a YearMonthRange.");
 
     private static YearMonth MonthOfLastDay(LocalDate date)
         => date == LastDayOf(date.ToYearMonth())
                ? date.ToYearMonth()
                : throw new InvalidOperationException(
-                     $"The date range bound {date} is not the last day of a month; the range covers a partial month and cannot convert to a YearMonthRange.");
+                     $"The date range bound {NodaPatterns.Date.Format(date)} is not the last day of a month; the range covers a partial month and cannot convert to a YearMonthRange.");
 }

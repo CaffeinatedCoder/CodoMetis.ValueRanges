@@ -5,7 +5,9 @@ covers all four packages, which share one version number and release together.
 
 ## [10.5.0]
 
-No change in this package.
+### Fixed
+
+- Ranges: the messages of `ToYearMonthRange`, `Split`, `Shift` and `Expand`, and the one for a non-ISO date in JSON, name a date as ISO text, `2026-01-02`. They wrote it in the current culture's long date pattern and words ([#552](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/552)).
 
 ## [10.4.0] — 2026-10-26
 

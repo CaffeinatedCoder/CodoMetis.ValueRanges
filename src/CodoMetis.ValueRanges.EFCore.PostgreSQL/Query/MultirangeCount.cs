@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.EntityFrameworkCore.Query.SqlExpressions;
@@ -52,7 +53,7 @@ internal static class MultirangeCount
             if (node is not SqlFunctionExpression { Name: Placeholder, Arguments: [var multirange] } placeholder)
                 return base.VisitExtension(node);
 
-            var alias = "vc" + _aliases++;
+            var alias = "vc" + (_aliases++).ToString(CultureInfo.InvariantCulture);
             var count = sqlExpressionFactory.Function(
                 "count", [sqlExpressionFactory.Fragment("*")], nullable: false, argumentsPropagateNullability: [false], typeof(long));
             var select = new SelectExpression(
