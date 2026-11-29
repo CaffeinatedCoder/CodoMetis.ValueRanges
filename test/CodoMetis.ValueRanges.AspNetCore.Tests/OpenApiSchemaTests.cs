@@ -150,7 +150,7 @@ public sealed class OpenApiSchemaTests
     [DataRow(" { [1,5] } ")]
     public void MultirangePattern_AcceptsWhatTheParserAccepts(string literal)
     {
-        Assert.IsTrue(RangeSet<Int32Range, int>.TryParse(literal, null, out _), $"Test data: '{literal}' should parse.");
+        Assert.IsTrue(Int32RangeSet.TryParse(literal, null, out _), $"Test data: '{literal}' should parse.");
         Assert.IsTrue(Regex.IsMatch(literal, MultirangePattern()), $"The schema pattern rejects '{literal}', which parses.");
     }
 

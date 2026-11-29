@@ -1,3 +1,4 @@
+using CodoMetis.ValueRanges.Conventions.Tests;
 using System.ComponentModel;
 using System.Globalization;
 using System.Text.Json;
@@ -88,7 +89,7 @@ public sealed class LiteralCorpusProbeTests
             foreach (var (range, element) in FuzzTypes.Ranges)
             {
                 if (KindOf(element) is not { } kind) continue;
-                var multirange = typeof(RangeSet<,>).MakeGenericType(range, element);
+                var multirange = RangeProbes.SetTypeOf(range);
                 yield return [Row(range.Name, range, kind, Grammar.Range, closedSibling: null)];
                 yield return [Row($"RangeSet<{range.Name}>", multirange, kind, Grammar.Multirange, closedSibling: null)];
             }

@@ -32,19 +32,19 @@ public static class ValueSetRangeExtensions
     /// Collapses runs of consecutive integers into ranges: <c>{1,2,3,7}</c> becomes
     /// <c>{[1,3],[7,7]}</c>. The empty set becomes the empty range set.
     /// </summary>
-    public static RangeSet<Int32Range, int> ToRangeSet(this Int32Set set)
-        => SetRangeBridge.ToRangeSet<Int32Range, int>(set.Values);
+    public static Int32RangeSet ToRangeSet(this Int32Set set)
+        => SetRangeBridge.ToRangeSet<Int32RangeSet, Int32Range, int>(set.Values);
 
     /// <inheritdoc cref="ToRangeSet(Int32Set)"/>
-    public static RangeSet<Int64Range, long> ToRangeSet(this Int64Set set)
-        => SetRangeBridge.ToRangeSet<Int64Range, long>(set.Values);
+    public static Int64RangeSet ToRangeSet(this Int64Set set)
+        => SetRangeBridge.ToRangeSet<Int64RangeSet, Int64Range, long>(set.Values);
 
     /// <summary>
     /// Collapses runs of consecutive dates into ranges: four dates spanning a long weekend
     /// become one <c>[Fri, Mon]</c> range. The empty set becomes the empty range set.
     /// </summary>
-    public static RangeSet<DateRange, DateOnly> ToRangeSet(this DateSet set)
-        => SetRangeBridge.ToRangeSet<DateRange, DateOnly>(set.Values);
+    public static DateRangeSet ToRangeSet(this DateSet set)
+        => SetRangeBridge.ToRangeSet<DateRangeSet, DateRange, DateOnly>(set.Values);
 
     /// <summary>
     /// Expands every range to the integers it contains: <c>{[1,3],[7,7]}</c> becomes
@@ -53,11 +53,11 @@ public static class ValueSetRangeExtensions
     /// <exception cref="NotSupportedException">
     /// The set is unbounded on either side, so the expansion would not terminate.
     /// </exception>
-    public static Int32Set ToInt32Set(this RangeSet<Int32Range, int> ranges)
+    public static Int32Set ToInt32Set(this Int32RangeSet ranges)
         => Int32Set.From(SetRangeBridge.ToValues(ranges));
 
-    /// <inheritdoc cref="ToInt32Set(RangeSet{Int32Range, int})"/>
-    public static Int64Set ToInt64Set(this RangeSet<Int64Range, long> ranges)
+    /// <inheritdoc cref="ToInt32Set(Int32RangeSet)"/>
+    public static Int64Set ToInt64Set(this Int64RangeSet ranges)
         => Int64Set.From(SetRangeBridge.ToValues(ranges));
 
     /// <summary>
@@ -66,6 +66,6 @@ public static class ValueSetRangeExtensions
     /// <exception cref="NotSupportedException">
     /// The set is unbounded on either side, so the expansion would not terminate.
     /// </exception>
-    public static DateSet ToDateSet(this RangeSet<DateRange, DateOnly> ranges)
+    public static DateSet ToDateSet(this DateRangeSet ranges)
         => DateSet.From(SetRangeBridge.ToValues(ranges));
 }

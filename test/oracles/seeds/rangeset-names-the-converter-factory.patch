@@ -1,0 +1,18 @@
+Seed: Float32RangeSet names RangeJsonConverterFactory in its [JsonConverter], as the generic RangeSet<TRange, T> did until 11.0.0, instead of a converter closed over itself
+Oracles: RangeSetFamilyContractTests, JsonDefaultContractTests
+Fails: the converter check for Float32RangeSet, which names the factory; and Float32Range's set leg of the default contract, where the factory finds no registration for a type that is not generic and throws NotSupportedException
+History: planted with #275, which replaced the generic set and its GenericConverters registration with one type per range, each naming its closed converter
+
+diff --git a/src/CodoMetis.ValueRanges/RangeSets/Float32RangeSet.cs b/src/CodoMetis.ValueRanges/RangeSets/Float32RangeSet.cs
+index 417b2d3..518a0ec 100644
+--- a/src/CodoMetis.ValueRanges/RangeSets/Float32RangeSet.cs
++++ b/src/CodoMetis.ValueRanges/RangeSets/Float32RangeSet.cs
+@@ -32,7 +32,7 @@ namespace CodoMetis.ValueRanges;
+ /// </remarks>
+ [DebuggerDisplay("{ToString(),nq}")]
+ [CollectionBuilder(typeof(Float32RangeSet), nameof(From))]
+-[JsonConverter(typeof(RangeSetJsonConverter<Float32RangeSet, Float32Range, float>))]
++[JsonConverter(typeof(RangeJsonConverterFactory))]
+ [TypeConverter(typeof(RangeSetTypeConverter<Float32RangeSet, Float32Range, float>))]
+ public sealed class Float32RangeSet
+     : IRangeSet<Float32Range, float>, IRangeSetFactory<Float32RangeSet, Float32Range, float>, IComparable

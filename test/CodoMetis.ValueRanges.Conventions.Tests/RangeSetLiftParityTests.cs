@@ -6,7 +6,7 @@ using static CodoMetis.ValueRanges.Conventions.Tests.RangeSpecs;
 namespace CodoMetis.ValueRanges.Conventions.Tests;
 
 /// <summary>
-/// A range and the one-element <see cref="RangeSet{TRange,T}"/> holding it answer every question alike:
+/// A range and the one-element <see cref="IRangeSet{TRange,T}"/> holding it answer every question alike:
 /// over every ordered pair of the shape matrix, a set operation on the two one-element sets (and on the
 /// set with the bare range) equals the set built from the range operation's result, every predicate
 /// gives the same answer, and every unary accessor reads the same bound — for every discovered range type.
@@ -69,8 +69,9 @@ public sealed class RangeSetLiftParityTests
             $"{row}: of {checks} checks, the one-element RangeSet disagrees with its range", shown: 30, rowPrefix: row.Label + " ");
     }
 
-    private static int Sweep<TRange, T>(List<string> failures)
-        where TRange : class, IRangeFactory<TRange, T>, IRange<T>
+    private static int Sweep<TRange, T, TSet>(List<string> failures)
+        where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
+        where TRange : class, IRangeFactory<TRange, T>, IRange<T>, IRangeSetProducer<TRange, T, TSet>
         where T : struct, IComparable<T>, IEquatable<T>
     {
         var label   = typeof(TRange).Name;
@@ -81,7 +82,7 @@ public sealed class RangeSetLiftParityTests
         // domain's extremes. A continuous type takes even positions, so an exclusive bound leaves a gap.
         int[] bounds = TRange.IsDiscrete ? [DomainMin, 1, 2, 3, 4, DomainMax] : [DomainMin, 2, 4, 6, 8, DomainMax];
 
-        var cases = new List<(string Name, TRange Range, RangeSet<TRange, T> Lifted)>();
+        var cases = new List<(string Name, TRange Range, TSet Lifted)>();
         foreach (var spec in EnumerateSpecs(bounds))
         {
             TRange range;
@@ -94,7 +95,7 @@ public sealed class RangeSetLiftParityTests
                 continue;
             }
 
-            cases.Add((Describe<TRange, T>(spec, valueOf), range, RangeSet<TRange, T>.From([range])));
+            cases.Add((Describe<TRange, T>(spec, valueOf), range, TSet.From([range])));
         }
 
         // The points Contains(T) is asked about: every grid position, the half-steps between, the extremes.
@@ -141,7 +142,7 @@ public sealed class RangeSetLiftParityTests
             Predicate("DoesNotExtendLeftOf",  () => a.DoesNotExtendLeftOf(b),  () => setA.DoesNotExtendLeftOf(setB),  () => setA.DoesNotExtendLeftOf(b));
             Predicate("Equals",               () => a.Equals(b),               () => setA.Equals(setB),               () => setA == setB);
 
-            Operation("Intersect", () => RangeSet<TRange, T>.From([a.Intersect(b)]),
+            Operation("Intersect", () => TSet.From([a.Intersect(b)]),
                       ("Intersect(set)", () => setA.Intersect(setB)), ("Intersect(range)", () => setA.Intersect(b)),
                       ("& set", () => setA & setB), ("& range", () => setA & b));
             Operation("Union", () => a.Union(b),
@@ -151,9 +152,9 @@ public sealed class RangeSetLiftParityTests
                       ("Except(set)", () => setA.Except(setB)), ("Except(range)", () => setA.Except(b)),
                       ("- set", () => setA - setB), ("- range", () => setA - b),
                       ("operand.Gaps(window)", () => setB.Gaps(a)));
-            Operation("Merge", () => RangeSet<TRange, T>.From([a.Merge(b)]),
-                      ("Union(set).Merge()", () => RangeSet<TRange, T>.From([setA.Union(setB).Merge()])));
-            Operation("Gap", () => RangeSet<TRange, T>.From([a.Gap(b)]),
+            Operation("Merge", () => TSet.From([a.Merge(b)]),
+                      ("Union(set).Merge()", () => TSet.From([setA.Union(setB).Merge()])));
+            Operation("Gap", () => TSet.From([a.Gap(b)]),
                       ("Union(set).Gaps()", () => setA.Union(setB).Gaps()));
 
             void Predicate(string operation, Func<bool> range, Func<bool> setSet, Func<bool> setRange)
@@ -163,7 +164,7 @@ public sealed class RangeSetLiftParityTests
                 Compare(operation, expected, $"{operation}(range)", Outcome(() => setRange().ToString()));
             }
 
-            void Operation(string operation, Func<RangeSet<TRange, T>> range, params (string Name, Func<RangeSet<TRange, T>> Run)[] lifted)
+            void Operation(string operation, Func<TSet> range, params (string Name, Func<TSet> Run)[] lifted)
             {
                 var expected = Outcome(() => range().ToString());
                 foreach (var (setOperation, run) in lifted)

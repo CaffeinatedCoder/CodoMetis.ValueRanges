@@ -818,8 +818,12 @@ Some calls return a different value. Your code stays the same, so the compiler c
 
 ## Migration from v10.x
 
-Nothing was removed or renamed. Some queries return different rows, and the compiler can't show you
-where, so check these:
+One type was renamed, and the compiler shows you every place: `RangeSet<TRange, T>` is now one set
+type per range type, such as `DateRangeSet` and `Int32RangeSet`
+([details](#rename-rangesettrange-t-to-the-ranges-own-set-type)). Nothing else was removed or
+renamed.
+
+Some queries return different rows, and the compiler can't show you where, so check these:
 
 - **EF Core: a bound tested for `null` in a query selects the rows memory selects.**
   `LowerBound() == null` selected no rows of a required column, and `?? fallback` lost its fallback
@@ -827,7 +831,7 @@ where, so check these:
 - **`RangeAgg()` and `RangeIntersectAgg()` skip a `null` input.** With a `null` after another range,
   `RangeIntersectAgg()` could return `empty`, and `RangeAgg()` could throw
   ([details](#check-rangeagg-and-rangeintersectagg-over-null-ranges)).
-- **A `null` range in a range set throws `ArgumentException`.** `RangeSet.From` stored it, so the set
+- **A `null` range in a range set throws `ArgumentException`.** `From` stored it, so the set
   reported a range it didn't have ([details](#keep-null-out-of-a-range-set)).
 - **A predicate over a `null` range or a NULL column is `false`.** In memory, some predicates returned
   `true` or threw. In a query, a negated predicate dropped the NULL rows and a projected one threw
@@ -860,9 +864,71 @@ The first four also shipped in 10.2.0, the next two in 10.3.0, and the next four
 upgrade from 10.2.0 or later, you've already met the first four, from 10.3.0 or later the first six,
 and from 10.4.0 or later the first ten. The last one is new.
 
+### Rename `RangeSet<TRange, T>` to the range's own set type
+
+```csharp
+// 10.x
+public RangeSet<DateRange, DateOnly> BlockedDays { get; set; } = RangeSet<DateRange, DateOnly>.Empty;
+
+// 11.x
+public DateRangeSet BlockedDays { get; set; } = DateRangeSet.Empty;
+```
+
+Each range type has its own range set type now, named after the range: `Int32RangeSet`,
+`Int64RangeSet`, `DecimalRangeSet`, `Float64RangeSet`, `Float32RangeSet`, `DateRangeSet`,
+`DateTimeRangeSet`, `DateTimeOffsetRangeSet` and `TimeRangeSet`, and in the NodaTime package
+`LocalDateRangeSet`, `LocalDateTimeRangeSet`, `InstantRangeSet` and `YearMonthRangeSet`. The element
+type was always fixed by the range type, so you no longer write it.
+
+A search and replace with a regular expression renames almost everything:
+
+| Find | Replace with |
+|---|---|
+| `RangeSet<(\w+)Range, [\w.]+>` | `$1RangeSet` |
+
+Run it over your whole project, the EF Core migrations included. A migration's designer file and the
+model snapshot name the property type, so they need the rename to compile. The column types
+(`datemultirange`, `int4multirange`, …) are the same, so no new migration follows from it.
+
+What a set does is unchanged: the methods and operators, the literal (`{[1,3],[5,7]}`), the JSON
+text, the column type and the SQL of every query. `Union` and `Except` on two ranges return the new
+type with no type argument written, and so does a collection expression.
+
+The compiler shows you the rest:
+
+- **`RangeSet.Create<TRange, T>(…)` is gone.** Call the set type's `From`, or write a collection
+  expression.
+- **Generic code over `RangeSet<TRange, T>` takes the set as a type parameter.** Add `TSet` with
+  `where TSet : IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>`. A method that only reads a
+  set can take `IRangeSet<TRange, T>` and needs no new parameter
+  ([Write code that works for any range set](ranges.md#write-code-that-works-for-any-range-set)).
+- **Generic code that calls `Union` or `Except` on two ranges** adds
+  `IRangeSetProducer<TRange, T, TSet>` to the constraints of the range.
+- **`RangeAgg` and `RangeIntersectAgg` over sets take one type argument.** If you named them, write
+  `RangeAgg<DateRangeSet>()` where you wrote `RangeAgg<DateRange, DateOnly>()`. Without type
+  arguments the call is the same.
+- **`RangeSetJsonConverter` and `RangeSetTypeConverter` name the set type first.**
+  `RangeSetJsonConverter<DateRange, DateOnly>` is `RangeSetJsonConverter<DateRangeSet, DateRange, DateOnly>`.
+  The named converters, such as `DateRangeSetJsonConverter`, keep their names.
+- **A source-generated JSON context names the new type.** Write
+  `[JsonSerializable(typeof(DateRangeSet))]`. The generated property is then `DateRangeSet`, where
+  it was `RangeSetDateRangeDateOnly`.
+- **Reflection on `typeof(RangeSet<,>)` has nothing to match.** A range set type implements
+  `IRangeSet<TRange, T>`, and a range type names its set in `IRangeSetProducer<TRange, T, TSet>`.
+
+Good to know:
+
+- **An error message names the set type.** A JSON read that fails says
+  `Cannot parse '…' as DateRangeSet.`, where it said `as RangeSet<DateRange, DateOnly>.`
+- **Set operators in a generic EF Core query.** In a method that is generic over the set type, C#
+  doesn't allow `|`, `&` and `-` inside a query (CS8927). Call `Union`, `Intersect` and `Except`
+  there. Code that names a set type is unaffected.
+- **Sharing code with a 10.x project.** Give the 10.x side the new name with an alias:
+  `using DateRangeSet = CodoMetis.ValueRanges.RangeSet<CodoMetis.ValueRanges.DateRange, System.DateOnly>;`
+
 ### Check bound comparisons with `null` in queries
 
-Check EF Core queries that call `LowerBound()` or `UpperBound()` on a range or `RangeSet` column and
+Check EF Core queries that call `LowerBound()` or `UpperBound()` on a range or range set column and
 then test the result for `null`. That covers `== null`, `!= null`, `HasValue` and `??` with a
 fallback, in a filter or a projection. It also covers a filter on a bound you projected first, which
 is what a data grid sends for a "blank" filter.
@@ -883,7 +949,7 @@ required column:
 On a nullable column, `LowerBound() == null` ran as the column's own `IS NULL`. It found the `NULL`
 rows and missed the empty and unbounded ones.
 
-This holds for every range type and for `RangeSet`: the .NET and NodaTime ranges, `TimeRange`, the
+This holds for every range type and every range set: the .NET and NodaTime ranges, `TimeRange`, the
 float ranges and `YearMonthRange`. Code that runs in memory is unchanged.
 
 - **Search your queries for `LowerBound()` and `UpperBound()`.** Each one followed by `== null`,
@@ -926,10 +992,10 @@ ones included. Queries are unchanged, because the database already skipped NULL 
 
 ### Keep `null` out of a range set
 
-Check code that builds a `RangeSet` from ranges that can be `null`: `RangeSet.From`, a collection
-expression such as `[a, b]`, and `RangeSet.Create`.
+Check code that builds a range set from ranges that can be `null`: a set type's `From`, or a
+collection expression such as `[a, b]`.
 
-Before 10.2.0, a `null` range went into the set. `RangeSet<Int32Range, int>.From([null])` had a
+Before 10.2.0, a `null` range went into the set. `Int32RangeSet.From([null])` had a
 `Count` of 1, `IsEmpty()` returned `false`, and the first `Contains` threw `NullReferenceException`.
 With two or more ranges, `From` threw `InvalidOperationException` while sorting them, and next to
 `(,)` the `null` was ignored. Now each of these throws `ArgumentException`, wherever the `null`
@@ -937,7 +1003,7 @@ stands. `Union` and `Except` called on a `null` range threw or built such a set,
 too.
 
 - **Filter before you build the set** if `null` means "no range" in your data:
-  `RangeSet<DateRange, DateOnly>.From(periods.OfType<DateRange>())` leaves the `null` ranges out.
+  `DateRangeSet.From(periods.OfType<DateRange>())` leaves the `null` ranges out.
 - **Aggregate with `RangeAgg()`** if you collect ranges from a nullable column. It skips `null`, as
   PostgreSQL's `range_agg` does ([details](#check-rangeagg-and-rangeintersectagg-over-null-ranges)).
 
@@ -1066,7 +1132,7 @@ are allowed on the value's column.
 ### Check date bounds at an exclusive infinity in queries
 
 Check EF Core queries that call `LowerBound()`, `UpperBound()`, `LowerBoundInclusive()` or `Clamp` on
-a `DateRange`, a `LocalDateRange` or a `RangeSet` of them. Rows that another tool wrote are the ones
+a `DateRange`, a `LocalDateRange` or a range set of them. Rows that another tool wrote are the ones
 to look at, and so are ranges your query computes at the date extremes.
 
 PostgreSQL keeps an infinite bound as written, so `[2026-01-01,infinity)` and `(-infinity,2026-01-01)`
@@ -1096,7 +1162,7 @@ it stored give the same answers as before. A range your query computes can hold 
 ### Check `YearMonthRange` upper bounds compared in queries
 
 Check EF Core queries that compare `UpperBound()` or `Clamp` of a `YearMonthRange`, or `UpperBound()`
-of a `RangeSet` of them, with a month. Look in `Where`, in `OrderBy` keys compared later, and in
+of a range set of them, with a month. Look in `Where`, in `OrderBy` keys compared later, and in
 projected comparisons.
 
 A `YearMonthRange` is stored as a month-aligned `daterange`, and a month you pass in is sent as its
@@ -1174,7 +1240,7 @@ db.Bookings.Select(b => b.Codes).AsEnumerable().Select(codes => codes.ToRangeSet
 ### Move `RangeLowerBoundComparer` out of queries
 
 Check EF Core queries that call `Compare` on `RangeLowerBoundComparer`, on
-`RangeSet.LowerBoundComparer`, or on another `IComparer` of ranges or sets.
+a set type's `LowerBoundComparer`, or on another `IComparer` of ranges or sets.
 
 EF Core reads every `Compare(x, y)` as the natural order of `x` and `y`, whatever the comparer. For a
 range, that is the range order `CompareTo` uses, not the lower bound. Before 10.3.0 the comparer ran

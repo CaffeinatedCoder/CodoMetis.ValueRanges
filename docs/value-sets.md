@@ -60,12 +60,12 @@ The NodaTime package adds five more, each with a version for your own element ty
   don't need `CREATE TYPE`.
 - **`YearMonthSet`** stores as a `date[]` of first-of-month dates.
 
-A set relates to its array column the way `RangeSet<DateRange, DateOnly>` relates to a
+A set relates to its array column the way `DateRangeSet` relates to a
 `datemultirange`. The .NET type is the idea (a set), and the column is how it is stored (an array):
 
 | .NET type | A set of… | PostgreSQL type |
 |---|---|---|
-| `RangeSet<DateRange, DateOnly>` | ranges | `datemultirange` |
+| `DateRangeSet` | ranges | `datemultirange` |
 | `StringSet` | values | `text[]` |
 
 Good to know:

@@ -29,7 +29,7 @@ public sealed class RangeJsonConverterFactory : JsonConverterFactory
     /// Nothing here builds a generic type at runtime, so the factory works under Native AOT and
     /// trimming. Every type it handles names its converter in its own <c>[JsonConverter]</c>: a
     /// non-generic type names a closed converter, which is created from that attribute; a generic
-    /// type (<see cref="RangeSet{TRange,T}"/>, a validated-wrapper value set) names this factory,
+    /// type (a validated-wrapper value set) names this factory,
     /// and its closed converter comes from the delegate the type registered for itself.
     /// </remarks>
     public override JsonConverter? CreateConverter(Type typeToConvert, JsonSerializerOptions options)

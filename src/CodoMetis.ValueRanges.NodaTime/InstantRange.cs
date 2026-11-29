@@ -27,7 +27,8 @@ namespace CodoMetis.ValueRanges;
 [DebuggerDisplay("{ToString(),nq}")]
 [JsonConverter(typeof(RangeJsonConverter<InstantRange, Instant>))]
 [TypeConverter(typeof(RangeTypeConverter<InstantRange, Instant>))]
-public abstract partial record InstantRange : IRange<Instant>, IRangeFactory<InstantRange, Instant>
+public abstract partial record InstantRange
+    : IRange<Instant>, IRangeFactory<InstantRange, Instant>, IRangeSetProducer<InstantRange, Instant, InstantRangeSet>
 {
     private InstantRange()
     {
@@ -197,7 +198,7 @@ public abstract partial record InstantRange : IRange<Instant>, IRangeFactory<Ins
     /// </summary>
     /// <remarks>
     /// The pieces are adjacent and hold exactly the values of the range, so
-    /// <c>RangeSet.From(range.Split(step))</c> is the range itself. The last piece is clipped to the range's end and keeps the range's upper bound. On a continuous type each piece but the last is half-open, so a closed range ends in a closed piece rather than a single point.
+    /// <c>InstantRangeSet.From(range.Split(step))</c> is the range itself. The last piece is clipped to the range's end and keeps the range's upper bound. On a continuous type each piece but the last is half-open, so a closed range ends in a closed piece rather than a single point.
     /// The empty range yields nothing. This runs in memory only; an EF Core
     /// query doesn't translate it.
     /// </remarks>

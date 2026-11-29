@@ -1,6 +1,4 @@
 using NodaTime;
-using LocalDateRangeSet = CodoMetis.ValueRanges.RangeSet<CodoMetis.ValueRanges.LocalDateRange, NodaTime.LocalDate>;
-using YearMonthRangeSet = CodoMetis.ValueRanges.RangeSet<CodoMetis.ValueRanges.YearMonthRange, NodaTime.YearMonth>;
 
 namespace CodoMetis.ValueRanges.NodaTime.Tests;
 

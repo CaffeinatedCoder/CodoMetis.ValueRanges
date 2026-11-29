@@ -19,7 +19,7 @@ Each type is the same discriminated union of five sealed variants as in the core
 - **Set operations:** `Intersect`, `Union`, `Except`, `Merge`, `Gap` and `Gaps`.
 - **Bounds and aggregates:** the bound accessors, and `RangeAgg`/`RangeIntersectAgg`.
 - **Arithmetic:** `Shift` and `Expand`, by a `Period`, a `Duration` or a number of months.
-- **Multiranges:** `RangeSet<TRange, T>`.
+- **Multiranges:** `LocalDateRangeSet`, `LocalDateTimeRangeSet`, `InstantRangeSet` and `YearMonthRangeSet`.
 - **Calendar ranges:** `LocalDateRange.Month`, `Quarter`, `Year` and `IsoWeek` (ISO 8601 weeks), and `YearMonthRange.Quarter` and `Year`.
 - **Splitting:** `Split` by a step or a calendar period, and `Values(step)` on `LocalDateRange` and `YearMonthRange`.
 - **Text and JSON:** PostgreSQL literal parsing and formatting, and `System.Text.Json` serialization.
@@ -54,7 +54,7 @@ var deploy = InstantRange.CreateFinite(
     Instant.FromUtc(2025, 6, 1, 22, 0),
     Instant.FromUtc(2025, 6, 2, 2, 0));        // [start, end) — half-open, like tstzrange
 
-var blocked = RangeSet<LocalDateRange, LocalDate>.From([
+var blocked = LocalDateRangeSet.From([
     LocalDateRange.CreateFinite(new LocalDate(2025, 1, 1), new LocalDate(2025, 1, 31)),
     LocalDateRange.CreateFinite(new LocalDate(2025, 2, 1), new LocalDate(2025, 2, 28))
 ]);   // { [2025-01-01,2025-02-28] } — adjacent months merge (discrete step)

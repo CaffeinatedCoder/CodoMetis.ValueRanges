@@ -321,7 +321,7 @@ public sealed class RangeCollectionContainsTests
     {
         // Unchanged by the fix: a collection of multiranges binds as one multirange array, and did.
         await using var context = await Context();
-        var wanted = new List<RangeSet<Int32Range, int>> { RangeSet<Int32Range, int>.Empty };
+        var wanted = new List<Int32RangeSet> { Int32RangeSet.Empty };
 
         var ids = await Rows(context).Where(r => wanted.Contains(r.SeatBlocks)).Select(r => r.Id).OrderBy(id => id).ToListAsync();
 

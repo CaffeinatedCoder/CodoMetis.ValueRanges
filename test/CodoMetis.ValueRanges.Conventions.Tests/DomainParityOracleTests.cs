@@ -72,8 +72,9 @@ public sealed class DomainParityOracleTests
         Candidates.Verdict(OracleName, failures, "Range types disagreeing with set theory over their embedded universe", shown: 30);
     }
 
-    private static (int Checks, List<string> Failures) Sweep<TRange, T>()
-        where TRange : class, IRangeFactory<TRange, T>, IRange<T>
+    private static (int Checks, List<string> Failures) Sweep<TRange, T, TSet>()
+        where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
+        where TRange : class, IRangeFactory<TRange, T>, IRange<T>, IRangeSetProducer<TRange, T, TSet>
         where T : struct, IComparable<T>, IEquatable<T>
     {
         var valueOf  = (Func<int, T>)Embeddings[typeof(T)];
@@ -123,8 +124,8 @@ public sealed class DomainParityOracleTests
             CheckSet("Except",    ModelOfSet(a.Range.Except(b.Range)),      difference);
             CheckSet("Gap",       ModelOfRange(a.Range.Gap(b.Range)),       [.. Hull(union).Where(k => !union.Contains(k))]);
 
-            var liftedA = RangeSet<TRange, T>.From([a.Range]);
-            var liftedB = RangeSet<TRange, T>.From([b.Range]);
+            var liftedA = TSet.From([a.Range]);
+            var liftedB = TSet.From([b.Range]);
 
             Check("Set.Contains(range)",   liftedA.Contains(b.Range), b.Model.IsSubsetOf(a.Model));
             Check("Set.Contains(set)",     liftedA.Contains(liftedB), b.Model.IsSubsetOf(a.Model));
@@ -152,7 +153,7 @@ public sealed class DomainParityOracleTests
         return (checks, failures);
 
         HashSet<int> ModelOfRange(TRange range) => [.. Enumerable.Range(0, gridMax + 1).Where(k => range.Contains(valueOf(k)))];
-        HashSet<int> ModelOfSet(RangeSet<TRange, T> set) => [.. Enumerable.Range(0, gridMax + 1).Where(k => set.Contains(valueOf(k)))];
+        HashSet<int> ModelOfSet(IRangeSet<TRange, T> set) => [.. Enumerable.Range(0, gridMax + 1).Where(k => set.Contains(valueOf(k)))];
     }
 
     /// <summary>The values a specification holds, from the specification alone.</summary>

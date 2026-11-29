@@ -150,7 +150,7 @@ public sealed class ProviderConversionTests
     [TestMethod]
     public void RoundTrip_RangeSet()
     {
-        var set = RangeSet<DateRange, DateOnly>.From(
+        var set = DateRangeSet.From(
         [
             DateRange.CreateFinite(new DateOnly(2024, 1, 1), new DateOnly(2024, 1, 31)),
             DateRange.CreateFinite(new DateOnly(2024, 3, 1), new DateOnly(2024, 3, 31))
@@ -159,15 +159,15 @@ public sealed class ProviderConversionTests
         var provider = RangeProviderConversion.ToProvider(set, null);
         Assert.HasCount(2, provider);
 
-        Assert.AreEqual(set, RangeProviderConversion.SetFromProvider<DateRange, DateOnly>(provider));
+        Assert.AreEqual(set, RangeProviderConversion.SetFromProvider<DateRangeSet, DateRange, DateOnly>(provider));
     }
 
     [TestMethod]
     public void RoundTrip_EmptyRangeSet()
     {
-        var provider = RangeProviderConversion.ToProvider(RangeSet<Int32Range, int>.Empty, null);
+        var provider = RangeProviderConversion.ToProvider(Int32RangeSet.Empty, null);
         Assert.IsEmpty(provider);
-        Assert.AreEqual(RangeSet<Int32Range, int>.Empty, RangeProviderConversion.SetFromProvider<Int32Range, int>(provider));
+        Assert.AreEqual(Int32RangeSet.Empty, RangeProviderConversion.SetFromProvider<Int32RangeSet, Int32Range, int>(provider));
     }
 
     [TestMethod]
@@ -180,7 +180,7 @@ public sealed class ProviderConversionTests
             new(6, true, false, 10, true, false)
         ];
 
-        var set = RangeProviderConversion.SetFromProvider<Int32Range, int>(provider);
+        var set = RangeProviderConversion.SetFromProvider<Int32RangeSet, Int32Range, int>(provider);
         Assert.HasCount(1, set);
         Assert.AreEqual(Int32Range.CreateFinite(1, 10), set[0]);
     }

@@ -106,7 +106,7 @@ internal static class RangeSetHelpers
     // Binary search: returns the index of the last element whose lower bound is at or below
     // `value` (≤ value), or -1 if every element's lower bound is strictly greater than `value`.
     // IUnboundedStartRange elements (lower bound = -∞) always satisfy the predicate, so they
-    // are always candidates. `elements` must be sorted by lower bound (the RangeSet invariant).
+    // are always candidates. `elements` must be sorted by lower bound (the range set invariant).
     internal static int LastIndexWithLowerBoundAtOrBelow<TRange, T>(
         ImmutableArray<TRange> elements,
         T                      value)

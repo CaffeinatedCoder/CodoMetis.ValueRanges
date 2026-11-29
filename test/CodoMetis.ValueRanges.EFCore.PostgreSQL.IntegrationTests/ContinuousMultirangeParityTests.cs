@@ -60,8 +60,8 @@ public sealed class ContinuousMultirangeParityTests
 
     private const int Subsets = 1 << 6;
 
-    private static RangeSet<DecimalRange, decimal> Build(int mask) =>
-        RangeSet<DecimalRange, decimal>.From(Fragments(mask));
+    private static DecimalRangeSet Build(int mask) =>
+        DecimalRangeSet.From(Fragments(mask));
 
     private static DecimalRange[] Fragments(int mask) =>
         [.. Indices(mask).Select(index => Universe[index].Range)];
@@ -173,7 +173,7 @@ public sealed class ContinuousMultirangeParityTests
         ("IsAdjacentTo",         "-|-")
     ];
 
-    private static bool InMemory(string predicate, RangeSet<DecimalRange, decimal> set, RangeSet<DecimalRange, decimal> other)
+    private static bool InMemory(string predicate, DecimalRangeSet set, DecimalRangeSet other)
         => predicate switch
         {
             "Contains"             => set.Contains(other),
@@ -188,7 +188,7 @@ public sealed class ContinuousMultirangeParityTests
         };
 
     // The range-receiver half: a range on the left and a multirange on the right.
-    private static bool InMemory(string predicate, DecimalRange range, RangeSet<DecimalRange, decimal> other)
+    private static bool InMemory(string predicate, DecimalRange range, DecimalRangeSet other)
         => predicate switch
         {
             "Contains"             => range.Contains(other),
@@ -202,7 +202,7 @@ public sealed class ContinuousMultirangeParityTests
             _                      => throw new ArgumentOutOfRangeException(nameof(predicate))
         };
 
-    private static bool InMemory(string predicate, RangeSet<DecimalRange, decimal> set, DecimalRange other)
+    private static bool InMemory(string predicate, DecimalRangeSet set, DecimalRange other)
         => predicate switch
         {
             "Contains"             => set.Contains(other),
@@ -354,8 +354,8 @@ public sealed class ContinuousMultirangeParityTests
     {
         ContainerLifecycle.RequireDatabase();
 
-        var whole = RangeSet<DecimalRange, decimal>.Infinite;
-        var holes = RangeSet<DecimalRange, decimal>.From([
+        var whole = DecimalRangeSet.Infinite;
+        var holes = DecimalRangeSet.From([
             DecimalRange.CreateFinite(1m, 5m, false, false),
             DecimalRange.CreateFinite(5m, 9m, false, false)
         ]);
@@ -387,7 +387,7 @@ public sealed class ContinuousMultirangeParityTests
             string asModel;
             try
             {
-                asModel = RangeSet<DecimalRange, decimal>.Parse(text, CultureInfo.InvariantCulture).ToString();
+                asModel = DecimalRangeSet.Parse(text, CultureInfo.InvariantCulture).ToString();
             }
             catch (Exception exception)
             {

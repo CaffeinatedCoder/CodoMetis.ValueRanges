@@ -24,9 +24,8 @@ public sealed class ValueRangesSchemaTransformer : IOpenApiSchemaTransformer
     {
         var type = context.JsonTypeInfo.Type;
 
-        if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(RangeSet<,>))
+        if (FactoryElement(type, typeof(IRangeSet<,>)) is { } element)
         {
-            var element = type.GetGenericArguments()[1];
             schema.Type        = JsonSchemaType.String;
             schema.Pattern     = MultirangePattern;
             schema.Description = $"A PostgreSQL multirange literal over {element.Name}: ranges in braces, "
@@ -49,7 +48,8 @@ public sealed class ValueRangesSchemaTransformer : IOpenApiSchemaTransformer
         }
     }
 
-    // A range variant (DateRange.Finite, …) inherits its union's IRangeFactory, so it is described too.
+    // The element type is the second type argument of all three interfaces. A range variant
+    // (DateRange.Finite, …) inherits its union's IRangeFactory, so it is described too.
     private static Type? FactoryElement(Type type, Type openFactory)
         => Array.Find(type.GetInterfaces(), i => i.IsGenericType && i.GetGenericTypeDefinition() == openFactory)
                ?.GetGenericArguments()[1];

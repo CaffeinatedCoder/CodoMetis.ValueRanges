@@ -139,8 +139,8 @@ public sealed class RangeBridgeInfinityDisabledTests
         public DateSet Days { get; set; } = DateSet.Empty;
         public LocalDateSet NodaDays { get; set; } = LocalDateSet.Empty;
         public YearMonthSet Months { get; set; } = YearMonthSet.Empty;
-        public RangeSet<DateRange, DateOnly> StoredDays { get; set; } = RangeSet<DateRange, DateOnly>.Empty;
-        public RangeSet<YearMonthRange, YearMonth> StoredMonths { get; set; } = RangeSet<YearMonthRange, YearMonth>.Empty;
+        public DateRangeSet StoredDays { get; set; } = DateRangeSet.Empty;
+        public YearMonthRangeSet StoredMonths { get; set; } = YearMonthRangeSet.Empty;
     }
 
     private sealed class BridgeContext : DbContext

@@ -101,7 +101,7 @@ public sealed class JsonOptionsProbeTests
         {
             types.Add(rangeType);
             types.AddRange(rangeType.GetNestedTypes().Where(nested => nested.IsSubclassOf(rangeType)));
-            types.Add(typeof(RangeSet<,>).MakeGenericType(rangeType, elementType));
+            types.Add(RangeProbes.SetTypeOf(rangeType));
         }
 
         foreach (var (setType, elementType) in SetProbes.AllSetTypes())
@@ -165,16 +165,17 @@ public sealed class JsonOptionsProbeTests
         return checks;
     }
 
-    private static int SweepRangeSet<TRange, T>(List<string> failures)
+    private static int SweepRangeSet<TRange, T, TSet>(List<string> failures)
+        where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
         where TRange : IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
     {
         var shapes = RangeProbes.Shapes<TRange, T>();
-        RangeSet<TRange, T>[] sets =
+        TSet[] sets =
         [
-            RangeSet<TRange, T>.Empty,
-            RangeSet<TRange, T>.From([shapes[2]]),
-            RangeSet<TRange, T>.From([TRange.Infinite])
+            TSet.Empty,
+            TSet.From([shapes[2]]),
+            TSet.From([TRange.Infinite])
         ];
 
         var checks = 0;

@@ -123,7 +123,7 @@ public sealed class Float64TranslationTests
 
         public Float64Range Score { get; set; } = Float64Range.Empty;
 
-        public RangeSet<Float64Range, double> Bands { get; set; } = RangeSet<Float64Range, double>.Empty;
+        public Float64RangeSet Bands { get; set; } = Float64RangeSet.Empty;
 
         public Float64Set Weights { get; set; } = Float64Set.Empty;
 

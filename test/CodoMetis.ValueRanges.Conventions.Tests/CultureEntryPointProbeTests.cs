@@ -97,21 +97,22 @@ public sealed class CultureEntryPointProbeTests
         return checks;
     }
 
-    private static int SweepRangeSet<TRange, T>(List<string> failures)
+    private static int SweepRangeSet<TRange, T, TSet>(List<string> failures)
+        where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
         where TRange : IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
     {
         var shapes = RangeProbes.Shapes<TRange, T>();
-        RangeSet<TRange, T>[] sets =
+        TSet[] sets =
         [
-            RangeSet<TRange, T>.Empty,
-            RangeSet<TRange, T>.From([shapes[2]]),
-            RangeSet<TRange, T>.From([shapes[4], TRange.CreateUnboundedEnd((T)RangeProbes.Bounds[typeof(T)].High, startInclusive: false)])
+            TSet.Empty,
+            TSet.From([shapes[2]]),
+            TSet.From([shapes[4], TRange.CreateUnboundedEnd((T)RangeProbes.Bounds[typeof(T)].High, startInclusive: false)])
         ];
 
         var checks = 0;
         foreach (var set in sets)
-            checks += Probe<RangeSet<TRange, T>>(failures, $"RangeSet<{typeof(TRange).Name}>", set, [typeof(RangeSet<TRange, T>)], asKey: false);
+            checks += Probe<TSet>(failures, $"RangeSet<{typeof(TRange).Name}>", set, [typeof(TSet)], asKey: false);
         return checks;
     }
 

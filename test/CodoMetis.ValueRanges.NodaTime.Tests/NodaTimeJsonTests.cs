@@ -6,7 +6,6 @@ namespace CodoMetis.ValueRanges.NodaTime.Tests;
 
 using CodoMetis.ValueRanges;
 
-using LocalDateRangeSet = RangeSet<LocalDateRange, LocalDate>;
 
 [TestClass]
 public class NodaTimeJsonTests

@@ -4,7 +4,7 @@ using CodoMetis.ValueRanges.Core;
 namespace CodoMetis.ValueRanges.Conventions.Tests;
 
 /// <summary>
-/// Every range union and every <see cref="RangeSet{TRange,T}"/> implements the non-generic
+/// Every range union and every <see cref="IRangeSet{TRange,T}"/> implements the non-generic
 /// <see cref="IComparable"/> with the same answer as <see cref="IComparable{T}"/>.
 /// </summary>
 /// <remarks>
@@ -37,7 +37,8 @@ public sealed class NonGenericComparableContractTests
         RangeCensus.AssertReachedEveryUnion(checkedUnions, nameof(EveryUnionAndItsRangeSet_AgreeWithTheGenericOrder_AndRefuseAForeignArgument));
     }
 
-    private static Type AssertNonGenericOrder<TRange, T>()
+    private static Type AssertNonGenericOrder<TRange, T, TSet>()
+        where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
         where TRange : class, IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
     {
@@ -51,7 +52,7 @@ public sealed class NonGenericComparableContractTests
             TRange.CreateFinite(low, high, false, false),
             TRange.CreateFinite(low, low, true, true)
         ];
-        RangeSet<TRange, T>[] sets = [RangeSet<TRange, T>.Empty, .. ranges.Select(range => RangeSet<TRange, T>.From([range]))];
+        TSet[] sets = [TSet.Empty, .. ranges.Select(range => TSet.From([range]))];
 
         foreach (var a in ranges)
         foreach (var b in ranges)

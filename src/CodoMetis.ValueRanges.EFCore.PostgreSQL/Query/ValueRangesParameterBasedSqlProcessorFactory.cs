@@ -9,8 +9,8 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// processor it creates runs <see cref="EmptyCollectionRewriter"/>, <see cref="ValueSetSqlGuard"/> and
 /// <see cref="MultirangeCount"/> over its result — the guard is also what turns a translated <c>Union</c>
 /// into <c>array_cat</c> and builds <c>ToRangeSet()</c> (#487), and <see cref="MultirangeCount"/> what builds
-/// <c>RangeSet.Count</c>, so a query that bypasses this decorator fails on the server instead of skipping
-/// any of them.
+/// a range set's <c>Count</c>, so a query that bypasses this decorator fails on the server instead of
+/// skipping any of them.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -80,7 +80,7 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
         // EF Core's SELECT of bare NULLs under WHERE FALSE, which PostgreSQL types as text, so the
         // NULLs are given the column type every operator on them needs before the guard judges the
         // final tree (#290).
-        // RangeSet.Count is built here too, after EF Core's alias pass, so it can't be skipped silently either (#484).
+        // A range set's Count is built here too, after EF Core's alias pass, so it can't be skipped silently either (#484).
         public override Expression Process(Expression queryExpression, ParametersCacheDecorator parametersDecorator)
             => MultirangeCount.Expand(
                 ValueSetSqlGuard.Check(

@@ -5,7 +5,14 @@ covers all four packages, which share one version number and release together.
 
 ## [11.0.0-preview.2]
 
-No change in this package.
+### Breaking
+
+- Ranges: each range type has its own range set type, `Int32RangeSet`, `DateRangeSet` and so on, and the generic `RangeSet<TRange, T>` and `RangeSet.Create` are gone. Replace `RangeSet<(\w+)Range, [\w.]+>` with `$1RangeSet`; `Union` and `Except` return the new type with no type argument written, and literals and JSON are unchanged ([Migration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#rename-rangesettrange-t-to-the-ranges-own-set-type)).
+- Ranges: `RangeSetJsonConverter` and `RangeSetTypeConverter` name the set type first, `RangeSetJsonConverter<DateRangeSet, DateRange, DateOnly>`, and `RangeAgg` and `RangeIntersectAgg` over sets take one type argument, the set type. Generic code over a range set names it as a type parameter ([Migration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#rename-rangesettrange-t-to-the-ranges-own-set-type)).
+
+### Added
+
+- Ranges: `IRangeSet<TRange, T>`, `IRangeSetOperations<TSet>`, `IRangeSetFactory<TSet, TRange, T>` and `IRangeSetProducer<TRange, T, TSet>` let generic code read, combine and build any range set ([Generic code](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/ranges.md#write-code-that-works-for-any-range-set)).
 
 ## [11.0.0-preview.1] — 2026-11-28
 

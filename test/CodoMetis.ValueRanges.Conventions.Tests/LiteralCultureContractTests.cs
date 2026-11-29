@@ -29,14 +29,15 @@ public sealed class LiteralCultureContractTests
             Reflect.InvokeGeneric(typeof(LiteralCultureContractTests), nameof(AssertRangeShapes), rangeType, elementType);
     }
 
-    private static void AssertRangeShapes<TRange, T>()
+    private static void AssertRangeShapes<TRange, T, TSet>()
+        where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
         where TRange : IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
     {
         foreach (var range in RangeProbes.Shapes<TRange, T>())
         {
             AssertCultureFree($"{typeof(TRange).Name}.{range.GetType().Name}", (IFormattable)range);
-            AssertCultureFree($"RangeSet<{typeof(TRange).Name}>", RangeSet<TRange, T>.From([range]));
+            AssertCultureFree($"RangeSet<{typeof(TRange).Name}>", TSet.From([range]));
         }
     }
 

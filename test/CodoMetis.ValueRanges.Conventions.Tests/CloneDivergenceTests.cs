@@ -42,6 +42,8 @@ public sealed class CloneDivergenceTests
         ("nodatime wrapper arities", 5),
         ("core ranges", 7),
         ("nodatime ranges", 4),
+        ("core range sets", 9),
+        ("nodatime range sets", 4),
         ("efcore range definitions", 10),
         ("efcore set definitions", 14),
         ("efcore wrapper bridges", 14),

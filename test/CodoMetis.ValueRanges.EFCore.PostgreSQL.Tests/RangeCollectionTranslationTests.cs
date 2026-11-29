@@ -185,7 +185,7 @@ public sealed class RangeCollectionTranslationTests
     public void Contains_OverACapturedListOfRangeSets_IsUnchanged()
     {
         // A collection of multiranges binds as one multirange array, which is what it is, and worked.
-        var wanted = new List<RangeSet<Int32Range, int>> { RangeSet<Int32Range, int>.Empty };
+        var wanted = new List<Int32RangeSet> { Int32RangeSet.Empty };
 
         Assert.AreEqual("WHERE b.\"SeatBlocks\" = ANY (@wanted)", Where(db => db.Bookings.Where(b => wanted.Contains(b.SeatBlocks))));
     }

@@ -7,6 +7,7 @@ covers all four packages, which share one version number and release together.
 
 ### Breaking
 
+- EF Core: a NodaTime multirange column is mapped from the range's own set type, `LocalDateRangeSet` or `YearMonthRangeSet` where it was `RangeSet<LocalDateRange, LocalDate>` or `RangeSet<YearMonthRange, YearMonth>`. Rename the property types, in your migrations' designer files and model snapshot too. The column types and the SQL of every query are unchanged, so no new migration follows ([Migration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#rename-rangesettrange-t-to-the-ranges-own-set-type)).
 - EF Core: a final `Select` of `ToRangeSet()` on a `LocalDateSet` or `YearMonthSet` runs in the database, where it ran in memory and returned the range set. A `YearMonthSet` holding -9998-01 doesn't load there, and a few results at the last date don't load or count one range more. Call `AsEnumerable()` first for the in-memory answer ([#487](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/487), [Migration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#check-a-final-select-of-torangeset-at-the-ends-of-a-domain)).
 
 ### Added

@@ -1,5 +1,5 @@
 using CodoMetis.ValueRanges.Core;
-using IntSet = CodoMetis.ValueRanges.RangeSet<CodoMetis.ValueRanges.Int32Range, int>;
+using IntSet = CodoMetis.ValueRanges.Int32RangeSet;
 
 namespace CodoMetis.ValueRanges.Tests;
 
@@ -169,5 +169,82 @@ public class RangeAggregateTests
 
         Assert.AreEqual(IntSet.Empty, new[] { nothing }.RangeAgg(), "nothing but nulls is an empty source");
         Assert.IsNull(new[] { nothing, nothing }.RangeIntersectAgg(), "nothing but nulls is an empty source");
+    }
+
+    /// <summary>
+    /// <c>RangeAgg()</c> over sets unions them in one pass (the engine's <c>UnionAll</c>), not set by
+    /// set. A running union, written out here, is the independent answer: over random sources of up
+    /// to forty sets, with empty, infinite and half-unbounded sets among them, in both orders.
+    /// </summary>
+    [TestMethod]
+    public void RangeAgg_OverSets_AnswersAsARunningUnionDoes()
+    {
+        var random   = new Random(275);
+        var failures = new List<string>();
+
+        for (var round = 0; round < 5_000; round++)
+        {
+            var sets = Enumerable.Range(0, random.Next(0, 41)).Select(_ => Draw(random)).ToList();
+
+            var expected = sets.Aggregate(IntSet.Empty, (union, set) => union.Union(set));
+            var actual   = sets.RangeAgg();
+            var reversed = Enumerable.Reverse(sets).RangeAgg();
+
+            if (!actual.Equals(expected) || !reversed.Equals(expected))
+                failures.Add($"[{string.Join(", ", sets)}]: RangeAgg {actual}, reversed {reversed}, running union {expected}");
+        }
+
+        Assert.AreEqual(0, failures.Count, string.Join(Environment.NewLine, failures.Take(10)));
+
+        static IntSet Draw(Random random) => random.Next(20) switch
+        {
+            0 => IntSet.Empty,
+            1 => IntSet.Infinite,
+            2 => IntSet.From(Int32Range.CreateUnboundedStart(random.Next(0, 60), true)),
+            3 => IntSet.From(Int32Range.CreateUnboundedEnd(random.Next(0, 60), true)),
+            _ => IntSet.From(Enumerable.Range(0, random.Next(1, 5)).Select(_ =>
+            {
+                var lower = random.Next(0, 60);
+                return Int32Range.CreateFinite(lower, lower + random.Next(0, 4));
+            }))
+        };
+    }
+
+    /// <summary>
+    /// The shapes the one-pass union decides itself: no set and only empty sets are the single
+    /// <c>Empty</c>, an infinite set anywhere and two halves that meet are the single <c>Infinite</c>.
+    /// </summary>
+    [TestMethod]
+    public void RangeAgg_OverSets_KeepsTheTwoDistinguishedSets()
+    {
+        var upTo5 = IntSet.From(Int32Range.CreateUnboundedStart(5, true));
+        var from3 = IntSet.From(Int32Range.CreateUnboundedEnd(3, true));
+        var one   = IntSet.From(Int32Range.CreateFinite(1, 3));
+
+        Assert.AreSame(IntSet.Empty, Array.Empty<IntSet>().RangeAgg());
+        Assert.AreSame(IntSet.Empty, new[] { IntSet.Empty, IntSet.Empty }.RangeAgg());
+        Assert.AreSame(IntSet.Infinite, new[] { one, IntSet.Infinite, one }.RangeAgg());
+        Assert.AreSame(IntSet.Infinite, new[] { upTo5, from3 }.RangeAgg());
+        Assert.AreEqual(one, new[] { IntSet.Empty, one, IntSet.Empty }.RangeAgg());
+        Assert.AreEqual("{(,5]}", new[] { one, upTo5 }.RangeAgg().ToString());
+    }
+
+    /// <summary>
+    /// The set aggregates take a sequence whose elements may be <see langword="null"/>, as they skip
+    /// one: the sets of a nullable property need no cast and raise no nullable warning. This project
+    /// builds with warnings as errors, so compiling is the assertion. A per-type overload over
+    /// <c>IEnumerable&lt;Int32RangeSet&gt;</c>, as 10.x declared it, warns here (CS8620).
+    /// </summary>
+    [TestMethod]
+    public void TheSetOverloads_TakeANullableSource_WithoutAWarning()
+    {
+        IEnumerable<IntSet?> fromANullableProperty = [IntSet.From(Int32Range.CreateFinite(1, 3)), null];
+        IntSet?[] array = [null, IntSet.From(Int32Range.CreateFinite(2, 9))];
+
+        IntSet  union  = fromANullableProperty.Concat(array).RangeAgg();
+        IntSet? common = fromANullableProperty.Concat(array).RangeIntersectAgg();
+
+        Assert.AreEqual("{[1,9]}", union.ToString());
+        Assert.AreEqual("{[2,3]}", common!.ToString());
     }
 }

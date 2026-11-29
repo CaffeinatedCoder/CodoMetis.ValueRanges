@@ -17,11 +17,11 @@ namespace CodoMetis.ValueRanges.Conventions.Tests;
 /// </para>
 /// <para>
 /// Every public <see cref="bool"/> member of <see cref="RangeExtensions"/> and every Boolean instance
-/// member of <see cref="RangeSet{TRange,T}"/> that takes a range or a set is discovered, for every
+/// member of <see cref="IRangeSet{TRange,T}"/> that takes a range or a set is discovered, for every
 /// range type of both libraries, and called with <see langword="null"/> as the range it is called on,
 /// as the operand, and as both, against every shape and set probe on the other side. A member added
 /// later is covered with no edit here. <c>CompareTo</c> is not a predicate and keeps
-/// <c>Comparer&lt;T&gt;.Default</c>'s rule (#261); a <see cref="RangeSet{TRange,T}"/> called on a null
+/// <c>Comparer&lt;T&gt;.Default</c>'s rule (#261); a <see cref="IRangeSet{TRange,T}"/> called on a null
 /// set throws as any instance member does.
 /// </para>
 /// </remarks>
@@ -51,13 +51,14 @@ public sealed class RangeNullPredicateContractTests
                       + (failures.Count > 40 ? $"\n… and {failures.Count - 40} more" : ""));
     }
 
-    private static (List<string> Failures, int Calls) NullAnswers<TRange, T>()
+    private static (List<string> Failures, int Calls) NullAnswers<TRange, T, TSet>()
+        where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
         where TRange : class, IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
     {
         var shapes   = RangeProbes.Shapes<TRange, T>();
         var finite   = shapes[2];
-        RangeSet<TRange, T>[] sets = [RangeSet<TRange, T>.Empty, RangeSet<TRange, T>.From(finite), RangeSet<TRange, T>.Infinite];
+        TSet[] sets = [TSet.Empty, TSet.From(finite), TSet.Infinite];
         var element  = (T)RangeProbes.Bounds[typeof(T)].Low;
         var failures = new List<string>();
         var calls    = 0;
@@ -66,7 +67,7 @@ public sealed class RangeNullPredicateContractTests
         // What each parameter type can be given, other than null.
         object[] Probes(Type parameter) =>
             parameter == typeof(T)                   ? [element]
-          : parameter == typeof(RangeSet<TRange, T>) ? [.. sets]
+          : parameter == typeof(TSet) || parameter == typeof(IRangeSet<TRange, T>) ? [.. sets]
           :                                            [.. shapes];
 
         void Expect(string call, Func<object?> invoke)
@@ -117,7 +118,7 @@ public sealed class RangeNullPredicateContractTests
 
         // The set's own predicates with a null range or set operand. A null set they are called on
         // throws, as any instance member does.
-        foreach (var method in typeof(RangeSet<TRange, T>).GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+        foreach (var method in typeof(TSet).GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
                                                            .Where(method => method.ReturnType == typeof(bool)
                                                                          && method.GetParameters() is [{ ParameterType: { IsValueType: false } }]
                                                                          && method.Name != nameof(Equals)))

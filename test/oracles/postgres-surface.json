@@ -129,7 +129,7 @@
     "signature": "anymultirange && anymultirange",
     "kind": "operator",
     "since": 14,
-    "member": "RangeSet.Overlaps",
+    "member": "*RangeSet*.Overlaps",
     "translation": " && ",
     "waiver": null,
     "issue": null
@@ -138,7 +138,7 @@
     "signature": "anymultirange && anyrange",
     "kind": "operator",
     "since": 14,
-    "member": "RangeSet.Overlaps",
+    "member": "*RangeSet*.Overlaps",
     "translation": " && ",
     "waiver": null,
     "issue": null
@@ -147,7 +147,7 @@
     "signature": "anymultirange &< anymultirange",
     "kind": "operator",
     "since": 14,
-    "member": "RangeSet.DoesNotExtendRightOf",
+    "member": "*RangeSet*.DoesNotExtendRightOf",
     "translation": " &< ",
     "waiver": null,
     "issue": null
@@ -156,7 +156,7 @@
     "signature": "anymultirange &< anyrange",
     "kind": "operator",
     "since": 14,
-    "member": "RangeSet.DoesNotExtendRightOf",
+    "member": "*RangeSet*.DoesNotExtendRightOf",
     "translation": " &< ",
     "waiver": null,
     "issue": null
@@ -165,7 +165,7 @@
     "signature": "anymultirange &> anymultirange",
     "kind": "operator",
     "since": 14,
-    "member": "RangeSet.DoesNotExtendLeftOf",
+    "member": "*RangeSet*.DoesNotExtendLeftOf",
     "translation": " &> ",
     "waiver": null,
     "issue": null
@@ -174,7 +174,7 @@
     "signature": "anymultirange &> anyrange",
     "kind": "operator",
     "since": 14,
-    "member": "RangeSet.DoesNotExtendLeftOf",
+    "member": "*RangeSet*.DoesNotExtendLeftOf",
     "translation": " &> ",
     "waiver": null,
     "issue": null
@@ -183,7 +183,7 @@
     "signature": "anymultirange * anymultirange",
     "kind": "operator",
     "since": 14,
-    "member": "RangeSet.Intersect",
+    "member": "*RangeSet*.Intersect",
     "translation": " * ",
     "waiver": null,
     "issue": null
@@ -192,7 +192,7 @@
     "signature": "anymultirange + anymultirange",
     "kind": "operator",
     "since": 14,
-    "member": "RangeSet.Union",
+    "member": "*RangeSet*.Union",
     "translation": " + ",
     "waiver": null,
     "issue": null
@@ -201,7 +201,7 @@
     "signature": "anymultirange - anymultirange",
     "kind": "operator",
     "since": 14,
-    "member": "RangeSet.Except",
+    "member": "*RangeSet*.Except",
     "translation": " - ",
     "waiver": null,
     "issue": null
@@ -210,7 +210,7 @@
     "signature": "anymultirange -|- anymultirange",
     "kind": "operator",
     "since": 14,
-    "member": "RangeSet.IsAdjacentTo",
+    "member": "*RangeSet*.IsAdjacentTo",
     "translation": " -|- ",
     "waiver": null,
     "issue": null
@@ -219,7 +219,7 @@
     "signature": "anymultirange -|- anyrange",
     "kind": "operator",
     "since": 14,
-    "member": "RangeSet.IsAdjacentTo",
+    "member": "*RangeSet*.IsAdjacentTo",
     "translation": " -|- ",
     "waiver": null,
     "issue": null
@@ -228,7 +228,7 @@
     "signature": "anymultirange < anymultirange",
     "kind": "operator",
     "since": 14,
-    "member": "RangeSet.CompareTo",
+    "member": "*RangeSet*.CompareTo",
     "translation": " < ",
     "waiver": null,
     "issue": null
@@ -237,7 +237,7 @@
     "signature": "anymultirange << anymultirange",
     "kind": "operator",
     "since": 14,
-    "member": "RangeSet.IsStrictlyLeftOf",
+    "member": "*RangeSet*.IsStrictlyLeftOf",
     "translation": " << ",
     "waiver": null,
     "issue": null
@@ -246,7 +246,7 @@
     "signature": "anymultirange << anyrange",
     "kind": "operator",
     "since": 14,
-    "member": "RangeSet.IsStrictlyLeftOf",
+    "member": "*RangeSet*.IsStrictlyLeftOf",
     "translation": " << ",
     "waiver": null,
     "issue": null
@@ -255,7 +255,7 @@
     "signature": "anymultirange <= anymultirange",
     "kind": "operator",
     "since": 14,
-    "member": "RangeSet.CompareTo",
+    "member": "*RangeSet*.CompareTo",
     "translation": " <= ",
     "waiver": null,
     "issue": null
@@ -264,7 +264,7 @@
     "signature": "anymultirange <> anymultirange",
     "kind": "operator",
     "since": 14,
-    "member": "RangeSet.op_Inequality",
+    "member": "*RangeSet*.op_Inequality",
     "translation": " <> ",
     "waiver": null,
     "issue": null
@@ -273,7 +273,7 @@
     "signature": "anymultirange <@ anymultirange",
     "kind": "operator",
     "since": 14,
-    "member": "RangeSet.IsContainedBy",
+    "member": "*RangeSet*.IsContainedBy",
     "translation": " <@ ",
     "waiver": null,
     "issue": null
@@ -282,7 +282,7 @@
     "signature": "anymultirange <@ anyrange",
     "kind": "operator",
     "since": 14,
-    "member": "RangeSet.IsContainedBy",
+    "member": "*RangeSet*.IsContainedBy",
     "translation": " <@ ",
     "waiver": null,
     "issue": null
@@ -291,7 +291,7 @@
     "signature": "anymultirange = anymultirange",
     "kind": "operator",
     "since": 14,
-    "member": "RangeSet.op_Equality",
+    "member": "*RangeSet*.op_Equality",
     "translation": " = ",
     "waiver": null,
     "issue": null
@@ -300,7 +300,7 @@
     "signature": "anymultirange > anymultirange",
     "kind": "operator",
     "since": 14,
-    "member": "RangeSet.CompareTo",
+    "member": "*RangeSet*.CompareTo",
     "translation": " > ",
     "waiver": null,
     "issue": null
@@ -309,7 +309,7 @@
     "signature": "anymultirange >= anymultirange",
     "kind": "operator",
     "since": 14,
-    "member": "RangeSet.CompareTo",
+    "member": "*RangeSet*.CompareTo",
     "translation": " >= ",
     "waiver": null,
     "issue": null
@@ -318,7 +318,7 @@
     "signature": "anymultirange >> anymultirange",
     "kind": "operator",
     "since": 14,
-    "member": "RangeSet.IsStrictlyRightOf",
+    "member": "*RangeSet*.IsStrictlyRightOf",
     "translation": " >> ",
     "waiver": null,
     "issue": null
@@ -327,7 +327,7 @@
     "signature": "anymultirange >> anyrange",
     "kind": "operator",
     "since": 14,
-    "member": "RangeSet.IsStrictlyRightOf",
+    "member": "*RangeSet*.IsStrictlyRightOf",
     "translation": " >> ",
     "waiver": null,
     "issue": null
@@ -336,7 +336,7 @@
     "signature": "anymultirange @> anyelement",
     "kind": "operator",
     "since": 14,
-    "member": "RangeSet.Contains",
+    "member": "*RangeSet*.Contains",
     "translation": " @> ",
     "waiver": null,
     "issue": null
@@ -345,7 +345,7 @@
     "signature": "anymultirange @> anymultirange",
     "kind": "operator",
     "since": 14,
-    "member": "RangeSet.Contains",
+    "member": "*RangeSet*.Contains",
     "translation": " @> ",
     "waiver": null,
     "issue": null
@@ -354,7 +354,7 @@
     "signature": "anymultirange @> anyrange",
     "kind": "operator",
     "since": 14,
-    "member": "RangeSet.Contains",
+    "member": "*RangeSet*.Contains",
     "translation": " @> ",
     "waiver": null,
     "issue": null
@@ -813,7 +813,7 @@
     "signature": "datemultirange()",
     "kind": "function",
     "since": 14,
-    "member": "RangeSet.Empty",
+    "member": "*RangeSet*.Empty",
     "translation": "'{}'::",
     "waiver": null,
     "issue": null
@@ -822,7 +822,7 @@
     "signature": "datemultirange(VARIADIC daterange[])",
     "kind": "function",
     "since": 14,
-    "member": "RangeSet.From",
+    "member": "*RangeSet*.From",
     "translation": "multirange(",
     "waiver": null,
     "issue": null
@@ -831,7 +831,7 @@
     "signature": "datemultirange(daterange)",
     "kind": "function",
     "since": 14,
-    "member": "RangeSet.From",
+    "member": "*RangeSet*.From",
     "translation": "multirange(",
     "waiver": null,
     "issue": null
@@ -948,7 +948,7 @@
     "signature": "int4multirange()",
     "kind": "function",
     "since": 14,
-    "member": "RangeSet.Empty",
+    "member": "*RangeSet*.Empty",
     "translation": "'{}'::",
     "waiver": null,
     "issue": null
@@ -957,7 +957,7 @@
     "signature": "int4multirange(VARIADIC int4range[])",
     "kind": "function",
     "since": 14,
-    "member": "RangeSet.From",
+    "member": "*RangeSet*.From",
     "translation": "multirange(",
     "waiver": null,
     "issue": null
@@ -966,7 +966,7 @@
     "signature": "int4multirange(int4range)",
     "kind": "function",
     "since": 14,
-    "member": "RangeSet.From",
+    "member": "*RangeSet*.From",
     "translation": "multirange(",
     "waiver": null,
     "issue": null
@@ -993,7 +993,7 @@
     "signature": "int8multirange()",
     "kind": "function",
     "since": 14,
-    "member": "RangeSet.Empty",
+    "member": "*RangeSet*.Empty",
     "translation": "'{}'::",
     "waiver": null,
     "issue": null
@@ -1002,7 +1002,7 @@
     "signature": "int8multirange(VARIADIC int8range[])",
     "kind": "function",
     "since": 14,
-    "member": "RangeSet.From",
+    "member": "*RangeSet*.From",
     "translation": "multirange(",
     "waiver": null,
     "issue": null
@@ -1011,7 +1011,7 @@
     "signature": "int8multirange(int8range)",
     "kind": "function",
     "since": 14,
-    "member": "RangeSet.From",
+    "member": "*RangeSet*.From",
     "translation": "multirange(",
     "waiver": null,
     "issue": null
@@ -1038,7 +1038,7 @@
     "signature": "isempty(anymultirange)",
     "kind": "function",
     "since": 14,
-    "member": "RangeSet.IsEmpty",
+    "member": "*RangeSet*.IsEmpty",
     "translation": "isempty(",
     "waiver": null,
     "issue": null
@@ -1056,7 +1056,7 @@
     "signature": "lower(anymultirange)",
     "kind": "function",
     "since": 14,
-    "member": "RangeSet.LowerBound",
+    "member": "*RangeSet*.LowerBound",
     "translation": "lower(",
     "waiver": null,
     "issue": null
@@ -1074,7 +1074,7 @@
     "signature": "lower_inc(anymultirange)",
     "kind": "function",
     "since": 14,
-    "member": "RangeSet.LowerBoundInclusive",
+    "member": "*RangeSet*.LowerBoundInclusive",
     "translation": "lower_inc(",
     "waiver": null,
     "issue": null
@@ -1092,7 +1092,7 @@
     "signature": "lower_inf(anymultirange)",
     "kind": "function",
     "since": 14,
-    "member": "RangeSet.IsUnboundedStart",
+    "member": "*RangeSet*.IsUnboundedStart",
     "translation": "lower_inf(",
     "waiver": null,
     "issue": null
@@ -1110,7 +1110,7 @@
     "signature": "multirange(anyrange)",
     "kind": "function",
     "since": 14,
-    "member": "RangeSet.From",
+    "member": "*RangeSet*.From",
     "translation": "multirange(",
     "waiver": null,
     "issue": null
@@ -1128,7 +1128,7 @@
     "signature": "nummultirange()",
     "kind": "function",
     "since": 14,
-    "member": "RangeSet.Empty",
+    "member": "*RangeSet*.Empty",
     "translation": "'{}'::",
     "waiver": null,
     "issue": null
@@ -1137,7 +1137,7 @@
     "signature": "nummultirange(VARIADIC numrange[])",
     "kind": "function",
     "since": 14,
-    "member": "RangeSet.From",
+    "member": "*RangeSet*.From",
     "translation": "multirange(",
     "waiver": null,
     "issue": null
@@ -1146,7 +1146,7 @@
     "signature": "nummultirange(numrange)",
     "kind": "function",
     "since": 14,
-    "member": "RangeSet.From",
+    "member": "*RangeSet*.From",
     "translation": "multirange(",
     "waiver": null,
     "issue": null
@@ -1182,7 +1182,7 @@
     "signature": "range_merge(anymultirange)",
     "kind": "function",
     "since": 14,
-    "member": "RangeSet.Merge",
+    "member": "*RangeSet*.Merge",
     "translation": "range_merge(",
     "waiver": null,
     "issue": null
@@ -1209,7 +1209,7 @@
     "signature": "tsmultirange()",
     "kind": "function",
     "since": 14,
-    "member": "RangeSet.Empty",
+    "member": "*RangeSet*.Empty",
     "translation": "'{}'::",
     "waiver": null,
     "issue": null
@@ -1218,7 +1218,7 @@
     "signature": "tsmultirange(VARIADIC tsrange[])",
     "kind": "function",
     "since": 14,
-    "member": "RangeSet.From",
+    "member": "*RangeSet*.From",
     "translation": "multirange(",
     "waiver": null,
     "issue": null
@@ -1227,7 +1227,7 @@
     "signature": "tsmultirange(tsrange)",
     "kind": "function",
     "since": 14,
-    "member": "RangeSet.From",
+    "member": "*RangeSet*.From",
     "translation": "multirange(",
     "waiver": null,
     "issue": null
@@ -1254,7 +1254,7 @@
     "signature": "tstzmultirange()",
     "kind": "function",
     "since": 14,
-    "member": "RangeSet.Empty",
+    "member": "*RangeSet*.Empty",
     "translation": "'{}'::",
     "waiver": null,
     "issue": null
@@ -1263,7 +1263,7 @@
     "signature": "tstzmultirange(VARIADIC tstzrange[])",
     "kind": "function",
     "since": 14,
-    "member": "RangeSet.From",
+    "member": "*RangeSet*.From",
     "translation": "multirange(",
     "waiver": null,
     "issue": null
@@ -1272,7 +1272,7 @@
     "signature": "tstzmultirange(tstzrange)",
     "kind": "function",
     "since": 14,
-    "member": "RangeSet.From",
+    "member": "*RangeSet*.From",
     "translation": "multirange(",
     "waiver": null,
     "issue": null
@@ -1308,7 +1308,7 @@
     "signature": "unnest(anymultirange)",
     "kind": "function",
     "since": 14,
-    "member": "RangeSet.Count",
+    "member": "*RangeSet*.Count",
     "translation": "FROM unnest(b.\"BlockedDays\") AS vc0(r)",
     "waiver": null,
     "issue": null
@@ -1317,7 +1317,7 @@
     "signature": "upper(anymultirange)",
     "kind": "function",
     "since": 14,
-    "member": "RangeSet.UpperBound",
+    "member": "*RangeSet*.UpperBound",
     "translation": "upper(",
     "waiver": null,
     "issue": null
@@ -1335,7 +1335,7 @@
     "signature": "upper_inc(anymultirange)",
     "kind": "function",
     "since": 14,
-    "member": "RangeSet.UpperBoundInclusive",
+    "member": "*RangeSet*.UpperBoundInclusive",
     "translation": "upper_inc(",
     "waiver": null,
     "issue": null
@@ -1353,7 +1353,7 @@
     "signature": "upper_inf(anymultirange)",
     "kind": "function",
     "since": 14,
-    "member": "RangeSet.IsUnboundedEnd",
+    "member": "*RangeSet*.IsUnboundedEnd",
     "translation": "upper_inf(",
     "waiver": null,
     "issue": null
@@ -1461,7 +1461,7 @@
     "signature": "CAST (range AS multirange)",
     "kind": "other",
     "since": 14,
-    "member": "RangeSet.From",
+    "member": "*RangeSet*.From",
     "translation": "::datemultirange",
     "waiver": null,
     "issue": null

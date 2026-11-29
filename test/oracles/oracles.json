@@ -114,6 +114,12 @@
     "against": "a null range refused, never stored or dropped, through every way to build a range set of every range type"
   },
   {
+    "class": "RangeSetFamilyContractTests",
+    "project": "CodoMetis.ValueRanges.Conventions.Tests",
+    "kind": "claim",
+    "against": "the family's wiring, for every discovered range type: exactly one range set type named after it, its own closed JSON and type converters, its own collection builder, single Empty and Infinite instances"
+  },
+  {
     "class": "RangeNullPredicateContractTests",
     "project": "CodoMetis.ValueRanges.Conventions.Tests",
     "kind": "claim",
@@ -342,7 +348,7 @@
     "class": "CustomRangeSnapshotTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests",
     "kind": "claim",
-    "against": "EF Core's own differ over a model and the snapshot `migrations add` scaffolds for it, compiled and initialized as the tools do, both ways, for a column of every range type whose store type Npgsql alone does not map and of its RangeSet, with and without MapRange; and the type mapping source asked for the provider's type with the custom store type"
+    "against": "EF Core's own differ over a model and the snapshot `migrations add` scaffolds for it, compiled and initialized as the tools do, both ways, for a column of every range type whose store type Npgsql alone does not map and of its range set, with and without MapRange; and the type mapping source asked for the provider's type with the custom store type"
   },
   {
     "class": "ProviderTypedCustomRangeTests",

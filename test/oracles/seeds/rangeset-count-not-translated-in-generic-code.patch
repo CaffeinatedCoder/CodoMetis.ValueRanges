@@ -1,0 +1,18 @@
+Seed: Count on a range set is recognized by the set type that declares it alone, so a query written in code generic over the set, which reads IReadOnlyCollection<TRange>.Count, is not translated
+Oracles: RangeSetCountParityTests
+Fails: every range type's count sweep, which is generic over the set: OrderBy(c => c.A.Count) could not be translated
+History: found by RangeSetCountParityTests while #275 replaced the generic RangeSet<TRange, T>, whose Count both forms of the query read, with one type per range
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
+index 07687b8..5d7487f 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
+@@ -124,7 +124,7 @@ internal sealed class ValueRangesMemberTranslator(
+     {
+         if (RangeTypeRegistry.TryGetBySetMember(declaringType, out var definition)) return definition;
+ 
+-        return declaringType is { IsGenericType: true }
++        return declaringType is { IsGenericType: true, IsInterface: false }
+             && declaringType.GetGenericTypeDefinition() == typeof(IReadOnlyCollection<>)
+             && RangeTypeRegistry.TryGetByClrType(Unwrap(instance).Type, out definition, out var isSet) && isSet
+             && declaringType.GetGenericArguments()[0] == definition.RangeClrType

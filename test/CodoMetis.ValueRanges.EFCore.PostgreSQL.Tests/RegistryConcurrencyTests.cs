@@ -142,7 +142,7 @@ public sealed class RegistryConcurrencyTests
         // Registration is additive and idempotent, so the range types the rest of the suite maps
         // are still there afterwards, not only during.
         Assert.IsTrue(RangeTypeRegistry.TryGetByClrType(typeof(DateRange), out _, out _));
-        Assert.IsTrue(RangeTypeRegistry.TryGetByClrType(typeof(RangeSet<Int32Range, int>), out _, out var isSet));
+        Assert.IsTrue(RangeTypeRegistry.TryGetByClrType(typeof(Int32RangeSet), out _, out var isSet));
         Assert.IsTrue(isSet);
     }
 

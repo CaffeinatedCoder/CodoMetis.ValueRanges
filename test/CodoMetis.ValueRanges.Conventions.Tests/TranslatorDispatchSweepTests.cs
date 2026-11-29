@@ -59,7 +59,7 @@ public sealed class TranslatorDispatchSweepTests
         var failures   = new List<string>();
         var translated = new HashSet<Type>();
 
-        var types = RangeProbes.AllRangeTypes().Select(t => (Value: t.Range, t.Element, RangeSet: (Type?)typeof(RangeSet<,>).MakeGenericType(t.Range, t.Element)))
+        var types = RangeProbes.AllRangeTypes().Select(t => (Value: t.Range, t.Element, RangeSet: (Type?)RangeProbes.SetTypeOf(t.Range)))
                                .Concat(SetProbes.AllSetTypes().Select(t => (Value: t.Set, t.Element, RangeSet: (Type?)null)))
                                .ToList();
 
@@ -86,7 +86,7 @@ public sealed class TranslatorDispatchSweepTests
 
         // A sweep that reaches no translator passes for the wrong reason: if discovery or the operands stop
         // reaching one of the plugin's translators, this says so instead of quietly going green.
-        Type[] expected = [typeof(RangeExtensions), typeof(RangeSet<,>), typeof(ValueSetExtensions), typeof(RangeAggregateExtensions), typeof(DateRange), typeof(StringSet)];
+        Type[] expected = [typeof(RangeExtensions), typeof(DateRangeSet), typeof(ValueSetExtensions), typeof(RangeAggregateExtensions), typeof(DateRange), typeof(StringSet)];
         var unreached = expected.Where(type => !translated.Contains(type)).Select(QueryMembers.Name).ToList();
         Assert.AreEqual(0, unreached.Count,
                         $"No member of {string.Join(", ", unreached)} was translated. Has discovery, the context or the operand construction changed?");

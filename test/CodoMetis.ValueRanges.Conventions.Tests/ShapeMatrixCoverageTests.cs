@@ -25,7 +25,7 @@ namespace CodoMetis.ValueRanges.Conventions.Tests;
 /// collection initializer, or a one-argument invocation on a receiver.
 /// </para>
 /// <para>
-/// This deliberately does not check the <see cref="RangeSet{TRange,T}"/> operations. They have
+/// This deliberately does not check the <see cref="IRangeSet{TRange,T}"/> operations. They have
 /// their own exhaustive oracle in <c>SmallModelMultirangeOracleTests</c>, which sweeps all 65,536
 /// ordered pairs of multiranges rather than a shape matrix.
 /// </para>
@@ -34,9 +34,10 @@ namespace CodoMetis.ValueRanges.Conventions.Tests;
 public sealed class ShapeMatrixCoverageTests
 {
     // Contains, IsContainedBy, Overlaps, IsStrictlyLeftOf, IsStrictlyRightOf, DoesNotExtendRightOf,
-    // DoesNotExtendLeftOf, IsAdjacentTo, Intersect, Merge, Union, Except — as of 8.0.0. A floor,
-    // so adding an operation does not fail this assertion; the coverage check below covers it.
-    private const int KnownBinaryOperations = 12;
+    // DoesNotExtendLeftOf, IsAdjacentTo, Intersect, Merge, Union, Except — as of 8.0.0 — and Gap. A
+    // floor, so adding an operation does not fail this assertion; the coverage check below covers it.
+    // It caught #275 moving Union and Except to another receiver type, which the filter did not match.
+    private const int KnownBinaryOperations = 13;
 
     [TestMethod]
     public void EveryBinaryRangeOperation_IsSweptByTheShapeMatrix()
@@ -89,10 +90,12 @@ public sealed class ShapeMatrixCoverageTests
     private static bool IsRangeInterface(Type type) =>
         type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IRange<>);
 
-    // Either the IRange<T> receiver of the predicate block, or the TRange receiver of the
-    // value-producing block, whose constraints name IRange<T>.
+    // The IRange<T> receiver of the predicate block, the TRange receiver of the value-producing
+    // block, whose constraints name IRange<T>, or the IRangeSetProducer receiver of the two that
+    // answer a set (Union, Except): that interface is where C# reads the set type from (#275).
     private static bool IsRangeReceiver(Type type) =>
         IsRangeInterface(type)
+     || (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IRangeSetProducer<,,>))
      || (type.IsGenericParameter && type.GetGenericParameterConstraints().Any(IsRangeInterface));
 
     /// <summary>

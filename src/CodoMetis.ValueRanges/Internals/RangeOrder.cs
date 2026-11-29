@@ -12,7 +12,7 @@ namespace CodoMetis.ValueRanges.Internals;
 // inclusive one (`,5)` before `,5]`).
 //
 // This is not `RangeSetHelpers.CompareByLowerBound`, which orders only by the lower bound so that
-// `RangeSet.From` can merge neighbours, and has no answer for the empty or the infinite range. This
+// a range set's `From` can merge neighbours, and has no answer for the empty or the infinite range. This
 // one is total and decides on both bounds, so it answers 0 exactly when the two ranges are the same
 // variant with the same bounds — which is what record equality answers. The discrete types keep
 // their closed canonical form where PostgreSQL keeps `[)`, and the order is the same either way:

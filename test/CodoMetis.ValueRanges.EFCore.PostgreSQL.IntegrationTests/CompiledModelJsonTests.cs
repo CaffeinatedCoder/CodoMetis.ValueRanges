@@ -43,7 +43,7 @@ public sealed class CompiledJsonDoc<TValue>
 public sealed class CompiledJsonContext(string connectionString, IModel? model = null) : DbContext
 {
     internal static IEnumerable<Type> ValueTypes =>
-        FuzzTypes.Ranges.SelectMany(pair => new[] { pair.Range, typeof(RangeSet<,>).MakeGenericType(pair.Range, pair.Element) })
+        FuzzTypes.Ranges.SelectMany(pair => new[] { pair.Range, RangeProbes.SetTypeOf(pair.Range) })
                  .Concat(FuzzTypes.Sets.Select(triple => triple.Set));
 
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
@@ -228,7 +228,7 @@ public sealed class CompiledModelJsonTests
         var type  = typeof(TValue);
         var range = FuzzTypes.Ranges.FirstOrDefault(pair => pair.Range == type);
         var (method, arguments) =
-            type.IsGenericType && type.GetGenericTypeDefinition() == typeof(RangeSet<,>) ? (nameof(MultirangeValues), type.GetGenericArguments())
+            RangeProbes.RangeOfSet(type) is var (setRange, setElement) ? (nameof(MultirangeValues), [setRange, setElement, type])
           : range.Range is not null                                                     ? (nameof(RangeValues), [range.Range, range.Element])
           :                                                                               (nameof(SetValues), new[] { type, FuzzTypes.Sets.Single(triple => triple.Set == type).Element });
 
@@ -241,7 +241,8 @@ public sealed class CompiledModelJsonTests
         where T : struct, IComparable<T>, IEquatable<T>
         => RangeProbes.Shapes<TRange, T>();
 
-    private static IReadOnlyList<RangeSet<TRange, T>> MultirangeValues<TRange, T>()
+    private static IReadOnlyList<TSet> MultirangeValues<TRange, T, TSet>()
+        where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
         where TRange : class, IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
     {
@@ -249,9 +250,9 @@ public sealed class CompiledModelJsonTests
 
         return
         [
-            RangeSet<TRange, T>.Empty,
-            RangeSet<TRange, T>.From(RangeProbes.Shapes<TRange, T>()),
-            RangeSet<TRange, T>.From([TRange.CreateUnboundedStart(low, false), TRange.CreateUnboundedEnd(high, false)])
+            TSet.Empty,
+            TSet.From(RangeProbes.Shapes<TRange, T>()),
+            TSet.From([TRange.CreateUnboundedStart(low, false), TRange.CreateUnboundedEnd(high, false)])
         ];
     }
 

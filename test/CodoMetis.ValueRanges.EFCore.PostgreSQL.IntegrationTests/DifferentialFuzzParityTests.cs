@@ -82,7 +82,7 @@ public sealed class DifferentialFuzzParityTests
 
         var method = typeof(DifferentialFuzzParityTests).GetMethod(nameof(SweepRange), BindingFlags.NonPublic | BindingFlags.Static)!;
         var lines  = await RunAll(FuzzTypes.Ranges.Select(t => (Func<Task<List<string>>>)(
-                                      () => (Task<List<string>>)method.MakeGenericMethod(t.Range, t.Element).Invoke(null, [TestContext])!)));
+                                      () => (Task<List<string>>)Conventions.Tests.RangeProbes.Close(method, t.Range, t.Element).Invoke(null, [TestContext])!)));
 
         Candidates.Verdict(nameof(DifferentialFuzzParityTests), lines,
             $"Ranges and multiranges disagree with PostgreSQL (seed {FuzzRun.Seed}, {FuzzRun.Rows} rows per type)",
@@ -127,7 +127,7 @@ public sealed class DifferentialFuzzParityTests
             _                       => throw new InvalidOperationException(range.GetType().Name)
         };
 
-    private static string Shape<TRange, T>(RangeSet<TRange, T> set)
+    private static string Shape<TRange, T>(IRangeSet<TRange, T> set)
         where TRange : IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
         => $"Set{set.Count()}";
@@ -161,7 +161,8 @@ public sealed class DifferentialFuzzParityTests
     private static T? AnyBound<T>(Random random, IRange<T> range) where T : struct, IComparable<T>, IEquatable<T> =>
         random.Next(2) == 0 ? range.LowerBound() ?? range.UpperBound() : range.UpperBound() ?? range.LowerBound();
 
-    private static RangeSet<TRange, T> DrawSet<TRange, T>(Random random, FuzzDomain<T> domain, T? anchor)
+    private static TSet DrawSet<TRange, T, TSet>(Random random, FuzzDomain<T> domain, T? anchor)
+        where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
         where TRange : class, IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
     {
@@ -174,11 +175,12 @@ public sealed class DifferentialFuzzParityTests
             if (random.Next(3) > 0) anchor = AnyBound(random, member) ?? anchor;
         }
 
-        return RangeSet<TRange, T>.From(members);
+        return TSet.From(members);
     }
 
-    private static async Task<List<string>> SweepRange<TRange, T>(TestContext test)
-        where TRange : class, IRangeFactory<TRange, T>, IRange<T>
+    private static async Task<List<string>> SweepRange<TRange, T, TSet>(TestContext test)
+        where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
+        where TRange : class, IRangeFactory<TRange, T>, IRange<T>, IRangeSetProducer<TRange, T, TSet>
         where T : struct, IComparable<T>, IEquatable<T>
     {
         var subject = typeof(TRange).Name;
@@ -186,18 +188,18 @@ public sealed class DifferentialFuzzParityTests
         var domain  = FuzzDomains.For<T>();
 
         // Draw: the right operand near a bound of the left, the multirange near the range.
-        var rows = new List<FuzzRangeRow<TRange, T>>();
+        var rows = new List<FuzzRangeRow<TRange, T, TSet>>();
         for (var id = 1; id <= FuzzRun.Rows; id++)
         {
             var left     = DrawRange<TRange, T>(random, domain, null);
             var right    = DrawRange<TRange, T>(random, domain, random.Next(10) < 7 ? AnyBound(random, left) : null);
-            var leftSet  = DrawSet<TRange, T>(random, domain, AnyBound(random, left));
-            var rightSet = DrawSet<TRange, T>(random, domain, random.Next(10) < 7 ? leftSet.LowerBound() ?? leftSet.UpperBound() : null);
-            rows.Add(new FuzzRangeRow<TRange, T> { Id = id, Left = left, Right = right, LeftSet = leftSet, RightSet = rightSet });
+            var leftSet  = DrawSet<TRange, T, TSet>(random, domain, AnyBound(random, left));
+            var rightSet = DrawSet<TRange, T, TSet>(random, domain, random.Next(10) < 7 ? leftSet.LowerBound() ?? leftSet.UpperBound() : null);
+            rows.Add(new FuzzRangeRow<TRange, T, TSet> { Id = id, Left = left, Right = right, LeftSet = leftSet, RightSet = rightSet });
         }
 
         var rangeProbes   = Enumerable.Range(0, RangeProbes).Select(_ => DrawRange<TRange, T>(random, domain, AnyBound(random, rows[random.Next(rows.Count)].Left))).ToList();
-        var setProbes     = Enumerable.Range(0, RangeProbes).Select(_ => DrawSet<TRange, T>(random, domain, AnyBound(random, rows[random.Next(rows.Count)].Left))).ToList();
+        var setProbes     = Enumerable.Range(0, RangeProbes).Select(_ => DrawSet<TRange, T, TSet>(random, domain, AnyBound(random, rows[random.Next(rows.Count)].Left))).ToList();
         var elementProbes = Enumerable.Range(0, ElementProbes).Select(_ => random.Next(4) == 0
                                                                                  ? domain.Draw(random)
                                                                                  : domain.Near(random, AnyBound(random, rows[random.Next(rows.Count)].Left) ?? domain.Draw(random))).ToList();
@@ -224,44 +226,44 @@ public sealed class DifferentialFuzzParityTests
         }
 
         bool Edge(IRange<T> range) => range.LowerBound() is { } l && domain.IsExtreme(l) || range.UpperBound() is { } u && domain.IsExtreme(u);
-        bool SetEdge(RangeSet<TRange, T> set) => set.Any(Edge);
+        bool SetEdge(IRangeSet<TRange, T> set) => set.Any(Edge);
 
-        var multirange = Mappings.FindMapping(typeof(RangeSet<TRange, T>))!.StoreType;
+        var multirange = Mappings.FindMapping(typeof(TSet))!.StoreType;
         string Lift(string range) => $"{multirange}({range})";
 
-        var r2r = RangeOps<TRange, T>(Lift);
-        var s2r = SetRangeOps<TRange, T>(Lift);
-        var s2s = SetSetOps<TRange, T>();
+        var r2r = RangeOps<TRange, T, TSet>(Lift);
+        var s2r = SetRangeOps<TRange, T, TSet>(Lift);
+        var s2s = SetSetOps<TRange, T, TSet>();
 
         var sweeps = new List<Task<List<string>>>
         {
-            FuzzEngine.RunAsync(new FuzzSweep<FuzzRangeRow<TRange, T>, TRange, TRange>(
+            FuzzEngine.RunAsync(new FuzzSweep<FuzzRangeRow<TRange, T, TSet>, TRange, TRange>(
                 subject, "Left", "Right",
                 [.. kept.Select(r => new FuzzCase<TRange, TRange>(r.Id, r.Left, r.Right, Shape(r.Left), Shape(r.Right)))],
                 [.. rangeProbes.Select(p => (p, Shape(p)))], Lit, Lit, r2r, Edge, Edge), () => new FuzzDbContext()),
 
-            FuzzEngine.RunAsync(new FuzzSweep<FuzzRangeRow<TRange, T>, TRange, T>(
+            FuzzEngine.RunAsync(new FuzzSweep<FuzzRangeRow<TRange, T, TSet>, TRange, T>(
                 subject, "Left", null,
                 [.. kept.Select(r => new FuzzCase<TRange, T>(r.Id, r.Left, default, Shape(r.Left), ""))],
                 [.. elementProbes.Select(p => (p, "Element"))], Lit, ElementSql<TRange, T>,
                 [Op<TRange, T>.Bool("Contains(element)", (l, e) => l.Contains(e), (a, e) => $"{a} @> {e}")],
                 Edge, domain.IsExtreme), () => new FuzzDbContext()),
 
-            FuzzEngine.RunAsync(new FuzzSweep<FuzzRangeRow<TRange, T>, RangeSet<TRange, T>, TRange>(
+            FuzzEngine.RunAsync(new FuzzSweep<FuzzRangeRow<TRange, T, TSet>, TSet, TRange>(
                 $"RangeSet<{subject}>", "LeftSet", "Right",
-                [.. kept.Select(r => new FuzzCase<RangeSet<TRange, T>, TRange>(r.Id, r.LeftSet, r.Right, Shape(r.LeftSet), Shape(r.Right)))],
+                [.. kept.Select(r => new FuzzCase<TSet, TRange>(r.Id, r.LeftSet, r.Right, Shape(r.LeftSet), Shape(r.Right)))],
                 [.. rangeProbes.Select(p => (p, Shape(p)))], Lit, Lit, s2r, SetEdge, Edge), () => new FuzzDbContext()),
 
-            FuzzEngine.RunAsync(new FuzzSweep<FuzzRangeRow<TRange, T>, RangeSet<TRange, T>, RangeSet<TRange, T>>(
+            FuzzEngine.RunAsync(new FuzzSweep<FuzzRangeRow<TRange, T, TSet>, TSet, TSet>(
                 $"RangeSet<{subject}>", "LeftSet", "RightSet",
-                [.. kept.Select(r => new FuzzCase<RangeSet<TRange, T>, RangeSet<TRange, T>>(r.Id, r.LeftSet, r.RightSet, Shape(r.LeftSet), Shape(r.RightSet)))],
+                [.. kept.Select(r => new FuzzCase<TSet, TSet>(r.Id, r.LeftSet, r.RightSet, Shape(r.LeftSet), Shape(r.RightSet)))],
                 [.. setProbes.Select(p => (p, Shape(p)))], Lit, Lit, s2s, SetEdge, SetEdge), () => new FuzzDbContext()),
 
-            FuzzEngine.RunAsync(new FuzzSweep<FuzzRangeRow<TRange, T>, RangeSet<TRange, T>, T>(
+            FuzzEngine.RunAsync(new FuzzSweep<FuzzRangeRow<TRange, T, TSet>, TSet, T>(
                 $"RangeSet<{subject}>", "LeftSet", null,
-                [.. kept.Select(r => new FuzzCase<RangeSet<TRange, T>, T>(r.Id, r.LeftSet, default, Shape(r.LeftSet), ""))],
+                [.. kept.Select(r => new FuzzCase<TSet, T>(r.Id, r.LeftSet, default, Shape(r.LeftSet), ""))],
                 [.. elementProbes.Select(p => (p, "Element"))], Lit, ElementSql<TRange, T>,
-                [Op<RangeSet<TRange, T>, T>.Bool("Contains(element)", (l, e) => l.Contains(e), (a, e) => $"{a} @> {e}")],
+                [Op<TSet, T>.Bool("Contains(element)", (l, e) => l.Contains(e), (a, e) => $"{a} @> {e}")],
                 SetEdge, domain.IsExtreme), () => new FuzzDbContext())
         };
 
@@ -323,8 +325,9 @@ public sealed class DifferentialFuzzParityTests
     }
 
     /// <summary>Range against range: the eight relations, equality, and the four value-producing operations.</summary>
-    private static List<FuzzOp<TRange, TRange>> RangeOps<TRange, T>(Func<string, string> lift)
-        where TRange : class, IRangeFactory<TRange, T>, IRange<T>
+    private static List<FuzzOp<TRange, TRange>> RangeOps<TRange, T, TSet>(Func<string, string> lift)
+        where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
+        where TRange : class, IRangeFactory<TRange, T>, IRange<T>, IRangeSetProducer<TRange, T, TSet>
         where T : struct, IComparable<T>, IEquatable<T>
         => [
             Op<TRange, TRange>.Bool("Contains(range)",      (l, r) => l.Contains(r),             (a, b) => $"{a} @> {b}"),
@@ -347,47 +350,49 @@ public sealed class DifferentialFuzzParityTests
         ];
 
     /// <summary>Multirange against range.</summary>
-    private static List<FuzzOp<RangeSet<TRange, T>, TRange>> SetRangeOps<TRange, T>(Func<string, string> lift)
+    private static List<FuzzOp<TSet, TRange>> SetRangeOps<TRange, T, TSet>(Func<string, string> lift)
+        where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
         where TRange : class, IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
         => [
-            Op<RangeSet<TRange, T>, TRange>.Bool("Contains(range)",      (l, r) => l.Contains(r),             (a, b) => $"{a} @> {b}"),
-            Op<RangeSet<TRange, T>, TRange>.Bool("Overlaps(range)",      (l, r) => l.Overlaps(r),             (a, b) => $"{a} && {b}"),
-            Op<RangeSet<TRange, T>, TRange>.Bool("IsAdjacentTo(range)",  (l, r) => l.IsAdjacentTo(r),         (a, b) => $"{a} -|- {b}"),
-            Op<RangeSet<TRange, T>, TRange>.Bool("IsStrictlyLeftOf(range)",     (l, r) => l.IsStrictlyLeftOf(r),     (a, b) => $"{a} << {b}"),
-            Op<RangeSet<TRange, T>, TRange>.Bool("IsStrictlyRightOf(range)",    (l, r) => l.IsStrictlyRightOf(r),    (a, b) => $"{a} >> {b}"),
-            Op<RangeSet<TRange, T>, TRange>.Bool("DoesNotExtendRightOf(range)", (l, r) => l.DoesNotExtendRightOf(r), (a, b) => $"{a} &< {b}"),
-            Op<RangeSet<TRange, T>, TRange>.Bool("DoesNotExtendLeftOf(range)",  (l, r) => l.DoesNotExtendLeftOf(r),  (a, b) => $"{a} &> {b}"),
-            Op<RangeSet<TRange, T>, TRange>.Value("Union(range)",     (l, r) => l.Union(r),     (a, b) => $"{a} + {lift(b)}"),
-            Op<RangeSet<TRange, T>, TRange>.Value("Intersect(range)", (l, r) => l.Intersect(r), (a, b) => $"{a} * {lift(b)}"),
-            Op<RangeSet<TRange, T>, TRange>.Value("Except(range)",    (l, r) => l.Except(r),    (a, b) => $"{a} - {lift(b)}")
+            Op<TSet, TRange>.Bool("Contains(range)",      (l, r) => l.Contains(r),             (a, b) => $"{a} @> {b}"),
+            Op<TSet, TRange>.Bool("Overlaps(range)",      (l, r) => l.Overlaps(r),             (a, b) => $"{a} && {b}"),
+            Op<TSet, TRange>.Bool("IsAdjacentTo(range)",  (l, r) => l.IsAdjacentTo(r),         (a, b) => $"{a} -|- {b}"),
+            Op<TSet, TRange>.Bool("IsStrictlyLeftOf(range)",     (l, r) => l.IsStrictlyLeftOf(r),     (a, b) => $"{a} << {b}"),
+            Op<TSet, TRange>.Bool("IsStrictlyRightOf(range)",    (l, r) => l.IsStrictlyRightOf(r),    (a, b) => $"{a} >> {b}"),
+            Op<TSet, TRange>.Bool("DoesNotExtendRightOf(range)", (l, r) => l.DoesNotExtendRightOf(r), (a, b) => $"{a} &< {b}"),
+            Op<TSet, TRange>.Bool("DoesNotExtendLeftOf(range)",  (l, r) => l.DoesNotExtendLeftOf(r),  (a, b) => $"{a} &> {b}"),
+            Op<TSet, TRange>.Value("Union(range)",     (l, r) => l.Union(r),     (a, b) => $"{a} + {lift(b)}"),
+            Op<TSet, TRange>.Value("Intersect(range)", (l, r) => l.Intersect(r), (a, b) => $"{a} * {lift(b)}"),
+            Op<TSet, TRange>.Value("Except(range)",    (l, r) => l.Except(r),    (a, b) => $"{a} - {lift(b)}")
         ];
 
     /// <summary>Multirange against multirange, the operators, and the multirange's own bounds and shape.</summary>
-    private static List<FuzzOp<RangeSet<TRange, T>, RangeSet<TRange, T>>> SetSetOps<TRange, T>()
+    private static List<FuzzOp<TSet, TSet>> SetSetOps<TRange, T, TSet>()
+        where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
         where TRange : class, IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
     {
-        var infinite = Lit(RangeSet<TRange, T>.Infinite);
+        var infinite = Lit(TSet.Infinite);
         return
         [
-            Op<RangeSet<TRange, T>, RangeSet<TRange, T>>.Bool("Contains(set)",      (l, r) => l.Contains(r),             (a, b) => $"{a} @> {b}"),
-            Op<RangeSet<TRange, T>, RangeSet<TRange, T>>.Bool("Overlaps(set)",      (l, r) => l.Overlaps(r),             (a, b) => $"{a} && {b}"),
-            Op<RangeSet<TRange, T>, RangeSet<TRange, T>>.Bool("IsAdjacentTo(set)",  (l, r) => l.IsAdjacentTo(r),         (a, b) => $"{a} -|- {b}"),
-            Op<RangeSet<TRange, T>, RangeSet<TRange, T>>.Bool("IsStrictlyLeftOf(set)",     (l, r) => l.IsStrictlyLeftOf(r),     (a, b) => $"{a} << {b}"),
-            Op<RangeSet<TRange, T>, RangeSet<TRange, T>>.Bool("IsStrictlyRightOf(set)",    (l, r) => l.IsStrictlyRightOf(r),    (a, b) => $"{a} >> {b}"),
-            Op<RangeSet<TRange, T>, RangeSet<TRange, T>>.Bool("DoesNotExtendRightOf(set)", (l, r) => l.DoesNotExtendRightOf(r), (a, b) => $"{a} &< {b}"),
-            Op<RangeSet<TRange, T>, RangeSet<TRange, T>>.Bool("DoesNotExtendLeftOf(set)",  (l, r) => l.DoesNotExtendLeftOf(r),  (a, b) => $"{a} &> {b}"),
-            Op<RangeSet<TRange, T>, RangeSet<TRange, T>>.Bool("==",                 Equal<RangeSet<TRange, T>>(),        (a, b) => $"{a} = {b}"),
-            Op<RangeSet<TRange, T>, RangeSet<TRange, T>>.Value("Union(set)",     (l, r) => l.Union(r),     (a, b) => $"{a} + {b}"),
-            Op<RangeSet<TRange, T>, RangeSet<TRange, T>>.Value("Intersect(set)", (l, r) => l.Intersect(r), (a, b) => $"{a} * {b}"),
-            Op<RangeSet<TRange, T>, RangeSet<TRange, T>>.Value("Except(set)",    (l, r) => l.Except(r),    (a, b) => $"{a} - {b}"),
-            Op<RangeSet<TRange, T>, RangeSet<TRange, T>>.Value("operator |",     (l, r) => l | r,          (a, b) => $"{a} + {b}"),
-            Op<RangeSet<TRange, T>, RangeSet<TRange, T>>.Value("operator &",     (l, r) => l & r,          (a, b) => $"{a} * {b}"),
-            Op<RangeSet<TRange, T>, RangeSet<TRange, T>>.Value("operator -",     (l, r) => l - r,          (a, b) => $"{a} - {b}"),
-            Op<RangeSet<TRange, T>, RangeSet<TRange, T>>.Value("Merge",      (l, _) => l.Merge(),      (a, _) => $"range_merge({a})", unary: true),
-            Op<RangeSet<TRange, T>, RangeSet<TRange, T>>.Value("Complement", (l, _) => l.Complement(), (a, _) => $"{infinite} - {a}", unary: true),
-            .. BoundOps<RangeSet<TRange, T>, RangeSet<TRange, T>, TRange, T>(
+            Op<TSet, TSet>.Bool("Contains(set)",      (l, r) => l.Contains(r),             (a, b) => $"{a} @> {b}"),
+            Op<TSet, TSet>.Bool("Overlaps(set)",      (l, r) => l.Overlaps(r),             (a, b) => $"{a} && {b}"),
+            Op<TSet, TSet>.Bool("IsAdjacentTo(set)",  (l, r) => l.IsAdjacentTo(r),         (a, b) => $"{a} -|- {b}"),
+            Op<TSet, TSet>.Bool("IsStrictlyLeftOf(set)",     (l, r) => l.IsStrictlyLeftOf(r),     (a, b) => $"{a} << {b}"),
+            Op<TSet, TSet>.Bool("IsStrictlyRightOf(set)",    (l, r) => l.IsStrictlyRightOf(r),    (a, b) => $"{a} >> {b}"),
+            Op<TSet, TSet>.Bool("DoesNotExtendRightOf(set)", (l, r) => l.DoesNotExtendRightOf(r), (a, b) => $"{a} &< {b}"),
+            Op<TSet, TSet>.Bool("DoesNotExtendLeftOf(set)",  (l, r) => l.DoesNotExtendLeftOf(r),  (a, b) => $"{a} &> {b}"),
+            Op<TSet, TSet>.Bool("==",                 Equal<TSet>(),        (a, b) => $"{a} = {b}"),
+            Op<TSet, TSet>.Value("Union(set)",     (l, r) => l.Union(r),     (a, b) => $"{a} + {b}"),
+            Op<TSet, TSet>.Value("Intersect(set)", (l, r) => l.Intersect(r), (a, b) => $"{a} * {b}"),
+            Op<TSet, TSet>.Value("Except(set)",    (l, r) => l.Except(r),    (a, b) => $"{a} - {b}"),
+            Op<TSet, TSet>.Value("operator |",     Operator<TSet>(ExpressionType.Or),       (a, b) => $"{a} + {b}"),
+            Op<TSet, TSet>.Value("operator &",     Operator<TSet>(ExpressionType.And),      (a, b) => $"{a} * {b}"),
+            Op<TSet, TSet>.Value("operator -",     Operator<TSet>(ExpressionType.Subtract), (a, b) => $"{a} - {b}"),
+            Op<TSet, TSet>.Value("Merge",      (l, _) => l.Merge(),      (a, _) => $"range_merge({a})", unary: true),
+            Op<TSet, TSet>.Value("Complement", (l, _) => l.Complement(), (a, _) => $"{infinite} - {a}", unary: true),
+            .. BoundOps<TSet, TSet, TRange, T>(
                 l => l.LowerBound(), l => l.UpperBound(), l => l.LowerBoundInclusive(), l => l.UpperBoundInclusive(),
                 l => l.IsEmpty(), l => l.IsUnboundedStart(), l => l.IsUnboundedEnd(), l => l.IsInfinity(), l => l.IsFinite(),
                 a => $"({a} = {infinite})")
@@ -443,6 +448,20 @@ public sealed class DifferentialFuzzParityTests
     {
         var (l, r) = (Expression.Parameter(typeof(TValue), "l"), Expression.Parameter(typeof(TValue), "r"));
         return Expression.Lambda(Expression.Equal(l, r), l, r);
+    }
+
+    /// <summary>
+    /// <c>l | r</c>, <c>l &amp; r</c> or <c>l - r</c> over a set type, built from the type's own operator.
+    /// </summary>
+    /// <remarks>
+    /// Written as <c>(l, r) =&gt; l | r</c> in a method generic over the set, the operator is the interface's
+    /// static abstract one, which C# refuses inside an expression tree (CS8927). A query written against a
+    /// set type, as a consumer writes it, names the type's operator, and so does this.
+    /// </remarks>
+    private static LambdaExpression Operator<TValue>(ExpressionType operation)
+    {
+        var (l, r) = (Expression.Parameter(typeof(TValue), "l"), Expression.Parameter(typeof(TValue), "r"));
+        return Expression.Lambda(Expression.MakeBinary(operation, l, r), l, r);
     }
 
     // =========================================================================
@@ -596,6 +615,9 @@ public sealed class DifferentialFuzzParityTests
             => new(name, expression, sql, (expected, actual) => $"({actual}) IS NOT DISTINCT FROM {((bool)expected! ? "true" : "false")}", unary);
 
         public static FuzzOp<TL, TR> Value<TOut>(string name, Expression<Func<TL, TR, TOut>> expression, Func<string, string, string> sql, bool unary = false)
+            => new(name, expression, sql, null, unary);
+
+        public static FuzzOp<TL, TR> Value(string name, LambdaExpression expression, Func<string, string, string> sql, bool unary = false)
             => new(name, expression, sql, null, unary);
     }
 }

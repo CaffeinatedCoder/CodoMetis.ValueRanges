@@ -55,9 +55,9 @@ public sealed class ModelMappingTests
         var mappingSource = context.GetService<IRelationalTypeMappingSource>();
 
         Assert.AreEqual(typeof(DateRange), mappingSource.FindMapping("daterange")?.ClrType);
-        Assert.AreEqual(typeof(RangeSet<DateRange, DateOnly>), mappingSource.FindMapping("datemultirange")?.ClrType);
+        Assert.AreEqual(typeof(DateRangeSet), mappingSource.FindMapping("datemultirange")?.ClrType);
         Assert.AreEqual(typeof(Int64Range), mappingSource.FindMapping("int8range")?.ClrType);
         Assert.AreEqual(typeof(TimeRange), mappingSource.FindMapping("timerange")?.ClrType);
-        Assert.AreEqual(typeof(RangeSet<TimeRange, TimeOnly>), mappingSource.FindMapping("timemultirange")?.ClrType);
+        Assert.AreEqual(typeof(TimeRangeSet), mappingSource.FindMapping("timemultirange")?.ClrType);
     }
 }

@@ -5,7 +5,9 @@ covers all four packages, which share one version number and release together.
 
 ## [11.0.0-preview.2]
 
-No change in this package.
+### Breaking
+
+- Ranges: `LocalDateRangeSet`, `LocalDateTimeRangeSet`, `InstantRangeSet` and `YearMonthRangeSet` are the range sets of the NodaTime ranges, where they were `RangeSet<LocalDateRange, LocalDate>` and its three siblings. Replace `RangeSet<(\w+)Range, [\w.]+>` with `$1RangeSet`; literals and JSON are unchanged ([Migration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#rename-rangesettrange-t-to-the-ranges-own-set-type)).
 
 ## [11.0.0-preview.1] — 2026-11-28
 

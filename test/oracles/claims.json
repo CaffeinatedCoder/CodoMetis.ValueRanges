@@ -21,7 +21,7 @@
     "oracle": "exception",
     "surfaces": [
       "*Range.CreateFinite",
-      "RangeSet.From",
+      "*RangeSet*.From",
       "*Set.From"
     ],
     "heldBy": []
@@ -29,20 +29,37 @@
   {
     "id": "A03-generic-converters-self-registered",
     "source": "docs/serialization.md#native-aot",
-    "quote": "The generic types, `RangeSet<TRange, T>` and the sets for your own element types, get their converters from a registration each type makes for itself. They never use `MakeGenericType`, so a type your program only ever deserializes works too. If trimming ever removes that registration, the converter lookup throws a `NotSupportedException` that names the type.",
+    "quote": "The generic types, which are the sets for your own element types, get their converters from a registration each type makes for itself. They never use `MakeGenericType`, so a type your program only ever deserializes works too. If trimming ever removes that registration, the converter lookup throws a `NotSupportedException` that names the type.",
     "claim": "Under Native AOT, a RangeSet<TRange,T> or wrapper set instantiation that the program never constructs (only deserializes) still deserializes through its attribute converter; if the registration is trimmed away, the converter lookup throws NotSupportedException naming the type rather than property-dumping.",
     "oracle": "silent-default",
     "surfaces": [
-      "RangeSet.Parse",
+      "*RangeSet*.Parse",
       "*Set.Parse",
       "RangeJsonConverterFactory.CreateConverter"
     ],
     "heldBy": []
   },
   {
+    "id": "A04-range-set-names-its-closed-converter",
+    "source": "docs/serialization.md#native-aot",
+    "quote": "A range set type names its own closed converter, as a range type does, so the AOT compiler generates it with the type.",
+    "claim": "Every range set type's [JsonConverter] names RangeSetJsonConverter closed over the set, its range and its element (or a class derived from it), and its [TypeConverter] RangeSetTypeConverter likewise, never RangeJsonConverterFactory or LiteralTypeConverter; unregistered it writes and reads the multirange literal, and under Native AOT a set type the program never constructs deserializes.",
+    "oracle": "claim",
+    "surfaces": [
+      "*RangeSet.Parse",
+      "RangeSetJsonConverter.Read",
+      "RangeSetJsonConverter.Write"
+    ],
+    "heldBy": [
+      "RangeSetFamilyContractTests",
+      "JsonDefaultContractTests",
+      "TypeConverterContractTests"
+    ]
+  },
+  {
     "id": "E01-mapped-by-convention",
     "source": "docs/efcore.md#map-ranges-to-postgresql-columns",
-    "quote": "You don't configure value converters, comparers or column types. Every range type maps to its PostgreSQL range column, and every `RangeSet<TRange, T>` maps to the matching multirange column, by convention:",
+    "quote": "You don't configure value converters, comparers or column types. Every range type maps to its PostgreSQL range column, and every range set (`DateRangeSet`, `Int32RangeSet`, …) maps to the matching multirange column, by convention:",
     "claim": "After UseValueRanges(), a property of any range type maps to its PostgreSQL range column type and a RangeSet property to the corresponding multirange column type with no per-property configuration.",
     "oracle": "claim",
     "surfaces": [
@@ -73,11 +90,11 @@
       "RangeExtensions.DoesNotExtendLeftOf",
       "RangeExtensions.DoesNotExtendRightOf",
       "RangeExtensions.IsAdjacentTo",
-      "RangeSet.Contains",
-      "RangeSet.Overlaps",
-      "RangeSet.IsAdjacentTo",
-      "RangeSet.op_Equality",
-      "RangeSet.Complement",
+      "*RangeSet*.Contains",
+      "*RangeSet*.Overlaps",
+      "*RangeSet*.IsAdjacentTo",
+      "*RangeSet*.op_Equality",
+      "*RangeSet*.Complement",
       "ValueRangesMethodCallTranslatorPlugin.Translators",
       "ValueSetsMethodCallTranslatorPlugin.Translators",
       "ValueSetsMemberTranslatorPlugin.Translators"
@@ -94,7 +111,7 @@
   {
     "id": "E03-intersect-union-except-translate",
     "source": "docs/efcore.md#query-ranges-with-linq",
-    "quote": "**`Intersect`** becomes `*`. - **`Union` and `Except`** turn both ranges into multiranges first, then use `+` and `-`. That matches their `RangeSet` return type. A union of two ranges that don't touch is a real two-element multirange, never an error.",
+    "quote": "**`Intersect`** becomes `*`. - **`Union` and `Except`** turn both ranges into multiranges first, then use `+` and `-`. That matches the range set they return. A union of two ranges that don't touch is a real two-element multirange, never an error.",
     "claim": "In a projection, range Intersect translates to `*`, Union to multirange `+` and Except to multirange `-`, and a disjoint Union materializes as a two-element RangeSet equal to the in-memory result.",
     "oracle": "differential",
     "surfaces": [
@@ -141,8 +158,8 @@
       "RangeExtensions.IsUnboundedEnd",
       "RangeExtensions.IsInfinity",
       "RangeExtensions.IsFinite",
-      "RangeSet.IsInfinity",
-      "RangeSet.IsEmpty"
+      "*RangeSet*.IsInfinity",
+      "*RangeSet*.IsEmpty"
     ],
     "heldBy": [
       "QueryTranslationTests",
@@ -474,7 +491,7 @@
     "oracle": "claim",
     "surfaces": [
       "*Range.ToString",
-      "RangeSet.ToString",
+      "*RangeSet*.ToString",
       "*Set.ToString",
       "RangeExtensions.Contains",
       "LiteralJsonValueReaderWriter.*",
@@ -541,7 +558,7 @@
     "id": "E28-timerange-custom-type-full-translation",
     "source": "docs/efcore.md#timerange-and-the-custom-timerange-type",
     "quote": "Everything else works on its own. All of PostgreSQL's range and multirange operators, functions and aggregates are polymorphic (`anyrange`/`anymultirange`). So every LINQ query runs as SQL on the custom type exactly as on the built-in ones ([verified against live PostgreSQL](../README.md#verified-against-postgresql)).",
-    "claim": "With HasPostgresRange(\"timerange\",\"time\") and EnableUnmappedTypes(), a TimeRange column round-trips every shape, a RangeSet<TimeRange,TimeOnly> maps to timemultirange, and operators, bound accessors and RangeAgg agree with memory.",
+    "claim": "With HasPostgresRange(\"timerange\",\"time\") and EnableUnmappedTypes(), a TimeRange column round-trips every shape, a TimeRangeSet maps to timemultirange, and operators, bound accessors and RangeAgg agree with memory.",
     "oracle": "differential",
     "surfaces": [
       "TimeRange.CreateFinite",
@@ -721,7 +738,7 @@
     "id": "E39-timerange-type-created-by-migrations",
     "source": "docs/efcore.md#timerange-and-the-custom-timerange-type",
     "quote": "// 1. The database needs the type — this generates // CREATE TYPE timerange AS RANGE (SUBTYPE = time) in your migrations // (PostgreSQL auto-creates timemultirange alongside it): modelBuilder.HasPostgresRange(\"timerange\", \"time\");",
-    "claim": "With HasPostgresRange(\"timerange\", \"time\") and UseValueRanges(), the migration `dotnet ef migrations add` scaffolds carries the timerange annotation and its SQL runs CREATE TYPE timerange AS RANGE (subtype = time) ahead of the CREATE TABLE that declares the TimeRange column as timerange and the RangeSet<TimeRange, TimeOnly> column as timemultirange; after EnsureCreated, pg_type holds the range type timerange over time without time zone, its multirange timemultirange, and the two columns are of those types.",
+    "claim": "With HasPostgresRange(\"timerange\", \"time\") and UseValueRanges(), the migration `dotnet ef migrations add` scaffolds carries the timerange annotation and its SQL runs CREATE TYPE timerange AS RANGE (subtype = time) ahead of the CREATE TABLE that declares the TimeRange column as timerange and the TimeRangeSet column as timemultirange; after EnsureCreated, pg_type holds the range type timerange over time without time zone, its multirange timemultirange, and the two columns are of those types.",
     "oracle": "claim",
     "surfaces": [
       "NpgsqlValueRangesDbContextOptionsBuilderExtensions.UseValueRanges",
@@ -736,7 +753,7 @@
     "id": "E40-complexindexes-accepts-mapped-range-columns",
     "source": "docs/efcore.md#reject-overlapping-rows-with-an-exclusion-constraint",
     "quote": "It accepts a range column mapped by this package exactly as it accepts an `NpgsqlRange<T>`. That works because the constraint is declared over the *column*, and these types map as ordinary scalars:",
-    "claim": "EFCore.ComplexIndexes.PostgreSQL 5.4 accepts a DateRange, a RangeSet<DateRange, DateOnly> and a TimeRange (custom timerange) property as the overlap column of HasExclusionConstraint (builder and shorthand overloads) and as the period of HasTemporalConstraint: with UseNpgsqlComplexIndexes() the create script and EnsureCreated render EXCLUDE USING gist (\"RoomId\" WITH =, \"<column>\" WITH &&) on PostgreSQL 16 and 18 and UNIQUE (\"RoomId\", \"<column>\" WITHOUT OVERLAPS) on PostgreSQL 18, which pg_get_constraintdef reads back.",
+    "claim": "EFCore.ComplexIndexes.PostgreSQL 5.4 accepts a DateRange, a DateRangeSet and a TimeRange (custom timerange) property as the overlap column of HasExclusionConstraint (builder and shorthand overloads) and as the period of HasTemporalConstraint: with UseNpgsqlComplexIndexes() the create script and EnsureCreated render EXCLUDE USING gist (\"RoomId\" WITH =, \"<column>\" WITH &&) on PostgreSQL 16 and 18 and UNIQUE (\"RoomId\", \"<column>\" WITHOUT OVERLAPS) on PostgreSQL 18, which pg_get_constraintdef reads back.",
     "oracle": "claim",
     "surfaces": [
       "NpgsqlValueRangesDbContextOptionsBuilderExtensions.UseValueRanges",
@@ -751,7 +768,7 @@
     "id": "E41-overlap-rejected-as-23p01",
     "source": "docs/efcore.md#reject-overlapping-rows-with-an-exclusion-constraint",
     "quote": "Now a second booking for the same room whose `Period` overlaps an existing one fails. PostgreSQL raises `23P01` (`exclusion_violation`), and you get a `DbUpdateException` wrapping a `PostgresException` that names the constraint.",
-    "claim": "A row whose DateRange, RangeSet<DateRange, DateOnly> or TimeRange overlaps an existing row's for the same key fails SaveChanges with a DbUpdateException wrapping a PostgresException of SqlState 23P01 whose ConstraintName is the constraint over that column, for an exclusion constraint (raw SQL on PostgreSQL 17, ComplexIndexes on 16 and 18) and a ComplexIndexes temporal constraint on 18; rows for another key and adjacent rows are saved, and the rejected row is not.",
+    "claim": "A row whose DateRange, DateRangeSet or TimeRange overlaps an existing row's for the same key fails SaveChanges with a DbUpdateException wrapping a PostgresException of SqlState 23P01 whose ConstraintName is the constraint over that column, for an exclusion constraint (raw SQL on PostgreSQL 17, ComplexIndexes on 16 and 18) and a ComplexIndexes temporal constraint on 18; rows for another key and adjacent rows are saved, and the rejected row is not.",
     "oracle": "exception",
     "surfaces": [
       "NpgsqlValueRangesDbContextOptionsBuilderExtensions.UseValueRanges",
@@ -798,7 +815,7 @@
     "oracle": "claim",
     "surfaces": [
       "RangeExtensions.IsAdjacentTo",
-      "RangeSet.IsAdjacentTo"
+      "*RangeSet*.IsAdjacentTo"
     ],
     "heldBy": [
       "DomainBoundaryDivergenceTests",
@@ -814,7 +831,7 @@
     "oracle": "differential",
     "surfaces": [
       "*Range.CompareTo",
-      "RangeSet.CompareTo"
+      "*RangeSet*.CompareTo"
     ],
     "heldBy": [
       "QueryTranslationTests",
@@ -829,7 +846,7 @@
     "oracle": "differential",
     "surfaces": [
       "RangeExtensions.Gap",
-      "RangeSet.Gaps"
+      "*RangeSet*.Gaps"
     ],
     "heldBy": [
       "QueryTranslationTests",
@@ -870,7 +887,7 @@
       "RangeExtensions.DoesNotExtendRightOf",
       "RangeExtensions.DoesNotExtendLeftOf",
       "RangeExtensions.IsAdjacentTo",
-      "RangeSet.IsContainedBy"
+      "*RangeSet*.IsContainedBy"
     ],
     "heldBy": [
       "QueryTranslationTests",
@@ -897,7 +914,7 @@
     "id": "E48-temporal-key-over-mapped-columns",
     "source": "docs/efcore.md#reject-overlapping-rows-with-a-temporal-key-postgresql-18",
     "quote": "`EFCore.ComplexIndexes.PostgreSQL` declares one with `HasTemporalConstraint`, over any range or multirange column this package maps:",
-    "claim": "HasTemporalConstraint over a DateRange, a RangeSet<DateRange, DateOnly> and a TimeRange column, with UseNpgsqlComplexIndexes(), renders UNIQUE (\"RoomId\", \"<column>\" WITHOUT OVERLAPS) in the create script and creates it with EnsureCreated on PostgreSQL 18, which pg_get_constraintdef reads back verbatim.",
+    "claim": "HasTemporalConstraint over a DateRange, a DateRangeSet and a TimeRange column, with UseNpgsqlComplexIndexes(), renders UNIQUE (\"RoomId\", \"<column>\" WITHOUT OVERLAPS) in the create script and creates it with EnsureCreated on PostgreSQL 18, which pg_get_constraintdef reads back verbatim.",
     "oracle": "claim",
     "surfaces": [
       "NpgsqlValueRangesDbContextOptionsBuilderExtensions.UseValueRanges",
@@ -912,12 +929,12 @@
     "id": "E49-temporal-key-rejects-overlap",
     "source": "docs/efcore.md#reject-overlapping-rows-with-a-temporal-key-postgresql-18",
     "quote": "A second booking for the same room whose `Period` overlaps an existing one fails with a `DbUpdateException` wrapping a `PostgresException`. Its `SqlState` is `23P01` and its `ConstraintName` is the constraint's name. Bookings for another room, and adjacent bookings, are saved.",
-    "claim": "Under a temporal key on PostgreSQL 18, a row overlapping an existing row for the same key in a DateRange, RangeSet<DateRange, DateOnly> or TimeRange column fails SaveChanges with DbUpdateException wrapping PostgresException 23P01 naming the constraint; adjacent rows (adjacent multiranges included) and rows for another key are saved.",
+    "claim": "Under a temporal key on PostgreSQL 18, a row overlapping an existing row for the same key in a DateRange, DateRangeSet or TimeRange column fails SaveChanges with DbUpdateException wrapping PostgresException 23P01 naming the constraint; adjacent rows (adjacent multiranges included) and rows for another key are saved.",
     "oracle": "exception",
     "surfaces": [
       "DateRange.CreateFinite",
       "TimeRange.CreateFinite",
-      "RangeSet.From"
+      "*RangeSet*.From"
     ],
     "heldBy": [
       "ComplexIndexesCrossTests"
@@ -979,7 +996,7 @@
     "id": "E54-float8range-custom-type-setup",
     "source": "docs/efcore.md#custom-range-types",
     "quote": "All three also need `EnableUnmappedTypes()` on the Npgsql data source, so Npgsql can send a type it doesn't know by name. The value sets need nothing extra: `Float64Set` is a native `double precision[]` column, and `Float32Set` a native `real[]` column.",
-    "claim": "With HasPostgresRange(\"float8range\", \"double precision\") and EnableUnmappedTypes(), Float64Range maps to float8range, RangeSet<Float64Range, double> to float8multirange and Float64Set and Float64Set<T> to double precision[]; every shape round-trips and the range operators agree with memory. Likewise HasPostgresRange(\"float4range\", \"real\") maps Float32Range to float4range, RangeSet<Float32Range, float> to float4multirange and Float32Set and Float32Set<T> to real[].",
+    "claim": "With HasPostgresRange(\"float8range\", \"double precision\") and EnableUnmappedTypes(), Float64Range maps to float8range, Float64RangeSet to float8multirange and Float64Set and Float64Set<T> to double precision[]; every shape round-trips and the range operators agree with memory. Likewise HasPostgresRange(\"float4range\", \"real\") maps Float32Range to float4range, Float32RangeSet to float4multirange and Float32Set and Float32Set<T> to real[].",
     "oracle": "claim",
     "surfaces": [
       "NpgsqlValueRangesDbContextOptionsBuilderExtensions.UseValueRanges",
@@ -1140,7 +1157,7 @@
     "id": "E64-native-temporal-key-over-mapped-columns",
     "source": "docs/efcore.md#reject-overlapping-rows-with-npgsqls-temporal-keys-postgresql-18",
     "quote": "On EF Core 11, Npgsql declares temporal keys itself, and every range and multirange column this package maps works as the period.",
-    "claim": "HasKey(…).WithoutOverlaps() with SetPostgresVersion(18, 0) over a DateRange, a RangeSet<DateRange, DateOnly>, a TimeRange (custom timerange) and a YearMonthRange column renders PRIMARY KEY (\"RoomId\", \"Period\" WITHOUT OVERLAPS) in the create script and creates it with EnsureCreated on PostgreSQL 18, which pg_get_constraintdef reads back verbatim; for every discovered range type and its RangeSet, the resolved mapping implements INpgsqlRangeTypeMapping and the model passes Npgsql's validation.",
+    "claim": "HasKey(…).WithoutOverlaps() with SetPostgresVersion(18, 0) over a DateRange, a DateRangeSet, a TimeRange (custom timerange) and a YearMonthRange column renders PRIMARY KEY (\"RoomId\", \"Period\" WITHOUT OVERLAPS) in the create script and creates it with EnsureCreated on PostgreSQL 18, which pg_get_constraintdef reads back verbatim; for every discovered range type and its RangeSet, the resolved mapping implements INpgsqlRangeTypeMapping and the model passes Npgsql's validation.",
     "oracle": "claim",
     "surfaces": [
       "NpgsqlValueRangesDbContextOptionsBuilderExtensions.UseValueRanges",
@@ -1148,7 +1165,7 @@
       "DateRange.CreateFinite",
       "TimeRange.CreateFinite",
       "YearMonthRange.CreateFinite",
-      "RangeSet.From"
+      "*RangeSet*.From"
     ],
     "heldBy": [
       "NativeTemporalKeyTests"
@@ -1158,13 +1175,13 @@
     "id": "E65-native-temporal-key-rejects-overlap",
     "source": "docs/efcore.md#reject-overlapping-rows-with-npgsqls-temporal-keys-postgresql-18",
     "quote": "Its `SqlState` is `23P01` and its `ConstraintName` is the key's name. Adjacent bookings, and bookings for another room, are saved.",
-    "claim": "Under Npgsql's WITHOUT OVERLAPS key on PostgreSQL 18, a row overlapping an existing row for the same room in a DateRange, RangeSet<DateRange, DateOnly>, TimeRange or YearMonthRange column fails SaveChanges with DbUpdateException wrapping PostgresException 23P01 whose ConstraintName is the key's name; adjacent rows and rows for another room are saved and read back.",
+    "claim": "Under Npgsql's WITHOUT OVERLAPS key on PostgreSQL 18, a row overlapping an existing row for the same room in a DateRange, DateRangeSet, TimeRange or YearMonthRange column fails SaveChanges with DbUpdateException wrapping PostgresException 23P01 whose ConstraintName is the key's name; adjacent rows and rows for another room are saved and read back.",
     "oracle": "exception",
     "surfaces": [
       "DateRange.CreateFinite",
       "TimeRange.CreateFinite",
       "YearMonthRange.CreateFinite",
-      "RangeSet.From"
+      "*RangeSet*.From"
     ],
     "heldBy": [
       "NativeTemporalKeyTests"
@@ -1225,14 +1242,14 @@
   {
     "id": "E70-bounds-null-for-unbounded-or-empty-in-sql",
     "source": "docs/efcore.md#read-bounds-merge-ranges-and-aggregate",
-    "quote": "**`LowerBound()` and `UpperBound()` return `T?`.** PostgreSQL's `lower` and `upper` return `NULL` for an unbounded or empty range, and the in-memory methods match that. So `== null`, `HasValue` and `??` on a bound select the same rows in a query as in memory, on a range or a `RangeSet` column.",
+    "quote": "**`LowerBound()` and `UpperBound()` return `T?`.** PostgreSQL's `lower` and `upper` return `NULL` for an unbounded or empty range, and the in-memory methods match that. So `== null`, `HasValue` and `??` on a bound select the same rows in a query as in memory, on a range or a range set column.",
     "claim": "In a query over a range or multirange column of any family, LowerBound() and UpperBound() are NULL exactly for the empty range or set and for the unbounded side, as in memory: compared with null, read through HasValue, coalesced with ?? in a filter or a projection, or compared with null after being projected, they select and return what the same expression gives over the rows as loaded.",
     "oracle": "differential",
     "surfaces": [
       "RangeExtensions.LowerBound",
       "RangeExtensions.UpperBound",
-      "RangeSet.LowerBound",
-      "RangeSet.UpperBound"
+      "*RangeSet*.LowerBound",
+      "*RangeSet*.UpperBound"
     ],
     "heldBy": [
       "ExecutedQueryTests",
@@ -1249,7 +1266,7 @@
     "surfaces": [
       "RangeExtensions.Overlaps",
       "RangeExtensions.IsEmpty",
-      "RangeSet.Overlaps",
+      "*RangeSet*.Overlaps",
       "ValueSetExtensions.Contains"
     ],
     "heldBy": [
@@ -1270,8 +1287,8 @@
     "surfaces": [
       "RangeExtensions.LowerBound",
       "RangeExtensions.UpperBound",
-      "RangeSet.LowerBound",
-      "RangeSet.UpperBound"
+      "*RangeSet*.LowerBound",
+      "*RangeSet*.UpperBound"
     ],
     "heldBy": [
       "ExecutedQueryTests",
@@ -1462,11 +1479,11 @@
   {
     "id": "E84-rangeset-count-runs-as-sql",
     "source": "docs/efcore.md#what-runs-where",
-    "quote": "**`Count` on a `RangeSet` counts the same ranges in the database as in memory.** PostgreSQL stores a multirange merged and sorted, as a `RangeSet` holds it, so you can filter and sort by how many separate ranges a row has. A `null` multirange gives `null`.",
+    "quote": "**`Count` on a range set counts the same ranges in the database as in memory.** PostgreSQL stores a multirange merged and sorted, as a range set holds it, so you can filter and sort by how many separate ranges a row has. A `null` multirange gives `null`.",
     "claim": "RangeSet.Count runs as SQL, (SELECT count(*)::int FROM unnest(x) AS vcN(r)) built after EF Core's alias pass inside CASE WHEN x IS NULL THEN NULL, and matches memory on every range type over stored multiranges built from ranges that include the element type's extremes, a NULL multirange column, and the server's Union, Except, Intersect, Complement() and Gaps() away from the extremes, in a filter, its negation, a null test, a final projection and both orderings; without the decorated processor the SQL names the placeholder and PostgreSQL rejects it.",
     "oracle": "differential",
     "surfaces": [
-      "RangeSet.Count"
+      "*RangeSet*.Count"
     ],
     "heldBy": [
       "RangeSetCountTranslationTests",
@@ -1482,7 +1499,7 @@
     "claim": "A multirange the server computes from an operand bounded at the element type's extreme can hold a range memory reads as empty ((,-2147483648) below int.MinValue, (infinity,) past the last date) or keep apart two ranges memory merges across a date extreme, so RangeSet.Count over it can be one more in SQL; a stored multirange counts the same at the extremes.",
     "oracle": "differential",
     "surfaces": [
-      "RangeSet.Count"
+      "*RangeSet*.Count"
     ],
     "heldBy": [
       "RangeSetCountParityTests"
@@ -1506,17 +1523,17 @@
   {
     "id": "E87-exclusive-infinity-bounds-read-as-the-row-loads",
     "source": "docs/efcore.md#rows-written-by-other-tools",
-    "quote": "On a `DateRange` or a `RangeSet` of them, `LowerBound()` gives 0001-01-02 and `UpperBound()` gives 9999-12-30 in the database as in memory. `LowerBoundInclusive()` gives `true`, and `Clamp` clamps to those days.",
-    "claim": "Over a daterange another tool wrote with an exclusive infinity ([x,infinity), (-infinity,x), and the unbounded and doubly infinite forms), and over the server's Except at the extremes, LowerBound(), UpperBound(), LowerBoundInclusive(), UpperBoundInclusive() and Clamp(MinValue/MaxValue/a mid value) in a predicate equal memory's answer for the loaded row on DateRange and RangeSet<DateRange, DateOnly>, and on LocalDateRange and its RangeSet except LowerBound() and Clamp(MinIsoValue) at an exclusive -infinity, which keep LocalDate.MinIsoValue; with the infinity conversions disabled such a row fails to read in a query as it fails to load.",
+    "quote": "On a `DateRange` or a range set of them, `LowerBound()` gives 0001-01-02 and `UpperBound()` gives 9999-12-30 in the database as in memory. `LowerBoundInclusive()` gives `true`, and `Clamp` clamps to those days.",
+    "claim": "Over a daterange another tool wrote with an exclusive infinity ([x,infinity), (-infinity,x), and the unbounded and doubly infinite forms), and over the server's Except at the extremes, LowerBound(), UpperBound(), LowerBoundInclusive(), UpperBoundInclusive() and Clamp(MinValue/MaxValue/a mid value) in a predicate equal memory's answer for the loaded row on DateRange and DateRangeSet, and on LocalDateRange and its RangeSet except LowerBound() and Clamp(MinIsoValue) at an exclusive -infinity, which keep LocalDate.MinIsoValue; with the infinity conversions disabled such a row fails to read in a query as it fails to load.",
     "oracle": "differential",
     "surfaces": [
       "RangeExtensions.LowerBound",
       "RangeExtensions.UpperBound",
       "RangeExtensions.LowerBoundInclusive",
       "RangeExtensions.Clamp",
-      "RangeSet.LowerBound",
-      "RangeSet.UpperBound",
-      "RangeSet.LowerBoundInclusive"
+      "*RangeSet*.LowerBound",
+      "*RangeSet*.UpperBound",
+      "*RangeSet*.LowerBoundInclusive"
     ],
     "heldBy": [
       "ExclusiveInfinityBoundParityTests",
@@ -1528,14 +1545,14 @@
     "id": "E88-yearmonth-upper-bound-compares-as-a-month",
     "source": "docs/efcore.md#store-a-yearmonthrange",
     "quote": "So `r.BillingPeriod.UpperBound() == month` and `r.BillingPeriod.Clamp(month)` compare with a month in a filter as they do in memory. The last month, 9999-12, is stored as `infinity` and reads as 9999-12-01 too.",
-    "claim": "On YearMonthRange and RangeSet<YearMonthRange, YearMonth>, LowerBound(), UpperBound() and Clamp compared with a month by ==, < and > in a filter select the rows memory selects over the loaded rows, for every shape between months including 9999-12, whose upper bound is stored as infinity.",
+    "claim": "On YearMonthRange and YearMonthRangeSet, LowerBound(), UpperBound() and Clamp compared with a month by ==, < and > in a filter select the rows memory selects over the loaded rows, for every shape between months including 9999-12, whose upper bound is stored as infinity.",
     "oracle": "differential",
     "surfaces": [
       "RangeExtensions.UpperBound",
       "RangeExtensions.LowerBound",
       "RangeExtensions.Clamp",
-      "RangeSet.UpperBound",
-      "RangeSet.LowerBound"
+      "*RangeSet*.UpperBound",
+      "*RangeSet*.LowerBound"
     ],
     "heldBy": [
       "YearMonthBoundParityTests",
@@ -1562,7 +1579,7 @@
   {
     "id": "E90-set-to-range-set-runs-as-sql",
     "source": "docs/efcore.md#ask-a-range-question-of-a-set-with-torangeset",
-    "quote": "`ToRangeSet()` runs in the database. You get the `RangeSet` that holds exactly the set's values, with each run of consecutive values merged into one range, as in memory.",
+    "quote": "`ToRangeSet()` runs in the database. You get the range set that holds exactly the set's values, with each run of consecutive values merged into one range, as in memory.",
     "claim": "ToRangeSet() on Int32Set, Int64Set, DateSet, LocalDateSet and YearMonthSet runs as SQL, COALESCE((SELECT range_agg(<range>(vrN.x, vrN.x, '[]')) FROM unnest(set) AS vrN(x) WHERE vrN.x IS NOT NULL), '{}') built after EF Core's alias pass inside CASE WHEN set IS NULL THEN NULL, and matches memory over every subset of six or seven points stored canonical, out of order and twice, and with a NULL element: projected, compared by the server with the multirange memory computed and EF Core stored, counted, under Contains for each point and its neighbours, IsContainedBy, Overlaps and IsEmpty, over a server-computed Union, NULL exactly where a nullable column is, and stored by ExecuteUpdate; a YearMonthSet element spans its month and 9999-12 ends at infinity as a stored YearMonthRange does; without the decorated processor the SQL names the placeholder and no range_agg; the conversions from a RangeSet to a set stay untranslated.",
     "oracle": "differential",
     "surfaces": [
@@ -1595,7 +1612,7 @@
   {
     "id": "E92-custom-range-migrations-need-no-extra-call",
     "source": "docs/efcore.md#use-migrations-with-a-custom-range-type",
-    "quote": "`migrations add` works every time for a `TimeRange`, `Float64Range` or `Float32Range` column, and for a `RangeSet` column of these types.",
+    "quote": "`migrations add` works every time for a `TimeRange`, `Float64Range` or `Float32Range` column, and for a range set column of these types.",
     "claim": "With HasPostgresRange and UseValueRanges() alone, the snapshot `migrations add` scaffolds for a model with a column of a custom range type (TimeRange, Float64Range, Float32Range) or of its RangeSet differs from the model in nothing, as the source and as the target of EF Core's diff, because this package maps the provider's type (NpgsqlRange<T>, NpgsqlRange<T>[]) with the custom range and multirange store type (#561). A column declared as that provider type stores, loads and compares on PostgreSQL 16 and 18. The custom types are discovered from the registry; a built-in range stays Npgsql's mapping.",
     "oracle": "claim",
     "surfaces": [
@@ -1680,7 +1697,7 @@
     "oracle": "metamorphic",
     "surfaces": [
       "*Range.ToString",
-      "RangeSet.ToString",
+      "*RangeSet*.ToString",
       "*Set.ToString"
     ],
     "heldBy": [
@@ -1699,7 +1716,7 @@
     "surfaces": [
       "*Range.Parse",
       "*Range.TryParse",
-      "RangeSet.Parse",
+      "*RangeSet*.Parse",
       "*Set.Parse"
     ],
     "heldBy": [
@@ -1789,13 +1806,13 @@
   {
     "id": "J10-rangeset-multirange-literal",
     "source": "docs/serialization.md#print-a-range-as-a-literal",
-    "quote": "`RangeSet<TRange, T>` prints as a PostgreSQL multirange literal:",
+    "quote": "A range set prints as a PostgreSQL multirange literal:",
     "claim": "RangeSet.ToString() is `{}` for Empty, `{(,)}` for Infinite and `{[1,5],[7,10]}` for two elements, and Parse reads each back to an equal set, normalizing overlapping input.",
     "oracle": "metamorphic",
     "surfaces": [
-      "RangeSet.ToString",
-      "RangeSet.Parse",
-      "RangeSet.TryParse"
+      "*RangeSet*.ToString",
+      "*RangeSet*.Parse",
+      "*RangeSet*.TryParse"
     ],
     "heldBy": [
       "RangeSetParseFormatTests",
@@ -1812,7 +1829,7 @@
     "surfaces": [
       "*Range.Parse",
       "*Range.TryParse",
-      "RangeSet.Parse",
+      "*RangeSet*.Parse",
       "*Set.Parse"
     ],
     "heldBy": [
@@ -1846,7 +1863,7 @@
     "oracle": "metamorphic",
     "surfaces": [
       "*Range.Parse",
-      "RangeSet.Parse",
+      "*RangeSet*.Parse",
       "*Set.Parse",
       "LiteralTypeConverter.*",
       "LiteralTypeConverterBase.*",
@@ -1895,12 +1912,12 @@
   {
     "id": "J16-json-no-registration",
     "source": "docs/serialization.md#what-you-need-to-register",
-    "quote": "Every range type carries its converter as a `[JsonConverter]` attribute. So does each of its five shapes (`Finite`, `UnboundedStart`, …), `RangeSet<TRange, T>` and every value set. So plain `JsonSerializer.Serialize(range)` writes the literal, and an ASP.NET Core host binds request bodies with no setup.",
+    "quote": "Every range type carries its converter as a `[JsonConverter]` attribute. So does each of its five shapes (`Finite`, `UnboundedStart`, …), every range set type and every value set. So plain `JsonSerializer.Serialize(range)` writes the literal, and an ASP.NET Core host binds request bodies with no setup.",
     "claim": "With default JsonSerializerOptions, every range shape (via union, variant, object, inside a RangeSet, as a dictionary key) and every set type serializes exactly as it does under AddRangeConverters() and reads back equal; options.AddRangeConverters() yields byte-identical JSON and calling it twice is harmless.",
     "oracle": "differential",
     "surfaces": [
       "*Range.CreateFinite",
-      "RangeSet.From",
+      "*RangeSet*.From",
       "*Set.From",
       "RangeJsonSerializerOptionsExtensions.AddRangeConverters",
       "RangeJsonConverter.Read",
@@ -1947,12 +1964,12 @@
   {
     "id": "J18-null-roundtrips-distinct-from-empty",
     "source": "docs/serialization.md#round-trip-a-range-through-json",
-    "quote": "`null` round-trips as `null`, in both directions, for every type here: ranges, shapes, `RangeSet` and the value sets.",
+    "quote": "`null` round-trips as `null`, in both directions, for every type here: ranges, shapes, range sets and the value sets.",
     "claim": "A null range, variant, RangeSet or set property writes JSON null and reads back null, while Empty writes `\"empty\"` (or `{}` / `[]`) and reads back Empty; neither becomes the other.",
     "oracle": "metamorphic",
     "surfaces": [
       "*Range.Empty",
-      "RangeSet.Empty",
+      "*RangeSet*.Empty",
       "*Set.Empty"
     ],
     "heldBy": [
@@ -2036,7 +2053,7 @@
     "surfaces": [
       "*Range.Parse",
       "*Range.ToString",
-      "RangeSet.Parse",
+      "*RangeSet*.Parse",
       "RangeJsonConverter.ReadAsPropertyName",
       "RangeJsonConverter.WriteAsPropertyName",
       "RangeSetJsonConverter.ReadAsPropertyName",
@@ -2082,7 +2099,7 @@
     "oracle": "claim",
     "surfaces": [
       "*Range.Parse",
-      "RangeSet.Parse",
+      "*RangeSet*.Parse",
       "*Set.Parse"
     ],
     "heldBy": [
@@ -2195,7 +2212,7 @@
     "oracle": "claim",
     "surfaces": [
       "*Range.CreateFinite",
-      "RangeSet.From",
+      "*RangeSet*.From",
       "*Set.From",
       "*Range.Parse"
     ],
@@ -2251,7 +2268,7 @@
     "surfaces": [
       "*Range.Parse",
       "*Range.TryParse",
-      "RangeSet.Parse",
+      "*RangeSet*.Parse",
       "*Set.Parse",
       "*Set.ParseValue"
     ],
@@ -2374,15 +2391,15 @@
   },
   {
     "id": "M01-rangeset-invariant-on-construction",
-    "source": "docs/ranges.md#rangeset--multirange-support",
-    "quote": "Every way you create a set keeps three rules. The elements are sorted by lower bound, no two of them overlap, and no two are adjacent. To keep those rules, creating a set: - **Drops empty ranges.** - **Merges ranges that overlap or are adjacent.** - **Collapses the set to `RangeSet<TRange, T>.Infinite` when any input is `Infinity`.**",
+    "source": "docs/ranges.md#range-sets--multirange-support",
+    "quote": "Every way you create a set keeps three rules. The elements are sorted by lower bound, no two of them overlap, and no two are adjacent. To keep those rules, creating a set: - **Drops empty ranges.** - **Merges ranges that overlap or are adjacent.** - **Collapses the set to `Infinite` (`Int32RangeSet.Infinite`) when any input is `Infinity`.**",
     "claim": "RangeSet.From over any input yields elements sorted by lower bound, pairwise disjoint and non-adjacent, with empties dropped and an Infinity input yielding the Infinite singleton.",
     "oracle": "metamorphic",
     "surfaces": [
-      "RangeSet.From",
-      "RangeSet.Create",
-      "RangeSet.Infinite",
-      "RangeSet.Empty"
+      "*RangeSet*.From",
+      "*RangeSet*.From",
+      "*RangeSet*.Infinite",
+      "*RangeSet*.Empty"
     ],
     "heldBy": [
       "RangeSetTests",
@@ -2398,7 +2415,7 @@
     "claim": "RangeSet.IsAdjacentTo(range) is true only when the operand abuts the first element's start or the last element's end; touching an interior boundary answers false, as PostgreSQL's multirange -|- does.",
     "oracle": "differential",
     "surfaces": [
-      "RangeSet.IsAdjacentTo"
+      "*RangeSet*.IsAdjacentTo"
     ],
     "heldBy": [
       "RangeSetComparisonTests",
@@ -2413,10 +2430,10 @@
     "claim": "RangeSet.IsStrictlyLeftOf/DoesNotExtendRightOf are decided by the last element and IsStrictlyRightOf/DoesNotExtendLeftOf by the first, matching PostgreSQL's multirange operators.",
     "oracle": "differential",
     "surfaces": [
-      "RangeSet.IsStrictlyLeftOf",
-      "RangeSet.IsStrictlyRightOf",
-      "RangeSet.DoesNotExtendLeftOf",
-      "RangeSet.DoesNotExtendRightOf"
+      "*RangeSet*.IsStrictlyLeftOf",
+      "*RangeSet*.IsStrictlyRightOf",
+      "*RangeSet*.DoesNotExtendLeftOf",
+      "*RangeSet*.DoesNotExtendRightOf"
     ],
     "heldBy": [
       "RangeSetComparisonTests",
@@ -2431,10 +2448,10 @@
     "claim": "A RangeSet of (-∞,5] and [10,+∞) answers IsUnboundedStart() and IsUnboundedEnd() true, Contains(7) false and IsInfinity() false; only RangeSet.Infinite answers IsInfinity() true.",
     "oracle": "claim",
     "surfaces": [
-      "RangeSet.IsInfinity",
-      "RangeSet.IsUnboundedStart",
-      "RangeSet.IsUnboundedEnd",
-      "RangeSet.IsFinite"
+      "*RangeSet*.IsInfinity",
+      "*RangeSet*.IsUnboundedStart",
+      "*RangeSet*.IsUnboundedEnd",
+      "*RangeSet*.IsFinite"
     ],
     "heldBy": [
       "RangeSetComparisonTests",
@@ -2449,10 +2466,10 @@
     "claim": "A RangeSet collection expression yields the same set as From over the same elements; `[]` is the Empty singleton and one containing Infinite is the Infinite singleton; From(IEnumerable) and From(params ReadOnlySpan) over the same ranges produce equal sets with equal hash codes.",
     "oracle": "differential",
     "surfaces": [
-      "RangeSet.Create",
-      "RangeSet.From",
-      "RangeSet.Empty",
-      "RangeSet.Infinite"
+      "*RangeSet*.From",
+      "*RangeSet*.From",
+      "*RangeSet*.Empty",
+      "*RangeSet*.Infinite"
     ],
     "heldBy": [
       "RangeSetTests"
@@ -2461,17 +2478,17 @@
   {
     "id": "M06-readonlylist-and-structural-equality",
     "source": "docs/ranges.md#read-and-compare-sets",
-    "quote": "A set implements `IReadOnlyList<TRange>`. You can enumerate it in lower-bound order, and use `Count` and the indexer. In an EF Core query, `Count` runs as SQL and the indexer runs in memory ([What runs where](efcore.md#what-runs-where)). Sets also have structural equality, including `==` and `!=`. Two sets built from different ranges are equal when they normalize to the same ranges:",
+    "quote": "A set implements `IReadOnlyList<T>` over its range type. You can enumerate it in lower-bound order, and use `Count` and the indexer. In an EF Core query, `Count` runs as SQL and the indexer runs in memory ([What runs where](efcore.md#what-runs-where)). Sets also have structural equality, including `==` and `!=`. Two sets built from different ranges are equal when they normalize to the same ranges:",
     "claim": "Two RangeSets whose inputs normalize to the same elements are Equals, ==, share GetHashCode, enumerate the same elements in lower-bound order and agree on Count and indexer.",
     "oracle": "metamorphic",
     "surfaces": [
-      "RangeSet.Equals",
-      "RangeSet.GetHashCode",
-      "RangeSet.op_Equality",
-      "RangeSet.Count",
-      "RangeSet.GetEnumerator",
-      "RangeSet.op_Inequality",
-      "RangeSet.Item"
+      "*RangeSet*.Equals",
+      "*RangeSet*.GetHashCode",
+      "*RangeSet*.op_Equality",
+      "*RangeSet*.Count",
+      "*RangeSet*.GetEnumerator",
+      "*RangeSet*.op_Inequality",
+      "*RangeSet*.Item"
     ],
     "heldBy": [
       "RangeSetTests",
@@ -2509,7 +2526,7 @@
     "claim": "Sorting a List<TRange> with RangeSet.LowerBoundComparer places UnboundedStart first and, at equal lower values, an inclusive bound before an exclusive one; the result order equals the set's enumeration order.",
     "oracle": "claim",
     "surfaces": [
-      "RangeSet.LowerBoundComparer",
+      "*RangeSet*.LowerBoundComparer",
       "RangeLowerBoundComparer.Compare"
     ],
     "heldBy": [
@@ -2520,10 +2537,10 @@
     "id": "M09-lowerboundcomparer-same-instance",
     "source": "docs/ranges.md#sort-ranges-the-way-a-set-does",
     "quote": "The same instance is also available as `RangeLowerBoundComparer<Int32Range, int>.Instance`.",
-    "claim": "RangeSet<TRange,T>.LowerBoundComparer and RangeLowerBoundComparer<TRange,T>.Instance are the same object reference.",
+    "claim": "Each range set type's LowerBoundComparer (Int32RangeSet.LowerBoundComparer, …) and RangeLowerBoundComparer<TRange,T>.Instance are the same object reference.",
     "oracle": "differential",
     "surfaces": [
-      "RangeSet.LowerBoundComparer",
+      "*RangeSet*.LowerBoundComparer",
       "RangeLowerBoundComparer.Instance"
     ],
     "heldBy": [
@@ -2532,13 +2549,13 @@
   },
   {
     "id": "M10-complement-every-value-not-covered",
-    "source": "docs/ranges.md#rangeset--multirange-support",
+    "source": "docs/ranges.md#range-sets--multirange-support",
     "quote": "// Complement — every value not covered by the set",
     "claim": "For every value v, set.Complement().Contains(v) == !set.Contains(v); Complement of Empty is Infinite, of Infinite is Empty, and Complement is its own inverse.",
     "oracle": "metamorphic",
     "surfaces": [
-      "RangeSet.Complement",
-      "RangeSet.Contains"
+      "*RangeSet*.Complement",
+      "*RangeSet*.Contains"
     ],
     "heldBy": [
       "RangeSetTests",
@@ -2549,17 +2566,17 @@
   },
   {
     "id": "M11-operator-aliases",
-    "source": "docs/ranges.md#rangeset--multirange-support",
+    "source": "docs/ranges.md#range-sets--multirange-support",
     "quote": "// Set operations — single-range and bulk variants, with operator aliases (|, &, -)",
     "claim": "set | x, set & x and set - x (x a range or a set) return sets equal to set.Union(x), set.Intersect(x) and set.Except(x).",
     "oracle": "differential",
     "surfaces": [
-      "RangeSet.op_BitwiseOr",
-      "RangeSet.op_BitwiseAnd",
-      "RangeSet.op_Subtraction",
-      "RangeSet.Union",
-      "RangeSet.Intersect",
-      "RangeSet.Except"
+      "*RangeSet*.op_BitwiseOr",
+      "*RangeSet*.op_BitwiseAnd",
+      "*RangeSet*.op_Subtraction",
+      "*RangeSet*.Union",
+      "*RangeSet*.Intersect",
+      "*RangeSet*.Except"
     ],
     "heldBy": [
       "SmallModelMultirangeOracleTests"
@@ -2572,9 +2589,9 @@
     "claim": "set.Gaps() holds exactly the values of set.Merge() the set does not hold, canonically, for every multirange; a set with fewer than two elements has no gaps.",
     "oracle": "metamorphic",
     "surfaces": [
-      "RangeSet.Gaps",
-      "RangeSet.Merge",
-      "RangeSet.Complement"
+      "*RangeSet*.Gaps",
+      "*RangeSet*.Merge",
+      "*RangeSet*.Complement"
     ],
     "heldBy": [
       "RangeGapTests",
@@ -2590,7 +2607,7 @@
     "claim": "RangeSet.CompareTo gives the sign PostgreSQL's multirange <, = and > give for every pair, and sorts a list of sets as ORDER BY sorts the multirange values; it returns 0 exactly when Equals is true, and is antisymmetric and transitive.",
     "oracle": "differential",
     "surfaces": [
-      "RangeSet.CompareTo"
+      "*RangeSet*.CompareTo"
     ],
     "heldBy": [
       "RangeOrderParityTests",
@@ -2604,9 +2621,9 @@
     "claim": "set.Gaps(window) holds exactly the values of window the set does not hold, canonically, for every multirange and window; an unbounded window keeps its open side where the set leaves it uncovered.",
     "oracle": "metamorphic",
     "surfaces": [
-      "RangeSet.Gaps",
-      "RangeSet.Complement",
-      "RangeSet.Intersect"
+      "*RangeSet*.Gaps",
+      "*RangeSet*.Complement",
+      "*RangeSet*.Intersect"
     ],
     "heldBy": [
       "RangeGapTests",
@@ -2630,7 +2647,7 @@
       "RangeExtensions.DoesNotExtendRightOf",
       "RangeExtensions.DoesNotExtendLeftOf",
       "RangeExtensions.IsAdjacentTo",
-      "RangeSet.IsContainedBy"
+      "*RangeSet*.IsContainedBy"
     ],
     "heldBy": [
       "ShapeMatrixParityTests",
@@ -2665,7 +2682,7 @@
     "oracle": "claim",
     "surfaces": [
       "RangeExtensions.DoesNotExtendRightOf",
-      "RangeSet.DoesNotExtendLeftOf"
+      "*RangeSet*.DoesNotExtendLeftOf"
     ],
     "heldBy": [
       "RangeSetOperandTests",
@@ -2704,16 +2721,66 @@
   },
   {
     "id": "M18-rangeset-refuses-a-null-range",
-    "source": "docs/ranges.md#rangeset--multirange-support",
+    "source": "docs/ranges.md#range-sets--multirange-support",
     "quote": "A `null` range is not an empty range, so it isn't dropped. Creating a set from one throws `ArgumentException`, wherever it stands among the inputs.",
     "claim": "For every range type of both libraries, RangeSet.From over an IEnumerable and over a span, and RangeSet.Create (the collection-expression builder), throw ArgumentException for a null range placed first, after a bounded range, after the empty range or after the infinite one; Union and Except called on a null range throw an ArgumentException too, where each built a set holding null.",
     "oracle": "exception",
     "surfaces": [
-      "RangeSet.From",
-      "RangeSet.Create"
+      "*RangeSet*.From",
+      "*RangeSet*.From"
     ],
     "heldBy": [
       "RangeSetNullContractTests"
+    ]
+  },
+  {
+    "id": "M19-one-range-set-type-per-range",
+    "source": "docs/ranges.md#range-sets--multirange-support",
+    "quote": "Every range type has a range set type of its own, which holds several ranges as one value: `Int32RangeSet` for `Int32Range`, `DateRangeSet` for `DateRange`, and so on.",
+    "claim": "Every range type the two libraries export names exactly one range set type through IRangeSetProducer; that type is sealed, not generic, named <Range>Set, declared beside its range, implements IRangeSet over the range and its element and IRangeSetFactory over itself, and no two ranges share one. Its Empty and Infinite are single instances, and an operation that changes nothing returns the operand it was given.",
+    "oracle": "claim",
+    "surfaces": [
+      "*RangeSet.From",
+      "*RangeSet.Empty",
+      "*RangeSet.Infinite",
+      "IRangeSetOperations.Empty",
+      "IRangeSetOperations.Infinite",
+      "IRangeSetFactory.From"
+    ],
+    "heldBy": [
+      "RangeSetFamilyContractTests"
+    ]
+  },
+  {
+    "id": "M20-set-type-with-no-type-argument",
+    "source": "docs/ranges.md#union-of-two-ranges",
+    "quote": "`Union` returns a range set that holds every value of both ranges. For two `Int32Range`s that is an `Int32RangeSet`, and you write no type argument to get it.",
+    "claim": "a.Union(b) and a.Except(b) on a range or one of its sealed variants compile with no type argument and are typed as the range's own set type; RangeAgg() and RangeIntersectAgg() over a sequence of sets infer the set type from the source.",
+    "oracle": "claim",
+    "surfaces": [
+      "RangeExtensions.Union",
+      "RangeExtensions.Except",
+      "RangeAggregateExtensions.RangeAgg",
+      "RangeAggregateExtensions.RangeIntersectAgg"
+    ],
+    "heldBy": [
+      "RangeSetGenericCodeTests"
+    ]
+  },
+  {
+    "id": "M21-generic-code-over-a-range-set",
+    "source": "docs/ranges.md#write-code-that-works-for-any-range-set",
+    "quote": "`Free` builds a `DateRangeSet` from a `DateRangeSet` and a `DateRange`, and an `InstantRangeSet` from the NodaTime types. You name the three type arguments when you call it, because C# doesn't infer a type argument from a constraint. `IsOpenEnded` and `Either` need none.",
+    "claim": "The three helpers the page shows compile as written: a method generic over TSet, TRange and T constrained on IRangeSetFactory and IRangeSet builds the set type from a set and a range; one taking IRangeSet<TRange, T> infers both type arguments from a set; one constrained on IRangeSetOperations<TSet> infers the set type; and IRangeSetProducer on the range's constraints gives two ranges their set.",
+    "oracle": "claim",
+    "surfaces": [
+      "IRangeSetFactory.Gaps",
+      "IRangeSet.IsUnboundedStart",
+      "IRangeSet.IsUnboundedEnd",
+      "IRangeSetOperations.Union"
+    ],
+    "heldBy": [
+      "RangeSetGenericCodeTests"
     ]
   },
   {
@@ -2988,8 +3055,8 @@
       "RangeExtensions.UpperBound",
       "RangeExtensions.LowerBoundInclusive",
       "RangeExtensions.UpperBoundInclusive",
-      "RangeSet.LowerBound",
-      "RangeSet.UpperBound",
+      "*RangeSet*.LowerBound",
+      "*RangeSet*.UpperBound",
       "*Range+Finite.Start",
       "*Range+Finite.End",
       "*Range+UnboundedStart.End",
@@ -2998,8 +3065,8 @@
       "IFiniteRange.End",
       "IUnboundedStartRange.End",
       "IUnboundedEndRange.Start",
-      "RangeSet.LowerBoundInclusive",
-      "RangeSet.UpperBoundInclusive"
+      "*RangeSet*.LowerBoundInclusive",
+      "*RangeSet*.UpperBoundInclusive"
     ],
     "heldBy": [
       "RangeBoundAccessorTests",
@@ -3034,8 +3101,8 @@
     "oracle": "differential",
     "surfaces": [
       "RangeExtensions.Union",
-      "RangeSet.Count",
-      "RangeSet.Infinite"
+      "*RangeSet*.Count",
+      "*RangeSet*.Infinite"
     ],
     "heldBy": [
       "RangeUnionTests",
@@ -3047,13 +3114,13 @@
   {
     "id": "R17-except-cardinality",
     "source": "docs/ranges.md#subtract-one-range-from-another",
-    "quote": "`Except` removes from the range you call it on every value it shares with `other`. You get a `RangeSet<TRange, T>`, and its number of elements tells you what happened.",
+    "quote": "`Except` removes from the range you call it on every value it shares with `other`. You get a range set, and its number of elements tells you what happened.",
     "claim": "a.Except(b) has 0 elements when b contains a, 2 when b is strictly interior to a, and 1 otherwise, holding exactly the values of a not in b, and equals PostgreSQL's multirange `-`; for every value v exactly one of a.Except(b).Contains(v) and (b.Contains(v) || !a.Contains(v)) holds, with a continuous cut flipping inclusiveness at the boundary.",
     "oracle": "differential",
     "surfaces": [
       "RangeExtensions.Except",
-      "RangeSet.Count",
-      "RangeSet.Contains"
+      "*RangeSet*.Count",
+      "*RangeSet*.Contains"
     ],
     "heldBy": [
       "RangeExceptTests",
@@ -3071,7 +3138,7 @@
     "oracle": "differential",
     "surfaces": [
       "RangeExtensions.Merge",
-      "RangeSet.Merge",
+      "*RangeSet*.Merge",
       "*Range.Empty",
       "*Range.Infinite"
     ],
@@ -3106,13 +3173,13 @@
   {
     "id": "R20-timerange-cannot-cross-midnight",
     "source": "README.md#supported-types",
-    "quote": "**A single `TimeRange` can't cross midnight.** A 22:00–06:00 window is two ranges. A two-element `RangeSet` holds exactly that, and so does its PostgreSQL multirange counterpart.",
+    "quote": "**A single `TimeRange` can't cross midnight.** A 22:00–06:00 window is two ranges. A two-element `TimeRangeSet` holds exactly that, and so does its PostgreSQL multirange counterpart.",
     "claim": "TimeRange.CreateFinite(22:00, 06:00) is Empty (inverted), and the overnight window is RangeSet.From([22:00,24h), [00:00,06:00)) with Count 2 that round-trips as a timemultirange.",
     "oracle": "claim",
     "surfaces": [
       "TimeRange.CreateFinite",
-      "RangeSet.From",
-      "RangeSet.Count"
+      "*RangeSet*.From",
+      "*RangeSet*.Count"
     ],
     "heldBy": [
       "TimeRangeTests",
@@ -3273,7 +3340,7 @@
     "oracle": "claim",
     "surfaces": [
       "*Range.CompareTo",
-      "RangeSet.CompareTo"
+      "*RangeSet*.CompareTo"
     ],
     "heldBy": [
       "RangeCompareToTests",
@@ -3454,7 +3521,7 @@
   {
     "id": "R35-split-pieces-are-the-range",
     "source": "docs/ranges.md#split-a-range-into-pieces",
-    "quote": "The pieces are adjacent and hold exactly the values of the range. So `RangeSet<DateRange, DateOnly>.From(contract.Split(DateRange.Month))` is `{contract}` again.",
+    "quote": "The pieces are adjacent and hold exactly the values of the range. So `DateRangeSet.From(contract.Split(DateRange.Month))` is `{contract}` again.",
     "claim": "For every range type, bounded shape, inclusivity and positive step, RangeSet.From(range.Split(step)) equals RangeSet.From([range]); consecutive pieces are adjacent and strictly ordered; none is empty; piece i starts i steps from the range's start; the last is at most one step long and keeps the range's upper bound; the same holds for the calendar split, whose inner pieces are whole periods, and DateRange and LocalDateRange give the same pieces. A LocalDateTimeRange split by a period whose nanosecond count times n leaves long still reaches the range's end, one step per piece (#255).",
     "oracle": "metamorphic",
     "surfaces": [
@@ -3574,7 +3641,7 @@
     "oracle": "differential",
     "surfaces": [
       "*Range.CompareTo",
-      "RangeSet.CompareTo"
+      "*RangeSet*.CompareTo"
     ],
     "heldBy": [
       "RangeOrderParityTests",
@@ -3606,7 +3673,7 @@
     "oracle": "metamorphic",
     "surfaces": [
       "*Range.CompareTo",
-      "RangeSet.CompareTo"
+      "*RangeSet*.CompareTo"
     ],
     "heldBy": [
       "NonGenericComparableContractTests"
@@ -3620,7 +3687,7 @@
     "oracle": "differential",
     "surfaces": [
       "*Range.CompareTo",
-      "RangeSet.CompareTo"
+      "*RangeSet*.CompareTo"
     ],
     "heldBy": [
       "RangeOrderParityTests"
@@ -3666,7 +3733,7 @@
     "oracle": "differential",
     "surfaces": [
       "*Range.CompareTo",
-      "RangeSet.CompareTo"
+      "*RangeSet*.CompareTo"
     ],
     "heldBy": [
       "RangeOrderParityTests"
@@ -3680,7 +3747,7 @@
     "oracle": "claim",
     "surfaces": [
       "*Range.CompareTo",
-      "RangeSet.CompareTo"
+      "*RangeSet*.CompareTo"
     ],
     "heldBy": [
       "RangeOrderSignContractTests"
@@ -3694,7 +3761,7 @@
     "oracle": "differential",
     "surfaces": [
       "*Range.CompareTo",
-      "RangeSet.CompareTo"
+      "*RangeSet*.CompareTo"
     ],
     "heldBy": [
       "RangeOrderParityTests",
@@ -3722,7 +3789,7 @@
   {
     "id": "R49-predicates-false-for-a-null",
     "source": "docs/ranges.md#ask-questions-about-a-range",
-    "quote": "If the range you call it on, or the range or set you pass, is `null`, a query method returns `false`. That is what the same query returns for a NULL column in the database. The `RangeSet` methods return `false` for a `null` range or set you pass, too.",
+    "quote": "If the range you call it on, or the range or set you pass, is `null`, a query method returns `false`. That is what the same query returns for a NULL column in the database. The range set methods return `false` for a `null` range or set you pass, too.",
     "claim": "For every range type of both libraries, every public bool member of RangeExtensions answers false, without throwing, with null as the range it is called on, as the operand, or both, against every shape and set probe; and every Boolean instance member of RangeSet taking a range or a set answers false for a null operand.",
     "oracle": "claim",
     "surfaces": [
@@ -3730,10 +3797,10 @@
       "RangeExtensions.IsContainedBy",
       "RangeExtensions.Overlaps",
       "RangeExtensions.IsAdjacentTo",
-      "RangeSet.Contains",
-      "RangeSet.IsContainedBy",
-      "RangeSet.Overlaps",
-      "RangeSet.IsAdjacentTo"
+      "*RangeSet*.Contains",
+      "*RangeSet*.IsContainedBy",
+      "*RangeSet*.Overlaps",
+      "*RangeSet*.IsAdjacentTo"
     ],
     "heldBy": [
       "RangeNullPredicateContractTests"
@@ -4362,8 +4429,8 @@
   {
     "id": "T16-walkthrough-range-agg",
     "source": "docs/walkthrough.md#find-the-free-nights",
-    "quote": "`RangeAgg` runs in PostgreSQL as `range_agg`, and you get the room's bookings back as one `RangeSet`:",
-    "claim": "GroupBy(...).Select(g => g.Select(b => b.Period).RangeAgg()) translates to range_agg and loads as a RangeSet<DateRange, DateOnly>.",
+    "quote": "`RangeAgg` runs in PostgreSQL as `range_agg`, and you get the room's bookings back as one range set:",
+    "claim": "GroupBy(...).Select(g => g.Select(b => b.Period).RangeAgg()) translates to range_agg and loads as a DateRangeSet.",
     "oracle": "claim",
     "surfaces": [
       "RangeAggregateExtensions.RangeAgg"
@@ -4375,12 +4442,12 @@
   {
     "id": "T17-walkthrough-adjacent-merge",
     "source": "docs/walkthrough.md#find-the-free-nights",
-    "quote": "A `RangeSet` never holds two ranges that overlap or touch",
+    "quote": "A range set never holds two ranges that overlap or touch",
     "claim": "The range_agg of two adjacent bookings loads as one range, and Except over a window leaves the remaining nights.",
     "oracle": "claim",
     "surfaces": [
-      "RangeSet.Except",
-      "RangeSet.From",
+      "*RangeSet*.Except",
+      "*RangeSet*.From",
       "RangeExtensions.Intersect"
     ],
     "heldBy": [
@@ -4394,7 +4461,7 @@
     "claim": "For a room with no bookings in the window, the availability response writes booked as \"{}\" and free as the whole window, never null.",
     "oracle": "silent-default",
     "surfaces": [
-      "RangeSet.Empty"
+      "*RangeSet*.Empty"
     ],
     "heldBy": [
       "WalkthroughSampleTests"
@@ -4407,10 +4474,24 @@
     "claim": "Except over an UnboundedEnd window leaves an UnboundedEnd last range, written as [2026-07-08,).",
     "oracle": "claim",
     "surfaces": [
-      "RangeSet.Except"
+      "*RangeSet*.Except"
     ],
     "heldBy": [
       "WalkthroughSampleTests"
+    ]
+  },
+  {
+    "id": "T20-walkthrough-two-lines-one-difference",
+    "source": "docs/walkthrough.md#net-10-and-net-11",
+    "quote": "**The two versions are the same code with another type name.** A test fails when they differ in anything else.",
+    "claim": "samples/Bookings holds the code for the 10.x and the 11.x packages under #if NET11_0_OR_GREATER; every such region has both branches, the .NET 10 branch equals the .NET 11 branch once RangeSet<XRange, T> is replaced by XRangeSet, and every block the page marks for one line quotes that branch and is shown for the other line too.",
+    "oracle": "claim",
+    "surfaces": [
+      "*RangeSet.From",
+      "*RangeSet.Empty"
+    ],
+    "heldBy": [
+      "WalkthroughSampleConventionTests"
     ]
   },
   {
@@ -4426,7 +4507,7 @@
       "Float64Range.Parse",
       "Float64Set.From",
       "Float64Set.Parse",
-      "RangeSet.Parse",
+      "*RangeSet*.Parse",
       "RangeSetJsonConverter.Read"
     ],
     "heldBy": [
@@ -4445,7 +4526,7 @@
       "Float64Range.CreateFinite",
       "RangeExtensions.Contains",
       "RangeExtensions.Clamp",
-      "RangeSet.Contains",
+      "*RangeSet*.Contains",
       "ValueSetExtensions.Contains",
       "ValueSetExtensions.Add",
       "ValueSetExtensions.Remove"

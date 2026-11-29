@@ -41,14 +41,15 @@ public sealed class LiteralProviderContractTests
             Reflect.InvokeGeneric(typeof(LiteralProviderContractTests), nameof(AssertRangeShapes), rangeType, elementType);
     }
 
-    private static void AssertRangeShapes<TRange, T>()
+    private static void AssertRangeShapes<TRange, T, TSet>()
+        where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
         where TRange : IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
     {
         foreach (var range in RangeProbes.Shapes<TRange, T>())
         {
             var literal = ((IFormattable)range).ToString(null, CultureInfo.InvariantCulture);
-            var set     = RangeSet<TRange, T>.From([range]);
+            var set     = TSet.From([range]);
             var setText = set.ToString(null, CultureInfo.InvariantCulture);
             var label   = $"{typeof(TRange).Name}.{range.GetType().Name} {literal}";
 
@@ -69,7 +70,7 @@ public sealed class LiteralProviderContractTests
                 Assert.AreEqual(range, TRange.Parse(literal.AsSpan(), provider),
                     $"{label}: Parse(span, {provider.Name}) read a different range.");
 
-                Assert.AreEqual(set, RangeSet<TRange, T>.Parse(setText, provider),
+                Assert.AreEqual(set, StringOverloads.Parse<TSet>(setText, provider),
                     $"{label} as RangeSet: Parse(literal, {provider.Name}) read a different set.");
             }
         }

@@ -12,14 +12,16 @@ using NpgsqlTypes;
 namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Storage;
 
 /// <summary>
-/// Maps a <see cref="RangeSet{TRange,T}"/> to its PostgreSQL multirange column
+/// Maps a range set type to its PostgreSQL multirange column
 /// (e.g. <c>datemultirange</c>), converting through an <see cref="NpgsqlRange{T}"/> array
-/// at the provider boundary. Reads re-normalize through <see cref="RangeSet{TRange,T}.From(IEnumerable{TRange})"/>,
+/// at the provider boundary. Reads re-normalize through the set type's <c>From</c>,
 /// so the set invariant holds regardless of what the database returns.
 /// </summary>
+/// <typeparam name="TSet">The range set type, e.g. <c>DateRangeSet</c>.</typeparam>
 /// <typeparam name="TRange">The range type the set is composed of.</typeparam>
 /// <typeparam name="T">The element type of the ranges.</typeparam>
-internal sealed class ValueRangeSetTypeMapping<TRange, T> : RelationalTypeMapping, IStoreTextMapping<RangeSet<TRange, T>>, INpgsqlRangeTypeMapping
+internal sealed class ValueRangeSetTypeMapping<TSet, TRange, T> : RelationalTypeMapping, IStoreTextMapping<TSet>, INpgsqlRangeTypeMapping
+    where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
     where TRange : class, IRangeFactory<TRange, T>, IRange<T>
     where T : struct, IComparable<T>, IEquatable<T>
 {
@@ -27,18 +29,18 @@ internal sealed class ValueRangeSetTypeMapping<TRange, T> : RelationalTypeMappin
     private readonly Func<T, string?>? _infinityText;
 
     /// <param name="storeType">The PostgreSQL type, e.g. <c>tsrange</c>.</param>
-    /// <param name="toStore">A bound as the store holds it — see <see cref="RangeTypeDefinition{TRange,T}"/>.</param>
+    /// <param name="toStore">A bound as the store holds it — see <see cref="RangeTypeDefinition{TRange,T,TSet}"/>.</param>
     /// <param name="infinityText"><c>-infinity</c> / <c>infinity</c> for a bound Npgsql maps to it.</param>
     internal ValueRangeSetTypeMapping(string storeType, Func<T, T>? toStore, Func<T, string?>? infinityText)
         : base(new RelationalTypeMappingParameters(
                    new CoreTypeMappingParameters(
-                       typeof(RangeSet<TRange, T>),
-                       new ValueConverter<RangeSet<TRange, T>, NpgsqlRange<T>[]>(
+                       typeof(TSet),
+                       new ValueConverter<TSet, NpgsqlRange<T>[]>(
                            model => RangeProviderConversion.ToProvider(model, toStore),
-                           provider => RangeProviderConversion.SetFromProvider<TRange, T>(provider)),
-                       new ImmutableValueComparer<RangeSet<TRange, T>>(),
-                       new ImmutableValueComparer<RangeSet<TRange, T>>(),
-                       jsonValueReaderWriter: LiteralJsonValueReaderWriter<RangeSet<TRange, T>>.Instance),
+                           provider => RangeProviderConversion.SetFromProvider<TSet, TRange, T>(provider)),
+                       new ImmutableValueComparer<TSet>(),
+                       new ImmutableValueComparer<TSet>(),
+                       jsonValueReaderWriter: LiteralJsonValueReaderWriter<TSet>.Instance),
                    storeType))
     {
         _toStore      = toStore;
@@ -54,7 +56,7 @@ internal sealed class ValueRangeSetTypeMapping<TRange, T> : RelationalTypeMappin
 
     /// <inheritdoc />
     protected override RelationalTypeMapping Clone(RelationalTypeMappingParameters parameters)
-        => new ValueRangeSetTypeMapping<TRange, T>(parameters, _toStore, _infinityText);
+        => new ValueRangeSetTypeMapping<TSet, TRange, T>(parameters, _toStore, _infinityText);
 
     /// <summary>
     /// The same column mapped as the provider's own type, an <see cref="NpgsqlRange{T}"/> array with no
@@ -62,7 +64,7 @@ internal sealed class ValueRangeSetTypeMapping<TRange, T> : RelationalTypeMappin
     /// copied element by element, where EF Core's default for an array is the reference.
     /// </summary>
     internal RelationalTypeMapping ForProviderType()
-        => new ValueRangeSetTypeMapping<TRange, T>(
+        => new ValueRangeSetTypeMapping<TSet, TRange, T>(
             new RelationalTypeMappingParameters(
                 new CoreTypeMappingParameters(
                     typeof(NpgsqlRange<T>[]),
@@ -80,7 +82,7 @@ internal sealed class ValueRangeSetTypeMapping<TRange, T> : RelationalTypeMappin
 
         if (parameter is not NpgsqlParameter npgsqlParameter) return;
 
-        if (npgsqlParameter.Value is RangeSet<TRange, T> model)
+        if (npgsqlParameter.Value is TSet model)
             npgsqlParameter.Value = RangeProviderConversion.ToProvider(model, _toStore);
 
         npgsqlParameter.DataTypeName = StoreType;
@@ -89,11 +91,11 @@ internal sealed class ValueRangeSetTypeMapping<TRange, T> : RelationalTypeMappin
     /// <inheritdoc />
     protected override string GenerateNonNullSqlLiteral(object value)
     {
-        // RangeSet prints PostgreSQL multirange literals itself, e.g. {[1,3],[5,7]}.
+        // A range set prints PostgreSQL multirange literals itself, e.g. {[1,3],[5,7]}.
         var set = value switch
                   {
-                      RangeSet<TRange, T> model => model,
-                      NpgsqlRange<T>[] provider => RangeProviderConversion.SetFromProvider<TRange, T>(provider),
+                      TSet model => model,
+                      NpgsqlRange<T>[] provider => RangeProviderConversion.SetFromProvider<TSet, TRange, T>(provider),
                       _ => throw new InvalidOperationException(
                                $"Cannot generate a '{StoreType}' SQL literal for a value of type '{value.GetType()}'.")
                   };
@@ -108,18 +110,18 @@ internal sealed class ValueRangeSetTypeMapping<TRange, T> : RelationalTypeMappin
     /// truncated to the store's microsecond, the extremes as <c>infinity</c>, the range rebuilt so it
     /// collapses or merges as the server would (<see cref="RangeStoreText"/>).
     /// </summary>
-    public string FormatStoreText(RangeSet<TRange, T> value)
+    public string FormatStoreText(TSet value)
         => _toStore is null && _infinityText is null
                ? value.ToString(null, System.Globalization.CultureInfo.InvariantCulture)
-               : RangeStoreText.Format(value, _toStore ?? (static bound => bound), _infinityText ?? (static _ => null));
+               : RangeStoreText.Format<TSet, TRange, T>(value, _toStore ?? (static bound => bound), _infinityText ?? (static _ => null));
 
     /// <inheritdoc />
-    public RangeSet<TRange, T> ParseStoreText(string text)
-        => RangeSet<TRange, T>.Parse(text, System.Globalization.CultureInfo.InvariantCulture);
+    public TSet ParseStoreText(string text)
+        => TSet.Parse(text, System.Globalization.CultureInfo.InvariantCulture);
 
     // Npgsql 11 accepts a WITHOUT OVERLAPS key or a PERIOD foreign key only over a mapping that implements
     // INpgsqlRangeTypeMapping; it checks the mapping, not the store type name (#150). The comparer it asks for
-    // orders key values in the update pipeline. Every range type and RangeSet is already IComparable<T> in
+    // orders key values in the update pipeline. Every range type and range set is already IComparable<T> in
     // PostgreSQL's order, so EF's default applies and none is supplied. Npgsql reads the interface nowhere else.
     IComparer? INpgsqlRangeTypeMapping.CreateCurrentValueComparer(Type clrType) => null;
 }

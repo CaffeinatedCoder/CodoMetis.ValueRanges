@@ -52,7 +52,8 @@ public sealed class RangeLiteralGrammarContractTests
         Assert.IsEmpty(failures, "A range literal is read differently from PostgreSQL's range_in:\n" + string.Join("\n", failures));
     }
 
-    private static IEnumerable<string> Failures<TRange, T>()
+    private static IEnumerable<string> Failures<TRange, T, TSet>()
+        where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
         where TRange : IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
     {
@@ -128,7 +129,7 @@ public sealed class RangeLiteralGrammarContractTests
             Expect<FormatException>(label, "TypeConverter",
                 () => (TRange)TypeDescriptor.GetConverter(typeof(TRange)).ConvertFromInvariantString(literal)!);
             Expect<FormatException>(label, "RangeSet.Parse",
-                () => RangeSet<TRange, T>.Parse($"{{[{lo},{hi}),{literal}}}", CultureInfo.InvariantCulture));
+                () => StringOverloads.Parse<TSet>($"{{[{lo},{hi}),{literal}}}", CultureInfo.InvariantCulture));
         }
 
         void Expect<TException>(string label, string path, Func<object> read) where TException : Exception
@@ -156,8 +157,8 @@ public sealed class RangeLiteralGrammarContractTests
                 if (!Equals(actual, expected))
                     failures.Add($"  {label}: Parse read {actual}, expected {expected}.");
 
-                var set = RangeSet<TRange, T>.Parse($"{{{literal}}}", CultureInfo.InvariantCulture);
-                if (!Equals(set, RangeSet<TRange, T>.From([expected])))
+                var set = StringOverloads.Parse<TSet>($"{{{literal}}}", CultureInfo.InvariantCulture);
+                if (!Equals(set, TSet.From([expected])))
                     failures.Add($"  {label}: RangeSet.Parse read {set}, expected {{{expected}}}.");
             }
             catch (FormatException ex)

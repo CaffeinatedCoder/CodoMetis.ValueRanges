@@ -53,20 +53,20 @@ public sealed class RangeBridgeParityTests
     private static readonly YearMonth FirstMonth = LocalDate.MinIsoValue.ToYearMonth();
 
     [TestMethod]
-    public Task Int32Set_BridgesAsMemoryDoes() => Sweep<Int32Set, Int32Range, int>(
+    public Task Int32Set_BridgesAsMemoryDoes() => Sweep<Int32Set, Int32Range, int, Int32RangeSet>(
         "integer[]", [int.MinValue, int.MinValue + 1, -1, 0, 1, int.MaxValue - 1], Invariant);
 
     [TestMethod]
-    public Task Int64Set_BridgesAsMemoryDoes() => Sweep<Int64Set, Int64Range, long>(
+    public Task Int64Set_BridgesAsMemoryDoes() => Sweep<Int64Set, Int64Range, long, Int64RangeSet>(
         "bigint[]", [long.MinValue, long.MinValue + 1, 0, 1, 3, long.MaxValue - 1], Invariant);
 
     [TestMethod]
-    public Task DateSet_BridgesAsMemoryDoes() => Sweep<DateSet, DateRange, DateOnly>(
+    public Task DateSet_BridgesAsMemoryDoes() => Sweep<DateSet, DateRange, DateOnly, DateRangeSet>(
         "date[]", [new(1, 1, 2), new(1, 1, 3), new(2024, 2, 28), new(2024, 2, 29), new(2024, 3, 1), new(9999, 12, 30)],
         day => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
 
     [TestMethod]
-    public Task LocalDateSet_BridgesAsMemoryDoes() => Sweep<LocalDateSet, LocalDateRange, LocalDate>(
+    public Task LocalDateSet_BridgesAsMemoryDoes() => Sweep<LocalDateSet, LocalDateRange, LocalDate, LocalDateRangeSet>(
         "date[]", [new(1, 1, 1), new(1, 1, 2), new(2024, 2, 28), new(2024, 2, 29), new(2024, 3, 1), new(9999, 12, 30)],
         LocalDatePattern.Iso.Format);
 
@@ -75,7 +75,7 @@ public sealed class RangeBridgeParityTests
     /// <c>infinity</c> as a stored <c>YearMonthRange</c> does, alone and merged with 9999-11.
     /// </summary>
     [TestMethod]
-    public Task YearMonthSet_BridgesAsMemoryDoes() => Sweep<YearMonthSet, YearMonthRange, YearMonth>(
+    public Task YearMonthSet_BridgesAsMemoryDoes() => Sweep<YearMonthSet, YearMonthRange, YearMonth, YearMonthRangeSet>(
         "date[]", [new(1, 1), new(1, 2), new(2024, 11), new(2024, 12), new(2025, 1), new(9999, 11), new(9999, 12)],
         month => LocalDatePattern.Iso.Format(month.OnDayOfMonth(1)));
 
@@ -107,28 +107,29 @@ public sealed class RangeBridgeParityTests
     [TestMethod]
     public async Task TheLargestInteger_RaisesOutOfRange_AsSavingMemorysResultDoes()
     {
-        await Raises<Int32Set, Int32Range, int>("integer[]", int.MaxValue, int.MaxValue - 1, Invariant);
-        await Raises<Int64Set, Int64Range, long>("bigint[]", long.MaxValue, long.MaxValue - 1, Invariant);
+        await Raises<Int32Set, Int32Range, int, Int32RangeSet>("integer[]", int.MaxValue, int.MaxValue - 1, Invariant);
+        await Raises<Int64Set, Int64Range, long, Int64RangeSet>("bigint[]", long.MaxValue, long.MaxValue - 1, Invariant);
 
-        static async Task Raises<TSet, TRange, T>(string arrayType, T max, T below, Func<T, string> literal)
+        static async Task Raises<TSet, TRange, T, TRanges>(string arrayType, T max, T below, Func<T, string> literal)
             where TSet : class, IValueSetFactory<TSet, T>, IValueSet<T>
             where TRange : class, IRange<T>, IRangeFactory<TRange, T>
+            where TRanges : class, IRangeSetFactory<TRanges, TRange, T>, IRangeSet<TRange, T>
             where T : struct, IComparable<T>, IEquatable<T>
         {
-            var harness = await Harness<TSet, TRange, T>.Create(arrayType, literal);
+            var harness = await Harness<TSet, TRange, T, TRanges>.Create(arrayType, literal);
             await harness.InsertRaw(1, [max], stored: null);
             await harness.InsertRaw(2, [below], stored: null);
 
             await using var context = harness.Context();
             var atMax = await Assert.ThrowsExactlyAsync<PostgresException>(
-                () => context.Rows.Where(harness.Rewrite<bool>(r => r.Id == 1 && Bridge<TSet, TRange, T>(r.Set).Contains(below))).AnyAsync());
+                () => context.Rows.Where(harness.Rewrite<bool>(r => r.Id == 1 && Bridge<TSet, TRange, T, TRanges>(r.Set).Contains(below))).AnyAsync());
             Assert.AreEqual("22003", atMax.SqlState, atMax.MessageText);
 
-            Assert.IsTrue(await context.Rows.Where(harness.Rewrite<bool>(r => r.Id == 2 && Bridge<TSet, TRange, T>(r.Set).Contains(below))).AnyAsync(),
+            Assert.IsTrue(await context.Rows.Where(harness.Rewrite<bool>(r => r.Id == 2 && Bridge<TSet, TRange, T, TRanges>(r.Set).Contains(below))).AnyAsync(),
                           $"{typeof(TSet).Name} {{{below}}}: one below the maximum bridges");
 
             // What memory returns can't be saved either, which is why the error is the answer.
-            context.Rows.Add(new BridgeRow<TSet, TRange, T> { Id = 3, Set = TSet.From([max]), Stored = harness.InMemory(TSet.From([max])) });
+            context.Rows.Add(new BridgeRow<TSet, TRange, T, TRanges> { Id = 3, Set = TSet.From([max]), Stored = harness.InMemory(TSet.From([max])) });
             var saving = await Assert.ThrowsExactlyAsync<DbUpdateException>(() => context.SaveChangesAsync());
             Assert.AreEqual("22003", (saving.InnerException as PostgresException)?.SqlState, saving.InnerException?.Message);
 
@@ -147,35 +148,36 @@ public sealed class RangeBridgeParityTests
     public async Task ADateAtAnExtreme_IsTheStoredSentinel_AndStaysApartFromItsNeighbourUntilRead()
     {
         // LocalDate.MinIsoValue has no neighbour PostgreSQL can hold (4714 BC is its first date).
-        await Extremes<DateSet, DateRange, DateOnly>(
+        await Extremes<DateSet, DateRange, DateOnly, DateRangeSet>(
             day => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             alone: [[DateOnly.MaxValue], [DateOnly.MinValue], [DateOnly.MinValue, new(2024, 2, 29), DateOnly.MaxValue]],
             beside: [[new(9999, 12, 30), DateOnly.MaxValue], [DateOnly.MinValue, new(1, 1, 2)]]);
-        await Extremes<LocalDateSet, LocalDateRange, LocalDate>(
+        await Extremes<LocalDateSet, LocalDateRange, LocalDate, LocalDateRangeSet>(
             LocalDatePattern.Iso.Format,
             alone: [[LocalDate.MaxIsoValue], [LocalDate.MinIsoValue], [LocalDate.MinIsoValue, new(2024, 2, 29), LocalDate.MaxIsoValue]],
             beside: [[new(9999, 12, 30), LocalDate.MaxIsoValue]]);
 
-        static async Task Extremes<TSet, TRange, T>(Func<T, string> literal, T[][] alone, T[][] beside)
+        static async Task Extremes<TSet, TRange, T, TRanges>(Func<T, string> literal, T[][] alone, T[][] beside)
             where TSet : class, IValueSetFactory<TSet, T>, IValueSet<T>
             where TRange : class, IRange<T>, IRangeFactory<TRange, T>
+            where TRanges : class, IRangeSetFactory<TRanges, TRange, T>, IRangeSet<TRange, T>
             where T : struct, IComparable<T>, IEquatable<T>
         {
-            var harness = await Harness<TSet, TRange, T>.Create("date[]", literal);
+            var harness = await Harness<TSet, TRange, T, TRanges>.Create("date[]", literal);
             var sets    = alone.Concat(beside).Select(values => TSet.From(values)).ToList();
             await using (var seed = harness.Context())
             {
-                seed.Rows.AddRange(sets.Select((set, i) => new BridgeRow<TSet, TRange, T> { Id = i + 1, Set = set, Stored = harness.InMemory(set) }));
+                seed.Rows.AddRange(sets.Select((set, i) => new BridgeRow<TSet, TRange, T, TRanges> { Id = i + 1, Set = set, Stored = harness.InMemory(set) }));
                 await seed.SaveChangesAsync();
             }
 
             await using var context = harness.Context();
             var name      = typeof(TSet).Name;
-            var projected = await context.Rows.Select(harness.Rewrite<Pair<RangeSet<TRange, T>>>(
-                r => new Pair<RangeSet<TRange, T>> { Id = r.Id, Value = Bridge<TSet, TRange, T>(r.Set) })).ToDictionaryAsync(p => p.Id, p => p.Value);
+            var projected = await context.Rows.Select(harness.Rewrite<Pair<TRanges>>(
+                r => new Pair<TRanges> { Id = r.Id, Value = Bridge<TSet, TRange, T, TRanges>(r.Set) })).ToDictionaryAsync(p => p.Id, p => p.Value);
             var counted = await context.Rows.Select(harness.Rewrite<Pair<int>>(
-                r => new Pair<int> { Id = r.Id, Value = Bridge<TSet, TRange, T>(r.Set).Count })).ToDictionaryAsync(p => p.Id, p => p.Value);
-            var equal = (await context.Rows.Where(harness.Rewrite<bool>(r => Bridge<TSet, TRange, T>(r.Set) == r.Stored)).Select(r => r.Id).ToListAsync()).ToHashSet();
+                r => new Pair<int> { Id = r.Id, Value = Bridge<TSet, TRange, T, TRanges>(r.Set).Count })).ToDictionaryAsync(p => p.Id, p => p.Value);
+            var equal = (await context.Rows.Where(harness.Rewrite<bool>(r => Same(Bridge<TSet, TRange, T, TRanges>(r.Set), r.Stored))).Select(r => r.Id).ToListAsync()).ToHashSet();
 
             for (var i = 0; i < sets.Count; i++)
             {
@@ -183,7 +185,7 @@ public sealed class RangeBridgeParityTests
                 Assert.AreEqual(memory, projected[id], $"{name} {sets[i]}: the loaded value");
                 foreach (var value in sets[i].Values)
                 {
-                    Assert.IsTrue(await context.Rows.Where(harness.Rewrite<bool>(r => r.Id == id && Bridge<TSet, TRange, T>(r.Set).Contains(value))).AnyAsync(),
+                    Assert.IsTrue(await context.Rows.Where(harness.Rewrite<bool>(r => r.Id == id && Bridge<TSet, TRange, T, TRanges>(r.Set).Contains(value))).AnyAsync(),
                                   $"{name} {sets[i]}: Contains({value})");
                 }
 
@@ -213,11 +215,11 @@ public sealed class RangeBridgeParityTests
     [TestMethod]
     public async Task TheFirstMonth_KeepsARange_AndDoesNotLoad_AsSavingMemorysResultDoesNotSave()
     {
-        var harness = await Harness<YearMonthSet, YearMonthRange, YearMonth>.Create("date[]", month => LocalDatePattern.Iso.Format(month.OnDayOfMonth(1)));
+        var harness = await Harness<YearMonthSet, YearMonthRange, YearMonth, YearMonthRangeSet>.Create("date[]", month => LocalDatePattern.Iso.Format(month.OnDayOfMonth(1)));
         var sets    = new[] { YearMonthSet.From(FirstMonth), YearMonthSet.From(FirstMonth, new YearMonth(1, 1), new YearMonth(1, 2)) };
         await using (var seed = harness.Context())
         {
-            seed.Rows.AddRange(sets.Select((set, i) => new BridgeRow<YearMonthSet, YearMonthRange, YearMonth> { Id = i + 1, Set = set }));
+            seed.Rows.AddRange(sets.Select((set, i) => new BridgeRow<YearMonthSet, YearMonthRange, YearMonth, YearMonthRangeSet> { Id = i + 1, Set = set }));
             await seed.SaveChangesAsync();
         }
 
@@ -236,7 +238,7 @@ public sealed class RangeBridgeParityTests
                 () => context.Rows.Where(r => r.Id == id).Select(r => r.Set.ToRangeSet()).SingleAsync(), $"{sets[i]}: loading the bridged value");
         }
 
-        context.Rows.Add(new BridgeRow<YearMonthSet, YearMonthRange, YearMonth> { Id = 9, Stored = sets[0].ToRangeSet() });
+        context.Rows.Add(new BridgeRow<YearMonthSet, YearMonthRange, YearMonth, YearMonthRangeSet> { Id = 9, Stored = sets[0].ToRangeSet() });
         var saving = await Assert.ThrowsExactlyAsync<DbUpdateException>(() => context.SaveChangesAsync());
         Assert.AreEqual("22008", (saving.InnerException as PostgresException)?.SqlState, saving.InnerException?.Message);
 
@@ -249,14 +251,15 @@ public sealed class RangeBridgeParityTests
 
     private static string Invariant<T>(T value) where T : IFormattable => value.ToString(null, CultureInfo.InvariantCulture);
 
-    private static async Task Sweep<TSet, TRange, T>(string arrayType, T[] points, Func<T, string> literal, [System.Runtime.CompilerServices.CallerMemberName] string method = "")
+    private static async Task Sweep<TSet, TRange, T, TRanges>(string arrayType, T[] points, Func<T, string> literal, [System.Runtime.CompilerServices.CallerMemberName] string method = "")
         where TSet : class, IValueSetFactory<TSet, T>, IValueSet<T>
         where TRange : class, IRange<T>, IRangeFactory<TRange, T>
+        where TRanges : class, IRangeSetFactory<TRanges, TRange, T>, IRangeSet<TRange, T>
         where T : struct, IComparable<T>, IEquatable<T>
     {
         ContainerLifecycle.RequireServer();
         var name    = typeof(TSet).Name;
-        var harness = await Harness<TSet, TRange, T>.Create(arrayType, literal);
+        var harness = await Harness<TSet, TRange, T, TRanges>.Create(arrayType, literal);
 
         // Every subset of the points, and the multirange memory bridges each to.
         var subsets  = Enumerable.Range(0, 1 << points.Length).Select(mask => points.Where((_, bit) => (mask & 1 << bit) != 0).ToArray()).ToList();
@@ -267,7 +270,7 @@ public sealed class RangeBridgeParityTests
         {
             for (var i = 0; i < subsets.Count; i++)
             {
-                seed.Rows.Add(new BridgeRow<TSet, TRange, T>
+                seed.Rows.Add(new BridgeRow<TSet, TRange, T, TRanges>
                 {
                     Id       = i + 1,
                     Set      = TSet.From(subsets[i]),
@@ -302,7 +305,7 @@ public sealed class RangeBridgeParityTests
                 failures.Add($"{name} {Row(row.Id)}: loaded as {row.Set}");
         }
 
-        async Task Values<TValue>(string call, Expression<Func<BridgeRow<TSet, TRange, T>, Pair<TValue>>> projection, Func<int, TValue> memory)
+        async Task Values<TValue>(string call, Expression<Func<BridgeRow<TSet, TRange, T, TRanges>, Pair<TValue>>> projection, Func<int, TValue> memory)
         {
             try
             {
@@ -321,7 +324,7 @@ public sealed class RangeBridgeParityTests
             }
         }
 
-        async Task Selects(string call, Expression<Func<BridgeRow<TSet, TRange, T>, bool>> predicate, Func<int, bool> memory)
+        async Task Selects(string call, Expression<Func<BridgeRow<TSet, TRange, T, TRanges>, bool>> predicate, Func<int, bool> memory)
         {
             try
             {
@@ -336,49 +339,49 @@ public sealed class RangeBridgeParityTests
         }
 
         // -- Over the required column --
-        await Values("Select(ToRangeSet())", r => new Pair<RangeSet<TRange, T>> { Id = r.Id, Value = Bridge<TSet, TRange, T>(r.Set) }, id => expected[Subset(id)]);
-        await Values("Select(ToRangeSet().Count)", r => new Pair<int> { Id = r.Id, Value = Bridge<TSet, TRange, T>(r.Set).Count }, id => expected[Subset(id)].Count);
-        await Selects("Where(ToRangeSet() == Stored)", r => Bridge<TSet, TRange, T>(r.Set) == r.Stored, _ => true);
-        await Selects("Where(ToRangeSet() != Stored)", r => Bridge<TSet, TRange, T>(r.Set) != r.Stored, _ => false);
-        await Selects("Where(ToRangeSet().IsEmpty())", r => Bridge<TSet, TRange, T>(r.Set).IsEmpty(), id => expected[Subset(id)].IsEmpty());
+        await Values("Select(ToRangeSet())", r => new Pair<TRanges> { Id = r.Id, Value = Bridge<TSet, TRange, T, TRanges>(r.Set) }, id => expected[Subset(id)]);
+        await Values("Select(ToRangeSet().Count)", r => new Pair<int> { Id = r.Id, Value = Bridge<TSet, TRange, T, TRanges>(r.Set).Count }, id => expected[Subset(id)].Count);
+        await Selects("Where(ToRangeSet() == Stored)", r => Same(Bridge<TSet, TRange, T, TRanges>(r.Set), r.Stored), _ => true);
+        await Selects("Where(ToRangeSet() != Stored)", r => Differ(Bridge<TSet, TRange, T, TRanges>(r.Set), r.Stored), _ => false);
+        await Selects("Where(ToRangeSet().IsEmpty())", r => Bridge<TSet, TRange, T, TRanges>(r.Set).IsEmpty(), id => expected[Subset(id)].IsEmpty());
 
         // Each point, and the value on either side of it where the store can hold one.
         var probes = points.SelectMany(point => new[] { TRange.PreviousValueBefore(point), point, TRange.NextValueAfter(point) })
                            .OfType<T>().Distinct().Where(harness.Storable).ToList();
         foreach (var probe in probes)
-            await Selects($"Where(ToRangeSet().Contains({literal(probe)}))", r => Bridge<TSet, TRange, T>(r.Set).Contains(probe), id => expected[Subset(id)].Contains(probe));
+            await Selects($"Where(ToRangeSet().Contains({literal(probe)}))", r => Bridge<TSet, TRange, T, TRanges>(r.Set).Contains(probe), id => expected[Subset(id)].Contains(probe));
 
         var window = TRange.CreateFinite(points[1], points[^2], true, true);
-        await Selects($"Where(ToRangeSet().IsContainedBy({window}))", r => Bridge<TSet, TRange, T>(r.Set).IsContainedBy(window), id => expected[Subset(id)].IsContainedBy(window));
+        await Selects($"Where(ToRangeSet().IsContainedBy({window}))", r => Bridge<TSet, TRange, T, TRanges>(r.Set).IsContainedBy(window), id => expected[Subset(id)].IsContainedBy(window));
         var others = expected[subsets.Count / 3];
-        await Selects($"Where(ToRangeSet().Overlaps({others}))", r => Bridge<TSet, TRange, T>(r.Set).Overlaps(others), id => expected[Subset(id)].Overlaps(others));
+        await Selects($"Where(ToRangeSet().Overlaps({others}))", r => Bridge<TSet, TRange, T, TRanges>(r.Set).Overlaps(others), id => expected[Subset(id)].Overlaps(others));
 
         // -- Over a set the server computes: range_agg merges whatever its order and repeats --
         var extra = TSet.From([points[0], points[^1]]);
-        await Values("Select(Union(extra).ToRangeSet())", r => new Pair<RangeSet<TRange, T>> { Id = r.Id, Value = Bridge<TSet, TRange, T>(r.Set.Union(extra)) },
+        await Values("Select(Union(extra).ToRangeSet())", r => new Pair<TRanges> { Id = r.Id, Value = Bridge<TSet, TRange, T, TRanges>(r.Set.Union(extra)) },
                      id => harness.InMemory(TSet.From(subsets[Subset(id)]).Union(extra)));
-        await Values("Select(Union(extra).ToRangeSet().Count)", r => new Pair<int> { Id = r.Id, Value = Bridge<TSet, TRange, T>(r.Set.Union(extra)).Count },
+        await Values("Select(Union(extra).ToRangeSet().Count)", r => new Pair<int> { Id = r.Id, Value = Bridge<TSet, TRange, T, TRanges>(r.Set.Union(extra)).Count },
                      id => harness.InMemory(TSet.From(subsets[Subset(id)]).Union(extra)).Count);
 
         // -- Over the nullable column: NULL exactly where the column is (#360), and a predicate over NULL is false (#355) --
-        RangeSet<TRange, T>? OfMaybe(int id) => id < Foreign && Maybe(id - 1) is { } other ? expected[other] : null;
-        await Values("Select(MaybeSet.ToRangeSet())", r => new Pair<RangeSet<TRange, T>?> { Id = r.Id, Value = Bridge<TSet, TRange, T>(r.MaybeSet!) }, OfMaybe);
-        await Selects("Where(MaybeSet.ToRangeSet() == null)", r => Bridge<TSet, TRange, T>(r.MaybeSet!) == null, id => OfMaybe(id) is null);
-        await Selects("Where(MaybeSet.ToRangeSet() != null)", r => Bridge<TSet, TRange, T>(r.MaybeSet!) != null, id => OfMaybe(id) is not null);
-        await Selects("Where(MaybeSet.ToRangeSet().IsEmpty())", r => Bridge<TSet, TRange, T>(r.MaybeSet!).IsEmpty(), id => OfMaybe(id) is { } set && set.IsEmpty());
+        TRanges? OfMaybe(int id) => id < Foreign && Maybe(id - 1) is { } other ? expected[other] : null;
+        await Values("Select(MaybeSet.ToRangeSet())", r => new Pair<TRanges?> { Id = r.Id, Value = Bridge<TSet, TRange, T, TRanges>(r.MaybeSet!) }, OfMaybe);
+        await Selects("Where(MaybeSet.ToRangeSet() == null)", r => Same(Bridge<TSet, TRange, T, TRanges>(r.MaybeSet!), null), id => OfMaybe(id) is null);
+        await Selects("Where(MaybeSet.ToRangeSet() != null)", r => Differ(Bridge<TSet, TRange, T, TRanges>(r.MaybeSet!), null), id => OfMaybe(id) is not null);
+        await Selects("Where(MaybeSet.ToRangeSet().IsEmpty())", r => Bridge<TSet, TRange, T, TRanges>(r.MaybeSet!).IsEmpty(), id => OfMaybe(id) is { } set && set.IsEmpty());
         foreach (var probe in probes.Take(3))
         {
-            await Selects($"Where(MaybeSet.ToRangeSet().Contains({literal(probe)}))", r => Bridge<TSet, TRange, T>(r.MaybeSet!).Contains(probe),
+            await Selects($"Where(MaybeSet.ToRangeSet().Contains({literal(probe)}))", r => Bridge<TSet, TRange, T, TRanges>(r.MaybeSet!).Contains(probe),
                           id => OfMaybe(id) is { } set && set.Contains(probe));
-            await Selects($"Where(!MaybeSet.ToRangeSet().Contains({literal(probe)}))", r => !Bridge<TSet, TRange, T>(r.MaybeSet!).Contains(probe),
+            await Selects($"Where(!MaybeSet.ToRangeSet().Contains({literal(probe)}))", r => !Bridge<TSet, TRange, T, TRanges>(r.MaybeSet!).Contains(probe),
                           id => OfMaybe(id) is not { } set || !set.Contains(probe));
         }
 
         // -- Stored by ExecuteUpdate, then compared by the server with what EF Core stored, and loaded --
         try
         {
-            await context.Rows.ExecuteUpdateAsync(setters => setters.SetProperty(r => r.Computed, harness.Rewrite<RangeSet<TRange, T>?>(r => Bridge<TSet, TRange, T>(r.Set))));
-            var differing = await context.Rows.AsNoTracking().Where(r => r.Computed != r.Stored || r.Computed == null).Select(r => r.Id).ToListAsync();
+            await context.Rows.ExecuteUpdateAsync(setters => setters.SetProperty(r => r.Computed, harness.Rewrite<TRanges?>(r => Bridge<TSet, TRange, T, TRanges>(r.Set))));
+            var differing = await context.Rows.AsNoTracking().Where(harness.Rewrite<bool>(r => Differ(r.Computed, r.Stored) || Same(r.Computed, null))).Select(r => r.Id).ToListAsync();
             failures.AddRange(differing.Select(id => $"{name} ExecuteUpdate(ToRangeSet()), {Row(id)}: the stored value is not = the one memory computed"));
             foreach (var row in await context.Rows.AsNoTracking().Select(r => new { r.Id, r.Computed }).ToListAsync())
             {
@@ -397,12 +400,26 @@ public sealed class RangeBridgeParityTests
                            $"{name}.ToRangeSet() answers differently in the database and in memory", method: method);
     }
 
-    /// <summary>Stands for <c>set.ToRangeSet()</c> in a lambda written once for every set type; <see cref="Harness{TSet,TRange,T}.Rewrite{TResult}"/> puts the overload in.</summary>
-    private static RangeSet<TRange, T> Bridge<TSet, TRange, T>(TSet set)
+    /// <summary>Stands for <c>set.ToRangeSet()</c> in a lambda written once for every set type; <see cref="Harness{TSet,TRange,T,TRanges}.Rewrite{TResult}"/> puts the overload in.</summary>
+    private static TRanges Bridge<TSet, TRange, T, TRanges>(TSet set)
         where TSet : class, IValueSetFactory<TSet, T>, IValueSet<T>
         where TRange : class, IRange<T>, IRangeFactory<TRange, T>
+        where TRanges : class, IRangeSetFactory<TRanges, TRange, T>, IRangeSet<TRange, T>
         where T : struct, IComparable<T>, IEquatable<T>
         => throw new InvalidOperationException("A marker: rewritten to the set type's ToRangeSet() before the query runs.");
+
+    /// <summary>
+    /// Stands for <c>left == right</c> between two range sets. Written with the operator in a method generic over
+    /// the set, it would be the interface's static abstract one, which C# refuses in an expression tree (CS8927);
+    /// <see cref="Harness{TSet,TRange,T,TRanges}.Rewrite{TResult}"/> puts the set type's own operator in, as a query
+    /// written against the type names it.
+    /// </summary>
+    private static bool Same<TRanges>(TRanges? left, TRanges? right) where TRanges : class
+        => throw new InvalidOperationException("A marker: rewritten to the set type's == before the query runs.");
+
+    /// <summary>Stands for <c>left != right</c>, as <see cref="Same{TRanges}"/> stands for <c>==</c>.</summary>
+    private static bool Differ<TRanges>(TRanges? left, TRanges? right) where TRanges : class
+        => throw new InvalidOperationException("A marker: rewritten to the set type's != before the query runs.");
 
     public sealed class Pair<TValue>
     {
@@ -411,9 +428,10 @@ public sealed class RangeBridgeParityTests
         public TValue Value { get; set; } = default!;
     }
 
-    public sealed class BridgeRow<TSet, TRange, T>
+    public sealed class BridgeRow<TSet, TRange, T, TRanges>
         where TSet : class, IValueSetFactory<TSet, T>, IValueSet<T>
         where TRange : class, IRange<T>, IRangeFactory<TRange, T>
+        where TRanges : class, IRangeSetFactory<TRanges, TRange, T>, IRangeSet<TRange, T>
         where T : struct, IComparable<T>, IEquatable<T>
     {
         public int Id { get; set; }
@@ -423,24 +441,25 @@ public sealed class RangeBridgeParityTests
         public TSet? MaybeSet { get; set; }
 
         /// <summary>The multirange memory bridges <see cref="Set"/> to, as EF Core stores it.</summary>
-        public RangeSet<TRange, T> Stored { get; set; } = RangeSet<TRange, T>.Empty;
+        public TRanges Stored { get; set; } = TRanges.Empty;
 
         /// <summary>The target of the <c>ExecuteUpdate</c>.</summary>
-        public RangeSet<TRange, T>? Computed { get; set; }
+        public TRanges? Computed { get; set; }
     }
 
-    private sealed class BridgeContext<TSet, TRange, T>(string connectionString) : DbContext
+    private sealed class BridgeContext<TSet, TRange, T, TRanges>(string connectionString) : DbContext
         where TSet : class, IValueSetFactory<TSet, T>, IValueSet<T>
         where TRange : class, IRange<T>, IRangeFactory<TRange, T>
+        where TRanges : class, IRangeSetFactory<TRanges, TRange, T>, IRangeSet<TRange, T>
         where T : struct, IComparable<T>, IEquatable<T>
     {
-        public DbSet<BridgeRow<TSet, TRange, T>> Rows => Set<BridgeRow<TSet, TRange, T>>();
+        public DbSet<BridgeRow<TSet, TRange, T, TRanges>> Rows => Set<BridgeRow<TSet, TRange, T, TRanges>>();
 
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
             => optionsBuilder.UseNpgsql(connectionString, npgsql => npgsql.UseValueRangesNodaTime());
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
-            => modelBuilder.Entity<BridgeRow<TSet, TRange, T>>(row =>
+            => modelBuilder.Entity<BridgeRow<TSet, TRange, T, TRanges>>(row =>
             {
                 row.ToTable("bridge_rows");
                 row.Property(r => r.Id).ValueGeneratedNever();
@@ -448,16 +467,17 @@ public sealed class RangeBridgeParityTests
     }
 
     /// <summary>One set type's database, its <c>ToRangeSet</c> overload, and the raw writes another tool would make.</summary>
-    private sealed class Harness<TSet, TRange, T>
+    private sealed class Harness<TSet, TRange, T, TRanges>
         where TSet : class, IValueSetFactory<TSet, T>, IValueSet<T>
         where TRange : class, IRange<T>, IRangeFactory<TRange, T>
+        where TRanges : class, IRangeSetFactory<TRanges, TRange, T>, IRangeSet<TRange, T>
         where T : struct, IComparable<T>, IEquatable<T>
     {
         private readonly string _connectionString;
         private readonly string _arrayType;
         private readonly Func<T, string> _literal;
         private readonly MethodInfo _overload;
-        private readonly Func<TSet, RangeSet<TRange, T>> _inMemory;
+        private readonly Func<TSet, TRanges> _inMemory;
 
         private Harness(string connectionString, string arrayType, Func<T, string> literal)
         {
@@ -466,28 +486,28 @@ public sealed class RangeBridgeParityTests
                 .SelectMany(type => type.GetMethods(BindingFlags.Public | BindingFlags.Static))
                 .Single(method => method.Name == nameof(ValueSetRangeExtensions.ToRangeSet)
                                && method.GetParameters() is [{ ParameterType: var operand }] && operand == typeof(TSet));
-            _inMemory = _overload.CreateDelegate<Func<TSet, RangeSet<TRange, T>>>();
+            _inMemory = _overload.CreateDelegate<Func<TSet, TRanges>>();
         }
 
-        public static async Task<Harness<TSet, TRange, T>> Create(string arrayType, Func<T, string> literal)
+        public static async Task<Harness<TSet, TRange, T, TRanges>> Create(string arrayType, Func<T, string> literal)
         {
             ContainerLifecycle.RequireServer();
-            var harness = new Harness<TSet, TRange, T>(await CompositionDatabase.Create($"bridge_{typeof(TSet).Name.ToLowerInvariant()}"), arrayType, literal);
+            var harness = new Harness<TSet, TRange, T, TRanges>(await CompositionDatabase.Create($"bridge_{typeof(TSet).Name.ToLowerInvariant()}"), arrayType, literal);
             await using var create = harness.Context();
             await create.Database.EnsureCreatedAsync();
             return harness;
         }
 
-        public BridgeContext<TSet, TRange, T> Context() => new(_connectionString);
+        public BridgeContext<TSet, TRange, T, TRanges> Context() => new(_connectionString);
 
-        public RangeSet<TRange, T> InMemory(TSet set) => _inMemory(set);
+        public TRanges InMemory(TSet set) => _inMemory(set);
 
         /// <summary>Whether the store holds the value at all: a NodaTime date before PostgreSQL's first can't be a probe.</summary>
         public bool Storable(T value) => value is not LocalDate date || date >= new LocalDate(1, 1, 1);
 
-        /// <summary>The lambda with every <see cref="Bridge{TSet,TRange,T}"/> marker replaced by the set type's own <c>ToRangeSet</c>.</summary>
-        public Expression<Func<BridgeRow<TSet, TRange, T>, TResult>> Rewrite<TResult>(Expression<Func<BridgeRow<TSet, TRange, T>, TResult>> lambda)
-            => (Expression<Func<BridgeRow<TSet, TRange, T>, TResult>>)new Marker(_overload).Visit(lambda);
+        /// <summary>The lambda with every <see cref="Bridge{TSet,TRange,T,TRanges}"/> marker replaced by the set type's own <c>ToRangeSet</c>, and <see cref="Same{TRanges}"/> and <see cref="Differ{TRanges}"/> by its <c>==</c> and <c>!=</c>.</summary>
+        public Expression<Func<BridgeRow<TSet, TRange, T, TRanges>, TResult>> Rewrite<TResult>(Expression<Func<BridgeRow<TSet, TRange, T, TRanges>, TResult>> lambda)
+            => (Expression<Func<BridgeRow<TSet, TRange, T, TRanges>, TResult>>)new Marker(_overload).Visit(lambda);
 
         /// <summary>
         /// Writes the array as given, as another tool would: in any order, with repeats and NULL elements.
@@ -516,9 +536,15 @@ public sealed class RangeBridgeParityTests
         private sealed class Marker(MethodInfo overload) : ExpressionVisitor
         {
             protected override Expression VisitMethodCall(MethodCallExpression node)
-                => node.Method is { Name: nameof(Bridge), DeclaringType: var declaring } && declaring == typeof(RangeBridgeParityTests)
-                    ? Expression.Call(overload, Visit(node.Arguments[0]))
-                    : base.VisitMethodCall(node);
+                => node.Method.DeclaringType != typeof(RangeBridgeParityTests)
+                    ? base.VisitMethodCall(node)
+                    : node.Method.Name switch
+                      {
+                          nameof(Bridge) => Expression.Call(overload, Visit(node.Arguments[0])),
+                          nameof(Same)   => Expression.Equal(Visit(node.Arguments[0]), Visit(node.Arguments[1])),
+                          nameof(Differ) => Expression.NotEqual(Visit(node.Arguments[0]), Visit(node.Arguments[1])),
+                          _              => base.VisitMethodCall(node)
+                      };
         }
     }
 }

@@ -25,7 +25,7 @@ namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
 /// answers. Each range runs in <c>Where(== null)</c>, <c>Where(!= null)</c> and a final <c>Select</c>, and each
 /// predicate built on it in <c>Where</c>, <c>Where(!)</c> and <c>Select</c>, with the filters and the
 /// projection agreeing with each other (the declared nullability). The composition sweeps discover the
-/// members of <see cref="RangeExtensions"/> and <see cref="RangeSet{TRange,T}"/>, not a range type's static
+/// members of <see cref="RangeExtensions"/> and <see cref="CodoMetis.ValueRanges.Core.IRangeSet{TRange,T}"/>, not a range type's static
 /// factories, so they do not reach these.
 /// </para>
 /// <para>

@@ -35,8 +35,8 @@ public sealed class TemporalParityValues
     public LocalDateTimeRange                   NWall      { get; set; } = LocalDateTimeRange.Empty;
     public InstantRange                         NInst      { get; set; } = InstantRange.Empty;
     public LocalDateRange                       NDay       { get; set; } = LocalDateRange.Empty;
-    public RangeSet<DateTimeRange, DateTime>    WallMulti  { get; set; } = RangeSet<DateTimeRange, DateTime>.Empty;
-    public RangeSet<InstantRange, Instant>      NInstMulti { get; set; } = RangeSet<InstantRange, Instant>.Empty;
+    public DateTimeRangeSet    WallMulti  { get; set; } = DateTimeRangeSet.Empty;
+    public InstantRangeSet      NInstMulti { get; set; } = InstantRangeSet.Empty;
     public DateTimeSet                          WallSet    { get; set; } = DateTimeSet.Empty;
     public DateTimeOffsetSet                    StzSet     { get; set; } = DateTimeOffsetSet.Empty;
     public TimeSet                              TimeSet    { get; set; } = TimeSet.Empty;
@@ -115,10 +115,10 @@ public sealed class TemporalStoreParityTests
             NWall      = LocalDateTimeRange.CreateFinite(nwall, nwall.PlusHours(1).PlusNanoseconds(399)),
             NInst      = InstantRange.CreateFinite(noda, noda.Plus(Duration.FromHours(1)).PlusNanoseconds(399)),
             NDay       = LocalDateRange.CreateFinite(LocalDate.FromDateTime(wall), LocalDate.FromDateTime(wall).PlusDays(10)),
-            WallMulti  = RangeSet<DateTimeRange, DateTime>.From(
+            WallMulti  = DateTimeRangeSet.From(
                              DateTimeRange.CreateFinite(wall, wall.AddHours(1).AddTicks(3)),
                              DateTimeRange.CreateFinite(wall.AddHours(2).AddTicks(7), wall.AddHours(3))),
-            NInstMulti = RangeSet<InstantRange, Instant>.From(
+            NInstMulti = InstantRangeSet.From(
                              InstantRange.CreateFinite(noda, noda.Plus(Duration.FromHours(1)).PlusNanoseconds(399)),
                              InstantRange.CreateFinite(noda.Plus(Duration.FromHours(2)).PlusNanoseconds(7), noda.Plus(Duration.FromHours(3)))),
 
@@ -171,8 +171,8 @@ public sealed class TemporalStoreParityTests
             NWall      = LocalDateTimeRange.CreateFinite(LocalDateTime.MinIsoValue, LocalDateTime.FromDateTime(wall)),
             NInst      = InstantRange.CreateFinite(noda, Instant.MaxValue, endInclusive: true),
             NDay       = LocalDateRange.CreateFinite(LocalDate.MinIsoValue, LocalDate.FromDateTime(wall)),
-            WallMulti  = RangeSet<DateTimeRange, DateTime>.From(DateTimeRange.CreateFinite(DateTime.MinValue, wall)),
-            NInstMulti = RangeSet<InstantRange, Instant>.From(InstantRange.CreateFinite(noda, Instant.MaxValue, endInclusive: true)),
+            WallMulti  = DateTimeRangeSet.From(DateTimeRange.CreateFinite(DateTime.MinValue, wall)),
+            NInstMulti = InstantRangeSet.From(InstantRange.CreateFinite(noda, Instant.MaxValue, endInclusive: true)),
             WallSet    = DateTimeSet.From(DateTime.MinValue, wall, DateTime.MaxValue),
             StzSet     = DateTimeOffsetSet.From(DateTimeOffset.MinValue, DateTimeOffset.MaxValue),
             TimeSet    = TimeSet.From(TimeOnly.MinValue, TimeOnly.MaxValue),
@@ -207,10 +207,10 @@ public sealed class TemporalStoreParityTests
             Time       = TimeRange.CreateFinite(time.Add(TimeSpan.FromTicks(1)), time.Add(TimeSpan.FromTicks(4))),
             NWall      = LocalDateTimeRange.CreateFinite(nwall.PlusNanoseconds(100), nwall.PlusNanoseconds(400)),
             NInst      = InstantRange.CreateFinite(noda.PlusNanoseconds(600), noda.PlusNanoseconds(900)),
-            WallMulti  = RangeSet<DateTimeRange, DateTime>.From(
+            WallMulti  = DateTimeRangeSet.From(
                              DateTimeRange.CreateFinite(wall, wall.AddTicks(6)),
                              DateTimeRange.CreateFinite(wall.AddTicks(7), wall.AddTicks(20))),
-            NInstMulti = RangeSet<InstantRange, Instant>.From(InstantRange.CreateFinite(noda.PlusNanoseconds(100), noda.PlusNanoseconds(400)))
+            NInstMulti = InstantRangeSet.From(InstantRange.CreateFinite(noda.PlusNanoseconds(100), noda.PlusNanoseconds(400)))
         };
     }
 

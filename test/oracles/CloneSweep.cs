@@ -125,6 +125,11 @@ internal static class CloneSweep
         var coreRanges = TypeUnits(core, "IRange");
         var nodaRanges = TypeUnits(noda, "IRange");
 
+        // One range set type per range type since 11.0.0 (#275): thirteen forwarding classes over one
+        // engine, so a member that differs between two of them is a sibling that was not kept in step.
+        var coreRangeSets = TypeUnits(Path.Combine(core, "RangeSets"), "IRangeSet", arity: 2);
+        var nodaRangeSets = TypeUnits(Path.Combine(noda, "RangeSets"), "IRangeSet", arity: 2);
+
         // Every primitive set's element type, by type name: what an EF registration that infers its
         // type argument is about.
         var elementOf = coreSets.Concat(nodaSets)
@@ -145,6 +150,8 @@ internal static class CloneSweep
             new CloneFamily("nodatime wrapper arities", nodaSetFamilies.Arities),
             new CloneFamily("core ranges",              Materialize(coreRanges)),
             new CloneFamily("nodatime ranges",          Materialize(nodaRanges)),
+            new CloneFamily("core range sets",          Materialize(coreRangeSets)),
+            new CloneFamily("nodatime range sets",      Materialize(nodaRangeSets)),
             new CloneFamily("efcore range definitions", Materialize(registrations.Where(r => r.Family == "RangeTypeDefinition").Select(r => r.Unit))),
             new CloneFamily("efcore set definitions",   Materialize(registrations.Where(r => r.Family == "SetTypeDefinition").Select(r => r.Unit))),
             new CloneFamily("efcore wrapper bridges",   Materialize(registrations.Where(r => r.Family == "Bridged").Select(r => r.Unit))),
@@ -165,7 +172,7 @@ internal static class CloneSweep
     /// <paramref name="markerInterface"/>, one unit each, with a wrapper arity's backing primitive taken
     /// from the non-generic sibling declared in the same file.
     /// </summary>
-    private static List<RawUnit> TypeUnits(string directory, string markerInterface)
+    private static List<RawUnit> TypeUnits(string directory, string markerInterface, int arity = 1)
     {
         var units = new List<RawUnit>();
         if (!Directory.Exists(directory)) return units;
@@ -176,7 +183,7 @@ internal static class CloneSweep
             var types = root.DescendantNodes()
                             .OfType<TypeDeclarationSyntax>()
                             .Where(t => t.Parent is BaseNamespaceDeclarationSyntax or CompilationUnitSyntax)
-                            .Select(t => (Type: t, Element: ElementOf(t, markerInterface)))
+                            .Select(t => (Type: t, Element: ElementOf(t, markerInterface, arity)))
                             .Where(t => t.Element is not null)
                             .ToList();
             if (types.Count == 0) continue;
@@ -199,12 +206,13 @@ internal static class CloneSweep
         return units;
     }
 
-    private static string? ElementOf(TypeDeclarationSyntax type, string markerInterface)
+    // The element is the marker's last type argument: IRange<T>, IValueSet<T>, IRangeSet<TRange, T>.
+    private static string? ElementOf(TypeDeclarationSyntax type, string markerInterface, int arity)
         => type.BaseList?.Types
                .Select(b => b.Type)
                .OfType<GenericNameSyntax>()
-               .FirstOrDefault(g => g.Identifier.Text == markerInterface && g.TypeArgumentList.Arguments.Count == 1)
-              ?.TypeArgumentList.Arguments[0].ToString();
+               .FirstOrDefault(g => g.Identifier.Text == markerInterface && g.TypeArgumentList.Arguments.Count == arity)
+              ?.TypeArgumentList.Arguments[^1].ToString();
 
     /// <summary>
     /// One raw member per declaration: the type's own header (attributes, modifiers, base list,
@@ -260,7 +268,7 @@ internal static class CloneSweep
         => string.Join(", ", parameters.Parameters.Select(p => p.Type?.ToString() ?? "?"));
 
     /// <summary>
-    /// The EF registrations in the EF projects: every <c>new RangeTypeDefinition&lt;R, T&gt;(…)</c> and
+    /// The EF registrations in the EF projects: every <c>new RangeTypeDefinition&lt;R, T, TSet&gt;(…)</c> and
     /// <c>new SetTypeDefinition&lt;S, T&gt;(…)</c>, and every <c>Bridged&lt;P&gt;(…)</c> wrapper-family entry,
     /// as a unit whose members are the constructor's parameters by name, positional arguments resolved
     /// against the parameter list where it is declared.
@@ -291,8 +299,10 @@ internal static class CloneSweep
         {
             foreach (var creation in root.DescendantNodes().OfType<ObjectCreationExpressionSyntax>())
             {
+                // RangeTypeDefinition<R, T, TSet> names the range's set type third (#275); the unit is still
+                // the range and its element.
                 if (creation.Type is not GenericNameSyntax { Identifier.Text: "RangeTypeDefinition" or "SetTypeDefinition" } generic
-                 || generic.TypeArgumentList.Arguments.Count != 2
+                 || generic.TypeArgumentList.Arguments.Count != (generic.Identifier.Text == "RangeTypeDefinition" ? 3 : 2)
                  || creation.ArgumentList is null)
                     continue;
 
@@ -546,7 +556,8 @@ internal static class CloneSweep
             Map(element, "$T");
             if (backing is not null) Map(backing, "$P");
 
-            var stem = typeName.EndsWith("Range", StringComparison.Ordinal) ? typeName[..^5]
+            var stem = typeName.EndsWith("RangeSet", StringComparison.Ordinal) ? typeName[..^8]
+                     : typeName.EndsWith("Range", StringComparison.Ordinal) ? typeName[..^5]
                      : typeName.EndsWith("Set",   StringComparison.Ordinal) ? typeName[..^3]
                      : typeName;
             Stems = CamelSuffixes(stem).Where(s => s.Length >= 3).OrderByDescending(s => s.Length).ToList();

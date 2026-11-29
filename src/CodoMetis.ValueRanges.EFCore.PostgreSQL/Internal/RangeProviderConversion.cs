@@ -65,20 +65,21 @@ internal static class RangeProviderConversion
     }
 
     /// <summary>
-    /// Converts a <see cref="RangeSet{TRange,T}"/> to its multirange provider representation —
+    /// Converts a range set to its multirange provider representation —
     /// an array of <see cref="NpgsqlRange{T}"/> elements.
     /// </summary>
-    public static NpgsqlRange<T>[] ToProvider<TRange, T>(RangeSet<TRange, T> set, Func<T, T>? normalizeValue)
+    public static NpgsqlRange<T>[] ToProvider<TRange, T>(IRangeSet<TRange, T> set, Func<T, T>? normalizeValue)
         where TRange : IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
         => set.Select(range => ToProvider(range, normalizeValue)).ToArray();
 
     /// <summary>
     /// Converts a multirange read from the database back to a normalized
-    /// <see cref="RangeSet{TRange,T}"/>.
+    /// range set.
     /// </summary>
-    public static RangeSet<TRange, T> SetFromProvider<TRange, T>(NpgsqlRange<T>[] value)
+    public static TSet SetFromProvider<TSet, TRange, T>(NpgsqlRange<T>[] value)
+        where TSet : IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
         where TRange : IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
-        => RangeSet<TRange, T>.From(value.Select(FromProvider<TRange, T>));
+        => TSet.From(value.Select(FromProvider<TRange, T>));
 }

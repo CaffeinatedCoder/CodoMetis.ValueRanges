@@ -14,7 +14,7 @@ index 9fc15ab..82d169d 100644
 -/// either side answer in SQL as <c>Comparer&lt;T&gt;.Default</c> does — see <see cref="NullOperandCompareToRewriter"/>.
 +/// <see cref="CollectionParameterExpander"/>. A fourth makes <c>CompareTo</c> against a null range
 +/// answer in SQL as it does in memory — see <see cref="NullOperandCompareToRewriter"/>.
- /// A fifth keeps <c>RangeSet.Contains</c> out of EF Core's own rewrite of <c>Contains</c> on a
+ /// A fifth keeps a range set's <c>Contains</c> out of EF Core's own rewrite of <c>Contains</c> on a
  /// read-only collection — see <see cref="RangeSetContainsRewriter"/>.
  /// </para>
 @@ -189,28 +189,24 @@ public sealed class ValueRangesQueryExpressionInterceptor : IQueryExpressionInte

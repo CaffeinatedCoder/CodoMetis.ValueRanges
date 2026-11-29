@@ -80,8 +80,8 @@ public sealed class ParserResilienceTests
     public void RangeSetParse_HostileInput_IsAcceptedOrRejectedInBoundedTime(string name)
     {
         var input = SetLiterals[name]();
-        AssertRejectedOrParsed(() => RangeSet<Int32Range, int>.Parse(input, null));
-        Assert.IsFalse(Throws(() => RangeSet<Int32Range, int>.TryParse(input, null, out _)), "RangeSet.TryParse threw on hostile input.");
+        AssertRejectedOrParsed(() => Int32RangeSet.Parse(input, null));
+        Assert.IsFalse(Throws(() => Int32RangeSet.TryParse(input, null, out _)), "RangeSet.TryParse threw on hostile input.");
     }
 
     [TestMethod, DynamicData(nameof(HostileArrayLiterals)), Timeout(10_000)]
@@ -100,7 +100,7 @@ public sealed class ParserResilienceTests
         var input = RangeLiterals[name]();
         var payload = JsonSerializer.Serialize(input);
         AssertRejectedOrParsed(() => JsonSerializer.Deserialize<Int32Range>(payload, Json), typeof(JsonException));
-        AssertRejectedOrParsed(() => JsonSerializer.Deserialize<RangeSet<Int32Range, int>>(payload, Json), typeof(JsonException));
+        AssertRejectedOrParsed(() => JsonSerializer.Deserialize<Int32RangeSet>(payload, Json), typeof(JsonException));
     }
 
     [TestMethod, Timeout(10_000)]
@@ -132,13 +132,13 @@ public sealed class ParserResilienceTests
             ("range: unbalanced",         () => Int32Range.Parse(new string('[', Size), null)),
             ("range: garbage bound",      () => Int32Range.Parse($"[{new string('x', Size)},1]", null)),
             ("range: garbage date bound", () => DateTimeRange.Parse($"[{new string('x', Size)},1]", null)),
-            ("range set: never closed",   () => RangeSet<Int32Range, int>.Parse("{" + new string('[', Size), null)),
-            ("range set: bad element",    () => RangeSet<Int32Range, int>.Parse($"{{[1,2],[{new string('x', Size)},3]}}", null)),
+            ("range set: never closed",   () => Int32RangeSet.Parse("{" + new string('[', Size), null)),
+            ("range set: bad element",    () => Int32RangeSet.Parse($"{{[1,2],[{new string('x', Size)},3]}}", null)),
             ("array: unterminated quote", () => StringSet.Parse("{\"" + new string('a', Size), null)),
             ("array: not a literal",      () => StringSet.Parse(new string('a', Size), null)),
             ("array: garbage int",        () => Int32Set.Parse("{1," + new string('x', Size) + "}", null)),
             ("json: range string",        () => JsonSerializer.Deserialize<Int32Range>(JsonSerializer.Serialize("[" + new string('x', Size) + ",1]"), Json)),
-            ("json: range set string",    () => JsonSerializer.Deserialize<RangeSet<Int32Range, int>>(JsonSerializer.Serialize("{[" + new string('x', Size) + ",1]}"), Json)),
+            ("json: range set string",    () => JsonSerializer.Deserialize<Int32RangeSet>(JsonSerializer.Serialize("{[" + new string('x', Size) + ",1]}"), Json)),
             ("json: int element",         () => JsonSerializer.Deserialize<Int32Set>("[\"" + new string('x', Size) + "\"]", Json)),
         };
 

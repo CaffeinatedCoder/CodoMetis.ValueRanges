@@ -1,0 +1,325 @@
+using System.Collections;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using System.Text.Json.Serialization;
+using CodoMetis.ValueRanges.Core;
+using CodoMetis.ValueRanges.Internals;
+using CodoMetis.ValueRanges.Serialization;
+
+namespace CodoMetis.ValueRanges;
+
+/// <summary>
+/// An immutable, normalized set of disjoint <see cref="DateTimeRange"/>s over timestamps without a time zone — the in-memory
+/// counterpart of a PostgreSQL <c>tsmultirange</c>.
+/// </summary>
+/// <remarks>
+/// <para>
+/// The set keeps one invariant at all times: its elements are sorted by lower bound, pairwise
+/// disjoint and pairwise non-adjacent. Empty ranges are dropped on construction, overlapping or
+/// adjacent inputs are merged, and an <see cref="DateTimeRange.Infinity"/> element collapses the whole
+/// set to <see cref="Infinite"/>.
+/// </para>
+/// <para>
+/// So the set can hold what a single range cannot: the union of two disjoint ranges is a
+/// two-element set, and a subtraction that splits a range yields both pieces. Zero elements is the
+/// empty set. A collection expression builds one: <c>DateTimeRangeSet set = [a, b];</c>.
+/// </para>
+/// </remarks>
+[DebuggerDisplay("{ToString(),nq}")]
+[CollectionBuilder(typeof(DateTimeRangeSet), nameof(From))]
+[JsonConverter(typeof(RangeSetJsonConverter<DateTimeRangeSet, DateTimeRange, DateTime>))]
+[TypeConverter(typeof(RangeSetTypeConverter<DateTimeRangeSet, DateTimeRange, DateTime>))]
+public sealed class DateTimeRangeSet
+    : IRangeSet<DateTimeRange, DateTime>, IRangeSetFactory<DateTimeRangeSet, DateTimeRange, DateTime>, IComparable
+{
+    private readonly RangeSetEngine<DateTimeRange, DateTime> _core;
+
+    // Trusted: an engine already holds the invariant.
+    private DateTimeRangeSet(RangeSetEngine<DateTimeRange, DateTime> core) => _core = core;
+
+    /// <inheritdoc cref="IRangeSetOperations{TSet}.Empty"/>
+    public static DateTimeRangeSet Empty { get; } = new(RangeSetEngine<DateTimeRange, DateTime>.Empty);
+
+    /// <inheritdoc cref="IRangeSetOperations{TSet}.Infinite"/>
+    public static DateTimeRangeSet Infinite { get; } = new(RangeSetEngine<DateTimeRange, DateTime>.Infinite);
+
+    /// <summary>
+    /// A singleton <see cref="IComparer{T}"/> that orders ranges by their lower bound, matching
+    /// the sort <see cref="From(IEnumerable{DateTimeRange})"/> applies. Use it to sort a list of
+    /// ranges the way the set does. An unbounded start sorts first; an inclusive lower bound
+    /// sorts before an exclusive one at the same value.
+    /// </summary>
+    public static IComparer<DateTimeRange> LowerBoundComparer => RangeLowerBoundComparer<DateTimeRange, DateTime>.Instance;
+
+    /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.From(IEnumerable{TRange})"/>
+    public static DateTimeRangeSet From(IEnumerable<DateTimeRange> ranges)
+        => FromEngine(RangeSetEngine<DateTimeRange, DateTime>.From(ranges));
+
+    /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.From(IEnumerable{TRange})"/>
+    public static DateTimeRangeSet From(params ReadOnlySpan<DateTimeRange> ranges)
+        => FromEngine(RangeSetEngine<DateTimeRange, DateTime>.From(ranges));
+
+    // The two distinguished sets stay the two instances, whichever operation arrived at them.
+    internal static DateTimeRangeSet FromEngine(RangeSetEngine<DateTimeRange, DateTime> core)
+        => core.IsEmpty() ? Empty : core.IsInfinity() ? Infinite : new(core);
+
+    static DateTimeRangeSet IRangeSetFactory<DateTimeRangeSet, DateTimeRange, DateTime>.FromEngine(RangeSetEngine<DateTimeRange, DateTime> engine)
+        => FromEngine(engine);
+
+    // RangeAgg over sets: the engine unions any number of sets in one pass.
+    static DateTimeRangeSet IRangeSetOperations<DateTimeRangeSet>.UnionAll(IEnumerable<DateTimeRangeSet> sets)
+        => FromEngine(RangeSetEngine<DateTimeRange, DateTime>.UnionAll(sets.Select(static set => set._core)));
+
+    // An operation that changed nothing hands back the operand it was given, not a copy.
+    private DateTimeRangeSet Wrap(RangeSetEngine<DateTimeRange, DateTime> core)
+        => ReferenceEquals(core, _core) ? this : FromEngine(core);
+
+    private DateTimeRangeSet Wrap(RangeSetEngine<DateTimeRange, DateTime> core, DateTimeRangeSet other)
+        => ReferenceEquals(core, _core) ? this : ReferenceEquals(core, other._core) ? other : FromEngine(core);
+
+    // -------------------------------------------------------------------------
+    // IReadOnlyList<DateTimeRange>
+    // -------------------------------------------------------------------------
+
+    /// <summary>The number of disjoint ranges in the set.</summary>
+    public int Count => _core.Count;
+
+    /// <summary>Gets the range at <paramref name="index"/>, in lower-bound order.</summary>
+    /// <param name="index">The zero-based index.</param>
+    public DateTimeRange this[int index] => _core[index];
+
+    /// <summary>Enumerates the disjoint ranges in lower-bound order.</summary>
+    public IEnumerator<DateTimeRange> GetEnumerator() => _core.GetEnumerator();
+
+    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+
+    // -------------------------------------------------------------------------
+    // State checks and bound accessors
+    // -------------------------------------------------------------------------
+
+    /// <inheritdoc cref="IRangeSet{TRange,T}.IsEmpty"/>
+    public bool IsEmpty() => _core.IsEmpty();
+
+    /// <inheritdoc cref="IRangeSet{TRange,T}.IsUnboundedStart"/>
+    public bool IsUnboundedStart() => _core.IsUnboundedStart();
+
+    /// <inheritdoc cref="IRangeSet{TRange,T}.IsUnboundedEnd"/>
+    public bool IsUnboundedEnd() => _core.IsUnboundedEnd();
+
+    /// <inheritdoc cref="IRangeSet{TRange,T}.IsInfinity"/>
+    public bool IsInfinity() => _core.IsInfinity();
+
+    /// <inheritdoc cref="IRangeSet{TRange,T}.IsFinite"/>
+    public bool IsFinite() => _core.IsFinite();
+
+    /// <inheritdoc cref="IRangeSet{TRange,T}.LowerBound"/>
+    public DateTime? LowerBound() => _core.LowerBound();
+
+    /// <inheritdoc cref="IRangeSet{TRange,T}.UpperBound"/>
+    public DateTime? UpperBound() => _core.UpperBound();
+
+    /// <inheritdoc cref="IRangeSet{TRange,T}.LowerBoundInclusive"/>
+    public bool LowerBoundInclusive() => _core.LowerBoundInclusive();
+
+    /// <inheritdoc cref="IRangeSet{TRange,T}.UpperBoundInclusive"/>
+    public bool UpperBoundInclusive() => _core.UpperBoundInclusive();
+
+    // -------------------------------------------------------------------------
+    // Query operations. A null operand answers false in the engine (#350).
+    // -------------------------------------------------------------------------
+
+    /// <inheritdoc cref="IRangeSet{TRange,T}.Contains(T)"/>
+    public bool Contains(DateTime value) => _core.Contains(value);
+
+    /// <inheritdoc cref="IRangeSet{TRange,T}.Contains(IRange{T})"/>
+    public bool Contains(IRange<DateTime> range) => _core.Contains(range);
+
+    /// <inheritdoc cref="IRangeSetOperations{TSet}.Contains(TSet)"/>
+    public bool Contains(DateTimeRangeSet other) => _core.Contains(other?._core);
+
+    /// <inheritdoc cref="IRangeSet{TRange,T}.IsContainedBy(IRange{T})"/>
+    public bool IsContainedBy(IRange<DateTime> other) => _core.IsContainedBy(other);
+
+    /// <inheritdoc cref="IRangeSetOperations{TSet}.IsContainedBy(TSet)"/>
+    public bool IsContainedBy(DateTimeRangeSet other) => _core.IsContainedBy(other?._core);
+
+    /// <inheritdoc cref="IRangeSet{TRange,T}.Overlaps(IRange{T})"/>
+    public bool Overlaps(IRange<DateTime> range) => _core.Overlaps(range);
+
+    /// <inheritdoc cref="IRangeSetOperations{TSet}.Overlaps(TSet)"/>
+    public bool Overlaps(DateTimeRangeSet other) => _core.Overlaps(other?._core);
+
+    /// <inheritdoc cref="IRangeSet{TRange,T}.IsAdjacentTo(IRange{T})"/>
+    public bool IsAdjacentTo(IRange<DateTime> other) => _core.IsAdjacentTo(other);
+
+    /// <inheritdoc cref="IRangeSetOperations{TSet}.IsAdjacentTo(TSet)"/>
+    public bool IsAdjacentTo(DateTimeRangeSet other) => _core.IsAdjacentTo(other?._core);
+
+    /// <inheritdoc cref="IRangeSet{TRange,T}.IsStrictlyLeftOf(IRange{T})"/>
+    public bool IsStrictlyLeftOf(IRange<DateTime> other) => _core.IsStrictlyLeftOf(other);
+
+    /// <inheritdoc cref="IRangeSetOperations{TSet}.IsStrictlyLeftOf(TSet)"/>
+    public bool IsStrictlyLeftOf(DateTimeRangeSet other) => _core.IsStrictlyLeftOf(other?._core);
+
+    /// <inheritdoc cref="IRangeSet{TRange,T}.IsStrictlyRightOf(IRange{T})"/>
+    public bool IsStrictlyRightOf(IRange<DateTime> other) => _core.IsStrictlyRightOf(other);
+
+    /// <inheritdoc cref="IRangeSetOperations{TSet}.IsStrictlyRightOf(TSet)"/>
+    public bool IsStrictlyRightOf(DateTimeRangeSet other) => _core.IsStrictlyRightOf(other?._core);
+
+    /// <inheritdoc cref="IRangeSet{TRange,T}.DoesNotExtendRightOf(IRange{T})"/>
+    public bool DoesNotExtendRightOf(IRange<DateTime> other) => _core.DoesNotExtendRightOf(other);
+
+    /// <inheritdoc cref="IRangeSetOperations{TSet}.DoesNotExtendRightOf(TSet)"/>
+    public bool DoesNotExtendRightOf(DateTimeRangeSet other) => _core.DoesNotExtendRightOf(other?._core);
+
+    /// <inheritdoc cref="IRangeSet{TRange,T}.DoesNotExtendLeftOf(IRange{T})"/>
+    public bool DoesNotExtendLeftOf(IRange<DateTime> other) => _core.DoesNotExtendLeftOf(other);
+
+    /// <inheritdoc cref="IRangeSetOperations{TSet}.DoesNotExtendLeftOf(TSet)"/>
+    public bool DoesNotExtendLeftOf(DateTimeRangeSet other) => _core.DoesNotExtendLeftOf(other?._core);
+
+    // -------------------------------------------------------------------------
+    // Set operations
+    // -------------------------------------------------------------------------
+
+    /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.Union(TRange)"/>
+    public DateTimeRangeSet Union(DateTimeRange other) => Wrap(_core.Union(other));
+
+    /// <inheritdoc cref="IRangeSetOperations{TSet}.Union(TSet)"/>
+    public DateTimeRangeSet Union(DateTimeRangeSet other) => Wrap(_core.Union(other._core), other);
+
+    /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.op_BitwiseOr(TSet,TRange)"/>
+    public static DateTimeRangeSet operator |(DateTimeRangeSet left, DateTimeRange right) => left.Union(right);
+
+    /// <inheritdoc cref="IRangeSetOperations{TSet}.op_BitwiseOr(TSet,TSet)"/>
+    public static DateTimeRangeSet operator |(DateTimeRangeSet left, DateTimeRangeSet right) => left.Union(right);
+
+    /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.Intersect(TRange)"/>
+    public DateTimeRangeSet Intersect(DateTimeRange other) => Wrap(_core.Intersect(other));
+
+    /// <inheritdoc cref="IRangeSetOperations{TSet}.Intersect(TSet)"/>
+    public DateTimeRangeSet Intersect(DateTimeRangeSet other) => Wrap(_core.Intersect(other._core), other);
+
+    /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.op_BitwiseAnd(TSet,TRange)"/>
+    public static DateTimeRangeSet operator &(DateTimeRangeSet left, DateTimeRange right) => left.Intersect(right);
+
+    /// <inheritdoc cref="IRangeSetOperations{TSet}.op_BitwiseAnd(TSet,TSet)"/>
+    public static DateTimeRangeSet operator &(DateTimeRangeSet left, DateTimeRangeSet right) => left.Intersect(right);
+
+    /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.Except(TRange)"/>
+    public DateTimeRangeSet Except(DateTimeRange other) => Wrap(_core.Except(other));
+
+    /// <inheritdoc cref="IRangeSetOperations{TSet}.Except(TSet)"/>
+    public DateTimeRangeSet Except(DateTimeRangeSet other) => Wrap(_core.Except(other._core), other);
+
+    /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.op_Subtraction(TSet,TRange)"/>
+    public static DateTimeRangeSet operator -(DateTimeRangeSet left, DateTimeRange right) => left.Except(right);
+
+    /// <inheritdoc cref="IRangeSetOperations{TSet}.op_Subtraction(TSet,TSet)"/>
+    public static DateTimeRangeSet operator -(DateTimeRangeSet left, DateTimeRangeSet right) => left.Except(right);
+
+    /// <inheritdoc cref="IRangeSetOperations{TSet}.Complement"/>
+    public DateTimeRangeSet Complement() => Wrap(_core.Complement());
+
+    /// <inheritdoc cref="IRangeSetOperations{TSet}.Gaps"/>
+    public DateTimeRangeSet Gaps() => Wrap(_core.Gaps());
+
+    /// <inheritdoc cref="IRangeSetFactory{TSet,TRange,T}.Gaps(TRange)"/>
+    public DateTimeRangeSet Gaps(DateTimeRange window) => Wrap(_core.Gaps(window));
+
+    /// <inheritdoc cref="IRangeSet{TRange,T}.Merge"/>
+    public DateTimeRange Merge() => _core.Merge();
+
+    // -------------------------------------------------------------------------
+    // Equality and order
+    // -------------------------------------------------------------------------
+
+    /// <summary>
+    /// Determines structural equality: two sets are equal when their normalized element
+    /// sequences are equal, regardless of the inputs they were built from.
+    /// </summary>
+    /// <param name="other">The set to compare with.</param>
+    /// <returns><see langword="true"/> if both sets contain the same ranges.</returns>
+    public bool Equals(DateTimeRangeSet? other) => other is not null && _core.Equals(other._core);
+
+    /// <inheritdoc />
+    public override bool Equals(object? obj) => Equals(obj as DateTimeRangeSet);
+
+    /// <inheritdoc />
+    public override int GetHashCode() => _core.GetHashCode();
+
+    /// <inheritdoc cref="IRangeSetOperations{TSet}.op_Equality(TSet,TSet)"/>
+    public static bool operator ==(DateTimeRangeSet? left, DateTimeRangeSet? right)
+        => left is null ? right is null : left.Equals(right);
+
+    /// <inheritdoc cref="IRangeSetOperations{TSet}.op_Inequality(TSet,TSet)"/>
+    public static bool operator !=(DateTimeRangeSet? left, DateTimeRangeSet? right) => !(left == right);
+
+    /// <summary>
+    /// Compares this set with <paramref name="other"/> in PostgreSQL's multirange order, the order
+    /// <c>ORDER BY</c> and <c>&lt;</c> use on a <c>tsmultirange</c> column: element by element in the
+    /// range order of <see cref="DateTimeRange"/>, and a set that runs out of elements first sorts first.
+    /// </summary>
+    /// <remarks>
+    /// So the empty set sorts before every other set, and a set before the same set with one more
+    /// element. The result is 0 exactly when the two sets are equal, and <see langword="null"/>
+    /// sorts before every set. This is not <see cref="LowerBoundComparer"/>, which orders single
+    /// ranges by their lower bound only.
+    /// </remarks>
+    /// <param name="other">The set to compare with.</param>
+    /// <returns>
+    /// A negative number when this set sorts first, 0 when the two are equal, and a positive number
+    /// when <paramref name="other"/> sorts first or is <see langword="null"/>.
+    /// </returns>
+    public int CompareTo(DateTimeRangeSet? other) => other is null ? 1 : _core.CompareTo(other._core);
+
+    /// <inheritdoc cref="CompareTo(DateTimeRangeSet)"/>
+    /// <exception cref="ArgumentException"><paramref name="other"/> is not a <see cref="DateTimeRangeSet"/>.</exception>
+    int IComparable.CompareTo(object? other)
+        => RangeOrder.CompareObject<DateTimeRangeSet>(this, other, static (a, b) => a.CompareTo(b));
+
+    // -------------------------------------------------------------------------
+    // IFormattable / ISpanParsable
+    // -------------------------------------------------------------------------
+
+    /// <summary>
+    /// Returns the PostgreSQL multirange literal for this set, e.g. <c>{[2026-01-01 09:00:00,2026-01-01 12:00:00)}</c>.
+    /// The optional <paramref name="format"/> string is forwarded to each element's formatter.
+    /// </summary>
+    public string ToString(string? format, IFormatProvider? provider) => _core.ToString(format, provider);
+
+    /// <summary>Returns the PostgreSQL multirange literal for this set, e.g. <c>{[2026-01-01 09:00:00,2026-01-01 12:00:00)}</c>.</summary>
+    public override string ToString() => _core.ToString();
+
+    /// <summary>
+    /// Parses a PostgreSQL multirange literal (e.g. <c>{[2026-01-01 09:00:00,2026-01-01 12:00:00)}</c> or <c>{}</c>) into a
+    /// <see cref="DateTimeRangeSet"/>, normalizing it.
+    /// </summary>
+    public static DateTimeRangeSet Parse(string s, IFormatProvider? provider)
+        => FromEngine(RangeSetEngine<DateTimeRange, DateTime>.Parse(s, provider));
+
+    /// <inheritdoc cref="Parse(string, IFormatProvider)"/>
+    public static DateTimeRangeSet Parse(ReadOnlySpan<char> s, IFormatProvider? provider)
+        => FromEngine(RangeSetEngine<DateTimeRange, DateTime>.Parse(s, provider));
+
+    /// <summary>
+    /// Tries to parse a PostgreSQL multirange literal into a <see cref="DateTimeRangeSet"/>.
+    /// Returns <see langword="false"/> and <see cref="Empty"/> on failure.
+    /// </summary>
+    public static bool TryParse(string? s, IFormatProvider? provider, out DateTimeRangeSet result)
+    {
+        var parsed = RangeSetEngine<DateTimeRange, DateTime>.TryParse(s, provider, out var core);
+        result = FromEngine(core);
+        return parsed;
+    }
+
+    /// <inheritdoc cref="TryParse(string, IFormatProvider, out DateTimeRangeSet)"/>
+    public static bool TryParse(ReadOnlySpan<char> s, IFormatProvider? provider, out DateTimeRangeSet result)
+    {
+        var parsed = RangeSetEngine<DateTimeRange, DateTime>.TryParse(s, provider, out var core);
+        result = FromEngine(core);
+        return parsed;
+    }
+}

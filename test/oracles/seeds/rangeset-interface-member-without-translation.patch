@@ -1,0 +1,18 @@
+Seed: a range set member is recognized by the set type that declares it alone, so a query written in code generic over the set, which calls IRangeSet<TRange, T>.Contains or IRangeSetOperations<TSet>.Union, is not translated
+Oracles: DifferentialFuzzParityTests
+Fails: every set row of the range sweep, which builds its queries in code generic over the set: the predicates, operations and bound readers of a multirange column could not be translated
+History: planted with #275. The generic RangeSet<TRange, T> made the member of a generic query and of a query naming the set the same one; with one type per range they are an interface's and the set type's
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeTypeRegistry.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeTypeRegistry.cs
+index ab1b7e7..25b6d74 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeTypeRegistry.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeTypeRegistry.cs
+@@ -216,7 +216,7 @@ internal static class RangeTypeRegistry
+ 
+         if (TryGetByClrType(declaringType, out definition, out var isSet)) return isSet;
+ 
+-        if (declaringType is not { IsInterface: true, IsGenericType: true }) return false;
++        if (declaringType is not { IsInterface: false, IsGenericType: true }) return false;
+ 
+         var open     = declaringType.GetGenericTypeDefinition();
+         var argument = declaringType.GetGenericArguments()[0];

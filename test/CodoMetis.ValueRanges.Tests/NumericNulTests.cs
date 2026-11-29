@@ -30,7 +30,7 @@ public class NumericNulTests
         Rejects("DecimalSet<TestMoney>.ParseValue", () => DecimalSet<TestMoney>.ParseValue(text, null));
         Refuses("DecimalRange literal", DecimalRange.TryParse($"[{text},40)", Invariant, out _));
         Refuses("DecimalRange.Finite literal", DecimalRange.Finite.TryParse($"[{text},40)", Invariant, out _));
-        Refuses("RangeSet<DecimalRange> literal", RangeSet<DecimalRange, decimal>.TryParse($"{{[{text},40)}}", Invariant, out _));
+        Refuses("RangeSet<DecimalRange> literal", DecimalRangeSet.TryParse($"{{[{text},40)}}", Invariant, out _));
         Refuses("DecimalSet literal", DecimalSet.TryParse($"{{\"{text}\"}}", Invariant, out _));
         Refuses("DecimalSet<TestMoney> literal", DecimalSet<TestMoney>.TryParse($"{{\"{text}\"}}", Invariant, out _));
         RejectsJson<DecimalRange>($"\"[{Json(text)},40)\"");

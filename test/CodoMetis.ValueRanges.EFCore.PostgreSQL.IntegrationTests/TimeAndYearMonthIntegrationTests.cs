@@ -57,7 +57,7 @@ public class TimeAndYearMonthIntegrationTests
         ContainerLifecycle.RequireDatabase();
 
         // 22:00–06:00 crosses midnight: two ranges in one multirange.
-        var nightShift = RangeSet<TimeRange, TimeOnly>.From(
+        var nightShift = TimeRangeSet.From(
         [
             TimeRange.CreateUnboundedStart(new TimeOnly(6, 0)),
             TimeRange.CreateUnboundedEnd(new TimeOnly(22, 0))
@@ -327,7 +327,7 @@ public class TimeAndYearMonthIntegrationTests
     {
         ContainerLifecycle.RequireDatabase();
 
-        var set = RangeSet<YearMonthRange, YearMonth>.From(
+        var set = YearMonthRangeSet.From(
         [
             YearMonthRange.CreateFinite(Ym(2024, 1), Ym(2024, 3)),
             YearMonthRange.CreateFinite(Ym(2024, 7), Ym(2024, 9))

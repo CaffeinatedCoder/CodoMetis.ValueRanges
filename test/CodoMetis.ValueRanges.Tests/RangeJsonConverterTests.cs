@@ -159,7 +159,7 @@ public class RangeJsonConverterTests
         => Assert.AreEqual("{\"Set\":null}",
             JsonSerializer.Serialize(new NullableSetHolder(null), Options));
 
-    private sealed record NullableSetHolder(RangeSet<Int32Range, int>? Set);
+    private sealed record NullableSetHolder(Int32RangeSet? Set);
 
     [TestMethod]
     public void Deserialize_InvalidLiteral_ThrowsJsonException()
@@ -173,14 +173,14 @@ public class RangeJsonConverterTests
     [TestMethod]
     public void Serialize_EmptySet()
     {
-        var json = JsonSerializer.Serialize(RangeSet<Int32Range, int>.Empty, Options);
+        var json = JsonSerializer.Serialize(Int32RangeSet.Empty, Options);
         Assert.AreEqual("\"{}\"", json);
     }
 
     [TestMethod]
     public void Serialize_TwoElementSet()
     {
-        var set  = RangeSet<Int32Range, int>.From([
+        var set  = Int32RangeSet.From([
             Int32Range.CreateFinite(1, 5),
             Int32Range.CreateFinite(7, 10)
         ]);
@@ -191,7 +191,7 @@ public class RangeJsonConverterTests
     [TestMethod]
     public void Deserialize_EmptySet()
     {
-        var result = JsonSerializer.Deserialize<RangeSet<Int32Range, int>>("\"{}\"", Options);
+        var result = JsonSerializer.Deserialize<Int32RangeSet>("\"{}\"", Options);
         Assert.IsNotNull(result);
         Assert.AreEqual(0, result.Count);
     }
@@ -199,7 +199,7 @@ public class RangeJsonConverterTests
     [TestMethod]
     public void Deserialize_TwoElementSet()
     {
-        var result = JsonSerializer.Deserialize<RangeSet<Int32Range, int>>("\"{[1,5],[7,10]}\"", Options);
+        var result = JsonSerializer.Deserialize<Int32RangeSet>("\"{[1,5],[7,10]}\"", Options);
         Assert.IsNotNull(result);
         Assert.AreEqual(2, result.Count);
     }
@@ -240,12 +240,12 @@ public class RangeJsonConverterTests
     [TestMethod]
     public void JsonRoundtrip_RangeSet()
     {
-        var original = RangeSet<DecimalRange, decimal>.From([
+        var original = DecimalRangeSet.From([
             DecimalRange.CreateFinite(0m, 10m),
             DecimalRange.CreateFinite(20m, 30m)
         ]);
         var json   = JsonSerializer.Serialize(original, Options);
-        var parsed = JsonSerializer.Deserialize<RangeSet<DecimalRange, decimal>>(json, Options);
+        var parsed = JsonSerializer.Deserialize<DecimalRangeSet>(json, Options);
         Assert.AreEqual(original, parsed);
     }
 
@@ -361,12 +361,12 @@ public class RangeJsonConverterTests
         var opts = new JsonSerializerOptions();
         opts.Converters.Add(new DateRangeSetJsonConverter());
 
-        var original = RangeSet<DateRange, DateOnly>.From([
+        var original = DateRangeSet.From([
             DateRange.CreateFinite(new DateOnly(2024, 1, 1), new DateOnly(2024, 3, 31)),
             DateRange.CreateFinite(new DateOnly(2024, 7, 1), new DateOnly(2024, 9, 30))
         ]);
         var json   = JsonSerializer.Serialize(original, opts);
-        var parsed = JsonSerializer.Deserialize<RangeSet<DateRange, DateOnly>>(json, opts);
+        var parsed = JsonSerializer.Deserialize<DateRangeSet>(json, opts);
         Assert.AreEqual(original, parsed);
     }
 }

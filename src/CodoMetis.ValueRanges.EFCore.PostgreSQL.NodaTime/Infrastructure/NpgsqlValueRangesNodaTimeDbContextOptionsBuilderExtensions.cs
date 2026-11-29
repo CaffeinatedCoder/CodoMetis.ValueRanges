@@ -35,16 +35,16 @@ public static class NpgsqlValueRangesNodaTimeDbContextOptionsBuilderExtensions
             // A bound reader answers an exclusive infinite bound as memory loads it (#489), on the upper side only:
             // memory starts (-infinity on -9998-01-02, the day after LocalDate.MinIsoValue, which is below
             // PostgreSQL's 4714 BC, so the lower side keeps the extreme.
-            new RangeTypeDefinition<LocalDateRange, LocalDate>(
+            new RangeTypeDefinition<LocalDateRange, LocalDate, LocalDateRangeSet>(
                 "daterange", "datemultirange", "date",
                 normalizeValue: static value => value.Calendar == CalendarSystem.Iso ? value : value.WithCalendar(CalendarSystem.Iso),
                 infinityText: NodaStoreTemporal.InfinityText,
                 exclusiveInfinity: (LocalDate.MinIsoValue, null, LocalDate.MaxIsoValue, new LocalDate(9999, 12, 30))),
-            new RangeTypeDefinition<LocalDateTimeRange, LocalDateTime>(
+            new RangeTypeDefinition<LocalDateTimeRange, LocalDateTime, LocalDateTimeRangeSet>(
                 "tsrange", "tsmultirange", "timestamp without time zone",
                 normalizeValue: static value => value.Calendar == CalendarSystem.Iso ? value : value.WithCalendar(CalendarSystem.Iso),
                 storeValue: NodaStoreTemporal.Truncate, infinityText: NodaStoreTemporal.InfinityText),
-            new RangeTypeDefinition<InstantRange, Instant>(
+            new RangeTypeDefinition<InstantRange, Instant, InstantRangeSet>(
                 "tstzrange", "tstzmultirange", "timestamp with time zone",
                 storeValue: NodaStoreTemporal.Truncate, infinityText: NodaStoreTemporal.InfinityText),
 
@@ -172,7 +172,7 @@ public static class NpgsqlValueRangesNodaTimeDbContextOptionsBuilderExtensions
     /// Enables mapping of the CodoMetis.ValueRanges NodaTime range types to the PostgreSQL
     /// range and multirange types — <c>LocalDateRange</c> to <c>daterange</c>,
     /// <c>LocalDateTimeRange</c> to <c>tsrange</c>, <c>InstantRange</c> to <c>tstzrange</c>,
-    /// and their <see cref="CodoMetis.ValueRanges.RangeSet{TRange,T}"/> counterparts to the
+    /// and their range set counterparts to the
     /// corresponding multiranges — as well as the NodaTime value set types to native arrays
     /// (<c>LocalDateSet</c> to <c>date[]</c>, <c>InstantSet</c> to <c>timestamptz[]</c>,
     /// <c>YearMonthSet</c> to a month-aligned <c>date[]</c>, …) — including LINQ translation

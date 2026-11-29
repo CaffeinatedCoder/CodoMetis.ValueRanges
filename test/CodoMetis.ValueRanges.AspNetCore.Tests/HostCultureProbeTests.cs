@@ -166,7 +166,8 @@ public sealed class HostCultureProbeTests
         return checks;
     }
 
-    private static async Task<int> SweepRangeSet<TRange, T>(List<string> failures)
+    private static async Task<int> SweepRangeSet<TRange, T, TSet>(List<string> failures)
+        where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
         where TRange : IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
     {
@@ -174,10 +175,10 @@ public sealed class HostCultureProbeTests
         var shapes = RangeProbes.Shapes<TRange, T>();
         var checks = 0;
 
-        foreach (var set in new[] { RangeSet<TRange, T>.Empty, RangeSet<TRange, T>.From([shapes[2]]), RangeSet<TRange, T>.From([TRange.Infinite]) })
-            checks += await Probe(failures, row, typeof(RangeSet<TRange, T>), set);
+        foreach (var set in new[] { TSet.Empty, TSet.From([shapes[2]]), TSet.From([TRange.Infinite]) })
+            checks += await Probe(failures, row, typeof(TSet), set);
 
-        checks += await Refuse(failures, row, typeof(RangeSet<TRange, T>), "{[2,1", "\"{[2,1\"", "a malformed literal");
+        checks += await Refuse(failures, row, typeof(TSet), "{[2,1", "\"{[2,1\"", "a malformed literal");
         return checks;
     }
 
@@ -219,7 +220,7 @@ public sealed class HostCultureProbeTests
     /// <summary>What the declaration is, named in the line before the entry point so a candidate row can scope to one kind.</summary>
     private static string Kind(Type declared)
         => declared.IsNested ? "variant"
-         : declared.IsGenericType && declared.GetGenericTypeDefinition() == typeof(RangeSet<,>) ? "multirange"
+         : RangeProbes.IsRangeSet(declared) ? "multirange"
          : declared.GetInterfaces().Any(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IValueSet<>)) ? "set"
          : "union";
 
@@ -336,7 +337,7 @@ public sealed class HostCultureProbeTests
         {
             types.Add(rangeType);
             types.AddRange(rangeType.GetNestedTypes().Where(nested => nested.IsSubclassOf(rangeType)).OrderBy(nested => nested.Name, StringComparer.Ordinal));
-            types.Add(typeof(RangeSet<,>).MakeGenericType(rangeType, elementType));
+            types.Add(RangeProbes.SetTypeOf(rangeType));
         }
 
         types.AddRange(SetProbes.AllSetTypes().Select(set => set.Set));

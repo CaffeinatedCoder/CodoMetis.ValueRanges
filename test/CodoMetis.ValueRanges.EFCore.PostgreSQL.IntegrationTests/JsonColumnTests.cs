@@ -30,9 +30,9 @@ public sealed class JsonDocument
     public DateTimeOffsetRange? MaybeWindow { get; set; }
     public StringSet?          MaybeTags   { get; set; }
 
-    public RangeSet<DateRange, DateOnly>        Blocks        { get; set; } = RangeSet<DateRange, DateOnly>.Empty;
-    public RangeSet<DecimalRange, decimal>      Bands         { get; set; } = RangeSet<DecimalRange, decimal>.Empty;
-    public RangeSet<YearMonthRange, YearMonth>  BillingBlocks { get; set; } = RangeSet<YearMonthRange, YearMonth>.Empty;
+    public DateRangeSet        Blocks        { get; set; } = DateRangeSet.Empty;
+    public DecimalRangeSet      Bands         { get; set; } = DecimalRangeSet.Empty;
+    public YearMonthRangeSet  BillingBlocks { get; set; } = YearMonthRangeSet.Empty;
 
     public StringSet          Tags      { get; set; } = StringSet.Empty;
     public GuidSet            Ids       { get; set; } = GuidSet.Empty;
@@ -94,10 +94,10 @@ public sealed class JsonColumnTests
         Billing    = YearMonthRange.CreateFinite(new YearMonth(2026, 1), new YearMonth(2026, 6)),
         MaybeSeats = Int32Range.Infinite,
 
-        Blocks        = RangeSet<DateRange, DateOnly>.From([DateRange.CreateFinite(new DateOnly(2026, 2, 1), new DateOnly(2026, 2, 28)),
+        Blocks        = DateRangeSet.From([DateRange.CreateFinite(new DateOnly(2026, 2, 1), new DateOnly(2026, 2, 28)),
                                                             DateRange.CreateUnboundedEnd(new DateOnly(2026, 9, 1))]),
-        Bands         = RangeSet<DecimalRange, decimal>.From([DecimalRange.CreateFinite(0.5m, 1.25m)]),
-        BillingBlocks = RangeSet<YearMonthRange, YearMonth>.From([YearMonthRange.CreateFinite(new YearMonth(2026, 3), new YearMonth(2026, 4))]),
+        Bands         = DecimalRangeSet.From([DecimalRange.CreateFinite(0.5m, 1.25m)]),
+        BillingBlocks = YearMonthRangeSet.From([YearMonthRange.CreateFinite(new YearMonth(2026, 3), new YearMonth(2026, 4))]),
 
         Tags       = StringSet.From("beta", "Alpha", "with,comma", "quote\"d"),
         Ids        = GuidSet.From(Guid.Parse("0f8fad5b-d9cb-469f-a165-70867728950e")),

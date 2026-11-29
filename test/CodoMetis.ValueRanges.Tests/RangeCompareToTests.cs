@@ -1,7 +1,7 @@
 namespace CodoMetis.ValueRanges.Tests;
 
 /// <summary>
-/// <c>CompareTo</c> on the range types and on <see cref="RangeSet{TRange,T}"/>: PostgreSQL's range
+/// <c>CompareTo</c> on the range types and on <see cref="CodoMetis.ValueRanges.Core.IRangeSet{TRange,T}"/>: PostgreSQL's range
 /// and multirange order, a total order whose 0 is exactly <c>Equals</c>.
 /// </summary>
 /// <remarks>
@@ -89,13 +89,13 @@ public class RangeCompareToTests
     [TestMethod]
     public void RangeSet_IsATotalOrder_WhoseZeroIsEquals()
     {
-        RangeSet<DecimalRange, decimal>[] sets =
+        DecimalRangeSet[] sets =
         [
-            RangeSet<DecimalRange, decimal>.Empty,
-            .. DecimalShapes.Select(range => RangeSet<DecimalRange, decimal>.From([range])),
-            RangeSet<DecimalRange, decimal>.From([DecimalRange.CreateFinite(1m, 5m), DecimalRange.CreateFinite(7m, 9m)]),
-            RangeSet<DecimalRange, decimal>.From([DecimalRange.CreateFinite(1m, 5m), DecimalRange.CreateUnboundedEnd(7m)]),
-            RangeSet<DecimalRange, decimal>.From([DecimalRange.CreateUnboundedStart(1m, false), DecimalRange.CreateFinite(2m, 3m)])
+            DecimalRangeSet.Empty,
+            .. DecimalShapes.Select(range => DecimalRangeSet.From([range])),
+            DecimalRangeSet.From([DecimalRange.CreateFinite(1m, 5m), DecimalRange.CreateFinite(7m, 9m)]),
+            DecimalRangeSet.From([DecimalRange.CreateFinite(1m, 5m), DecimalRange.CreateUnboundedEnd(7m)]),
+            DecimalRangeSet.From([DecimalRange.CreateUnboundedStart(1m, false), DecimalRange.CreateFinite(2m, 3m)])
         ];
 
         AssertTotalOrder(sets);
@@ -149,7 +149,7 @@ public class RangeCompareToTests
     public void Null_SortsBeforeEveryRange()
     {
         Assert.IsGreaterThan(0, Int32Range.Empty.CompareTo(null));
-        Assert.IsGreaterThan(0, RangeSet<Int32Range, int>.Empty.CompareTo(null));
+        Assert.IsGreaterThan(0, Int32RangeSet.Empty.CompareTo(null));
 
         var sorted = new List<Int32Range?> { Int32Range.CreateFinite(1, 5), null, Int32Range.Empty }.Order().ToList();
         CollectionAssert.AreEqual(new Int32Range?[] { null, Int32Range.Empty, Int32Range.CreateFinite(1, 5) }, sorted);
@@ -177,7 +177,7 @@ public class RangeCompareToTests
         var a = Int32Range.CreateFinite(1, 5);
         var b = Int32Range.CreateFinite(1, 9);
 
-        Assert.AreEqual(0, RangeSet<Int32Range, int>.LowerBoundComparer.Compare(a, b));
+        Assert.AreEqual(0, Int32RangeSet.LowerBoundComparer.Compare(a, b));
         Assert.IsLessThan(0, a.CompareTo(b));
     }
 
@@ -188,16 +188,16 @@ public class RangeCompareToTests
     [TestMethod]
     public void RangeSet_ComparesElementByElement_AndAShorterSetSortsFirst()
     {
-        var empty  = RangeSet<Int32Range, int>.Empty;
-        var one    = RangeSet<Int32Range, int>.From([Int32Range.CreateFinite(1, 3)]);
-        var two    = RangeSet<Int32Range, int>.From([Int32Range.CreateFinite(1, 3), Int32Range.CreateFinite(5, 7)]);
-        var later  = RangeSet<Int32Range, int>.From([Int32Range.CreateFinite(2, 3)]);
-        var longer = RangeSet<Int32Range, int>.From([Int32Range.CreateFinite(1, 4)]);
+        var empty  = Int32RangeSet.Empty;
+        var one    = Int32RangeSet.From([Int32Range.CreateFinite(1, 3)]);
+        var two    = Int32RangeSet.From([Int32Range.CreateFinite(1, 3), Int32Range.CreateFinite(5, 7)]);
+        var later  = Int32RangeSet.From([Int32Range.CreateFinite(2, 3)]);
+        var longer = Int32RangeSet.From([Int32Range.CreateFinite(1, 4)]);
 
         Assert.IsLessThan(0, empty.CompareTo(one), "{} first");
         Assert.IsLessThan(0, one.CompareTo(two), "a prefix sorts first");
         Assert.IsLessThan(0, two.CompareTo(longer), "the first element decides before the count: [1,3] ends before [1,4]");
         Assert.IsLessThan(0, two.CompareTo(later), "[1,3] starts before [2,3]");
-        Assert.AreEqual(0, two.CompareTo(RangeSet<Int32Range, int>.From([Int32Range.CreateFinite(5, 7), Int32Range.CreateFinite(1, 3)])));
+        Assert.AreEqual(0, two.CompareTo(Int32RangeSet.From([Int32Range.CreateFinite(5, 7), Int32Range.CreateFinite(1, 3)])));
     }
 }

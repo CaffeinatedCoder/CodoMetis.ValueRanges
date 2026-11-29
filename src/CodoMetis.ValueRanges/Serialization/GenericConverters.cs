@@ -7,8 +7,9 @@ using System.Text.Json.Serialization;
 namespace CodoMetis.ValueRanges.Serialization;
 
 /// <summary>
-/// Where the generic types — <see cref="RangeSet{TRange,T}"/> and the validated-wrapper value set
-/// arities — hand over their closed converters, so that nothing has to build one by reflection.
+/// Where the generic types — the validated-wrapper value set arities — hand over their closed
+/// converters, so that nothing has to build one by reflection. Until 11.0.0 the generic range set
+/// was the other one; a range set type is not generic any more and names its closed converter itself.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -16,7 +17,7 @@ namespace CodoMetis.ValueRanges.Serialization;
 /// name <see cref="RangeJsonConverterFactory"/> and <see cref="LiteralTypeConverter"/>, which are
 /// handed only the <see cref="Type"/>. Building the converter from that with
 /// <c>MakeGenericType</c> works under the JIT and fails under Native AOT: the instantiation over a
-/// value type (<c>RangeSetJsonConverter&lt;DateRange, DateOnly&gt;</c>) is never compiled, and
+/// value type (<c>ValueSetJsonConverter&lt;DateSet&lt;Day&gt;, Day&gt;</c>) is never compiled, and
 /// <c>Activator.CreateInstance</c> throws. Whether it was compiled depended on unrelated code
 /// elsewhere in the program, so an AOT build could pass a test by accident.
 /// </para>
@@ -26,8 +27,8 @@ namespace CodoMetis.ValueRanges.Serialization;
 /// uses, and because it writes to this class it cannot be evaluated at build time and dropped.
 /// <see cref="Get"/> runs the type's initializer before looking it up, so the entry exists however
 /// the program reaches the type. The Native AOT consumer in <c>test/consumer-smoke-test.sh</c>
-/// proves it for the hard case: range sets and a wrapper set the program only ever deserializes and
-/// never constructs.
+/// proves it for the hard case: a wrapper set the program only ever deserializes and never
+/// constructs.
 /// </para>
 /// </remarks>
 internal static class GenericConverters

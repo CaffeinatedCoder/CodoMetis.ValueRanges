@@ -65,10 +65,10 @@ public sealed class Float32DomainTests
             Float32Range.Empty, Float32Range.Infinite, Float32Range.CreateFinite(0, 5),
             Float32Range.CreateUnboundedEnd(0), Float32Range.CreateUnboundedStart(0)
         ];
-        RangeSet<Float32Range, float>[] sets =
+        Float32RangeSet[] sets =
         [
-            RangeSet<Float32Range, float>.Empty, RangeSet<Float32Range, float>.Infinite,
-            RangeSet<Float32Range, float>.From([Float32Range.CreateFinite(0, 1), Float32Range.CreateFinite(2, 3)])
+            Float32RangeSet.Empty, Float32RangeSet.Infinite,
+            Float32RangeSet.From([Float32Range.CreateFinite(0, 1), Float32Range.CreateFinite(2, 3)])
         ];
 
         foreach (var value in NotFinite)
@@ -125,7 +125,7 @@ public sealed class Float32DomainTests
         Assert.IsFalse(Float32Range.TryParse($"[{text},)", null, out _));
         Assert.IsFalse(Float32Range.TryParse($"(,{text}]".AsSpan(), null, out _));
         Assert.IsFalse(Float32Range.TryParse($"[5,{text})", null, out _));
-        Assert.ThrowsExactly<FormatException>(() => RangeSet<Float32Range, float>.Parse($"{{[{text},)}}", null));
+        Assert.ThrowsExactly<FormatException>(() => Float32RangeSet.Parse($"{{[{text},)}}", null));
         Assert.ThrowsExactly<JsonException>(() => JsonSerializer.Deserialize<Float32Range>($"\"[{text},)\""));
         Assert.ThrowsExactly<FormatException>(() => TypeDescriptor.GetConverter(typeof(Float32Range)).ConvertFromInvariantString($"[{text},)"));
 

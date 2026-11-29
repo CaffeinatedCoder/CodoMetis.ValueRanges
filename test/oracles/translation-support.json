@@ -104,7 +104,7 @@
   {
     "members": "*ValueSetRangeExtensions.*",
     "support": "client",
-    "reason": "docs/efcore.md#what-runs-where: the conversions from a RangeSet to a value set (ToInt32Set and its siblings) are not translated. A multirange becomes an array only by enumerating it, as Values does"
+    "reason": "docs/efcore.md#what-runs-where: the conversions from a range set to a value set (ToInt32Set and its siblings) are not translated. A multirange becomes an array only by enumerating it, as Values does"
   },
   {
     "members": "NodaTimeInteropExtensions.*",
@@ -152,7 +152,7 @@
     "reason": "docs/efcore.md#what-runs-where: @>, &&, <@, array_remove, and Union as a canonical subquery (array_cat on text)"
   },
   {
-    "members": "RangeSet<TRange, T>.Count",
+    "members": "*RangeSet.Count",
     "support": "server",
     "reason": "docs/efcore.md#what-runs-where: (SELECT count(*) FROM unnest(x)), built after EF Core's alias pass, and NULL for a NULL multirange"
   },
@@ -202,7 +202,7 @@
     "reason": "docs/efcore.md#what-runs-where: hashing a loaded value"
   },
   {
-    "members": "RangeSet<TRange, T>.*",
+    "members": "*RangeSet.*",
     "support": "server",
     "reason": "docs/efcore.md#what-runs-where: the range operations over multirange columns, Complement, IsContainedBy, Gaps, and the |, & and - operators"
   }

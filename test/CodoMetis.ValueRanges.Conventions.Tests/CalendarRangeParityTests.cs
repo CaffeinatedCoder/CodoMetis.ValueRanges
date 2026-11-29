@@ -63,8 +63,8 @@ public sealed class CalendarRangeParityTests
 
         foreach (var year in (int[]) [1, 2004, 2020, 2026, 2027, 9998])
         {
-            var quarters = RangeSet<DateRange, DateOnly>.From([.. Enumerable.Range(1, 4).Select(q => DateRange.Quarter(year, q))]);
-            var months   = RangeSet<DateRange, DateOnly>.From([.. Enumerable.Range(1, 12).Select(m => DateRange.Month(year, m))]);
+            var quarters = DateRangeSet.From([.. Enumerable.Range(1, 4).Select(q => DateRange.Quarter(year, q))]);
+            var months   = DateRangeSet.From([.. Enumerable.Range(1, 12).Select(m => DateRange.Month(year, m))]);
             Expect(failures, $"{year} quarters", quarters.ToString(), $"{{{DateRange.Year(year)}}}");
             Expect(failures, $"{year} months", months.ToString(), $"{{{DateRange.Year(year)}}}");
 

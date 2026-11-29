@@ -1,13 +1,14 @@
 # Literals, parsing, and JSON
 
-You can turn every range type, every `RangeSet<TRange, T>` and every value set into text and back.
+You can turn every range type, every range set (`DateRangeSet`, `Int32RangeSet`, …) and every value
+set into text and back.
 The text is the PostgreSQL literal, the same text the server itself reads and prints. They also
-round-trip through System.Text.Json with no setup: a range or `RangeSet` as that literal, and a
+round-trip through System.Text.Json with no setup: a range or range set as that literal, and a
 value set as a JSON array.
 
 ## Write and read literals
 
-All range types and `RangeSet<TRange, T>` implement `IParsable<T>` and `IFormattable`. Their text
+All range types and range set types implement `IParsable<T>` and `IFormattable`. Their text
 form is the PostgreSQL range literal, the same syntax PostgreSQL uses.
 
 ### Print a range as a literal
@@ -59,14 +60,14 @@ var thai = CultureInfo.GetCultureInfo("th-TH");
 ((IFormattable)range).ToString("yyyy-MM-dd", thai);   // "[2568-01-01,2568-03-31]" — Buddhist-era display text
 ```
 
-`RangeSet<TRange, T>` prints as a PostgreSQL multirange literal:
+A range set prints as a PostgreSQL multirange literal:
 
 ```csharp
-IntSet.From([Int32Range.CreateFinite(1, 5), Int32Range.CreateFinite(7, 10)])
+Int32RangeSet.From([Int32Range.CreateFinite(1, 5), Int32Range.CreateFinite(7, 10)])
       .ToString()    // "{[1,5],[7,10]}"
 
-IntSet.Empty.ToString()    // "{}"
-IntSet.Infinite.ToString() // "{(,)}"
+Int32RangeSet.Empty.ToString()    // "{}"
+Int32RangeSet.Infinite.ToString() // "{(,)}"
 ```
 
 Good to know:
@@ -121,10 +122,10 @@ and both parse to the same closed range `[1, 9]`:
 Int32Range.Parse("[1,10)", null).ToString()  // "[1,9]"
 ```
 
-`RangeSet<TRange, T>` parses multirange literals the same way:
+A range set type parses multirange literals the same way:
 
 ```csharp
-var set = RangeSet<Int32Range, int>.Parse("{[1,5],[7,10]}", null);
+var set = Int32RangeSet.Parse("{[1,5],[7,10]}", null);
 set.Count;   // 2
 set[0];      // [1, 5]
 set[1];      // [7, 10]
@@ -193,7 +194,7 @@ ReadOnlySpan<char> line = "period=[2024-01-01,2024-12-31];rate=4.5".AsSpan();
 
 var period = DateRange.Parse(line[7..30], null);   // no substring allocated
 var tags   = StringSet.Parse("{a,b}".AsSpan(), null);
-var blocks = RangeSet<Int32Range, int>.Parse("{[1,5],[7,10]}".AsSpan(), null);
+var blocks = Int32RangeSet.Parse("{[1,5],[7,10]}".AsSpan(), null);
 ```
 
 The literals are parsed over spans internally either way. The span overload saves the substring
@@ -241,7 +242,7 @@ Good to know:
 
 ### Bind a range from configuration
 
-You can bind a range, a `RangeSet` or a value set from configuration:
+You can bind a range, a range set or a value set from configuration:
 
 ```json
 { "Billing": { "Period": "[2026-01-01,2026-06-30]", "Blocks": "{[1,5],[7,10]}", "Tags": "{alpha,beta}" } }
@@ -292,7 +293,7 @@ JsonSerializer.Serialize(DateRange.CreateFinite(new DateOnly(2026, 1, 1),
 ```
 
 Every range type carries its converter as a `[JsonConverter]` attribute. So does each of its five
-shapes (`Finite`, `UnboundedStart`, …), `RangeSet<TRange, T>` and every value set. So plain
+shapes (`Finite`, `UnboundedStart`, …), every range set type and every value set. So plain
 `JsonSerializer.Serialize(range)` writes the literal, and an ASP.NET Core host binds request bodies
 with no setup.
 
@@ -330,11 +331,11 @@ the options. For Native AOT, see [Native AOT](#native-aot).
 
 Good to know:
 
-- **Most types name a closed converter.** The range types, their shapes and the non-generic value
-  sets name a closed converter type, which the generator creates directly.
-- **The generic types name a factory.** `RangeSet<TRange, T>` and the sets for your own element
-  types name `RangeJsonConverterFactory`, because an attribute can't name an open generic
-  converter.
+- **Most types name a closed converter.** The range types, their shapes, the range set types and
+  the non-generic value sets name a closed converter type, which the generator creates directly.
+- **The generic types name a factory.** The sets for your own element types name
+  `RangeJsonConverterFactory`, because an attribute can't name an open generic converter. Until
+  11.0.0 the range sets did too, when they were one generic type.
 
 ### Round-trip a range through JSON
 
@@ -346,7 +347,7 @@ var back = JsonSerializer.Deserialize<Int32Range>(json);
 // back == Int32Range.CreateFinite(1, 10)
 
 // Multirange
-var set = RangeSet<Int32Range, int>.From([
+var set = Int32RangeSet.From([
     Int32Range.CreateFinite(1, 5),
     Int32Range.CreateFinite(7, 10)
 ]);
@@ -358,7 +359,7 @@ var dates = JsonSerializer.Serialize(
 // "\"[2025-01-01,2025-12-31]\""
 ```
 
-`null` round-trips as `null`, in both directions, for every type here: ranges, shapes, `RangeSet`
+`null` round-trips as `null`, in both directions, for every type here: ranges, shapes, range sets
 and the value sets. It behaves exactly as for any other reference-typed property.
 
 `null` stays distinct from the empty range, which is the literal `"empty"`. A missing value and an
@@ -429,7 +430,7 @@ Good to know:
 
 ### Use a range as a dictionary key
 
-A range, a shape or a `RangeSet` can be a dictionary key:
+A range, a shape or a range set can be a dictionary key:
 
 ```csharp
 var days = new Dictionary<DateRange, int>
@@ -446,7 +447,7 @@ is normalized (`"[1,10)"` is the key `[1,9]`), and a malformed key fails (`JsonE
 it to string keys only, and a naming policy would turn a literal into text that no longer parses.
 
 **Two spellings can be one key.** Because keys are normalized, `{"[1,5]":"a","[1,6)":"b"}` names
-the key `[1,5]` twice. For a `RangeSet`, so does `{"{[1,5]}":…,"{[1,3],[4,5]}":…}`. System.Text.Json
+the key `[1,5]` twice. For a range set, so does `{"{[1,5]}":…,"{[1,3],[4,5]}":…}`. System.Text.Json
 treats that like any duplicate key. By default the later value silently replaces the earlier one,
 as it would for `{"k":1,"k":2}`.
 
@@ -542,7 +543,7 @@ also list its element type, because the set converter resolves the element's con
 options:
 
 ```csharp
-[JsonSerializable(typeof(Booking))]                     // holds a DateRange and a RangeSet<DateRange, DateOnly>
+[JsonSerializable(typeof(Booking))]                     // holds a DateRange and a DateRangeSet
 [JsonSerializable(typeof(StringSet<PermissionKey>))]
 [JsonSerializable(typeof(PermissionKey))]               // the set's element type
 internal partial class ApiJsonContext : JsonSerializerContext;
@@ -560,9 +561,10 @@ Under Native AOT, System.Text.Json also turns off reflection-based serialization
 type, these included, whether typed or through `object`. The attributes take effect through the
 context: pass its options or its type info.
 
-The generic types, `RangeSet<TRange, T>` and the sets for your own element types, get their
-converters from a registration each type makes for itself. They never use `MakeGenericType`, so a
-type your program only ever deserializes works too. If trimming ever removes that registration, the
+A range set type names its own closed converter, as a range type does, so the AOT compiler
+generates it with the type. The generic types, which are the sets for your own element types, get
+their converters from a registration each type makes for itself. They never use `MakeGenericType`,
+so a type your program only ever deserializes works too. If trimming ever removes that registration, the
 converter lookup throws a `NotSupportedException` that names the type. Register its closed
 converter on the options to fix it:
 
@@ -572,7 +574,7 @@ options.Converters.Add(new ValueSetJsonConverter<StringSet<PermissionKey>, Permi
 
 Good to know:
 
-- **Before 9.0, `RangeSet` and the sets for your own element types failed under Native AOT**
+- **Before 9.0, the range sets and the sets for your own element types failed under Native AOT**
   with "missing native code". Their converters were built by reflection over instantiations the AOT compiler never
   generated.
 
@@ -613,9 +615,8 @@ public sealed class ValueRangesSchemaTransformer : IOpenApiSchemaTransformer
     {
         var type = context.JsonTypeInfo.Type;
 
-        if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(RangeSet<,>))
+        if (FactoryElement(type, typeof(IRangeSet<,>)) is { } element)
         {
-            var element = type.GetGenericArguments()[1];
             schema.Type        = JsonSchemaType.String;
             schema.Pattern     = MultirangePattern;
             schema.Description = $"A PostgreSQL multirange literal over {element.Name}: ranges in braces, "
@@ -638,7 +639,8 @@ public sealed class ValueRangesSchemaTransformer : IOpenApiSchemaTransformer
         }
     }
 
-    // A range variant (DateRange.Finite, …) inherits its union's IRangeFactory, so it is described too.
+    // The element type is the second type argument of all three interfaces. A range variant
+    // (DateRange.Finite, …) inherits its union's IRangeFactory, so it is described too.
     private static Type? FactoryElement(Type type, Type openFactory)
         => Array.Find(type.GetInterfaces(), i => i.IsGenericType && i.GetGenericTypeDefinition() == openFactory)
                ?.GetGenericArguments()[1];
@@ -656,7 +658,7 @@ What it produces:
 | Type | Schema |
 |---|---|
 | a range type or variant (`DateRange`, `DateRange.Finite`, …) | `type: string`, a `pattern` for the range literal, a description naming the element type |
-| `RangeSet<TRange, T>` | `type: string`, a `pattern` for the multirange literal |
+| a range set (`DateRangeSet`, `Int32RangeSet`, …) | `type: string`, a `pattern` for the multirange literal, a description naming the element type |
 | a value set (`StringSet`, `Int32Set<OrderId>`, …) | `type: array`, `uniqueItems: true`, `items` from the element type's own schema |
 
 The patterns are loose on purpose. They accept everything the parsers accept: surrounding

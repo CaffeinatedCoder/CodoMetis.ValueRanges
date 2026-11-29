@@ -140,7 +140,7 @@ public sealed class QueryTranslationTests
     [TestMethod]
     public void RangeWithAMultirangeParameter_BindsTheMultirange()
     {
-        var blocked = RangeSet<DateRange, DateOnly>.From([Range]);
+        var blocked = DateRangeSet.From([Range]);
 
         Assert.Contains("b.\"Period\" &< @blocked", Sql(db => db.Bookings.Where(b => b.Period.DoesNotExtendRightOf(blocked))));
         Assert.Contains("b.\"Period\" @> @blocked", Sql(db => db.Bookings.Where(b => b.Period.Contains(blocked))));
@@ -149,7 +149,7 @@ public sealed class QueryTranslationTests
     [TestMethod]
     public void MultirangeIsContainedBy_IsContainedByWithTheMultirangeOnTheLeft()
     {
-        var blocked = RangeSet<DateRange, DateOnly>.From([Range]);
+        var blocked = DateRangeSet.From([Range]);
 
         Assert.Contains("b.\"BlockedDays\" <@ b.\"Period\"", Sql(db => db.Bookings.Where(b => b.BlockedDays.IsContainedBy(b.Period))));
         Assert.Contains($"b.\"BlockedDays\" <@ {RangeLiteral}", Sql(db => db.Bookings.Where(b => b.BlockedDays.IsContainedBy(Range))));
@@ -206,7 +206,7 @@ public sealed class QueryTranslationTests
     [TestMethod]
     public void CompareTo_OnAMultirange_IsTheComparisonOperator()
     {
-        var blocked = RangeSet<Int32Range, int>.From([Int32Range.CreateFinite(1, 5)]);
+        var blocked = Int32RangeSet.From([Int32Range.CreateFinite(1, 5)]);
 
         Assert.Contains("b.\"SeatBlocks\" < @blocked", Sql(db => db.Bookings.Where(b => b.SeatBlocks.CompareTo(blocked) < 0)));
         Assert.Contains("b.\"SeatBlocks\" <= @blocked", Sql(db => db.Bookings.Where(b => b.SeatBlocks.CompareTo(blocked) <= 0)));
@@ -553,14 +553,14 @@ public sealed class QueryTranslationTests
     public void RangeSet_Contains_Set()
     {
         // A static property operand is funcletized into a parameter, not inlined.
-        var sql = Sql(db => db.Bookings.Where(b => b.SeatBlocks.Contains(RangeSet<Int32Range, int>.Empty)));
+        var sql = Sql(db => db.Bookings.Where(b => b.SeatBlocks.Contains(Int32RangeSet.Empty)));
         StringAssert.Contains(sql, "b.\"SeatBlocks\" @> @");
     }
 
     [TestMethod]
     public void RangeSet_Overlaps_Set()
     {
-        var blocked = RangeSet<DateRange, DateOnly>.From([Range]);
+        var blocked = DateRangeSet.From([Range]);
         var sql = Sql(db => db.Bookings.Where(b => b.BlockedDays.Overlaps(blocked)));
         StringAssert.Contains(sql, "b.\"BlockedDays\" && @");
     }
@@ -628,7 +628,7 @@ public sealed class QueryTranslationTests
     [TestMethod]
     public void RangeSet_EqualityOperator_TranslatesToSqlEquals()
     {
-        var blocked = RangeSet<DateRange, DateOnly>.From([Range]);
+        var blocked = DateRangeSet.From([Range]);
         var sql = Sql(db => db.Bookings.Where(b => b.BlockedDays == blocked));
         StringAssert.Contains(sql, "b.\"BlockedDays\" = @");
     }
@@ -650,7 +650,7 @@ public sealed class QueryTranslationTests
     [TestMethod]
     public void RangeSet_Intersect_Set()
     {
-        var set = RangeSet<DateRange, DateOnly>.From([Range]);
+        var set = DateRangeSet.From([Range]);
         var sql = Sql(db => db.Bookings.Select(b => b.BlockedDays.Intersect(set)));
         StringAssert.Contains(sql, "b.\"BlockedDays\" * @");
     }
@@ -672,7 +672,7 @@ public sealed class QueryTranslationTests
     [TestMethod]
     public void RangeSet_IntersectOperator()
     {
-        var set = RangeSet<DateRange, DateOnly>.From([Range]);
+        var set = DateRangeSet.From([Range]);
         var sql = Sql(db => db.Bookings.Select(b => b.BlockedDays & set));
         StringAssert.Contains(sql, "b.\"BlockedDays\" * @");
     }

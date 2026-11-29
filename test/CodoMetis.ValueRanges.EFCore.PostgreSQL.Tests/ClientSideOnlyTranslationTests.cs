@@ -33,8 +33,8 @@ public sealed class ClientSideOnlyTranslationTests
         ["set[0]", (Func<TestDbContext, IQueryable<Booking>>)(db => db.Bookings.Where(b => b.Tags[0] == "a"))],
         // EF Core reads any Compare(x, y) as the natural order, which for a range is not the lower-bound order (#385).
         ["RangeLowerBoundComparer.Compare", (Func<TestDbContext, IQueryable<Booking>>)(db => db.Bookings.Where(b => RangeLowerBoundComparer<DateRange, DateOnly>.Instance.Compare(b.Period, June) == 0))],
-        ["RangeSet.LowerBoundComparer.Compare", (Func<TestDbContext, IQueryable<Booking>>)(db => db.Bookings.Where(b => RangeSet<DateRange, DateOnly>.LowerBoundComparer.Compare(b.Period, June) > 0))],
-        ["IComparer<RangeSet>.Compare", (Func<TestDbContext, IQueryable<Booking>>)(db => db.Bookings.Where(b => Comparer<RangeSet<DateRange, DateOnly>>.Default.Compare(b.BlockedDays, RangeSet<DateRange, DateOnly>.Empty) == 0))],
+        ["RangeSet.LowerBoundComparer.Compare", (Func<TestDbContext, IQueryable<Booking>>)(db => db.Bookings.Where(b => DateRangeSet.LowerBoundComparer.Compare(b.Period, June) > 0))],
+        ["IComparer<RangeSet>.Compare", (Func<TestDbContext, IQueryable<Booking>>)(db => db.Bookings.Where(b => Comparer<DateRangeSet>.Default.Compare(b.BlockedDays, DateRangeSet.Empty) == 0))],
         ["OrderBy(RangeLowerBoundComparer.Compare)", (Func<TestDbContext, IQueryable<Booking>>)(db => db.Bookings.OrderBy(b => RangeLowerBoundComparer<Int32Range, int>.Instance.Compare(b.Seats, Int32Range.Infinite)))],
         // The operands decide, not the type Compare declares (#452). Each comparer is a captured local, so a
         // query parameter: EF Core leaves Compare on a constant comparer untranslated in any case.

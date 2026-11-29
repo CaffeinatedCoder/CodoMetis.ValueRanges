@@ -51,7 +51,7 @@ public sealed class TemporalStoreTextTests
         Assert.AreEqual("\"[2026-03-15T10:20:30.1234560,2026-03-15T11:20:30.1234560)\"", JsonOf(range));
         Assert.AreEqual(
             "\"{[2026-03-15T10:20:30.1234560,2026-03-15T11:20:30.1234560)}\"",
-            JsonOf(RangeSet<DateTimeRange, DateTime>.From(range)));
+            JsonOf(DateTimeRangeSet.From(range)));
     }
 
     [TestMethod]
@@ -86,7 +86,7 @@ public sealed class TemporalStoreTextTests
     public void AMultirange_MergesWhatTruncationMakesTouch()
         => Assert.AreEqual(
             "'{[2026-03-15T10:20:30.1234560,2026-03-15T10:20:30.1234580)}'::tsmultirange",
-            LiteralOf(RangeSet<DateTimeRange, DateTime>.From(
+            LiteralOf(DateTimeRangeSet.From(
                 DateTimeRange.CreateFinite(After2000.AddTicks(-7), After2000.AddTicks(6)),
                 DateTimeRange.CreateFinite(After2000.AddTicks(7), After2000.AddTicks(13)))));
 

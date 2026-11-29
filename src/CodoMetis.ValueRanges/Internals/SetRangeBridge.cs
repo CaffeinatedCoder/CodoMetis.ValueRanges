@@ -9,7 +9,7 @@ namespace CodoMetis.ValueRanges.Internals;
 /// membership; which one to store is a question of density.
 /// </summary>
 /// <remarks>
-/// This is the in-memory half. The EF Core package runs <see cref="ToRangeSet{TRange,T}"/> in the
+/// This is the in-memory half. The EF Core package runs <see cref="ToRangeSet{TSet,TRange,T}"/> in the
 /// database as well, as <c>range_agg</c> over the one-element range of each value, which is what lets a
 /// set column go under a range operator in a filter. <see cref="ToValues{TRange,T}"/> runs in memory
 /// only: PostgreSQL turns a multirange into an array only by enumerating each range, and the set may
@@ -21,11 +21,12 @@ internal static class SetRangeBridge
     /// Collapses runs of consecutive values into ranges. The input must already be in canonical
     /// form — sorted and deduplicated — which every value set guarantees.
     /// </summary>
-    internal static RangeSet<TRange, T> ToRangeSet<TRange, T>(ImmutableArray<T> values)
+    internal static TSet ToRangeSet<TSet, TRange, T>(ImmutableArray<T> values)
+        where TSet : IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
         where TRange : IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
     {
-        if (values.IsEmpty) return RangeSet<TRange, T>.Empty;
+        if (values.IsEmpty) return TSet.Empty;
 
         var ranges = new List<TRange>();
         var start  = values[0];
@@ -49,7 +50,7 @@ internal static class SetRangeBridge
 
         // From rather than a trusted wrap: the runs are already sorted and disjoint, but
         // adjacent runs cannot occur by construction and letting From prove that is cheap.
-        return RangeSet<TRange, T>.From(ranges);
+        return TSet.From(ranges);
     }
 
     /// <summary>
@@ -58,7 +59,7 @@ internal static class SetRangeBridge
     /// <exception cref="NotSupportedException">
     /// The set is unbounded on either side, so the expansion would not terminate.
     /// </exception>
-    internal static IEnumerable<T> ToValues<TRange, T>(RangeSet<TRange, T> ranges)
+    internal static IEnumerable<T> ToValues<TRange, T>(IRangeSet<TRange, T> ranges)
         where TRange : IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
     {

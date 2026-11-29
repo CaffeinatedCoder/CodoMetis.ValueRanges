@@ -75,7 +75,7 @@ EF Core translation tests live in `test/CodoMetis.ValueRanges.EFCore.PostgreSQL.
 
 `RegistryConcurrencyTests.cs` is the odd one out in that project — it asserts nothing about SQL. The two registries are the only mutable process-wide state in the packages, and registration is a read-modify-write over an immutable snapshot (`Current = BuildSnapshot([.. Current.Definitions, definition])`), so two interleaving calls lose one. The `volatile` field does not prevent that; the lock does, and nothing said so. Each registry is hammered through **both** of its mutating entry points at once — they share a lock and each rebuilds the snapshot from fields the other writes, so one clobbering the other is a distinct failure from either losing its own update — with readers alongside checking the built-in registrations stay visible, over four rounds. The registered types are private markers no model can name and whose type mappings throw, so they stay in the process-wide registries for the rest of the run without being reachable. Four rounds rather than one because a lost update is a race: with both locks removed a single round let the set registry through about one time in three, and four rounds fails 5 runs of 5.
 
-`test/CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests/` executes against **live PostgreSQL** via Testcontainers (Docker required; tests report Inconclusive without it — except under `CI=true`, where a missing database **fails** the tests so the build badge can never be green with the live layer silently skipped): round-trips for every range/multirange type, timestamp normalization rules, and SQL-vs-in-memory parity assertions for the v4 operations. `TimeAndYearMonthIntegrationTests.cs` covers the v5 types: the custom `timerange` created via `HasPostgresRange` + `EnableUnmappedTypes`, and `YearMonthRange`'s month-aligned `daterange` storage form. `CustomRangeCatalogueTests.cs` reads `pg_type` after `EnsureCreated` of the integration model in a database of its own (`ContainerLifecycle.RequireServer`), so a defect that breaks the shared schema fails it with PostgreSQL's error rather than leaving it inconclusive. `ComplexIndexesCrossTests.cs` holds the pairing `docs/efcore.md` recommends with `EFCore.ComplexIndexes.PostgreSQL` (a test-only reference): its temporal constraints on PostgreSQL 18, its exclusion constraints on 16 and 18, and GiST indexes, over a `DateRange`, a `RangeSet<DateRange, DateOnly>` and a `TimeRange` column, each in a database of its own with `UseNpgsqlComplexIndexes()` registering that package's differ for `EnsureCreated`, plus the silent case without it. Its servers are containers of their own, started on first use. `SetIntegrationTests.cs` (v6, Id block 8xxx) covers the value sets: canonical round-trips with stored-array-text pins, empty-vs-NULL, non-canonical foreign rows (operators match, `=` does not, reads normalize without rewriting the row), corrupt rows throwing on read, change detection, GIN-served `@>` (EXPLAIN pin), the `StringSet<TestKey>` wrapper hinge, and server-vs-in-memory parity for the whole set algebra. These tests are the authority on PostgreSQL semantics — they caught the discrete `upper()` canonicalization offset and the directional multirange adjacency rule.
+`test/CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests/` executes against **live PostgreSQL** via Testcontainers (Docker required; tests report Inconclusive without it — except under `CI=true`, where a missing database **fails** the tests so the build badge can never be green with the live layer silently skipped): round-trips for every range/multirange type, timestamp normalization rules, and SQL-vs-in-memory parity assertions for the v4 operations. `TimeAndYearMonthIntegrationTests.cs` covers the v5 types: the custom `timerange` created via `HasPostgresRange` + `EnableUnmappedTypes`, and `YearMonthRange`'s month-aligned `daterange` storage form. `CustomRangeCatalogueTests.cs` reads `pg_type` after `EnsureCreated` of the integration model in a database of its own (`ContainerLifecycle.RequireServer`), so a defect that breaks the shared schema fails it with PostgreSQL's error rather than leaving it inconclusive. `ComplexIndexesCrossTests.cs` holds the pairing `docs/efcore.md` recommends with `EFCore.ComplexIndexes.PostgreSQL` (a test-only reference): its temporal constraints on PostgreSQL 18, its exclusion constraints on 16 and 18, and GiST indexes, over a `DateRange`, a `DateRangeSet` and a `TimeRange` column, each in a database of its own with `UseNpgsqlComplexIndexes()` registering that package's differ for `EnsureCreated`, plus the silent case without it. Its servers are containers of their own, started on first use. `SetIntegrationTests.cs` (v6, Id block 8xxx) covers the value sets: canonical round-trips with stored-array-text pins, empty-vs-NULL, non-canonical foreign rows (operators match, `=` does not, reads normalize without rewriting the row), corrupt rows throwing on read, change detection, GIN-served `@>` (EXPLAIN pin), the `StringSet<TestKey>` wrapper hinge, and server-vs-in-memory parity for the whole set algebra. These tests are the authority on PostgreSQL semantics — they caught the discrete `upper()` canonicalization offset and the directional multirange adjacency rule.
 
 `ShapeMatrixParityTests.cs` generalizes that authority: it asks PostgreSQL for all eight binary predicates over every ordered pair of range shapes — and, in a second sweep, the four value-producing operations (`Intersect`, `Merge`, `Union`, `Except`) against `*`, `range_merge`, `+` and `-` — `int4range`, `numrange` and `daterange`, some 2,400 comparisons — and requires the in-memory answer to match. The per-predicate tests elsewhere pick the shapes a human thought to try, which is how `IsAdjacentTo` (6.2.1), `IsStrictlyLeftOf` and `Except` (both 7.0.0) all shipped answering wrongly for a whole family of receivers: each was a switch on the receiver's shape whose inner switch handled the operand's, so the two directions drifted apart without any one test noticing. The matrix has no such blind spot. Since 7.0.0 the model agrees with the server on every pair, the empty-subset rule included, so the matrix carries no exclusions.
 
@@ -396,16 +396,26 @@ Tests are parameterized by range type:
 
 Use MSTest assertions (`Assert.IsTrue`, `Assert.IsFalse`, `Assert.AreEqual`, `Assert.AreSame`). For structural shape checks, cast to the specific interface (e.g., `IFiniteRange<int>`) and verify properties.
 
-### RangeSet Type Aliases
+### Range set types in tests
 
-Use local type aliases for readability in tests:
+Name the set type itself (`Int32RangeSet`, `DateRangeSet`). Some older tests keep a local alias from
+the time the type was `RangeSet<Int32Range, int>`:
 ```csharp
-using IntSet = CodoMetis.ValueRanges.RangeSet<CodoMetis.ValueRanges.Int32Range, int>;
-using DecimalRangeSet = CodoMetis.ValueRanges.RangeSet<CodoMetis.ValueRanges.DecimalRange, decimal>;
+using IntSet = CodoMetis.ValueRanges.Int32RangeSet;
 ```
-Alias names must not collide with the value set types (`DecimalSet`, `DateSet`, `TimeSet`, …):
+A new alias must not collide with the value set types (`DecimalSet`, `DateSet`, `TimeSet`, …):
 test namespaces live under `CodoMetis.ValueRanges`, and namespace-member lookup beats file-level
-aliases — prefer the `*RangeSet` naming.
+aliases.
+
+A helper that is generic over a range and builds its set is declared `<TRange, T, TSet>` with
+`where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>`; one that calls
+`Union` or `Except` on two ranges adds `IRangeSetProducer<TRange, T, TSet>` to the range's
+constraints, and one that only reads a set takes `IRangeSet<TRange, T>`. The sweeps discover
+(range, element) pairs: `Reflect.InvokeGeneric` and `RangeProbes.Close` add the set type
+(`RangeProbes.SetTypeOf`) when the helper names one. Inside such a helper `set.ToString()` is
+`object`'s and nullable, `TSet.Parse(text, …)` binds to the span overload (use `StringOverloads`), and
+`|`, `&`, `-` cannot appear in an expression tree (CS8927; build the node with
+`Expression.MakeBinary`, as `DifferentialFuzzParityTests` does).
 
 ### Mutation Testing (manual, occasional)
 
@@ -413,7 +423,7 @@ Stryker.NET is installed as a local tool (`.config/dotnet-tools.json`) and confi
 `test/CodoMetis.ValueRanges.Tests/stryker-config.json`. It mutates the core library and runs only the
 core unit project against each mutant, so it measures that project alone; the conventions and
 integration sweeps are not consulted. The level is Standard, string literals and exception messages
-are not mutated, coverage analysis is `perTest`, and the scope is `Internals/`, `RangeSet.cs` and
+are not mutated, coverage analysis is `perTest`, and the scope is `Internals/` (which holds the range set engine since 11.0.0) and
 `Sets/`. It is a manual tool, to be run occasionally and never per commit. Do not add it to CI or to
 any script that runs on every change. Write the reports outside the repository:
 

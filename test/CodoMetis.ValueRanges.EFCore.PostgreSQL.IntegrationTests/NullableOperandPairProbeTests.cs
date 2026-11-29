@@ -7,7 +7,7 @@ using static CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests.Compositio
 namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
 
 /// <summary>
-/// Every binary range, <see cref="RangeSet{TRange,T}"/> and value set member with <b>both</b> operands
+/// Every binary range, <see cref="CodoMetis.ValueRanges.Core.IRangeSet{TRange,T}"/> and value set member with <b>both</b> operands
 /// able to be NULL: two nullable columns, a conditional over them (<c>r.Flag ? r.A : r.B</c>, a
 /// <c>CASE</c>) and a coalesce of them (<c>r.A ?? r.B</c>, a <c>COALESCE</c>), over every pair of
 /// (null, null), (null, value), (value, null) and (value, value), against <see cref="NullRule"/> over the
@@ -34,14 +34,14 @@ public sealed class NullableOperandPairProbeTests
 
     private static DateRange Days(int from, int to) => DateRange.CreateFinite(March(from), March(to), true, true);
 
-    private static RangeSet<DateRange, DateOnly> Blocks(params DateRange[] ranges) => RangeSet<DateRange, DateOnly>.From(ranges);
+    private static DateRangeSet Blocks(params DateRange[] ranges) => DateRangeSet.From(ranges);
 
     [TestMethod]
     public async Task EveryBinaryMember_OverTwoNullableOperands_AnswersAsRuleC()
     {
         ContainerLifecycle.RequireServer();
 
-        (string Name, DateRange? Range, RangeSet<DateRange, DateOnly>? Set, StringSet? Tags, Int32Range? Span)[] values =
+        (string Name, DateRange? Range, DateRangeSet? Set, StringSet? Tags, Int32Range? Span)[] values =
         [
             ("null", null, null, null, null),
             ("[1,10]", Days(1, 10), Blocks(Days(1, 10)), StringSet.From(["a"]), Int32Range.CreateFinite(1, 10, true, true)),
@@ -188,9 +188,9 @@ public sealed class NullableOperandPairProbeTests
 
         public DateRange? B { get; set; }
 
-        public RangeSet<DateRange, DateOnly>? SetA { get; set; }
+        public DateRangeSet? SetA { get; set; }
 
-        public RangeSet<DateRange, DateOnly>? SetB { get; set; }
+        public DateRangeSet? SetB { get; set; }
 
         public StringSet? TagsA { get; set; }
 

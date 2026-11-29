@@ -12,7 +12,7 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// <summary>
 /// Translates <c>Length</c> on <see cref="Int32Range"/> and <see cref="Int64Range"/>, the number of
 /// integers the range holds, to SQL that answers what memory answers (#405), and <c>Count</c> on a
-/// <see cref="RangeSet{TRange,T}"/>, the number of ranges it holds (#484, <see cref="MultirangeCount"/>).
+/// range set, the number of ranges it holds (#484, <see cref="MultirangeCount"/>).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -52,8 +52,9 @@ internal sealed class ValueRangesMemberTranslator(
     {
         if (instance is null) return null;
 
-        if (member is PropertyInfo { Name: nameof(RangeSet<,>.Count) } && IsRangeSet(member.DeclaringType))
-            return RangeSetCount(instance, member.DeclaringType!);
+        if (member is PropertyInfo { Name: nameof(IReadOnlyCollection<>.Count) }
+         && CountedSet(instance, member.DeclaringType) is { } setDefinition)
+            return RangeSetCount(instance, setDefinition);
 
         var overInt64 = member.HasSameMetadataDefinitionAs(Int64Length);
         if (!overInt64 && !member.HasSameMetadataDefinitionAs(Int32Length)) return null;
@@ -109,7 +110,27 @@ internal sealed class ValueRangesMemberTranslator(
                 mapping);
     }
 
-    private static bool IsRangeSet(Type? type) => type is { IsGenericType: true } && type.GetGenericTypeDefinition() == typeof(RangeSet<,>);
+    /// <summary>
+    /// The range set a <c>Count</c> is read from, by the type that declares the property: a set type, or
+    /// <see cref="IReadOnlyCollection{T}"/> over a range type, with the instance saying which set.
+    /// </summary>
+    /// <remarks>
+    /// A query that names the set type reads <c>DateRangeSet.Count</c>. One written in code generic over
+    /// the set reads the property where the set gets it from, <c>IReadOnlyCollection&lt;DateRange&gt;.Count</c>,
+    /// and until the instance was consulted that failed translation (#275). Any other collection of
+    /// ranges is not a range set and is left to EF Core.
+    /// </remarks>
+    private static IRangeTypeDefinition? CountedSet(SqlExpression instance, Type? declaringType)
+    {
+        if (RangeTypeRegistry.TryGetBySetMember(declaringType, out var definition)) return definition;
+
+        return declaringType is { IsGenericType: true }
+            && declaringType.GetGenericTypeDefinition() == typeof(IReadOnlyCollection<>)
+            && RangeTypeRegistry.TryGetByClrType(Unwrap(instance).Type, out definition, out var isSet) && isSet
+            && declaringType.GetGenericArguments()[0] == definition.RangeClrType
+                   ? definition
+                   : null;
+    }
 
     /// <summary>
     /// <c>CASE WHEN x IS NULL THEN NULL ELSE &lt;count&gt; END</c>, the count a placeholder that
@@ -122,10 +143,8 @@ internal sealed class ValueRangesMemberTranslator(
     /// the shape of <c>NullOverNullOperand</c> (#360). EF Core folds the test away for a required column, a
     /// non-null parameter and a constant.
     /// </remarks>
-    private SqlExpression? RangeSetCount(SqlExpression instance, Type rangeSetType)
+    private SqlExpression RangeSetCount(SqlExpression instance, IRangeTypeDefinition definition)
     {
-        if (!RangeTypeRegistry.TryGetByClrType(rangeSetType, out var definition, out var isSet) || !isSet) return null;
-
         var multirange = sqlExpressionFactory.ApplyTypeMapping(Unwrap(instance), definition.RangeSetTypeMapping);
         var integer    = typeMappingSource.FindMapping(typeof(int))!;
 

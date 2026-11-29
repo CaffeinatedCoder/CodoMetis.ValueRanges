@@ -1,0 +1,18 @@
+Seed: RangeAgg over sets starts its working list empty when the second non-empty set arrives, so the first set's ranges are left out of the union
+Oracles: RangeAggregateParityTests
+Fails: every multirange group of two or more non-empty sets whose first set holds a value the others do not
+History: planted with #275, when RangeAgg over sets moved from From(sets.SelectMany(…)) on the generic RangeSet<TRange, T> to the engine's one-pass UnionAll
+
+diff --git a/src/CodoMetis.ValueRanges/Internals/RangeSetEngine.cs b/src/CodoMetis.ValueRanges/Internals/RangeSetEngine.cs
+index 6687d77..3f10924 100644
+--- a/src/CodoMetis.ValueRanges/Internals/RangeSetEngine.cs
++++ b/src/CodoMetis.ValueRanges/Internals/RangeSetEngine.cs
+@@ -64,7 +64,7 @@ internal sealed class RangeSetEngine<TRange, T> : IReadOnlyList<TRange>
+                 continue;
+             }
+ 
+-            working ??= [.. first._elements];
++            working ??= [];
+             working.AddRange(set._elements);
+         }
+ 

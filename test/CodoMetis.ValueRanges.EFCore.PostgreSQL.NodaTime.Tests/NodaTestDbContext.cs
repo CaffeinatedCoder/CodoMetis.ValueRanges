@@ -22,14 +22,14 @@ public class Reservation
 
     public InstantRange Window { get; set; } = InstantRange.Empty;
 
-    public RangeSet<LocalDateRange, LocalDate> BlockedDays { get; set; } = RangeSet<LocalDateRange, LocalDate>.Empty;
+    public LocalDateRangeSet BlockedDays { get; set; } = LocalDateRangeSet.Empty;
 
-    public RangeSet<InstantRange, Instant> Windows { get; set; } = RangeSet<InstantRange, Instant>.Empty;
+    public InstantRangeSet Windows { get; set; } = InstantRangeSet.Empty;
 
     // Month granularity, stored as a month-aligned daterange.
     public YearMonthRange BillingPeriod { get; set; } = YearMonthRange.Empty;
 
-    public RangeSet<YearMonthRange, YearMonth> BillingPeriods { get; set; } = RangeSet<YearMonthRange, YearMonth>.Empty;
+    public YearMonthRangeSet BillingPeriods { get; set; } = YearMonthRangeSet.Empty;
 
     public LocalDate Day { get; set; }
 

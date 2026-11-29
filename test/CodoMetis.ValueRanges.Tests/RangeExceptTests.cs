@@ -341,14 +341,14 @@ public class RangeExceptTests
     }
 
     /// <summary>
-    /// <see cref="RangeSet{TRange,T}.Except(RangeSet{TRange,T})"/> reaches the same engine through
+    /// <see cref="IRangeSetOperations{TSet}.Except(TSet)"/> reaches the same engine through
     /// its merge-join, so the multirange path had the defect too.
     /// </summary>
     [TestMethod]
     public void Except_Set_OpposingUnboundedElements_TrimsCorrectly()
     {
-        var upTo5 = RangeSet<Int32Range, int>.From([Int32Range.CreateUnboundedStart(5, true)]);
-        var from1 = RangeSet<Int32Range, int>.From([Int32Range.CreateUnboundedEnd(1, true)]);
+        var upTo5 = Int32RangeSet.From([Int32Range.CreateUnboundedStart(5, true)]);
+        var from1 = Int32RangeSet.From([Int32Range.CreateUnboundedEnd(1, true)]);
 
         Assert.AreEqual("{(,0]}", upTo5.Except(from1).ToString());
         Assert.AreEqual("{[6,)}", from1.Except(upTo5).ToString());
@@ -357,22 +357,22 @@ public class RangeExceptTests
     /// <summary>
     /// X \ (-∞, +∞) is the empty set for every X, the infinite set included. The single-range
     /// overload has always answered this through its Contains guard and the set-minus-set overload
-    /// through its own infinite-operand guard; <see cref="RangeSet{TRange,T}.Except(TRange)"/> had
+    /// through its own infinite-operand guard; <see cref="IRangeSetFactory{TSet,TRange,T}.Except(TRange)"/> had
     /// neither, so ∞ \ ∞ reached the engine as a pair no arm covered and the fallback answered ∞.
     /// </summary>
     [TestMethod]
     public void Except_InfinityOperand_LeavesNothing()
     {
-        Assert.IsTrue(RangeSet<Int32Range, int>.Infinite.Except(Int32Range.Infinite).IsEmpty());
-        Assert.IsTrue(RangeSet<DecimalRange, decimal>.Infinite.Except(DecimalRange.Infinite).IsEmpty());
+        Assert.IsTrue(Int32RangeSet.Infinite.Except(Int32Range.Infinite).IsEmpty());
+        Assert.IsTrue(DecimalRangeSet.Infinite.Except(DecimalRange.Infinite).IsEmpty());
 
         // The same operand against a bounded set, which reached the engine by a different path.
-        var bounded = RangeSet<Int32Range, int>.From([Int32Range.CreateFinite(1, 5, true, true)]);
+        var bounded = Int32RangeSet.From([Int32Range.CreateFinite(1, 5, true, true)]);
         Assert.IsTrue(bounded.Except(Int32Range.Infinite).IsEmpty());
 
         // And the single-range and set-minus-set overloads it now agrees with.
         Assert.IsTrue(Int32Range.Infinite.Except(Int32Range.Infinite).IsEmpty());
-        Assert.IsTrue(RangeSet<Int32Range, int>.Infinite.Except(RangeSet<Int32Range, int>.Infinite).IsEmpty());
+        Assert.IsTrue(Int32RangeSet.Infinite.Except(Int32RangeSet.Infinite).IsEmpty());
     }
 
     /// <summary>
@@ -382,8 +382,8 @@ public class RangeExceptTests
     [TestMethod]
     public void Complement_OfTheInfiniteSet_IsEmpty()
     {
-        Assert.IsTrue(RangeSet<Int32Range, int>.Infinite.Complement().IsEmpty());
-        Assert.AreEqual(RangeSet<Int32Range, int>.Infinite,
-                        RangeSet<Int32Range, int>.Infinite.Complement().Complement());
+        Assert.IsTrue(Int32RangeSet.Infinite.Complement().IsEmpty());
+        Assert.AreEqual(Int32RangeSet.Infinite,
+                        Int32RangeSet.Infinite.Complement().Complement());
     }
 }

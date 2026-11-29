@@ -293,11 +293,12 @@ Case("aot-range", () => JsonSerializer.Serialize(h1, ctx.DateRange));
 Case("aot-variant", () => JsonSerializer.Deserialize("\"[2026-01-01,2026-06-30]\"", ctx.Finite)!.ToString());
 Case("aot-key", () => JsonSerializer.Serialize(new Dictionary<DateRange, int> { [h1] = 181 }, ctx.DictionaryDateRangeInt32));
 
-// Generic types: before 9.0.0 these were built with MakeGenericType and failed under AOT.
-Case("aot-rangeset", () => JsonSerializer.Serialize(RangeSet<DateRange, DateOnly>.From([h1]), ctx.RangeSetDateRangeDateOnly));
+// Range sets: each set type names its own closed converter (#275). Until 11.0.0 the set was one generic
+// type, whose converter came from a registration, and before 9.0.0 from MakeGenericType, which failed here.
+Case("aot-rangeset", () => JsonSerializer.Serialize(DateRangeSet.From([h1]), ctx.DateRangeSet));
 // Only ever deserialized — no code in this program constructs these types.
-Case("aot-rangeset-read", () => JsonSerializer.Deserialize("\"{[1,5],[7,10]}\"", ctx.RangeSetInt32RangeInt32)!.ToString());
-Case("aot-noda-rangeset-read", () => JsonSerializer.Deserialize("\"{[2026-01-01,2026-01-31]}\"", ctx.RangeSetLocalDateRangeLocalDate)!.ToString());
+Case("aot-rangeset-read", () => JsonSerializer.Deserialize("\"{[1,5],[7,10]}\"", ctx.Int32RangeSet)!.ToString());
+Case("aot-noda-rangeset-read", () => JsonSerializer.Deserialize("\"{[2026-01-01,2026-01-31]}\"", ctx.LocalDateRangeSet)!.ToString());
 Case("aot-wrapper", () =>
 {
     var keys = StringSet<Key>.From(Key.Parse("users.read", null));
@@ -344,14 +345,14 @@ Case("aot-default-options", () => string.Join(" ", new Func<string>[]
 {
     () => JsonSerializer.Serialize(h1),
     () => JsonSerializer.Serialize((DateRange.Finite)h1),
-    () => JsonSerializer.Serialize(RangeSet<DateRange, DateOnly>.From([h1])),
+    () => JsonSerializer.Serialize(DateRangeSet.From([h1])),
     () => JsonSerializer.Serialize(StringSet.From("alpha")),
     () => JsonSerializer.Serialize<object>(h1),
     () => JsonSerializer.Serialize<object>(StringSet.From("alpha")),
 }.Select(write => { try { return "WROTE " + write(); } catch (Exception e) { return e.GetType().Name; } })));
 #pragma warning restore IL2026, IL3050
 #pragma warning disable IL2026 // TypeDescriptor is not trim-safe in general; the converter lookup is what is tested.
-Case("aot-typeconverter", () => TypeDescriptor.GetConverter(typeof(RangeSet<Int64Range, long>)).ConvertFromInvariantString("{[1,5]}")!.ToString()!);
+Case("aot-typeconverter", () => TypeDescriptor.GetConverter(typeof(Int64RangeSet)).ConvertFromInvariantString("{[1,5]}")!.ToString()!);
 #pragma warning restore IL2026
 
 // ── The 10.0.0 additions under AOT (#254) ──────────────────────────────────────────────────────────
@@ -362,9 +363,9 @@ Case("aot-f64-range", () => JsonSerializer.Serialize(f64, ctx.Float64Range));
 Case("aot-f64-range-read", () => JsonSerializer.Deserialize("\"[1e23,2e23)\"", ctx.Float64Range)!.ToString());
 Case("aot-f64-variant-read", () => JsonSerializer.Deserialize("\"[1.5,)\"", ctx.Float64RangeUnboundedEnd)!.ToString());
 Case("aot-f64-key", () => JsonSerializer.Serialize(new Dictionary<Float64Range, int> { [f64] = 1 }, ctx.DictionaryFloat64RangeInt32));
-Case("aot-f64-rangeset-read", () => JsonSerializer.Deserialize("\"{[1,2),[3,4)}\"", ctx.RangeSetFloat64RangeDouble)!.ToString());
+Case("aot-f64-rangeset-read", () => JsonSerializer.Deserialize("\"{[1,2),[3,4)}\"", ctx.Float64RangeSet)!.ToString());
 Case("aot-f32-range-read", () => JsonSerializer.Deserialize("\"[0.1,1e6)\"", ctx.Float32Range)!.ToString());
-Case("aot-f32-rangeset-read", () => JsonSerializer.Deserialize("\"{[0.1,1e6)}\"", ctx.RangeSetFloat32RangeSingle)!.ToString());
+Case("aot-f32-rangeset-read", () => JsonSerializer.Deserialize("\"{[0.1,1e6)}\"", ctx.Float32RangeSet)!.ToString());
 Case("aot-f32-set-read", () => JsonSerializer.Deserialize("[1000000,0.1]", ctx.Float32Set)!.ToString());
 Case("aot-f64-nan-refused", () => JsonSerializer.Deserialize("\"[NaN,1)\"", ctx.Float64Range)!.ToString());
 
@@ -373,7 +374,7 @@ object?[] boxed = [Int32Range.CreateFinite(5, 9), null, Int32Range.Empty, Int32R
 Case("aot-icomparable-object-sort", () => { Array.Sort(boxed); return string.Join(" ", boxed.Select(b => b?.ToString() ?? "null")); });
 var months = new List<DateRange> { DateRange.Month(2026, 3), DateRange.Empty, DateRange.Month(2026, 1) };
 Case("aot-icomparable-generic-sort", () => { months.Sort(); return string.Join(" ", months); });
-var boxedSets = new ArrayList { RangeSet<Int64Range, long>.Parse("{[5,6]}", null), RangeSet<Int64Range, long>.Parse("{[1,2]}", null) };
+var boxedSets = new ArrayList { Int64RangeSet.Parse("{[5,6]}", null), Int64RangeSet.Parse("{[1,2]}", null) };
 Case("aot-icomparable-rangeset-arraylist", () => { boxedSets.Sort(); return string.Join(" ", boxedSets.Cast<object>()); });
 Case("aot-icomparable-comparer-default", () => Comparer<LocalDateRange>.Default.Compare(LocalDateRange.Month(2026, 1), LocalDateRange.Month(2026, 2)).ToString());
 
@@ -394,10 +395,24 @@ Case("aot-cal-noda", () => string.Join(" ", LocalDateRange.IsoWeek(2026, 53), Lo
 Case("aot-cal-json", () => JsonSerializer.Serialize(new Dictionary<YearMonthRange, LocalDateRange> { [YearMonthRange.Quarter(2026, 1)] = LocalDateRange.IsoWeek(2026, 1) }, ctx.DictionaryYearMonthRangeLocalDateRange));
 
 // Gap, Gaps and the aggregates, over ranges and over sets.
-Case("aot-gaps", () => RangeSet<DateRange, DateOnly>.Parse("{[2026-01-01,2026-01-05],[2026-01-10,2026-01-12]}", null).Gaps().ToString());
+Case("aot-gaps", () => DateRangeSet.Parse("{[2026-01-01,2026-01-05],[2026-01-10,2026-01-12]}", null).Gaps().ToString());
 Case("aot-gap", () => Int32Range.CreateFinite(1, 3).Gap(Int32Range.CreateFinite(10, 12)).ToString());
-Case("aot-range-agg", () => JsonSerializer.Serialize(new[] { Float64Range.CreateFinite(1, 2), Float64Range.CreateFinite(1.5, 3) }.RangeAgg(), ctx.RangeSetFloat64RangeDouble));
-Case("aot-range-intersect-agg-sets", () => new[] { RangeSet<Int32Range, int>.Parse("{[1,2]}", null), RangeSet<Int32Range, int>.Parse("{[2,5]}", null) }.RangeIntersectAgg()!.ToString());
+Case("aot-range-agg", () => JsonSerializer.Serialize(new[] { Float64Range.CreateFinite(1, 2), Float64Range.CreateFinite(1.5, 3) }.RangeAgg(), ctx.Float64RangeSet));
+Case("aot-range-intersect-agg-sets", () => new[] { Int32RangeSet.Parse("{[1,2]}", null), Int32RangeSet.Parse("{[2,5]}", null) }.RangeIntersectAgg()!.ToString());
+
+// The set type of a range, with no type argument written (#275): Union and Except read it from the range's
+// IRangeSetProducer, and the aggregates over sets infer it from the source. A NodaTime set is declared,
+// built and serialized, where the cases above only read one.
+Case("aot-union", () => { Int32RangeSet both = Int32Range.CreateFinite(1, 3).Union(Int32Range.CreateFinite(7, 9)); return both.ToString(); });
+Case("aot-except-variant", () => { var whole = (Int64Range.Finite)Int64Range.CreateFinite(1, 9); Int64RangeSet rest = whole.Except(Int64Range.CreateFinite(4, 6)); return rest.ToString(); });
+Case("aot-noda-rangeset", () =>
+{
+    YearMonthRangeSet quarters = YearMonthRange.Quarter(2026, 1).Union(YearMonthRange.Quarter(2026, 3));
+    var json = JsonSerializer.Serialize(quarters, ctx.YearMonthRangeSet);
+    return json + " " + (JsonSerializer.Deserialize(json, ctx.YearMonthRangeSet)!.Equals(quarters) ? "roundtrip" : "MISMATCH");
+});
+Case("aot-range-agg-sets", () => new[] { InstantRangeSet.Empty, InstantRangeSet.Infinite }.RangeAgg().ToString());
+Case("aot-collection-expression", () => { TimeRangeSet overnight = [TimeRange.CreateUnboundedEnd(new TimeOnly(22, 0)), TimeRange.CreateUnboundedStart(new TimeOnly(6, 0))]; return overnight.Count + " " + overnight.Contains(new TimeOnly(23, 0)); });
 
 public sealed record Declared(CodoMetis.ValueRanges.Core.IRange<DateOnly> Period, CodoMetis.ValueRanges.Core.IValueSet<string> Tags);
 
@@ -420,9 +435,10 @@ public readonly record struct Key(string Value) : IFormattable, IParsable<Key>
 [JsonSerializable(typeof(DateRange))]
 [JsonSerializable(typeof(DateRange.Finite))]
 [JsonSerializable(typeof(Dictionary<DateRange, int>))]
-[JsonSerializable(typeof(RangeSet<DateRange, DateOnly>))]
-[JsonSerializable(typeof(RangeSet<Int32Range, int>))]
-[JsonSerializable(typeof(RangeSet<LocalDateRange, LocalDate>))]
+[JsonSerializable(typeof(DateRangeSet))]
+[JsonSerializable(typeof(Int32RangeSet))]
+[JsonSerializable(typeof(LocalDateRangeSet))]
+[JsonSerializable(typeof(YearMonthRangeSet))]
 [JsonSerializable(typeof(StringSet<Key>))]
 [JsonSerializable(typeof(Key))]
 [JsonSerializable(typeof(Int32Set<Code>))]
@@ -441,9 +457,9 @@ public readonly record struct Key(string Value) : IFormattable, IParsable<Key>
 [JsonSerializable(typeof(Float64Range))]
 [JsonSerializable(typeof(Float64Range.UnboundedEnd), TypeInfoPropertyName = "Float64RangeUnboundedEnd")]
 [JsonSerializable(typeof(Dictionary<Float64Range, int>))]
-[JsonSerializable(typeof(RangeSet<Float64Range, double>))]
+[JsonSerializable(typeof(Float64RangeSet))]
 [JsonSerializable(typeof(Float32Range))]
-[JsonSerializable(typeof(RangeSet<Float32Range, float>))]
+[JsonSerializable(typeof(Float32RangeSet))]
 [JsonSerializable(typeof(Float32Set))]
 [JsonSerializable(typeof(Int64Range))]
 [JsonSerializable(typeof(DecimalRange))]
@@ -522,9 +538,9 @@ fi
 assert_contains 'aot-range="[2026-01-01,2026-06-30]"'          "$work/aot.native.out" "AOT: a range serializes through its attribute"
 assert_contains 'aot-variant=[2026-01-01,2026-06-30]'          "$work/aot.native.out" "AOT: a variant deserializes"
 assert_contains 'aot-key={"[2026-01-01,2026-06-30]":181}'      "$work/aot.native.out" "AOT: a range is a dictionary key"
-assert_contains 'aot-rangeset="{[2026-01-01,2026-06-30]}"'     "$work/aot.native.out" "AOT: a RangeSet serializes"
-assert_contains 'aot-rangeset-read={[1,5],[7,10]}'             "$work/aot.native.out" "AOT: a RangeSet the program never constructs deserializes"
-assert_contains 'aot-noda-rangeset-read={[2026-01-01,2026-01-31]}' "$work/aot.native.out" "AOT: a NodaTime RangeSet the program never constructs deserializes"
+assert_contains 'aot-rangeset="{[2026-01-01,2026-06-30]}"'     "$work/aot.native.out" "AOT: a range set serializes"
+assert_contains 'aot-rangeset-read={[1,5],[7,10]}'             "$work/aot.native.out" "AOT: a range set the program never constructs deserializes"
+assert_contains 'aot-noda-rangeset-read={[2026-01-01,2026-01-31]}' "$work/aot.native.out" "AOT: a NodaTime range set the program never constructs deserializes"
 assert_contains 'aot-wrapper=["users.read"] roundtrip'         "$work/aot.native.out" "AOT: a validated-wrapper set round-trips"
 assert_contains 'aot-wrapper-read={1,2}'                       "$work/aot.native.out" "AOT: a validated-wrapper set the program never constructs deserializes"
 assert_contains 'aot-stringset=["alpha","beta"] roundtrip'     "$work/aot.native.out" "AOT: a primitive set round-trips through the documented minimal context"
@@ -534,22 +550,22 @@ assert_contains 'aot-float32set-wrapper-read={0.1,1e+06}' "$work/aot.native.out"
 assert_contains 'aot-object="[2026-01-01,2026-06-30]"'         "$work/aot.native.out" "AOT: a range serializes through object"
 assert_contains 'aot-dtoset=["2026-01-01T09:30:00+01:00"]'     "$work/aot.native.out" "AOT: a DateTimeOffsetSet round-trips"
 assert_contains 'aot-dtoset-offsetless=FAILED JsonException'   "$work/aot.native.out" "AOT: a DateTimeOffsetSet element without an offset is refused"
-assert_contains 'aot-default-options=InvalidOperationException InvalidOperationException InvalidOperationException InvalidOperationException InvalidOperationException InvalidOperationException' "$work/aot.native.out" "AOT: default options throw InvalidOperationException for a range, a variant, a RangeSet and a value set, typed or through object"
-assert_contains 'aot-typeconverter={[1,5]}'                    "$work/aot.native.out" "AOT: TypeConverter for a RangeSet the program never constructs"
+assert_contains 'aot-default-options=InvalidOperationException InvalidOperationException InvalidOperationException InvalidOperationException InvalidOperationException InvalidOperationException' "$work/aot.native.out" "AOT: default options throw InvalidOperationException for a range, a variant, a range set and a value set, typed or through object"
+assert_contains 'aot-typeconverter={[1,5]}'                    "$work/aot.native.out" "AOT: TypeConverter for a range set the program never constructs"
 assert_contains 'aot-interface={"Period":"[2026-01-01,2026-06-30]","Tags":["alpha"]}' "$work/aot.native.out" "AOT: interface-declared properties write through the runtime type"
 assert_contains 'aot-union-converter="tag:[2026-01-01,2026-06-30]" [2026-01-01,2026-06-30]' "$work/aot.native.out" "AOT: a union converter on the options reaches the variant"
 assert_contains 'aot-f64-range="[0.1,1.0000000298023224)"' "$work/aot.native.out" "AOT: a Float64Range serializes as float8out text"
 assert_contains 'aot-f64-range-read=[9.999999999999999e+22,1.9999999999999998e+23)' "$work/aot.native.out" "AOT: a Float64Range deserializes"
 assert_contains 'aot-f64-variant-read=[1.5,)' "$work/aot.native.out" "AOT: a Float64Range variant deserializes"
 assert_contains 'aot-f64-key={"[0.1,1.0000000298023224)":1}' "$work/aot.native.out" "AOT: a Float64Range is a dictionary key"
-assert_contains 'aot-f64-rangeset-read={[1,2),[3,4)}' "$work/aot.native.out" "AOT: a RangeSet<Float64Range> the program never constructs deserializes"
+assert_contains 'aot-f64-rangeset-read={[1,2),[3,4)}' "$work/aot.native.out" "AOT: a Float64RangeSet the program never constructs deserializes"
 assert_contains 'aot-f32-range-read=[0.1,1e+06)' "$work/aot.native.out" "AOT: a Float32Range deserializes and prints float4out text"
-assert_contains 'aot-f32-rangeset-read={[0.1,1e+06)}' "$work/aot.native.out" "AOT: a RangeSet<Float32Range> the program never constructs deserializes"
+assert_contains 'aot-f32-rangeset-read={[0.1,1e+06)}' "$work/aot.native.out" "AOT: a Float32RangeSet the program never constructs deserializes"
 assert_contains 'aot-f32-set-read={0.1,1e+06}' "$work/aot.native.out" "AOT: a Float32Set deserializes"
 assert_contains 'aot-f64-nan-refused=FAILED JsonException' "$work/aot.native.out" "AOT: a NaN bound is refused"
 assert_contains 'aot-icomparable-object-sort=null empty (,2] [5,9]' "$work/aot.native.out" "AOT: Array.Sort over object uses the non-generic IComparable"
 assert_contains 'aot-icomparable-generic-sort=empty [2026-01-01,2026-01-31] [2026-03-01,2026-03-31]' "$work/aot.native.out" "AOT: List<DateRange>.Sort uses the range order"
-assert_contains 'aot-icomparable-rangeset-arraylist={[1,2]} {[5,6]}' "$work/aot.native.out" "AOT: ArrayList.Sort over RangeSets"
+assert_contains 'aot-icomparable-rangeset-arraylist={[1,2]} {[5,6]}' "$work/aot.native.out" "AOT: ArrayList.Sort over range sets"
 assert_contains 'aot-icomparable-comparer-default=-1' "$work/aot.native.out" "AOT: Comparer<LocalDateRange>.Default"
 assert_contains 'aot-shift-int64="[6,15]"' "$work/aot.native.out" "AOT: Shift"
 assert_contains 'aot-expand-decimal="[1.25,2.75)"' "$work/aot.native.out" "AOT: Expand"
@@ -566,7 +582,12 @@ assert_contains 'aot-cal-json={"[2026-01,2026-03]":"[2025-12-29,2026-01-04]"}' "
 assert_contains 'aot-gaps={[2026-01-06,2026-01-09]}' "$work/aot.native.out" "AOT: Gaps"
 assert_contains 'aot-gap=[4,9]' "$work/aot.native.out" "AOT: Gap"
 assert_contains 'aot-range-agg="{[1,3)}"' "$work/aot.native.out" "AOT: RangeAgg over Float64Range"
-assert_contains 'aot-range-intersect-agg-sets={[2,2]}' "$work/aot.native.out" "AOT: RangeIntersectAgg over RangeSets"
+assert_contains 'aot-range-intersect-agg-sets={[2,2]}' "$work/aot.native.out" "AOT: RangeIntersectAgg over range sets"
+assert_contains 'aot-union={[1,3],[7,9]}' "$work/aot.native.out" "AOT: Union of two ranges is the range's set type, no type argument"
+assert_contains 'aot-except-variant={[1,3],[7,9]}' "$work/aot.native.out" "AOT: Except on a sealed variant is the range's set type"
+assert_contains 'aot-noda-rangeset="{[2026-01,2026-03],[2026-07,2026-09]}" roundtrip' "$work/aot.native.out" "AOT: a NodaTime range set is built from two ranges, serializes and reads back"
+assert_contains 'aot-range-agg-sets={(,)}' "$work/aot.native.out" "AOT: RangeAgg over range sets infers the set type"
+assert_contains 'aot-collection-expression=2 True' "$work/aot.native.out" "AOT: a collection expression builds a range set through the type's own From"
 
 # ── EF Core + NodaTime satellite: the whole dependency chain ──────────────────────────────────────
 
@@ -647,34 +668,77 @@ stop_walkthrough() {
     fi
 }
 
+# $1 is "line" (the sample moved to the version under test and this line's framework, built against the
+# feed) or "pinned" (the sample as it is checked in: the release it names, from nuget.org, on that
+# release's framework). The requests and the assertions are the same for both.
 walkthrough_consumer() {
-    local app="$work/walkthrough" out="$work/walkthrough.out" log="$work/walkthrough.log" stored="$work/walkthrough.stored"
+    local mode="$1"
+    local name="walkthrough" label="the version under test" app_tfm="$tfm" app_version="$version" origin="the feed"
+    if [[ "$mode" == pinned ]]; then
+        name="walkthrough-pinned" label="as checked in" app_tfm="$sample_tfm" app_version="$sample_version" origin="nuget.org"
+    fi
+    local app="$work/$name" out="$work/$name.out" log="$work/$name.log" stored="$work/$name.stored"
     local image="${VALUERANGES_POSTGRES_IMAGE:-postgres:16-alpine}"
 
-    if ! docker info >/dev/null 2>&1; then
-        if [[ "${CI:-}" == "true" ]]; then
-            echo "  FAIL: walkthrough: Docker is unavailable, and CI=true makes the live consumer mandatory"
-            failed=1
-        else
-            echo "==> walkthrough: skipped, Docker is unavailable (CI=true makes this a failure)"
-        fi
-        return
-    fi
-
-    echo "==> walkthrough: samples/Bookings, CodoMetis.ValueRanges.EFCore.PostgreSQL, $image"
+    echo "==> walkthrough ($label): samples/Bookings, CodoMetis.ValueRanges.EFCore.PostgreSQL $app_version, $app_tfm"
     cp -R "$repo_root/samples/Bookings" "$app"
     rm -rf "${app:?}/bin" "${app:?}/obj"
     cd "$app"
-    write_nuget_config
-    # The sample in the repository names the newest release on nuget.org and the framework it targets,
-    # so it restores anywhere. Here it moves to the version under test and this line's framework.
-    sed -i.bak "s|<TargetFramework>[^<]*</TargetFramework>|<TargetFramework>$tfm</TargetFramework>|" Bookings.csproj
-    rm -f Bookings.csproj.bak
-    grep -qF "<TargetFramework>$tfm</TargetFramework>" Bookings.csproj || { echo "  FAIL: walkthrough: could not retarget Bookings.csproj to $tfm"; failed=1; return; }
-    run dotnet add package CodoMetis.ValueRanges.EFCore.PostgreSQL --version "$version"
+    if [[ "$mode" == pinned ]]; then
+        # What a reader gets who copies the project: the release it names, from nuget.org alone. The
+        # packages of the working tree play no part, so no source mapping to the feed.
+        cat > nuget.config <<XML
+<?xml version="1.0" encoding="utf-8"?>
+<configuration>
+  <packageSources>
+    <clear />
+    <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
+  </packageSources>
+</configuration>
+XML
+    else
+        write_nuget_config
+        # The sample in the repository names the newest release on nuget.org and the framework it targets,
+        # so it restores anywhere. Here it moves to the version under test and this line's framework.
+        sed -i.bak "s|<TargetFramework>[^<]*</TargetFramework>|<TargetFramework>$tfm</TargetFramework>|" Bookings.csproj
+        rm -f Bookings.csproj.bak
+        grep -qF "<TargetFramework>$tfm</TargetFramework>" Bookings.csproj || { echo "  FAIL: walkthrough: could not retarget Bookings.csproj to $tfm"; failed=1; return; }
+        run dotnet add package CodoMetis.ValueRanges.EFCore.PostgreSQL --version "$version"
+    fi
     run dotnet build
     run dotnet list package --include-transitive
-    echo "$output" > "$work/walkthrough.packages"
+    echo "$output" > "$work/$name.packages"
+
+    # Which API the sample was compiled against. docs/walkthrough.md shows the availability code once per
+    # package line, and the sample holds both under #if: the 10.x packages have one generic set type,
+    # RangeSet<DateRange, DateOnly>, and from 11.0.0 each range type has its own, DateRangeSet (#275). The
+    # type names are in the assembly's metadata, so a build that took the other branch fails here.
+    local dll="$app/bin/Debug/$app_tfm/Bookings.dll" major="${app_tfm#net}"
+    major="${major%%.*}"
+    if (( major >= 11 )); then
+        assert_contains 'DateRangeSet' "$dll" "walkthrough ($label): built against the 11.x API, DateRangeSet"
+        assert_absent 'RangeSet`2' "$dll" "walkthrough ($label): the 10.x RangeSet<TRange, T> is not referenced"
+    else
+        assert_contains 'RangeSet`2' "$dll" "walkthrough ($label): built against the 10.x API, RangeSet<DateRange, DateOnly>"
+        assert_absent 'DateRangeSet' "$dll" "walkthrough ($label): the 11.x DateRangeSet is not referenced"
+    fi
+
+    # The pinned sample runs where its runtime is installed. Elsewhere it stops here, built and checked
+    # for its API: CI installs this line's SDK alone, and the answers are asserted on this line's build.
+    if [[ "$mode" == pinned ]] && ! dotnet --list-runtimes | grep -qF "Microsoft.AspNetCore.App ${app_tfm#net}."; then
+        echo "  walkthrough ($label): built; not run, no ${app_tfm} runtime is installed here"
+        return
+    fi
+
+    if ! docker info >/dev/null 2>&1; then
+        if [[ "${CI:-}" == "true" ]]; then
+            echo "  FAIL: walkthrough ($label): Docker is unavailable, and CI=true makes the live consumer mandatory"
+            failed=1
+        else
+            echo "==> walkthrough ($label): built; not run, Docker is unavailable (CI=true makes this a failure)"
+        fi
+        return
+    fi
 
     # Published on a free loopback port. The wait is for a TCP connection, not the socket: the image's
     # entrypoint runs initdb behind a temporary server that listens on the socket only, then restarts.
@@ -699,7 +763,7 @@ walkthrough_consumer() {
     # assembly rather than `dotnet run`, so the process stopped below is the app itself.
     ConnectionStrings__Bookings="Host=127.0.0.1;Port=$port;Database=bookings;Username=postgres;Password=postgres" \
     ASPNETCORE_URLS="http://127.0.0.1:0" \
-        dotnet "bin/Debug/$tfm/Bookings.dll" > "$log" 2>&1 &
+        dotnet "bin/Debug/$app_tfm/Bookings.dll" > "$log" 2>&1 &
     app_pid=$!
     local base=""
     for i in $(seq 1 120); do
@@ -720,9 +784,9 @@ walkthrough_consumer() {
     call() {
         local name="$1" status
         shift
-        : > "$work/walkthrough.body"
-        status="$(curl -s --max-time 30 -o "$work/walkthrough.body" -w '%{http_code}' "$@" || true)"
-        echo "$name $status $(cat "$work/walkthrough.body")" >> "$out"
+        : > "$work/$name.body"
+        status="$(curl -s --max-time 30 -o "$work/$name.body" -w '%{http_code}' "$@" || true)"
+        echo "$name $status $(cat "$work/$name.body")" >> "$out"
     }
     local json=(-H 'Content-Type: application/json')
     call search            -G "$base/rooms" --data-urlencode 'stay=[2026-07-01,2026-07-05)' --data-urlencode 'features={sea-view,balcony}'
@@ -752,10 +816,10 @@ walkthrough_consumer() {
     kill -0 "$app_pid" 2>/dev/null || { echo "  the app exited early:"; tail -40 "$log" | sed 's/^/      /'; }
     stop_walkthrough
 
-    echo "==> walkthrough: asserting"
-    assert_contains "> CodoMetis.ValueRanges.EFCore.PostgreSQL " "$work/walkthrough.packages" "the EF Core package resolved from the feed"
-    if grep -E "> CodoMetis\.ValueRanges(\.EFCore\.PostgreSQL)? " "$work/walkthrough.packages" | grep -qvF " $version"; then
-        echo "  FAIL: a CodoMetis package resolved at a version other than $version"
+    echo "==> walkthrough ($label): asserting"
+    assert_contains "> CodoMetis.ValueRanges.EFCore.PostgreSQL " "$work/$name.packages" "the EF Core package resolved from $origin"
+    if grep -E "> CodoMetis\.ValueRanges(\.EFCore\.PostgreSQL)? " "$work/$name.packages" | grep -qvF " $app_version"; then
+        echo "  FAIL: a CodoMetis package resolved at a version other than $app_version"
         failed=1
     fi
 
@@ -787,11 +851,15 @@ walkthrough_consumer() {
     assert_contains 'FROM "Bookings" AS b' "$log" "search: the subquery's table"
     assert_contains 'WHERE b."RoomId" = r."Id" AND b."Period" && @stay)' "$log" "search: the overlap check runs as &&"
     assert_contains 'ORDER BY r."Id"' "$log" "search: the order"
-    assert_contains 'SELECT range_agg(b."Period")' "$log" "availability: the bookings' RangeSet is computed by range_agg"
+    assert_contains 'SELECT range_agg(b."Period")' "$log" "availability: the bookings' range set is computed by range_agg"
     assert_contains 'WHERE b."RoomId" = @id AND b."Period" && @window' "$log" "availability: the room's bookings in the window"
     assert_contains 'GROUP BY b."RoomId"' "$log" "availability: one group per room"
     assert_contains 'LIMIT 2' "$log" "availability: SingleOrDefault"
-    assert_contains 'EXCLUDE USING gist ("RoomId" WITH =, "Period" WITH &&);' "$log" "the migration adds the exclusion constraint"
+    # EF Core 11 logs the statements of a migration it applies; EF Core 10 logs only that it applies one.
+    # The constraint itself is read from pg_constraint below, for both.
+    if [[ "$mode" != pinned ]]; then
+        assert_contains 'EXCLUDE USING gist ("RoomId" WITH =, "Period" WITH &&);' "$log" "the migration adds the exclusion constraint"
+    fi
 
     # What PostgreSQL stores: its own half-open daterange text, UTC with six fraction digits, an open end.
     assert_line '1|[2026-07-01,2026-07-05)|["2026-07-01 13:00:00.123456+00","2026-07-01 16:00:00+00")' "$stored" "stored: PostgreSQL's daterange text, the arrival in UTC to the microsecond"
@@ -802,7 +870,23 @@ walkthrough_consumer() {
     assert_line 'ex_bookings_room_period EXCLUDE USING gist ("RoomId" WITH =, "Period" WITH &&)' "$stored" "the exclusion constraint exists"
 }
 
-walkthrough_consumer
+walkthrough_consumer line
+
+# The sample as it is checked in names the newest release on nuget.org and that release's framework.
+# While that is another package line than this one, the sample holds that line's code under #if too, and
+# docs/walkthrough.md shows it beside this line's. Nothing else compiles that branch, so it is built here
+# against the release it names, and run where its runtime is installed. Once the sample names a release of
+# this line the two builds are the same build, and this is skipped.
+sample_tfm="$(sed -n 's|.*<TargetFramework>\([^<]*\)</TargetFramework>.*|\1|p' "$repo_root/samples/Bookings/Bookings.csproj" | head -1)"
+sample_version="$(sed -n 's|.*Include="CodoMetis.ValueRanges.EFCore.PostgreSQL" Version="\([^"]*\)".*|\1|p' "$repo_root/samples/Bookings/Bookings.csproj" | head -1)"
+if [[ -z "$sample_tfm" || -z "$sample_version" ]]; then
+    echo "  FAIL: walkthrough: could not read the framework and package version of samples/Bookings/Bookings.csproj"
+    failed=1
+elif [[ "$sample_tfm" != "$tfm" ]]; then
+    walkthrough_consumer pinned
+else
+    echo "==> walkthrough (as checked in): the sample names this line ($sample_tfm), built once above"
+fi
 
 # ── EF Core + EFCore.ComplexIndexes.PostgreSQL: a joint consumer ─────────────────────────────────
 #
@@ -840,7 +924,7 @@ public sealed class Booking
 
     public DateRange Period { get; set; } = DateRange.Empty;
 
-    public RangeSet<DateRange, DateOnly> Days { get; set; } = RangeSet<DateRange, DateOnly>.Empty;
+    public DateRangeSet Days { get; set; } = DateRangeSet.Empty;
 
     public TimeRange Hours { get; set; } = TimeRange.Empty;
 }
@@ -881,7 +965,7 @@ done
 assert_contains 'CREATE TYPE timerange AS RANGE'                                    "$work/complexindexes.out" "HasPostgresRange creates timerange"
 assert_contains '"Period" daterange NOT NULL'                                       "$work/complexindexes.out" "DateRange column is daterange"
 assert_contains 'EXCLUDE USING gist ("RoomId" WITH =, "Period" WITH &&)'            "$work/complexindexes.out" "exclusion constraint over a DateRange column"
-assert_contains 'UNIQUE ("RoomId", "Days" WITHOUT OVERLAPS)'                        "$work/complexindexes.out" "temporal constraint over a RangeSet (datemultirange) column"
+assert_contains 'UNIQUE ("RoomId", "Days" WITHOUT OVERLAPS)'                        "$work/complexindexes.out" "temporal constraint over a range set (datemultirange) column"
 assert_contains 'UNIQUE ("RoomId", "Hours" WITHOUT OVERLAPS)'                       "$work/complexindexes.out" "temporal constraint over a TimeRange (timerange) column"
 
 finish

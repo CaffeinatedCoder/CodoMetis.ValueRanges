@@ -40,13 +40,14 @@ public sealed class RangeSetNullContractTests
                                     + "so this test covered fewer than the libraries ship.");
     }
 
-    private static void AssertNullIsRefused<TRange, T>()
-        where TRange : class, IRangeFactory<TRange, T>, IRange<T>
+    private static void AssertNullIsRefused<TRange, T, TSet>()
+        where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
+        where TRange : class, IRangeFactory<TRange, T>, IRange<T>, IRangeSetProducer<TRange, T, TSet>
         where T : struct, IComparable<T>, IEquatable<T>
     {
         TRange missing = null!;
         var    finite  = RangeProbes.Shapes<TRange, T>()[2];
-        var    name    = typeof(TRange).Name;
+        var    name    = typeof(TSet).Name;
 
         TRange[][] inputs =
         [
@@ -62,28 +63,25 @@ public sealed class RangeSetNullContractTests
             var shown = $"[{string.Join(", ", input.Select(range => range?.ToString() ?? "null"))}]";
 
             Assert.ThrowsExactly<ArgumentException>(
-                () => RangeSet<TRange, T>.From(input.AsEnumerable()),
-                $"RangeSet<{name}>.From(IEnumerable) over {shown} accepted a null range.");
+                () => TSet.From(input.AsEnumerable()),
+                $"{name}.From(IEnumerable) over {shown} accepted a null range.");
 
+            // The span overload is also the builder behind a collection expression: since 11.0.0 each set
+            // type names its own From in [CollectionBuilder], and the separate RangeSet.Create is gone (#275).
             Assert.ThrowsExactly<ArgumentException>(
-                () => RangeSet<TRange, T>.From((ReadOnlySpan<TRange>)input),
-                $"RangeSet<{name}>.From(span) over {shown} accepted a null range, though the IEnumerable "
+                () => TSet.From((ReadOnlySpan<TRange>)input),
+                $"{name}.From(span) over {shown} accepted a null range, though the IEnumerable "
               + "overload refuses it. The two construction paths must agree.");
-
-            Assert.ThrowsExactly<ArgumentException>(
-                () => RangeSet.Create<TRange, T>(input),
-                $"RangeSet.Create<{name}> over {shown}, the builder behind a collection expression, accepted a "
-              + "null range.");
         }
 
         // The extensions that build a set from the range they are called on. Throws, not
         // ThrowsExactly: #350 turns a null receiver into ArgumentNullException, which is one.
         Assert.Throws<ArgumentException>(
-            () => RangeExtensions.Union<TRange, T>(missing, finite),
+            () => RangeExtensions.Union<TRange, T, TSet>(missing, finite),
             $"{name}: Union on a null range built a set holding null.");
 
         Assert.Throws<ArgumentException>(
-            () => RangeExtensions.Except<TRange, T>(missing, finite),
+            () => RangeExtensions.Except<TRange, T, TSet>(missing, finite),
             $"{name}: Except on a null range built a set holding null.");
     }
 }

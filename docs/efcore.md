@@ -17,15 +17,15 @@ options.UseNpgsql(connectionString, npgsql => npgsql.UseValueRanges());
 ```
 
 You don't configure value converters, comparers or column types. Every range type maps to its
-PostgreSQL range column, and every `RangeSet<TRange, T>` maps to the matching multirange column,
+PostgreSQL range column, and every range set (`DateRangeSet`, `Int32RangeSet`, …) maps to the matching multirange column,
 by convention:
 
 | Property type                    | Column type      |
 |----------------------------------|------------------|
 | `Int32Range`                     | `int4range`      |
-| `RangeSet<Int32Range, int>`      | `int4multirange` |
+| `Int32RangeSet`      | `int4multirange` |
 | `DateRange`                      | `daterange`      |
-| `RangeSet<DateRange, DateOnly>`  | `datemultirange` |
+| `DateRangeSet`  | `datemultirange` |
 | `TimeRange`                      | `timerange` ([custom type](#custom-range-types)) |
 | `Float64Range`                   | `float8range` ([custom type](#custom-range-types)) |
 | `Float32Range`                   | `float4range` ([custom type](#custom-range-types)) |
@@ -44,7 +44,7 @@ Good to know:
   (`InvalidOperationException`).
 - **A range or multirange column type on its own maps to these types.** Ask EF Core's
   `IRelationalTypeMappingSource` for `FindMapping("int4range")` with no property type, and you get
-  the `Int32Range` mapping, or `RangeSet<Int32Range, int>` for `int4multirange`. With
+  the `Int32Range` mapping, or `Int32RangeSet` for `int4multirange`. With
   `UseValueRangesNodaTime`, which turns on Npgsql's NodaTime plugin, that plugin takes `daterange`,
   `tsrange` and `tstzrange` first (`DateInterval`, `NpgsqlRange<LocalDateTime>`, `Interval`). The
   multiranges still map to the core types.
@@ -88,17 +88,17 @@ Each method becomes one PostgreSQL operator or function call:
   order `OrderBy` sorts by ([Sort ranges](ranges.md#sort-ranges)).
 - **`Intersect`** becomes `*`.
 - **`Union` and `Except`** turn both ranges into multiranges first, then use `+` and `-`. That
-  matches their `RangeSet` return type. A union of two ranges that don't touch is a real
+  matches the range set they return. A union of two ranges that don't touch is a real
   two-element multirange, never an error.
 - **`CreateFinite`, `CreateUnboundedStart` and `CreateUnboundedEnd`** become range constructor
   calls inside a guard. As in memory, a start after the end gives you an empty range. Over a NULL
   element, such as a column of a missing child in an outer join, the range is NULL, as EF Core's own
   `AddDays` is.
 
-Since v4 the eight predicates above (`Contains` through `IsAdjacentTo`) also work on a `RangeSet`,
+Since v4 the eight predicates above (`Contains` through `IsAdjacentTo`) also work on a range set,
 with either a range or a multirange on the other side. Since 10.0.0 they also work on a range with a
 multirange on the other side, as the operator with the range on the left
-(`b."Period" &< b."Blocked"`), and `RangeSet.IsContainedBy` runs as `<@`.
+(`b."Period" &< b."Blocked"`), and a range set's `IsContainedBy` runs as `<@`.
 
 On a nullable column, a predicate over a NULL value is `false`, and its negation `true`. That is what
 EF Core does for a `string` or `string[]` column, and what the methods return in memory for a `null`
@@ -152,7 +152,7 @@ Merging ranges and finding gaps run as functions over multiranges:
 - **`Merge`** becomes `range_merge`.
 - **`Gap`** becomes `range_merge` of the hull minus both ranges, computed on multiranges. PostgreSQL
   has no gap function, and subtracting one range from another fails when two ranges would remain.
-- **`Gaps()` and `Gaps(window)`** on a `RangeSet` become the hull minus the set, and the window
+- **`Gaps()` and `Gaps(window)`** on a range set become the hull minus the set, and the window
   minus the set.
 
 The state checks on a range become PostgreSQL functions:
@@ -165,7 +165,7 @@ The state checks on a range become PostgreSQL functions:
 
 Good to know:
 
-- **On a `RangeSet`, `IsInfinity()` is an equality check.** The other state checks use the
+- **On a range set, `IsInfinity()` is an equality check.** The other state checks use the
   multirange forms of the same functions. `IsInfinity()` instead becomes an equality with the
   infinite multirange: `x = '{(,)}'::datemultirange`. `lower_inf AND upper_inf` is right for a
   range but wrong for a multirange, because a multirange can be unbounded at both ends and still
@@ -173,7 +173,7 @@ Good to know:
   exact ([verified against live PostgreSQL](../README.md#verified-against-postgresql)).
 - **`LowerBound()` and `UpperBound()` return `T?`.** PostgreSQL's `lower` and `upper` return `NULL`
   for an unbounded or empty range, and the in-memory methods match that. So `== null`, `HasValue`
-  and `??` on a bound select the same rows in a query as in memory, on a range or a `RangeSet`
+  and `??` on a bound select the same rows in a query as in memory, on a range or a range set
   column.
 - **Ordering by a bound puts the rows without it where PostgreSQL puts NULLs.**
   `OrderBy(b => b.Period.LowerBound())` sorts the empty rows and the rows with no lower bound last,
@@ -232,7 +232,7 @@ Good to know:
   ones. `wanted.Count(w => w.Overlaps(b.Seats))` over `[1,5]` and `[3,8]` was 1 where memory says
   2. If you wrapped the list in `EF.Constant` to avoid that, you can remove the wrapper; it still
   works.
-- **A list of `RangeSet` values needs nothing.** It goes out as one array of multiranges, which is
+- **A list of range set values needs nothing.** It goes out as one array of multiranges, which is
   what it is.
 
 ## Store timestamp ranges
@@ -379,14 +379,14 @@ Good to know:
   before any SQL is sent. On PostgreSQL 16 and 17, use the
   [exclusion constraint](#reject-overlapping-rows-with-an-exclusion-constraint) above.
 - **Every range and multirange type works as the period.** That includes `TimeRange` over the custom
-  `timerange`, `YearMonthRange`, and the `RangeSet<TRange, T>` multiranges.
+  `timerange`, `YearMonthRange`, and the range set multiranges.
 - **`btree_gist` is created for you.** Npgsql adds `CREATE EXTENSION IF NOT EXISTS btree_gist` to the
   schema, because the key indexes the scalar column with GiST.
 - **Migrations and `EnsureCreated()` both create the key.** It is part of EF Core's own model, so no
   extra registration is needed.
 
 Everything in this section was run against PostgreSQL 18 with Npgsql 11.0.0, over a `DateRange`,
-a `RangeSet<DateRange, DateOnly>`, a `TimeRange` and a `YearMonthRange` column for the key, and a
+a `DateRangeSet`, a `TimeRange` and a `YearMonthRange` column for the key, and a
 `DateRange` column for the foreign key.
 
 ### Reject overlapping rows with a temporal key (PostgreSQL 18)
@@ -447,7 +447,7 @@ Good to know:
   what `HasTemporalConstraint` accepts.
 
 Everything in this section was run against PostgreSQL 18 with `EFCore.ComplexIndexes.PostgreSQL`
-5.4.0, over a `DateRange`, a `RangeSet<DateRange, DateOnly>` and a `TimeRange` column for the
+5.4.0, over a `DateRange`, a `DateRangeSet` and a `TimeRange` column for the
 temporal key, and a `DateRange` column for the foreign key.
 
 ## Store a value set in an array column
@@ -694,7 +694,7 @@ bookings.Where(b => b.BlackoutDays.ToRangeSet().IsContainedBy(b.Period));
 //     WHERE vr0.x IS NOT NULL), '{}'::datemultirange) <@ b."Period"
 ```
 
-`ToRangeSet()` runs in the database. You get the `RangeSet` that holds exactly the set's values,
+`ToRangeSet()` runs in the database. You get the range set that holds exactly the set's values,
 with each run of consecutive values merged into one range, as in memory. So you can put a set under
 every range operator that runs as SQL: `IsContainedBy`, `Overlaps`, `Contains`, `Count` and the
 rest. It works on the five set types whose values have a next value:
@@ -709,7 +709,7 @@ Good to know:
   `[2024-11,2025-01]`, as in memory.
 - **A set that holds `int.MaxValue` or `long.MaxValue` fails in the database.** PostgreSQL raises
   `integer out of range` (`PostgresException`, `22003`). It stores a range of whole numbers as
-  `[x, x+1)`, and the largest number has no `x+1`. Saving the `RangeSet` that memory returns fails
+  `[x, x+1)`, and the largest number has no `x+1`. Saving the range set that memory returns fails
   the same way ([Domain width](architecture.md#domain-width-and-the-boundary)). To get that value,
   load the set and call `ToRangeSet()` on it.
 - **A date at the extreme stays a range of its own in a query.** Npgsql writes `DateOnly.MinValue`
@@ -729,7 +729,7 @@ Good to know:
 - **A `NULL` element another tool wrote is skipped.** A set never holds one
   ([Rows written by other tools](#rows-written-by-other-tools)).
 - **The other direction runs in memory.** `ToInt32Set()`, `ToDateSet()` and their siblings list every
-  value of a `RangeSet`, which may be unbounded ([What runs where](#what-runs-where)).
+  value of a range set, which may be unbounded ([What runs where](#what-runs-where)).
 
 ### Index a value set column
 
@@ -777,7 +777,7 @@ example, `daterange('2026-01-01', 'infinity')` loads as `[2026-01-01,9999-12-30]
 `infinity` and `-infinity`, so the range can hold the extreme only when it includes the infinity.
 The literal, JSON and a JSON column read the same text the same way.
 
-In a query, the bound methods read those rows as they load. On a `DateRange` or a `RangeSet` of
+In a query, the bound methods read those rows as they load. On a `DateRange` or a range set of
 them, `LowerBound()` gives 0001-01-02 and `UpperBound()` gives 9999-12-30 in the database as in
 memory. `LowerBoundInclusive()` gives `true`, and `Clamp` clamps to those days. The same goes for a
 bound the database computes: `(,)` minus a range that ends at `DateOnly.MinValue` starts at an
@@ -890,7 +890,7 @@ precision[]` column, and `Float32Set` a native `real[]` column.
 ### Use migrations with a custom range type
 
 From 11.0.0-preview.2 on, migrations need no extra call. `migrations add` works every time for a
-`TimeRange`, `Float64Range` or `Float32Range` column, and for a `RangeSet` column of these types.
+`TimeRange`, `Float64Range` or `Float32Range` column, and for a range set column of these types.
 
 Earlier versions (11.0.0-preview.1, and 10.4.0 and before) scaffold the first migration, and the
 next one that changes anything fails (`NullReferenceException`) and writes no migration. In those
@@ -907,7 +907,7 @@ options.UseNpgsql(connectionString, npgsql => npgsql
 
 Good to know:
 
-- **The call covers only the range columns there.** In those versions a `RangeSet` column of these
+- **The call covers only the range columns there.** In those versions a range set column of these
   types fails with or without `MapRange`. Upgrade to get migrations for such a column.
 - **You can leave the call in after you upgrade.** With it, the migration and the database are the
   same, and your properties keep this package's mapping.
@@ -964,7 +964,7 @@ options.UseNpgsql(connectionString, npgsql => npgsql
     .ConfigureDataSource(dataSource => dataSource.EnableUnmappedTypes()));
 ```
 
-Every LINQ query on a `Float64Range` or `RangeSet<Float64Range, double>` column runs as SQL, as on
+Every LINQ query on a `Float64Range` or `Float64RangeSet` column runs as SQL, as on
 the built-in types. A constant you write in the query, such as `r.Score.Contains(0.5)`, is sent as
 `'0.5'::double precision`, the exact `double` you wrote.
 
@@ -1087,7 +1087,7 @@ don't count; see
 | | `CreateFinite`/`CreateUnboundedStart`/`CreateUnboundedEnd` | range constructor functions |
 | | `DateRange.Month`, `Quarter`, `Year` and `IsoWeek` with an argument read from a column | `daterange(first, last, '[]')`, the days from `date_trunc` or `make_date`, and an error where memory throws |
 | | `RangeAgg`, `RangeIntersectAgg`, over ranges or sets | `range_agg`, `range_intersect_agg` |
-| `RangeSet` | the same operations over multirange columns, plus `Complement` and `IsContainedBy` | the multirange forms, and `'{(,)}' - x` |
+| a range set (`DateRangeSet`, …) | the same operations over multirange columns, plus `Complement` and `IsContainedBy` | the multirange forms, and `'{(,)}' - x` |
 | | `Gaps()`, `Gaps(window)` | `multirange(range_merge(x)) - x`, `multirange(window) - x` |
 | | `Count` | `(SELECT count(*) FROM unnest(x))`, and NULL for a NULL multirange |
 | Value sets | `Contains`, `Overlaps`, `IsSubsetOf`, `IsSupersetOf`, and the proper variants | `@>`, `&&`, `<@` |
@@ -1111,8 +1111,8 @@ translation, and in the final projection EF runs them in memory instead:
 | `Clamp(value)` on a `DateTimeRange`, with a `DateTime` stored as `timestamp with time zone` | Not translated. Npgsql stores a `DateTime` property as `timestamp with time zone` unless you map it otherwise, and a `DateTimeRange` as a `tsrange`. `GREATEST` and `LEAST` would compare the two through the session's time zone, while memory compares the clock times. Map the property with `HasColumnType("timestamp without time zone")` and `Clamp` runs as SQL. |
 | The value set indexer, `set[0]` | Subscripting reads the stored array, which is canonical only for rows this library wrote ([Rows written by other tools](#rows-written-by-other-tools)). PostgreSQL arrays also start at 1, and an index past the end is `NULL` where memory throws. |
 | `Values` on a value set | It is the loaded array itself. In a query, use the set's own members, such as `Contains` and `Count`. |
-| The indexer on a `RangeSet`, `set[0]` | Not translated. It would read the ranges `unnest(x)` returns, but an index past the end is `NULL` there, where memory throws. |
-| `Compare` on `RangeLowerBoundComparer`, `RangeSet.LowerBoundComparer`, any other `IComparer` of ranges or sets, and any other `Compare(x, y)` over them | EF Core reads every `Compare(x, y)` as the natural order of `x` and `y`, whatever the comparer. In SQL the lower-bound comparer would compare in the range order. What counts is what you compare, not the type the comparer is declared over: an `IComparer<IRange<T>>`, a non-generic `IComparer` and a comparer of value sets run in memory too. So do a `Compare` method on a class that isn't a comparer and a static `Compare`. The query runs the method you called, so a class whose public `Compare` differs from its `IComparer<T>.Compare` gets the public one, as in memory. For the range order in SQL, call `x.CompareTo(y)`. |
+| The indexer on a range set, `set[0]` | Not translated. It would read the ranges `unnest(x)` returns, but an index past the end is `NULL` there, where memory throws. |
+| `Compare` on `RangeLowerBoundComparer`, a set type's `LowerBoundComparer`, any other `IComparer` of ranges or sets, and any other `Compare(x, y)` over them | EF Core reads every `Compare(x, y)` as the natural order of `x` and `y`, whatever the comparer. In SQL the lower-bound comparer would compare in the range order. What counts is what you compare, not the type the comparer is declared over: an `IComparer<IRange<T>>`, a non-generic `IComparer` and a comparer of value sets run in memory too. So do a `Compare` method on a class that isn't a comparer and a static `Compare`. The query runs the method you called, so a class whose public `Compare` differs from its `IComparer<T>.Compare` gets the public one, as in memory. For the range order in SQL, call `x.CompareTo(y)`. |
 | `From` and `Parse` on any range or set | They build a value in .NET. Given values your code passes in, EF Core runs them before the query and sends the result as a parameter. |
 | `ToInstantRange`, `ToInterval`, `ToLocalDateRange`, `ToDateInterval` and `ToYearMonthRange` (NodaTime package) | They convert in .NET: between NodaTime's `Interval` or `DateInterval` and a range type, or between `LocalDateRange` and `YearMonthRange`. |
 
@@ -1139,8 +1139,8 @@ Good to know:
   (`PostgresException`). For a week, or a year other than 0, the message names the argument. For a
   month, a quarter or the year 0, it shows the date PostgreSQL was asked to build: `Quarter(2026, 5)`
   reports `2026-13-01`.
-- **`Count` on a `RangeSet` counts the same ranges in the database as in memory.** PostgreSQL stores
-  a multirange merged and sorted, as a `RangeSet` holds it, so you can filter and sort by how many
+- **`Count` on a range set counts the same ranges in the database as in memory.** PostgreSQL stores
+  a multirange merged and sorted, as a range set holds it, so you can filter and sort by how many
   separate ranges a row has. A `null` multirange gives `null`.
 - **Near the element type's extremes, a multirange the database computes can count one range
   more.** `(,)` minus `[int.MinValue,0]` is `(,-2147483648),[1,)` in PostgreSQL, which counts 2. In

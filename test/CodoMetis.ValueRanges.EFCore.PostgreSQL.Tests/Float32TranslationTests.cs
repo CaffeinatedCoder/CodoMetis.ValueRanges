@@ -123,7 +123,7 @@ public sealed class Float32TranslationTests
 
         public Float32Range Score { get; set; } = Float32Range.Empty;
 
-        public RangeSet<Float32Range, float> Bands { get; set; } = RangeSet<Float32Range, float>.Empty;
+        public Float32RangeSet Bands { get; set; } = Float32RangeSet.Empty;
 
         public Float32Set Weights { get; set; } = Float32Set.Empty;
 

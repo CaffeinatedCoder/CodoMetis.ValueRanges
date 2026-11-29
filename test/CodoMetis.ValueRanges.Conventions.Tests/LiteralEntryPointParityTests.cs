@@ -94,7 +94,8 @@ public sealed class LiteralEntryPointParityTests
 
     // ---------------------------------------------------------------- ranges
 
-    private static int SweepRange<TRange, T>(List<string> failures)
+    private static int SweepRange<TRange, T, TSet>(List<string> failures)
+        where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
         where TRange : class, IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
     {
@@ -174,7 +175,8 @@ public sealed class LiteralEntryPointParityTests
 
     // ---------------------------------------------------------------- multiranges
 
-    private static int SweepRangeSet<TRange, T>(List<string> failures)
+    private static int SweepRangeSet<TRange, T, TSet>(List<string> failures)
+        where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
         where TRange : class, IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
     {
@@ -214,15 +216,15 @@ public sealed class LiteralEntryPointParityTests
 
         foreach (var literal in Literals())
         {
-            var parsed = Read(() => RangeSet<TRange, T>.Parse(literal, CultureInfo.InvariantCulture));
+            var parsed = Read(() => StringOverloads.Parse<TSet>(literal, CultureInfo.InvariantCulture));
 
-            checks += Agree(failures, $"{label} {Show(literal)}", parsed, Entries<RangeSet<TRange, T>>(literal,
-                ("Parse(span)",    () => RangeSet<TRange, T>.Parse(literal.AsSpan(), CultureInfo.InvariantCulture)),
-                ("TryParse",       () => RangeSet<TRange, T>.TryParse(literal, CultureInfo.InvariantCulture, out var r) ? r : throw new FormatException("TryParse: false")),
-                ("IParsable.Parse",    () => StringOverloads.Parse<RangeSet<TRange, T>>(literal, CultureInfo.InvariantCulture)),
-                ("IParsable.TryParse", () => StringOverloads.TryParse<RangeSet<TRange, T>>(literal, CultureInfo.InvariantCulture, out var r) ? r : throw new FormatException("TryParse: false")),
-                ("TryParse(span)", () => RangeSet<TRange, T>.TryParse(literal.AsSpan(), CultureInfo.InvariantCulture, out var r) ? r : throw new FormatException("TryParse: false")),
-                ("JSON",           () => JsonSerializer.Deserialize<RangeSet<TRange, T>>(JsonSerializer.Serialize(literal))!)));
+            checks += Agree(failures, $"{label} {Show(literal)}", parsed, Entries<TSet>(literal,
+                ("Parse(span)",    () => TSet.Parse(literal.AsSpan(), CultureInfo.InvariantCulture)),
+                ("TryParse",       () => StringOverloads.TryParse<TSet>(literal, CultureInfo.InvariantCulture, out var r) ? r : throw new FormatException("TryParse: false")),
+                ("IParsable.Parse",    () => StringOverloads.Parse<TSet>(literal, CultureInfo.InvariantCulture)),
+                ("IParsable.TryParse", () => StringOverloads.TryParse<TSet>(literal, CultureInfo.InvariantCulture, out var r) ? r : throw new FormatException("TryParse: false")),
+                ("TryParse(span)", () => TSet.TryParse(literal.AsSpan(), CultureInfo.InvariantCulture, out var r) ? r : throw new FormatException("TryParse: false")),
+                ("JSON",           () => JsonSerializer.Deserialize<TSet>(JsonSerializer.Serialize(literal))!)));
         }
 
         return checks;

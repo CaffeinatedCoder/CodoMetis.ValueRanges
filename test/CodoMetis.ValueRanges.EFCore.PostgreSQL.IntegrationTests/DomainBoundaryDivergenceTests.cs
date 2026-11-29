@@ -120,8 +120,8 @@ public sealed class DomainBoundaryDivergenceTests
 
         Assert.AreEqual(expected, column.ToString(), $"{expression} from the column");
         Assert.AreEqual(column, DateRange.Parse(text, null), $"{expression} through its text {text}");
-        Assert.AreEqual(RangeSet<DateRange, DateOnly>.From(column),
-                        RangeSet<DateRange, DateOnly>.Parse($"{{{text}}}", null), $"{expression} in a multirange literal");
+        Assert.AreEqual(DateRangeSet.From(column),
+                        DateRangeSet.Parse($"{{{text}}}", null), $"{expression} in a multirange literal");
 
         var noda = await context.Database.SqlQueryRaw<LocalDateRange>(value).SingleAsync();
 #pragma warning restore EF1003

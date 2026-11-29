@@ -48,10 +48,10 @@ public sealed class YearMonthRangeJsonValueReaderWriter : JsonValueReaderWriter<
 }
 
 /// <summary>
-/// Reads and writes a <see cref="RangeSet{TRange,T}"/> of <see cref="YearMonthRange"/> inside an
+/// Reads and writes a <see cref="YearMonthRangeSet"/> inside an
 /// EF Core JSON column as the month-aligned <c>datemultirange</c> literal its column mapping stores.
 /// </summary>
-public sealed class YearMonthRangeSetJsonValueReaderWriter : JsonValueReaderWriter<RangeSet<YearMonthRange, YearMonth>>
+public sealed class YearMonthRangeSetJsonValueReaderWriter : JsonValueReaderWriter<YearMonthRangeSet>
 {
     private static readonly PropertyInfo InstanceProperty =
         typeof(YearMonthRangeSetJsonValueReaderWriter).GetProperty(nameof(Instance))!;
@@ -64,14 +64,14 @@ public sealed class YearMonthRangeSetJsonValueReaderWriter : JsonValueReaderWrit
     public static YearMonthRangeSetJsonValueReaderWriter Instance { get; } = new();
 
     /// <inheritdoc />
-    public override RangeSet<YearMonthRange, YearMonth> FromJsonTyped(ref Utf8JsonReaderManager manager, object? existingObject = null)
-        => RangeSet<YearMonthRange, YearMonth>.From(
-               RangeSet<LocalDateRange, LocalDate>.Parse(manager.CurrentReader.GetString()!, CultureInfo.InvariantCulture)
+    public override YearMonthRangeSet FromJsonTyped(ref Utf8JsonReaderManager manager, object? existingObject = null)
+        => YearMonthRangeSet.From(
+               LocalDateRangeSet.Parse(manager.CurrentReader.GetString()!, CultureInfo.InvariantCulture)
                                                   .Select(range => range.ToYearMonthRange()));
 
     /// <inheritdoc />
-    public override void ToJsonTyped(Utf8JsonWriter writer, RangeSet<YearMonthRange, YearMonth> value)
-        => writer.WriteStringValue(StoreText<RangeSet<LocalDateRange, LocalDate>>.Format(YearMonthRangeConversion.DateForm(value)));
+    public override void ToJsonTyped(Utf8JsonWriter writer, YearMonthRangeSet value)
+        => writer.WriteStringValue(StoreText<LocalDateRangeSet>.Format(YearMonthRangeConversion.DateForm(value)));
 
     /// <inheritdoc />
     public override Expression ConstructorExpression => Expression.Property(null, InstanceProperty);

@@ -15,15 +15,19 @@ has the rules.
 
 ### Breaking
 
+- Ranges: each range type has its own range set type, `Int32RangeSet`, `DateRangeSet` and so on, and the generic `RangeSet<TRange, T>` and `RangeSet.Create` are gone. Replace `RangeSet<(\w+)Range, [\w.]+>` with `$1RangeSet`; `Union` and `Except` return the new type with no type argument written, and literals and JSON are unchanged ([Migration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#rename-rangesettrange-t-to-the-ranges-own-set-type)).
+- Ranges: `RangeSetJsonConverter` and `RangeSetTypeConverter` name the set type first, `RangeSetJsonConverter<DateRangeSet, DateRange, DateOnly>`, and `RangeAgg` and `RangeIntersectAgg` over sets take one type argument, the set type. Generic code over a range set names it as a type parameter ([Migration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#rename-rangesettrange-t-to-the-ranges-own-set-type)).
+- EF Core: a multirange column is mapped from the range's own set type, `DateRangeSet` where it was `RangeSet<DateRange, DateOnly>`. Rename the property types, in your migrations' designer files and model snapshot too. The column types and the SQL of every query are unchanged, so no new migration follows ([Migration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#rename-rangesettrange-t-to-the-ranges-own-set-type)).
 - EF Core: a final `Select` of `ToRangeSet()` runs in the database, where it ran in memory and returned the range set. A set holding `int.MaxValue` or `long.MaxValue` fails there with `integer out of range`, and a few results at a date type's ends don't load or count one range more. Call `AsEnumerable()` first for the in-memory answer ([#487](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/487), [Migration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#check-a-final-select-of-torangeset-at-the-ends-of-a-domain)).
 
 ### Added
 
+- Ranges: `IRangeSet<TRange, T>`, `IRangeSetOperations<TSet>`, `IRangeSetFactory<TSet, TRange, T>` and `IRangeSetProducer<TRange, T, TSet>` let generic code read, combine and build any range set ([Generic code](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/ranges.md#write-code-that-works-for-any-range-set)).
 - EF Core: `ToRangeSet()` on `Int32Set`, `Int64Set`, `DateSet`, `LocalDateSet` and `YearMonthSet` runs as SQL, so a set column can go under the range operators, as in `b.Days.ToRangeSet().IsContainedBy(b.Stay)` ([Ask a range question of a set](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/efcore.md#ask-a-range-question-of-a-set-with-torangeset)).
 
 ### Fixed
 
-- EF Core: `migrations add` works a second time for a model with a `TimeRange`, `Float64Range` or `Float32Range` column, or a `RangeSet` of one. It failed with a `NullReferenceException`, because nothing mapped the `NpgsqlRange<T>` property a snapshot records for a custom range type. `MapRange` is no longer needed ([EF Core](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/efcore.md#use-migrations-with-a-custom-range-type), [#561](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/561)).
+- EF Core: `migrations add` works a second time for a model with a `TimeRange`, `Float64Range` or `Float32Range` column, or a range set of one. It failed with a `NullReferenceException`, because nothing mapped the `NpgsqlRange<T>` property a snapshot records for a custom range type. `MapRange` is no longer needed ([EF Core](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/efcore.md#use-migrations-with-a-custom-range-type), [#561](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/561)).
 
 ## [11.0.0-preview.1] — 2026-11-28
 

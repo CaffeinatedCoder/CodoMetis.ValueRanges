@@ -76,7 +76,7 @@ public sealed class FilteredAggregateProbeTests
             seed.Rows.AddRange(inputs.Select((input, index) => new AggregateRow
             {
                 Id = index + 1, GroupKey = input.Key, Weight = input.Weight, Period = input.Period, Span = input.Span,
-                Blocks = input.Period is null ? null : RangeSet<DateRange, DateOnly>.From(input.Period)
+                Blocks = input.Period is null ? null : DateRangeSet.From(input.Period)
             }));
             await seed.SaveChangesAsync();
         }
@@ -248,19 +248,19 @@ public sealed class FilteredAggregateProbeTests
         var aggregates = typeof(RangeAggregateExtensions).GetMethods(BindingFlags.Public | BindingFlags.Static);
         MethodInfo Over(string name, Type input) => aggregates.Single(m => m.Name == name && !m.IsGenericMethodDefinition
                                                                         && m.GetParameters()[0].ParameterType == typeof(IEnumerable<>).MakeGenericType(input));
-        MethodInfo OverSets(string name) => aggregates.Single(m => m.Name == name && m.IsGenericMethodDefinition).MakeGenericMethod(RangeType, ElementType);
+        MethodInfo OverSets(string name) => aggregates.Single(m => m.Name == name && m.IsGenericMethodDefinition).MakeGenericMethod(SetType);
 
         yield return new(nameof(AggregateRow.Period), Over(nameof(RangeAggregateExtensions.RangeAgg), RangeType), SetType,
                          r => r.Period, values => values.Cast<DateRange>().RangeAgg());
         yield return new(nameof(AggregateRow.Period), Over(nameof(RangeAggregateExtensions.RangeIntersectAgg), RangeType), RangeType,
                          r => r.Period, values => values.Cast<DateRange>().RangeIntersectAgg());
         yield return new(nameof(AggregateRow.Blocks), OverSets(nameof(RangeAggregateExtensions.RangeAgg)), SetType,
-                         r => r.Blocks, values => values.Cast<RangeSet<DateRange, DateOnly>>().RangeAgg());
+                         r => r.Blocks, values => values.Cast<DateRangeSet>().RangeAgg());
         yield return new(nameof(AggregateRow.Blocks), OverSets(nameof(RangeAggregateExtensions.RangeIntersectAgg)), SetType,
-                         r => r.Blocks, values => values.Cast<RangeSet<DateRange, DateOnly>>().RangeIntersectAgg());
+                         r => r.Blocks, values => values.Cast<DateRangeSet>().RangeIntersectAgg());
 
         // Outside the family, for the bounds alone (BoundsOfAnIntegerAggregate).
-        yield return new(nameof(AggregateRow.Span), Over(nameof(RangeAggregateExtensions.RangeAgg), typeof(Int32Range)), typeof(RangeSet<Int32Range, int>),
+        yield return new(nameof(AggregateRow.Span), Over(nameof(RangeAggregateExtensions.RangeAgg), typeof(Int32Range)), typeof(Int32RangeSet),
                          r => r.Span, values => values.Cast<Int32Range>().RangeAgg());
         yield return new(nameof(AggregateRow.Span), Over(nameof(RangeAggregateExtensions.RangeIntersectAgg), typeof(Int32Range)), typeof(Int32Range),
                          r => r.Span, values => values.Cast<Int32Range>().RangeIntersectAgg());
@@ -289,7 +289,7 @@ public sealed class FilteredAggregateProbeTests
         }
 
         var a        = Expression.Parameter(result, "a");
-        var infinite = result == RangeType ? (Expression)Captured(DateRange.Infinite) : Captured(RangeSet<DateRange, DateOnly>.Infinite);
+        var infinite = result == RangeType ? (Expression)Captured(DateRange.Infinite) : Captured(DateRangeSet.Infinite);
 
         yield return new("", a, a);
         yield return new(" == null", a, Expression.Equal(a, Expression.Constant(null, result)));
@@ -300,7 +300,7 @@ public sealed class FilteredAggregateProbeTests
             : Kind(type) switch
             {
                 "range"   => [new("@[3,8]", Captured(Days(3, 8)), false)],
-                "set"     => [new("@{[3,8]}", Captured(RangeSet<DateRange, DateOnly>.From(Days(3, 8))), false)],
+                "set"     => [new("@{[3,8]}", Captured(DateRangeSet.From(Days(3, 8))), false)],
                 "element" => [new("@2026-03-07", Captured(March(7)), false)],
                 _         => []
             };
@@ -349,7 +349,7 @@ public sealed class FilteredAggregateProbeTests
 
         public DateRange? Period { get; set; }
 
-        public RangeSet<DateRange, DateOnly>? Blocks { get; set; }
+        public DateRangeSet? Blocks { get; set; }
 
         public Int32Range? Span { get; set; }
     }

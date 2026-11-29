@@ -41,7 +41,7 @@ internal sealed class YearMonthRangeTypeDefinition : IRangeTypeDefinition
 
     public Type ElementClrType => typeof(YearMonth);
 
-    public Type RangeSetClrType => typeof(RangeSet<YearMonthRange, YearMonth>);
+    public Type RangeSetClrType => typeof(YearMonthRangeSet);
 
     public string RangeStoreType => "daterange";
 
@@ -68,9 +68,9 @@ internal sealed class YearMonthRangeTypeDefinition : IRangeTypeDefinition
 
     public object EmptyRange => YearMonthRange.Empty;
 
-    public object EmptyRangeSet => RangeSet<YearMonthRange, YearMonth>.Empty;
+    public object EmptyRangeSet => YearMonthRangeSet.Empty;
 
-    public object InfiniteRangeSet => RangeSet<YearMonthRange, YearMonth>.Infinite;
+    public object InfiniteRangeSet => YearMonthRangeSet.Infinite;
 }
 
 /// <summary>
@@ -86,16 +86,16 @@ internal static class YearMonthRangeConversion
     internal static YearMonthRange FromProvider(NpgsqlRange<LocalDate> provider)
         => RangeProviderConversion.FromProvider<LocalDateRange, LocalDate>(provider).ToYearMonthRange();
 
-    internal static NpgsqlRange<LocalDate>[] ToProvider(RangeSet<YearMonthRange, YearMonth> set)
+    internal static NpgsqlRange<LocalDate>[] ToProvider(YearMonthRangeSet set)
         => set.Select(ToProvider).ToArray();
 
-    internal static RangeSet<YearMonthRange, YearMonth> SetFromProvider(NpgsqlRange<LocalDate>[] value)
-        => RangeSet<YearMonthRange, YearMonth>.From(value.Select(FromProvider));
+    internal static YearMonthRangeSet SetFromProvider(NpgsqlRange<LocalDate>[] value)
+        => YearMonthRangeSet.From(value.Select(FromProvider));
 
     internal static LocalDateRange DateForm(YearMonthRange model) => model.ToLocalDateRange();
 
-    internal static RangeSet<LocalDateRange, LocalDate> DateForm(RangeSet<YearMonthRange, YearMonth> set)
-        => RangeSet<LocalDateRange, LocalDate>.From(set.Select(range => range.ToLocalDateRange()));
+    internal static LocalDateRangeSet DateForm(YearMonthRangeSet set)
+        => LocalDateRangeSet.From(set.Select(range => range.ToLocalDateRange()));
 }
 
 /// <summary>
@@ -164,7 +164,7 @@ internal sealed class YearMonthRangeTypeMapping : RelationalTypeMapping, INpgsql
 }
 
 /// <summary>
-/// Maps <see cref="RangeSet{TRange,T}"/> of <see cref="YearMonthRange"/> to a month-aligned
+/// Maps <see cref="YearMonthRangeSet"/> to a month-aligned
 /// <c>datemultirange</c> column.
 /// </summary>
 internal sealed class YearMonthRangeSetTypeMapping : RelationalTypeMapping, INpgsqlRangeTypeMapping
@@ -172,12 +172,12 @@ internal sealed class YearMonthRangeSetTypeMapping : RelationalTypeMapping, INpg
     internal YearMonthRangeSetTypeMapping()
         : base(new RelationalTypeMappingParameters(
                    new CoreTypeMappingParameters(
-                       typeof(RangeSet<YearMonthRange, YearMonth>),
-                       new ValueConverter<RangeSet<YearMonthRange, YearMonth>, NpgsqlRange<LocalDate>[]>(
+                       typeof(YearMonthRangeSet),
+                       new ValueConverter<YearMonthRangeSet, NpgsqlRange<LocalDate>[]>(
                            model => YearMonthRangeConversion.ToProvider(model),
                            provider => YearMonthRangeConversion.SetFromProvider(provider)),
-                       new ImmutableValueComparer<RangeSet<YearMonthRange, YearMonth>>(),
-                       new ImmutableValueComparer<RangeSet<YearMonthRange, YearMonth>>(),
+                       new ImmutableValueComparer<YearMonthRangeSet>(),
+                       new ImmutableValueComparer<YearMonthRangeSet>(),
                        jsonValueReaderWriter: YearMonthRangeSetJsonValueReaderWriter.Instance),
                    "datemultirange"))
     {
@@ -199,7 +199,7 @@ internal sealed class YearMonthRangeSetTypeMapping : RelationalTypeMapping, INpg
 
         if (parameter is not NpgsqlParameter npgsqlParameter) return;
 
-        if (npgsqlParameter.Value is RangeSet<YearMonthRange, YearMonth> model)
+        if (npgsqlParameter.Value is YearMonthRangeSet model)
             npgsqlParameter.Value = YearMonthRangeConversion.ToProvider(model);
 
         npgsqlParameter.DataTypeName = StoreType;
@@ -210,15 +210,15 @@ internal sealed class YearMonthRangeSetTypeMapping : RelationalTypeMapping, INpg
     {
         var set = value switch
                   {
-                      RangeSet<YearMonthRange, YearMonth> model => YearMonthRangeConversion.DateForm(model),
+                      YearMonthRangeSet model => YearMonthRangeConversion.DateForm(model),
                       NpgsqlRange<LocalDate>[] provider =>
-                          RangeSet<LocalDateRange, LocalDate>.From(
+                          LocalDateRangeSet.From(
                               provider.Select(RangeProviderConversion.FromProvider<LocalDateRange, LocalDate>)),
                       _ => throw new InvalidOperationException(
                                $"Cannot generate a '{StoreType}' SQL literal for a value of type '{value.GetType()}'.")
                   };
 
-        return $"'{StoreText<RangeSet<LocalDateRange, LocalDate>>.Format(set)}'::{StoreType}";
+        return $"'{StoreText<LocalDateRangeSet>.Format(set)}'::{StoreType}";
     }
     // As ValueRangeTypeMapping: Npgsql 11's WITHOUT OVERLAPS and PERIOD accept only a mapping that implements
     // INpgsqlRangeTypeMapping (#150), and the value is already IComparable<T> in PostgreSQL's order.

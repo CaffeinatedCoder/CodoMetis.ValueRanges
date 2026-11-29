@@ -40,17 +40,17 @@ public sealed class MissingArmTests
     public static void RegisterTheTypes(TestContext testContext) => _ = Context.Model;
 
     [TestMethod]
-    [DataRow(nameof(RangeSet<,>.Contains), typeof(bool))]
-    [DataRow(nameof(RangeSet<,>.Union), typeof(RangeSet<DateRange, DateOnly>))]
+    [DataRow(nameof(DateRangeSet.Contains), typeof(bool))]
+    [DataRow(nameof(DateRangeSet.Union), typeof(DateRangeSet))]
     public void RangeSetCall_WithAnOperandOfAnotherType_IsRefusedNamingIt(string name, Type returns)
     {
-        var overload   = new Overload(typeof(RangeSet<DateRange, DateOnly>), name, returns, isStatic: false, typeof(StringSet));
+        var overload   = new Overload(typeof(DateRangeSet), name, returns, isStatic: false, typeof(StringSet));
         var translator = new ValueRangesMethodCallTranslator(Factory, Mappings);
 
         var refusal = Assert.ThrowsExactly<UnreachableException>(
-            () => translator.Translate(Operand(typeof(RangeSet<DateRange, DateOnly>)), overload, [Operand(typeof(StringSet))], Logger));
+            () => translator.Translate(Operand(typeof(DateRangeSet)), overload, [Operand(typeof(StringSet))], Logger));
 
-        StringAssert.Contains(refusal.Message, $"RangeSet<DateRange, DateOnly>.{name}(StringSet) has no translation for an operand of type StringSet");
+        StringAssert.Contains(refusal.Message, $"DateRangeSet.{name}(StringSet) has no translation for an operand of type StringSet");
     }
 
     [TestMethod]
@@ -85,10 +85,10 @@ public sealed class MissingArmTests
     /// multirange over another element type, and one over a continuous domain have no arm.
     /// </summary>
     [TestMethod]
-    [DataRow(typeof(StringSet), typeof(RangeSet<Int32Range, int>), "ToRangeSet(StringSet) has no translation for an operand of type StringSet")]
-    [DataRow(typeof(Int32Set), typeof(RangeSet<Int64Range, long>), "ToRangeSet(Int32Set) has no translation for an operand of type Int32Set")]
-    [DataRow(typeof(DecimalSet), typeof(RangeSet<DecimalRange, decimal>), "ToRangeSet(DecimalSet) has no translation for an operand of type DecimalSet")]
-    [DataRow(typeof(int), typeof(RangeSet<Int32Range, int>), "ToRangeSet(Int32) has no translation for an operand of type Int32")]
+    [DataRow(typeof(StringSet), typeof(Int32RangeSet), "ToRangeSet(StringSet) has no translation for an operand of type StringSet")]
+    [DataRow(typeof(Int32Set), typeof(Int64RangeSet), "ToRangeSet(Int32Set) has no translation for an operand of type Int32Set")]
+    [DataRow(typeof(DecimalSet), typeof(DecimalRangeSet), "ToRangeSet(DecimalSet) has no translation for an operand of type DecimalSet")]
+    [DataRow(typeof(int), typeof(Int32RangeSet), "ToRangeSet(Int32) has no translation for an operand of type Int32")]
     public void RangeBridge_WithAnOperandOrResultOfAnotherType_IsRefusedNamingIt(Type operand, Type returns, string expected)
     {
         var overload   = new Overload(typeof(ValueSetRangeExtensions), nameof(ValueSetRangeExtensions.ToRangeSet), returns, isStatic: true, operand);
@@ -103,7 +103,7 @@ public sealed class MissingArmTests
     [TestMethod]
     public void RangeBridge_DeclaredElsewhere_IsDeclined()
     {
-        var overload   = new Overload(typeof(MissingArmTests), nameof(ValueSetRangeExtensions.ToRangeSet), typeof(RangeSet<Int32Range, int>), isStatic: true, typeof(Int32Set));
+        var overload   = new Overload(typeof(MissingArmTests), nameof(ValueSetRangeExtensions.ToRangeSet), typeof(Int32RangeSet), isStatic: true, typeof(Int32Set));
         var translator = new ValueSetsMethodCallTranslator(Factory, Mappings);
 
         Assert.IsNull(translator.Translate(null, overload, [Operand(typeof(Int32Set))], Logger));
@@ -112,7 +112,7 @@ public sealed class MissingArmTests
     [TestMethod]
     public void Aggregate_OverASourceOfAnotherType_IsRefusedNamingIt()
     {
-        var overload   = new Overload(typeof(RangeAggregateExtensions), nameof(RangeAggregateExtensions.RangeAgg), typeof(RangeSet<DateRange, DateOnly>),
+        var overload   = new Overload(typeof(RangeAggregateExtensions), nameof(RangeAggregateExtensions.RangeAgg), typeof(DateRangeSet),
                                       isStatic: true, typeof(IEnumerable<IRange<DateOnly>>));
         var translator = new ValueRangesAggregateMethodCallTranslator(Factory);
 
@@ -131,18 +131,18 @@ public sealed class MissingArmTests
     }
 
     /// <summary>
-    /// Every public one-argument <c>Contains</c> on a <see cref="RangeSet{TRange,T}"/> has a static form taking
+    /// Every public one-argument <c>Contains</c> on a <see cref="IRangeSet{TRange,T}"/> has a static form taking
     /// the same operand, so the interceptor never hands one overload's operand to another's (#320). An overload
     /// added later fails here, not in a query.
     /// </summary>
     [TestMethod]
-    [DataRow(typeof(RangeSet<DateRange, DateOnly>))]
-    [DataRow(typeof(RangeSet<Int32Range, int>))]
-    [DataRow(typeof(RangeSet<TimeRange, TimeOnly>))]
+    [DataRow(typeof(DateRangeSet))]
+    [DataRow(typeof(Int32RangeSet))]
+    [DataRow(typeof(TimeRangeSet))]
     public void RangeSetContains_MapsEveryOverloadToAStaticFormTakingItsOperand(Type set)
     {
         var overloads = set.GetMethods(BindingFlags.Public | BindingFlags.Instance)
-                           .Where(method => method.Name == nameof(RangeSet<,>.Contains) && method.GetParameters().Length == 1)
+                           .Where(method => method.Name == nameof(DateRangeSet.Contains) && method.GetParameters().Length == 1)
                            .ToList();
 
         Assert.IsGreaterThanOrEqualTo(3, overloads.Count, $"Expected the three Contains overloads on {set.Name}, found {overloads.Count}.");
@@ -161,11 +161,11 @@ public sealed class MissingArmTests
     [TestMethod]
     public void RangeSetContains_WithAnOperandOfAnotherType_IsRefusedNamingIt()
     {
-        var overload = new Overload(typeof(RangeSet<DateRange, DateOnly>), nameof(RangeSet<,>.Contains), typeof(bool), isStatic: false, typeof(StringSet));
+        var overload = new Overload(typeof(DateRangeSet), nameof(DateRangeSet.Contains), typeof(bool), isStatic: false, typeof(StringSet));
 
         var refusal = Assert.ThrowsExactly<UnreachableException>(() => RangeSetContains.Equivalent(overload));
 
-        StringAssert.Contains(refusal.Message, "RangeSet<DateRange, DateOnly>.Contains(StringSet) has no translation for an operand of type StringSet");
+        StringAssert.Contains(refusal.Message, "DateRangeSet.Contains(StringSet) has no translation for an operand of type StringSet");
     }
 
     private static SqlParameterExpression Operand(Type type) => new($"operand_{type.Name}", type, typeMapping: null);

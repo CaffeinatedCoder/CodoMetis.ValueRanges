@@ -132,7 +132,8 @@ public sealed class RangeSplitOracleTests
             $"{row}: of {checks} checks, Split disagrees with the range it cuts", shown: 30, rowPrefix: row.Label + " ");
     }
 
-    private static int Sweep<TRange, T>(List<string> failures)
+    private static int Sweep<TRange, T, TSet>(List<string> failures)
+        where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
         where TRange : class, IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
     {
@@ -169,7 +170,7 @@ public sealed class RangeSplitOracleTests
             var outcome = Outcome(() =>
             {
                 var pieces = Run(split, nearMax, k, EdgeSteps.GetValueOrDefault(typeof(T), step));
-                return RangeSet<TRange, T>.From(pieces).Equals(RangeSet<TRange, T>.From([nearMax])) && Equals(pieces[^1].UpperBound(), max)
+                return TSet.From(pieces).Equals(TSet.From([nearMax])) && Equals(pieces[^1].UpperBound(), max)
                            ? "ok"
                            : $"pieces {Join(pieces)}";
             });
@@ -248,8 +249,8 @@ public sealed class RangeSplitOracleTests
             var pieces = Run(split, range, k);
 
             checks++;
-            var union = RangeSet<TRange, T>.From(pieces);
-            if (!union.Equals(RangeSet<TRange, T>.From([range])))
+            var union = TSet.From(pieces);
+            if (!union.Equals(TSet.From([range])))
                 failures.Add($"{label} {name} Split({k}) → pieces {Join(pieces)} hold {union}, expected {range}");
 
             for (var i = 0; i < pieces.Count; i++)
@@ -351,7 +352,7 @@ public sealed class RangeSplitOracleTests
             var pieces = range.Split(periods[p]).ToList();
             var label  = $"{range} Split({names[p]})";
 
-            if (!RangeSet<DateRange, DateOnly>.From(pieces).Equals(RangeSet<DateRange, DateOnly>.From([range])))
+            if (!DateRangeSet.From(pieces).Equals(DateRangeSet.From([range])))
                 failures.Add($"{label} → {Join(pieces)} is not the range");
 
             for (var i = 0; i < pieces.Count; i++)

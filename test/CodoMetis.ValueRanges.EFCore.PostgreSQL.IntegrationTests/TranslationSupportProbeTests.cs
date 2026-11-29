@@ -53,20 +53,21 @@ public sealed class TranslationSupportProbeTests
         await using var context = new InventoryDbContext();
         await context.Database.EnsureCreatedAsync();
         foreach (var (range, element) in FuzzTypes.Ranges)
-            typeof(TranslationSupportProbeTests).GetMethod(nameof(SeedRanges), BindingFlags.NonPublic | BindingFlags.Static)!
-                                                .MakeGenericMethod(range, element).Invoke(null, [context]);
+            RangeProbes.Close(typeof(TranslationSupportProbeTests).GetMethod(nameof(SeedRanges), BindingFlags.NonPublic | BindingFlags.Static)!, range, element)
+                       .Invoke(null, [context]);
         foreach (var (set, element, _) in FuzzTypes.Sets)
             typeof(TranslationSupportProbeTests).GetMethod(nameof(SeedSets), BindingFlags.NonPublic | BindingFlags.Static)!
                                                 .MakeGenericMethod(set, element).Invoke(null, [context]);
         await context.SaveChangesAsync();
     }
 
-    private static void SeedRanges<TRange, T>(InventoryDbContext context)
+    private static void SeedRanges<TRange, T, TSet>(InventoryDbContext context)
+        where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
         where TRange : class, IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
-        => context.AddRange(RangeProbes.Shapes<TRange, T>().Select((shape, index) => new InventoryRangeRow<TRange, T>
+        => context.AddRange(RangeProbes.Shapes<TRange, T>().Select((shape, index) => new InventoryRangeRow<TRange, T, TSet>
         {
-            Id = index + 1, Range = shape, Set = RangeSet<TRange, T>.From(shape), Text = shape.ToString()!
+            Id = index + 1, Range = shape, Set = TSet.From(shape), Text = shape.ToString()!
         }));
 
     private static void SeedSets<TSet, T>(InventoryDbContext context)
@@ -146,8 +147,8 @@ public sealed class TranslationSupportProbeTests
         await Task.Yield();
         foreach (var (range, element) in FuzzTypes.Ranges)
         {
-            var row = typeof(InventoryRangeRow<,>).MakeGenericType(range, element);
-            tables.Add(new Table(FuzzTypes.Name(range), row, range, element, typeof(RangeSet<,>).MakeGenericType(range, element),
+            var row = typeof(InventoryRangeRow<,,>).MakeGenericType(range, element, RangeProbes.SetTypeOf(range));
+            tables.Add(new Table(FuzzTypes.Name(range), row, range, element, RangeProbes.SetTypeOf(range),
                                  Load(context, row), c => Set(c, row)));
         }
 
@@ -261,7 +262,7 @@ public sealed class TranslationSupportProbeTests
     private static async Task<string> ObserveAggregate(QueryMembers.Member member, MethodInfo aggregate, Table table, List<string> failures)
     {
         var input  = aggregate.GetParameters()[0].ParameterType.GetGenericArguments()[0];
-        var column = input == table.Value ? nameof(InventoryRangeRow<Int32Range, int>.Range) : nameof(InventoryRangeRow<Int32Range, int>.Set);
+        var column = input == table.Value ? nameof(InventoryRangeRow<Int32Range, int, Int32RangeSet>.Range) : nameof(InventoryRangeRow<Int32Range, int, Int32RangeSet>.Set);
         var row    = Expression.Parameter(table.Row, "r");
         var group  = Expression.Parameter(typeof(IGrouping<,>).MakeGenericType(typeof(int), table.Row), "g");
         var body   = Expression.Call(aggregate, Expression.Call(typeof(Enumerable), nameof(Enumerable.Select), [table.Row, input], group,
@@ -455,6 +456,10 @@ public sealed class TranslationSupportProbeTests
         if (parameter == table.RangeSet)
             return preferColumn ? SetColumn(row, ref used) : Captured(SampleSet(table), parameter);
 
+        // The set operand of a range-receiver predicate is declared as IRangeSet<TRange, T> (#275).
+        if (table.RangeSet is { } rangeSet && parameter.IsInterface && parameter.IsAssignableFrom(rangeSet) && QueryMembers.IsValue(parameter))
+            return Convert(preferColumn ? SetColumn(row, ref used) : Captured(SampleSet(table), rangeSet), parameter);
+
         if (sequence is not null && sequence == table.Value && table.IsRange)
             return preferColumn ? Expression.NewArrayInit(sequence, Column(row, table, ref used)) : Captured(Array.CreateInstance(sequence, 0), parameter);
 
@@ -559,7 +564,8 @@ public sealed class TranslationSupportProbeTests
 }
 
 /// <summary>One row of a range type's table: a range, its one-element multirange, and its literal.</summary>
-public sealed class InventoryRangeRow<TRange, T>
+public sealed class InventoryRangeRow<TRange, T, TSet>
+    where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
     where TRange : class, IRangeFactory<TRange, T>, IRange<T>
     where T : struct, IComparable<T>, IEquatable<T>
 {
@@ -567,7 +573,7 @@ public sealed class InventoryRangeRow<TRange, T>
 
     public TRange Range { get; set; } = TRange.Empty;
 
-    public RangeSet<TRange, T> Set { get; set; } = RangeSet<TRange, T>.Empty;
+    public TSet Set { get; set; } = TSet.Empty;
 
     public string Text { get; set; } = "";
 }
@@ -599,7 +605,7 @@ public sealed class InventoryDbContext : DbContext
     {
         foreach (var (range, element) in FuzzTypes.Ranges)
         {
-            var row = modelBuilder.Entity(typeof(InventoryRangeRow<,>).MakeGenericType(range, element));
+            var row = modelBuilder.Entity(typeof(InventoryRangeRow<,,>).MakeGenericType(range, element, RangeProbes.SetTypeOf(range)));
             row.ToTable($"inventory_{FuzzTypes.Name(range)}");
             row.Property("Id").ValueGeneratedNever();
         }

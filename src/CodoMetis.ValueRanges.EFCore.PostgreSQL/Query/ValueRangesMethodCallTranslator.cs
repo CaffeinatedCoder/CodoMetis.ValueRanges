@@ -19,8 +19,8 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 ///   <item><see cref="RangeExtensions"/> query operations — <c>@&gt;</c>, <c>&lt;@</c>, <c>&amp;&amp;</c>,
 ///   <c>&lt;&lt;</c>, <c>&gt;&gt;</c>, <c>&amp;&lt;</c>, <c>&amp;&gt;</c>, <c>-|-</c> — and set operations —
 ///   <c>*</c> for <c>Intersect</c>, and multirange <c>+</c> / <c>-</c> for <c>Union</c> / <c>Except</c>,
-///   matching their <see cref="RangeSet{TRange,T}"/> return type.</item>
-///   <item><see cref="RangeSet{TRange,T}"/> methods and operators on multirange columns.</item>
+///   matching their range set return type.</item>
+///   <item>Range set methods and operators on multirange columns.</item>
 ///   <item>The static factory methods (<c>CreateFinite</c>, <c>CreateUnboundedStart</c>,
 ///   <c>CreateUnboundedEnd</c>) as range constructor functions, e.g. <c>daterange(a, b, '[]')</c>.</item>
 /// </list>
@@ -54,7 +54,7 @@ internal sealed class ValueRangesMethodCallTranslator(
     private static readonly MethodInfo UnionMethod        = GetExtensionMethod(nameof(RangeExtensions.Union));
     private static readonly MethodInfo ExceptMethod       = GetExtensionMethod(nameof(RangeExtensions.Except));
 
-    // -- RangeExtensions with a RangeSet operand: the range-receiver half of range × multirange --
+    // -- RangeExtensions with a range set operand: the range-receiver half of range × multirange --
 
     private static readonly HashSet<MethodInfo> SetOperandMethods =
     [
@@ -102,9 +102,10 @@ internal sealed class ValueRangesMethodCallTranslator(
 
     private static MethodInfo GetSetOperandMethod(string name) => GetExtensionMethod(name, TakesSet);
 
+    // The set operand of a range-receiver predicate is declared as the interface (#275).
     private static bool TakesSet(MethodInfo method)
         => method.GetParameters() is [_, { ParameterType: { IsGenericType: true } operand }]
-        && operand.GetGenericTypeDefinition() == typeof(RangeSet<,>);
+        && operand.GetGenericTypeDefinition() == typeof(IRangeSet<,>);
 
     /// <inheritdoc />
     public SqlExpression? Translate(
@@ -170,13 +171,16 @@ internal sealed class ValueRangesMethodCallTranslator(
         if (declaringType == typeof(RangeExtensions))
             return TranslateRangeExtensionCall(method, arguments);
 
-        if (declaringType is { IsGenericType: true } && declaringType.GetGenericTypeDefinition() == typeof(RangeSet<,>))
-            return TranslateRangeSetCall(instance, declaringType, method, method.Name, [.. method.GetParameters().Select(p => p.ParameterType)], arguments);
+        // A range set member, by the type that declares it: the set type, or a set interface closed over
+        // one (a query written in code generic over the set). No open generic is matched any more (#275).
+        if (RangeTypeRegistry.TryGetBySetMember(declaringType, out var setDefinition))
+            return TranslateRangeSetCall(instance, setDefinition, method, method.Name, [.. method.GetParameters().Select(p => p.ParameterType)], arguments);
 
-        // The static form of RangeSet.Contains the interceptor substitutes (RangeSetContains): the set
+        // The static form of a set's Contains the interceptor substitutes (RangeSetContains): the set
         // is the first argument, and the method translates as the instance call it stands for.
-        if (declaringType == typeof(RangeSetContains) && arguments.Count == 2)
-            return TranslateRangeSetCall(arguments[0], method.GetParameters()[0].ParameterType, method, nameof(RangeSet<,>.Contains),
+        if (declaringType == typeof(RangeSetContains) && arguments.Count == 2
+         && RangeTypeRegistry.TryGetBySetMember(method.GetParameters()[0].ParameterType, out setDefinition))
+            return TranslateRangeSetCall(arguments[0], setDefinition, method, nameof(IRangeSet<,>.Contains),
                                          [method.GetParameters()[1].ParameterType], [arguments[1]]);
 
         if (declaringType is not null
@@ -290,7 +294,7 @@ internal sealed class ValueRangesMethodCallTranslator(
                 definition.RangeTypeMapping);
         }
 
-        // Union/Except return a RangeSet, so both operands are lifted to multiranges:
+        // Union/Except return a range set, so both operands are lifted to multiranges:
         // range + range errors on disjoint operands, multirange + multirange is total.
         if (generic == UnionMethod)
             return sqlExpressionFactory.MakePostgresBinary(
@@ -360,25 +364,31 @@ internal sealed class ValueRangesMethodCallTranslator(
         }
 
         // Operands statically typed as IRange<T> carry no concrete range type —
-        // fall back to the method's element type argument (always the last one).
-        return RangeTypeRegistry.TryGetByElementType(method.GetGenericArguments()[^1], out definition);
+        // fall back to the method's element type argument: the last one, or for a method that names
+        // the set type too (Union, Except) the one before it.
+        foreach (var typeArgument in method.GetGenericArguments())
+        {
+            if (RangeTypeRegistry.TryGetByElementType(typeArgument, out definition))
+                return true;
+        }
+
+        definition = null;
+        return false;
     }
 
     // -------------------------------------------------------------------------
-    // RangeSet<TRange, T>
+    // Range sets (Int32RangeSet, DateRangeSet, …)
     // -------------------------------------------------------------------------
 
     private SqlExpression? TranslateRangeSetCall(
         SqlExpression?               instance,
-        Type                         declaringType,
+        IRangeTypeDefinition         definition,
         MethodInfo                   method,
         string                       methodName,
         IReadOnlyList<Type>          parameterTypes,
         IReadOnlyList<SqlExpression> arguments
     )
     {
-        if (!RangeTypeRegistry.TryGetByClrType(declaringType, out var definition, out var isSet) || !isSet)
-            return null;
 
         SqlExpression Set(SqlExpression expression)
             => sqlExpressionFactory.ApplyTypeMapping(Unwrap(expression), definition.RangeSetTypeMapping);
@@ -409,36 +419,36 @@ internal sealed class ValueRangesMethodCallTranslator(
 
         switch (methodName)
         {
-            case nameof(RangeSet<,>.Contains) when instance is not null && arguments.Count == 1:
+            case nameof(IRangeSet<,>.Contains) when instance is not null && arguments.Count == 1:
                 return sqlExpressionFactory.Contains(Set(instance), Operand(0));
 
-            case nameof(RangeSet<,>.Overlaps) when instance is not null && arguments.Count == 1:
+            case nameof(IRangeSet<,>.Overlaps) when instance is not null && arguments.Count == 1:
                 return sqlExpressionFactory.Overlaps(Set(instance), Operand(0));
 
-            case nameof(RangeSet<,>.IsContainedBy) when instance is not null && arguments.Count == 1:
+            case nameof(IRangeSet<,>.IsContainedBy) when instance is not null && arguments.Count == 1:
                 return sqlExpressionFactory.ContainedBy(Set(instance), Operand(0));
 
-            case nameof(RangeSet<,>.IsAdjacentTo) when instance is not null && arguments.Count == 1:
+            case nameof(IRangeSet<,>.IsAdjacentTo) when instance is not null && arguments.Count == 1:
                 return sqlExpressionFactory.MakePostgresBinary(
                     PgExpressionType.RangeIsAdjacentTo, Set(instance), Operand(0));
 
-            case nameof(RangeSet<,>.IsStrictlyLeftOf) when instance is not null && arguments.Count == 1:
+            case nameof(IRangeSet<,>.IsStrictlyLeftOf) when instance is not null && arguments.Count == 1:
                 return sqlExpressionFactory.MakePostgresBinary(
                     PgExpressionType.RangeIsStrictlyLeftOf, Set(instance), Operand(0));
 
-            case nameof(RangeSet<,>.IsStrictlyRightOf) when instance is not null && arguments.Count == 1:
+            case nameof(IRangeSet<,>.IsStrictlyRightOf) when instance is not null && arguments.Count == 1:
                 return sqlExpressionFactory.MakePostgresBinary(
                     PgExpressionType.RangeIsStrictlyRightOf, Set(instance), Operand(0));
 
-            case nameof(RangeSet<,>.DoesNotExtendRightOf) when instance is not null && arguments.Count == 1:
+            case nameof(IRangeSet<,>.DoesNotExtendRightOf) when instance is not null && arguments.Count == 1:
                 return sqlExpressionFactory.MakePostgresBinary(
                     PgExpressionType.RangeDoesNotExtendRightOf, Set(instance), Operand(0));
 
-            case nameof(RangeSet<,>.DoesNotExtendLeftOf) when instance is not null && arguments.Count == 1:
+            case nameof(IRangeSet<,>.DoesNotExtendLeftOf) when instance is not null && arguments.Count == 1:
                 return sqlExpressionFactory.MakePostgresBinary(
                     PgExpressionType.RangeDoesNotExtendLeftOf, Set(instance), Operand(0));
 
-            case nameof(RangeSet<,>.Merge) when instance is not null && arguments.Count == 0:
+            case nameof(IRangeSet<,>.Merge) when instance is not null && arguments.Count == 0:
                 return sqlExpressionFactory.Function(
                     "range_merge",
                     [Set(instance)],
@@ -447,47 +457,47 @@ internal sealed class ValueRangesMethodCallTranslator(
                     definition.RangeClrType,
                     definition.RangeTypeMapping);
 
-            case nameof(RangeSet<,>.IsEmpty) when instance is not null && arguments.Count == 0:
+            case nameof(IRangeSet<,>.IsEmpty) when instance is not null && arguments.Count == 0:
                 return BoolFunction("isempty", Set(instance));
 
-            case nameof(RangeSet<,>.IsUnboundedStart) when instance is not null && arguments.Count == 0:
+            case nameof(IRangeSet<,>.IsUnboundedStart) when instance is not null && arguments.Count == 0:
                 return BoolFunction("lower_inf", Set(instance));
 
-            case nameof(RangeSet<,>.IsUnboundedEnd) when instance is not null && arguments.Count == 0:
+            case nameof(IRangeSet<,>.IsUnboundedEnd) when instance is not null && arguments.Count == 0:
                 return BoolFunction("upper_inf", Set(instance));
 
             // Full coverage, not "unbounded at both ends": {(,5],[10,)} satisfies
             // lower_inf AND upper_inf but leaves a hole. PostgreSQL canonicalizes multiranges
             // exactly as the model does, so equality against '{(,)}' is the precise test.
-            case nameof(RangeSet<,>.IsInfinity) when instance is not null && arguments.Count == 0:
+            case nameof(IRangeSet<,>.IsInfinity) when instance is not null && arguments.Count == 0:
                 return sqlExpressionFactory.Equal(
                     Set(instance),
                     sqlExpressionFactory.Constant(definition.InfiniteRangeSet, definition.RangeSetTypeMapping));
 
-            case nameof(RangeSet<,>.IsFinite) when instance is not null && arguments.Count == 0:
+            case nameof(IRangeSet<,>.IsFinite) when instance is not null && arguments.Count == 0:
                 return sqlExpressionFactory.AndAlso(
                     sqlExpressionFactory.Not(BoolFunction("lower_inf", Set(instance))),
                     sqlExpressionFactory.AndAlso(
                         sqlExpressionFactory.Not(BoolFunction("upper_inf", Set(instance))),
                         sqlExpressionFactory.Not(BoolFunction("isempty", Set(instance)))));
 
-            case nameof(RangeSet<,>.Union) when instance is not null && arguments.Count == 1:
+            case nameof(IRangeSetOperations<>.Union) when instance is not null && arguments.Count == 1:
                 return SetBinary(PgExpressionType.RangeUnion, Set(instance), AsSet(0));
 
-            case nameof(RangeSet<,>.Intersect) when instance is not null && arguments.Count == 1:
+            case nameof(IRangeSetOperations<>.Intersect) when instance is not null && arguments.Count == 1:
                 return SetBinary(PgExpressionType.RangeIntersect, Set(instance), AsSet(0));
 
-            case nameof(RangeSet<,>.Except) when instance is not null && arguments.Count == 1:
+            case nameof(IRangeSetOperations<>.Except) when instance is not null && arguments.Count == 1:
                 return SetBinary(PgExpressionType.RangeExcept, Set(instance), AsSet(0));
 
-            case nameof(RangeSet<,>.Complement) when instance is not null && arguments.Count == 0:
+            case nameof(IRangeSetOperations<>.Complement) when instance is not null && arguments.Count == 0:
                 return SetBinary(
                     PgExpressionType.RangeExcept,
                     sqlExpressionFactory.Constant(definition.InfiniteRangeSet, definition.RangeSetTypeMapping),
                     Set(instance));
 
             // The inner complement: the hull of the set minus the set.
-            case nameof(RangeSet<,>.Gaps) when instance is not null && arguments.Count == 0:
+            case nameof(IRangeSetOperations<>.Gaps) when instance is not null && arguments.Count == 0:
                 return SetBinary(
                     PgExpressionType.RangeExcept,
                     AsMultirange(
@@ -501,19 +511,19 @@ internal sealed class ValueRangesMethodCallTranslator(
                         definition),
                     Set(instance));
 
-            case nameof(RangeSet<,>.Gaps) when instance is not null && arguments.Count == 1:
+            case nameof(IRangeSetOperations<>.Gaps) when instance is not null && arguments.Count == 1:
                 return SetBinary(PgExpressionType.RangeExcept, AsSet(0), Set(instance));
 
-            case nameof(RangeSet<,>.LowerBound) when instance is not null && arguments.Count == 0:
+            case nameof(IRangeSet<,>.LowerBound) when instance is not null && arguments.Count == 0:
                 return LowerBoundFunction(Set(instance), definition);
 
-            case nameof(RangeSet<,>.UpperBound) when instance is not null && arguments.Count == 0:
+            case nameof(IRangeSet<,>.UpperBound) when instance is not null && arguments.Count == 0:
                 return UpperBoundFunction(Set(instance), definition);
 
-            case nameof(RangeSet<,>.LowerBoundInclusive) when instance is not null && arguments.Count == 0:
+            case nameof(IRangeSet<,>.LowerBoundInclusive) when instance is not null && arguments.Count == 0:
                 return LowerInclusiveFunction(Set(instance), definition);
 
-            case nameof(RangeSet<,>.UpperBoundInclusive) when instance is not null && arguments.Count == 0:
+            case nameof(IRangeSet<,>.UpperBoundInclusive) when instance is not null && arguments.Count == 0:
                 return UpperInclusiveFunction(Set(instance), definition);
 
             // User-defined operators arrive as static binary methods.

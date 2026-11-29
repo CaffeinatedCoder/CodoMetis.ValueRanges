@@ -4,8 +4,7 @@ namespace CodoMetis.ValueRanges.NodaTime.Tests;
 
 using CodoMetis.ValueRanges;
 
-using DateSet    = RangeSet<LocalDateRange, LocalDate>;
-using InstantRangeSet = RangeSet<InstantRange, Instant>;
+using DateSet    = LocalDateRangeSet;
 
 [TestClass]
 public class NodaTimeRangeSetTests

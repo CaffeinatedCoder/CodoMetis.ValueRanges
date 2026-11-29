@@ -21,7 +21,7 @@ public class NullOperandTranslationTests
 
         public DateRange? Maybe { get; set; }
 
-        public RangeSet<DateRange, DateOnly>? MaybeBlocks { get; set; }
+        public DateRangeSet? MaybeBlocks { get; set; }
 
         public StringSet? MaybeTags { get; set; }
 

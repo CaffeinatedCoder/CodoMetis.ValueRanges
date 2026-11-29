@@ -86,7 +86,7 @@ public class NodaTimeConverterRegistrationTests
     public void RangeSet_RoundTrips()
     {
         var options = Standalone();
-        var set = RangeSet<YearMonthRange, YearMonth>.From([
+        var set = YearMonthRangeSet.From([
             YearMonthRange.CreateFinite(new YearMonth(2025, 1), new YearMonth(2025, 3)),
             YearMonthRange.CreateFinite(new YearMonth(2025, 7), new YearMonth(2025, 9))
         ]);

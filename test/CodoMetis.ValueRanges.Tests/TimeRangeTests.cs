@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Text.Json;
 using CodoMetis.ValueRanges.Core;
 using CodoMetis.ValueRanges.Serialization;
-using TimeRangeSet = CodoMetis.ValueRanges.RangeSet<CodoMetis.ValueRanges.TimeRange, System.TimeOnly>;
 
 namespace CodoMetis.ValueRanges.Tests;
 

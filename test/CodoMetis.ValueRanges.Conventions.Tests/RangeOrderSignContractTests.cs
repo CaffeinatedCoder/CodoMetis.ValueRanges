@@ -3,7 +3,7 @@ using CodoMetis.ValueRanges.Core;
 namespace CodoMetis.ValueRanges.Conventions.Tests;
 
 /// <summary>
-/// Every range type's <c>CompareTo</c>, and its <see cref="RangeSet{TRange,T}"/>'s, answers exactly
+/// Every range type's <c>CompareTo</c>, and its <see cref="IRangeSet{TRange,T}"/>'s, answers exactly
 /// -1, 0 or 1.
 /// </summary>
 /// <remarks>
@@ -26,7 +26,8 @@ public sealed class RangeOrderSignContractTests
         Assert.IsEmpty(failures, string.Join("\n", failures));
     }
 
-    private static List<string> Magnitudes<TRange, T>()
+    private static List<string> Magnitudes<TRange, T, TSet>()
+        where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
         where TRange : class, IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
     {
@@ -46,7 +47,7 @@ public sealed class RangeOrderSignContractTests
             if (a.CompareTo(b) is var c and not (-1 or 0 or 1))
                 failures.Add($"{typeof(TRange).Name}: {a} CompareTo {b} = {c}");
 
-            var (setA, setB) = (RangeSet<TRange, T>.From([a]), RangeSet<TRange, T>.From([b]));
+            var (setA, setB) = (TSet.From([a]), TSet.From([b]));
             if (setA.CompareTo(setB) is var s and not (-1 or 0 or 1))
                 failures.Add($"RangeSet<{typeof(TRange).Name}>: {setA} CompareTo {setB} = {s}");
         }

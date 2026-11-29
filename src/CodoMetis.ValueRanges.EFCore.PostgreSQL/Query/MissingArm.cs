@@ -12,13 +12,13 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// The translators recognize an overload by its name and map each operand as the type the overload
 /// declares for it. An operand type an arm was not written for must be fatal, never a guess. Mapping it
 /// as the nearest known type is the receiver-shaped dispatch trap the engines guard against
-/// (<c>ShapePair</c>), one layer up: a <c>RangeSet.Contains</c> over a value set would have been
+/// (<c>ShapePair</c>), one layer up: a range set's <c>Contains</c> over a value set would have been
 /// translated as <c>@&gt;</c> over an operand mapped as a range, without an error (#295).
 /// </para>
 /// <para>
 /// Declining (returning <see langword="null"/>) would not be enough. EF Core's own translators also
 /// match by name, so one of them could take the call, as its collection <c>Contains</c> took
-/// <c>RangeSet.Contains</c> (#288). <c>TranslatorDispatchSweepTests</c> hands every public overload to
+/// a range set's <c>Contains</c> (#288). <c>TranslatorDispatchSweepTests</c> hands every public overload to
 /// the translators, so an overload without an arm fails there before a consumer meets this.
 /// </para>
 /// </remarks>

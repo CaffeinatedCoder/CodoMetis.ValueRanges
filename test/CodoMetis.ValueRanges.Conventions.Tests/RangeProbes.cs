@@ -52,6 +52,36 @@ internal static class RangeProbes
         }
     }
 
+    /// <summary>
+    /// The range set type of a range type (<c>DateRangeSet</c> for <c>DateRange</c>), read from the
+    /// range's <see cref="IRangeSetProducer{TRange,T,TSet}"/> declaration, as the library's own generics do.
+    /// </summary>
+    internal static Type SetTypeOf(Type rangeType) =>
+        rangeType.GetInterfaces()
+                 .Single(@interface => @interface.IsGenericType && @interface.GetGenericTypeDefinition() == typeof(IRangeSetProducer<,,>))
+                 .GetGenericArguments()[2];
+
+    /// <summary>
+    /// Closes a generic test helper over a discovered range type: over (range, element), or over
+    /// (range, element, set) for a helper declared <c>&lt;TRange, T, TSet&gt;</c> because it builds sets.
+    /// </summary>
+    internal static System.Reflection.MethodInfo Close(System.Reflection.MethodInfo definition, Type rangeType, Type elementType) =>
+        definition.GetGenericArguments().Length == 3
+            ? definition.MakeGenericMethod(rangeType, elementType, SetTypeOf(rangeType))
+            : definition.MakeGenericMethod(rangeType, elementType);
+
+    /// <summary>Whether <paramref name="type"/> is one of the range set types.</summary>
+    internal static bool IsRangeSet(Type type) => RangeOfSet(type) is not null;
+
+    /// <summary>The range and element type of a range set type, or null for any other type.</summary>
+    internal static (Type Range, Type Element)? RangeOfSet(Type type) =>
+        type.IsInterface
+            ? null
+            : type.GetInterfaces().FirstOrDefault(@interface => @interface.IsGenericType && @interface.GetGenericTypeDefinition() == typeof(IRangeSet<,>))
+                  is { } set
+                ? (set.GetGenericArguments()[0], set.GetGenericArguments()[1])
+                : null;
+
     /// <summary>One value of each shape: empty, infinite, finite, unbounded end, unbounded start.</summary>
     internal static TRange[] Shapes<TRange, T>()
         where TRange : IRangeFactory<TRange, T>, IRange<T>

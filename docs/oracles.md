@@ -58,7 +58,7 @@ One entry per sentence a consumer-facing document states about behaviour, in a f
   an undocumented one), **silent-default** (a value that should have been produced or rejected comes
   back as `default`, `null`, empty, or a success that did nothing).
 - `surfaces` are the public members a probe of the claim calls, as `TypeName.Member` keys with `*` as a
-  wildcard (`*Range.Parse`, `Int32Range+Finite.Start`, `RangeSet.Union`). Each must match a real member.
+  wildcard (`*Range.Parse`, `Int32Range+Finite.Start`, `*RangeSet*.Union` for the thirteen set types and the set interfaces). Each must match a real member.
 - `heldBy` names the test classes that assert the claim. **Empty is allowed and is the worklist.**
   A holder must be a class its project compiles: a file the project takes out with `<Compile Remove>`
   (under its target framework) holds nothing on that line. When a holder is compiled out on one line
@@ -207,12 +207,12 @@ them, each a decision: a member, a waiver, or an issue.
 ### `translation-support.json` — what EF Core does with each query member
 
 `postgres-surface.json` starts from PostgreSQL. This file starts from the C# side: every public member a
-query can call on a range, a `RangeSet` or a value set, and whether it runs as SQL. The members are
+query can call on a range, a range set or a value set, and whether it runs as SQL. The members are
 discovered from the public API (`QueryMembers`, conventions project), not from the registered translators,
 because the members no translator knows are the ones worth finding: every public method and instance
 property of a public, non-nested type of the two libraries whose receiver, a parameter or the result is a
 range, a multirange or a value set, one key per overload, a generic family kept generic
-(`RangeSet<TRange, T>.Union(TRange)`, `StringSet<TElement>.Count`). Converters, static constants and the
+(`StringSet<TElement>.Count`), and a range set type keyed by its own name (`DateRangeSet.Union(DateRange)`, classified by `*RangeSet.*`). Converters, static constants and the
 overloads an expression tree cannot hold (`ReadOnlySpan<char>`, `out`) are out by rule.
 
 ```json

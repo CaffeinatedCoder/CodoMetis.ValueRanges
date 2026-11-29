@@ -16,7 +16,7 @@ public sealed class ConfigurationBindingTests
         public DateRange?                   Period  { get; set; }
         public DateRange.Finite?            Window  { get; set; }
         public DecimalRange?                Rate    { get; set; }
-        public RangeSet<Int32Range, int>?   Blocks  { get; set; }
+        public Int32RangeSet?   Blocks  { get; set; }
         public StringSet?                   Tags    { get; set; }
         public Int32Set<OrderNumber>?       Orders  { get; set; }
     }
@@ -41,7 +41,7 @@ public sealed class ConfigurationBindingTests
         Assert.AreEqual(DateRange.CreateFinite(new DateOnly(2026, 1, 1), new DateOnly(2026, 6, 30)), settings.Period);
         Assert.AreEqual(DateRange.CreateFinite(new DateOnly(2026, 7, 1), new DateOnly(2026, 7, 31)), settings.Window);
         Assert.AreEqual(DecimalRange.CreateFinite(1.5m, 2.5m, endInclusive: false), settings.Rate);
-        Assert.AreEqual(RangeSet<Int32Range, int>.Parse("{[1,5],[7,10]}", null), settings.Blocks);
+        Assert.AreEqual(Int32RangeSet.Parse("{[1,5],[7,10]}", null), settings.Blocks);
         Assert.AreEqual(StringSet.From("alpha", "beta"), settings.Tags);
         Assert.AreEqual(Int32Set<OrderNumber>.From(new OrderNumber(7), new OrderNumber(42)), settings.Orders);
     }
