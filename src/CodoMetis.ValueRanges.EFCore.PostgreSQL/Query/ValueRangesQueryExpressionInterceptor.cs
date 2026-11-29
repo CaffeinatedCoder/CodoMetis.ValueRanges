@@ -352,15 +352,45 @@ public sealed class ValueRangesQueryExpressionInterceptor : IQueryExpressionInte
     /// <see cref="ArgumentException"/> before any translator ran (#287). The static form has a
     /// declaring type that is not a collection, which EF Core's rewrite does not touch;
     /// <see cref="ValueRangesMethodCallTranslator"/> translates it to <c>@&gt;</c> as before.
+    /// <para>
+    /// A set member can be called on a value whose type is a set interface: a captured
+    /// <c>IRangeSet&lt;DateRange, DateOnly&gt;</c>, or a column cast to one (#578). The member is then
+    /// the interface's, which <see cref="RangeTypeRegistry.TryGetBySetMember"/> resolves to the set type,
+    /// but the receiver is not of that type, and the static form takes the set type: handed over as it
+    /// was, <c>Expression.Call</c> threw an <see cref="ArgumentException"/> for every <c>Contains</c> on
+    /// such a value. So the receiver of every set member is given the set type first, which is the form
+    /// code generic over the set already produces: a cast to the interface is taken off, and any other
+    /// receiver is converted. The other members then translate as they do on the set type, where a cast
+    /// column failed translation or left a final projection to run in memory.
+    /// </para>
     /// </remarks>
     private sealed class RangeSetContainsRewriter : ExpressionVisitor
     {
         public static readonly RangeSetContainsRewriter Instance = new();
 
         protected override Expression VisitMethodCall(MethodCallExpression node)
-            => node is { Object: { } set, Arguments: [var operand] } && RangeSetContains.Equivalent(node.Method) is { } equivalent
-                   ? Expression.Call(equivalent, Visit(set), Visit(operand))
-                   : base.VisitMethodCall(node);
+        {
+            if (node.Object is not { } set || !RangeTypeRegistry.TryGetBySetMember(node.Method.DeclaringType, out var definition))
+                return base.VisitMethodCall(node);
+
+            var receiver  = OfSetType(Visit(set), definition.RangeSetClrType);
+            var arguments = Visit(node.Arguments);
+
+            return arguments is [var operand] && RangeSetContains.Equivalent(node.Method) is { } equivalent
+                       ? Expression.Call(equivalent, receiver, operand)
+                       : node.Update(receiver, arguments);
+        }
+
+        /// <summary><paramref name="receiver"/> typed as the set type its member belongs to.</summary>
+        private static Expression OfSetType(Expression receiver, Type setType)
+        {
+            // (IRangeSet<DateRange, DateOnly>)b.BlockedDays: the cast only hid the set type.
+            while (receiver is UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.TypeAs, Operand: var inner }
+                && setType.IsAssignableFrom(inner.Type))
+                receiver = inner;
+
+            return setType.IsAssignableFrom(receiver.Type) ? receiver : Expression.Convert(receiver, setType);
+        }
     }
 
     /// <summary>
