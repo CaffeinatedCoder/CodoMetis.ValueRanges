@@ -156,8 +156,8 @@ users.Where(u => u.Roles.Remove("admin").IsEmpty);  // cardinality(array_remove(
 
 `Contains` always runs as `@>`, never as `= ANY`, so a plain GIN index on the column serves it.
 
-`Union`, `Add`, `Intersect` and `Except` run as SQL too, on every set type except the two text
-ones, and give the deduplicated, sorted set memory gives:
+`Union`, `Add`, `Intersect` and `Except` run as SQL too, on every set type, and give the
+deduplicated, sorted set memory gives:
 
 ```csharp
 orders.Where(o => o.Codes.Union(more) == expected);  // ARRAY((SELECT DISTINCT ON (vr0.x) vr0.x FROM unnest(…) …)) = @expected
@@ -174,15 +174,10 @@ bookings.Where(b => b.BlackoutDays.ToRangeSet().IsContainedBy(b.Period));
 
 Good to know:
 
-- **On text, `Union`, `Add`, `Intersect` and `Except` leave their SQL result unsorted.** PostgreSQL
-  sorts `text` by the database collation rather than ordinally, so it can't sort it the way your sets
-  are, and `Union` runs as `array_cat`, which repeats an element both sets hold.
-- **Most uses don't depend on that.** The operators `@>`, `<@` and `&&` ignore order and repeats.
-  `Count` counts the distinct elements, and `==` compares by mutual containment. When you load the
-  result, reading the set sorts and deduplicates it again.
-- **Anything that depends on order or repeats throws instead.** That covers `GroupBy`, `Distinct`,
-  `OrderBy`, `Contains` over a list of several sets and a value in `ExecuteUpdate`. The query throws
-  rather than return a different answer from memory. The package checks this on the translated SQL.
+- **On text the database sorts by the elements' UTF-8 bytes**, `convert_to(x, 'UTF8')`. That is
+  Unicode code point order, the order a `StringSet` has in memory, on any database collation and
+  encoding. So a text `Union`, `Add`, `Intersect` or `Except` can be compared, counted, grouped,
+  sorted and stored like any other.
 - **Your own element types must sort as their underlying type does.** An `Int32Set<OrderId>` sorts
   the stored integers in the database and by `OrderId.CompareTo` in memory. Vogen and
   StronglyTypedId compare by the underlying value.

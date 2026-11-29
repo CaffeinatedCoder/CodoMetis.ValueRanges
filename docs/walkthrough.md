@@ -216,7 +216,7 @@ What happens at this boundary:
   `[2026-07-01,2026-07-04]`. They are the same four nights. A date range always takes the closed
   form `[first, last]`.
 - **The features come back sorted.** You sent `{sea-view,balcony}`, and the response holds
-  `["balcony","sea-view"]`. A `StringSet` is always deduplicated and sorted, ordinally.
+  `["balcony","sea-view"]`. A `StringSet` is always deduplicated and sorted, by code point.
 - **A range is a JSON string, and a set is a JSON array.** The string holds the range's literal. The
   types carry their own JSON converters, so the response needs no configuration either.
 - **Nothing is truncated, and nothing becomes `infinity`.** Dates have no fraction digits, and no

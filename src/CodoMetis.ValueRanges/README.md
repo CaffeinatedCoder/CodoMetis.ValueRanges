@@ -196,17 +196,16 @@ from the database. You get two things from that:
 
 The sort order is chosen on purpose:
 
-- **String-backed sets sort ordinal**, never culture-sensitive. The order is a storage rule that
-  every writer shares, not a display order. With a culture sort, two machines could disagree about
-  the same set.
+- **String-backed sets sort by Unicode code point**, never culture-sensitive. The order is a
+  storage rule that every writer shares, not a display order. With a culture sort, two machines
+  could disagree about the same set.
 - **Every other set sorts by the element's own comparison.**
 
 Good to know:
 
-- **On text sets, the set operations run as SQL only where order doesn't count.** PostgreSQL sorts
-  `text` by the database collation, so an EF Core query leaves the result of `Union`, `Add`,
-  `Intersect` and `Except` unsorted on `StringSet` and `StringSet<TElement>`. `Count`, `==` and the
-  subset methods work, and ordering by one throws. The EF Core guide says why in
+- **In an EF Core query the set operations run as SQL on every set type, text included.** The
+  database sorts a string set's elements by their UTF-8 bytes, which is code point order. The EF
+  Core guide shows the SQL in
   [Combine sets with `Union`](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/efcore.md#combine-sets-with-union).
 
 ## Literals, parsing and JSON

@@ -499,8 +499,7 @@ bookings.Where(b => b.Tags.Remove(tag).Count > 1);
 bookings.Where(b => b.Tags.Union(more).Contains(tag));
 ```
 
-`Union`, `Add`, `Intersect` and `Except` run as SQL too, on every set type except the two text
-ones. The result is deduplicated and sorted, as in memory, so you can compare it, count it, group
+`Union`, `Add`, `Intersect` and `Except` run as SQL too, on every set type. The result is deduplicated and sorted, as in memory, so you can compare it, count it, group
 by it and store it:
 
 ```csharp
@@ -518,11 +517,9 @@ bookings.Where(b => b.Id == id)
         .ExecuteUpdate(s => s.SetProperty(b => b.Codes, b => b.Codes.Add(code)));
 ```
 
-On `StringSet` and `StringSet<TElement>`, `Union`, `Add`, `Intersect` and `Except` run as SQL
-with the result left unsorted. PostgreSQL sorts `text` by the database collation rather than
-ordinally, so it can't build the order your sets have in memory. They run where order and repeats
-don't count, and the query throws everywhere else
-([Combine sets with `Union`](#combine-sets-with-union)).
+On `StringSet` and `StringSet<TElement>` the subquery sorts by the elements' UTF-8 bytes, `convert_to(vr0.x, 'UTF8')`, where the other set types sort by the element itself.
+That is Unicode code point order, the order a string set has in memory, on any database collation
+and encoding ([Combine sets with `Union`](#combine-sets-with-union)).
 
 Good to know:
 
@@ -539,8 +536,7 @@ Good to know:
   [How your element types sort and serialize](value-sets.md#how-your-element-types-sort-and-serialize)
   says what that requires.
 - **`Remove` keeps the set canonical.** `array_remove` leaves the array sorted and deduplicated,
-  so you can combine it with anything. The text set operations are different, as the next section
-  shows.
+  so you can combine it with anything.
 - **Your own element types travel as their underlying type.** An `AccessRight` parameter is bound
   as `text`, and loading a row runs the element's validation again.
 - **An empty set and `NULL` stay different.** They are `{}` and `NULL` in the column. Whether the
@@ -550,7 +546,7 @@ Good to know:
   loads `null` for those rows, and `Where(… == null)` selects them. In memory, they throw for a
   `null`.
 - **A string set column compares its elements by the column's collation.** Memory compares them
-  ordinally. A case- or accent-insensitive collation would make `Contains`, the subset operators,
+  exactly, character for character. A case- or accent-insensitive collation would make `Contains`, the subset operators,
   `==` and `Remove` answer differently in the database, and `Remove` in `ExecuteUpdate` would delete
   elements memory keeps. So building the model throws for a collation on a `StringSet` or
   `StringSet<TElement>` property unless it compares bytes: `"C"`, `"POSIX"`, `ucs_basic`,
@@ -603,89 +599,60 @@ Good to know:
 - **Before 9.1.0 a captured list failed.** Npgsql sent it as one array parameter and threw
   (`InvalidCastException`) because it couldn't write the array of arrays. A constant list and an
   inline `new[] { … }` already worked.
-- **A text set operation in the database matches one set, not a list of several.**
-  `wanted.Contains(b.Tags.Union(more))` throws when `wanted` holds more than one set, because `IN`
-  compares arrays as written, as the next section explains. With one set, EF Core writes `==`,
-  which runs. On the other set types both run.
 
 ### Combine sets with `Union`
 
-On every set type except the two text ones, `Union`, `Add`, `Intersect` and `Except` give the
-deduplicated, sorted set shown above, and you can use them anywhere. This section is about
-`StringSet` and `StringSet<TElement>`.
-
-On text, PostgreSQL can't sort the result as memory does, because it sorts `text` by the database
-collation rather than ordinally. So these four run as SQL and leave the result unsorted. `Union` is
-`array_cat`, which also repeats an element both sets hold. `Add` appends the element, and
-`Intersect` and `Except` filter the first set. Most uses don't depend on order or repeats, and
-they run as SQL with the answer memory gives:
+`Union`, `Add`, `Intersect` and `Except` give the deduplicated, sorted set on every set type. You can use the result anywhere: compare it, count it, group and sort by it, and store it with `ExecuteUpdate`.
 
 ```csharp
-bookings.Select(b => b.Tags.Union(more));                    // fine: read back deduplicated and sorted
-bookings.Where(b => b.Tags.Union(more).IsSupersetOf(need));  // fine: @> ignores order and repeats
-bookings.Where(b => b.Tags.Union(more).Count > 2);           // fine: counts the distinct elements
-bookings.Where(b => b.Tags.Intersect(more) == expected);     // fine: compared by mutual containment
-bookings.OrderBy(b => b.Tags.Union(more));                   // throws
+bookings.Select(b => b.Tags.Union(more));                    // loaded as the set memory builds
+bookings.Where(b => b.Tags.Union(more).IsSupersetOf(need));  // array_cat: @> ignores order and repeats
+bookings.Where(b => b.Tags.Union(more).Count > 2);           // cardinality of the deduplicated array
+bookings.Where(b => b.Tags.Intersect(more) == expected);     // = on the deduplicated, sorted array
+bookings.OrderBy(b => b.Tags.Union(more));                   // sorts the rows as memory does
 ```
 
-`Count` counts the distinct elements, `(SELECT count(DISTINCT x) FROM unnest(…))`. `==` and `!=`
-compare by mutual containment: two sets are equal when each contains the other, `a @> b AND
-b @> a`, and neither order nor repeats change that. Plain array equality would get both wrong in
-the database:
+On `StringSet` and `StringSet<TElement>` the database sorts the elements by their UTF-8 bytes:
 
-- **`{a,c} ∪ {a,b} = {a,b,c}` is false** because of the repeated element.
-- **`{a,c} ∪ {b} = {a,b,c}` is false** because of the order alone, where nothing repeats.
+```csharp
+// ARRAY((SELECT DISTINCT ON (convert_to(vr0.x, 'UTF8')) vr0.x
+//        FROM unnest(array_cat(b."Tags", @more)) WITH ORDINALITY AS vr0(x)
+//        WHERE vr0.x IS NOT NULL
+//        ORDER BY convert_to(vr0.x, 'UTF8'), vr0.ordinality)) = @expected
+bookings.Where(b => b.Tags.Union(more) == expected);
+```
 
-Comparing two stored columns keeps `=`, which a btree index can serve
-([Rows written by other tools](#rows-written-by-other-tools)).
+A string set sorts by Unicode code point, and the bytes of UTF-8 are in that order. PostgreSQL sorts
+`text` itself by the database collation, which is another order, so the query sorts the bytes.
 
-The check runs on the **translated SQL**, right before it is sent, so it doesn't matter how you
-write the query. It follows every value derived from one of these four: the operation itself,
-`array_remove` over one, a conditional or `??` that may return one, and a subquery or `Concat`
-column that projects one. Such a value may feed:
+Plain array equality sees both order and repeats, which is why the result has to be in that form:
 
-- **`@>`, `<@` and `&&`**, that is `Contains`, `Overlaps`, and the subset and superset methods.
-- **`Remove`, `IsEmpty` and `Count`.**
-- **`==` and `!=`.**
-- **A null test.**
-- **The outermost projection**, which is loaded and so put in canonical form.
-
-Anything else throws, including:
-
-- **`GroupBy`, `Distinct` and `OrderBy`.**
-- **`Union`, `Intersect` and `Except` of queries.**
-- **`Contains` over a list of several sets.**
-- **An `ExecuteUpdate` value.** It would store the unsorted array, and from then on `==` against
-  that row would be wrong for good.
+- **`{a,c} ∪ {a,b} = {a,b,c}` would be false** for a bare concatenation, because of the repeated
+  element.
+- **`{a,c} ∪ {b} = {a,b,c}` would be false** because of the order alone, where nothing repeats.
 
 Good to know:
 
-- **Before 10.4.0, less of this ran as SQL.** `Intersect`, `Except` and `Add` on text ran in memory
-  only, and `Count`, `==` and `!=` over a text `Union` computed in the database threw. In a
-  projection, `Count` ran in memory on the loaded set.
-- **Before 9.0.0 the check missed most cases.** A LINQ-level pattern caught only `==`/`Equals` in
-  predicates and `Count` over a bare union. A projection, a conditional, a coalesce, a grouping
-  key, `Distinct` and `ExecuteUpdate` all ran and returned wrong answers.
-- **Keep the SQL check in place.** The check runs from a decorator around the provider's
-  `IRelationalParameterBasedSqlProcessorFactory`, and it **fails closed**. A text `Union` running as
-  SQL carries the placeholder name `valueranges_union_without_sql_guard` until the check builds it
-  as `array_cat`, and `Add`, `Intersect` and `Except` carry `valueranges_add_without_sql_guard` and
-  its siblings. Suppose something replaces that service after `UseValueRanges()`, such as a
-  `ReplaceService` call or another extension that replaces it rather than decorating it. Then every
-  query with one of them running as SQL fails with PostgreSQL's
-  `function valueranges_union_without_sql_guard(…) does not exist`, instead of running as if the
-  check weren't there. On the other set types the check also builds the deduplicated form, so
-  their `Union`, `Add`, `Intersect` and `Except` fail the same way, naming
-  `valueranges_canonical_union_without_sql_guard` or its `add`, `intersect` or `except` sibling.
-  Decorate the registered factory rather than replacing it, and both keep working.
+- **The order holds on every database encoding and collation.** `COLLATE "C"` gives code point order on a UTF8 database only: on a WIN1252 database it sorts `€` before `é`. The UTF-8 bytes are in code point order everywhere.
+- **Before 11.0.0 a string set sorted by UTF-16 code unit, which PostgreSQL can't sort by.** So a text `Union`, `Add`, `Intersect` or `Except` ran as SQL unsorted. `Count` and `==` over it were
+  written so that order and repeats didn't matter, and `GroupBy`, `Distinct`, `OrderBy`, a `Union`
+  of queries, `Contains` over a list of several sets and an `ExecuteUpdate` value threw. Before
+  10.4.0 less of it ran as SQL, and before 9.0.0 some of these ran and returned wrong answers.
+- **Rows written before 11.0.0 may need one update.** The two orders differ only between a
+  character at or above U+10000, such as an emoji, and one from U+E000 to U+FFFF. A stored set
+  that holds such a pair is in the old order
+  ([migration](migration.md#rewrite-stored-string-sets-that-are-in-the-old-order)).
+- **Keep the SQL check in place.** The deduplicated form is built by a check that runs on the
+  translated SQL, from a decorator around the provider's
+  `IRelationalParameterBasedSqlProcessorFactory`, and it **fails closed**. Until the check builds
+  it, a `Union` carries the placeholder name `valueranges_canonical_union_without_sql_guard`, and
+  `Add`, `Intersect` and `Except` carry its `add`, `intersect` and `except` siblings.
+  Suppose something replaces that service after `UseValueRanges()`, such as a `ReplaceService` call or another extension that replaces it rather than decorating it. Then every query with one of them running as SQL fails with PostgreSQL's `function valueranges_canonical_union_without_sql_guard(…) does not exist`, instead of running as a bare concatenation.
+  Decorate the registered factory rather than replacing it, and it keeps working.
 - **There is no package-specific switch for the in-memory form, on purpose.** `AsEnumerable()` is
   the framework's own boundary, and everyone reads it the same way. Its cost, fetching every
   matching row, is visible where you pay it. A marker buried inside the expression would look local
   and cheap, and still force the same full load.
-- **Text can't be sorted in SQL the way your sets are.** PostgreSQL sorts `text` by the database
-  collation rather than ordinally, so a sorted result would disagree with the order your sets have
-  in memory, one layer down. The other set types sort the same way in both, which is why their
-  `Union` is deduplicated and sorted in the database.
 
 ### Ask a range question of a set with `ToRangeSet`
 
@@ -766,10 +733,8 @@ Two members depend on every writer storing canonical form:
 `IsEmpty` isn't affected. An array is empty exactly when it has no elements, however many times
 any of them repeats.
 
-`Union`, `Add`, `Intersect` and `Except` don't depend on it either. On every set type except text
-they deduplicate and sort whatever the row holds. On text, `Count` over them counts the distinct
-elements and `==` compares by mutual containment. Either way, comparing or counting their result
-gives the answer memory gives, even over such a row.
+`Union`, `Add`, `Intersect` and `Except` don't depend on it either. On every set type they deduplicate and sort whatever the row holds.
+So comparing or counting their result gives the answer memory gives, even over such a row.
 
 A NULL element another tool stored can't be loaded: reading the row throws. Where a query builds
 the deduplicated form, `Union`, `Add`, `Intersect` and `Except` drop it, as a set never holds one.
@@ -1097,8 +1062,7 @@ don't count; see
 | | `Count` | `(SELECT count(*) FROM unnest(x))`, and NULL for a NULL multirange |
 | Value sets | `Contains`, `Overlaps`, `IsSubsetOf`, `IsSupersetOf`, and the proper variants | `@>`, `&&`, `<@` |
 | | `Count`, `IsEmpty` | `cardinality` |
-| | `Union`, `Add`, `Intersect`, `Except`, except on text | `ARRAY(SELECT DISTINCT ON … FROM unnest(…) WITH ORDINALITY …)`, deduplicated and sorted; `array_cat` or a plain filter where order and duplicates can't change the answer |
-| | `Union`, `Add`, `Intersect` and `Except` on text | `array_cat` or a filter of the first set, left unsorted; under `Count`, `count(DISTINCT …)`, and under `==` and `!=`, `@>` both ways |
+| | `Union`, `Add`, `Intersect`, `Except` | `ARRAY(SELECT DISTINCT ON … FROM unnest(…) WITH ORDINALITY …)`, deduplicated and sorted, on text by `convert_to(x, 'UTF8')`; `array_cat` or a plain filter where order and duplicates can't change the answer |
 | | `Remove` | `array_remove` |
 | | `ToRangeSet()` on `Int32Set`, `Int64Set`, `DateSet`, `LocalDateSet` and `YearMonthSet` | `range_agg` over the one-element range of each value, and `'{}'` for the empty set |
 | Both families | `==`/`!=` and `Equals` on a column | `=`, `<>` |
@@ -1162,6 +1126,3 @@ Good to know:
 - **`ToString`, `GetHashCode` and `GetEnumerator` run in memory too.** They are for loaded values:
   the literal, hashing and `foreach`. The literal is formatted in .NET, so `ToString` gives the
   library's literal rather than PostgreSQL's text output.
-- **`Count` over a text set operation counts its distinct elements.** `array_cat` repeats an element
-  both sets hold, so the query counts with `count(DISTINCT …)` rather than `cardinality`. See
-  [Combine sets with `Union`](#combine-sets-with-union).

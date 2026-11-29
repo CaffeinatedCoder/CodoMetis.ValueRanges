@@ -22,11 +22,9 @@ order you gave the values in.
 
 Good to know:
 
-- **In an EF Core query, every set operation runs as SQL.** On `StringSet` and `StringSet<T>`,
-  `Union`, `Add`, `Intersect` and `Except` leave the result unsorted, because PostgreSQL sorts `text`
-  by the database collation rather than ordinally. So they run only where order doesn't count, which
-  includes `Count`, `==` and the subset methods but not `OrderBy`.
-  [Combine sets with `Union`](efcore.md#combine-sets-with-union) has the details.
+- **In an EF Core query, every set operation runs as SQL**, and gives the deduplicated, sorted set
+  memory gives, on text too
+  ([Combine sets with `Union`](efcore.md#combine-sets-with-union)).
 - **An operation that changes nothing returns the same instance.**
 
 ## Pick a set type
@@ -88,9 +86,12 @@ from the database. This form is called canonical, and you get two things from it
 
 The sort order is chosen on purpose:
 
-- **String-backed sets sort ordinal.** They never use a culture-sensitive comparison. The order is
+- **String-backed sets sort by Unicode code point.** They never use a culture-sensitive comparison. The order is
   part of what gets stored, not a display order. With a culture sort, two machines could store the
-  same set in two different ways.
+  same set in two different ways. Code point order is also the order of the strings' UTF-8 bytes,
+  which PostgreSQL can sort by, so a set built in a query is in the order of one built in memory.
+  Before 11.0.0 the order was `StringComparer.Ordinal`, which differs only between a character at
+  or above U+10000, such as an emoji, and one from U+E000 to U+FFFF.
 - **Every other set sorts by the element's own comparison.** That is numeric, chronological, or
   `Guid.CompareTo`.
 
@@ -139,7 +140,7 @@ Your type needs these interfaces:
 - **`IComparable<TElement>`** is needed by every version except `StringSet<T>`. It must order your
   values as the underlying type orders them, which is what Vogen, StronglyTypedId and a wrapper
   that compares its one field do ([How your element types sort and serialize](#how-your-element-types-sort-and-serialize)).
-  `StringSet<T>` sorts the text ordinal and ignores your type's own comparison.
+  `StringSet<T>` sorts the text by code point and ignores your type's own comparison.
 
 You don't write a private constructor, a source generator integration or a value converter. To
 read a value, the set calls `TElement.Parse(text, invariant)`. To write one, it calls
@@ -240,7 +241,7 @@ Your `Parse` might accept more than that. A generated `Parse` built on `decimal.
 
 ### How your element types sort and serialize
 
-String-backed versions sort ordinal over the text. They ignore your type's own `IComparable` on
+String-backed versions sort by code point over the text. They ignore your type's own `IComparable` on
 purpose, because generated implementations usually use culture-sensitive string comparison.
 
 The other versions sort by your type's `CompareTo`. It must order your values as the underlying type

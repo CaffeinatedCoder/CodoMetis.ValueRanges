@@ -4,18 +4,19 @@ Fails: DecimalSet 1.0 against 1.00 and the float sets -0 against 0, stored by Ex
 History: the form #478's issue warned against; caught before it shipped
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+index a18613a..20f3dbc 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
-@@ -560,16 +560,9 @@
+@@ -586,16 +586,9 @@ internal static class ValueSetSqlGuard
                      predicate: predicate,
                      groupBy: [],
                      having: null,
 -                    projections: [new ProjectionExpression(
--                        new SqlFragmentExpression($"DISTINCT ON ({alias}.{x.Name}) {alias}.{x.Name}", x.Type, elementMapping), "")],
+-                        new SqlFragmentExpression($"DISTINCT ON ({keySql}) {alias}.{x.Name}", x.Type, elementMapping), "")],
 -                    distinct: false,
 -                    orderings:
 -                    [
--                        new OrderingExpression(x, ascending: true),
+-                        new OrderingExpression(key, ascending: true),
 -                        new OrderingExpression(
 -                            new ColumnExpression("ordinality", alias, typeof(long), typeMappingSource.FindMapping(typeof(long)), nullable: false),
 -                            ascending: true)

@@ -44,7 +44,7 @@ public interface IValueSetFactory<TSet, T> : ISpanParsable<TSet>, IFormattable
 
     /// <summary>
     /// The comparer that defines the canonical element order. String-backed set types use
-    /// ordinal comparison over the invariant text form — never a culture-sensitive comparison —
+    /// code point order over the invariant text form — never a culture-sensitive comparison —
     /// so that every writer produces the identical array for the same set, keeping SQL <c>=</c>
     /// on the stored array equivalent to CLR set equality.
     /// </summary>

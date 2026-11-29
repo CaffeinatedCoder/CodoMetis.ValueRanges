@@ -15,8 +15,9 @@ namespace CodoMetis.ValueRanges;
 /// PostgreSQL <c>text[]</c> column.
 /// </summary>
 /// <remarks>
-/// Canonical form — deduplicated and sorted with <see cref="StringComparer.Ordinal"/> — is
-/// enforced at construction. Because every writer produces the identical array for the same
+/// Canonical form — deduplicated and sorted by Unicode code point — is
+/// enforced at construction. Until 11.0.0 the order was <see cref="StringComparer.Ordinal"/>, which
+/// differs only between a character at or above U+10000 and one in U+E000 to U+FFFF (#479). Because every writer produces the identical array for the same
 /// set, SQL <c>=</c> on the stored array is equivalent to CLR set equality.
 /// The empty set is distinct from a NULL column and maps to the empty array <c>{}</c>.
 /// </remarks>
@@ -64,14 +65,19 @@ public sealed class StringSet : IValueSet<string>, IValueSetFactory<StringSet, s
         => FromTrusted(elements);
 
     /// <summary>
-    /// Canonical order: <see cref="StringComparer.Ordinal"/>. Never a culture-sensitive
-    /// comparison — canonical form is a cross-writer storage contract, not a display order.
+    /// Canonical order: Unicode code point order, which is the order of the strings' UTF-8 bytes and
+    /// so the one PostgreSQL can sort by too. Never a culture-sensitive comparison — canonical form
+    /// is a cross-writer storage contract, not a display order.
     /// </summary>
-    public static IComparer<string> CanonicalComparer => StringComparer.Ordinal;
+    /// <remarks>
+    /// Until 11.0.0 this was <see cref="StringComparer.Ordinal"/>, which compares UTF-16 code units and
+    /// puts a character at or above U+10000 before one in U+E000 to U+FFFF.
+    /// </remarks>
+    public static IComparer<string> CanonicalComparer => CodePointOrder.Instance;
 
     IComparer<string> IValueSet<string>.CanonicalOrder => CanonicalComparer;
 
-    /// <summary>The canonical elements: deduplicated, ordinal-sorted.</summary>
+    /// <summary>The canonical elements: deduplicated, sorted by code point.</summary>
     public ImmutableArray<string> Values => _elements;
 
     /// <summary>The number of elements — PostgreSQL <c>cardinality</c>.</summary>
@@ -171,7 +177,7 @@ public sealed class StringSet : IValueSet<string>, IValueSetFactory<StringSet, s
 /// storage.
 /// </para>
 /// <para>
-/// Canonical order is ordinal over the invariant text form — deliberately not the element's
+/// Canonical order is code point order over the invariant text form — deliberately not the element's
 /// own <see cref="IComparable{T}"/>, whose generated implementations typically delegate to
 /// culture-sensitive string comparison.
 /// </para>
@@ -237,16 +243,16 @@ public sealed class StringSet<TElement> :
         => FromTrusted(elements);
 
     /// <summary>
-    /// Canonical order: ordinal over the element's invariant text form (see the class remarks).
+    /// Canonical order: code point order over the element's invariant text form (see the class remarks).
     /// </summary>
     public static IComparer<TElement> CanonicalComparer { get; } = Comparer<TElement>.Create(
-        static (x, y) => string.CompareOrdinal(
+        static (x, y) => CodePointOrder.Instance.Compare(
             x.ToString(null, CultureInfo.InvariantCulture),
             y.ToString(null, CultureInfo.InvariantCulture)));
 
     IComparer<TElement> IValueSet<TElement>.CanonicalOrder => CanonicalComparer;
 
-    /// <summary>The canonical elements: deduplicated, sorted ordinal over the invariant text form.</summary>
+    /// <summary>The canonical elements: deduplicated, sorted by code point over the invariant text form.</summary>
     public ImmutableArray<TElement> Values => _elements;
 
     /// <summary>The number of elements — PostgreSQL <c>cardinality</c>.</summary>

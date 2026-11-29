@@ -267,18 +267,20 @@ public sealed class WrapperSetTranslationTests
             Where(db => db.Bookings.Where(b => b.WrappedSlots.IsEmpty)));
 
     /// <summary>
-    /// The text arity's Union is unsorted as StringSet's is, and its Count is of the distinct elements (#485),
+    /// The text arity's Union is canonical as StringSet's is, sorted by the elements' UTF-8 bytes (#479),
     /// for a family resolved through the registry's lazy open-generic path rather than a closed registration.
     /// </summary>
     [TestMethod]
-    public void TextWrapperSets_Union_Count_CountsDistinctElements()
+    public void TextWrapperSets_Union_Count_CountsTheCanonicalArray()
     {
         var other = StringSet<TestKey>.From([TestKey.Parse("users.read", System.Globalization.CultureInfo.InvariantCulture)]);
 
         using var context = new TestDbContext();
         var sql = context.Bookings.Where(b => b.Permissions.Union(other).Count > 1).ToQueryString();
 
-        StringAssert.Contains(sql, "FROM unnest(array_cat(b.\"Permissions\", @other)) AS vr0(x)) > 1");
+        StringAssert.Contains(sql, "WHERE cardinality(ARRAY((");
+        StringAssert.Contains(sql, "SELECT DISTINCT ON (convert_to(vr0.x, 'UTF8')) vr0.x");
+        StringAssert.Contains(sql, "FROM unnest(array_cat(b.\"Permissions\", @other)) WITH ORDINALITY AS vr0(x)");
     }
 
     /// <summary>

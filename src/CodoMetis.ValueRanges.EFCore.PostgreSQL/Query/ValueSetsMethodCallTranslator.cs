@@ -30,16 +30,11 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 ///   <item><c>IsProperSubsetOf</c> / <c>IsProperSupersetOf</c> — the same operators paired with
 ///   the negated converse (<c>a &lt;@ b AND NOT a @&gt; b</c>), which keeps them
 ///   multiplicity-insensitive where <c>&lt;&gt;</c> would not.</item>
-///   <item><c>Remove</c> — <c>array_remove</c>, which <em>preserves</em> canonical form rather
-///   than establishing it: a sorted, deduplicated array stays sorted and deduplicated once an
-///   element is dropped, but a concatenation stays a concatenation. It therefore composes safely
-///   with <c>Count</c> and equality only when its operand was already canonical — see the Union
-///   note below.</item>
-///   <item><c>Union</c>, <c>Add</c>, <c>Intersect</c> and <c>Except</c> — for a family whose order
-///   PostgreSQL shares (<see cref="ISetTypeDefinition.CanonicalizesInSql"/>), a placeholder that
-///   <see cref="ValueSetSqlGuard"/> expands into one canonicalizing subquery (#478). For text,
-///   <c>Union</c> is <c>array_cat</c> (the function form of <c>||</c>) and the other three are not
-///   translated.</item>
+///   <item><c>Remove</c> — <c>array_remove</c>, which <em>preserves</em> canonical form: a sorted,
+///   deduplicated array stays sorted and deduplicated once an element is dropped.</item>
+///   <item><c>Union</c>, <c>Add</c>, <c>Intersect</c> and <c>Except</c> — a placeholder that
+///   <see cref="ValueSetSqlGuard"/> expands into one canonicalizing subquery, for every family (#478),
+///   text included since 11.0.0 (#479).</item>
 ///   <item><c>Count</c> / <c>IsEmpty</c> — <c>cardinality</c>.</item>
 ///   <item><c>ToRangeSet()</c> on the five discrete sets — a placeholder <see cref="ValueSetSqlGuard"/>
 ///   expands into <c>range_agg</c> over the one-element range of each value (#487). The reverse
@@ -54,23 +49,17 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// <c>SqlAliasManager</c>, and EF Core's alias pass, which runs after translation, reads every alias
 /// as one letter and a number. So the translator emits a placeholder function per operation, and the
 /// guard, which runs after that pass, builds the subquery. Without the guard the placeholder reaches
-/// PostgreSQL as a function it does not have, as <see cref="ValueSetSqlGuard.UnguardedUnion"/> does.
+/// PostgreSQL as a function it does not have.
 /// <c>uuid</c> sorts as <see cref="Guid.CompareTo(Guid)"/> does: both compare the bytes in the
 /// order the text spells them (measured over every byte position).
 /// </para>
 /// <para>
-/// <b>Composing on a text <c>Union</c>.</b> <c>array_cat</c> concatenates rather than
-/// canonicalizing, which is invisible to the operators above (all order- and
-/// multiplicity-insensitive) and to materialization (reads route through <c>From</c>), but not
-/// to everything: equality, <c>Count</c>, grouping, ordering, <c>DISTINCT</c> and an
-/// <c>ExecuteUpdate</c> value all see the duplicates and the operand order — including through a
-/// wrapping <c>Remove</c>, which preserves the concatenation rather than canonicalizing it. EF
-/// emits several of those itself (the <c>=</c> of <c>Tags.Union(x) == y</c>, a <c>GROUP BY</c>
-/// key), so no translator can intercept them; <see cref="ValueSetSqlGuard"/> refuses them on the
-/// final SQL instead, and <c>ValueSetsMemberTranslator</c> declines <c>Count</c> so that a
-/// projection falls back to the client. Text cannot be canonicalized the same way: <c>ORDER BY</c>
-/// sorts it by the database collation, not ordinally (#479). Materialize the union and compare in
-/// memory.
+/// <b>Text.</b> PostgreSQL sorts <c>text</c> by the database collation, and a string set by Unicode
+/// code point. The guard sorts a text family's elements by <c>convert_to(x, 'UTF8')</c>, whose bytes
+/// are in code point order on every server encoding, so a text operation is canonical in SQL like any
+/// other (#479). Until 11.0.0 a string set sorted by UTF-16 code unit, which PostgreSQL cannot
+/// reproduce: a text operation was built unsorted, and the guard refused every use that could see its
+/// order.
 /// </para>
 /// </summary>
 internal sealed class ValueSetsMethodCallTranslator(
@@ -184,35 +173,19 @@ internal sealed class ValueSetsMethodCallTranslator(
             case nameof(ValueSetExtensions.Remove) when arguments.Count == 2:
                 return NullOverNullOperand(definition, "array_remove", Set(0), ApplyElementMapping(Element(1), definition));
 
-            // Canonical in SQL wherever PostgreSQL sorts the elements as memory does: each a
-            // placeholder ValueSetSqlGuard expands, so the guard cannot be skipped silently.
-            case nameof(ValueSetExtensions.Union) when arguments.Count == 2 && definition.CanonicalizesInSql:
+            // Canonical in SQL for every family, text included (#478, #479): each a placeholder
+            // ValueSetSqlGuard expands, so the guard cannot be skipped silently.
+            case nameof(ValueSetExtensions.Union) when arguments.Count == 2:
                 return NullOverNullOperand(definition, ValueSetSqlGuard.CanonicalUnion, Set(0), Set(1));
 
-            case nameof(ValueSetExtensions.Add) when arguments.Count == 2 && definition.CanonicalizesInSql:
+            case nameof(ValueSetExtensions.Add) when arguments.Count == 2:
                 return NullOverNullOperand(definition, ValueSetSqlGuard.CanonicalAdd, Set(0), ApplyElementMapping(Element(1), definition));
 
-            case nameof(ValueSetExtensions.Intersect) when arguments.Count == 2 && definition.CanonicalizesInSql:
+            case nameof(ValueSetExtensions.Intersect) when arguments.Count == 2:
                 return NullOverNullOperand(definition, ValueSetSqlGuard.CanonicalIntersect, Set(0), Set(1));
 
-            case nameof(ValueSetExtensions.Except) when arguments.Count == 2 && definition.CanonicalizesInSql:
-                return NullOverNullOperand(definition, ValueSetSqlGuard.CanonicalExcept, Set(0), Set(1));
-
-            // Text: PostgreSQL can't sort it as memory does (#479), so the server-side result stays unsorted,
-            // and a Union or Add may repeat an element — fine where order and repeats don't count, and a
-            // loaded result is sorted again on read (#485). Emitted under placeholder names only
-            // ValueSetSqlGuard builds, so the guard cannot be skipped silently.
-            case nameof(ValueSetExtensions.Union) when arguments.Count == 2:
-                return NullOverNullOperand(definition, ValueSetSqlGuard.UnguardedUnion, Set(0), Set(1));
-
-            case nameof(ValueSetExtensions.Add) when arguments.Count == 2:
-                return NullOverNullOperand(definition, ValueSetSqlGuard.UnguardedAdd, Set(0), ApplyElementMapping(Element(1), definition));
-
-            case nameof(ValueSetExtensions.Intersect) when arguments.Count == 2:
-                return NullOverNullOperand(definition, ValueSetSqlGuard.UnguardedIntersect, Set(0), Set(1));
-
             case nameof(ValueSetExtensions.Except) when arguments.Count == 2:
-                return NullOverNullOperand(definition, ValueSetSqlGuard.UnguardedExcept, Set(0), Set(1));
+                return NullOverNullOperand(definition, ValueSetSqlGuard.CanonicalExcept, Set(0), Set(1));
 
             default:
                 return null;

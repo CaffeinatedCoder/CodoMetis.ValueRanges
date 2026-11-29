@@ -81,8 +81,9 @@ internal sealed class SetTypeDefinition<TSet, T> : ISetTypeDefinition
 
     public RelationalTypeMapping? ElementTypeMapping { get; }
 
-    // Text is the one element type PostgreSQL orders by the database collation.
-    public bool CanonicalizesInSql => typeof(T) != typeof(string);
+    // Text is the one element type PostgreSQL orders by the database collation: its canonical form
+    // sorts by the UTF-8 bytes, which are in code point order as the set is in memory (#479).
+    public bool SortsByUtf8Bytes => typeof(T) == typeof(string);
 
     public object EmptySet => TSet.Empty;
 }
@@ -145,7 +146,8 @@ internal sealed class StringBridgedSetTypeDefinition<TSet, TElement> : ISetTypeD
     public RelationalTypeMapping ElementTypeMapping { get; } = new BridgedElementTypeMapping<TElement, string>(
         "text", ToPrimitive, FromPrimitive);
 
-    public bool CanonicalizesInSql => false;
+    // The elements are stored as their text: sorted by its UTF-8 bytes, as StringSet is (#479).
+    public bool SortsByUtf8Bytes => true;
 
     public object EmptySet => TSet.Empty;
 }
@@ -323,8 +325,7 @@ internal sealed class BridgedSetTypeDefinition<TSet, TElement, TPrimitive> : ISe
     public RelationalTypeMapping ElementTypeMapping { get; }
 
     // The wrapper sorts by its own CompareTo, which docs/value-sets.md requires to order as the
-    // primitive does: PostgreSQL sorts the primitive.
-    public bool CanonicalizesInSql => true;
+    // primitive does: PostgreSQL sorts the primitive, so the default (no UTF-8 sort key) is right.
 
     public object EmptySet => TSet.Empty;
 }

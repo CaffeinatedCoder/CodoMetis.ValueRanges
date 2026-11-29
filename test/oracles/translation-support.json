@@ -134,17 +134,17 @@
   {
     "members": "ValueSetExtensions.Intersect(*",
     "support": "server",
-    "reason": "docs/efcore.md#what-runs-where: a canonical subquery over unnest … WITH ORDINALITY, filtered by containment (#478); on text, which sorts by the database collation rather than ordinally (#479), left unsorted where order and repeats don't count (#485)"
+    "reason": "docs/efcore.md#what-runs-where: a canonical subquery over unnest … WITH ORDINALITY, filtered by containment (#478); on text sorted by convert_to(x, 'UTF8'), whose bytes are in code point order as a string set is in memory (#479)"
   },
   {
     "members": "ValueSetExtensions.Except(*",
     "support": "server",
-    "reason": "docs/efcore.md#what-runs-where: a canonical subquery over unnest … WITH ORDINALITY, filtered by containment (#478); on text, which sorts by the database collation rather than ordinally (#479), left unsorted where order and repeats don't count (#485)"
+    "reason": "docs/efcore.md#what-runs-where: a canonical subquery over unnest … WITH ORDINALITY, filtered by containment (#478); on text sorted by convert_to(x, 'UTF8'), whose bytes are in code point order as a string set is in memory (#479)"
   },
   {
     "members": "ValueSetExtensions.Add(*",
     "support": "server",
-    "reason": "docs/efcore.md#what-runs-where: a canonical subquery over unnest(array_cat(x, ARRAY[e])) WITH ORDINALITY (#478); on text, which sorts by the database collation rather than ordinally (#479), left unsorted where order and repeats don't count (#485)"
+    "reason": "docs/efcore.md#what-runs-where: a canonical subquery over unnest(array_cat(x, ARRAY[e])) WITH ORDINALITY (#478); on text sorted by convert_to(x, 'UTF8'), whose bytes are in code point order as a string set is in memory (#479)"
   },
   {
     "members": "ValueSetExtensions.*",

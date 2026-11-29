@@ -725,7 +725,7 @@
     "since": 18,
     "member": null,
     "translation": null,
-    "waiver": "sorts text by the database collation, not ordinally, so its order would disagree with the client's canonical order (the reason the guard never sorts in SQL)",
+    "waiver": "sorts text by the database collation, not by code point, so its order would disagree with the client's canonical order (the guard sorts text by convert_to(x, 'UTF8') instead, #479)",
     "issue": null
   },
   {
@@ -734,7 +734,7 @@
     "since": 18,
     "member": null,
     "translation": null,
-    "waiver": "sorts text by the database collation, not ordinally, so its order would disagree with the client's canonical order (the reason the guard never sorts in SQL)",
+    "waiver": "sorts text by the database collation, not by code point, so its order would disagree with the client's canonical order (the guard sorts text by convert_to(x, 'UTF8') instead, #479)",
     "issue": null
   },
   {
@@ -743,7 +743,7 @@
     "since": 18,
     "member": null,
     "translation": null,
-    "waiver": "sorts text by the database collation, not ordinally; a set holds no nulls, so nulls_first has nothing to place",
+    "waiver": "sorts text by the database collation, not by code point; a set holds no nulls, so nulls_first has nothing to place",
     "issue": null
   },
   {

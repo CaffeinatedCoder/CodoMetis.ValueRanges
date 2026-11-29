@@ -4,14 +4,14 @@ Fails: the CanonicalOrder rule: a wrapper set does not find an element it was bu
 History: the CLAUDE.md rule, seeded when the conventions suite was written
 
 diff --git a/src/CodoMetis.ValueRanges/Sets/StringSet.cs b/src/CodoMetis.ValueRanges/Sets/StringSet.cs
-index 644b175..380c44b 100644
+index 9ad831b..9edca9a 100644
 --- a/src/CodoMetis.ValueRanges/Sets/StringSet.cs
 +++ b/src/CodoMetis.ValueRanges/Sets/StringSet.cs
-@@ -201,7 +201,6 @@ public sealed class StringSet<TElement> :
+@@ -250,7 +250,6 @@ public sealed class StringSet<TElement> :
              x.ToString(null, CultureInfo.InvariantCulture),
              y.ToString(null, CultureInfo.InvariantCulture)));
  
 -    IComparer<TElement> IValueSet<TElement>.CanonicalOrder => CanonicalComparer;
  
-     /// <summary>The canonical elements: deduplicated, sorted ordinal over the invariant text form.</summary>
+     /// <summary>The canonical elements: deduplicated, sorted by code point over the invariant text form.</summary>
      public ImmutableArray<TElement> Values => _elements;

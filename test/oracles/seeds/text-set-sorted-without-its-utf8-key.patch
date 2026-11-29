@@ -1,0 +1,27 @@
+Seed: the text families lose their UTF-8 sort key, so the canonical subquery sorts text by the database collation, which is code point order only where the collation compares bytes
+Oracles: CanonicalSetOperationParityTests
+Fails: the text sweep, which runs in a database with an ICU default collation: a Union, Add, Intersect or Except holding a with 😀 or ｡ is stored with a last and no longer equals the set memory builds
+History: the reason text was left unsorted in SQL until 11.0.0; COLLATE "C" would pass on a UTF8 database and fail on WIN1252 (#479)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/SetTypeDefinition.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/SetTypeDefinition.cs
+index 91ae10d..9938d7a 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/SetTypeDefinition.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/SetTypeDefinition.cs
+@@ -83,7 +83,7 @@ internal sealed class SetTypeDefinition<TSet, T> : ISetTypeDefinition
+ 
+     // Text is the one element type PostgreSQL orders by the database collation: its canonical form
+     // sorts by the UTF-8 bytes, which are in code point order as the set is in memory (#479).
+-    public bool SortsByUtf8Bytes => typeof(T) == typeof(string);
++    public bool SortsByUtf8Bytes => false;
+ 
+     public object EmptySet => TSet.Empty;
+ }
+@@ -147,7 +147,7 @@ internal sealed class StringBridgedSetTypeDefinition<TSet, TElement> : ISetTypeD
+         "text", ToPrimitive, FromPrimitive);
+ 
+     // The elements are stored as their text: sorted by its UTF-8 bytes, as StringSet is (#479).
+-    public bool SortsByUtf8Bytes => true;
++    public bool SortsByUtf8Bytes => false;
+ 
+     public object EmptySet => TSet.Empty;
+ }

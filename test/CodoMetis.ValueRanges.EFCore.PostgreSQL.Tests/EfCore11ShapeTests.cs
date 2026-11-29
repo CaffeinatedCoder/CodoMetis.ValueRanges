@@ -37,22 +37,22 @@ public sealed class EfCore11ShapeTests
     }
 
     /// <summary>
-    /// EF Core 11 writes <c>a == b ? null : a</c> as <c>NULLIF(a, b)</c>, which compares the two. Over a server-side
-    /// text <c>Union</c> the guard compares by mutual containment instead, as it does <c>==</c> (#485): the
-    /// guard's <c>CASE</c> arm doesn't see a <c>NULLIF</c>, so it has an arm of its own (#103).
+    /// EF Core 11 writes <c>a == b ? null : a</c> as <c>NULLIF(a, b)</c>, which compares the two with
+    /// <c>=</c>. Over a server-side text <c>Union</c> both operands are canonical arrays since 11.0.0
+    /// (#479), so the <c>NULLIF</c> stays; until then the guard rewrote it to mutual containment (#485).
     /// </summary>
     [TestMethod]
-    public void NullIf_OverAServerSideUnion_ComparesByMutualContainment()
+    public void NullIf_OverAServerSideUnion_ComparesCanonicalArrays()
     {
         var operand = StringSet.From("a", "b");
         var target  = StringSet.From("a", "b", "c");
 
         using var db = new TestDbContext();
-        StringAssert.Contains(db.Bookings.Select(b => b.Id == 5 ? (int?)null : b.Id).ToQueryString(), "NULLIF(");
-
         var sql = db.Bookings.Select(b => b.Tags.Union(operand) == target ? null : b.Tags.Union(operand)).ToQueryString();
 
-        Assert.DoesNotContain("NULLIF(", sql);
-        StringAssert.Contains(sql, "WHEN array_cat(b.\"Tags\", @operand) @> @target AND @target @> array_cat(b.\"Tags\", @operand) THEN NULL");
+        StringAssert.Contains(sql, "NULLIF(ARRAY((");
+        StringAssert.Contains(sql, "SELECT DISTINCT ON (convert_to(vr0.x, 'UTF8')) vr0.x");
+        StringAssert.Contains(sql, "FROM unnest(array_cat(b.\"Tags\", @operand)) WITH ORDINALITY AS vr0(x)");
+        StringAssert.Contains(sql, ", @target)");
     }
 }
