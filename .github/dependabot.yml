@@ -14,6 +14,11 @@
 # surface for everything as Dependabot alerts and through NuGetAudit at build time. Security
 # update PRs honour the ignore list below, which is how the toolchain packages at its end stay
 # out of the csproj.
+#
+# Dependabot opens update PRs only against the default branch unless an entry names another, so
+# each ecosystem is listed twice: once for main and once with `target-branch: release/10.x`, the LTS
+# line, whose SHA-pinned actions and test packages would otherwise age until it is retired (#152).
+# The two copies differ only in that line; keep them that way.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -27,7 +32,48 @@ updates:
       - dependency-name: "*"
         update-types: [ "version-update:semver-major" ]
 
+  - package-ecosystem: github-actions
+    target-branch: release/10.x
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: [ "*" ]
+    ignore:
+      - dependency-name: "*"
+        update-types: [ "version-update:semver-major" ]
+
   - package-ecosystem: nuget
+    directories:
+      - /test/*
+    schedule:
+      interval: monthly
+    groups:
+      test-dependencies:
+        patterns: [ "*" ]
+    ignore:
+      - dependency-name: "Microsoft.EntityFrameworkCore*"
+      - dependency-name: "Npgsql*"
+      # The test projects reach NodaTime only through their reference to the shipping satellite,
+      # so an update here is an edit to src/: 9.0.0 nearly shipped a raised floor that way.
+      - dependency-name: "NodaTime"
+      # The ASP.NET Core packages version with the shared framework: 11.x needs net11.0.
+      - dependency-name: "Microsoft.AspNetCore*"
+        update-types: [ "version-update:semver-major" ]
+      # Reached only through the Microsoft.EntityFrameworkCore.Design reference of two test projects
+      # (-> Microsoft.Build.Tasks.Core, Microsoft.CodeAnalysis.Workspaces.MSBuild): the EF Core tests,
+      # for MigrationScaffoldTests, and the integration tests, for CompiledModelJsonTests (#43).
+      # Neither scaffolding nor compiled-model generation signs or verifies XML or parses PKCS data,
+      # and no shipping project references Design, so consumers never receive either package. Dependabot's
+      # remedy is a direct pin of a toolchain internal in the test csproj (#160, #161), and every new
+      # advisory brings another one. The alerts are dismissed as not used (#194); NU1903 stays a
+      # warning (Directory.Build.props), so a new advisory still shows up at build time.
+      - dependency-name: "System.Security.Cryptography.Xml"
+      - dependency-name: "System.Security.Cryptography.Pkcs"
+
+  - package-ecosystem: nuget
+    target-branch: release/10.x
     directories:
       - /test/*
     schedule:

@@ -19,7 +19,7 @@ internal static class PostgresServer
     /// <summary>The environment variable naming the image, e.g. <c>postgres:18-alpine</c>.</summary>
     internal const string ImageVariable = "VALUERANGES_POSTGRES_IMAGE";
 
-    /// <summary>PostgreSQL 16, the floor of the 10.x line (SECURITY.md).</summary>
+    /// <summary>PostgreSQL 16, this line's floor (SECURITY.md; PostgresFloorConventionTests holds them together).</summary>
     internal const string DefaultImage = "postgres:16-alpine";
 
     /// <summary>The oldest <c>server_version_num</c> 10.x supports.</summary>
@@ -41,7 +41,7 @@ internal static class PostgresServer
 
         return version >= FloorVersionNum
             ? null
-            : $"The container ({Image}) runs PostgreSQL {version}, below the 10.x floor {FloorVersionNum} (PostgreSQL 16). "
+            : $"The container ({Image}) runs PostgreSQL {version}, below this line's floor {FloorVersionNum} (PostgreSQL 16). "
             + $"Set {ImageVariable} to a supported image.";
     }
 }
