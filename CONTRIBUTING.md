@@ -51,6 +51,20 @@ dotnet test test/CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests -p:EfFloat=10.0.1
 A floor-only CI missed #302 that way: an empty captured list failed on the server on every EF Core
 patch from 10.0.2 on.
 
+The packages target `net10.0`, and a `net11.0` application runs them on the .NET 11 runtime. CI
+therefore runs the unit and convention suites a second time on .NET 11, with every test host rolled
+forward (#324). `ExpectRuntimeMajor` does it (`test/Directory.Build.targets`): it sets
+`RollForward=LatestMajor` and compiles a probe into each project that fails unless the tests ran on
+that major. To run it locally, install a .NET 11 runtime beside the 10.0 SDK and build with it:
+
+```bash
+dotnet build -c Release -p:ExpectRuntimeMajor=11
+```
+
+```bash
+dotnet test test/CodoMetis.ValueRanges.Tests -c Release --no-build
+```
+
 ## The quality bar
 
 This package's characteristic failure is not a crash. It is a value that looks right, compares
