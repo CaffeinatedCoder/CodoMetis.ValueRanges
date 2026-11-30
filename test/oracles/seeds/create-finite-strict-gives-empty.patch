@@ -1,0 +1,17 @@
+Seed: CreateFiniteStrict gives the empty range for a start after the end, as CreateFinite does, instead of throwing (#429)
+Oracles: StrictFiniteContractTests
+Fails: EveryRangeType_RefusesAStartAfterItsEnd_AndOtherwiseAnswersAsCreateFinite, "a start after the end did not throw" for every range type
+
+diff --git a/src/CodoMetis.ValueRanges/Internals/StrictFinite.cs b/src/CodoMetis.ValueRanges/Internals/StrictFinite.cs
+index 9c3967c..557d915 100644
+--- a/src/CodoMetis.ValueRanges/Internals/StrictFinite.cs
++++ b/src/CodoMetis.ValueRanges/Internals/StrictFinite.cs
+@@ -14,7 +14,7 @@ internal static class StrictFinite
+     internal static TRange Create<TRange, T>(T start, T end, bool startInclusive, bool endInclusive)
+         where TRange : IRangeFactory<TRange, T>
+         where T : struct, IComparable<T>, IEquatable<T>
+-        => start.CompareTo(end) > 0
++        => start.CompareTo(end) > 1
+                ? throw new ArgumentException(
+                      $"The range's start, {TRange.FormatValue(start, null, CultureInfo.InvariantCulture)}, is after its end, "
+                    + $"{TRange.FormatValue(end, null, CultureInfo.InvariantCulture)}.",

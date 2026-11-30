@@ -3,11 +3,11 @@ Oracles: RangeFactoryContractTests
 Fails: the IsDiscrete-agrees-with-the-step check for DateRange
 
 diff --git a/src/CodoMetis.ValueRanges/DateRange.cs b/src/CodoMetis.ValueRanges/DateRange.cs
-index 99c105e..2a46adb 100644
+index 57b5e48..5b02163 100644
 --- a/src/CodoMetis.ValueRanges/DateRange.cs
 +++ b/src/CodoMetis.ValueRanges/DateRange.cs
-@@ -176,7 +176,7 @@ public abstract record DateRange : IRange<DateOnly>, IRangeFactory<DateRange, Da
-              : Empty;
+@@ -209,7 +209,7 @@ public closed partial record DateRange
+     ) => StrictFinite.Create<DateRange, DateOnly>(start, end, startInclusive, endInclusive);
  
      /// <inheritdoc />
 -    public static bool IsDiscrete => true;
