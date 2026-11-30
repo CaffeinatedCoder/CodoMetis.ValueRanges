@@ -279,3 +279,37 @@ jobs:
             dist/*.nupkg
             dist/*.snupkg
             dist/*.cdx.json
+
+  # The one required build check (#341). GitHub reports a skipped job as Success, even a required
+  # one, and that covers a job skipped by its own condition and one skipped because a job it needs
+  # failed. So branch protection requires this job instead of the lanes: it needs every other job,
+  # runs whatever they did (`if: always()`) and passes only when each of them succeeded, so a lane
+  # that was skipped or cancelled fails it. A new lane needs adding to `needs` here, not to the
+  # protection; ReleaseWiringConventionTests fails until it is, and runs the step below on a skipped
+  # and a cancelled lane.
+  #
+  # `Integration (live PostgreSQL)` stays until the protection of main and release/** requires this
+  # job instead; folding it in before that would leave every open PR waiting for a check that no longer
+  # reports.
+  ci:
+    name: CI
+    runs-on: ubuntu-latest
+    needs: [ test, integration-legs, integration, consumer, pack ]
+    if: always()
+
+    steps:
+      - name: Every job passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          {
+            echo "| Job | Result |"
+            echo "| --- | --- |"
+            jq -r 'to_entries[] | "| \(.key) | \(.value.result) |"' <<<"$NEEDS"
+          } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+          failed=$(jq -r 'to_entries[] | select(.value.result != "success") | "\(.key) (\(.value.result))"' <<<"$NEEDS")
+          if [[ -n $failed || $(jq length <<<"$NEEDS") == 0 ]]; then
+            echo "::error::Not every job passed: ${failed:-no job results}"
+            exit 1
+          fi
+          echo "Every job passed."
