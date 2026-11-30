@@ -5,7 +5,9 @@ covers all five packages, which share one version number and release together.
 
 ## [11.0.0-preview.3]
 
-No change in this package.
+### Fixed
+
+- EF Core: a range set column projected as `IReadOnlyList<TRange>`, `IReadOnlyCollection<TRange>`, `IEnumerable<TRange>` or `IRangeSet<TRange, T>`, by a cast or a DTO member of that type, loads the set. It failed on the server with `42846: cannot cast type datemultirange to daterange[]` ([#585](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/585)).
 
 ## [11.0.0-preview.2] — 2026-11-30
 
