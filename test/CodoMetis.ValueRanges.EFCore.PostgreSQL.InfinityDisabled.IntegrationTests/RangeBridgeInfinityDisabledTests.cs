@@ -116,13 +116,13 @@ public sealed class RangeBridgeInfinityDisabledTests
         var atMaximum = DateSet.From(new DateOnly(9999, 12, 30), DateOnly.MaxValue);
         var atMinimum = DateSet.From(DateOnly.MinValue, new DateOnly(1, 1, 2), new DateOnly(2026, 3, 15));
         var months    = YearMonthSet.From(new YearMonth(9999, 11), new YearMonth(9999, 12));
-        context.Rows.AddRange(
-            new BridgeRow
-            {
-                Id = 1, Days = atMaximum, NodaDays = LocalDateSet.From(new LocalDate(9999, 12, 30), LocalDate.MaxIsoValue), Months = months,
-                StoredDays = atMaximum.ToRangeSet(), StoredMonths = months.ToRangeSet()
-            },
-            new BridgeRow { Id = 2, Days = atMinimum, StoredDays = atMinimum.ToRangeSet() });
+        // Row 1's range sets end inclusively on the last date, which SaveChanges refuses with the switch set
+        // (#627), so it is written as SQL, as memory's results would be stored by another tool.
+        await context.Database.ExecuteSqlRawAsync(
+            "INSERT INTO bridge_extremes VALUES (1, {0}::date[], {1}::date[], {2}::date[], {3}::datemultirange, {4}::datemultirange)",
+            atMaximum.ToString(), "{9999-12-30,9999-12-31}", "{9999-11-01,9999-12-01}",
+            atMaximum.ToRangeSet().ToString(), "{[9999-11-01,9999-12-31]}");
+        context.Rows.Add(new BridgeRow { Id = 2, Days = atMinimum, StoredDays = atMinimum.ToRangeSet() });
         await context.SaveChangesAsync();
     });
 

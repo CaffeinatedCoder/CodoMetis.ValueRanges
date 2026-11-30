@@ -1,0 +1,147 @@
+using Microsoft.EntityFrameworkCore;
+using NodaTime;
+
+namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTests;
+
+/// <summary>
+/// With <c>Npgsql.DisableDateTimeInfinityConversions</c> set, a date range whose inclusive end is the
+/// last date of its type is refused at the write (#627). PostgreSQL canonicalizes <c>[x, 9999-12-31]</c>
+/// to <c>[x, 10000-01-01)</c>, which neither <see cref="DateOnly"/> nor <see cref="LocalDate"/> holds, so
+/// the row saved without an error and never loaded again.
+/// </summary>
+/// <remarks>
+/// <see cref="DateRange"/>, <see cref="LocalDateRange"/> and <see cref="YearMonthRange"/> (stored as a
+/// <c>daterange</c> ending on the month's last day), each as a range and inside a range set, through
+/// <c>SaveChanges</c>. A query is not refused, and the ranges that end exclusively on the last date or are
+/// unbounded save and load: they are the way out the message names.
+/// </remarks>
+[TestClass]
+public sealed class LastDateRefusalTests
+{
+    private static readonly DateOnly  Start      = new(2026, 1, 1);
+    private static readonly LocalDate NodaStart  = new(2026, 1, 1);
+    private static readonly YearMonth MonthStart = new(2026, 1);
+
+    public static IEnumerable<object[]> Refused()
+    {
+        yield return ["DateRange", (Action<LastDateRow>)(r => r.Day = DateRange.CreateFinite(Start, DateOnly.MaxValue, true, true))];
+        yield return ["LocalDateRange", (Action<LastDateRow>)(r => r.NDay = LocalDateRange.CreateFinite(NodaStart, LocalDate.MaxIsoValue, true, true))];
+        yield return ["YearMonthRange", (Action<LastDateRow>)(r => r.Month = YearMonthRange.CreateFinite(MonthStart, new YearMonth(9999, 12)))];
+        yield return ["DateRange (,last]", (Action<LastDateRow>)(r => r.Day = DateRange.CreateUnboundedStart(DateOnly.MaxValue, true))];
+        yield return ["DateRangeSet", (Action<LastDateRow>)(r => r.Days = DateRangeSet.From([DateRange.CreateFinite(Start, Start.AddDays(3), true, true), DateRange.CreateFinite(new DateOnly(2030, 1, 1), DateOnly.MaxValue, true, true)]))];
+        yield return ["LocalDateRangeSet", (Action<LastDateRow>)(r => r.NDays = LocalDateRangeSet.From([LocalDateRange.CreateFinite(NodaStart, LocalDate.MaxIsoValue, true, true)]))];
+        yield return ["YearMonthRangeSet", (Action<LastDateRow>)(r => r.Months = YearMonthRangeSet.From([YearMonthRange.CreateFinite(new YearMonth(2026, 5), new YearMonth(9999, 12))]))];
+    }
+
+    [TestMethod]
+    [DynamicData(nameof(Refused))]
+    public async Task AnInclusiveEndOnTheLastDate_IsRefusedAtSaveChanges_AndNoRowIsWritten(string name, Action<LastDateRow> set)
+    {
+        ContainerLifecycle.RequireDatabase();
+        await LastDateContext.EnsureTable();
+
+        var id  = 62_700 + Math.Abs(name.GetHashCode(StringComparison.Ordinal) % 1000);
+        var row = new LastDateRow { Id = id };
+        set(row);
+
+        await using (var write = new LastDateContext())
+        {
+            write.Rows.Add(row);
+            var refusal = await Assert.ThrowsAsync<Exception>(() => write.SaveChangesAsync());
+            var message = (refusal as InvalidOperationException ?? refusal.InnerException as InvalidOperationException)?.Message ?? refusal.ToString();
+            StringAssert.Contains(message, "Npgsql.DisableDateTimeInfinityConversions", name);
+            StringAssert.Contains(message, "ends inclusively on the last date", name);
+        }
+
+        await using var read = new LastDateContext();
+        Assert.AreEqual(0, await read.Rows.CountAsync(r => r.Id == id), $"{name}: a row was written");
+    }
+
+    /// <summary>
+    /// A query is not refused: the server canonicalizes a parameter or a constant as it does the column, so
+    /// a comparison with such a range runs and answers. Only a write would leave a row that can't be read.
+    /// </summary>
+    [TestMethod]
+    public async Task AnInclusiveEndOnTheLastDate_InAQuery_IsNotRefused()
+    {
+        ContainerLifecycle.RequireDatabase();
+        await LastDateContext.EnsureTable();
+
+        var day   = DateRange.CreateFinite(Start, DateOnly.MaxValue, true, true);
+        var month = YearMonthRange.CreateFinite(MonthStart, new YearMonth(9999, 12));
+
+        await using var read = new LastDateContext();
+        Assert.AreEqual(0, await read.Rows.CountAsync(r => r.Id == 62_698 && r.Day == day));
+        Assert.AreEqual(0, await read.Rows.CountAsync(r => r.Id == 62_698 && r.Day == EF.Constant(day)));
+        Assert.AreEqual(0, await read.Rows.CountAsync(r => r.Id == 62_698 && r.Month == EF.Constant(month)));
+    }
+
+    /// <summary>The ways out the message names: end exclusively on the last date, or leave the end unbounded.</summary>
+    [TestMethod]
+    public async Task AnExclusiveEndOnTheLastDate_OrNoEnd_SavesAndLoads()
+    {
+        ContainerLifecycle.RequireDatabase();
+        await LastDateContext.EnsureTable();
+
+        var row = new LastDateRow
+        {
+            Id    = 62_699,
+            Day   = DateRange.CreateFinite(Start, DateOnly.MaxValue, true, false),
+            NDay  = LocalDateRange.CreateUnboundedEnd(NodaStart),
+            Month = YearMonthRange.CreateFinite(MonthStart, new YearMonth(9999, 11)),
+            Days  = DateRangeSet.From([DateRange.CreateUnboundedEnd(Start)])
+        };
+
+        await using (var write = new LastDateContext())
+        {
+            write.Rows.Add(row);
+            await write.SaveChangesAsync();
+        }
+
+        await using var read = new LastDateContext();
+        var loaded = await read.Rows.AsNoTracking().SingleAsync(r => r.Id == 62_699);
+        Assert.AreEqual(row.Day, loaded.Day);
+        Assert.AreEqual(row.NDay, loaded.NDay);
+        Assert.AreEqual(row.Month, loaded.Month);
+        Assert.AreEqual(row.Days, loaded.Days);
+    }
+
+    public sealed class LastDateRow
+    {
+        public int Id { get; set; }
+        public DateRange Day { get; set; } = DateRange.Empty;
+        public LocalDateRange NDay { get; set; } = LocalDateRange.Empty;
+        public YearMonthRange Month { get; set; } = YearMonthRange.Empty;
+        public DateRangeSet Days { get; set; } = DateRangeSet.Empty;
+        public LocalDateRangeSet NDays { get; set; } = LocalDateRangeSet.Empty;
+        public YearMonthRangeSet Months { get; set; } = YearMonthRangeSet.Empty;
+    }
+
+    private sealed class LastDateContext : DbContext
+    {
+        public DbSet<LastDateRow> Rows => Set<LastDateRow>();
+
+        // CREATE TABLE IF NOT EXISTS races with itself when the rows run in parallel, so it runs once.
+        private static readonly Lazy<Task> s_table = new(CreateTable);
+
+        public static Task EnsureTable() => s_table.Value;
+
+        private static async Task CreateTable()
+        {
+            await using var context = new LastDateContext();
+            await context.Database.ExecuteSqlRawAsync(
+                "CREATE TABLE IF NOT EXISTS last_date (\"Id\" integer PRIMARY KEY, \"Day\" daterange NOT NULL, \"NDay\" daterange NOT NULL, "
+              + "\"Month\" daterange NOT NULL, \"Days\" datemultirange NOT NULL, \"NDays\" datemultirange NOT NULL, \"Months\" datemultirange NOT NULL)");
+        }
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+            => optionsBuilder.UseNpgsql(ContainerLifecycle.ConnectionString!, npgsql => npgsql.UseValueRangesNodaTime());
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+            => modelBuilder.Entity<LastDateRow>(row =>
+            {
+                row.ToTable("last_date");
+                row.Property(r => r.Id).ValueGeneratedNever();
+            });
+    }
+}
