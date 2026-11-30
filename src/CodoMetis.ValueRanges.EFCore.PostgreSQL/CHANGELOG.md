@@ -7,6 +7,7 @@ covers all five packages, which share one version number and release together.
 
 ### Fixed
 
+- Docs: the EF Core packages say that a compiled model works with every type and that its Native AOT form (`--nativeaot`, and `--precompile-queries`, which needs it) does not, with the error it fails with ([Use a compiled model](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/efcore.md#use-a-compiled-model), [#209](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/209)).
 - EF Core: a set built inline in a query from an array, `Int32Set.From(new[] { 1, 2 })`, translates as the set it builds. Since C# 14 that call takes a span, and EF Core threw while evaluating it. An array of captured variables is refused with what to write instead ([#583](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/583)).
 - EF Core: a range set column projected as `IReadOnlyList<TRange>`, `IReadOnlyCollection<TRange>`, `IEnumerable<TRange>` or `IRangeSet<TRange, T>`, by a cast or a DTO member of that type, loads the set. It failed on the server with `42846: cannot cast type datemultirange to daterange[]` ([#585](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/585)).
 
