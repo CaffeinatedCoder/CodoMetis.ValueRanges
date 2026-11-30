@@ -601,5 +601,11 @@
     "project": "CodoMetis.ValueRanges.Tests",
     "kind": "differential",
     "against": "the order of the strings' UTF-8 bytes, which is PostgreSQL's convert_to(x, 'UTF8') order, for every ordered pair of probes from ASCII, the BMP below U+D800, U+E000 to U+FFFF and the supplementary planes, alone, after a common prefix and before a common suffix"
+  },
+  {
+    "class": "StrictFiniteContractTests",
+    "project": "CodoMetis.ValueRanges.Conventions.Tests",
+    "kind": "claim",
+    "against": "CreateFinite's answer and the literal parser's inverted-bounds rule, for every discovered range type"
   }
 ]

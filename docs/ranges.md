@@ -50,6 +50,14 @@ Good to know:
   an empty or inverted interval. Examples are `start > end`, or equal bounds that are both
   exclusive. Parsing is stricter: an inverted literal such as `[5,1)` fails, as it does in
   PostgreSQL ([Parse a literal](serialization.md#parse-a-literal)).
+- **Want swapped bounds to fail instead?** Use `CreateFiniteStrict()`. It answers as
+  `CreateFinite()` does, except that a start after the end throws `ArgumentException`, naming both
+  bounds. Equal bounds that are not both inclusive still give `Empty`, as `(1,2)` over integers does.
+
+  ```csharp
+  DateRange.CreateFinite(new(2026, 3, 1), new(2026, 2, 1));         // empty
+  DateRange.CreateFiniteStrict(new(2026, 3, 1), new(2026, 2, 1));   // ArgumentException: The range's start, 2026-03-01, is after its end, 2026-02-01.
+  ```
 
 ### Create a month, a quarter, a year or a week
 

@@ -1388,5 +1388,19 @@
       "InterfaceTypedRangeSetQueryTranslationTests",
       "GenericRangeSetQueryTranslationTests"
     ]
+  },
+  {
+    "id": "R99-create-finite-strict-refuses-inverted",
+    "source": "docs/ranges.md#create-a-range",
+    "quote": "**Want swapped bounds to fail instead?** Use `CreateFiniteStrict()`. It answers as `CreateFinite()` does, except that a start after the end throws `ArgumentException`, naming both bounds. Equal bounds that are not both inclusive still give `Empty`, as `(1,2)` over integers does.",
+    "claim": "For every range type, CreateFiniteStrict (the type's own and IRangeFactory's) equals CreateFinite for start <= end under every bound flag, gives Empty for (x, next(x)) over a discrete type, and for start > end throws ArgumentException with ParamName start and a message naming both bounds in their invariant literal text, whatever the current culture.",
+    "oracle": "claim",
+    "surfaces": [
+      "*Range.CreateFiniteStrict",
+      "IRangeFactory.CreateFiniteStrict"
+    ],
+    "heldBy": [
+      "StrictFiniteContractTests"
+    ]
   }
 ]
