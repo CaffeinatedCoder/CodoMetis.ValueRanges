@@ -263,6 +263,26 @@ public closed partial record Float64Range
         };
 
     /// <summary>
+    /// Creates a <see cref="Float64Range"/> bounded on both sides, as <see cref="CreateFinite"/> does, except that a
+    /// <paramref name="start"/> after <paramref name="end"/> throws instead of giving the empty range.
+    /// </summary>
+    /// <remarks>
+    /// The bounds are compared as written, before a discrete type closes them, as the literal parser and
+    /// PostgreSQL's range constructor compare them: equal bounds that are not both inclusive are still the
+    /// empty range. In an EF Core query an inverted row raises on the server too.
+    /// </remarks>
+    /// <inheritdoc cref="CreateFinite" path="/param"/>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="start"/> is after <paramref name="end"/>, or a bound is <c>NaN</c> or an infinity.
+    /// </exception>
+    public static Float64Range CreateFiniteStrict(
+        double start,
+        double end,
+        bool   startInclusive = true,
+        bool   endInclusive   = false
+    ) => StrictFinite.Create<Float64Range, double>(RequireFinite(start, nameof(start)), RequireFinite(end, nameof(end)), startInclusive, endInclusive);
+
+    /// <summary>
     /// Cuts the range into consecutive pieces of <paramref name="step"/> each, from its start:
     /// <c>Float64Range.CreateFinite(0, 10).Split(4)</c> is <c>[0,4)</c>, <c>[4,8)</c>, <c>[8,10)</c>.
     /// </summary>

@@ -190,6 +190,26 @@ public closed partial record DateTimeOffsetRange
         };
 
     /// <summary>
+    /// Creates a <see cref="DateTimeOffsetRange"/> bounded on both sides, as <see cref="CreateFinite"/> does, except that a
+    /// <paramref name="start"/> after <paramref name="end"/> throws instead of giving the empty range.
+    /// </summary>
+    /// <remarks>
+    /// The bounds are compared as written, before a discrete type closes them, as the literal parser and
+    /// PostgreSQL's range constructor compare them: equal bounds that are not both inclusive are still the
+    /// empty range. In an EF Core query an inverted row raises on the server too.
+    /// </remarks>
+    /// <inheritdoc cref="CreateFinite" path="/param"/>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="start"/> is after <paramref name="end"/>.
+    /// </exception>
+    public static DateTimeOffsetRange CreateFiniteStrict(
+        DateTimeOffset start,
+        DateTimeOffset end,
+        bool           startInclusive = true,
+        bool           endInclusive   = false
+    ) => StrictFinite.Create<DateTimeOffsetRange, DateTimeOffset>(start, end, startInclusive, endInclusive);
+
+    /// <summary>
     /// Cuts the range into consecutive pieces of <paramref name="step"/> each, from its start:
     /// <c>[09:00,12:00).Split(TimeSpan.FromMinutes(30))</c> is the six half-hour slots from 09:00, at the start's offset.
     /// </summary>

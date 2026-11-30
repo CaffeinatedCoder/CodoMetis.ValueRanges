@@ -109,40 +109,31 @@ public sealed class ExecuteUpdateJsonTests
         Assert.AreEqual(seeded.Doc.Tags, (await Reload(9602)).Tags);
     }
 
-    // -- Null: refused, with a message of its own (#57) --
+    // -- Null: written as JSON null (#72) --
     //
-    // Measured against PostgreSQL 16 with the refusal disabled (Npgsql 11; #289): a constant null and a
-    // null parameter both reach the server as jsonb_set_lax("Doc", '{MaybeTags}', to_jsonb(NULL)) — the
-    // provider inlines a null parameter — and fail with 42804, the untyped NULL. A value that may be null
-    // on some rows is typed (to_jsonb(CASE … THEN NULL ELSE @p END)), and jsonb_set_lax writes JSON null
-    // for it: the property is null afterwards and the row loads, as after SaveChanges. Until 10.0.0 that
-    // went through jsonb_set, which returned NULL for a NULL value and wrote NULL as the whole document.
-    // The non-null branch writes the JSON array, which is what the refusal is for.
+    // Until 11.0.0 a constant null and a null parameter both reached the server as jsonb_set_lax("Doc",
+    // '{MaybeTags}', to_jsonb(NULL)) - the provider inlines a null parameter - and failed with 42804, the
+    // untyped NULL, so the guard refused them (#57). The plugin's mappings now write a typed NULL (#327), and
+    // jsonb_set_lax writes JSON null for it: the property is null afterwards and the row loads, as after
+    // SaveChanges. A value that may be null on some rows still has a non-null branch that writes the JSON
+    // array, which is what the refusal below is for.
 
     [TestMethod]
-    public async Task ANullValueSetInsideTheDocument_IsRefusedForWhatNullDoes_AndTheRowStillLoads()
+    public async Task ANullValueSetInsideTheDocument_IsWrittenAsJsonNull_ByAConstantOrAParameter()
     {
         ContainerLifecycle.RequireDatabase();
 
-        // The parameter first: it compiles to the same SQL as the constant, and a refusal is never cached.
         StringSet? none = null;
-        await AssertNullRefused(9641, s => s.SetProperty(r => r.Doc.MaybeTags, none));
-        await AssertNullRefused(9642, s => s.SetProperty(r => r.Doc.MaybeTags, (StringSet?)null));
+        await AssertWritesNull(9641, s => s.SetProperty(r => r.Doc.MaybeTags, none));
+        await AssertWritesNull(9642, s => s.SetProperty(r => r.Doc.MaybeTags, (StringSet?)null));
 
-        async Task AssertNullRefused(int id, Action<Microsoft.EntityFrameworkCore.Query.UpdateSettersBuilder<JsonDocumentRow>> setter)
+        static async Task AssertWritesNull(int id, Action<Microsoft.EntityFrameworkCore.Query.UpdateSettersBuilder<JsonDocumentRow>> setter)
         {
             await SeedWithMaybeTags(id);
             await using (var update = new IntegrationDbContext())
-            {
-                var refusal = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
-                    () => update.JsonDocuments.Where(r => r.Id == id).ExecuteUpdateAsync(setter));
-                StringAssert.Contains(refusal.Message, "'Doc.MaybeTags' inside a JSON column to null");
-                StringAssert.Contains(refusal.Message, "cannot type the untyped NULL (42804)");
-                StringAssert.Contains(refusal.Message, "SaveChanges, which writes JSON null");
-                Assert.IsFalse(refusal.Message.Contains("JSON array"), refusal.Message);
-            }
+                Assert.AreEqual(1, await update.JsonDocuments.Where(r => r.Id == id).ExecuteUpdateAsync(setter));
 
-            Assert.AreEqual(MaybeSeeded, (await Reload(id)).MaybeTags);
+            Assert.IsNull((await Reload(id)).MaybeTags);
         }
     }
 
@@ -235,21 +226,32 @@ public sealed class ExecuteUpdateJsonTests
     }
 
     /// <summary>
-    /// <c>docs/efcore.md#inside-a-json-column</c>: setting a property inside the document to
-    /// <c>null</c> with <c>ExecuteUpdate</c> fails for every family, and the row still loads. A range,
-    /// a temporal range and a multirange reach Npgsql and fail there with <c>42804</c>; a value set
-    /// never reaches it, because the value set refusal recognizes the setter first.
+    /// <c>docs/efcore.md#inside-a-json-column</c>: setting a range, range set or value set inside the document to
+    /// <c>null</c> with <c>ExecuteUpdate</c> writes JSON null where the property is nullable, as <c>SaveChanges</c>
+    /// does, and the row loads it as <c>null</c>. Where it is not nullable the guard refuses it, since the row would no
+    /// longer load (#327, #72). Until 11.0.0 every family failed: a range with <c>42804</c> on its untyped NULL, and a
+    /// value set refused for it.
     /// </summary>
+    private static readonly Int32Range          Seats   = Int32Range.CreateFinite(1, 5);
+    private static readonly DateTimeOffsetRange Window  = DateTimeOffsetRange.CreateFinite(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 1, 2, 0, 0, 0, TimeSpan.Zero));
+    private static readonly DateRangeSet        Blocks  = DateRangeSet.From(DateRange.CreateFinite(new DateOnly(2026, 3, 1), new DateOnly(2026, 3, 5)));
+    private static readonly YearMonthRange      Billing = YearMonthRange.CreateFinite(new NodaTime.YearMonth(2026, 1), new NodaTime.YearMonth(2026, 3));
+    private static readonly StringSet           Tags    = StringSet.From("a");
+
     [TestMethod]
-    public async Task SettingAPropertyInsideTheDocumentToNull_Fails_ForEveryFamily()
+    public async Task SettingAPropertyInsideTheDocumentToNull_WritesJsonNull_WhereThePropertyIsNullable()
     {
         ContainerLifecycle.RequireDatabase();
 
         var outcomes = new List<string>();
-        await Attempt(9631, "range",          "42804", s => s.SetProperty(r => r.Doc.MaybeSeats, (Int32Range?)null));
-        await Attempt(9632, "temporal range", "42804", s => s.SetProperty(r => r.Doc.MaybeWindow, (DateTimeOffsetRange?)null));
-        await Attempt(9633, "multirange",     "42804", s => s.SetProperty(r => r.Doc.Blocks, (DateRangeSet)null!));
-        await Attempt(9634, "value set",      "refused", s => s.SetProperty(r => r.Doc.MaybeTags, (StringSet?)null));
+        await Attempt(9631, "nullable range",              "succeeded", s => s.SetProperty(r => r.Doc.MaybeSeats, (Int32Range?)null), doc => doc.MaybeSeats is null);
+        await Attempt(9632, "nullable temporal range",     "succeeded", s => s.SetProperty(r => r.Doc.MaybeWindow, (DateTimeOffsetRange?)null), doc => doc.MaybeWindow is null);
+        await Attempt(9635, "nullable range set",          "succeeded", s => s.SetProperty(r => r.Doc.MaybeBlocks, (DateRangeSet?)null), doc => doc.MaybeBlocks is null);
+        await Attempt(9633, "range set, not nullable",     "refused",   s => s.SetProperty(r => r.Doc.Blocks, (DateRangeSet)null!), doc => doc.Blocks.Equals(Blocks));
+        await Attempt(9636, "range, not nullable",         "refused",   s => s.SetProperty(r => r.Doc.Seats, (Int32Range)null!), doc => doc.Seats.Equals(Seats));
+        await Attempt(9637, "NodaTime range, not nullable", "refused",  s => s.SetProperty(r => r.Doc.Billing, (YearMonthRange)null!), doc => doc.Billing.Equals(Billing));
+        await Attempt(9634, "nullable value set",          "succeeded", s => s.SetProperty(r => r.Doc.MaybeTags, (StringSet?)null), doc => doc.MaybeTags is null);
+        await Attempt(9638, "value set, not nullable",     "refused",   s => s.SetProperty(r => r.Doc.Tags, (StringSet)null!), doc => doc.Tags.Equals(Tags));
 
         Assert.AreEqual(0, outcomes.Count, "Unexpected outcomes:\n" + string.Join("\n", outcomes));
 
@@ -257,9 +259,22 @@ public sealed class ExecuteUpdateJsonTests
             int    id,
             string family,
             string expected,
-            Action<Microsoft.EntityFrameworkCore.Query.UpdateSettersBuilder<JsonDocumentRow>> setter)
+            Action<Microsoft.EntityFrameworkCore.Query.UpdateSettersBuilder<JsonDocumentRow>> setter,
+            Func<JsonDocument, bool> afterwards)
         {
             await Seed(id);
+            await using (var fill = new IntegrationDbContext())
+            {
+                // Every property the attempts set holds a value first, so a null afterwards is the update's.
+                var row = await fill.JsonDocuments.SingleAsync(r => r.Id == id);
+                row.Doc = new JsonDocument
+                {
+                    MaybeSeats = Seats, MaybeWindow = Window, MaybeBlocks = Blocks, MaybeTags = Tags,
+                    Seats      = Seats, Blocks      = Blocks, Billing     = Billing, Tags     = Tags
+                };
+                await fill.SaveChangesAsync();
+            }
+
             string actual;
             await using (var update = new IntegrationDbContext())
             {
@@ -272,14 +287,21 @@ public sealed class ExecuteUpdateJsonTests
                 {
                     actual = raised.SqlState;
                 }
-                catch (InvalidOperationException refusal) when (refusal.Message.Contains("cannot set the value set"))
+                catch (InvalidOperationException refusal) when (refusal.Message.Contains("inside a JSON column"))
                 {
                     actual = "refused";
                 }
             }
 
             if (actual != expected) outcomes.Add($"  {family}: {actual}, expected {expected}");
-            _ = await Reload(id);
+            try
+            {
+                if (!afterwards(await Reload(id))) outcomes.Add($"  {family}: the row loads, but not with the value expected after '{actual}'");
+            }
+            catch (Exception e) when (e is FormatException or InvalidOperationException or System.Text.Json.JsonException)
+            {
+                outcomes.Add($"  {family}: the row no longer loads after '{actual}': {e.GetType().Name}");
+            }
         }
     }
 

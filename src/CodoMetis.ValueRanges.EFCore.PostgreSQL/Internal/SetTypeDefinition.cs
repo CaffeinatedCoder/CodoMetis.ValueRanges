@@ -126,11 +126,20 @@ internal sealed class StringBridgedSetTypeDefinition<TSet, TElement> : ISetTypeD
         return text;
     }
 
+    // The element's IStoredValueRebuild over string, when it has one (#488): the column holds what this
+    // application stored, so a rule tightened since then must not stop the row loading. Null otherwise.
+    private static readonly Func<string, TElement>? FromStored =
+        (Func<string, TElement>?)StoredRebuild.For<string, string>(typeof(TElement), static text => text);
+
     // Through the family's ParseValue rather than TElement.Parse: the text rule and the round-trip
     // check the literal and JSON apply, so a column holding text the element reads as another value
-    // throws on materialization rather than loading it.
+    // throws on materialization rather than loading it. An element that rebuilds from its stored value
+    // is rebuilt so, with the same round-trip check; the write's check above and a bound element go
+    // through here too, so all three agree on how a stored value is rebuilt.
     private static TElement FromPrimitive(string primitive)
-        => TSet.ParseValue(primitive, CultureInfo.InvariantCulture);
+        => FromStored is { } fromStored
+               ? StoredRebuild.Checked(primitive, fromStored, null, static text => StringSet.ParseValue(text, CultureInfo.InvariantCulture))
+               : TSet.ParseValue(primitive, CultureInfo.InvariantCulture);
 
     public Type SetClrType => typeof(TSet);
 
@@ -191,6 +200,7 @@ internal sealed class BridgedSetTypeDefinition<TSet, TElement, TPrimitive> : ISe
     private readonly Func<TPrimitive, string> _formatPrimitive;
     private readonly Func<TPrimitive, TPrimitive>? _storeValue;
     private readonly bool _requireRoundTrip;
+    private readonly Func<TPrimitive, TElement>? _fromStored;
 
     /// <param name="elementStoreType">The PostgreSQL type of one element, e.g. <c>integer</c>.</param>
     /// <param name="elementFormat">
@@ -223,6 +233,10 @@ internal sealed class BridgedSetTypeDefinition<TSet, TElement, TPrimitive> : ISe
     /// fields, so a Julian 2024-01-01 — ISO 2024-01-14 — would query for ISO 2024-01-01. The sets
     /// refuse such an element at construction; this is the same rule for a bare element operand.
     /// </param>
+    /// <param name="fromStored">
+    /// The element's <see cref="IStoredValueRebuild{TSelf,TPrimitive}"/> from a store primitive, when it
+    /// implements one over the primitive its family wraps (#488); see <see cref="StoredRebuild"/>.
+    /// </param>
     public BridgedSetTypeDefinition(
         string                                      elementStoreType,
         string?                                     elementFormat,
@@ -232,10 +246,12 @@ internal sealed class BridgedSetTypeDefinition<TSet, TElement, TPrimitive> : ISe
         Func<TPrimitive, TPrimitive>?               storeValue     = null,
         bool                                        storeText      = false,
         Func<string, IEnumerable<TPrimitive>>?      parseStoreText = null,
-        bool                                        requireRoundTrip = false
+        bool                                        requireRoundTrip = false,
+        Func<TPrimitive, TElement>?                 fromStored     = null
     )
     {
         _requireRoundTrip = requireRoundTrip;
+        _fromStored       = fromStored;
         _elementFormat   = elementFormat;
         _parsePrimitive  = parsePrimitive;
         _formatPrimitive = formatPrimitive;
@@ -245,7 +261,7 @@ internal sealed class BridgedSetTypeDefinition<TSet, TElement, TPrimitive> : ISe
         ArrayStoreType   = elementStoreType + "[]";
         SetTypeMapping   = new ValueSetTypeMapping<TSet, TElement, TPrimitive>(
             ArrayStoreType, ToPrimitive, FromPrimitive, literalText,
-            storeText: storeText, parseStoreText: parseStoreText);
+            storeText: storeText, parseStoreText: parseStoreText, fromStoreText: Parsed);
         ElementTypeMapping = new BridgedElementTypeMapping<TElement, TPrimitive>(
             ElementStoreType, ToPrimitive, FromPrimitive, literalText);
     }
@@ -309,7 +325,19 @@ internal sealed class BridgedSetTypeDefinition<TSet, TElement, TPrimitive> : ISe
     // Through the family's ParseValue rather than TElement.Parse: the same grammar the literal and
     // JSON read, and the same round-trip check on the way in (WrapperElement), so a column holding
     // text the element reads as another value throws on materialization rather than loading it.
+    //
+    // An element that rebuilds from its stored value (IStoredValueRebuild, #488) is rebuilt so, with
+    // the same round-trip check: the column holds what this application stored, so a rule tightened
+    // since must not stop the row loading. The write's check above and a bound element go through
+    // here too, so all three agree on how a stored value is rebuilt.
     private TElement FromPrimitive(TPrimitive primitive)
+        => _fromStored is { } fromStored
+               ? StoredRebuild.Checked(primitive, fromStored, _elementFormat, _parsePrimitive)
+               : Parsed(primitive);
+
+    // Input, whatever the element implements: a set inside a JSON document is read with the reader
+    // request bodies use, which cannot tell the two apart.
+    private TElement Parsed(TPrimitive primitive)
         => TSet.ParseValue(_formatPrimitive(primitive), CultureInfo.InvariantCulture);
 
     public Type SetClrType => typeof(TSet);

@@ -588,6 +588,22 @@ internal sealed class ValueRangesMethodCallTranslator(
                     lower, upper);
             }
 
+            // The bare constructor, without CreateFinite's guard (#429): PostgreSQL raises 22000 for an inverted
+            // row as memory throws for one. A NULL element is still NULL.
+            case "CreateFiniteStrict" when Takes(method, element, element, typeof(bool), typeof(bool)):
+            {
+                if (arguments[2] is not SqlConstantExpression { Value: bool startInclusive }
+                 || arguments[3] is not SqlConstantExpression { Value: bool endInclusive })
+                    return null;
+
+                var lower = ApplyElementMapping(arguments[0], definition);
+                var upper = ApplyElementMapping(arguments[1], definition);
+                return NullOverNullElement(
+                    definition,
+                    RangeConstructor(definition, lower, upper, $"{(startInclusive ? '[' : '(')}{(endInclusive ? ']' : ')')}"),
+                    lower, upper);
+            }
+
             case "CreateUnboundedStart" when Takes(method, element, typeof(bool)):
             {
                 if (arguments[1] is not SqlConstantExpression { Value: bool endInclusive })
@@ -612,7 +628,7 @@ internal sealed class ValueRangesMethodCallTranslator(
                     lower);
             }
 
-            case "CreateFinite" or "CreateUnboundedStart" or "CreateUnboundedEnd":
+            case "CreateFinite" or "CreateFiniteStrict" or "CreateUnboundedStart" or "CreateUnboundedEnd":
                 throw MissingArm.For(method);
 
             default:

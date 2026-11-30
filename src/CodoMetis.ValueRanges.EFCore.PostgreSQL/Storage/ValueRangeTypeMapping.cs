@@ -81,6 +81,10 @@ internal sealed class ValueRangeTypeMapping<TRange, T> : RelationalTypeMapping, 
     }
 
     /// <inheritdoc />
+    public override string GenerateSqlLiteral(object? value)
+        => value is null ? $"NULL::{StoreType}" : base.GenerateSqlLiteral(value);
+
+    /// <inheritdoc />
     protected override string GenerateNonNullSqlLiteral(object value)
     {
         // The range types print PostgreSQL range literals themselves.

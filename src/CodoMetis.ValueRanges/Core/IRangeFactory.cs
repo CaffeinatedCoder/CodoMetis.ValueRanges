@@ -55,6 +55,27 @@ public interface IRangeFactory<TRange, T> : ISpanParsable<TRange>, IFormattable,
     abstract static TRange CreateFinite(T start, T end, bool startInclusive, bool endInclusive);
 
     /// <summary>
+    /// Creates a range bounded on both sides, as <see cref="CreateFinite"/> does, except that a
+    /// <paramref name="start"/> after <paramref name="end"/> throws instead of giving the empty range.
+    /// </summary>
+    /// <remarks>
+    /// The rule is the literal parser's and PostgreSQL's range constructor's: the bounds are compared as
+    /// written, before a discrete type closes them. <c>(1,2)</c> over integers and equal bounds that are not
+    /// both inclusive are still the empty range. Use it where swapped bounds are a mistake, such as two
+    /// columns a row holds, rather than a computed empty range; in an EF Core query it is PostgreSQL's
+    /// constructor without <see cref="CreateFinite"/>'s guard, so an inverted row raises there too.
+    /// </remarks>
+    /// <param name="start">The lower (left) bound of the range.</param>
+    /// <param name="end">The upper (right) bound of the range.</param>
+    /// <param name="startInclusive"><see langword="true"/> to include <paramref name="start"/> in the range.</param>
+    /// <param name="endInclusive"><see langword="true"/> to include <paramref name="end"/> in the range.</param>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="start"/> is after <paramref name="end"/>; the message names both in their literal text.
+    /// </exception>
+    virtual static TRange CreateFiniteStrict(T start, T end, bool startInclusive, bool endInclusive)
+        => StrictFinite.Create<TRange, T>(start, end, startInclusive, endInclusive);
+
+    /// <summary>
     /// Creates a range that is unbounded on the right: <c>[start, +∞)</c> or <c>(start, +∞)</c>.
     /// </summary>
     /// <param name="start">The lower (left) bound of the range.</param>

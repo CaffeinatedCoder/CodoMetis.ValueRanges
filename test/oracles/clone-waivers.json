@@ -658,6 +658,13 @@
     "reason": "the one family whose element text (2024-06) differs from its store text (2024-06-01): a JSON document holds the dates and is read back through LocalDateSet"
   },
   {
+    "family": "efcore wrapper bridges",
+    "unit": "YearMonthSet<>",
+    "member": "storedValue",
+    "kind": "extra",
+    "reason": "the one family whose store primitive (a first-of-month LocalDate) is not the primitive its element wraps (YearMonth): an element's IStoredValueRebuild is handed the month (#488); every other family stores what it wraps"
+  },
+  {
     "family": "core wrapper arities",
     "unit": "StringSet<TElement>",
     "member": "RequireText($T)",
@@ -922,6 +929,20 @@
     "member": "CreateFinite($T, $T, bool, bool)",
     "kind": "lone body",
     "reason": "refuses NaN and the infinities before comparing: under CompareTo [5,NaN) is inverted and empty, while PostgreSQL holds it as a range containing 1e308 (#153) The float family over real shares it: Float32 differs from the siblings exactly as Float64 does (#153)."
+  },
+  {
+    "family": "core ranges",
+    "unit": "Float32Range + Float64Range",
+    "member": "CreateFiniteStrict($T, $T, bool, bool)",
+    "kind": "lone body",
+    "reason": "refuses NaN and the infinities before comparing, as its CreateFinite does: under CompareTo a NaN end reads as a start after the end, which would be refused for the wrong reason (#429)"
+  },
+  {
+    "family": "core ranges",
+    "unit": "DateRange + Int32Range + Int64Range",
+    "member": "CreateFiniteStrict($T, $T, bool, bool)",
+    "kind": "lone body",
+    "reason": "defaults endInclusive to true, as each one's CreateFinite does: the discrete types default to the closed [start, end] (docs/ranges.md#create-a-range, #429)"
   },
   {
     "family": "core ranges",

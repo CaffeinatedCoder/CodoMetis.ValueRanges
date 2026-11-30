@@ -1,0 +1,26 @@
+Seed: A bound element (set.Contains(element) in a query) is checked through Parse although it implements IStoredValueRebuild, so the query for the rows holding an old element throws while binding it (#488)
+Oracles: StoredRebuildBridgeTests
+Fails: Bind_StringFamily_BindsAnElementItsParseNowRefuses, Bind_PrimitiveFamily_BindsAnElementItsParseNowRefuses
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/SetTypeDefinition.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/SetTypeDefinition.cs
+index f485772..39f7621 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/SetTypeDefinition.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/SetTypeDefinition.cs
+@@ -153,7 +153,7 @@ internal sealed class StringBridgedSetTypeDefinition<TSet, TElement> : ISetTypeD
+         "text[]", ToPrimitive, FromPrimitive);
+ 
+     public RelationalTypeMapping ElementTypeMapping { get; } = new BridgedElementTypeMapping<TElement, string>(
+-        "text", ToPrimitive, FromPrimitive);
++        "text", static element => TSet.ParseValue(ToPrimitive(element), CultureInfo.InvariantCulture).ToString(null, CultureInfo.InvariantCulture), FromPrimitive);
+ 
+     // The elements are stored as their text: sorted by its UTF-8 bytes, as StringSet is (#479).
+     public bool SortsByUtf8Bytes => true;
+@@ -263,7 +263,7 @@ internal sealed class BridgedSetTypeDefinition<TSet, TElement, TPrimitive> : ISe
+             ArrayStoreType, ToPrimitive, FromPrimitive, literalText,
+             storeText: storeText, parseStoreText: parseStoreText, fromStoreText: Parsed);
+         ElementTypeMapping = new BridgedElementTypeMapping<TElement, TPrimitive>(
+-            ElementStoreType, ToPrimitive, FromPrimitive, literalText);
++            ElementStoreType, element => { var primitive = ToPrimitive(element); _ = Parsed(primitive); return primitive; }, FromPrimitive, literalText);
+     }
+ 
+     private TPrimitive ToPrimitive(TElement element)

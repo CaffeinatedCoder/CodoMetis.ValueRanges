@@ -1,0 +1,26 @@
+Seed: The write's round-trip check reads the element back through Parse although it implements IStoredValueRebuild, so a row that loads cannot be saved (#488)
+Oracles: StoredRebuildBridgeTests
+Fails: Write_StringFamily_SavesAnElementItsParseNowRefuses, Write_PrimitiveFamily_SavesAnElementItsParseNowRefuses, and the Bind_ tests, since a bound element is checked by the same leg
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/SetTypeDefinition.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/SetTypeDefinition.cs
+index f485772..d89156d 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/SetTypeDefinition.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/SetTypeDefinition.cs
+@@ -109,7 +109,7 @@ internal sealed class StringBridgedSetTypeDefinition<TSet, TElement> : ISetTypeD
+         TElement back;
+         try
+         {
+-            back = FromPrimitive(text);
++            back = TSet.ParseValue(text, CultureInfo.InvariantCulture);
+         }
+         catch (FormatException ex)
+         {
+@@ -298,7 +298,7 @@ internal sealed class BridgedSetTypeDefinition<TSet, TElement, TPrimitive> : ISe
+             TElement back;
+             try
+             {
+-                back = FromPrimitive(primitive);
++                back = Parsed(primitive);
+             }
+             catch (FormatException ex)
+             {

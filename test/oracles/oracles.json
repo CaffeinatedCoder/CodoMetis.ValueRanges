@@ -603,6 +603,18 @@
     "against": "the order of the strings' UTF-8 bytes, which is PostgreSQL's convert_to(x, 'UTF8') order, for every ordered pair of probes from ASCII, the BMP below U+D800, U+E000 to U+FFFF and the supplementary planes, alone, after a common prefix and before a common suffix"
   },
   {
+    "class": "StoredRebuildBridgeTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests",
+    "kind": "claim",
+    "against": "the element's own IStoredValueRebuild in the read, the write's round-trip check and a bound element of a wrapper set column, and Parse for every input"
+  },
+  {
+    "class": "StrictFiniteContractTests",
+    "project": "CodoMetis.ValueRanges.Conventions.Tests",
+    "kind": "claim",
+    "against": "CreateFinite's answer and the literal parser's inverted-bounds rule, for every discovered range type"
+  },
+  {
     "class": "LiteralFormatExceptionContractTests",
     "project": "CodoMetis.ValueRanges.Conventions.Tests",
     "kind": "exception",

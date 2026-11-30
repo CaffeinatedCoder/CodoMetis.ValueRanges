@@ -198,6 +198,26 @@ public closed partial record TimeRange
         };
 
     /// <summary>
+    /// Creates a <see cref="TimeRange"/> bounded on both sides, as <see cref="CreateFinite"/> does, except that a
+    /// <paramref name="start"/> after <paramref name="end"/> throws instead of giving the empty range.
+    /// </summary>
+    /// <remarks>
+    /// The bounds are compared as written, before a discrete type closes them, as the literal parser and
+    /// PostgreSQL's range constructor compare them: equal bounds that are not both inclusive are still the
+    /// empty range. In an EF Core query an inverted row raises on the server too.
+    /// </remarks>
+    /// <inheritdoc cref="CreateFinite" path="/param"/>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="start"/> is after <paramref name="end"/>.
+    /// </exception>
+    public static TimeRange CreateFiniteStrict(
+        TimeOnly start,
+        TimeOnly end,
+        bool     startInclusive = true,
+        bool     endInclusive   = false
+    ) => StrictFinite.Create<TimeRange, TimeOnly>(start, end, startInclusive, endInclusive);
+
+    /// <summary>
     /// Cuts the range into consecutive pieces of <paramref name="step"/> each, from its start:
     /// <c>[09:00,17:30).Split(TimeSpan.FromMinutes(30))</c> is the 17 half-hour slots of the opening hours.
     /// </summary>

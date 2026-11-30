@@ -482,10 +482,10 @@
     ]
   },
   {
-    "id": "E27-executeupdate-null-fails",
+    "id": "E27-executeupdate-null-by-nullability",
     "source": "docs/efcore.md#put-a-range-or-set-inside-a-json-column",
-    "quote": "fails for every type — a range or multirange in Npgsql (`42804`, the untyped `NULL` in `to_jsonb(NULL)`); a value set is refused before it reaches Npgsql, for the same reason. Set it to `null` with `SaveChanges`, or replace the whole JSON property",
-    "claim": "ExecuteUpdate setting a range, temporal range or multirange property inside a JSON document to null fails with PostgreSQL error 42804; a value set property set to null (constant or parameter) is refused by the plugin with InvalidOperationException before reaching Npgsql, with a message of its own naming the untyped NULL rather than the JSON array, and one that may be null is refused for the JSON array; the row still loads afterwards, and SaveChanges or replacing the whole JSON property writes the null.",
+    "quote": "✓ where the property is nullable: it writes JSON `null`, as `SaveChanges` does. **Refused** where it isn't, since the row would no longer load",
+    "claim": "ExecuteUpdate setting a range, temporal range, range set or value set property inside a JSON document to null (a constant or a null parameter) writes JSON null where the property is nullable, and the row loads it as null; where the property is not nullable (also nested in a complex type) the SQL guard refuses it with a message naming the property and saying it is not nullable, and the row still loads its value.",
     "oracle": "exception",
     "surfaces": [
       "*Range.Empty",
@@ -1504,6 +1504,20 @@
     ],
     "heldBy": [
       "CompiledModelJsonTests"
+    ]
+  },
+  {
+    "id": "E99-create-finite-strict-raises-on-the-server",
+    "source": "docs/efcore.md#query-ranges-with-linq",
+    "quote": "**`CreateFiniteStrict`** is the range constructor without the guard. A row whose start is after its end makes PostgreSQL raise `22000` (range lower bound must be less than or equal to range upper bound), as memory throws. Over a NULL element the range is NULL here too.",
+    "claim": "CreateFiniteStrict over columns translates to the bare range constructor (no CASE on lower <= upper, no 'empty' constant) inside a NULL-over-NULL-element CASE; on a live server an inverted row raises 22000 and the other rows equal CreateFinite's answer.",
+    "oracle": "claim",
+    "surfaces": [
+      "*Range.CreateFiniteStrict"
+    ],
+    "heldBy": [
+      "NullOperandTranslationTests",
+      "StrictFiniteIntegrationTests"
     ]
   },
   {

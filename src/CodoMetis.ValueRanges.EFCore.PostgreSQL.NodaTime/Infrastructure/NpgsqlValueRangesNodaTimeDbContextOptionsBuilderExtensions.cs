@@ -143,10 +143,13 @@ public static class NpgsqlValueRangesNodaTimeDbContextOptionsBuilderExtensions
             //
             // In a JSON document it is written as those dates too (storeText) — its own literal says
             // {2024-06}, which a query cannot cast to date[] — and read back through LocalDateSet.
-            (typeof(YearMonthSet<>), SetTypeRegistry.Bridged<LocalDate>(
+            //
+            // Its element wraps the YearMonth, so an element's IStoredValueRebuild is handed the month (#488).
+            (typeof(YearMonthSet<>), SetTypeRegistry.BridgedVia<LocalDate, YearMonth>(
                  "date", YearMonthPattern.Iso.PatternText,
                  static text => YearMonthPattern.Iso.Parse(text).GetValueOrThrow().OnDayOfMonth(1),
                  static date => YearMonthPattern.Iso.Format(YearMonthOf(date)),
+                 YearMonthOf,
                  LocalDatePattern.Iso.Format,
                  storeText: true,
                  parseStoreText: static text => LocalDateSet.Parse(text, null).Values,

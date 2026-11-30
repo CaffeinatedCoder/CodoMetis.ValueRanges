@@ -188,6 +188,26 @@ public closed partial record DateRange
              ? new Finite(b.Start, b.End)
              : Empty;
 
+    /// <summary>
+    /// Creates a <see cref="DateRange"/> bounded on both sides, as <see cref="CreateFinite"/> does, except that a
+    /// <paramref name="start"/> after <paramref name="end"/> throws instead of giving the empty range.
+    /// </summary>
+    /// <remarks>
+    /// The bounds are compared as written, before a discrete type closes them, as the literal parser and
+    /// PostgreSQL's range constructor compare them: equal bounds that are not both inclusive are still the
+    /// empty range. In an EF Core query an inverted row raises on the server too.
+    /// </remarks>
+    /// <inheritdoc cref="CreateFinite" path="/param"/>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="start"/> is after <paramref name="end"/>.
+    /// </exception>
+    public static DateRange CreateFiniteStrict(
+        DateOnly start,
+        DateOnly end,
+        bool     startInclusive = true,
+        bool     endInclusive   = true
+    ) => StrictFinite.Create<DateRange, DateOnly>(start, end, startInclusive, endInclusive);
+
     /// <inheritdoc />
     public static bool IsDiscrete => true;
 

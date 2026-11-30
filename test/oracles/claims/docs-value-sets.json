@@ -449,5 +449,20 @@
     "heldBy": [
       "SetParseFormatTests"
     ]
+  },
+  {
+    "id": "V99-stored-value-rebuild-column-only",
+    "source": "docs/value-sets.md#load-stored-values-after-a-rule-tightens",
+    "quote": "**Only a column uses it.** EF Core calls `FromStored` to read an array column, to check that an element it writes reads back as itself, and to bind an element in a query (`Contains`). All three agree, so whatever loads also saves and binds.",
+    "claim": "A wrapper element implementing IStoredValueRebuild over its family's primitive is rebuilt through FromStored, not Parse, when an array column is read, when the write's round-trip check runs and when the element is bound; the array literal, Parse/TryParse, JSON and a set inside a JSON document still run Parse; over another primitive the interface is ignored; an element that formats as other text than it holds is still refused.",
+    "oracle": "claim",
+    "surfaces": [
+      "IStoredValueRebuild.FromStored"
+    ],
+    "heldBy": [
+      "StoredRebuildBridgeTests",
+      "NodaStoredRebuildTests",
+      "StoredRebuildIntegrationTests"
+    ]
   }
 ]

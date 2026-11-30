@@ -115,7 +115,7 @@ public sealed class ValueBridgeTranslationTests
             Sql(db => db.Bookings.Select(b => b.MaybeBlockedDays!.ToDateSet())),
             """
             SELECT CASE
-                WHEN b."MaybeBlockedDays" IS NULL THEN NULL
+                WHEN b."MaybeBlockedDays" IS NULL THEN NULL::date[]
                 ELSE ARRAY((
             """.ReplaceLineEndings("\n"));
 
