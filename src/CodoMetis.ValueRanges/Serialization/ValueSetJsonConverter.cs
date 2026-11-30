@@ -48,6 +48,8 @@ public class ValueSetJsonConverter<TSet, T> : JsonConverter<TSet>
                                   ? JsonSerializer.Deserialize(ref reader, ElementTypeInfo(options))
                                   : fallback.Read(ref reader, typeof(T), options);
 
+            // Reachable although a null token was refused above: a converter for T that the caller
+            // registered on the options may answer null for a non-null token (#112).
             if (element is null)
                 throw new JsonException($"{typeof(TSet).Name} cannot contain null elements.");
 
@@ -129,6 +131,8 @@ public class ValueSetJsonConverter<TSet, T> : JsonConverter<TSet>
         }
         catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException)
         {
+            // A source-generated context that leaves T out throws here. The element read below then
+            // fails naming T, as docs/serialization.md#native-aot says; this keeps that the one place (#112).
             return false;
         }
     }
@@ -161,7 +165,8 @@ public class ValueSetJsonConverter<TSet, T> : JsonConverter<TSet>
         }
         catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException)
         {
-            // No contract resolvable for T. Leave the decision with System.Text.Json.
+            // No contract resolvable for T, as in a source-generated context that leaves T out. Leave
+            // the decision with System.Text.Json, whose read then fails naming T (#112).
             return null;
         }
     }

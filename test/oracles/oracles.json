@@ -246,6 +246,15 @@
     ]
   },
   {
+    "class": "EraLiteralParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "a parameter, for every NodaTime date or timestamp type with a value in year 1, 0, -1 and 4714 BC written into the SQL as a constant",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
     "class": "LastDateRefusalTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTests",
     "kind": "exception",

@@ -167,7 +167,8 @@ internal sealed class YearMonthRangeTypeMapping : RelationalTypeMapping, INpgsql
 
         // The date form's store text: its invariant literal, with LocalDate.MaxIsoValue — the end of a
         // range up to 9999-12 — written as infinity, as Npgsql sends it.
-        return $"'{StoreText<LocalDateRange>.Format(range)}'::{StoreType}";
+        // A year before 1 goes in PostgreSQL's era form, which only a literal needs (#626).
+        return $"'{PostgresEra.Literal(StoreText<LocalDateRange>.Format(range), StoreType)}'::{StoreType}";
     }
     // As ValueRangeTypeMapping: Npgsql 11's WITHOUT OVERLAPS and PERIOD accept only a mapping that implements
     // INpgsqlRangeTypeMapping (#150), and the value is already IComparable<T> in PostgreSQL's order.
@@ -229,7 +230,8 @@ internal sealed class YearMonthRangeSetTypeMapping : RelationalTypeMapping, INpg
                                $"Cannot generate a '{StoreType}' SQL literal for a value of type '{value.GetType()}'.")
                   };
 
-        return $"'{StoreText<LocalDateRangeSet>.Format(set)}'::{StoreType}";
+        // A year before 1 goes in PostgreSQL's era form, which only a literal needs (#626).
+        return $"'{PostgresEra.Literal(StoreText<LocalDateRangeSet>.Format(set), StoreType)}'::{StoreType}";
     }
     // As ValueRangeTypeMapping: Npgsql 11's WITHOUT OVERLAPS and PERIOD accept only a mapping that implements
     // INpgsqlRangeTypeMapping (#150), and the value is already IComparable<T> in PostgreSQL's order.
@@ -301,6 +303,6 @@ internal sealed class YearMonthTypeMapping : RelationalTypeMapping
                                 $"Cannot generate a '{StoreType}' SQL literal for a value of type '{value.GetType()}'.")
                    };
 
-        return $"DATE '{NodaStoreTemporal.Literal(date)}'";
+        return $"DATE '{PostgresEra.Literal(NodaStoreTemporal.Literal(date), StoreType)}'";
     }
 }

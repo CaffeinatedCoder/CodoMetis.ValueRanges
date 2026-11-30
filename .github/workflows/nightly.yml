@@ -1,0 +1,56 @@
+# Every lane of dotnet.yml, every night, on both lines (#343).
+#
+# Some CI inputs change without a diff: the postgres:16-alpine and postgres:18-alpine tags, the
+# ubuntu-latest image, the nuget.org packages the smoke consumers restore, and the SDK band that
+# global.json's `rollForward: latestFeature` admits. CI runs only when something is pushed, and
+# release/10.x can go weeks without a push, so a drift would otherwise first show on a release day.
+#
+# A scheduled workflow runs on the default branch only, so `main` calls dotnet.yml here, and the
+# `release-10x` job dispatches dotnet.yml on release/10.x and watches that run to its end. A failure
+# on either line fails this run, and GitHub notifies whoever last changed this schedule of a failed
+# scheduled run; a run the job dispatched on its own would notify nobody.
+#
+# GitHub turns a schedule off after 60 days without activity in a public repository, so nothing
+# release-critical depends on this: the release workflow runs every lane itself (#342).
+
+name: Nightly
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  main:
+    name: main
+    uses: ./.github/workflows/dotnet.yml
+
+  release-10x:
+    name: release/10.x
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    timeout-minutes: 120
+    steps:
+      - name: Run dotnet.yml on release/10.x and wait for it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          gh workflow run dotnet.yml --ref release/10.x
+          for attempt in $(seq 1 30); do
+            run=$(gh run list --workflow dotnet.yml --branch release/10.x --event workflow_dispatch \
+                    --created ">=$since" --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+            [[ -n $run ]] && break
+            sleep 10
+          done
+          if [[ -z $run ]]; then
+            echo "::error::The dispatched run of dotnet.yml on release/10.x did not appear."
+            exit 1
+          fi
+          echo "release/10.x: $GITHUB_SERVER_URL/$GH_REPO/actions/runs/$run" | tee -a "$GITHUB_STEP_SUMMARY"
+          gh run watch "$run" --interval 60 --exit-status > /dev/null

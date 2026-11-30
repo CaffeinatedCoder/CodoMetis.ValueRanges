@@ -628,4 +628,30 @@ public class SetJsonConverterTests
             return next;
         }
     }
+
+    /// <summary>
+    /// A converter for the element type that the caller registers may answer <see langword="null"/> for
+    /// a token that is not <c>null</c>. The set refuses that element as it refuses a <c>null</c> token,
+    /// with a <see cref="JsonException"/>, rather than handing <see langword="null"/> to <c>From</c> (#112:
+    /// the check after the element read is reachable this way, so it stays).
+    /// </summary>
+    [TestMethod]
+    public void AnElementConverterAnsweringNull_IsRefusedAsANullElement()
+    {
+        var options = new System.Text.Json.JsonSerializerOptions { Converters = { new NullForBlank() } };
+
+        var refusal = Assert.ThrowsExactly<System.Text.Json.JsonException>(
+            () => System.Text.Json.JsonSerializer.Deserialize<StringSet>("""["a",""]""", options));
+
+        StringAssert.Contains(refusal.Message, "cannot contain null elements");
+    }
+
+    private sealed class NullForBlank : System.Text.Json.Serialization.JsonConverter<string>
+    {
+        public override string? Read(ref System.Text.Json.Utf8JsonReader reader, Type typeToConvert, System.Text.Json.JsonSerializerOptions options)
+            => reader.GetString() is { Length: > 0 } text ? text : null;
+
+        public override void Write(System.Text.Json.Utf8JsonWriter writer, string value, System.Text.Json.JsonSerializerOptions options)
+            => writer.WriteStringValue(value);
+    }
 }
