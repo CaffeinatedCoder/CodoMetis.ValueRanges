@@ -5,9 +5,7 @@ covers all five packages, which share one version number and release together.
 
 ## [11.0.0-preview.4]
 
-### Fixed
-
-- EF Core: a NodaTime date or timestamp in year 0 or earlier finds its row when EF Core writes it into the SQL as a constant, in a range, range set, value set or as an element. PostgreSQL refused the ISO year with `22008` or `22007`; the constant now uses PostgreSQL's `BC` form ([#626](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/626)).
+No change in this package.
 
 ## [11.0.0-preview.3] — 2026-11-30
 
