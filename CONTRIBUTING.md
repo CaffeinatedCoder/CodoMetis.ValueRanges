@@ -182,17 +182,28 @@ listed under Breaking in the major, and no 9.x minor carries one. `ChangelogConv
 appears only in a minor, each row links an issue and an existing migration heading, and after
 10.0.0 a change that says it used to produce a value ("where it returned …") must sit there. That
 test reads the wording, not the label. The label half is `.github/scripts/pr-hygiene.sh`: a PR
-labelled `silent` into a minor fails until its closing issue has a row there, and into a patch it
-fails outright.
+labelled `silent` into a minor fails until its closing issue has a row there, a fragment with
+`section: Changed answers` that links it, and into a patch it fails outright
+(`PrHygieneSilentRuleTests` runs the script).
 
 ### Releases on two lines
 
 - **Issues:** `Closes #n` closes an issue only when the PR merges into the default branch, `main`.
   An issue fixed only on a release branch is closed by hand, with a comment linking the PR.
-- **Changelog:** a change goes under the version it ships in on each branch, never under the next
-  major too. `main`'s changelog keeps every release's section, of both lines, so it stays the full
-  history; a cherry-pick brings its 10.x entry with it. A preview has its own
-  `## [11.0.0-preview.N]` section, which the release workflow publishes as its notes.
+- **Changelog:** a pull request writes its lines into `changes/<issue>.md`, which names no version,
+  so the same commit cherry-picks onto either line without a conflict ([Changelog](#changelog)).
+  The release joins them into the version it ships in on that branch, never into the next major
+  too. `main`'s changelog keeps every release's section, of both lines, so it stays the full
+  history. A preview has its own `## [11.0.0-preview.N]` section, which the release workflow
+  publishes as its notes.
+- **Dating the changelogs** is the release's last pull request before the tag (like #519): run
+  `dotnet run tools/changelog.cs release yyyy-mm-dd` with the tag's date. It joins every fragment in
+  `changes/` into the `Version` section of the root changelog and of each package it names, writes
+  the introduction a minor's changed answers need and "No change in this package." for a package
+  with nothing, dates the six headings and deletes the fragments. Read the result, write a major's
+  introduction line by hand if it needs one, and commit. `dotnet run tools/changelog.cs preview`
+  prints the joined sections without writing them. `ChangelogFragmentTests` fails when a dated
+  version still has fragments.
 - **SECURITY.md's supported-versions table** names the latest release of each line on NuGet,
   never the version being prepared, and has no row for a preview. `SecurityPolicyConventionTests`
   compares this branch's row with `PackageValidationBaselineVersion`, so move the row (and the
@@ -221,15 +232,41 @@ fails outright.
 
 ## Changelog
 
+**A pull request writes its changelog lines into a fragment, `changes/<issue>.md`, never into the
+changelogs themselves** (#525). Every pull request used to add the same line to the root changelog and
+to the changelog of each package it changed, so open pull requests conflicted with each other in five
+files, and a cherry-pick into `release/10.x` conflicted because the version's heading differs between
+the lines. The release joins the fragments ([Releases on two lines](#releases-on-two-lines)), and from
+then on the dated section is the only record, as before. `changes/README.md` has the
+form:
+
+```markdown
+---
+section: Fixed
+packages: core, efcore
+---
+- EF Core: what happens now, where it threw before ([Guide](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/efcore.md#…), [#123](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/123)).
+```
+
+- **`section`** is the `###` subsection the lines go under, or `Intro` for a version's introductory
+  line. **`packages`** are the `package/*` label names of the packages whose changelogs get the
+  lines (`efcore-schemakit` for the SchemaKit satellite); the root changelog gets every fragment.
+- **A line worded differently for one changelog** goes in a block that starts with `[root]` or
+  `[<package>]`; the lines above the first block go to every changelog without one.
+- **Order inside a subsection** is by area, in the order below, then by issue number. `order: n` in
+  the front matter sorts a fragment as if it were issue `n`, among the others of its area.
+- `ChangelogConventionTests` reads the changelogs with the fragments joined in, so a fragment's line
+  is held to every rule below and named by its own file and line when it breaks one.
+
 A version's section of the root `CHANGELOG.md` is the GitHub release's notes, word for word, so it
 is written for someone deciding what to change before they upgrade. The package changelogs use the
 same form, with the entries that affect that package, and a package's section is its release notes
 on nuget.org and in Visual Studio: pack writes it into the nuspec in plain text, because nuget.org
 shows no Markdown, and fails when the section is missing or empty (`Directory.Build.targets`).
 
-- **The heading** is `## [x.y.z] — yyyy-mm-dd`. Write entries under the version being prepared,
-  never under `Unreleased`. The date is the tag's: set it in all six changelogs in the commit that
-  gets tagged, because no test or workflow checks it.
+- **The heading** is `## [x.y.z] — yyyy-mm-dd`. Opening a version adds the undated heading to all
+  six changelogs, never `Unreleased`. The date is the tag's: the release step sets it in all six in
+  the commit that gets tagged, because no test or workflow checks it.
 - **One optional line first**, for a version where something can break you: what kind of change it
   is, and a link to its section of [docs/migration.md](docs/migration.md).
 - **Then the sections, in this order:** `### Changed answers` (a minor only, see
@@ -290,7 +327,7 @@ the invariant literal under six cultures for every discovered type (`LiteralCult
 [docs/oracles.md](docs/oracles.md) describes the machinery around them, which lives under
 `test/oracles/`:
 
-- **Claims.** `claims.json` lists what the consumer-facing documents promise, each quoting its sentence
+- **Claims.** `claims/<document>.json` lists what the consumer-facing documents promise, each quoting its sentence
   verbatim and naming the tests that hold it. An empty `heldBy` is the worklist. A reworded document
   fails the catalogue test until the claim follows.
 - **Surface.** Every public member of the five packages is named by a claim or waived with a reason in

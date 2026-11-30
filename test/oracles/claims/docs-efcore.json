@@ -1,0 +1,1510 @@
+[
+  {
+    "id": "E01-mapped-by-convention",
+    "source": "docs/efcore.md#map-ranges-to-postgresql-columns",
+    "quote": "You don't configure value converters, comparers or column types. Every range type maps to its PostgreSQL range column, and every range set (`DateRangeSet`, `Int32RangeSet`, …) maps to the matching multirange column, by convention:",
+    "claim": "After UseValueRanges(), a property of any range type maps to its PostgreSQL range column type and a RangeSet property to the corresponding multirange column type with no per-property configuration.",
+    "oracle": "claim",
+    "surfaces": [
+      "NpgsqlValueRangesDbContextOptionsBuilderExtensions.UseValueRanges",
+      "ValueRangesTypeMappingSourcePlugin.FindMapping",
+      "ValueSetsTypeMappingSourcePlugin.FindMapping",
+      "ValueRangesOptionsExtension.ApplyServices",
+      "NpgsqlValueRangesServiceCollectionExtensions.AddEntityFrameworkNpgsqlValueRanges"
+    ],
+    "heldBy": [
+      "ModelMappingTests",
+      "NodaModelMappingTests",
+      "MappingParityTests"
+    ]
+  },
+  {
+    "id": "E02-predicates-translate-to-operators",
+    "source": "docs/efcore.md#query-ranges-with-linq",
+    "quote": "**`Contains`, `Overlaps` and `IsContainedBy`** become `@>`, `&&` and `<@`. - **`IsStrictlyLeftOf`/`RightOf`** become `<<` and `>>`. - **`DoesNotExtendLeftOf`/`RightOf`** become `&<` and `&>`. - **`IsAdjacentTo`** becomes `-|-`.",
+    "claim": "In a LINQ predicate over a range or RangeSet column, each of the eight binary predicates translates to its PostgreSQL operator and the server's rows equal the in-memory answer for every operand shape; ==/!= on a range or multirange column translates to =/<> and matches exactly the rows equal to the operand, Empty and Infinite included; RangeSet.Complement() translates to '{(,)}'::<multirange> - x and equals the in-memory complement.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Contains",
+      "RangeExtensions.Overlaps",
+      "RangeExtensions.IsContainedBy",
+      "RangeExtensions.IsStrictlyLeftOf",
+      "RangeExtensions.IsStrictlyRightOf",
+      "RangeExtensions.DoesNotExtendLeftOf",
+      "RangeExtensions.DoesNotExtendRightOf",
+      "RangeExtensions.IsAdjacentTo",
+      "*RangeSet*.Contains",
+      "*RangeSet*.Overlaps",
+      "*RangeSet*.IsAdjacentTo",
+      "*RangeSet*.op_Equality",
+      "*RangeSet*.Complement",
+      "ValueRangesMethodCallTranslatorPlugin.Translators",
+      "ValueSetsMethodCallTranslatorPlugin.Translators",
+      "ValueSetsMemberTranslatorPlugin.Translators"
+    ],
+    "heldBy": [
+      "QueryTranslationTests",
+      "ExecutedQueryTests",
+      "ShapeMatrixParityTests",
+      "NodaQueryTranslationTests",
+      "ContinuousMultirangeParityTests",
+      "DifferentialFuzzParityTests"
+    ]
+  },
+  {
+    "id": "E03-intersect-union-except-translate",
+    "source": "docs/efcore.md#query-ranges-with-linq",
+    "quote": "**`Intersect`** becomes `*`. - **`Union` and `Except`** turn both ranges into multiranges first, then use `+` and `-`. That matches the range set they return. A union of two ranges that don't touch is a real two-element multirange, never an error.",
+    "claim": "In a projection, range Intersect translates to `*`, Union to multirange `+` and Except to multirange `-`, and a disjoint Union materializes as a two-element RangeSet equal to the in-memory result.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Intersect",
+      "RangeExtensions.Union",
+      "RangeExtensions.Except"
+    ],
+    "heldBy": [
+      "QueryTranslationTests",
+      "ExecutedQueryTests",
+      "ShapeMatrixParityTests",
+      "DifferentialFuzzParityTests"
+    ]
+  },
+  {
+    "id": "E04-factories-translate-guarded",
+    "source": "docs/efcore.md#query-ranges-with-linq",
+    "quote": "**`CreateFinite`, `CreateUnboundedStart` and `CreateUnboundedEnd`** become range constructor calls inside a guard. As in memory, a start after the end gives you an empty range. Over a NULL element, such as a column of a missing child in an outer join, the range is NULL, as EF Core's own `AddDays` is.",
+    "claim": "When a factory is called on column values inside a query, it translates to a CASE-guarded range constructor and the server-built range equals what the in-memory factory builds, including Empty for inverted bounds; over a NULL element (the optional side of an outer join, or a nullable column read with .Value) it is NULL, and the SQL over required elements carries no null test.",
+    "oracle": "differential",
+    "surfaces": [
+      "*Range.CreateFinite",
+      "*Range.CreateUnboundedStart",
+      "*Range.CreateUnboundedEnd",
+      "ValueRangesQueryExpressionInterceptor.QueryCompilationStarting"
+    ],
+    "heldBy": [
+      "QueryTranslationTests",
+      "MultirangeCoverageTests",
+      "NodaQueryTranslationTests",
+      "NullOperandTranslationTests",
+      "OuterJoinProbeTests"
+    ]
+  },
+  {
+    "id": "E05-range-state-checks-translate",
+    "source": "docs/efcore.md#read-bounds-merge-ranges-and-aggregate",
+    "quote": "**`IsEmpty()`** becomes `isempty`. - **`IsUnboundedStart()`** becomes `lower_inf`. - **`IsUnboundedEnd()`** becomes `upper_inf`. - **`IsInfinity()`** becomes `lower_inf AND upper_inf`. - **`IsFinite()`** becomes `NOT lower_inf AND NOT upper_inf AND NOT isempty`.",
+    "claim": "On a range column, each of the five shape predicates translates to the stated isempty/lower_inf/upper_inf composition and matches the in-memory predicate for every shape; on a RangeSet the same checks translate to the multirange functions except IsInfinity(), which is equality against '{(,)}', so a gapped set open at both ends answers false on both sides.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.IsEmpty",
+      "RangeExtensions.IsUnboundedStart",
+      "RangeExtensions.IsUnboundedEnd",
+      "RangeExtensions.IsInfinity",
+      "RangeExtensions.IsFinite",
+      "*RangeSet*.IsInfinity",
+      "*RangeSet*.IsEmpty"
+    ],
+    "heldBy": [
+      "QueryTranslationTests",
+      "ExecutedQueryTests",
+      "RangeSetComparisonTests",
+      "DifferentialFuzzParityTests"
+    ]
+  },
+  {
+    "id": "E06-discrete-upper-compensation",
+    "source": "docs/efcore.md#read-bounds-merge-ranges-and-aggregate",
+    "quote": "So `UpperBound()` becomes `upper(x) - 1`. `UpperBoundInclusive()` becomes `NOT upper_inf(x) AND NOT isempty(x)`, and `LowerBoundInclusive()` becomes `NOT lower_inf(x) AND NOT isempty(x)`. The database always returns the same results as memory ([verified against live PostgreSQL](../README.md#verified-against-postgresql)).",
+    "claim": "For a discrete range column (int4range, int8range, daterange and the NodaTime date forms), UpperBound(), UpperBoundInclusive() and LowerBoundInclusive() projected on the server equal the in-memory closed-canonical answers.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.UpperBound",
+      "RangeExtensions.UpperBoundInclusive",
+      "RangeExtensions.LowerBound",
+      "RangeExtensions.LowerBoundInclusive"
+    ],
+    "heldBy": [
+      "QueryTranslationTests",
+      "ExecutedQueryTests",
+      "NodaTimeIntegrationTests",
+      "TimeAndYearMonthIntegrationTests",
+      "DifferentialFuzzParityTests"
+    ]
+  },
+  {
+    "id": "E07-aggregates-null-on-zero-rows",
+    "source": "docs/efcore.md#read-bounds-merge-ranges-and-aggregate",
+    "quote": "In SQL the aggregates return `NULL` for zero input rows, which is standard PostgreSQL aggregate behaviour. The in-memory `RangeAgg()` returns the empty set. `RangeIntersectAgg()` returns `null` in both.",
+    "claim": "RangeAgg over a group with zero rows is NULL on the server and RangeSet.Empty in memory; RangeIntersectAgg is null in both; for one or more rows both aggregates agree with memory.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeAggregateExtensions.RangeAgg",
+      "RangeAggregateExtensions.RangeIntersectAgg",
+      "ValueRangesAggregateMethodCallTranslatorPlugin.Translators"
+    ],
+    "heldBy": [
+      "RangeAggregateParityTests",
+      "RangeAggregateTests",
+      "ExecutedQueryTests",
+      "FilteredAggregateProbeTests"
+    ]
+  },
+  {
+    "id": "E08-inclusiveness-flags-must-be-constant",
+    "source": "docs/efcore.md#read-bounds-merge-ranges-and-aggregate",
+    "quote": "To run as SQL, the bound-inclusiveness flags of the factory methods must be compile-time constants, because they pick the bounds literal, such as `'[]'`. In practice they always are, because the flags take their default at the call site.",
+    "claim": "When a factory inside a query receives a non-constant inclusiveness flag (a column or parameter bool), translation fails with an EF exception rather than emitting a wrong bounds literal.",
+    "oracle": "exception",
+    "surfaces": [
+      "*Range.CreateFinite",
+      "*Range.CreateUnboundedStart",
+      "*Range.CreateUnboundedEnd"
+    ],
+    "heldBy": [
+      "QueryTranslationTests"
+    ]
+  },
+  {
+    "id": "E09-timestamp-kind-reinterpreted",
+    "source": "docs/efcore.md#store-timestamp-ranges",
+    "quote": "Its bounds are written as `timestamp` with `DateTimeKind.Unspecified`. A UTC `DateTime` is read as wall-clock time, not converted.",
+    "claim": "A DateTimeRange with Utc-kinded bounds round-trips through a tsrange column with the same wall-clock values (no offset shift), read back as Unspecified kind; a DateTimeOffsetRange with non-zero offsets round-trips through tstzrange as an equal range whose bounds carry +00:00; a Contains element operand of any Kind or offset matches the same rows as the in-memory Contains.",
+    "oracle": "claim",
+    "surfaces": [
+      "DateTimeRange.CreateFinite",
+      "DateTimeOffsetRange.CreateFinite",
+      "RangeExtensions.Contains"
+    ],
+    "heldBy": [
+      "RangeRoundTripTests",
+      "ProviderConversionTests",
+      "MultirangeCoverageTests",
+      "TemporalStoreTextTests",
+      "TemporalStoreParityTests"
+    ]
+  },
+  {
+    "id": "E10-maxvalue-is-infinity-but-finite",
+    "source": "docs/efcore.md#store-timestamp-ranges",
+    "quote": "So a *finite* bound of `DateTime.MaxValue` becomes an explicit `infinity` bound in the database. That is still different from an *unbounded* end (`upper_inf` stays `false`), so the shape checks behave consistently.",
+    "claim": "A Finite range ending at DateTime.MaxValue (or Instant.MaxValue) stores an `infinity` bound, reads back as Finite with MaxValue, and IsUnboundedEnd()/upper_inf is false on both sides.",
+    "oracle": "claim",
+    "surfaces": [
+      "DateTimeRange.CreateFinite",
+      "InstantRange.CreateFinite",
+      "RangeExtensions.IsUnboundedEnd"
+    ],
+    "heldBy": [
+      "RangeRoundTripTests",
+      "NodaTimeIntegrationTests",
+      "TemporalStoreTextTests",
+      "InfinityConversionsDisabledTests"
+    ]
+  },
+  {
+    "id": "E11-scaffold-maps-to-npgsqlrange",
+    "source": "docs/efcore.md#map-ranges-to-postgresql-columns",
+    "quote": "`dotnet ef dbcontext scaffold` maps range columns to `NpgsqlRange<T>`, not to these types, because the package provides no design-time services.",
+    "claim": "Neither EF plugin assembly implements IDesignTimeServices or carries a design-time services attribute naming a type of this package, so `dotnet ef dbcontext scaffold` sees only Npgsql's design-time services and emits NpgsqlRange<T> and plain arrays. (The NodaTime satellite carries Npgsql's own NodaTime DesignTimeServicesReference, written by that package's build targets.)",
+    "oracle": "claim",
+    "surfaces": [
+      "NpgsqlValueRangesDbContextOptionsBuilderExtensions.UseValueRanges"
+    ],
+    "heldBy": [
+      "MappingParityTests"
+    ]
+  },
+  {
+    "id": "E12-adjacent-dateranges-not-overlapping",
+    "source": "docs/efcore.md#reject-overlapping-rows-with-an-exclusion-constraint",
+    "quote": "`daterange` is discrete and canonical, so `[2024-01-01, 2024-01-10]` and `[2024-01-11, 2024-01-20]` are *adjacent, not overlapping*, and both are saved. That is the same distinction `IsAdjacentTo` and `Overlaps` draw in memory.",
+    "claim": "Two closed DateRanges one day apart are not Overlaps and are IsAdjacentTo in memory, and a daterange `&&` exclusion constraint over the mapped column accepts both rows while rejecting a genuinely overlapping one with 23P01, as a DbUpdateException wrapping a PostgresException that names the constraint.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Overlaps",
+      "RangeExtensions.IsAdjacentTo",
+      "DateRange.CreateFinite"
+    ],
+    "heldBy": [
+      "ExclusionConstraintTests",
+      "SchemaKitCrossTests"
+    ]
+  },
+  {
+    "id": "E13-set-columns-by-convention",
+    "source": "docs/efcore.md#store-a-value-set-in-an-array-column",
+    "quote": "The same package maps every [value set type](value-sets.md) to its native PostgreSQL array column, by convention, with nothing to configure. Versions with your own element type, such as `StringSet<AccessRight>`, are recognized automatically from the open generic type. There is no registration per element type to forget.",
+    "claim": "A property of any closed set family or any wrapper arity instantiation maps to the family's native array column type with no configuration, and the wrapper maps to the same store type as its closed sibling; plain T[]/List<T> properties keep the provider's native array mapping in the same entity and a store-type-name lookup for text[] never resolves to a set type.",
+    "oracle": "claim",
+    "surfaces": [
+      "NpgsqlValueRangesDbContextOptionsBuilderExtensions.UseValueRanges",
+      "*Set.From"
+    ],
+    "heldBy": [
+      "SetModelMappingTests",
+      "MappingParityTests",
+      "NodaModelMappingTests",
+      "NodaSetTests"
+    ]
+  },
+  {
+    "id": "E14-set-contains-is-containment",
+    "source": "docs/efcore.md#index-a-value-set-column",
+    "quote": "`Contains` runs as containment (`@>`) on purpose, rather than as `= ANY(...)`, because only containment can use a GIN index. That gives you one code path, and it can always use the index.",
+    "claim": "set.Contains(x) in a predicate translates to `column @> ARRAY[x]::<type>[]` with a typed operand for every family, and a GIN index on the column serves it; Count translates to cardinality(column) and IsEmpty to cardinality(column) = 0, agreeing with memory for canonical rows.",
+    "oracle": "claim",
+    "surfaces": [
+      "ValueSetExtensions.Contains",
+      "StringSet.Count",
+      "StringSet.IsEmpty"
+    ],
+    "heldBy": [
+      "SetQueryTranslationTests",
+      "WrapperSetTranslationTests",
+      "NodaWrapperSetTranslationTests",
+      "SetIntegrationTests",
+      "SetOperatorParityTests",
+      "DifferentialFuzzParityTests"
+    ]
+  },
+  {
+    "id": "E15-proper-subset-is-negated-converse",
+    "source": "docs/efcore.md#store-a-value-set-in-an-array-column",
+    "quote": "// b.\"Tags\" <@ @allowed AND NOT (b.\"Tags\" @> @allowed)   — the negated converse, not <>,",
+    "claim": "IsProperSubsetOf/IsProperSupersetOf translate to `<@ AND NOT @>` (and the mirror), so the server answer equals memory even when the stored row holds duplicates or non-canonical order.",
+    "oracle": "differential",
+    "surfaces": [
+      "ValueSetExtensions.IsProperSubsetOf",
+      "ValueSetExtensions.IsProperSupersetOf",
+      "ValueSetExtensions.IsSubsetOf",
+      "ValueSetExtensions.IsSupersetOf",
+      "ValueSetExtensions.Overlaps"
+    ],
+    "heldBy": [
+      "SetQueryTranslationTests",
+      "SetOperatorParityTests",
+      "DifferentialFuzzParityTests"
+    ]
+  },
+  {
+    "id": "E16-remove-preserves-canonical",
+    "source": "docs/efcore.md#store-a-value-set-in-an-array-column",
+    "quote": "**`Remove` keeps the set canonical.** `array_remove` leaves the array sorted and deduplicated, so you can combine it with anything.",
+    "claim": "set.Remove(x) translates to array_remove and composes freely (Count, equality, further operators) with results equal to memory.",
+    "oracle": "differential",
+    "surfaces": [
+      "ValueSetExtensions.Remove"
+    ],
+    "heldBy": [
+      "SetQueryTranslationTests",
+      "WrapperSetTranslationTests",
+      "WrapperArityIntegrationTests",
+      "DifferentialFuzzParityTests"
+    ]
+  },
+  {
+    "id": "E17-set-client-side-ops-fail-translation",
+    "source": "docs/efcore.md#store-a-value-set-in-an-array-column",
+    "quote": "On `StringSet` and `StringSet<TElement>` the subquery sorts by the elements' UTF-8 bytes, `convert_to(vr0.x, 'UTF8')`, where the other set types sort by the element itself.",
+    "claim": "On StringSet and StringSet<TElement>, Union, Add, Intersect and Except translate to the canonical subquery the SQL guard builds, with DISTINCT ON and ORDER BY over convert_to(x, 'UTF8') followed by the ordinality, under ==, Count and an ordering; under @>, <@, && and IsEmpty they are the bare concatenation or filter.",
+    "oracle": "claim",
+    "surfaces": [
+      "ValueSetExtensions.Intersect",
+      "ValueSetExtensions.Except",
+      "ValueSetExtensions.Add"
+    ],
+    "heldBy": [
+      "SetQueryTranslationTests",
+      "CanonicalSetTranslationTests",
+      "WrapperSetTranslationTests",
+      "CanonicalSetOperationParityTests"
+    ]
+  },
+  {
+    "id": "E18-union-derived-allowed-compositions",
+    "source": "docs/efcore.md#combine-sets-with-union",
+    "quote": "`Union`, `Add`, `Intersect` and `Except` give the deduplicated, sorted set on every set type. You can use the result anywhere: compare it, count it, group and sort by it, and store it with `ExecuteUpdate`.",
+    "claim": "A server-side Union, Add, Intersect or Except of text sets (StringSet, StringSet<TElement>), or a value derived from one, executes and equals the in-memory result wherever it is used: under Contains/Overlaps/the subset family/Remove/IsEmpty/a null test, counted, compared with == or !=, grouped by, under Distinct, ordered by, in a deduplicating set operation of two queries, among a list of several sets, materialized in the outer projection and stored by ExecuteUpdate, over rows stored canonical, out of order and twice, and through a derived table's column.",
+    "oracle": "differential",
+    "surfaces": [
+      "ValueSetExtensions.Union",
+      "ValueSetExtensions.Contains",
+      "ValueSetExtensions.Overlaps",
+      "ValueSetExtensions.IsSupersetOf",
+      "ValueSetExtensions.Remove"
+    ],
+    "heldBy": [
+      "UnionCanonicalityTests",
+      "SetQueryTranslationTests",
+      "CanonicalSetOperationParityTests",
+      "SetOperatorParityTests",
+      "DifferentialFuzzParityTests",
+      "SetCollectionContainsTests"
+    ]
+  },
+  {
+    "id": "E19-union-derived-refusals",
+    "source": "docs/efcore.md#combine-sets-with-union",
+    "quote": "A string set sorts by Unicode code point, and the bytes of UTF-8 are in that order.",
+    "claim": "For the text sets (StringSet, StringSet<TElement>), a Union, Add, Intersect or Except computed in the database over elements that UTF-16 code units and code points order apart (a supplementary character beside one in U+E000 to U+FFFF) is stored by ExecuteUpdate as the array memory builds, compared with = on the server, and every pair of strings compares in memory as its UTF-8 bytes do.",
+    "oracle": "differential",
+    "surfaces": [
+      "ValueSetExtensions.Union",
+      "ValueSetExtensions.Add",
+      "ValueSetExtensions.Intersect",
+      "ValueSetExtensions.Except"
+    ],
+    "heldBy": [
+      "CanonicalSetOperationParityTests",
+      "StringSetCodePointOrderTests",
+      "CanonicalSetTranslationTests"
+    ]
+  },
+  {
+    "id": "E20-guard-fails-closed",
+    "source": "docs/efcore.md#combine-sets-with-union",
+    "quote": "Suppose something replaces that service after `UseValueRanges()`, such as a `ReplaceService` call or another extension that replaces it rather than decorating it. Then every query with one of them running as SQL fails with PostgreSQL's `function valueranges_canonical_union_without_sql_guard(…) does not exist`, instead of running as a bare concatenation.",
+    "claim": "With the IRelationalParameterBasedSqlProcessorFactory replaced after UseValueRanges(), a query containing a server-side Union of text sets fails on the server with an undefined-function error naming valueranges_union_without_sql_guard, and Add, Intersect and Except name their own placeholders.",
+    "oracle": "exception",
+    "surfaces": [
+      "ValueSetExtensions.Union",
+      "NpgsqlValueRangesDbContextOptionsBuilderExtensions.UseValueRanges"
+    ],
+    "heldBy": [
+      "SqlGuardRegistrationTests",
+      "UnionCanonicalityTests"
+    ]
+  },
+  {
+    "id": "E21-noncanonical-rows-operators-match",
+    "source": "docs/efcore.md#rows-written-by-other-tools",
+    "quote": "Rows that other tools wrote in a non-canonical order still match every *operator* above correctly: `@>`, `<@`, `&&` and the proper-containment pairs ignore both order and duplicates. Those rows are put in canonical form when you load them.",
+    "claim": "A row stored as a non-canonical array (unsorted, duplicates) is matched by Contains/Overlaps/subset operators exactly as the normalized set would be, materializes canonical, and is not matched by `==` against the canonical set; for a row stored as {b,a,b} the server-side Count is 3 while the materialized set's Count is 2, and IsEmpty agrees on both sides.",
+    "oracle": "differential",
+    "surfaces": [
+      "ValueSetExtensions.Contains",
+      "ValueSetExtensions.Overlaps",
+      "ValueSetExtensions.IsSubsetOf",
+      "*Set.Equals",
+      "StringSet.Count",
+      "StringSet.IsEmpty"
+    ],
+    "heldBy": [
+      "SetIntegrationTests"
+    ]
+  },
+  {
+    "id": "E22-empty-set-vs-null-column",
+    "source": "docs/efcore.md#store-a-value-set-in-an-array-column",
+    "quote": "**An empty set and `NULL` stay different.** They are `{}` and `NULL` in the column. Whether the column allows `NULL` is up to the property.",
+    "claim": "Saving StringSet.Empty stores `{}` and reads back as the empty set; saving null on a nullable property stores NULL and reads back null; neither becomes the other.",
+    "oracle": "claim",
+    "surfaces": [
+      "StringSet.Empty",
+      "*Set.Empty"
+    ],
+    "heldBy": [
+      "SetIntegrationTests",
+      "JsonColumnTests"
+    ]
+  },
+  {
+    "id": "E23-yearmonthset-first-of-month",
+    "source": "docs/efcore.md#store-a-value-set-in-an-array-column",
+    "quote": "**The NodaTime package adds five set types.** The same `UseValueRangesNodaTime()` call registers them. `YearMonthSet` stores first-of-month dates, and reading checks that each date is the first of its month, exactly like `YearMonthRange`.",
+    "claim": "A YearMonthSet stores a date[] of first-of-month dates, Contains(yearMonth) translates against DATE 'yyyy-MM-01', and a stored non-first-of-month date throws on read rather than shifting to its month.",
+    "oracle": "claim",
+    "surfaces": [
+      "YearMonthSet.From",
+      "ValueSetExtensions.Contains",
+      "NpgsqlValueRangesNodaTimeDbContextOptionsBuilderExtensions.UseValueRangesNodaTime"
+    ],
+    "heldBy": [
+      "NodaSetTests",
+      "SetIntegrationTests",
+      "NodaWrapperSetTranslationTests"
+    ]
+  },
+  {
+    "id": "E24-json-document-holds-store-text",
+    "source": "docs/efcore.md#put-a-range-or-set-inside-a-json-column",
+    "quote": "**The document holds the column's text, not the API's JSON.** Each property is written as the text of its PostgreSQL store type. A query that reaches into the document casts it to that type, so the operators run exactly as on a plain column:",
+    "claim": "Inside a ToJson() complex or owned type, a range is stored as its range literal, a RangeSet as its multirange literal and a value set as its array literal (`\"{a,b}\"`), and a query reaching into the document casts that text to the store type so operators translate as on a plain column.",
+    "oracle": "claim",
+    "surfaces": [
+      "*Range.ToString",
+      "*RangeSet*.ToString",
+      "*Set.ToString",
+      "RangeExtensions.Contains",
+      "LiteralJsonValueReaderWriter.*",
+      "YearMonthRangeJsonValueReaderWriter.*",
+      "YearMonthRangeSetJsonValueReaderWriter.*",
+      "YearMonthSetJsonValueReaderWriter.*"
+    ],
+    "heldBy": [
+      "JsonColumnTests",
+      "TemporalStoreTextTests"
+    ]
+  },
+  {
+    "id": "E25-json-document-temporal-truncation",
+    "source": "docs/efcore.md#put-a-range-or-set-inside-a-json-column",
+    "quote": "the store's microsecond, truncated toward 2000-01-01 as Npgsql truncates a parameter",
+    "claim": "A temporal range or set written into a JSON document or SQL literal holds each value truncated to the microsecond toward 2000-01-01 and spells DateTime/DateTimeOffset/DateOnly/Instant/LocalDate/LocalDateTime extremes as -infinity/infinity, so the document, a column, a parameter and a constant compare equal on the server; NodaTime nanosecond bounds are truncated identically in a column, a document and an inlined constant.",
+    "oracle": "differential",
+    "surfaces": [
+      "DateTimeRange.CreateFinite",
+      "DateTimeOffsetRange.CreateFinite",
+      "InstantRange.CreateFinite",
+      "DateTimeSet.From",
+      "InstantSet.From"
+    ],
+    "heldBy": [
+      "TemporalStoreParityTests",
+      "TemporalStoreTextTests",
+      "InfinityConversionsDisabledTests",
+      "NodaTimeIntegrationTests"
+    ]
+  },
+  {
+    "id": "E26-executeupdate-set-in-json-refused",
+    "source": "docs/efcore.md#put-a-range-or-set-inside-a-json-column",
+    "quote": "**refused** — EF Core would write it with `to_jsonb`, a JSON array the document cannot hold, and the row would no longer load.",
+    "claim": "ExecuteUpdate setting a value set property inside a JSON document throws before execution (via join, EF.Property or nested complex type alike) and the row still loads afterwards, while ExecuteUpdate of a range, a multirange or the whole JSON property succeeds and reads back.",
+    "oracle": "exception",
+    "surfaces": [
+      "*Set.From",
+      "*Range.CreateFinite"
+    ],
+    "heldBy": [
+      "ExecuteUpdateJsonTests",
+      "ExecuteUpdateGuardTests"
+    ]
+  },
+  {
+    "id": "E27-executeupdate-null-fails",
+    "source": "docs/efcore.md#put-a-range-or-set-inside-a-json-column",
+    "quote": "fails for every type — a range or multirange in Npgsql (`42804`, the untyped `NULL` in `to_jsonb(NULL)`); a value set is refused before it reaches Npgsql, for the same reason. Set it to `null` with `SaveChanges`, or replace the whole JSON property",
+    "claim": "ExecuteUpdate setting a range, temporal range or multirange property inside a JSON document to null fails with PostgreSQL error 42804; a value set property set to null (constant or parameter) is refused by the plugin with InvalidOperationException before reaching Npgsql, with a message of its own naming the untyped NULL rather than the JSON array, and one that may be null is refused for the JSON array; the row still loads afterwards, and SaveChanges or replacing the whole JSON property writes the null.",
+    "oracle": "exception",
+    "surfaces": [
+      "*Range.Empty",
+      "*Set.Empty"
+    ],
+    "heldBy": [
+      "ExecuteUpdateJsonTests",
+      "ExecuteUpdateGuardTests"
+    ]
+  },
+  {
+    "id": "E28-timerange-custom-type-full-translation",
+    "source": "docs/efcore.md#timerange-and-the-custom-timerange-type",
+    "quote": "Everything else works on its own. All of PostgreSQL's range and multirange operators, functions and aggregates are polymorphic (`anyrange`/`anymultirange`). So every LINQ query runs as SQL on the custom type exactly as on the built-in ones ([verified against live PostgreSQL](../README.md#verified-against-postgresql)).",
+    "claim": "With HasPostgresRange(\"timerange\",\"time\") and EnableUnmappedTypes(), a TimeRange column round-trips every shape, a TimeRangeSet maps to timemultirange, and operators, bound accessors and RangeAgg agree with memory.",
+    "oracle": "differential",
+    "surfaces": [
+      "TimeRange.CreateFinite",
+      "RangeExtensions.Contains",
+      "RangeExtensions.Overlaps",
+      "RangeAggregateExtensions.RangeAgg"
+    ],
+    "heldBy": [
+      "TimeAndYearMonthIntegrationTests",
+      "QueryTranslationTests",
+      "ModelMappingTests"
+    ]
+  },
+  {
+    "id": "E29-yearmonthrange-month-aligned-storage",
+    "source": "docs/efcore.md#store-a-yearmonthrange",
+    "quote": "Reading checks month alignment. A `daterange` that covers part of a month fails loudly, instead of silently shifting the boundaries.",
+    "claim": "A YearMonthRange column is stored as a daterange from first-of-start-month to first-of-month-after-end (exclusive), every operator and bound accessor agrees with memory, and reading a daterange whose bounds are not month-aligned throws.",
+    "oracle": "claim",
+    "surfaces": [
+      "YearMonthRange.CreateFinite",
+      "RangeExtensions.UpperBound",
+      "RangeExtensions.Contains"
+    ],
+    "heldBy": [
+      "TimeAndYearMonthIntegrationTests",
+      "NodaQueryTranslationTests"
+    ]
+  },
+  {
+    "id": "E30-yearmonthrange-column-factory-fails",
+    "source": "docs/efcore.md#store-a-yearmonthrange",
+    "quote": "Months are coarser than the `date` type underneath, so the `CreateFinite`/`CreateUnbounded*` factories can't build a range *in SQL from column values*. Constant and parameter ranges work as usual. A factory call that depends on a column fails translation with a clear error.",
+    "claim": "A YearMonthRange factory over constants inside a query is evaluated client-side and rendered as a month-aligned daterange literal, while a factory over a column value fails translation with InvalidOperationException.",
+    "oracle": "exception",
+    "surfaces": [
+      "YearMonthRange.CreateFinite",
+      "YearMonthRange.CreateUnboundedEnd",
+      "YearMonthRange.CreateUnboundedStart"
+    ],
+    "heldBy": [
+      "NodaQueryTranslationTests",
+      "TranslationSupportProbeTests"
+    ]
+  },
+  {
+    "id": "E31-range-client-side-only-operations",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "**Runs in memory only.** These compute the right answer in memory. In a predicate they fail translation, and in the final projection EF runs them in memory instead:",
+    "claim": "Length (on every range type but Int32Range and Int64Range), Values(), Values(step), Split, Clamp (on a DateTimeRange with a DateTime stored as timestamp with time zone, which GREATEST and LEAST would compare through the session's time zone), Shift, Expand, ToInt32Set() and the other conversions from a RangeSet to a value set, the set indexer and Compare on RangeLowerBoundComparer, RangeSet.LowerBoundComparer and any IComparer of ranges or sets (decided by the operands, so also a comparer declared over IRange<T>, the non-generic IComparer and a comparer of value sets), and any other Compare(x, y) over ranges or sets (a static one, or one on a class that is no comparer, running the method called rather than IComparer<T>.Compare) each throw an EF translation exception inside a Where (an OrderBy for the comparer) and evaluate on the client with the in-memory answer inside a Select.",
+    "oracle": "exception",
+    "surfaces": [
+      "*Range.Length",
+      "*Range.Values",
+      "*Range.Split",
+      "RangeExtensions.Clamp",
+      "*Range.Shift",
+      "*Range.Expand",
+      "ValueSetRangeExtensions.ToInt32Set",
+      "StringSet.Item",
+      "RangeLowerBoundComparer.Compare"
+    ],
+    "heldBy": [
+      "ClientSideOnlyTranslationTests",
+      "ClientSideOnlyProjectionTests",
+      "TranslationSupportProbeTests",
+      "LowerBoundComparerQueryTests"
+    ]
+  },
+  {
+    "id": "E36-captured-set-collection-contains",
+    "source": "docs/efcore.md#match-a-column-against-a-list-of-sets",
+    "quote": "Each set in your list goes to PostgreSQL as its own parameter, and `Contains` runs as `IN`. `IN` compares the column with each set in turn. Every set is stored deduplicated and sorted, so you get exactly the rows whose set equals one in your list, the same rows as in memory. This works for a list, an array or any other collection you capture, and for every set type. `Any` and `Count` over the list read the sets from `VALUES`.",
+    "claim": "For every value set family (closed, wrapper arity and NodaTime), wanted.Contains(column) over a captured array, List or IEnumerable of sets translates to column IN (@p1, @p2, …) — one parameter per set — and returns exactly the rows the same expression selects in memory, as does its negation and Any/Count over the collection (read from VALUES); EF.Parameter(wanted) throws InvalidOperationException in translation naming the remedy, EF.Constant and a context set to ParameterTranslationMode.Constant keep their literals, and Contains of a server-side Union stays refused.",
+    "oracle": "differential",
+    "surfaces": [
+      "ValueRangesQueryExpressionInterceptor.QueryCompilationStarting"
+    ],
+    "heldBy": [
+      "SetCollectionContainsTests",
+      "SetCollectionTranslationTests",
+      "CapturedCollectionProbeTests"
+    ]
+  },
+  {
+    "id": "E37-captured-range-collection-contains",
+    "source": "docs/efcore.md#match-a-column-against-a-list-of-ranges",
+    "quote": "Each range in your list goes to PostgreSQL as its own parameter, and `Contains` runs as `IN`. You get exactly the rows whose range equals one in your list, the same rows as in memory. This works for a list, an array or any other collection you capture, and for every range type, `TimeRange` and the NodaTime ranges included.",
+    "claim": "For every range family (the six BCL ranges, TimeRange and the four NodaTime ranges), wanted.Contains(column) over a captured array, List or IEnumerable of ranges translates to column IN (@p1, @p2, …) — one parameter per range — and returns exactly the rows the same expression selects in memory, as does its negation; EF.Parameter(wanted).Contains(column) throws InvalidOperationException in translation naming the remedy; a captured collection of RangeSet values still binds as one multirange-array parameter and answers as in memory.",
+    "oracle": "differential",
+    "surfaces": [
+      "ValueRangesQueryExpressionInterceptor.QueryCompilationStarting"
+    ],
+    "heldBy": [
+      "RangeCollectionContainsTests",
+      "RangeCollectionTranslationTests",
+      "CapturedCollectionProbeTests"
+    ]
+  },
+  {
+    "id": "E38-captured-range-collection-any-count",
+    "source": "docs/efcore.md#match-a-column-against-a-list-of-ranges",
+    "quote": "`Any` and `Count` over the list read the ranges from `VALUES`, so overlapping, adjacent, duplicate and empty ranges stay what they are. An empty list matches nothing: `Contains` is `false`, `Any` with a condition is `false` and `Count` with a condition is `0`.",
+    "claim": "For every range family, Any and Count with a predicate over a captured array, List, HashSet or IEnumerable of ranges — alone or beside a Contains — read the collection from VALUES, one parameter per range, and return the in-memory answer for lists holding overlapping, adjacent, duplicate or empty ranges and for Any(w => w == column); an empty collection gives false and 0; EF.Parameter(wanted) throws InvalidOperationException in translation naming the remedy; EF.Constant keeps its literals and answers alike.",
+    "oracle": "differential",
+    "surfaces": [
+      "ValueRangesQueryExpressionInterceptor.QueryCompilationStarting"
+    ],
+    "heldBy": [
+      "RangeCollectionContainsTests",
+      "RangeCollectionTranslationTests",
+      "CapturedCollectionProbeTests"
+    ]
+  },
+  {
+    "id": "E39-timerange-type-created-by-migrations",
+    "source": "docs/efcore.md#timerange-and-the-custom-timerange-type",
+    "quote": "// 1. The database needs the type — this generates // CREATE TYPE timerange AS RANGE (SUBTYPE = time) in your migrations // (PostgreSQL auto-creates timemultirange alongside it): modelBuilder.HasPostgresRange(\"timerange\", \"time\");",
+    "claim": "With HasPostgresRange(\"timerange\", \"time\") and UseValueRanges(), the migration `dotnet ef migrations add` scaffolds carries the timerange annotation and its SQL runs CREATE TYPE timerange AS RANGE (subtype = time) ahead of the CREATE TABLE that declares the TimeRange column as timerange and the TimeRangeSet column as timemultirange; after EnsureCreated, pg_type holds the range type timerange over time without time zone, its multirange timemultirange, and the two columns are of those types.",
+    "oracle": "claim",
+    "surfaces": [
+      "NpgsqlValueRangesDbContextOptionsBuilderExtensions.UseValueRanges",
+      "TimeRange.CreateFinite"
+    ],
+    "heldBy": [
+      "MigrationScaffoldTests",
+      "CustomRangeCatalogueTests"
+    ]
+  },
+  {
+    "id": "E40-complexindexes-accepts-mapped-range-columns",
+    "source": "docs/efcore.md#reject-overlapping-rows-with-an-exclusion-constraint",
+    "quote": "declares one from your model, over any range or range set column this package maps.",
+    "claim": "A model that declares CodoMetis.EFCore.SchemaKit.PostgreSQL exclusion constraints (pg.Equal(key).Overlaps(column), the typed form of CodoMetis.ValueRanges.EFCore.PostgreSQL.SchemaKit) over a DateRange, a DateRangeSet (datemultirange) and a TimeRange (timerange) column mapped by this package renders EXCLUDE USING gist (\"RoomId\" WITH =, \"<column>\" WITH &&) for each in the create script, on PostgreSQL 16 and 18, with UseSchemaKit() beside UseValueRanges() inside UseNpgsql.",
+    "oracle": "claim",
+    "surfaces": [
+      "NpgsqlValueRangesDbContextOptionsBuilderExtensions.UseValueRanges",
+      "DateRange.CreateFinite",
+      "TimeRange.CreateFinite",
+      "ExclusionDraftOverlaps.Overlaps"
+    ],
+    "heldBy": [
+      "SchemaKitCrossTests"
+    ]
+  },
+  {
+    "id": "E41-overlap-rejected-as-23p01",
+    "source": "docs/efcore.md#reject-overlapping-rows-with-an-exclusion-constraint",
+    "quote": "Now a second booking for the same room whose `Period` overlaps an existing one fails. PostgreSQL raises `23P01` (`exclusion_violation`), and you get a `DbUpdateException` wrapping a `PostgresException` that names the constraint.",
+    "claim": "A row whose DateRange, DateRangeSet or TimeRange overlaps an existing row's for the same key fails SaveChanges with a DbUpdateException wrapping a PostgresException of SqlState 23P01 whose ConstraintName is the constraint over that column, for an exclusion constraint (raw SQL on PostgreSQL 17, SchemaKit on 16 and 18); rows for another key and adjacent rows are saved, and the rejected row is not.",
+    "oracle": "exception",
+    "surfaces": [
+      "NpgsqlValueRangesDbContextOptionsBuilderExtensions.UseValueRanges",
+      "DateRange.CreateFinite",
+      "TimeRange.CreateFinite"
+    ],
+    "heldBy": [
+      "SchemaKitCrossTests",
+      "ExclusionConstraintTests"
+    ]
+  },
+  {
+    "id": "E42-ensurecreated-skips-exclusion-constraints",
+    "source": "docs/efcore.md#reject-overlapping-rows-with-an-exclusion-constraint",
+    "quote": "**Without `UseSchemaKit()` the model is rejected.** Declaring a constraint throws when the model is built (`InvalidOperationException`), and the message names `UseSchemaKit()`.",
+    "claim": "A context that declares a SchemaKit exclusion constraint over a column this package maps without UseSchemaKit() on its options throws InvalidOperationException naming UseSchemaKit() when its model is built, before any server is reached.",
+    "oracle": "exception",
+    "surfaces": [
+      "NpgsqlValueRangesDbContextOptionsBuilderExtensions.UseValueRanges"
+    ],
+    "heldBy": [
+      "SchemaKitCrossTests"
+    ]
+  },
+  {
+    "id": "E43-gist-index-serves-range-operators",
+    "source": "docs/efcore.md#indexing-a-range-column-and-preventing-overlaps",
+    "quote": "The index serves `&&`, `@>`, `<@` and the positional operators.",
+    "claim": "A GiST index over a daterange (HasIndex().HasMethod(\"gist\")), a datemultirange or a timerange column (SchemaKit's pg.Gist) is chosen by the planner, with sequential scans off, for &&, @>, <@, <<, >>, &<, &> and -|- against an operand of the column's type, and Overlaps over the mapped column translates to && and returns the overlapping rows.",
+    "oracle": "claim",
+    "surfaces": [
+      "NpgsqlValueRangesDbContextOptionsBuilderExtensions.UseValueRanges",
+      "RangeExtensions.Overlaps"
+    ],
+    "heldBy": [
+      "SchemaKitCrossTests"
+    ]
+  },
+  {
+    "id": "E44-date-extremes-adjacent-to-nothing-in-sql",
+    "source": "docs/efcore.md#store-timestamp-ranges",
+    "quote": "**A date at the extreme is adjacent to nothing in the database.** Npgsql also writes `DateOnly.MinValue` and `MaxValue`, and `LocalDate.MinIsoValue` and `MaxIsoValue`, as `-infinity` and `infinity`, and no date is next to those. So `IsAdjacentTo` returns `false` in SQL for `[0001-01-01,0001-01-01]` and `[0001-01-02,)`, and `true` in memory, where 0001-01-01 is a day like any other. One day inside the extremes the two sides agree. If you set `Npgsql.DisableDateTimeInfinityConversions`, the extremes stay dates and the two sides agree there too.",
+    "claim": "With Npgsql's infinity conversions on, a DateRange or LocalDateRange bounded at an extreme is adjacent to its neighbour in memory and not on the server (as a literal, a parameter and through EF Core), one day inside the extremes both agree, and with Npgsql.DisableDateTimeInfinityConversions set both agree at the extremes too.",
+    "oracle": "claim",
+    "surfaces": [
+      "RangeExtensions.IsAdjacentTo",
+      "*RangeSet*.IsAdjacentTo"
+    ],
+    "heldBy": [
+      "DomainBoundaryDivergenceTests",
+      "InfinityConversionsDisabledTests",
+      "DifferentialFuzzParityTests"
+    ]
+  },
+  {
+    "id": "E45-compareto-runs-as-comparison-operator",
+    "source": "docs/efcore.md#query-ranges-with-linq",
+    "quote": "**`CompareTo` against 0** becomes `<`, `<=`, `>`, `>=` or `=`, for a range and a multirange, in the order `OrderBy` sorts by",
+    "claim": "A range or multirange CompareTo compared with 0 in a predicate translates to <, <=, >, >= or = between the operands, OrderBy on a range or multirange column translates to ORDER BY the column, and the rows returned match the same predicate and sort in memory, including for a null operand or a NULL column, which compare as Comparer<T>.Default orders a null (where SQL's col > NULL alone returns no rows).",
+    "oracle": "differential",
+    "surfaces": [
+      "*Range.CompareTo",
+      "*RangeSet*.CompareTo"
+    ],
+    "heldBy": [
+      "QueryTranslationTests",
+      "RangeOrderParityTests"
+    ]
+  },
+  {
+    "id": "E45-gap-and-gaps-translate",
+    "source": "docs/efcore.md#read-bounds-merge-ranges-and-aggregate",
+    "quote": "**`Gap`** becomes `range_merge` of the hull minus both ranges, computed on multiranges.",
+    "claim": "Range Gap translates to range_merge((multirange(range_merge(a, b)) - multirange(a)) - multirange(b)), RangeSet.Gaps() to multirange(range_merge(x)) - x and Gaps(window) to multirange(window) - x, and each returns the in-memory answer for every shape pair, in a projection and in a predicate.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Gap",
+      "*RangeSet*.Gaps"
+    ],
+    "heldBy": [
+      "QueryTranslationTests",
+      "ExecutedQueryTests",
+      "ShapeMatrixParityTests"
+    ]
+  },
+  {
+    "id": "E46-range-with-multirange-operand-translates",
+    "source": "docs/efcore.md#query-ranges-with-linq",
+    "quote": "Since 10.0.0 they also work on a range with a multirange on the other side, as the operator with the range on the left",
+    "claim": "Contains, IsContainedBy, Overlaps, IsStrictlyLeftOf, IsStrictlyRightOf, DoesNotExtendRightOf, DoesNotExtendLeftOf and IsAdjacentTo called on a range column with a multirange column or parameter translate to @>, <@, &&, <<, >>, &<, &> and -|- with the range on the left and no multirange lift, for core and NodaTime types; RangeSet.IsContainedBy translates to <@ with the multirange on the left.",
+    "oracle": "claim",
+    "surfaces": [
+      "RangeExtensions.Contains",
+      "RangeExtensions.IsContainedBy",
+      "RangeExtensions.Overlaps",
+      "RangeExtensions.IsStrictlyLeftOf",
+      "RangeExtensions.IsStrictlyRightOf",
+      "RangeExtensions.DoesNotExtendRightOf",
+      "RangeExtensions.DoesNotExtendLeftOf",
+      "RangeExtensions.IsAdjacentTo",
+      "*RangeSet*.IsContainedBy"
+    ],
+    "heldBy": [
+      "QueryTranslationTests",
+      "NodaQueryTranslationTests"
+    ]
+  },
+  {
+    "id": "E47-multirange-aggregates-translate",
+    "source": "docs/efcore.md#read-bounds-merge-ranges-and-aggregate",
+    "quote": "// range_agg(b.\"BlockedDays\") / range_intersect_agg(b.\"BlockedDays\") over a multirange column",
+    "claim": "RangeAgg and RangeIntersectAgg over a multirange column inside a GroupBy projection translate to range_agg and range_intersect_agg over the column with the multirange mapping on both sides, for core and NodaTime types, and return what memory returns for every group.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeAggregateExtensions.RangeAgg",
+      "RangeAggregateExtensions.RangeIntersectAgg"
+    ],
+    "heldBy": [
+      "QueryTranslationTests",
+      "NodaQueryTranslationTests",
+      "RangeAggregateParityTests"
+    ]
+  },
+  {
+    "id": "E53-ensurecreated-with-complexindexes-registration",
+    "source": "docs/efcore.md#reject-overlapping-rows-with-an-exclusion-constraint",
+    "quote": "**`EnsureCreated()` creates the constraint too**, as a migration does.",
+    "claim": "With UseSchemaKit() on the options, EnsureCreated() creates the declared exclusion constraints: an overlapping row in each of the three columns is then rejected with 23P01 naming its constraint, and adjacent rows and rows for another key are saved.",
+    "oracle": "claim",
+    "surfaces": [
+      "NpgsqlValueRangesDbContextOptionsBuilderExtensions.UseValueRanges"
+    ],
+    "heldBy": [
+      "SchemaKitCrossTests"
+    ]
+  },
+  {
+    "id": "E54-float8range-custom-type-setup",
+    "source": "docs/efcore.md#custom-range-types",
+    "quote": "All three also need `EnableUnmappedTypes()` on the Npgsql data source, so Npgsql can send a type it doesn't know by name. The value sets need nothing extra: `Float64Set` is a native `double precision[]` column, and `Float32Set` a native `real[]` column.",
+    "claim": "With HasPostgresRange(\"float8range\", \"double precision\") and EnableUnmappedTypes(), Float64Range maps to float8range, Float64RangeSet to float8multirange and Float64Set and Float64Set<T> to double precision[]; every shape round-trips and the range operators agree with memory. Likewise HasPostgresRange(\"float4range\", \"real\") maps Float32Range to float4range, Float32RangeSet to float4multirange and Float32Set and Float32Set<T> to real[].",
+    "oracle": "claim",
+    "surfaces": [
+      "NpgsqlValueRangesDbContextOptionsBuilderExtensions.UseValueRanges",
+      "Float64Range.CreateFinite",
+      "Float64Set.From",
+      "Float32Range.CreateFinite",
+      "Float32Set.From"
+    ],
+    "heldBy": [
+      "CustomRangeCatalogueTests",
+      "DifferentialFuzzParityTests",
+      "Float32TranslationTests",
+      "Float64TranslationTests",
+      "ShapeMatrixParityTests"
+    ]
+  },
+  {
+    "id": "E55-float8range-no-subtype-diff",
+    "source": "docs/efcore.md#float64range-and-the-custom-float8range-type",
+    "quote": "**Leave out `subtype_diff`.** The usual `subtype_diff = float8mi` overflows when PostgreSQL builds a GiST index over very large values, and the insert or `CREATE INDEX` fails (`22003`). Without it, the index builds and serves the range operators.",
+    "claim": "The migration for HasPostgresRange(\"float8range\", \"double precision\") creates float8range with no subtype_diff (annotation 'double precision,,,,', pg_range.rngsubdiff '-'); a GiST index over [-MaxValue, MaxValue] ranges builds and answers @> with it, while a type declared with subtype_diff = float8mi fails with 22003.",
+    "oracle": "claim",
+    "surfaces": [
+      "NpgsqlValueRangesDbContextOptionsBuilderExtensions.UseValueRanges",
+      "Float64Range.CreateFinite"
+    ],
+    "heldBy": [
+      "Float64TranslationTests",
+      "CustomRangeCatalogueTests",
+      "FloatDomainParityTests"
+    ]
+  },
+  {
+    "id": "E56-float-constant-exact-typed",
+    "source": "docs/efcore.md#float64range-and-the-custom-float8range-type",
+    "quote": "A constant you write in the query, such as `r.Score.Contains(0.5)`, is sent as `'0.5'::double precision`, the exact `double` you wrote.",
+    "claim": "A double constant operand of Contains on a Float64Range or Float64Set column is inlined as the float8out text cast to double precision, so 2^-25 is '2.9802322387695312e-08'::double precision and matches a stored 2^-25; .NET's shortest text for it is the double below.",
+    "oracle": "claim",
+    "surfaces": [
+      "RangeExtensions.Contains",
+      "ValueSetExtensions.Contains",
+      "ValueRangesMethodCallTranslatorPlugin.Translators"
+    ],
+    "heldBy": [
+      "Float64TranslationTests",
+      "FloatDomainParityTests",
+      "DifferentialFuzzParityTests"
+    ]
+  },
+  {
+    "id": "E57-float-text-is-postgres",
+    "source": "docs/efcore.md#float64range-and-the-custom-float8range-type",
+    "quote": "**The text is PostgreSQL's.** `ToString()`, a SQL literal and JSON all print a `double` the way PostgreSQL does, so `1e23` is `9.999999999999999e+22` and `1e15` is `1e+15`.",
+    "claim": "Float64Range and Float64Set format a double exactly as float8out does at extra_float_digits 1, for 20,000 sampled doubles including 2^-25 and 2^-958 (which .NET's own shortest form does not read back), in ToString, the SQL literal and the JSON array.",
+    "oracle": "differential",
+    "surfaces": [
+      "Float64Range.FormatValue",
+      "Float64Set.FormatValue"
+    ],
+    "heldBy": [
+      "FloatDomainParityTests",
+      "Float64DomainTests",
+      "Float64TranslationTests"
+    ]
+  },
+  {
+    "id": "E58-float4-text-is-postgres",
+    "source": "docs/efcore.md#float64range-and-the-custom-float8range-type",
+    "quote": "A `float` prints as `real` does: `1e6f` is `1e+06`, and `0.1f` is `0.1`, never the `0.10000000149011612` of the same value as a `double`.",
+    "claim": "Float32Range and Float32Set format a float exactly as float4out does at extra_float_digits 1, for 20,000 sampled floats, in ToString, the SQL literal ('0.1'::real, ARRAY['0.1','1e+06']::real[]) and JSON; with the float formatted through double the text sweep fails.",
+    "oracle": "differential",
+    "surfaces": [
+      "Float32Range.FormatValue",
+      "Float32Set.FormatValue"
+    ],
+    "heldBy": [
+      "FloatDomainParityTests",
+      "Float32DomainTests",
+      "Float32TranslationTests"
+    ]
+  },
+  {
+    "id": "E59-float4range-no-diff-possible",
+    "source": "docs/efcore.md#float64range-and-the-custom-float8range-type",
+    "quote": "Create it with `HasPostgresRange(\"float4range\", \"real\")`. There is no `subtype_diff` to leave out: `float4mi` returns `real`, and PostgreSQL accepts only a function that returns `double precision`.",
+    "claim": "The migration for HasPostgresRange(\"float4range\", \"real\") carries the annotation 'real,,,,' and creates float4range over real with no subtype_diff (pg_range.rngsubdiff '-'), with float4multirange beside it; every shape pair and the algebra agree with memory.",
+    "oracle": "claim",
+    "surfaces": [
+      "NpgsqlValueRangesDbContextOptionsBuilderExtensions.UseValueRanges",
+      "Float32Range.CreateFinite"
+    ],
+    "heldBy": [
+      "Float32TranslationTests",
+      "CustomRangeCatalogueTests",
+      "ShapeMatrixParityTests"
+    ]
+  },
+  {
+    "id": "E60-float-query-over-foreign-nan-answers-in-postgres-order",
+    "source": "docs/efcore.md#keep-nan-and-infinity-out-of-a-float-column",
+    "quote": "The finite-only rule covers every value your code creates, binds or loads. It can't cover a row that another tool writes into the same column. A query that runs in the database over such a row answers in PostgreSQL's order, where `NaN` sorts above every number, and only loading the entity throws:",
+    "claim": "Over rows written in SQL, without constraints: Where(r => r.Range.Contains(1e308)) returns the row holding [0,NaN); a range containing a NaN double column returns its row; Select(r => r.Set.Count) over {1,NaN} returns 2; loading the [0,NaN) row throws ArgumentException ('finite numbers only').",
+    "oracle": "claim",
+    "surfaces": [
+      "RangeExtensions.Contains",
+      "Float64Set.Count",
+      "Float64Range.CreateFinite"
+    ],
+    "heldBy": [
+      "FloatCheckConstraintTests"
+    ]
+  },
+  {
+    "id": "E61-float-check-constraints-refuse-nonfinite",
+    "source": "docs/efcore.md#keep-nan-and-infinity-out-of-a-float-column",
+    "quote": "The same three expressions work for `float4range`, `float4multirange` and `real[]`. For a range, multirange or array column, they reject `NaN`, `Infinity` and `-Infinity` and accept every finite value, an unbounded side, the empty range and `NULL`.",
+    "claim": "The three HasCheckConstraint expressions read from the guide's code block, created by EnsureCreated on float8range, float8multirange, double precision[], float4range, float4multirange and real[] columns, refuse every NaN and +/-Infinity literal of the corpus with 23514 (including a multirange whose infinity is an inner bound beside an unbounded side, which a bounds check passes) and store finite, unbounded, empty and NULL values.",
+    "oracle": "claim",
+    "surfaces": [
+      "NpgsqlValueRangesDbContextOptionsBuilderExtensions.UseValueRanges",
+      "Float64Range.CreateFinite",
+      "Float32Range.CreateFinite",
+      "Float64Set.From"
+    ],
+    "heldBy": [
+      "FloatCheckConstraintTests"
+    ]
+  },
+  {
+    "id": "E62-timerange-stored-2400-fails-to-load",
+    "source": "docs/efcore.md#timerange-and-the-custom-timerange-type",
+    "quote": "**A stored `24:00:00` bound fails to load.** If another tool wrote one, such as `[22:00,24:00)`, loading the row throws `ArgumentOutOfRangeException` from Npgsql's `time` read, and so does a query that selects the bound. Rewrite such rows to an unbounded end: `UPDATE … SET hours = timerange(lower(hours), NULL)`.",
+    "claim": "A timerange row holding a 24:00:00 bound throws ArgumentOutOfRangeException when it loads and when its bound is projected; rewritten with timerange(lower(x), NULL) it loads as an unbounded end.",
+    "oracle": "exception",
+    "surfaces": [
+      "TimeRange.CreateUnboundedEnd",
+      "RangeExtensions.UpperBound"
+    ],
+    "heldBy": [
+      "TimeAndYearMonthIntegrationTests"
+    ]
+  },
+  {
+    "id": "E63-yearmonthrange-exclusive-infinity-fails-to-load",
+    "source": "docs/efcore.md#rows-written-by-other-tools",
+    "quote": "A `YearMonthRange` column can't load the exclusive form at all. `[2026-01-01,infinity)` holds every day up to 9999-12-30, which ends part-way through a month, so the query throws `InvalidOperationException`, as it does for any range that covers part of a month.",
+    "claim": "A YearMonthRange column holding daterange [x,infinity) or (-infinity,x) throws InvalidOperationException naming the partial month when loaded, while [x,infinity] loads as [x-month,9999-12], [-infinity,x) as [-9998-01, month before x] and an absent bound as an unbounded side.",
+    "oracle": "exception",
+    "surfaces": [
+      "YearMonthRange.CreateFinite",
+      "NodaTimeInteropExtensions.ToYearMonthRange"
+    ],
+    "heldBy": [
+      "TimeAndYearMonthIntegrationTests"
+    ]
+  },
+  {
+    "id": "E64-native-temporal-key-over-mapped-columns",
+    "source": "docs/efcore.md#reject-overlapping-rows-with-npgsqls-temporal-keys-postgresql-18",
+    "quote": "On EF Core 11, Npgsql declares temporal keys itself, and every range and multirange column this package maps works as the period.",
+    "claim": "HasKey(…).WithoutOverlaps() with SetPostgresVersion(18, 0) over a DateRange, a DateRangeSet, a TimeRange (custom timerange) and a YearMonthRange column renders PRIMARY KEY (\"RoomId\", \"Period\" WITHOUT OVERLAPS) in the create script and creates it with EnsureCreated on PostgreSQL 18, which pg_get_constraintdef reads back verbatim; for every discovered range type and its RangeSet, the resolved mapping implements INpgsqlRangeTypeMapping and the model passes Npgsql's validation.",
+    "oracle": "claim",
+    "surfaces": [
+      "NpgsqlValueRangesDbContextOptionsBuilderExtensions.UseValueRanges",
+      "NpgsqlValueRangesNodaTimeDbContextOptionsBuilderExtensions.UseValueRangesNodaTime",
+      "DateRange.CreateFinite",
+      "TimeRange.CreateFinite",
+      "YearMonthRange.CreateFinite",
+      "*RangeSet*.From"
+    ],
+    "heldBy": [
+      "NativeTemporalKeyTests"
+    ]
+  },
+  {
+    "id": "E65-native-temporal-key-rejects-overlap",
+    "source": "docs/efcore.md#reject-overlapping-rows-with-npgsqls-temporal-keys-postgresql-18",
+    "quote": "Its `SqlState` is `23P01` and its `ConstraintName` is the key's name. Adjacent bookings, and bookings for another room, are saved.",
+    "claim": "Under Npgsql's WITHOUT OVERLAPS key on PostgreSQL 18, a row overlapping an existing row for the same room in a DateRange, DateRangeSet, TimeRange or YearMonthRange column fails SaveChanges with DbUpdateException wrapping PostgresException 23P01 whose ConstraintName is the key's name; adjacent rows and rows for another room are saved and read back.",
+    "oracle": "exception",
+    "surfaces": [
+      "DateRange.CreateFinite",
+      "TimeRange.CreateFinite",
+      "YearMonthRange.CreateFinite",
+      "*RangeSet*.From"
+    ],
+    "heldBy": [
+      "NativeTemporalKeyTests"
+    ]
+  },
+  {
+    "id": "E66-native-period-foreign-key-coverage",
+    "source": "docs/efcore.md#reject-overlapping-rows-with-npgsqls-temporal-keys-postgresql-18",
+    "quote": "A booking is saved when the room's availabilities cover its period together, even across two adjacent rows. A booking that runs past them fails with `SqlState` `23503` (`foreign_key_violation`).",
+    "claim": "WithPeriod() over DateRange columns renders and creates FOREIGN KEY (\"RoomId\", PERIOD \"Period\") REFERENCES \"Availabilities\" (\"RoomId\", PERIOD \"Period\") on PostgreSQL 18; a dependent period covered by two adjacent principal rows is saved, and one past them fails with DbUpdateException wrapping PostgresException 23503.",
+    "oracle": "exception",
+    "surfaces": [
+      "DateRange.CreateFinite"
+    ],
+    "heldBy": [
+      "NativeTemporalKeyTests"
+    ]
+  },
+  {
+    "id": "E67-native-temporal-key-needs-set-postgres-version",
+    "source": "docs/efcore.md#reject-overlapping-rows-with-npgsqls-temporal-keys-postgresql-18",
+    "quote": "Without the call, building the model throws (`InvalidOperationException`) before any SQL is sent.",
+    "claim": "A model with HasKey(…).WithoutOverlaps() over a DateRange and no SetPostgresVersion(18, 0) throws InvalidOperationException naming SetPostgresVersion(18, 0) from GenerateCreateScript, with no database involved.",
+    "oracle": "exception",
+    "surfaces": [
+      "NpgsqlValueRangesDbContextOptionsBuilderExtensions.UseValueRanges"
+    ],
+    "heldBy": [
+      "NativeTemporalKeyTests"
+    ]
+  },
+  {
+    "id": "E68-native-temporal-key-creates-btree-gist",
+    "source": "docs/efcore.md#reject-overlapping-rows-with-npgsqls-temporal-keys-postgresql-18",
+    "quote": "Npgsql adds `CREATE EXTENSION IF NOT EXISTS btree_gist` to the schema, because the key indexes the scalar column with GiST.",
+    "claim": "The create script of a model with a WITHOUT OVERLAPS key over a mapped range column contains CREATE EXTENSION IF NOT EXISTS btree_gist, and EnsureCreated on PostgreSQL 18 succeeds with it.",
+    "oracle": "claim",
+    "surfaces": [
+      "NpgsqlValueRangesDbContextOptionsBuilderExtensions.UseValueRanges"
+    ],
+    "heldBy": [
+      "NativeTemporalKeyTests"
+    ]
+  },
+  {
+    "id": "E69-native-temporal-key-in-migrations-and-ensurecreated",
+    "source": "docs/efcore.md#reject-overlapping-rows-with-npgsqls-temporal-keys-postgresql-18",
+    "quote": "**Migrations and `EnsureCreated()` both create the key.** It is part of EF Core's own model, so no extra registration is needed.",
+    "claim": "With only UseValueRanges() registered, the migration the design-time scaffolder writes carries the Npgsql:WithoutOverlaps annotation, and EnsureCreated creates the WITHOUT OVERLAPS key that pg_get_constraintdef reads back.",
+    "oracle": "claim",
+    "surfaces": [
+      "NpgsqlValueRangesDbContextOptionsBuilderExtensions.UseValueRanges"
+    ],
+    "heldBy": [
+      "NativeTemporalKeyTests"
+    ]
+  },
+  {
+    "id": "E70-bounds-null-for-unbounded-or-empty-in-sql",
+    "source": "docs/efcore.md#read-bounds-merge-ranges-and-aggregate",
+    "quote": "**`LowerBound()` and `UpperBound()` return `T?`.** PostgreSQL's `lower` and `upper` return `NULL` for an unbounded or empty range, and the in-memory methods match that. So `== null`, `HasValue` and `??` on a bound select the same rows in a query as in memory, on a range or a range set column.",
+    "claim": "In a query over a range or multirange column of any family, LowerBound() and UpperBound() are NULL exactly for the empty range or set and for the unbounded side, as in memory: compared with null, read through HasValue, coalesced with ?? in a filter or a projection, or compared with null after being projected, they select and return what the same expression gives over the rows as loaded.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.LowerBound",
+      "RangeExtensions.UpperBound",
+      "*RangeSet*.LowerBound",
+      "*RangeSet*.UpperBound"
+    ],
+    "heldBy": [
+      "ExecutedQueryTests",
+      "OuterJoinProbeTests",
+      "DeclaredNullabilityTests"
+    ]
+  },
+  {
+    "id": "E71-predicate-over-a-null-column-is-false",
+    "source": "docs/efcore.md#query-ranges-with-linq",
+    "quote": "On a nullable column, a predicate over a NULL value is `false`, and its negation `true`.",
+    "claim": "Over a nullable range, multirange and value set column, every discovered Boolean predicate of RangeExtensions, RangeSet and ValueSetExtensions, with the column on either side, selects in a filter, a negated filter and a projection what the same expression selects over the rows as loaded, with false for a NULL row where memory throws, and the same for Contains(T) over a NULL element (the optional side of an outer join, or a nullable column read with .Value); a required column's SQL carries no null check, and a nullable one reads x IS NULL OR NOT (…) under a negation.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Overlaps",
+      "RangeExtensions.IsEmpty",
+      "*RangeSet*.Overlaps",
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "ExecutedQueryTests",
+      "NullOperandTranslationTests",
+      "OuterJoinProbeTests",
+      "NullableOperandPairProbeTests",
+      "QuantifierProbeTests",
+      "RepeatedExecutionProbeTests"
+    ]
+  },
+  {
+    "id": "E72-ordering-by-a-bound-puts-nulls-where-postgres-does",
+    "source": "docs/efcore.md#read-bounds-merge-ranges-and-aggregate",
+    "quote": "**Ordering by a bound puts the rows without it where PostgreSQL puts NULLs.** `OrderBy(b => b.Period.LowerBound())` sorts the empty rows and the rows with no lower bound last, and `OrderByDescending(b => b.Period.UpperBound())` sorts those with no upper bound first. That holds on a required column too, because the bound is NULL there.",
+    "claim": "Over a required range column and a required multirange column holding every shape, ordering by LowerBound() or UpperBound(), ascending or descending, gives the in-memory order with the rows whose bound is null moved to the end ascending and to the front descending; with a Bound() != null key in front (OrderBy/ThenBy, or OrderByDescending/ThenByDescending), it gives the in-memory order exactly.",
+    "oracle": "claim",
+    "surfaces": [
+      "RangeExtensions.LowerBound",
+      "RangeExtensions.UpperBound",
+      "*RangeSet*.LowerBound",
+      "*RangeSet*.UpperBound"
+    ],
+    "heldBy": [
+      "ExecutedQueryTests",
+      "FilteredAggregateProbeTests"
+    ]
+  },
+  {
+    "id": "E73-integer-length-runs-as-sql",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "**`Length` on `Int32Range` and `Int64Range` counts in the database as it does in memory.** `[1,10]` measures 10, the empty range 0, and a range unbounded on either side `null`. An `Int64Range` whose count is larger than `long.MaxValue` measures `null` too, so you can filter and sort by `Length`.",
+    "claim": "Int32Range.Length and Int64Range.Length run as SQL (0 for isempty, else upper - lower widened to bigint, or to numeric with NULL above long.MaxValue) and match memory over every shape, the widest storable ranges, a NULL column and a missing outer-join child, in a filter, its negation, a null test, a compound predicate, an ordering and a final projection.",
+    "oracle": "differential",
+    "surfaces": [
+      "Int32Range.Length",
+      "Int64Range.Length",
+      "ValueRangesMemberTranslatorPlugin.Translators"
+    ],
+    "heldBy": [
+      "IntegerLengthTranslationTests",
+      "IntegerLengthParityTests",
+      "TranslationSupportProbeTests"
+    ]
+  },
+  {
+    "id": "E74-clamp-runs-as-sql",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "**`Clamp` clamps in the database as it does in memory, on every range type.** A value inside the range comes back as it is, and one outside comes back as the bound it passes, even an exclusive one. The empty range gives `null`, and so does a `null` range or value.",
+    "claim": "RangeExtensions.Clamp on every range type runs as SQL (NULL for a NULL range or value and for isempty, else LEAST(GREATEST(v, lower(x)), upper(x), less one on the discrete types)) and matches memory: on Int32Range, Int64Range and DecimalRange over every shape, exclusive numrange bounds, the element types' extremes, NULL range and value columns and a missing outer-join child on either side, in a filter, its negation, a null test, a compound predicate, a coalesce, an ordering and a final projection; on the other ten types over every range their factories build from points that include the element type's extremes (an infinity on the server for the temporal ones), every inclusiveness, a value column, a parameter, an inlined constant and NULL range and value columns, exactly (the sign of a zero, a DateTimeOffset's offset) and in both orderings. A DateTime stored as timestamp with time zone against a DateTimeRange is declined: a filter fails translation and a final projection runs in memory, whatever the session's time zone.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Clamp"
+    ],
+    "heldBy": [
+      "ClampTranslationTests",
+      "ClampParityTests",
+      "ClampDomainParityTests",
+      "TranslationSupportProbeTests"
+    ]
+  },
+  {
+    "id": "E75-set-union-and-remove-null-over-a-null-operand",
+    "source": "docs/efcore.md#store-a-value-set-in-an-array-column",
+    "quote": "**A NULL set or element gives NULL.** In a query, `Union`, `Intersect` and `Except` give NULL when either set is NULL, and `Add` and `Remove` give NULL when the set or the element is. A `Select` loads `null` for those rows, and `Where(… == null)` selects them.",
+    "claim": "A value set Union, Intersect or Except with a NULL set on either side, and Add or Remove with a NULL set or a NULL element, are NULL in a query: a nullable set or element column, a captured null and the child of an outer join on either side, in Where(== null), Where(!= null) and a final Select, and the predicates built on them agree with rule (c).",
+    "oracle": "differential",
+    "surfaces": [
+      "ValueSetExtensions.Union",
+      "ValueSetExtensions.Add",
+      "ValueSetExtensions.Intersect",
+      "ValueSetExtensions.Except",
+      "ValueSetExtensions.Remove"
+    ],
+    "heldBy": [
+      "ValueSetNullOperandParityTests"
+    ]
+  },
+  {
+    "id": "E76-calendar-factories-over-a-column-run-as-sql",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "**`DateRange.Month`, `Quarter`, `Year` and `IsoWeek` over a column build the same range in the database as in memory.** `DateRange.Month(b.Day)` gives the month that holds each row's day, so you can filter, join and sort by it. The first period starts at `-infinity` and the last ends at `infinity`, as Npgsql writes `DateOnly.MinValue` and `MaxValue` (the days themselves with `Npgsql.DisableDateTimeInfinityConversions`), so they still equal a stored range.",
+    "claim": "DateRange.Month, Quarter, Year and IsoWeek over a date column or integer columns run as SQL (daterange(first, last, '[]') with memory's first and last periods as constants, -infinity/infinity under Npgsql's conversions and the days themselves without them) and match memory over every period boundary, the ISO weeks of the neighbouring year and the extremes, NULL arguments (rule (c)) and a missing outer-join child, in a filter, its negation, a null test, equality with a stored range, a compound predicate, an ordering, a join key (a date form against an integer form, the first and last periods included) and a final projection; an argument memory rejects raises a PostgreSQL error, never a rolled-over week.",
+    "oracle": "differential",
+    "surfaces": [
+      "DateRange.Month",
+      "DateRange.Quarter",
+      "DateRange.Year",
+      "DateRange.IsoWeek"
+    ],
+    "heldBy": [
+      "CalendarFactoryTranslationTests",
+      "CalendarFactoryParityTests",
+      "CalendarFactoryExtremesTests",
+      "DeclaredNullabilityTests",
+      "TranslationSupportProbeTests"
+    ]
+  },
+  {
+    "id": "E77-store-type-names-resolve-to-range-types",
+    "source": "docs/efcore.md#map-ranges-to-postgresql-columns",
+    "quote": "**A range or multirange column type on its own maps to these types.**",
+    "claim": "With UseValueRanges, FindMapping on a range or multirange store type name with no CLR type returns this package's range or RangeSet type for every core range type; with UseValueRangesNodaTime, Npgsql's NodaTime plugin answers daterange, tsrange and tstzrange first (DateInterval, NpgsqlRange<LocalDateTime>, Interval) and the multiranges still resolve to the core RangeSet types; an array store type name never resolves to a value set; an NpgsqlRange<int> property with HasColumnType(\"int4range\") keeps Npgsql's mapping, and an Int32Range property with HasColumnType(\"int8range\") throws InvalidOperationException at model building.",
+    "oracle": "claim",
+    "surfaces": [
+      "ValueRangesTypeMappingSourcePlugin.FindMapping",
+      "ValueSetsTypeMappingSourcePlugin.FindMapping"
+    ],
+    "heldBy": [
+      "StoreTypeNameResolutionTests",
+      "NodaStoreTypeNameResolutionTests"
+    ]
+  },
+  {
+    "id": "E78-canonical-set-operations-run-as-sql",
+    "source": "docs/efcore.md#store-a-value-set-in-an-array-column",
+    "quote": "`Union`, `Add`, `Intersect` and `Except` run as SQL too, on every set type. The result is deduplicated and sorted, as in memory, so you can compare it, count it, group by it and store it",
+    "claim": "For every value set family but text (closed, wrapper arity and NodaTime), Union, Add, Intersect and Except in a query give the set memory gives under ==, Count, GroupBy, Distinct, OrderBy, a deduplicating set operation, IN, a conditional, a coalesce, a derived-table column, a final Select and an ExecuteUpdate value, on PostgreSQL 16 and 18.",
+    "oracle": "differential",
+    "surfaces": [
+      "ValueSetExtensions.Union",
+      "ValueSetExtensions.Add",
+      "ValueSetExtensions.Intersect",
+      "ValueSetExtensions.Except"
+    ],
+    "heldBy": [
+      "CanonicalSetOperationParityTests",
+      "CanonicalSetCompositionTests",
+      "CanonicalSetTranslationTests",
+      "NodaCanonicalSetTranslationTests"
+    ]
+  },
+  {
+    "id": "E79-canonical-set-keeps-the-first-copy",
+    "source": "docs/efcore.md#store-a-value-set-in-an-array-column",
+    "quote": "**Equal values keep the first copy, as in memory.** `DecimalSet` keeps whichever of `1.0` and `1.00` comes first, and `Float64Set` and `Float32Set` whichever of `-0` and `0`. For a `Union`, the set you call it on comes first.",
+    "claim": "A Union, Add or Intersect computed in the database and stored by ExecuteUpdate keeps, of two equal decimals written at different scales or of -0 and 0, the copy memory keeps: the first in input order, the receiver's for a Union, for the closed decimal and float sets and their wrapper arities.",
+    "oracle": "differential",
+    "surfaces": [
+      "ValueSetExtensions.Union",
+      "ValueSetExtensions.Add",
+      "ValueSetExtensions.Intersect"
+    ],
+    "heldBy": [
+      "CanonicalSetOperationParityTests"
+    ]
+  },
+  {
+    "id": "E80-canonical-set-multiset-where-order-cannot-matter",
+    "source": "docs/efcore.md#store-a-value-set-in-an-array-column",
+    "quote": "Where order and duplicates can't change the answer, the query skips it: under `Contains`, `Overlaps`, the subset and superset methods, `IsEmpty` and a null test, and in the final `Select`, which is loaded and put in canonical form anyway.",
+    "claim": "Under @>, <@, &&, cardinality(...) = 0, a null test and in an outermost projection that neither groups nor deduplicates, a non-text Union or Add is the bare array_cat and an Intersect or Except a filter without DISTINCT ON or ORDER BY, and each still answers as in memory.",
+    "oracle": "differential",
+    "surfaces": [
+      "ValueSetExtensions.Union",
+      "ValueSetExtensions.Add",
+      "ValueSetExtensions.Intersect",
+      "ValueSetExtensions.Except"
+    ],
+    "heldBy": [
+      "CanonicalSetTranslationTests",
+      "CanonicalSetOperationParityTests"
+    ]
+  },
+  {
+    "id": "E81-canonical-set-placeholders-fail-closed",
+    "source": "docs/efcore.md#combine-sets-with-union",
+    "quote": "Until the check builds it, a `Union` carries the placeholder name `valueranges_canonical_union_without_sql_guard`, and `Add`, `Intersect` and `Except` carry its `add`, `intersect` and `except` siblings.",
+    "claim": "With the IRelationalParameterBasedSqlProcessorFactory replaced after UseValueRanges(), a non-text Union, Add, Intersect or Except reaches the SQL as valueranges_canonical_union_without_sql_guard, valueranges_canonical_add_without_sql_guard, valueranges_canonical_intersect_without_sql_guard or valueranges_canonical_except_without_sql_guard, with no array_cat and no unnest.",
+    "oracle": "exception",
+    "surfaces": [
+      "ValueSetExtensions.Union",
+      "ValueSetExtensions.Add",
+      "ValueSetExtensions.Intersect",
+      "ValueSetExtensions.Except"
+    ],
+    "heldBy": [
+      "SqlGuardRegistrationTests"
+    ]
+  },
+  {
+    "id": "E82-canonical-set-operations-over-rows-of-other-tools",
+    "source": "docs/efcore.md#rows-written-by-other-tools",
+    "quote": "`Union`, `Add`, `Intersect` and `Except` don't depend on it either. On every set type they deduplicate and sort whatever the row holds.",
+    "claim": "Over rows another tool stored out of order with duplicates, or with a NULL element on either side, a Union, Add, Intersect or Except compared with == or counted gives memory's answer over the stored set: on non-text sets through the deduplicated form, which drops the NULL element; on text through count(DISTINCT …), which skips it, and mutual containment.",
+    "oracle": "differential",
+    "surfaces": [
+      "ValueSetExtensions.Union",
+      "ValueSetExtensions.Add",
+      "ValueSetExtensions.Intersect",
+      "ValueSetExtensions.Except"
+    ],
+    "heldBy": [
+      "CanonicalSetOperationParityTests"
+    ]
+  },
+  {
+    "id": "E83-clamp-returns-the-operand-at-the-columns-precision",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "**A value you pass to `Clamp` comes back at the column's precision.** PostgreSQL keeps a microsecond, so `TimeOnly.MaxValue` comes back as `23:59:59.999999`, as any value sent to the database does. A bound at a date extreme, which the database holds as an infinity, clamps to the extreme as in memory.",
+    "claim": "Clamp over a range that contains the value returns, in SQL, the value as Npgsql bound it, truncated to the store's microsecond (TimeOnly.MaxValue as 23:59:59.999999), where memory returns every tick; a range bound at a temporal extreme, stored as an infinity, clamps to the extreme memory reads back.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Clamp"
+    ],
+    "heldBy": [
+      "ClampDomainParityTests"
+    ]
+  },
+  {
+    "id": "E84-rangeset-count-runs-as-sql",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "**`Count` on a range set counts the same ranges in the database as in memory.** PostgreSQL stores a multirange merged and sorted, as a range set holds it, so you can filter and sort by how many separate ranges a row has. A `null` multirange gives `null`.",
+    "claim": "RangeSet.Count runs as SQL, (SELECT count(*)::int FROM unnest(x) AS vcN(r)) built after EF Core's alias pass inside CASE WHEN x IS NULL THEN NULL, and matches memory on every range type over stored multiranges built from ranges that include the element type's extremes, a NULL multirange column, and the server's Union, Except, Intersect, Complement() and Gaps() away from the extremes, in a filter, its negation, a null test, a final projection and both orderings; without the decorated processor the SQL names the placeholder and PostgreSQL rejects it.",
+    "oracle": "differential",
+    "surfaces": [
+      "*RangeSet*.Count"
+    ],
+    "heldBy": [
+      "RangeSetCountTranslationTests",
+      "RangeSetCountParityTests",
+      "SqlGuardRegistrationTests",
+      "TranslationSupportProbeTests"
+    ]
+  },
+  {
+    "id": "E85-rangeset-count-at-the-domain-boundary",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "**Near the element type's extremes, a multirange the database computes can count one range more.** `(,)` minus `[int.MinValue,0]` is `(,-2147483648),[1,)` in PostgreSQL, which counts 2. In memory it is `[1,)`, because no `int` lies below `int.MinValue`.",
+    "claim": "A multirange the server computes from an operand bounded at the element type's extreme can hold a range memory reads as empty ((,-2147483648) below int.MinValue, (infinity,) past the last date) or keep apart two ranges memory merges across a date extreme, so RangeSet.Count over it can be one more in SQL; a stored multirange counts the same at the extremes.",
+    "oracle": "differential",
+    "surfaces": [
+      "*RangeSet*.Count"
+    ],
+    "heldBy": [
+      "RangeSetCountParityTests"
+    ]
+  },
+  {
+    "id": "E86-string-set-collation-compares-bytes",
+    "source": "docs/efcore.md#store-a-value-set-in-an-array-column",
+    "quote": "**A string set column compares its elements by the column's collation.** Memory compares them exactly, character for character. A case- or accent-insensitive collation would make `Contains`, the subset operators, `==` and `Remove` answer differently in the database, and `Remove` in `ExecuteUpdate` would delete elements memory keeps. So building the model throws for a collation on a `StringSet` or `StringSet<TElement>` property unless it compares bytes: `\"C\"`, `\"POSIX\"`, `ucs_basic`, `pg_c_utf8` or `default`. `EF.Functions.Collate` over a string set throws the same way.",
+    "claim": "Building a model with UseCollation on a StringSet or StringSet<T> column throws InvalidOperationException naming the property unless the collation is C, POSIX, ucs_basic, pg_c_utf8 or default, which map with the collation; a string set inside a JSON document is not checked; a query over EF.Functions.Collate on a string set with any other collation throws, in a predicate, an equality and a projection; and a column collated \"C\" answers Contains, Overlaps, Remove and ExecuteUpdate with Remove as memory does.",
+    "oracle": "exception",
+    "surfaces": [
+      "ValueSetExtensions.Contains",
+      "ValueSetExtensions.Remove"
+    ],
+    "heldBy": [
+      "StringSetCollationTests",
+      "StringSetCollationIntegrationTests"
+    ]
+  },
+  {
+    "id": "E87-exclusive-infinity-bounds-read-as-the-row-loads",
+    "source": "docs/efcore.md#rows-written-by-other-tools",
+    "quote": "On a `DateRange` or a range set of them, `LowerBound()` gives 0001-01-02 and `UpperBound()` gives 9999-12-30 in the database as in memory. `LowerBoundInclusive()` gives `true`, and `Clamp` clamps to those days.",
+    "claim": "Over a daterange another tool wrote with an exclusive infinity ([x,infinity), (-infinity,x), and the unbounded and doubly infinite forms), and over the server's Except at the extremes, LowerBound(), UpperBound(), LowerBoundInclusive(), UpperBoundInclusive() and Clamp(MinValue/MaxValue/a mid value) in a predicate equal memory's answer for the loaded row on DateRange and DateRangeSet, and on LocalDateRange and its RangeSet except LowerBound() and Clamp(MinIsoValue) at an exclusive -infinity, which keep LocalDate.MinIsoValue; with the infinity conversions disabled such a row fails to read in a query as it fails to load.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.LowerBound",
+      "RangeExtensions.UpperBound",
+      "RangeExtensions.LowerBoundInclusive",
+      "RangeExtensions.Clamp",
+      "*RangeSet*.LowerBound",
+      "*RangeSet*.UpperBound",
+      "*RangeSet*.LowerBoundInclusive"
+    ],
+    "heldBy": [
+      "ExclusiveInfinityBoundParityTests",
+      "InfinityConversionsDisabledTests",
+      "QueryTranslationTests"
+    ]
+  },
+  {
+    "id": "E88-yearmonth-upper-bound-compares-as-a-month",
+    "source": "docs/efcore.md#store-a-yearmonthrange",
+    "quote": "So `r.BillingPeriod.UpperBound() == month` and `r.BillingPeriod.Clamp(month)` compare with a month in a filter as they do in memory. The last month, 9999-12, is stored as `infinity` and reads as 9999-12-01 too.",
+    "claim": "On YearMonthRange and YearMonthRangeSet, LowerBound(), UpperBound() and Clamp compared with a month by ==, < and > in a filter select the rows memory selects over the loaded rows, for every shape between months including 9999-12, whose upper bound is stored as infinity.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.UpperBound",
+      "RangeExtensions.LowerBound",
+      "RangeExtensions.Clamp",
+      "*RangeSet*.UpperBound",
+      "*RangeSet*.LowerBound"
+    ],
+    "heldBy": [
+      "YearMonthBoundParityTests",
+      "ClampDomainParityTests",
+      "NodaQueryTranslationTests"
+    ]
+  },
+  {
+    "id": "E89-string-set-compared-with-a-collated-value",
+    "source": "docs/efcore.md#store-a-value-set-in-an-array-column",
+    "quote": "So a query throws when it compares a string set with a value from a column whose collation may not compare bytes, or with `EF.Functions.Collate(value, …)` under one, and the message names the collation.",
+    "claim": "A query comparing a StringSet with a value whose column is configured with a collation other than C, POSIX, ucs_basic, pg_c_utf8 or default, or with EF.Functions.Collate(value, such a collation) - through Contains, Add, Remove, ==, the subset operators and ExecuteUpdate with Remove, directly or through a derived table's or set operation's column, a concatenation, a CASE result or a scalar subquery - throws InvalidOperationException naming the collation, on a runtime and a compiled model, and leaves the row unchanged; EF.Functions.Collate(value, \"C\"), a byte-order column and a CASE that only tests the column translate and answer as memory does.",
+    "oracle": "exception",
+    "surfaces": [
+      "ValueSetExtensions.Contains",
+      "ValueSetExtensions.Remove",
+      "ValueSetExtensions.Add"
+    ],
+    "heldBy": [
+      "StringSetCollationTests",
+      "StringSetCollationIntegrationTests"
+    ]
+  },
+  {
+    "id": "E90-set-to-range-set-runs-as-sql",
+    "source": "docs/efcore.md#ask-a-range-question-of-a-set-with-torangeset",
+    "quote": "`ToRangeSet()` runs in the database. You get the range set that holds exactly the set's values, with each run of consecutive values merged into one range, as in memory.",
+    "claim": "ToRangeSet() on Int32Set, Int64Set, DateSet, LocalDateSet and YearMonthSet runs as SQL, COALESCE((SELECT range_agg(<range>(vrN.x, vrN.x, '[]')) FROM unnest(set) AS vrN(x) WHERE vrN.x IS NOT NULL), '{}') built after EF Core's alias pass inside CASE WHEN set IS NULL THEN NULL, and matches memory over every subset of six or seven points stored canonical, out of order and twice, and with a NULL element: projected, compared by the server with the multirange memory computed and EF Core stored, counted, under Contains for each point and its neighbours, IsContainedBy, Overlaps and IsEmpty, over a server-computed Union, NULL exactly where a nullable column is, and stored by ExecuteUpdate; a YearMonthSet element spans its month and 9999-12 ends at infinity as a stored YearMonthRange does; without the decorated processor the SQL names the placeholder and no range_agg; the conversions from a RangeSet to a set stay untranslated.",
+    "oracle": "differential",
+    "surfaces": [
+      "ValueSetRangeExtensions.ToRangeSet",
+      "NodaTimeValueSetRangeExtensions.ToRangeSet"
+    ],
+    "heldBy": [
+      "RangeBridgeParityTests",
+      "RangeBridgeTranslationTests",
+      "NodaRangeBridgeTranslationTests",
+      "SqlGuardRegistrationTests",
+      "TranslationSupportProbeTests"
+    ]
+  },
+  {
+    "id": "E91-set-to-range-set-at-the-domain-boundary",
+    "source": "docs/efcore.md#ask-a-range-question-of-a-set-with-torangeset",
+    "quote": "**A set that holds `int.MaxValue` or `long.MaxValue` fails in the database.** PostgreSQL raises `integer out of range` (`PostgresException`, `22003`).",
+    "claim": "ToRangeSet() in SQL over an Int32Set or Int64Set holding the maximum raises 22003, as saving the RangeSet memory returns does, and one below the maximum bridges; over a DateSet or LocalDateSet holding an extreme alone the result is = the stored value memory computed, and beside its neighbour it counts 2 in SQL and is not = the merged value while the loaded value, Contains and the single-extreme rows equal memory's; over a YearMonthSet holding -9998-01 Count and Contains equal memory's, the value fails to load with InvalidOperationException and saving memory's result raises 22008; with Npgsql.DisableDateTimeInfinityConversions the maximum merges with its neighbour, Count, Contains and = against memory's value agree, the value fails to load with ArgumentOutOfRangeException, the minimum loads as memory computes it, and 9999-12 steps to 10000-01-01 with no infinity arm in the SQL.",
+    "oracle": "differential",
+    "surfaces": [
+      "ValueSetRangeExtensions.ToRangeSet",
+      "NodaTimeValueSetRangeExtensions.ToRangeSet"
+    ],
+    "heldBy": [
+      "RangeBridgeParityTests",
+      "RangeBridgeInfinityDisabledTests"
+    ]
+  },
+  {
+    "id": "E92-custom-range-migrations-need-no-extra-call",
+    "source": "docs/efcore.md#use-migrations-with-a-custom-range-type",
+    "quote": "`migrations add` works every time for a `TimeRange`, `Float64Range` or `Float32Range` column, and for a range set column of these types.",
+    "claim": "With HasPostgresRange and UseValueRanges() alone, the snapshot `migrations add` scaffolds for a model with a column of a custom range type (TimeRange, Float64Range, Float32Range) or of its RangeSet differs from the model in nothing, as the source and as the target of EF Core's diff, because this package maps the provider's type (NpgsqlRange<T>, NpgsqlRange<T>[]) with the custom range and multirange store type (#561). A column declared as that provider type stores, loads and compares on PostgreSQL 16 and 18. The custom types are discovered from the registry; a built-in range stays Npgsql's mapping.",
+    "oracle": "claim",
+    "surfaces": [
+      "NpgsqlValueRangesDbContextOptionsBuilderExtensions.UseValueRanges"
+    ],
+    "heldBy": [
+      "CustomRangeSnapshotTests",
+      "ProviderTypedCustomRangeTests"
+    ]
+  },
+  {
+    "id": "E93-maprange-beside-usevalueranges-changes-nothing",
+    "source": "docs/efcore.md#use-migrations-with-a-custom-range-type",
+    "quote": "With it, the migration and the database are the same, and your properties keep this package's mapping.",
+    "claim": "With MapRange for every custom range type beside UseValueRanges(), a model and its own snapshot differ in nothing both ways for the range and the range set columns, the first migration's SQL is the same as without the call, and the model's own property is mapped as this package's range type.",
+    "oracle": "claim",
+    "surfaces": [
+      "NpgsqlValueRangesDbContextOptionsBuilderExtensions.UseValueRanges"
+    ],
+    "heldBy": [
+      "CustomRangeSnapshotTests"
+    ]
+  },
+  {
+    "id": "E94-combining-methods-over-null-are-null",
+    "source": "docs/efcore.md#query-ranges-with-linq",
+    "quote": "In a query, `Intersect`, `Gap`, `Merge`, `Union` and `Except` give NULL when the column or the range you pass is NULL.",
+    "claim": "Over two nullable range operands (columns, a conditional and a coalesce of them), Intersect, Gap, Merge, Union and Except in a filter and a final Select give NULL when either operand is NULL and memory's value otherwise; a row whose in-memory call throws ArgumentNullException has no answer to disagree with.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Intersect",
+      "RangeExtensions.Gap",
+      "RangeExtensions.Merge",
+      "RangeExtensions.Union",
+      "RangeExtensions.Except"
+    ],
+    "heldBy": [
+      "NullableOperandPairProbeTests",
+      "ExecutedQueryTests"
+    ]
+  },
+  {
+    "id": "E95-exclusion-over-the-range-alone",
+    "source": "docs/efcore.md#reject-overlapping-rows-with-an-exclusion-constraint",
+    "quote": "**To reject every overlap, whatever the room, declare the range alone.** `pg.Exclusion(pg.Overlaps(b => b.Period), name: \"ex_booking_period\")` creates `EXCLUDE USING gist (\"Period\" WITH &&)`.",
+    "claim": "A SchemaKit exclusion constraint whose only element is pg.Overlaps(column) over a DateRange, a DateRangeSet or a TimeRange column renders EXCLUDE USING gist (\"<column>\" WITH &&) in the create script; on PostgreSQL 16 and 18 a row for another room that overlaps an existing row in one column is rejected with 23P01 naming that column's constraint, and an adjacent row is saved.",
+    "oracle": "claim",
+    "surfaces": [
+      "NpgsqlValueRangesDbContextOptionsBuilderExtensions.UseValueRanges",
+      "DateRange.CreateFinite",
+      "TimeRange.CreateFinite",
+      "PgSchemaOverlaps.Overlaps"
+    ],
+    "heldBy": [
+      "SchemaKitCrossTests"
+    ]
+  },
+  {
+    "id": "E96-typed-overlaps-takes-range-types-only",
+    "source": "docs/efcore.md#reject-overlapping-rows-with-an-exclusion-constraint",
+    "quote": "**`Overlaps` takes the range and range set types only.** It compiles for every range type of this package and of `CodoMetis.ValueRanges.NodaTime`, and for their range set types. Over any other property it doesn't compile.",
+    "claim": "PgSchema, ExclusionDraft and ExclusionElements each have exactly one Overlaps per discovered range type and range set type of the core and NodaTime libraries, each building the element WithUncheckedOperator(column, \"&&\") builds; a consumer compilation of Overlaps over a string, int or value set property fails, over a range or range set property it compiles with no warning, and SchemaKit's NpgsqlRange<T> overloads still bind.",
+    "oracle": "claim",
+    "surfaces": [
+      "PgSchemaOverlaps.Overlaps",
+      "ExclusionDraftOverlaps.Overlaps",
+      "ExclusionElementsOverlaps.Overlaps"
+    ],
+    "heldBy": [
+      "ValueRangesOverlapsSurfaceTests",
+      "OverlapsCompilerTests"
+    ]
+  },
+  {
+    "id": "E97-typed-overlaps-rejects-overlap-in-every-type",
+    "source": "docs/efcore.md#reject-overlapping-rows-with-an-exclusion-constraint",
+    "quote": "`Overlaps` was run over a column of every range and range set type, NodaTime's included.",
+    "claim": "On PostgreSQL 16 and 18, an entity with one column per discovered range and range set type, each under pg.Exclusion(pg.Equal(s => s.RoomId).Overlaps(column)), renders EXCLUDE USING gist (\"RoomId\" WITH =, \"<column>\" WITH &&) for each, saves the same values for another room, and rejects a row that overlaps in one column only with 23P01 naming that column's constraint.",
+    "oracle": "claim",
+    "surfaces": [
+      "ExclusionDraftOverlaps.Overlaps"
+    ],
+    "heldBy": [
+      "SchemaKitCrossTests"
+    ]
+  },
+  {
+    "id": "E98-native-aot-compiled-model-fails-to-generate",
+    "source": "docs/efcore.md#use-a-compiled-model",
+    "quote": "The Native AOT form doesn't work yet. `dotnet ef dbcontext optimize --nativeaot`, and `--precompile-queries`, which needs it, fail before they write any code when the model has one of these types:",
+    "claim": "Generating the Native AOT compiled model (ForNativeAot) of a context with every discovered range, range set and value set type throws InvalidOperationException with EF Core's 'type mapping used is incompatible with a compiled model' message naming the missing static Default, before any file is returned; the standard form of the same context generates, compiles and round-trips.",
+    "oracle": "exception",
+    "surfaces": [
+      "LiteralJsonValueReaderWriter.ConstructorExpression"
+    ],
+    "heldBy": [
+      "CompiledModelJsonTests"
+    ]
+  }
+]

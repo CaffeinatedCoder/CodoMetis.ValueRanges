@@ -1,0 +1,759 @@
+[
+  {
+    "id": "A01-omitted-element-type-fails-loudly",
+    "source": "docs/serialization.md#native-aot",
+    "quote": "If you leave the element type out, the first use fails loudly, in both directions. System.Text.Json throws a `NotSupportedException` that names it: `JsonTypeInfo metadata for type 'PermissionKey' was not provided by TypeInfoResolver …`. That holds even for the families that bring their own element converter: the sets for your own element types and the NodaTime sets.",
+    "claim": "Under a source-generated JsonSerializerContext that lists a value set type but not its element type, both Serialize and Deserialize of that set throw NotSupportedException naming the element type, including for families that define ElementJsonConverter.",
+    "oracle": "exception",
+    "surfaces": [
+      "*Set.From",
+      "IValueSetFactory.ElementJsonConverter"
+    ],
+    "heldBy": [
+      "SetSourceGenerationTests"
+    ]
+  },
+  {
+    "id": "A02-aot-default-options-throw",
+    "source": "docs/serialization.md#native-aot",
+    "quote": "Under Native AOT, System.Text.Json also turns off reflection-based serialization. So `JsonSerializer.Serialize(value)` with default options throws `InvalidOperationException` for every type, these included, whether typed or through `object`.",
+    "claim": "Under a Native AOT binary, JsonSerializer.Serialize(range) with default options throws InvalidOperationException for a range, variant, RangeSet and value set, typed or boxed as object.",
+    "oracle": "exception",
+    "surfaces": [
+      "*Range.CreateFinite",
+      "*RangeSet*.From",
+      "*Set.From"
+    ],
+    "heldBy": []
+  },
+  {
+    "id": "A03-generic-converters-self-registered",
+    "source": "docs/serialization.md#native-aot",
+    "quote": "The generic types, which are the sets for your own element types, get their converters from a registration each type makes for itself. They never use `MakeGenericType`, so a type your program only ever deserializes works too. If trimming ever removes that registration, the converter lookup throws a `NotSupportedException` that names the type.",
+    "claim": "Under Native AOT, a RangeSet<TRange,T> or wrapper set instantiation that the program never constructs (only deserializes) still deserializes through its attribute converter; if the registration is trimmed away, the converter lookup throws NotSupportedException naming the type rather than property-dumping.",
+    "oracle": "silent-default",
+    "surfaces": [
+      "*RangeSet*.Parse",
+      "*Set.Parse",
+      "RangeJsonConverterFactory.CreateConverter"
+    ],
+    "heldBy": []
+  },
+  {
+    "id": "A04-range-set-names-its-closed-converter",
+    "source": "docs/serialization.md#native-aot",
+    "quote": "A range set type names its own closed converter, as a range type does, so the AOT compiler generates it with the type.",
+    "claim": "Every range set type's [JsonConverter] names RangeSetJsonConverter closed over the set, its range and its element (or a class derived from it), and its [TypeConverter] RangeSetTypeConverter likewise, never RangeJsonConverterFactory or LiteralTypeConverter; unregistered it writes and reads the multirange literal, and under Native AOT a set type the program never constructs deserializes.",
+    "oracle": "claim",
+    "surfaces": [
+      "*RangeSet.Parse",
+      "RangeSetJsonConverter.Read",
+      "RangeSetJsonConverter.Write"
+    ],
+    "heldBy": [
+      "RangeSetFamilyContractTests",
+      "JsonDefaultContractTests",
+      "TypeConverterContractTests"
+    ]
+  },
+  {
+    "id": "J01-tostring-is-postgres-literal",
+    "source": "docs/serialization.md#print-a-range-as-a-literal",
+    "quote": "`ToString()` and `IFormattable.ToString(format, provider)` both give you the PostgreSQL range literal.",
+    "claim": "ToString() of a Finite range is `[a,b]`/`[a,b)` per inclusiveness, of UnboundedEnd `[a,)`, of Infinite `(,)` and of Empty `empty`, with temporal bounds in ISO 8601 round-trip form.",
+    "oracle": "claim",
+    "surfaces": [
+      "*Range.ToString"
+    ],
+    "heldBy": [
+      "RangeParseFormatTests",
+      "LiteralCultureContractTests",
+      "NodaTimeParseFormatTests",
+      "TimeRangeTests"
+    ]
+  },
+  {
+    "id": "J02-unboundedstart-exclusive-literal",
+    "source": "docs/serialization.md#print-a-range-as-a-literal",
+    "quote": "Int32Range.CreateUnboundedStart(5).ToString()          // \"(,4]\"",
+    "claim": "Every example in the Formatting section prints exactly the literal in its comment: a discrete type canonicalizes, so CreateFinite(1, 10, endInclusive: false) is [1,9] and CreateUnboundedStart(5), exclusive by default, is (,4].",
+    "oracle": "claim",
+    "surfaces": [
+      "Int32Range.CreateUnboundedStart",
+      "Int32Range.CreateUnboundedEnd",
+      "Int32Range.CreateFinite",
+      "Int32Range.Empty",
+      "Int32Range.Infinite",
+      "*Range.ToString"
+    ],
+    "heldBy": [
+      "RangeParseFormatTests"
+    ]
+  },
+  {
+    "id": "J03-format-forwarded-to-element",
+    "source": "docs/serialization.md#print-a-range-as-a-literal",
+    "quote": "The optional `format` is passed on to the element type, so you control how each bound is printed:",
+    "claim": "IFormattable.ToString(\"MMM d yyyy\", invariant) on a DateRange renders each bound with that format inside the brackets, and the result is display text that Parse rejects; ToString(\"yyyy-MM-dd\", th-TH) renders Buddhist-era years while ToString(null, th-TH) is the invariant literal.",
+    "oracle": "claim",
+    "surfaces": [
+      "*Range.ToString",
+      "*Range.FormatValue",
+      "*Range.Parse",
+      "IRangeFactory.FormatValue",
+      "IRangeFactory.ParseValue",
+      "*Range.ParseValue"
+    ],
+    "heldBy": [
+      "RangeParseFormatTests",
+      "LiteralProviderContractTests"
+    ]
+  },
+  {
+    "id": "J04-literal-never-depends-on-culture",
+    "source": "docs/serialization.md#print-a-range-as-a-literal",
+    "quote": "Without a format string, you get the invariant literal, whatever provider you pass and whatever the current culture is. That holds for `ToString()`, `ToString(null, provider)` and `ToString(\"\", provider)`, for string interpolation, `string.Format` and logging templates.",
+    "claim": "For every range shape, RangeSet and set type, ToString(), ToString(null, p), ToString(\"\", p), interpolation and string.Format produce the identical invariant literal under th-TH, de-DE and any other current or passed culture.",
+    "oracle": "metamorphic",
+    "surfaces": [
+      "*Range.ToString",
+      "*RangeSet*.ToString",
+      "*Set.ToString"
+    ],
+    "heldBy": [
+      "LiteralProviderContractTests",
+      "LiteralCultureContractTests",
+      "RangeParseFormatTests",
+      "CultureEntryPointProbeTests"
+    ]
+  },
+  {
+    "id": "J05-parse-ignores-provider",
+    "source": "docs/serialization.md#parse-a-literal",
+    "quote": "`Parse` and `TryParse` read the invariant literal and **ignore the provider**, as `Guid.Parse` does. The text is PostgreSQL's, and it has no culture.",
+    "claim": "Parse/TryParse of any range, RangeSet or set literal return the same value whatever IFormatProvider is passed (null, invariant, th-TH, de-DE).",
+    "oracle": "metamorphic",
+    "surfaces": [
+      "*Range.Parse",
+      "*Range.TryParse",
+      "*RangeSet*.Parse",
+      "*Set.Parse"
+    ],
+    "heldBy": [
+      "LiteralProviderContractTests",
+      "RangeParseFormatTests",
+      "CultureEntryPointProbeTests"
+    ]
+  },
+  {
+    "id": "J06-decimal-numeric-grammar",
+    "source": "docs/serialization.md#parse-a-literal",
+    "quote": "Decimal bounds follow PostgreSQL's `numeric` grammar: sign, digits, point and exponent. A group separator or a currency symbol fails (`FormatException`).",
+    "claim": "DecimalRange.Parse and DecimalSet.Parse accept `1e3` as 1000 and refuse `1,5` and `$1.5` with FormatException, agreeing with PostgreSQL's numeric input.",
+    "oracle": "exception",
+    "surfaces": [
+      "DecimalRange.Parse",
+      "DecimalSet.Parse",
+      "DecimalSet.ParseValue"
+    ],
+    "heldBy": [
+      "RangeParseFormatTests",
+      "SetParseFormatTests",
+      "LiteralGrammarParityTests",
+      "WrapperGrammarContractTests",
+      "LiteralCorpusProbeTests"
+    ]
+  },
+  {
+    "id": "J07-temporal-strict-iso",
+    "source": "docs/serialization.md#dates-and-times-are-strict-iso-8601",
+    "quote": "Temporal bounds and elements accept strict ISO 8601 only. That means the forms this library writes and the forms PostgreSQL prints in its default ISO `DateStyle`, and nothing else: - **A date** is `yyyy-MM-dd`. - **A time** is `HH:mm`, or `HH:mm:ss` with any number of fraction digits. The fraction is truncated to the 100 ns the BCL types hold. Go and Java write nine digits. - **A date and a time** are joined by `T` or a space. - **A `DateTime`** takes an optional `Z`, read as `Utc`, or an offset `±HH`, `±HH:mm` or `±HH:mm:ss`, read as `Local`. The wall clock is kept as written, and the offset is never applied. - **A `DateTimeOffset`** needs a `Z`, `±HH`, `±HH:mm` or `±HH:mm:ss`.",
+    "claim": "Every temporal range and set type refuses a non-ISO element (`01.02.2027`, `06/15/2024`, an offset-less DateTimeOffset) with FormatException through Parse, TryParse, JSON and TypeConverter, accepts `T` or space separators and `HH:mm`, keeps a DateTime's wall clock when an offset is present (Kind Local), and truncates more than seven fraction digits; a closed temporal set's JSON array is read with the same grammar (an offset-less DateTimeOffset element is a JsonException) and a registered element converter still reads.",
+    "oracle": "exception",
+    "surfaces": [
+      "DateRange.Parse",
+      "DateTimeRange.Parse",
+      "DateTimeOffsetRange.Parse",
+      "TimeRange.Parse",
+      "DateTimeSet.Parse",
+      "DateTimeOffsetSet.Parse",
+      "*Range.ParseValue",
+      "DateTimeOffsetSet.From"
+    ],
+    "heldBy": [
+      "TemporalLiteralGrammarTests",
+      "TemporalLiteralStrictnessContractTests",
+      "LiteralGrammarParityTests",
+      "TemporalSetJsonTests"
+    ]
+  },
+  {
+    "id": "J08-infinity-reads-as-extremes",
+    "source": "docs/serialization.md#dates-and-times-are-strict-iso-8601",
+    "quote": "**`infinity` and `-infinity`** read as `MaxValue` and `MinValue`. That is what Npgsql gives you when it reads them.",
+    "claim": "A temporal range literal with `infinity`/`-infinity` bounds parses to a Finite range whose bounds are MaxValue/MinValue of the element type, for BCL and NodaTime types alike, and TimeRange refuses them.",
+    "oracle": "claim",
+    "surfaces": [
+      "DateTimeRange.Parse",
+      "DateTimeOffsetRange.Parse",
+      "DateRange.Parse",
+      "InstantRange.Parse",
+      "LocalDateRange.Parse",
+      "TimeRange.Parse"
+    ],
+    "heldBy": [
+      "TemporalLiteralGrammarTests",
+      "NodaTimeParseFormatTests"
+    ]
+  },
+  {
+    "id": "J09-discrete-canonicalize-on-parse",
+    "source": "docs/serialization.md#parse-a-literal",
+    "quote": "Discrete types are normalized when you parse them. `\"[1,10)\"` and `\"[1,9]\"` hold the same values, and both parse to the same closed range `[1, 9]`:",
+    "claim": "For every discrete range type, Parse(\"[a,b)\") and Parse(\"(a-1,b-1]\") equal Parse(\"[a,b-1]\") and format as the closed literal.",
+    "oracle": "metamorphic",
+    "surfaces": [
+      "*Range.Parse",
+      "*Range.ToString"
+    ],
+    "heldBy": [
+      "RangeParseFormatTests",
+      "NodaTimeParseFormatTests",
+      "RangeFactoryContractTests",
+      "YearMonthRangeTests"
+    ]
+  },
+  {
+    "id": "J10-rangeset-multirange-literal",
+    "source": "docs/serialization.md#print-a-range-as-a-literal",
+    "quote": "A range set prints as a PostgreSQL multirange literal:",
+    "claim": "RangeSet.ToString() is `{}` for Empty, `{(,)}` for Infinite and `{[1,5],[7,10]}` for two elements, and Parse reads each back to an equal set, normalizing overlapping input.",
+    "oracle": "metamorphic",
+    "surfaces": [
+      "*RangeSet*.ToString",
+      "*RangeSet*.Parse",
+      "*RangeSet*.TryParse"
+    ],
+    "heldBy": [
+      "RangeSetParseFormatTests",
+      "NodaTimeRangeSetTests",
+      "LiteralCultureContractTests"
+    ]
+  },
+  {
+    "id": "J11-span-and-string-overloads-agree",
+    "source": "docs/serialization.md#parse-from-a-span",
+    "quote": "Each type's two overloads are the same call, so your results don't change.",
+    "claim": "For every range, RangeSet and set type, Parse(ReadOnlySpan<char>) over a slice of a larger buffer returns the same value as Parse(string) of that slice, and TryParse(span) reports the same success.",
+    "oracle": "differential",
+    "surfaces": [
+      "*Range.Parse",
+      "*Range.TryParse",
+      "*RangeSet*.Parse",
+      "*Set.Parse"
+    ],
+    "heldBy": [
+      "SpanParsingTests",
+      "LiteralCorpusProbeTests",
+      "LiteralEntryPointParityTests"
+    ]
+  },
+  {
+    "id": "J12-only-absent-bound-is-infinite",
+    "source": "docs/serialization.md#quote-a-bound",
+    "quote": "`(,5)` is unbounded below. `[\"\",5)` and `[ ,5)` are not: their lower bound is present and empty. No element type reads an empty bound, so they fail (`FormatException`), as PostgreSQL does with `invalid input syntax for type integer: \"\"`.",
+    "claim": "For every range type, `[\"\",5)` and `[ ,5)` throw FormatException while `(,5)` parses as UnboundedStart; quoted bounds, a quote opening mid-bound, doubled quotes and backslash escapes parse to the value PostgreSQL's range_in gives.",
+    "oracle": "exception",
+    "surfaces": [
+      "*Range.Parse",
+      "*Range.TryParse"
+    ],
+    "heldBy": [
+      "RangeLiteralGrammarContractTests",
+      "LiteralGrammarParityTests",
+      "RangeSetOptimizationTests",
+      "LiteralCorpusProbeTests"
+    ]
+  },
+  {
+    "id": "J13-typeconverter-every-type",
+    "source": "docs/serialization.md#bind-a-range-from-configuration",
+    "quote": "This works because every type carries a `TypeConverter` to and from the same literal. Anything built on `TypeDescriptor` reads it, and `Microsoft.Extensions.Configuration` binding is the main one.",
+    "claim": "TypeDescriptor.GetConverter(type).ConvertFromString(literal) returns the parsed value and ConvertToString returns the literal for every range shape, RangeSet and set type, and IConfiguration.Get<T> binds a property of each; binding yields the same value with CurrentCulture th-TH or de-DE as under invariant.",
+    "oracle": "metamorphic",
+    "surfaces": [
+      "*Range.Parse",
+      "*RangeSet*.Parse",
+      "*Set.Parse",
+      "LiteralTypeConverter.*",
+      "LiteralTypeConverterBase.*",
+      "RangeTypeConverter..ctor",
+      "RangeVariantTypeConverter..ctor",
+      "RangeSetTypeConverter..ctor",
+      "ValueSetTypeConverter..ctor"
+    ],
+    "heldBy": [
+      "TypeConverterContractTests",
+      "ConfigurationBindingTests",
+      "CultureEntryPointProbeTests",
+      "LiteralEntryPointParityTests"
+    ]
+  },
+  {
+    "id": "J14-typeconverter-empty-null-malformed-variant",
+    "source": "docs/serialization.md#bind-a-range-from-configuration",
+    "quote": "**An empty string converts to `null`.** It never becomes the empty range, which is the literal `empty`. - **A malformed literal fails the bind.** You get a `FormatException` inside the binder's `InvalidOperationException`.",
+    "claim": "Binding \"\" to a range property yields null, \"empty\" yields the Empty range, a malformed literal throws InvalidOperationException with an inner FormatException, and a DateRange.Finite-typed property refuses a literal of another shape.",
+    "oracle": "exception",
+    "surfaces": [
+      "*Range.Parse",
+      "*Range.Empty"
+    ],
+    "heldBy": [
+      "ConfigurationBindingTests",
+      "TypeConverterContractTests"
+    ]
+  },
+  {
+    "id": "J15-model-binding-through-tryparse",
+    "source": "docs/serialization.md#bind-a-range-from-configuration",
+    "quote": "ASP.NET Core model binding was never affected: minimal APIs and MVC bind query, route and form values through the static `TryParse`.",
+    "claim": "An MVC or minimal-API endpoint with a DateRange or StringSet query parameter binds a valid literal and returns 400 for a malformed one, with no registration.",
+    "oracle": "claim",
+    "surfaces": [
+      "*Range.TryParse",
+      "*Set.TryParse"
+    ],
+    "heldBy": [
+      "HostBindingTests",
+      "HostCultureProbeTests"
+    ]
+  },
+  {
+    "id": "J16-json-no-registration",
+    "source": "docs/serialization.md#what-you-need-to-register",
+    "quote": "Every range type carries its converter as a `[JsonConverter]` attribute. So does each of its five shapes (`Finite`, `UnboundedStart`, …), every range set type and every value set. So plain `JsonSerializer.Serialize(range)` writes the literal, and an ASP.NET Core host binds request bodies with no setup.",
+    "claim": "With default JsonSerializerOptions, every range shape (via union, variant, object, inside a RangeSet, as a dictionary key) and every set type serializes exactly as it does under AddRangeConverters() and reads back equal; options.AddRangeConverters() yields byte-identical JSON and calling it twice is harmless.",
+    "oracle": "differential",
+    "surfaces": [
+      "*Range.CreateFinite",
+      "*RangeSet*.From",
+      "*Set.From",
+      "RangeJsonSerializerOptionsExtensions.AddRangeConverters",
+      "RangeJsonConverter.Read",
+      "RangeJsonConverter.Write",
+      "RangeJsonConverter..ctor",
+      "RangeSetJsonConverter.Read",
+      "RangeSetJsonConverter.Write",
+      "RangeSetJsonConverter..ctor",
+      "ValueSetJsonConverter.Read",
+      "ValueSetJsonConverter.Write",
+      "ValueSetJsonConverter..ctor",
+      "RangeJsonConverterFactory.CanConvert",
+      "RangeJsonConverterFactory.CreateConverter",
+      "RangeJsonConverterFactory..ctor",
+      "*JsonConverter..ctor"
+    ],
+    "heldBy": [
+      "JsonDefaultContractTests",
+      "JsonConverterPrecedenceTests",
+      "HostBindingTests",
+      "RangeJsonConverterTests",
+      "NodaTimeConverterRegistrationTests",
+      "JsonOptionsProbeTests",
+      "CultureEntryPointProbeTests",
+      "HostCultureProbeTests"
+    ]
+  },
+  {
+    "id": "J17-union-converter-reaches-variants",
+    "source": "docs/serialization.md#declare-a-range-as-object-a-shape-or-an-interface",
+    "quote": "**Your own converter for a range type also reaches its shapes.**",
+    "claim": "A converter registered for Int32Range on the options is used when the value is declared as Int32Range.Finite, boxed as object, held in List<object> or used as a dictionary key, on write and on read, and a read into a variant still refuses another shape with JsonException; a converter registered on the options or placed on a property wins over the type's attribute; a property converter stays scoped to its property and a converter registered for the variant type itself wins for that variant.",
+    "oracle": "differential",
+    "surfaces": [
+      "*Range.CreateFinite",
+      "RangeJsonConverterFactory.CreateConverter",
+      "RangeJsonConverterFactory.CanConvert"
+    ],
+    "heldBy": [
+      "JsonConverterPrecedenceTests",
+      "JsonDefaultContractTests"
+    ]
+  },
+  {
+    "id": "J18-null-roundtrips-distinct-from-empty",
+    "source": "docs/serialization.md#round-trip-a-range-through-json",
+    "quote": "`null` round-trips as `null`, in both directions, for every type here: ranges, shapes, range sets and the value sets.",
+    "claim": "A null range, variant, RangeSet or set property writes JSON null and reads back null, while Empty writes `\"empty\"` (or `{}` / `[]`) and reads back Empty; neither becomes the other.",
+    "oracle": "metamorphic",
+    "surfaces": [
+      "*Range.Empty",
+      "*RangeSet*.Empty",
+      "*Set.Empty"
+    ],
+    "heldBy": [
+      "RangeJsonConverterTests",
+      "SetJsonConverterTests",
+      "InterfaceDeclaredJsonTests",
+      "JsonOptionsProbeTests"
+    ]
+  },
+  {
+    "id": "J19-variants-serialize-same-literal",
+    "source": "docs/serialization.md#declare-a-range-as-object-a-shape-or-an-interface",
+    "quote": "A range's shapes serialize to the same literal as the range type. So a range reached through `object` is not a special case.",
+    "claim": "Serialize<object>(range), a List<object> of ranges and a variant-typed property each write the same literal string as Serialize(range) declared as its union.",
+    "oracle": "differential",
+    "surfaces": [
+      "*Range.CreateFinite",
+      "*Range.Empty",
+      "*Range.Infinite",
+      "RangeVariantJsonConverter.Read",
+      "RangeVariantJsonConverter.Write",
+      "RangeVariantJsonConverter..ctor"
+    ],
+    "heldBy": [
+      "RangeJsonConverterTests",
+      "JsonDefaultContractTests",
+      "NodaTimeJsonTests",
+      "JsonOptionsProbeTests"
+    ]
+  },
+  {
+    "id": "J20-variant-read-refuses-wrong-shape",
+    "source": "docs/serialization.md#declare-a-range-as-object-a-shape-or-an-interface",
+    "quote": "Reading into a property typed as a shape works too. A literal of the wrong shape fails instead of widening: `\"empty\"` is not an `Int32Range.Finite`, so reading it throws `JsonException`.",
+    "claim": "Deserialize<Int32Range.Finite>(\"\\\"empty\\\"\") and other wrong-shape literals throw JsonException while a matching-shape literal reads back equal.",
+    "oracle": "exception",
+    "surfaces": [
+      "*Range.Parse"
+    ],
+    "heldBy": [
+      "RangeJsonConverterTests",
+      "JsonConverterPrecedenceTests",
+      "JsonDictionaryKeyTests"
+    ]
+  },
+  {
+    "id": "J21-interface-declared-write-read",
+    "source": "docs/serialization.md#declare-a-range-as-object-a-shape-or-an-interface",
+    "quote": "Reading into an interface throws `NotSupportedException`, because the interface doesn't say which type to construct. Declare the concrete type instead; it reads the same JSON.",
+    "claim": "A property declared as any interface of the package that the value implements (IRange<T>, a shape interface, IRangeFactory<TRange, T>, IRangeSetProducer, IRangeSet<TRange, T>, IRangeSetOperations<TSet>, IRangeSetFactory, IValueSet<T>, IValueSetFactory<TSet, T>) writes the runtime type's literal or array, and Deserialize into it throws NotSupportedException while null round-trips.",
+    "oracle": "exception",
+    "surfaces": [
+      "*Range.CreateFinite",
+      "*Set.From",
+      "InterfaceDeclaredJsonConverter.*"
+    ],
+    "heldBy": [
+      "InterfaceDeclaredJsonTests",
+      "JsonOptionsProbeTests",
+      "JsonDefaultContractTests"
+    ]
+  },
+  {
+    "id": "J22-interface-under-source-gen-unlisted-fails",
+    "source": "docs/serialization.md#declare-a-range-as-object-a-shape-or-an-interface",
+    "quote": "**A source-generated context must list the runtime type** of a value declared as an interface. Otherwise the write fails and names the type.",
+    "claim": "Serializing an IRange<int>-declared property under a JsonSerializerContext that does not list the runtime type (Int32Range.EmptyRange) throws NotSupportedException naming that type rather than writing `{}`.",
+    "oracle": "exception",
+    "surfaces": [
+      "*Range.CreateFinite"
+    ],
+    "heldBy": [
+      "InterfaceDeclaredJsonTests"
+    ]
+  },
+  {
+    "id": "J23-dictionary-keys-canonicalize",
+    "source": "docs/serialization.md#use-a-range-as-a-dictionary-key",
+    "quote": "The property name is the same literal as the value. It is read back through the same parse. So it is normalized (`\"[1,10)\"` is the key `[1,9]`), and a malformed key fails (`JsonException`).",
+    "claim": "A Dictionary keyed by a range, variant or RangeSet serializes keys as literals, reads `\"[1,10)\"` as the key [1,9], and throws JsonException for a malformed or wrong-shape key; DictionaryKeyPolicy is not applied to these keys.",
+    "oracle": "metamorphic",
+    "surfaces": [
+      "*Range.Parse",
+      "*Range.ToString",
+      "*RangeSet*.Parse",
+      "RangeJsonConverter.ReadAsPropertyName",
+      "RangeJsonConverter.WriteAsPropertyName",
+      "RangeSetJsonConverter.ReadAsPropertyName",
+      "RangeSetJsonConverter.WriteAsPropertyName",
+      "RangeVariantJsonConverter.ReadAsPropertyName",
+      "RangeVariantJsonConverter.WriteAsPropertyName"
+    ],
+    "heldBy": [
+      "JsonDictionaryKeyTests"
+    ]
+  },
+  {
+    "id": "J24-value-sets-cannot-be-keys",
+    "source": "docs/serialization.md#use-a-range-as-a-dictionary-key",
+    "quote": "**Value sets can't be keys.** Their JSON is an array, not a string.",
+    "claim": "Serializing or deserializing a Dictionary keyed by a value set (closed or wrapper arity) throws NotSupportedException naming the set type rather than writing or reading a property name.",
+    "oracle": "exception",
+    "surfaces": [
+      "StringSet.From"
+    ],
+    "heldBy": [
+      "JsonDictionaryKeyTests"
+    ]
+  },
+  {
+    "id": "J25-canonical-key-collision",
+    "source": "docs/serialization.md#use-a-range-as-a-dictionary-key",
+    "quote": "It checks duplicates on the parsed key, so two spellings of one key fail (`JsonException`), like a literal duplicate:",
+    "claim": "Deserializing `{\"[1,5]\":\"a\",\"[1,6)\":\"b\"}` into Dictionary<Int32Range,string> keeps the later value by default and throws JsonException with AllowDuplicateProperties = false.",
+    "oracle": "exception",
+    "surfaces": [
+      "*Range.Parse"
+    ],
+    "heldBy": [
+      "JsonDictionaryKeyTests"
+    ]
+  },
+  {
+    "id": "J26-rejection-message-excerpt",
+    "source": "docs/serialization.md#when-a-literal-does-not-parse",
+    "quote": "A literal that doesn't parse fails with a `JsonException`. The message names the target type and quotes the input: `Cannot parse '[2026-13-01,2026-14-01]' as DateRange.` It quotes at most 64 characters, plus the input's length when it is longer.",
+    "claim": "The JsonException for an unparsable literal contains the target type name and at most 64 characters of the input (plus its length when longer), never the whole payload; every malformed literal read into any range, variant, RangeSet or set type throws JsonException, never FormatException or a default value.",
+    "oracle": "claim",
+    "surfaces": [
+      "*Range.Parse",
+      "*RangeSet*.Parse",
+      "*Set.Parse"
+    ],
+    "heldBy": [
+      "ParserResilienceTests",
+      "RangeJsonConverterTests",
+      "SetJsonConverterTests",
+      "JsonDictionaryKeyTests"
+    ]
+  },
+  {
+    "id": "J27-element-converter-consulted-last",
+    "source": "docs/serialization.md#element-converters",
+    "quote": "The fallback is used last: only when System.Text.Json has no scalar converter for the element type at all. So a converter you register by any of the three usual routes still wins.",
+    "claim": "A wrapper or NodaTime set serializes its elements through the family's ElementJsonConverter only when no converter for the element type is registered on the options, property or element type; otherwise that converter's output appears; each wrapper arity writes its primitive sibling's token type (integer arities a JSON number, DecimalSet<T> a number keeping scale, string/Guid/temporal/NodaTime arities a string) and reads back through the element's Parse; the five NodaTime sets serialize as ISO 8601 string arrays with default options.",
+    "oracle": "claim",
+    "surfaces": [
+      "IValueSetFactory.ElementJsonConverter",
+      "*Set.From",
+      "LocalDateSet.From"
+    ],
+    "heldBy": [
+      "NodaTimeConverterRegistrationTests",
+      "SetJsonConverterTests",
+      "TemporalSetJsonTests",
+      "ValueSetContractTests",
+      "SetElementBridgeTests",
+      "NodaTimeSetElementBridgeTests",
+      "NodaTimeSetJsonTests"
+    ]
+  },
+  {
+    "id": "J30-decimal-read-exactly-or-refused",
+    "source": "docs/serialization.md#parse-a-literal",
+    "quote": "A decimal bound or element is read exactly or not at all. Text that names a number `decimal` can't\nhold, such as a 29th significant digit or `1e-30`, fails (`FormatException`) rather than being\nrounded to the nearest value.",
+    "claim": "DecimalRange, RangeSet<DecimalRange>, DecimalSet and DecimalSet<T> refuse, through Parse, TryParse, the span overloads, JSON (a number token, and a quoted one under AllowReadingFromString), the TypeConverter and the EF Core JSON document reader, any decimal text whose number decimal cannot hold exactly (a 29th significant digit, a scale beyond 28, 1e-30) with FormatException or JsonException, and read every spelling of a number it holds exactly, keeping the text's scale; a magnitude beyond decimal overflows as before.",
+    "oracle": "exception",
+    "surfaces": [
+      "DecimalRange.ParseValue",
+      "DecimalSet.ParseValue",
+      "DecimalRange.Parse",
+      "DecimalSet.Parse"
+    ],
+    "heldBy": [
+      "DecimalPrecisionTests",
+      "LiteralCorpusProbeTests"
+    ]
+  },
+  {
+    "id": "J30-nodatime-converters-fallback-and-refusal",
+    "source": "docs/serialization.md#element-converters",
+    "quote": "**Those converters are a fallback too.** Any other converter on the options for the same type wins, in either registration order. So NodaTime.Serialization.SystemTextJson stays in charge. - **A non-ISO calendar fails on write.** A bare `LocalDate`, `LocalDateTime` or `YearMonth` in a calendar other than ISO throws `ArgumentException`, as NodaTime's own converter does.",
+    "claim": "AddNodaTimeRangeConverters() gives bare NodaTime properties ISO 8601 text, is idempotent, yields to ConfigureForNodaTime in either order, and throws ArgumentException when writing a bare non-ISO-calendar LocalDate/LocalDateTime/YearMonth.",
+    "oracle": "exception",
+    "surfaces": [
+      "NodaTimeRangeJsonSerializerOptionsExtensions.AddNodaTimeRangeConverters"
+    ],
+    "heldBy": [
+      "NodaTimeConverterRegistrationTests"
+    ]
+  },
+  {
+    "id": "J31-openapi-without-transformer",
+    "source": "docs/serialization.md#openapi",
+    "quote": "ASP.NET Core's OpenAPI generator (`Microsoft.AspNetCore.OpenApi`) describes a range, multirange or value set in a request or response body as `{}`, an unconstrained value.",
+    "claim": "Without the transformer the generated OpenAPI schema for a body range/multirange/set is an empty schema; with ValueRangesSchemaTransformer a range is `type: string` with a pattern, a RangeSet `type: string` with the multirange pattern, and a set `type: array` with uniqueItems and element items; the documented patterns accept every literal the parsers accept (whitespace, EMPTY in any case, quoted bounds with commas) and the documented transformer source equals the tested copy; a range-typed query parameter is type: string with or without the transformer.",
+    "oracle": "claim",
+    "surfaces": [
+      "*Range.CreateFinite",
+      "*RangeSet*.From",
+      "*Set.From",
+      "*Range.Parse"
+    ],
+    "heldBy": [
+      "OpenApiSchemaTests"
+    ]
+  },
+  {
+    "id": "J33-bound-whitespace-stripped",
+    "source": "docs/serialization.md#quote-a-bound",
+    "quote": "**Whitespace at either end of a bound** is dropped, inside quotes or out. So `[\" 2026-01-01\",2026-02-01)` is `[2026-01-01,2026-02-01)`.",
+    "claim": "For every range type, ASCII whitespace (space, tab, LF, CR, VT, FF) at either end of a bound is stripped whether it is quoted, backslash-escaped or bare, as PostgreSQL's element input functions strip it; a no-break or em space is kept and the bound throws, and a bound of only whitespace throws.",
+    "oracle": "differential",
+    "surfaces": [
+      "*Range.Parse",
+      "*Range.TryParse"
+    ],
+    "heldBy": [
+      "RangeLiteralGrammarContractTests",
+      "LiteralGrammarParityTests",
+      "LiteralCorpusProbeTests"
+    ]
+  },
+  {
+    "id": "J34-literal-is-the-servers-text",
+    "source": "docs/serialization.md#literals-parsing-and-json",
+    "quote": "The text is the PostgreSQL literal, the same text the server itself reads and prints.",
+    "claim": "For every range, multirange and value set type and every text of the literal corpus, Parse(string), Parse(span), TryParse(string), TryParse(span), the JSON converter, the TypeConverter and the EF Core JSON document reader all refuse it where PostgreSQL's input function refuses it, and all read the value PostgreSQL reads where it reads one, and EF Core writes that value back (SQL constant, JSON document) as text PostgreSQL reads as the same value — except a refusal docs/serialization.md names (J06, J07), a value outside the CLR type's domain, and an extreme the store spells ±infinity.",
+    "oracle": "differential",
+    "surfaces": [
+      "*Range.Parse",
+      "*Range.TryParse",
+      "*RangeSet*.Parse",
+      "*Set.Parse",
+      "*Set.ParseValue"
+    ],
+    "heldBy": [
+      "LiteralCorpusProbeTests"
+    ]
+  },
+  {
+    "id": "J35-inverted-literal-refused",
+    "source": "docs/serialization.md#parse-a-literal",
+    "quote": "A literal whose lower bound is greater than its upper bound fails (`FormatException`), as it does\nin PostgreSQL. `TryParse` returns `false`, and JSON and the `TypeConverter` throw. Equal bounds that\naren't both inclusive are fine and read as `empty`, so `[5,5)` is `empty` and `[5,1)` fails.",
+    "claim": "Every range type and RangeSet refuse, through Parse, TryParse, the span overloads, JSON, the TypeConverter and the EF Core JSON document reader, a finite literal (or multirange element) whose lower bound text is greater than its upper bound text, as range_in does, while equal bounds not both inclusive read as empty and CreateFinite keeps returning Empty for inverted bounds.",
+    "oracle": "exception",
+    "surfaces": [
+      "*Range.Parse",
+      "*Range.TryParse"
+    ],
+    "heldBy": [
+      "RangeParseFormatTests",
+      "LiteralGrammarParityTests",
+      "LiteralCorpusProbeTests"
+    ]
+  },
+  {
+    "id": "J36-exclusive-infinity-excludes-the-extreme",
+    "source": "docs/serialization.md#dates-and-times-are-strict-iso-8601",
+    "quote": "`[2026-01-01,infinity)` reads as\n  `[2026-01-01,9999-12-30]` for `DateRange` and `LocalDateRange`, as the same value read from a\n  column does.",
+    "claim": "For every form of an infinite date bound (exclusive or inclusive, upper or lower, finite or unbounded on the other side), DateRange and LocalDateRange read the server's value through a column and through its text (Parse, and a multirange literal) as the same value, treating the extreme as the infinity.",
+    "oracle": "differential",
+    "surfaces": [
+      "*Range.Parse"
+    ],
+    "heldBy": [
+      "DomainBoundaryDivergenceTests",
+      "LiteralCorpusProbeTests",
+      "DifferentialFuzzParityTests"
+    ]
+  },
+  {
+    "id": "J37-sub-microsecond-text-three-values",
+    "source": "docs/serialization.md#dates-and-times-are-strict-iso-8601",
+    "quote": "`10:00:00.1234567` is .1234567 here.\n  PostgreSQL reads the same text rounded to the microsecond, .123457, and the EF Core package stores\n  it truncated, .123456, as Npgsql binds it. They are at most 1 µs apart.",
+    "claim": "A temporal literal with more than six fraction digits parses to every digit the type holds (100 ns BCL, 1 ns NodaTime) and round-trips through its own literal; PostgreSQL reads the same text rounded half-to-even to the microsecond; the EF Core SQL constant and JSON document carry it truncated toward 2000-01-01; the three differ by at most 1 µs.",
+    "oracle": "differential",
+    "surfaces": [
+      "*Range.Parse"
+    ],
+    "heldBy": [
+      "DomainBoundaryDivergenceTests",
+      "LiteralCorpusProbeTests",
+      "TemporalStoreParityTests"
+    ]
+  },
+  {
+    "id": "J38-variant-minimal-api-binds-its-shape",
+    "source": "docs/serialization.md#bind-a-range-from-configuration",
+    "quote": "Each shape has its own\n  `Parse` and `TryParse`, so `(DateRange.Finite period) => …` binds\n  `?period=[2026-01-01,2026-06-30]` and answers 400 for `(,2026-06-30]` or for text that doesn't\n  parse.",
+    "claim": "Every shape of every range type has a static Parse(string, IFormatProvider) and TryParse(string, IFormatProvider, out shape) that read only a literal of that shape; a minimal-API parameter typed as the shape binds a literal of that shape from the query, a nullable query, a route value and a form field under every request culture, and answers 400 for another shape or a literal that does not parse.",
+    "oracle": "differential",
+    "surfaces": [
+      "*Range+*.Parse",
+      "*Range+*.TryParse"
+    ],
+    "heldBy": [
+      "HostCultureProbeTests",
+      "RangeParseFormatTests"
+    ]
+  },
+  {
+    "id": "J39-integer-grammar",
+    "source": "docs/serialization.md#parse-a-literal",
+    "quote": "Integer bounds and elements follow PostgreSQL 16's integer grammar. You can write them in decimal, or in hexadecimal, octal or binary after `0x`, `0o` or `0b`, with single underscores between digits: `[0x1F,1_000)` is `[31,1000)`.",
+    "claim": "Every integer range, multirange and value set reads 0x/0o/0b prefixes and single digit separators as PostgreSQL 16 and 18 read them, accepts and refuses the same text, and overflows past the type's extremes.",
+    "oracle": "differential",
+    "surfaces": [
+      "Int32Range.ParseValue",
+      "Int64Range.ParseValue",
+      "Int16Set.ParseValue",
+      "Int32Set.ParseValue",
+      "Int64Set.ParseValue"
+    ],
+    "heldBy": [
+      "IntegerLiteralGrammarTests",
+      "LiteralCorpusProbeTests"
+    ]
+  },
+  {
+    "id": "J40-offset-range",
+    "source": "docs/serialization.md#dates-and-times-are-strict-iso-8601",
+    "quote": "**An offset goes up to ±15:59:59,** as in PostgreSQL. A `DateTimeOffset` holds at most ±14:00, so for an offset beyond that you also get the instant at offset zero. `+16:00` fails (`FormatException`).",
+    "claim": "DateTimeRange, DateTimeOffsetRange, their multiranges and sets, and the NodaTime InstantRange, LocalDateTimeRange and their sets read an ISO offset up to ±15:59:59 as PostgreSQL 16 and 18 read it — a DateTimeOffset beyond ±14:00 as the same instant at offset zero — and refuse ±16:00 and beyond, which PostgreSQL refuses.",
+    "oracle": "differential",
+    "surfaces": [
+      "DateTimeRange.ParseValue",
+      "DateTimeOffsetRange.ParseValue",
+      "DateTimeOffsetSet.Parse",
+      "InstantRange.Parse",
+      "InstantSet.Parse"
+    ],
+    "heldBy": [
+      "TemporalLiteralGrammarTests",
+      "NodaTimeParseFormatTests",
+      "LiteralCorpusProbeTests"
+    ]
+  },
+  {
+    "id": "J41-localdatetime-offset-dropped",
+    "source": "docs/serialization.md#dates-and-times-are-strict-iso-8601",
+    "quote": "A `LocalDateTime` takes a `Z` or an offset and keeps the wall clock, as a `DateTime` does.",
+    "claim": "LocalDateTimeRange, its multirange, LocalDateTimeSet and LocalDateTimeSet<T> read a bound or element with Z, ±HH, ±HH:mm or ±HH:mm:ss as the wall clock written, the offset dropped, as PostgreSQL's timestamp input does.",
+    "oracle": "differential",
+    "surfaces": [
+      "LocalDateTimeRange.Parse",
+      "LocalDateTimeSet.Parse"
+    ],
+    "heldBy": [
+      "NodaTimeParseFormatTests",
+      "LiteralCorpusProbeTests"
+    ]
+  },
+  {
+    "id": "J42-mvc-range-set-header-refused",
+    "source": "docs/serialization.md#bind-a-range-from-configuration",
+    "quote": "A range set is a list of its ranges, so MVC's\n  `[FromHeader]` splits the header at every comma before it parses, and answers 400 for\n  `{[2026-01-01,2026-01-03)}`. A minimal API binds it, and so does MVC from the query, the route or a\n  form.",
+    "claim": "For every range set type, a minimal-API [FromHeader] parameter binds every valid literal under every request culture; an MVC [FromHeader] parameter answers 400 for every literal that holds a comma (every set but the empty one), and MVC binds the same literals from the query, a route value and a form field.",
+    "oracle": "claim",
+    "surfaces": [
+      "*RangeSet.TryParse"
+    ],
+    "heldBy": [
+      "HostCultureProbeTests"
+    ]
+  }
+]

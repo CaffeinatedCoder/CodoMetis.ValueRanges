@@ -11,7 +11,7 @@
 # The configuration is this script's own folder, whichever checkout is being built. Both lines have
 # the same files under docs/ and src/*/README.md, so one config serves both, and release/10.x needs
 # no copy of it (or of docs.yml) to be published. The pages are the Markdown files as they are:
-# nothing is copied into them or rewritten, so test/oracles/claims.json keeps quoting what readers see.
+# nothing is copied into them or rewritten, so test/oracles/claims/ keeps quoting what readers see.
 #
 # The exception is a page that is on main but not yet cherry-picked into release/10.x. Its menu entry
 # would point at a file that line doesn't have, and fail its build (#420). So for another checkout,

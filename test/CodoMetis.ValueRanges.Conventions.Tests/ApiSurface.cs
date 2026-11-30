@@ -12,7 +12,7 @@ namespace CodoMetis.ValueRanges.Conventions.Tests;
 /// <remarks>
 /// <para>
 /// This is the second half of the oracle catalogue's input. The first is what the documents claim
-/// (<c>test/oracles/claims.json</c>); this is what the API offers. Every key must be named by a
+/// (<c>test/oracles/claims/</c>); this is what the API offers. Every key must be named by a
 /// claim's <c>surfaces</c> or by a waiver in <c>test/oracles/surface-waivers.json</c>, so a public
 /// member cannot be added without deciding which oracle holds it — or saying why none should.
 /// </para>

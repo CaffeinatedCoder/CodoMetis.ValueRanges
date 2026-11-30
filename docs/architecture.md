@@ -568,7 +568,7 @@ tell you which of these you forgot:
   `RangeCensus`, which counts unions by their nested variants rather than by an interface (#222).
   Last, a `Case` per package in `test/consumer-smoke-test.sh` when the type exercises a path the
   existing cases do not.
-- **Catalogues.** `test/oracles/claims.json` for every new sentence in the consumer docs
+- **Catalogues.** `test/oracles/claims/<document>.json` for every new sentence in the consumer docs
   (`OracleCatalogueTests` fails on a sentence without a claim, `OracleSurfaceCoverageTests` on a
   public member without one or a `surface-waivers.json` reason); `postgres-surface.json` for the
   type's constructor functions and operators (`dotnet run tools/oracles.cs pg-surface` regenerates
