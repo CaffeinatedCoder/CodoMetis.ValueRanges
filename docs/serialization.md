@@ -277,6 +277,10 @@ Good to know:
 - **Before 9.0 there was no converter.** Configuration binding of a range property produced `null`,
   with no error. ASP.NET Core model binding was never affected: minimal APIs and MVC bind query,
   route and form values through the static `TryParse`.
+- **MVC doesn't bind a range set from a header.** A range set is a list of its ranges, so MVC's
+  `[FromHeader]` splits the header at every comma before it parses, and answers 400 for
+  `{[2026-01-01,2026-01-03)}`. A minimal API binds it, and so does MVC from the query, the route or a
+  form. In MVC, take the header as a `string` and call `RangeSet<DateRange, DateOnly>.Parse(header, null)`.
 
 ## Serialize to JSON
 
@@ -593,8 +597,9 @@ value set in a request or response body as `{}`, an unconstrained value. The gen
 schemas from System.Text.Json's contract, and it can't see through a custom converter. .NET 10 has
 no public API for a converter to declare its schema.
 
-Query, route and header parameters are fine. They bind through `TryParse`, and ASP.NET Core
-describes them as `type: string` on its own.
+Query, route and header parameters are fine. ASP.NET Core describes them as `type: string` on its
+own, and they bind through `TryParse`, apart from a range set in an MVC header
+([Bind a range from configuration](#bind-a-range-from-configuration)).
 
 The package ships no OpenAPI dependency. Instead, copy this schema transformer into your API
 project. This repository compiles and tests it, verbatim, against `Microsoft.AspNetCore.OpenApi`
