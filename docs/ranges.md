@@ -787,6 +787,27 @@ What the example shows:
 - **The comparisons** also take a whole set. With the range on either side, you get every range and
   multirange operator PostgreSQL has ([Compare a range with a set](#compare-a-range-with-a-set)).
 
+### Write the 11.x set names on 10.x
+
+From 11.0.0 on, each range type has a set type of its own: `DateRangeSet` for `DateRange`,
+`Int32RangeSet` for `Int32Range`, `InstantRangeSet` for `InstantRange`, and so on.
+`RangeSet<TRange, T>` is gone there. On 10.x, a `using` alias gives your code the 11.x name today:
+
+```csharp
+global using DateRangeSet = CodoMetis.ValueRanges.RangeSet<CodoMetis.ValueRanges.DateRange, System.DateOnly>;
+
+var stays = DateRangeSet.From([DateRange.CreateFinite(checkIn, checkOut)]);
+```
+
+Good to know:
+
+- **Write one alias per set type your project uses.** A `global using` in one file covers the
+  whole project.
+- **Delete the aliases when you move to 11.x.** Code that names `DateRangeSet` then compiles against
+  the real type, so the rename at the upgrade is that one file.
+- **Code shared by a 10.x and an 11.x project compiles on both sides** when the 10.x project has
+  the aliases.
+
 ### Adjacency counts only at the outer edges
 
 A set's adjacency matches PostgreSQL exactly. It is directional, through the set's outer edges.
