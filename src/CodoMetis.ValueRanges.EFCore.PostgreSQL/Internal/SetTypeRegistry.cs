@@ -35,12 +35,6 @@ internal static class SetTypeRegistry
     /// <summary>Lazily built definitions for closed wrapper-family instantiations.</summary>
     private static readonly ConcurrentDictionary<Type, ISetTypeDefinition> FamilyCache = new();
 
-    /// <summary>
-    /// The static classes whose <c>ToRangeSet</c> overloads the set translator recognizes (#487): the core's, and a
-    /// satellite's once it registers its own (<see cref="RegisterRangeBridgeExtensions"/>).
-    /// </summary>
-    private static volatile FrozenSet<Type> RangeBridgeDeclaringTypes = new[] { typeof(ValueSetRangeExtensions) }.ToFrozenSet();
-
     private static volatile FrozenDictionary<Type, Func<Type, ISetTypeDefinition>> Families =
         new Dictionary<Type, Func<Type, ISetTypeDefinition>>
         {
@@ -305,33 +299,6 @@ internal static class SetTypeRegistry
                        }.ToFrozenDictionary();
         }
     }
-
-    /// <summary>
-    /// Registers a static class whose <c>ToRangeSet</c> overloads the set translator should recognize (#487), as
-    /// <see cref="RangeTypeRegistry.RegisterAggregateExtensions"/> does for the aggregates. The core
-    /// <see cref="ValueSetRangeExtensions"/> is pre-registered; a satellite registers the class that holds its own
-    /// overloads. Safe to call repeatedly.
-    /// </summary>
-    /// <remarks>
-    /// The translator recognizes the bridge by its declaring class and never by its name alone: a consumer's own
-    /// <c>ToRangeSet(this Int32Set)</c> may mean something else.
-    /// </remarks>
-    public static void RegisterRangeBridgeExtensions(Type declaringType)
-    {
-        ArgumentNullException.ThrowIfNull(declaringType);
-        if (RangeBridgeDeclaringTypes.Contains(declaringType)) return;
-
-        lock (RegistrationLock)
-        {
-            if (RangeBridgeDeclaringTypes.Contains(declaringType)) return;
-
-            RangeBridgeDeclaringTypes = RangeBridgeDeclaringTypes.Append(declaringType).ToFrozenSet();
-        }
-    }
-
-    /// <summary>Whether <paramref name="declaringType"/> hosts registered <c>ToRangeSet</c> overloads.</summary>
-    public static bool IsRangeBridgeDeclaringType(Type? declaringType)
-        => declaringType is not null && RangeBridgeDeclaringTypes.Contains(declaringType);
 
     private static Snapshot BuildSnapshot(ImmutableArray<ISetTypeDefinition> definitions)
         => new(

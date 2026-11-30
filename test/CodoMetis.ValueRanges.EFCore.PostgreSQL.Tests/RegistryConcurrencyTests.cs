@@ -262,8 +262,6 @@ public sealed class RegistryConcurrencyTests
 
         public object EmptyRange => throw Unreachable();
 
-        public object EmptyRangeSet => throw Unreachable();
-
         public object InfiniteRangeSet => throw Unreachable();
     }
 

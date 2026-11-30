@@ -390,11 +390,9 @@ Good to know:
 - **Only the discrete families convert.** That is `Int32Set`, `Int64Set` and `DateSet`, and
   `LocalDateSet` and `YearMonthSet` in the NodaTime package. Continuous types have no step, so a
   range of them has no list of values to expand to.
-- **In an EF Core query, `ToRangeSet()` runs in the database.** You can put a set column under the
-  range operators, as in `b.BlackoutDays.ToRangeSet().IsContainedBy(b.Period)`
-  ([Ask a range question of a set](efcore.md#ask-a-range-question-of-a-set-with-torangeset)). The
-  other direction, `ToInt32Set()` and its siblings, runs in memory only: a multirange becomes an
-  array only by listing every value in it ([What runs where](efcore.md#what-runs-where)).
+- **Both directions run in memory only.** An EF Core query translates neither. In SQL, an array
+  becomes a multirange only by aggregating one-element ranges, and a multirange becomes an array
+  only by enumerating it ([What runs where](efcore.md#what-runs-where)).
 - **An unbounded range set throws instead of hanging.** Expanding one would never finish.
 
 ## When to use something else
