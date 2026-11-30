@@ -95,12 +95,11 @@ public sealed class ValueBridgeParityTests
     [TestMethod]
     public async Task AnUnboundedRange_Raises_AsMemoryThrows()
     {
-        await Raises<Int32Set, Int32Range, int, Int32RangeSet>("{[1,3],[5,)}", "22P02");
-        await Raises<Int32Set, Int32Range, int, Int32RangeSet>("{(,0]}", "22P02");
-        await Raises<Int64Set, Int64Range, long, Int64RangeSet>("{(,)}", "22P02");
-        await Raises<DateSet, DateRange, DateOnly, DateRangeSet>("{[2026-01-01,)}", "22007");
-        await Raises<LocalDateSet, LocalDateRange, LocalDate, LocalDateRangeSet>("{(,2026-01-01]}", "22007");
-        await Raises<YearMonthSet, YearMonthRange, YearMonth, YearMonthRangeSet>("{[2026-01-01,)}", "22007");
+        await Raises<Int32Set, Int32Range, int, Int32RangeSet>("22P02", "{[1,3],[5,)}", "{(,0]}");
+        await Raises<Int64Set, Int64Range, long, Int64RangeSet>("22P02", "{(,)}");
+        await Raises<DateSet, DateRange, DateOnly, DateRangeSet>("22007", "{[2026-01-01,)}");
+        await Raises<LocalDateSet, LocalDateRange, LocalDate, LocalDateRangeSet>("22007", "{(,2026-01-01]}");
+        await Raises<YearMonthSet, YearMonthRange, YearMonth, YearMonthRangeSet>("22007", "{[2026-01-01,)}");
 
         var memory = Int32RangeSet.From(Int32Range.CreateFinite(1, 3, true, true), Int32Range.CreateUnboundedEnd(5, true));
         Assert.ThrowsExactly<NotSupportedException>(() => memory.ToInt32Set());
@@ -113,8 +112,8 @@ public sealed class ValueBridgeParityTests
     [TestMethod]
     public async Task ARangeFromNodaTimesFirstDateOrMonth_Raises()
     {
-        await Raises<LocalDateSet, LocalDateRange, LocalDate, LocalDateRangeSet>("{[-infinity,2026-01-01]}", "22007");
-        await Raises<YearMonthSet, YearMonthRange, YearMonth, YearMonthRangeSet>("{[-infinity,2026-02-01)}", "22007");
+        await Raises<LocalDateSet, LocalDateRange, LocalDate, LocalDateRangeSet>("22007", "{[-infinity,2026-01-01]}");
+        await Raises<YearMonthSet, YearMonthRange, YearMonth, YearMonthRangeSet>("22007", "{[-infinity,2026-02-01)}");
     }
 
     /// <summary>
@@ -156,21 +155,27 @@ public sealed class ValueBridgeParityTests
         Assert.AreEqual(0, failures.Count, string.Join("\n", failures));
     }
 
-    private static async Task Raises<TSet, TRange, T, TRanges>(string literal, string sqlState)
+    private static async Task Raises<TSet, TRange, T, TRanges>(string sqlState, params string[] literals)
         where TSet : class, IValueSetFactory<TSet, T>, IValueSet<T>
         where TRange : class, IRange<T>, IRangeFactory<TRange, T>
         where TRanges : class, IRangeSetFactory<TRanges, TRange, T>, IRangeSet<TRange, T>
         where T : struct, IComparable<T>, IEquatable<T>
     {
         var harness = await Harness<TSet, TRange, T, TRanges>.Create();
-        await harness.InsertRaw(1, literal);
+        for (var i = 0; i < literals.Length; i++) await harness.InsertRaw(i + 1, literals[i]);
 
-        await using var context = harness.Context();
-        var raised = await Assert.ThrowsExactlyAsync<PostgresException>(
-            () => context.Rows.Select(harness.Rewrite<TSet>(r => Bridge<TSet, TRange, T, TRanges>(r.Ranges))).ToListAsync(),
-            $"{typeof(TRanges).Name} {literal}");
-        Assert.AreEqual(sqlState, raised.SqlState, raised.MessageText);
-        StringAssert.Contains(raised.MessageText, "Cannot enumerate");
+        await using (var context = harness.Context())
+        {
+            for (var i = 0; i < literals.Length; i++)
+            {
+                var id = i + 1;
+                var raised = await Assert.ThrowsExactlyAsync<PostgresException>(
+                    () => context.Rows.Where(r => r.Id == id).Select(harness.Rewrite<TSet>(r => Bridge<TSet, TRange, T, TRanges>(r.Ranges))).ToListAsync(),
+                    $"{typeof(TRanges).Name} {literals[i]}");
+                Assert.AreEqual(sqlState, raised.SqlState, raised.MessageText);
+                StringAssert.Contains(raised.MessageText, "Cannot enumerate");
+            }
+        }
 
         await harness.Close();
     }
@@ -400,10 +405,20 @@ public sealed class ValueBridgeParityTests
             Assert.AreEqual(1, await command.ExecuteNonQueryAsync(), $"row {id}");
         }
 
+        /// <summary>
+        /// Clears the pool and drops the database, which ends any connection still open on it: the tests of this
+        /// class create a dozen databases between them, and their idle connections would otherwise count against
+        /// the shared server's limit (53300 on CI).
+        /// </summary>
         public async Task Close()
         {
-            await using var connection = new NpgsqlConnection(_connectionString);
-            NpgsqlConnection.ClearPool(connection);
+            await using (var connection = new NpgsqlConnection(_connectionString)) NpgsqlConnection.ClearPool(connection);
+
+            var name = new NpgsqlConnectionStringBuilder(_connectionString).Database;
+            await using var server = new NpgsqlConnection(ContainerLifecycle.ServerConnectionString);
+            await server.OpenAsync();
+            await using var drop = new NpgsqlCommand($"DROP DATABASE IF EXISTS {name} WITH (FORCE)", server);
+            await drop.ExecuteNonQueryAsync();
         }
 
         private sealed class Marker(MethodInfo overload) : ExpressionVisitor
