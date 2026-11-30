@@ -291,12 +291,12 @@ public sealed class RangeAggregateParityTests
         var query = context.Rows.GroupBy(r => r.GroupKey).Select(g => new
         {
             g.Key,
-            SeatsAgg        = g.Select(r => r.Seats!).RangeAgg(),
-            SeatsIntersect  = g.Select(r => r.Seats!).RangeIntersectAgg(),
-            BlocksAgg       = g.Select(r => r.Blocks!).RangeAgg(),
-            BlocksIntersect = g.Select(r => r.Blocks!).RangeIntersectAgg(),
-            DaysAgg         = g.Select(r => r.Days!).RangeAgg(),
-            DaysIntersect   = g.Select(r => r.Days!).RangeIntersectAgg()
+            SeatsAgg        = g.Select(r => r.Seats).RangeAgg(),
+            SeatsIntersect  = g.Select(r => r.Seats).RangeIntersectAgg(),
+            BlocksAgg       = g.Select(r => r.Blocks).RangeAgg(),
+            BlocksIntersect = g.Select(r => r.Blocks).RangeIntersectAgg(),
+            DaysAgg         = g.Select(r => r.Days).RangeAgg(),
+            DaysIntersect   = g.Select(r => r.Days).RangeIntersectAgg()
         });
         var sql = query.ToQueryString();
         StringAssert.Contains(sql, "range_agg(", $"RangeAgg did not translate:\n{sql}");

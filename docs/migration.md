@@ -828,8 +828,10 @@ Some calls return a different value. Your code stays the same, so the compiler c
 
 One type was renamed, and the compiler shows you every place: `RangeSet<TRange, T>` is now one set
 type per range type, such as `DateRangeSet` and `Int32RangeSet`
-([details](#rename-rangesettrange-t-to-the-ranges-own-set-type)). Nothing else was removed or
-renamed.
+([details](#rename-rangesettrange-t-to-the-ranges-own-set-type)). `RangeAgg` and
+`RangeIntersectAgg` over ranges are one generic method each, so recompile; source that calls them
+needs no change ([details](#recompile-calls-to-rangeagg-and-rangeintersectagg-over-ranges)).
+Nothing else was removed or renamed.
 
 One kind of switch stops compiling, and the compiler shows you each one. Every range type is now a
 `closed` record, so a switch expression over its five kinds that also has a `null` arm no longer
@@ -973,6 +975,30 @@ was saved and every read of it threw. End the range exclusively on the last day,
 `DateRange.CreateFinite(start, DateOnly.MaxValue)`, or leave its end open,
 `DateRange.CreateUnboundedEnd(start)`. A row already stored that way still doesn't load. Find it with
 `SELECT … WHERE upper("Period") = '10000-01-01'` and rewrite it with an open end.
+
+### Recompile calls to `RangeAgg` and `RangeIntersectAgg` over ranges
+
+`RangeAgg()` and `RangeIntersectAgg()` over a sequence of ranges were one overload per range type:
+nine in `RangeAggregateExtensions` and four more in `NodaTimeRangeAggregateExtensions`. Now each is
+one generic method in `RangeAggregateExtensions`, for every range type, the NodaTime ones included.
+`NodaTimeRangeAggregateExtensions` is gone.
+
+```csharp
+// 10.x, and 11.0.0: the same source
+Int32RangeSet     taken  = bookings.Select(b => b.Seats).RangeAgg();
+LocalDateRange?   common = stays.Select(s => s.Period).RangeIntersectAgg();
+```
+
+- **A call like the one above compiles as it is.** The compiler infers the range, element and set
+  types from the source. An assembly compiled against 10.x that calls one of the old overloads
+  throws `MissingMethodException` until you recompile it.
+- **The source may hold `null`**, from a nullable property, without a warning. The aggregates skip a
+  `null` range, as they did; the old overloads declared a non-nullable source, so the same call raised
+  `CS8620`.
+- **A call that named the class**, `NodaTimeRangeAggregateExtensions.RangeAgg(ranges)`, names
+  `RangeAggregateExtensions` instead. A call with explicit type arguments writes all three:
+  `RangeAgg<DateRange, DateOnly, DateRangeSet>(ranges)`.
+- **EF Core translates them as before**, to `range_agg` and `range_intersect_agg`.
 
 ### Remove the last arm of a switch that also handles `null`
 

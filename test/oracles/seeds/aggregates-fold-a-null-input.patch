@@ -3,9 +3,10 @@ Oracles: RangeAggregateParityTests, FilteredAggregateProbeTests
 Fails: Aggregates_OverANullableColumn_SkipTheNullRows, for every group with its NULL row after another input; FilteredAggregateProbeTests, every consumption of RangeIntersectAgg over the groups holding a NULL after another input
 
 diff --git a/src/CodoMetis.ValueRanges/RangeAggregateExtensions.cs b/src/CodoMetis.ValueRanges/RangeAggregateExtensions.cs
+index 71d3e1d..3302d94 100644
 --- a/src/CodoMetis.ValueRanges/RangeAggregateExtensions.cs
 +++ b/src/CodoMetis.ValueRanges/RangeAggregateExtensions.cs
-@@ -185,5 +185,5 @@
+@@ -141,5 +141,5 @@ public static class RangeAggregateExtensions
      /// </summary>
      private static IEnumerable<TItem> WithoutNulls<TItem>(IEnumerable<TItem?> source)
          where TItem : class
