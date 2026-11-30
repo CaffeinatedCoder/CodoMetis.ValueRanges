@@ -120,22 +120,6 @@ public sealed class SqlGuardRegistrationTests
     }
 
     /// <summary>
-    /// <c>ToRangeSet()</c> fails closed the same way (#487): the guard builds its <c>range_agg</c> subquery, so
-    /// without the guard the SQL names a function PostgreSQL does not have.
-    /// </summary>
-    [TestMethod]
-    public void AReplacedProcessorFactory_SendsTheBridgePlaceholder()
-    {
-        using var context = new ReplacedFactoryContext();
-
-        var sql = context.Bookings.Where(b => b.Codes.ToRangeSet().Contains(5)).Select(b => b.Id).ToQueryString();
-
-        StringAssert.Contains(sql, "valueranges_set_to_range_set_without_sql_guard(");
-        Assert.IsFalse(sql.Contains("range_agg(", StringComparison.Ordinal), sql);
-        Assert.IsFalse(sql.Contains("unnest(", StringComparison.Ordinal), sql);
-    }
-
-    /// <summary>
     /// The placeholder is renamed by the guard itself, not by detecting the decorator, so another
     /// library decorating <em>around</em> it — rather than replacing it — leaves the guard running and
     /// the SQL unchanged.

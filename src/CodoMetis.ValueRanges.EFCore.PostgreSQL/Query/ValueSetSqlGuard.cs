@@ -13,14 +13,14 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 // the only operators a server-computed Union may feed, and nothing public identifies them in the
 // SQL tree. Building canonical form needs EF Core's immutable SelectExpression constructor and
 // Npgsql's PgUnnestExpression and PgNewArrayExpression, also internal: nothing public builds a
-// subquery once translation is over. The bridge to a multirange (#487) is a subquery of the same
-// kind. Acknowledged here, at the usage, rather than suppressed repo-wide.
+// subquery once translation is over. Acknowledged here, at the usage, rather than suppressed
+// repo-wide.
 #pragma warning disable EF1001
 
 /// <summary>
 /// Refuses, on the final SQL tree, the two value set shapes that translate without error and then
 /// answer — or write — something different from what the LINQ said, and builds the canonical form
-/// the other set operations need there (#478) and the multirange <c>ToRangeSet()</c> bridges to (#487).
+/// the other set operations need there (#478).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -73,14 +73,6 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// <c>1.0</c> and <c>1.00</c> came first, and the float sets whichever of <c>-0</c> and <c>0</c>. A
 /// NULL element another tool stored is dropped, as a set never holds one. Where the consumer ignores
 /// order and duplicates, the expander writes the cheaper form instead (see its remarks).
-/// </para>
-/// <para>
-/// <b>A discrete set bridges to a multirange.</b> <c>ToRangeSet()</c> on <c>Int32Set</c>, <c>Int64Set</c>,
-/// <c>DateSet</c>, <c>LocalDateSet</c> and <c>YearMonthSet</c> arrives as <see cref="RangeBridge"/>, and
-/// <see cref="CanonicalExpander"/> builds it: <c>COALESCE((SELECT range_agg(&lt;range&gt;(vrN.x, vrN.x, '[]'))
-/// FROM unnest(set) AS vrN(x) WHERE vrN.x IS NOT NULL), '{}')</c> (#487). <c>range_agg</c> merges the
-/// one-element ranges whatever their order and repeats, so the expander hands it its operand in the multiset
-/// form. Only the integer and date sets bridge, so the operand is never an unsorted text set.
 /// </para>
 /// <para>
 /// <b>A value set inside a JSON column must not be written by <c>to_jsonb</c>.</b> Npgsql
@@ -139,13 +131,6 @@ internal static class ValueSetSqlGuard
 
     private static bool IsCanonical(string? name)
         => name is CanonicalUnion or CanonicalAdd or CanonicalIntersect or CanonicalExcept;
-
-    /// <summary>
-    /// The placeholder a translated <c>set.ToRangeSet()</c> carries until <see cref="Check"/> builds it as
-    /// <c>range_agg</c> over the one-element range of each value (#487). Like the others, it reaches
-    /// PostgreSQL only when the guard did not run, as a function that does not exist.
-    /// </summary>
-    public const string RangeBridge = "valueranges_set_to_range_set_without_sql_guard";
 
     /// <summary>
     /// Checks a query, update or delete expression and throws when it holds a refused shape; returns it
@@ -605,10 +590,9 @@ internal static class ValueSetSqlGuard
                     when CardinalityComparedWithZero(comparison) is { } counted:
                     return comparison.Update(Counted(comparison.Left, counted), Counted(comparison.Right, counted));
 
-                // IS NULL, IS NOT NULL: a multiset is NULL exactly when its canonical form is, and a bridged
-                // multirange exactly when its set is.
+                // IS NULL, IS NOT NULL: a multiset is NULL exactly when its canonical form is.
                 case SqlUnaryExpression { OperatorType: ExpressionType.Equal or ExpressionType.NotEqual } nullTest:
-                    return nullTest.Update(Multiset(BridgedSet(nullTest.Operand) ?? nullTest.Operand));
+                    return nullTest.Update(Multiset(nullTest.Operand));
 
                 // == and != with an unsorted text set on a side: two sets are equal when each contains the
                 // other, whatever their order and repeats (#485). Two stored columns keep = and its index.
@@ -636,9 +620,6 @@ internal static class ValueSetSqlGuard
                 // A text operation has no canonical form in SQL; every use the walker let through ignores order and repeats.
                 case SqlFunctionExpression { Name: var name } placeholder when IsUnguarded(name):
                     return Build(placeholder, canonical: false);
-
-                case SqlFunctionExpression { Name: RangeBridge, Arguments: [var bridged] } placeholder:
-                    return Bridge(placeholder, bridged);
 
                 default:
                     return base.VisitExtension(node);
@@ -751,138 +732,6 @@ internal static class ValueSetSqlGuard
             return new SqlFunctionExpression(
                 "ARRAY", [new ScalarSubqueryExpression(select)], nullable: false, argumentsPropagateNullability: [false],
                 placeholder.Type, placeholder.TypeMapping);
-        }
-
-        /// <summary>
-        /// <c>COALESCE((SELECT range_agg(&lt;range&gt;(vrN.x, vrN.x, '[]')) FROM unnest(set) AS vrN(x) WHERE vrN.x IS
-        /// NOT NULL), '{}')</c>: the multirange holding exactly the set's values, which is what
-        /// <c>ToRangeSet()</c> returns in memory (#487).
-        /// </summary>
-        /// <remarks>
-        /// <para>
-        /// <c>range_agg</c> merges overlapping and adjacent ranges, so consecutive values become one range
-        /// whatever the array's order and repeats: the operand need only be a multiset. Over no rows it is
-        /// NULL, where memory answers the empty range set, hence the <c>COALESCE</c>. A NULL element another
-        /// tool stored would build <c>&lt;range&gt;(NULL, NULL, '[]')</c>, which is <c>(,)</c>, the whole domain,
-        /// so it is dropped, as a set never holds one. Measured on PostgreSQL 16 and 18.
-        /// </para>
-        /// <para>
-        /// <b>At a domain's end the range is the one this library stores for <c>[x,x]</c></b>, and where that
-        /// has no stored form the query fails as storing it does. <c>int4range(2147483647, 2147483647, '[]')</c>
-        /// raises <c>22003</c>, as saving <c>[int.MaxValue,int.MaxValue]</c> does: the canonical form needs
-        /// <c>x + 1</c>. Writing it as <c>[2147483647,)</c> instead would load as an unbounded range where
-        /// memory holds a finite one. A date at an extreme, which Npgsql writes as an infinity, becomes
-        /// <c>[infinity,infinity]</c>, which no date is next to, so it stays apart from its neighbour until
-        /// the row is read (<c>docs/architecture.md#domain-width-and-the-boundary</c>).
-        /// </para>
-        /// </remarks>
-        private SqlExpression Bridge(SqlFunctionExpression placeholder, SqlExpression bridged)
-        {
-            var set = SetTypeRegistry.TryGetByClrType(bridged.Type, out var foundSet)
-                ? foundSet
-                : throw new InvalidOperationException($"No value set type is registered for '{bridged.Type}'.");
-            var range = RangeTypeRegistry.TryGetByClrType(placeholder.Type, out var foundRange, out var isRangeSet) && isRangeSet
-                ? foundRange
-                : throw new InvalidOperationException($"No range set type is registered for '{placeholder.Type}'.");
-
-            var alias          = "vr" + (_aliases++).ToString(CultureInfo.InvariantCulture);
-            var elementMapping = set.ElementTypeMapping ?? typeMappingSource.FindMapping(set.ElementClrType, set.ElementStoreType);
-            var x              = new ColumnExpression("x", alias, set.ElementClrType, elementMapping, nullable: true);
-
-            var aggregate = new SqlFunctionExpression(
-                "range_agg", [ElementRange(x, range, elementMapping)], nullable: true, argumentsPropagateNullability: [false],
-                placeholder.Type, placeholder.TypeMapping);
-
-            var select = new SelectExpression(
-                alias: null,
-                tables: [new PgUnnestExpression(alias, Multiset(bridged), x.Name, withOrdinality: false)],
-                predicate: new SqlUnaryExpression(ExpressionType.NotEqual, x, typeof(bool), _boolMapping),
-                groupBy: [],
-                having: null,
-                projections: [new ProjectionExpression(aggregate, "")],
-                distinct: false,
-                orderings: [],
-                offset: null,
-                limit: null,
-                sqlAliasManager: new SqlAliasManager());
-
-            return new SqlFunctionExpression(
-                "COALESCE",
-                [new ScalarSubqueryExpression(select), new SqlConstantExpression(range.EmptyRangeSet, placeholder.Type, placeholder.TypeMapping)],
-                nullable: false, argumentsPropagateNullability: [false, false], placeholder.Type, placeholder.TypeMapping);
-        }
-
-        /// <summary>
-        /// The set of a bridge as the translator wrote it, <c>CASE WHEN set IS NULL THEN NULL ELSE
-        /// &lt;placeholder&gt;(set) END</c>, or <see langword="null"/> for anything else. That expression is NULL
-        /// exactly when the set is, so a null test reads the set and the aggregate is not run to answer it.
-        /// EF Core writes such a test beside every predicate over a nullable operand
-        /// (<c>x IS NOT NULL AND x @&gt; …</c>), which would otherwise aggregate each row's set twice.
-        /// </summary>
-        private static SqlExpression? BridgedSet(SqlExpression expression)
-            => expression is CaseExpression
-               {
-                   Operand: null,
-                   WhenClauses: [{ Test: SqlUnaryExpression { OperatorType: ExpressionType.Equal, Operand: var tested }, Result: SqlConstantExpression { Value: null } }],
-                   ElseResult: SqlFunctionExpression { Name: RangeBridge, Arguments: [var bridged] }
-               } && tested.Equals(bridged)
-                ? bridged
-                : null;
-
-        /// <summary>
-        /// The range one element stands for: <c>&lt;range&gt;(x, x, '[]')</c>, or for a type whose element spans
-        /// several store values (<see cref="CoarseUpperBound"/>, a month of dates) the span from <c>x</c> to
-        /// the next element.
-        /// </summary>
-        /// <remarks>
-        /// <para>
-        /// A <c>YearMonthSet</c> holds the first day of each month, so <c>daterange(x, x, '[]')</c> would be
-        /// one day a month and consecutive months would never merge. The month is <c>daterange(x, CAST(x +
-        /// INTERVAL '1 month' AS date), '[)')</c>, the form a <c>YearMonthRange</c> column stores.
-        /// </para>
-        /// <para>
-        /// Two elements don't step. 9999-12 ends on the date Npgsql writes as <c>infinity</c>, so a stored
-        /// <c>[9999-12,9999-12]</c> is <c>[9999-12-01,infinity]</c>, and the stepped <c>[9999-12-01,10000-01-01)</c>
-        /// would not load; with <c>Npgsql.DisableDateTimeInfinityConversions</c> the stepped form is the
-        /// stored one, so that arm is left out. And -9998-01 is itself stored as <c>-infinity</c>, which no
-        /// interval moves: the span would be empty and the month would vanish from the result. It becomes
-        /// <c>[-infinity,-infinity]</c>, which answers every predicate as memory does and fails on load, as
-        /// saving <c>[-9998-01,-9998-01]</c> fails (its last day is before PostgreSQL's first). The same arm
-        /// keeps an <c>infinity</c> another tool wrote from vanishing. Measured on PostgreSQL 16 and 18.
-        /// </para>
-        /// </remarks>
-        private SqlExpression ElementRange(ColumnExpression x, IRangeTypeDefinition range, RelationalTypeMapping? elementMapping)
-        {
-            var closed = Range(x, x, "[]");
-            if (range.CoarseUpperBound is not { } coarse) return closed;
-
-            // date + interval is a timestamp, typed as one so the cast back to the subtype is written.
-            var next = new SqlUnaryExpression(
-                ExpressionType.Convert,
-                new SqlBinaryExpression(
-                    ExpressionType.Add, x, new SqlFragmentExpression($"INTERVAL '{coarse.Step}'", typeof(object), null),
-                    typeof(DateTime), typeMappingSource.FindMapping(typeof(DateTime), "timestamp without time zone")),
-                x.Type, elementMapping);
-
-            var arms = new List<CaseWhenClause>
-            {
-                new(new SqlUnaryExpression(
-                        ExpressionType.Not,
-                        new SqlFunctionExpression("isfinite", [x], nullable: true, argumentsPropagateNullability: [true], typeof(bool), _boolMapping),
-                        typeof(bool), _boolMapping),
-                    closed)
-            };
-            if (StoreTemporal.InfinityConversions)
-                arms.Add(new CaseWhenClause(
-                    new SqlBinaryExpression(ExpressionType.Equal, x, new SqlConstantExpression(coarse.Last, x.Type, elementMapping), typeof(bool), _boolMapping),
-                    Range(x, new SqlFragmentExpression("'infinity'", x.Type, elementMapping), "[]")));
-
-            return new CaseExpression(arms, Range(x, next, "[)"));
-
-            SqlExpression Range(SqlExpression lower, SqlExpression upper, string bounds) => new SqlFunctionExpression(
-                range.RangeStoreType,
-                [lower, upper, new SqlConstantExpression(bounds, typeMappingSource.FindMapping(typeof(string)))],
-                nullable: false, argumentsPropagateNullability: [false, false, false], range.RangeClrType, range.RangeTypeMapping);
         }
 
         /// <summary>
