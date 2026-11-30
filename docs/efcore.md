@@ -508,7 +508,10 @@ Good to know:
 - **`Remove` keeps the set canonical.** `array_remove` leaves the array sorted and deduplicated,
   so you can combine it with anything.
 - **Your own element types travel as their underlying type.** An `AccessRight` parameter is bound
-  as `text`, and loading a row runs the element's validation again.
+  as `text`, and loading a row runs the element's validation again. An element type that implements
+  `IStoredValueRebuild<TSelf, TPrimitive>` is rebuilt without its validation instead, when a row is
+  loaded, saved or bound as a parameter. A set inside a JSON column is still validated
+  ([Load stored values after a rule tightens](value-sets.md#load-stored-values-after-a-rule-tightens)).
 - **An empty set and `NULL` stay different.** They are `{}` and `NULL` in the column. Whether the
   column allows `NULL` is up to the property.
 - **A NULL set or element gives NULL.** In a query, `Union`, `Intersect` and `Except` give NULL when

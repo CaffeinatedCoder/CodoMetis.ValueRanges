@@ -3,6 +3,7 @@ using System.Collections.Frozen;
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using CodoMetis.ValueRanges.Core;
 
 namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
 
@@ -184,15 +185,43 @@ internal static class SetTypeRegistry
         bool                                   requireRoundTrip = false
     )
         where TPrimitive : struct
+        => BridgedVia(
+            elementStoreType, elementFormat, parsePrimitive, formatPrimitive, static primitive => primitive,
+            literalText, storeValue, storeText, parseStoreText, requireRoundTrip);
+
+    /// <summary>
+    /// <see cref="Bridged{TPrimitive}"/> for a family whose store primitive is not the primitive its
+    /// element wraps: <c>YearMonthSet&lt;T&gt;</c> stores a <c>LocalDate</c> and its element wraps a
+    /// <c>YearMonth</c>.
+    /// </summary>
+    /// <remarks>
+    /// <c>storedValue</c> takes a store primitive to the primitive the element wraps, which an element's
+    /// <see cref="IStoredValueRebuild{TSelf,TPrimitive}"/> is handed (#488). The other parameters are
+    /// <see cref="Bridged{TPrimitive}"/>'s.
+    /// </remarks>
+    internal static Func<Type, ISetTypeDefinition> BridgedVia<TPrimitive, TValue>(
+        string                                 elementStoreType,
+        string?                                elementFormat,
+        Func<string, TPrimitive>               parsePrimitive,
+        Func<TPrimitive, string>               formatPrimitive,
+        Func<TPrimitive, TValue>               storedValue,
+        Func<TPrimitive, string>?              literalText    = null,
+        Func<TPrimitive, TPrimitive>?          storeValue     = null,
+        bool                                   storeText      = false,
+        Func<string, IEnumerable<TPrimitive>>? parseStoreText = null,
+        bool                                   requireRoundTrip = false
+    )
+        where TPrimitive : struct
         => closed =>
         {
+            var elementType    = closed.GetGenericArguments()[0];
             var definitionType = typeof(BridgedSetTypeDefinition<,,>)
-               .MakeGenericType(closed, closed.GetGenericArguments()[0], typeof(TPrimitive));
+               .MakeGenericType(closed, elementType, typeof(TPrimitive));
 
             return (ISetTypeDefinition)Activator.CreateInstance(
                 definitionType,
                 [elementStoreType, elementFormat, parsePrimitive, formatPrimitive, literalText, storeValue, storeText, parseStoreText,
-                 requireRoundTrip])!;
+                 requireRoundTrip, StoredRebuild.For(elementType, storedValue)])!;
         };
 
     private static volatile Snapshot Current = BuildSnapshot(
