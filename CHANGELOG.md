@@ -19,6 +19,10 @@ Some calls answer differently: [Changed answers in 10.5.0](https://github.com/Ca
 
 - JSON: a property declared as `IRangeFactory<TRange, T>` or `IValueSetFactory<TSet, T>` is written as the range's literal or the set's array, where it was written as `{}` with no error. Reading into one still throws `NotSupportedException` ([#581](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/581), [Migration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#check-json-for-a-property-declared-as-a-factory-interface)).
 
+### Added
+
+- Docs: a schema filter for Swashbuckle, to copy into your API, describes a range, range set or value set as it is sent, as the transformer for `Microsoft.AspNetCore.OpenApi` does ([Swashbuckle](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/serialization.md#swashbuckle), [#49](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/49)).
+
 ### Fixed
 
 - Docs: MVC doesn't bind a range set from a header, since it splits the header at commas, and the guide said header parameters were fine. A minimal API binds it; in MVC, take the header as a `string` and call `Parse` ([Bind a range from configuration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/serialization.md#bind-a-range-from-configuration), [#611](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/611)).
