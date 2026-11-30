@@ -2,6 +2,8 @@ using System.Globalization;
 using System.Linq.Expressions;
 using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Infrastructure;
 using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.EntityFrameworkCore.Query.SqlExpressions;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -66,13 +68,20 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// form.
 /// </para>
 /// <para>
+/// <b>A discrete range set bridges to a value set.</b> <c>ToInt32Set()</c>, <c>ToInt64Set()</c>,
+/// <c>ToDateSet()</c>, <c>ToLocalDateSet()</c> and <c>ToYearMonthSet()</c> arrive as <see cref="ValueBridge"/>,
+/// and <see cref="CanonicalExpander"/> builds the array of every value each range holds, from
+/// <c>generate_series</c> over each range of <c>unnest(ranges)</c> (#650).
+/// </para>
+/// <para>
 /// <b>A value set inside a JSON column must not be written by <c>to_jsonb</c>.</b> Npgsql
 /// translates an <c>ExecuteUpdate</c> setter targeting a scalar inside a JSON document to
 /// <c>jsonb_set(doc, path, to_jsonb(value))</c> — <c>jsonb_set_lax</c> from Npgsql 11 on PostgreSQL 16
 /// and later when the value may be null. For a value set, <c>value</c> is the PostgreSQL array, so the
 /// document receives a JSON array where it holds the set's literal string: the update reports success
-/// and the row no longer loads. A <c>null</c> value set is refused too, with its own message: it
-/// arrives as <c>to_jsonb(NULL)</c>, which PostgreSQL cannot type (<c>42804</c>). Detecting it here,
+/// and the row no longer loads. A <c>null</c> value set, range or range set is written as a typed
+/// <c>NULL</c>, which stores JSON null; it is refused only where the property is not nullable, since
+/// the row would then no longer load (#327, #72). Detecting it here,
 /// by what will be written rather than by how the setter lambda named the property, covers every
 /// route to the property — a join, <c>EF.Property</c>, a nested complex type.
 /// </para>
@@ -109,6 +118,12 @@ internal static class ValueSetSqlGuard
     /// PostgreSQL only when the guard did not run, as a function that does not exist.
     /// </summary>
     public const string RangeBridge = "valueranges_set_to_range_set_without_sql_guard";
+
+    /// <summary>
+    /// The placeholder a translated <c>ranges.ToInt32Set()</c> (and its siblings) carries until <see cref="Check"/>
+    /// builds it as the array of every value the ranges hold (#650).
+    /// </summary>
+    public const string ValueBridge = "valueranges_range_set_to_set_without_sql_guard";
 
     /// <summary>
     /// Checks a query, update or delete expression and throws when it holds a refused shape; returns it
@@ -384,7 +399,7 @@ internal static class ValueSetSqlGuard
         /// Refuses <c>to_jsonb(set)</c> (or <c>to_json</c>) inside an <c>UPDATE</c> setter, naming the
         /// JSON path from the enclosing <c>jsonb_set</c> where there is one.
         /// </summary>
-        private static void JsonSetter(ColumnExpression column, SqlExpression? value, string? path)
+        private static void JsonSetter(ColumnExpression column, SqlExpression? value, string? path, IReadOnlyList<PathSegment>? segments = null)
         {
             switch (value)
             {
@@ -392,24 +407,79 @@ internal static class ValueSetSqlGuard
                     break;
 
                 // Npgsql 11 writes jsonb_set_lax on PostgreSQL 16 and later when the value may be null.
-                case SqlFunctionExpression { Name: "jsonb_set" or "jsonb_set_lax" or "json_set", Arguments: [var document, SqlConstantExpression { Value: var segments }, var written, ..] }:
-                    JsonSetter(column, document, path);
-                    JsonSetter(column, written, segments is IEnumerable<PathSegment> named ? string.Join('.', named) : path);
+                case SqlFunctionExpression { Name: "jsonb_set" or "jsonb_set_lax" or "json_set", Arguments: [var document, SqlConstantExpression { Value: var written }, var serialized, ..] }:
+                    JsonSetter(column, document, path, segments);
+                    var named = written as IReadOnlyList<PathSegment> ?? (written as IEnumerable<PathSegment>)?.ToList();
+                    JsonSetter(column, serialized, named is null ? path : string.Join('.', named), named ?? segments);
                     break;
 
-                // A null value set — a constant or a null parameter, which the provider's processing has
-                // inlined as NULL by now — gets its own message: it is refused, but not for the JSON array.
+                // A null value, range or range set — a constant or a null parameter, which the provider's processing
+                // has inlined as NULL by now — is written as a typed NULL (#327), which jsonb_set_lax stores as JSON
+                // null, as SaveChanges does. On a nullable property that is the update asked for (#72); on one that
+                // is not nullable the row would no longer load.
+                case SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var serialized] }
+                    when Unwrap(serialized) is SqlConstantExpression { Value: null } nothing
+                      && (IsSet(nothing) || RangeTypeRegistry.TryGetByClrType(nothing.Type, out _, out _)):
+                    if (TargetIsNullable(column, segments) is not true) throw Refusal.NullIntoRequired(column.Name, path);
+                    break;
+
+                // Any other value set is the JSON array the document can't hold.
                 case SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var serialized] } when IsSet(Unwrap(serialized)):
-                    throw Unwrap(serialized) is SqlConstantExpression { Value: null }
-                        ? Refusal.NullJsonSetter(column.Name, path)
-                        : Refusal.JsonSetter(column.Name, path);
+                    throw Refusal.JsonSetter(column.Name, path);
 
                 default:
                     foreach (var child in ChildCollector.Of(value))
-                        if (child is SqlExpression sql) JsonSetter(column, sql, path);
+                        if (child is SqlExpression sql) JsonSetter(column, sql, path, segments);
                     break;
             }
         }
+
+        /// <summary>
+        /// Whether the property a JSON path names inside <paramref name="column"/> is nullable: the path is followed
+        /// from the complex or owned type stored in that column, by JSON property name. <see langword="null"/> where
+        /// the model doesn't say, which the caller treats as not nullable.
+        /// </summary>
+        private static bool? TargetIsNullable(ColumnExpression column, IReadOnlyList<PathSegment>? segments)
+        {
+            if (column.Column?.Table is not { } table || segments is not { Count: > 0 }
+             || segments.Any(segment => segment.PropertyName is null)) return null;
+
+            foreach (var root in table.EntityTypeMappings.Select(mapping => mapping.TypeBase))
+            foreach (var container in Containers(root))
+            {
+                if (container.Type.GetContainerColumnName() != column.Name) continue;
+
+                ITypeBase current = container.Type;
+                for (var i = 0; i < segments.Count - 1; i++)
+                {
+                    if (Nested(current, segments[i].PropertyName!) is not { } next) return null;
+                    current = next.Type;
+                }
+
+                var last = segments[^1].PropertyName!;
+                return current.GetProperties().FirstOrDefault(property => (property.GetJsonPropertyName() ?? property.Name) == last)?.IsNullable
+                    ?? Nested(current, last)?.Nullable;
+            }
+
+            return null;
+        }
+
+        /// <summary>The complex properties and owned navigations of a type, each with the type it holds.</summary>
+        private static IEnumerable<(ITypeBase Type, bool Nullable, string JsonName)> Children(ITypeBase type)
+        {
+            foreach (var complex in type.GetComplexProperties())
+                yield return (complex.ComplexType, complex.IsNullable, complex.ComplexType.GetJsonPropertyName() ?? complex.Name);
+
+            if (type is IEntityType entity)
+                foreach (var navigation in entity.GetNavigations().Where(navigation => navigation.ForeignKey.IsOwnership && navigation.IsOnDependent is false))
+                    yield return (navigation.TargetEntityType, !navigation.ForeignKey.IsRequiredDependent, navigation.TargetEntityType.GetJsonPropertyName() ?? navigation.Name);
+        }
+
+        private static IEnumerable<(ITypeBase Type, bool Nullable, string JsonName)> Containers(ITypeBase type)
+            => Children(type).SelectMany(child => new[] { child }.Concat(Containers(child.Type)));
+
+        private static (ITypeBase Type, bool Nullable, string JsonName)? Nested(ITypeBase type, string jsonName)
+            => Children(type).Where(child => child.JsonName == jsonName).Select(child => ((ITypeBase, bool, string)?)child).FirstOrDefault();
 
         private static SqlExpression Unwrap(SqlExpression expression)
             => expression is SqlUnaryExpression { OperatorType: ExpressionType.Convert } convert ? Unwrap(convert.Operand) : expression;
@@ -488,6 +558,9 @@ internal static class ValueSetSqlGuard
                 case SqlFunctionExpression { Name: RangeBridge, Arguments: [var bridged] } placeholder:
                     return Bridge(placeholder, bridged);
 
+                case SqlFunctionExpression { Name: ValueBridge, Arguments: [var ranges] } placeholder:
+                    return Values(placeholder, ranges, canonical: true);
+
                 default:
                     return base.VisitExtension(node);
             }
@@ -502,6 +575,8 @@ internal static class ValueSetSqlGuard
         private SqlExpression Multiset(SqlExpression expression) => expression switch
         {
             SqlFunctionExpression { Name: var name } placeholder when IsCanonical(name) => Build(placeholder, canonical: false),
+
+            SqlFunctionExpression { Name: ValueBridge, Arguments: [var ranges] } placeholder => Values(placeholder, ranges, canonical: false),
 
             CaseExpression conditional => conditional.Update(
                 (SqlExpression?)Visit(conditional.Operand),
@@ -677,9 +752,10 @@ internal static class ValueSetSqlGuard
         }
 
         /// <summary>
-        /// The set of a bridge as the translator wrote it, <c>CASE WHEN set IS NULL THEN NULL ELSE
-        /// &lt;placeholder&gt;(set) END</c>, or <see langword="null"/> for anything else. That expression is NULL
-        /// exactly when the set is, so a null test reads the set and the aggregate is not run to answer it.
+        /// The operand of a bridge as the translator wrote it, <c>CASE WHEN set IS NULL THEN NULL ELSE
+        /// &lt;placeholder&gt;(set) END</c> (or the same over a range set, #650), or <see langword="null"/> for
+        /// anything else. That expression is NULL exactly when its operand is, so a null test reads the operand
+        /// and the subquery is not run to answer it.
         /// EF Core writes such a test beside every predicate over a nullable operand
         /// (<c>x IS NOT NULL AND x @&gt; …</c>), which would otherwise aggregate each row's set twice.
         /// </summary>
@@ -688,10 +764,203 @@ internal static class ValueSetSqlGuard
                {
                    Operand: null,
                    WhenClauses: [{ Test: SqlUnaryExpression { OperatorType: ExpressionType.Equal, Operand: var tested }, Result: SqlConstantExpression { Value: null } }],
-                   ElseResult: SqlFunctionExpression { Name: RangeBridge, Arguments: [var bridged] }
+                   ElseResult: SqlFunctionExpression { Name: RangeBridge or ValueBridge, Arguments: [var bridged] }
                } && tested.Equals(bridged)
                 ? bridged
                 : null;
+
+        /// <summary>
+        /// <c>ARRAY((SELECT vrN.x FROM unnest(ranges) AS vrM(r) CROSS JOIN generate_series(first, last) AS vrN(x)
+        /// ORDER BY vrN.x))</c>: every value the ranges hold, in order, which is what <c>ToInt32Set()</c> and its
+        /// siblings return in memory (#650). Without the <c>ORDER BY</c> where the consumer ignores order.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// PostgreSQL stores a multirange sorted, disjoint and with no adjacent ranges, so the values come out without
+        /// repeats; the <c>ORDER BY</c> makes their order a guarantee rather than the plan's. A discrete range is stored
+        /// <c>[first,last+1)</c>, so the series runs from <c>lower(r)</c> to <c>upper(r) - 1</c>. The empty range set
+        /// is <c>'{}'</c>.
+        /// </para>
+        /// <para>
+        /// <b>An unbounded range raises.</b> Memory throws <see cref="NotSupportedException"/>, and
+        /// <c>generate_series(NULL, …)</c> has no rows, so the bare series would drop the range without an error. The
+        /// first value is instead memory's message cast to the element type, which fails as <c>invalid input
+        /// syntax</c> (22P02 for a number, 22007 for a date) when a row reaches it.
+        /// </para>
+        /// <para>
+        /// <b>Dates step as timestamps</b>, by a day, or by the element's span for a type whose element spans several
+        /// dates (<see cref="CoarseUpperBound"/>: a month, from its first day to the last month's first day). With
+        /// Npgsql's infinity conversions on, an extreme is the stored sentinel (<see cref="ExclusiveInfinity"/>): an
+        /// inclusive <c>infinity]</c> is memory's last date, which the series reaches as the day after
+        /// <c>Upper</c> and writes as <c>infinity</c>, and an exclusive one ends on <c>Upper</c>, as memory loads it;
+        /// <c>-infinity</c> likewise, from the day before <c>Lower</c>. A finite last or first date another tool wrote
+        /// becomes the sentinel too, as memory reads it as the extreme and Npgsql writes it back so; the
+        /// <c>DISTINCT</c> keeps one when both are there. Where the day after the first date has no
+        /// <c>date</c> (NodaTime's, before 4713 BC) a <c>-infinity</c> lower bound raises, as saving memory's answer
+        /// would. With the conversions off, and on a coarse type, a non-finite bound raises: memory cannot load it.
+        /// Measured on PostgreSQL 16 and 18.
+        /// </para>
+        /// </remarks>
+        private SqlExpression Values(SqlFunctionExpression placeholder, SqlExpression ranges, bool canonical)
+        {
+            var set = SetTypeRegistry.TryGetByClrType(placeholder.Type, out var foundSet)
+                ? foundSet
+                : throw new InvalidOperationException($"No value set type is registered for '{placeholder.Type}'.");
+            var range = RangeTypeRegistry.TryGetByClrType(ranges.Type, out var foundRange, out var isRangeSet) && isRangeSet
+                ? foundRange
+                : throw new InvalidOperationException($"No range set type is registered for '{ranges.Type}'.");
+
+            var rangeAlias  = "vr" + (_aliases++).ToString(CultureInfo.InvariantCulture);
+            var seriesAlias = "vr" + (_aliases++).ToString(CultureInfo.InvariantCulture);
+            var intMapping  = typeMappingSource.FindMapping(typeof(int));
+            var textMapping = typeMappingSource.FindMapping(typeof(string), "text");
+            var element     = typeof(Nullable<>).MakeGenericType(range.ElementClrType);
+            var mapping     = range.ElementTypeMapping ?? typeMappingSource.FindMapping(range.ElementClrType, range.ElementStoreType);
+            var r           = new ColumnExpression("r", rangeAlias, range.RangeClrType, range.RangeTypeMapping, nullable: false);
+
+            var lower = Function("lower", [r], element, mapping);
+            var upper = Function("upper", [r], element, mapping);
+            var unbounded = Or(Function("lower_inf", [r], typeof(bool), _boolMapping), Function("upper_inf", [r], typeof(bool), _boolMapping));
+
+            SqlExpression Raise(string before, string after) => new SqlUnaryExpression(
+                ExpressionType.Convert,
+                new SqlBinaryExpression(
+                    ExpressionType.Add,
+                    new SqlBinaryExpression(
+                        ExpressionType.Add, new SqlConstantExpression(before, textMapping),
+                        new SqlUnaryExpression(ExpressionType.Convert, r, typeof(string), textMapping), typeof(string), textMapping),
+                    new SqlConstantExpression(after, textMapping), typeof(string), textMapping),
+                element, mapping);
+
+            SqlExpression NotUnbounded() => Raise("Cannot enumerate an unbounded range ('", "'): the sequence would not terminate.");
+            SqlExpression Constant(object value) => new SqlConstantExpression(value, element, mapping);
+            SqlExpression Step(SqlExpression value, ExpressionType direction)
+                => new SqlBinaryExpression(direction, value, new SqlConstantExpression(1, intMapping), element, mapping);
+            SqlExpression Equal(SqlExpression left, SqlExpression right)
+                => new SqlBinaryExpression(ExpressionType.Equal, left, right, typeof(bool), _boolMapping);
+            SqlExpression Not(SqlExpression operand) => new SqlUnaryExpression(ExpressionType.Not, operand, typeof(bool), _boolMapping);
+            SqlExpression Finite(SqlExpression bound) => Function("isfinite", [bound], typeof(bool), _boolMapping);
+
+            SqlExpression first, last;
+            string? step = null;
+            (SqlExpression? Before, SqlExpression Min, SqlExpression After, SqlExpression Max)? sentinels = null;
+
+            if (range.ElementStoreType != "date")
+            {
+                first = new CaseExpression([new CaseWhenClause(unbounded, NotUnbounded())], lower);
+                last  = Step(upper, ExpressionType.Subtract);
+            }
+            else if (range.CoarseUpperBound is { } coarse)
+            {
+                step  = coarse.Step;
+                first = new CaseExpression(
+                    [
+                        new CaseWhenClause(unbounded, NotUnbounded()),
+                        new CaseWhenClause(Not(Finite(lower)), Raise("Cannot enumerate the range ('", "') in the database: its first months are before PostgreSQL's first date."))
+                    ],
+                    lower);
+                last = new CaseExpression(
+                    [new CaseWhenClause(Not(Finite(upper)), Constant(coarse.Last))],
+                    new SqlUnaryExpression(
+                        ExpressionType.Convert,
+                        new SqlBinaryExpression(
+                            ExpressionType.Subtract, upper, new SqlFragmentExpression($"INTERVAL '{coarse.Step}'", typeof(object), null),
+                            typeof(DateTime), typeMappingSource.FindMapping(typeof(DateTime), "timestamp without time zone")),
+                        element, mapping));
+            }
+            else if (range.ExclusiveInfinity is { Upper: { } inside } bounds)
+            {
+                step = "1 day";
+                var min   = Constant(bounds.Min);
+                var max   = Constant(bounds.Max);
+                var after = Step(Constant(inside), ExpressionType.Add);
+                var before = bounds.Lower is { } lowest ? Step(Constant(lowest), ExpressionType.Subtract) : null;
+
+                first = new CaseExpression(
+                    [
+                        new CaseWhenClause(unbounded, NotUnbounded()),
+                        new CaseWhenClause(
+                            Equal(lower, min),
+                            bounds.Lower is { } lowestValue
+                                ? new CaseExpression(
+                                    [new CaseWhenClause(Function("lower_inc", [r], typeof(bool), _boolMapping), before!)], Constant(lowestValue))
+                                : Raise("Cannot enumerate the range ('", "') in the database: its first dates are before PostgreSQL's first date.")),
+                        new CaseWhenClause(Equal(lower, max), after)
+                    ],
+                    lower);
+
+                var lastArms = new List<CaseWhenClause>
+                {
+                    new(Equal(upper, max),
+                        new CaseExpression([new CaseWhenClause(Function("upper_inc", [r], typeof(bool), _boolMapping), after)], Constant(inside)))
+                };
+                if (before is not null) lastArms.Add(new CaseWhenClause(Equal(upper, min), before));
+                last = new CaseExpression(lastArms, Step(upper, ExpressionType.Subtract));
+
+                sentinels = (before, min, after, max);
+            }
+            else
+            {
+                step  = "1 day";
+                first = new CaseExpression(
+                    [
+                        new CaseWhenClause(unbounded, NotUnbounded()),
+                        new CaseWhenClause(
+                            Or(Not(Finite(lower)), Not(Finite(upper))),
+                            Raise("Cannot enumerate the range ('", "') in the database: a bound is infinite, which no date reads as."))
+                    ],
+                    lower);
+                last = Step(upper, ExpressionType.Subtract);
+            }
+
+            // A date steps as a timestamp: generate_series has no date form, and at midnight the cast back loses nothing.
+            var timestampMapping = typeMappingSource.FindMapping(typeof(DateTime), "timestamp without time zone");
+            SqlExpression Timestamp(SqlExpression date) => new SqlUnaryExpression(ExpressionType.Convert, date, typeof(DateTime), timestampMapping);
+
+            var (seriesType, seriesMapping, arguments) = step is null
+                ? (range.ElementClrType, mapping, new Expression[] { first, last })
+                : (typeof(DateTime), timestampMapping,
+                   new Expression[] { Timestamp(first), Timestamp(last), new SqlFragmentExpression($"INTERVAL '{step}'", typeof(object), null) });
+
+            var x = new ColumnExpression("x", seriesAlias, seriesType, seriesMapping, nullable: false);
+            SqlExpression value = step is null ? x : new SqlUnaryExpression(ExpressionType.Convert, x, range.ElementClrType, mapping);
+            if (sentinels is { } extremes)
+            {
+                var arms = new List<CaseWhenClause>();
+                if (extremes.Before is { } dayBefore) arms.Add(new CaseWhenClause(Equal(x, dayBefore), extremes.Min));
+                arms.Add(new CaseWhenClause(Equal(x, extremes.After), extremes.Max));
+                value = new CaseExpression(arms, value);
+            }
+
+            var select = new SelectExpression(
+                alias: null,
+                tables:
+                [
+                    new PgUnnestExpression(rangeAlias, Multiset(ranges), r.Name, withOrdinality: false),
+                    new CrossJoinExpression(new PgTableValuedFunctionExpression(
+                        seriesAlias, "generate_series", arguments, [new PgTableValuedFunctionExpression.ColumnInfo(x.Name)], withOrdinality: false))
+                ],
+                predicate: null,
+                groupBy: [],
+                having: null,
+                projections: [new ProjectionExpression(value, x.Name)],
+                // A finite first or last date another tool wrote reads as the extreme, beside the sentinel's own.
+                distinct: canonical && sentinels is not null,
+                orderings: canonical ? [new OrderingExpression(sentinels is null ? x : value, ascending: true)] : [],
+                offset: null,
+                limit: null,
+                sqlAliasManager: new SqlAliasManager());
+
+            return new SqlFunctionExpression(
+                "ARRAY", [new ScalarSubqueryExpression(select)], nullable: false, argumentsPropagateNullability: [false],
+                placeholder.Type, placeholder.TypeMapping);
+        }
+
+        private SqlExpression Function(string name, IReadOnlyList<SqlExpression> arguments, Type type, RelationalTypeMapping? mapping)
+            => new SqlFunctionExpression(name, arguments, nullable: true, argumentsPropagateNullability: arguments.Select(_ => true).ToArray(), type, mapping);
+
+        private SqlExpression Or(SqlExpression left, SqlExpression right)
+            => new SqlBinaryExpression(ExpressionType.OrElse, left, right, typeof(bool), _boolMapping);
 
         /// <summary>
         /// The range one element stands for: <c>&lt;range&gt;(x, x, '[]')</c>, or for a type whose element spans
@@ -802,11 +1071,9 @@ internal static class ValueSetSqlGuard
           + "which compares ordinally, and Remove in ExecuteUpdate would delete elements memory keeps. Collate the value "
           + "with EF.Functions.Collate(value, \"C\"), or compare in memory.");
 
-        public static InvalidOperationException NullJsonSetter(string column, string? path) => new(
-            $"'ExecuteUpdate' cannot set the value set '{column}{(path is null ? "" : "." + path)}' inside a JSON column "
-          + "to null. EF Core writes it as to_jsonb(NULL), and PostgreSQL cannot type the untyped NULL (42804). "
-          + "Load the entity, set the property to null and save it with SaveChanges, which writes JSON null, or set "
-          + $"the whole JSON property (SetProperty(e => e.{column}, …)) or a whole complex property that contains the "
-          + "set to a value holding null.");
+        public static InvalidOperationException NullIntoRequired(string column, string? path) => new(
+            $"'ExecuteUpdate' cannot set '{column}{(path is null ? "" : "." + path)}' inside a JSON column to null: the "
+          + "property is not nullable, so the document would hold JSON null where the row reads a value, and the row "
+          + "would no longer load. Make the property nullable, or set it to a value such as the empty range or set.");
     }
 }

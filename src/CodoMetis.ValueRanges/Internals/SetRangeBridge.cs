@@ -11,9 +11,8 @@ namespace CodoMetis.ValueRanges.Internals;
 /// <remarks>
 /// This is the in-memory half. The EF Core package runs <see cref="ToRangeSet{TSet,TRange,T}"/> in the
 /// database as well, as <c>range_agg</c> over the one-element range of each value, which is what lets a
-/// set column go under a range operator in a filter. <see cref="ToValues{TRange,T}"/> runs in memory
-/// only: PostgreSQL turns a multirange into an array only by enumerating each range, and the set may
-/// be unbounded.
+/// set column go under a range operator in a filter, and <see cref="ToValues{TRange,T}"/> as
+/// <c>generate_series</c> over each range of <c>unnest</c>, raising for an unbounded range as memory throws.
 /// </remarks>
 internal static class SetRangeBridge
 {

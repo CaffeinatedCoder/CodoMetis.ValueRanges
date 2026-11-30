@@ -186,7 +186,7 @@ public sealed class RangeBridgeTranslationTests
         => AssertSql(
             """
             SELECT CASE
-                WHEN b."MaybeCodes" IS NULL THEN NULL
+                WHEN b."MaybeCodes" IS NULL THEN NULL::int4multirange
                 ELSE COALESCE((
                     SELECT range_agg(int4range(vr0.x, vr0.x, '[]'))
                     FROM unnest(b."MaybeCodes") AS vr0(x)
@@ -207,7 +207,7 @@ public sealed class RangeBridgeTranslationTests
             SELECT b."Id"
             FROM "Bookings" AS b
             WHERE b."MaybeCodes" IS NOT NULL AND CASE
-                WHEN b."MaybeCodes" IS NULL THEN NULL
+                WHEN b."MaybeCodes" IS NULL THEN NULL::int4multirange
                 ELSE COALESCE((
                     SELECT range_agg(int4range(vr0.x, vr0.x, '[]'))
                     FROM unnest(b."MaybeCodes") AS vr0(x)
@@ -225,19 +225,4 @@ public sealed class RangeBridgeTranslationTests
             WHERE b."MaybeCodes" IS NULL
             """,
             Sql(db => db.Bookings.Where(b => b.MaybeCodes!.ToRangeSet() == null).Select(b => b.Id)));
-
-    // -------------------------------------------------------------------------
-    // The other direction still runs in memory (#407)
-    // -------------------------------------------------------------------------
-
-    [TestMethod]
-    public void TheReverseConversion_IsNotTranslated()
-    {
-        using var context = new TestDbContext();
-
-        var refusal = Assert.ThrowsExactly<InvalidOperationException>(
-            () => context.Bookings.Where(b => b.SeatBlocks.ToInt32Set().Contains(5)).ToQueryString());
-
-        StringAssert.Contains(refusal.Message, "could not be translated");
-    }
 }
