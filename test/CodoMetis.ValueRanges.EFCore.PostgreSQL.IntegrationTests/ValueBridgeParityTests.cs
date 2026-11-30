@@ -253,7 +253,7 @@ public sealed class ValueBridgeParityTests
                          .OfType<T>().Distinct().Where(Storable).ToList();
         foreach (var probe in probes)
         {
-            await Selects($"Where(bridge.Contains({probe}))", r => Bridge<TSet, TRange, T, TRanges>(r.Ranges).Contains(probe), id => expected[id - 1].Contains(probe));
+            await Selects(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Where(bridge.Contains({probe}))"), r => Bridge<TSet, TRange, T, TRanges>(r.Ranges).Contains(probe), id => expected[id - 1].Contains(probe));
         }
 
         // -- Over the nullable column: NULL exactly where the column is (#360) --
