@@ -15,6 +15,13 @@
           EF Core version the provider resolves. Test-only: the shipping package never references it.
       -->
       <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.0" />
+      <!--
+          Design 10.0.0 (the EF Core floor) reaches System.Security.Cryptography.Xml and .Pkcs 9.0.0 through
+          MSBuild and Roslyn's workspaces, which NuGet audit reports as vulnerable (NU1902, NU1903). Test
+          projects only; no shipping package restores either (#560).
+      -->
+      <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.15" />
+      <PackageReference Include="System.Security.Cryptography.Xml" Version="10.0.15" />
     </ItemGroup>
 
     <ItemGroup>

@@ -1494,6 +1494,19 @@
     ]
   },
   {
+    "id": "E98-native-aot-compiled-model-fails-to-generate",
+    "source": "docs/efcore.md#use-a-compiled-model",
+    "quote": "The Native AOT form doesn't work yet. `dotnet ef dbcontext optimize --nativeaot`, and `--precompile-queries`, which needs it, fail before they write any code when the model has one of these types:",
+    "claim": "Generating the Native AOT compiled model (ForNativeAot) of a context with every discovered range, range set and value set type throws InvalidOperationException with EF Core's 'type mapping used is incompatible with a compiled model' message naming the missing static Default, before any file is returned; the standard form of the same context generates, compiles and round-trips.",
+    "oracle": "exception",
+    "surfaces": [
+      "LiteralJsonValueReaderWriter.ConstructorExpression"
+    ],
+    "heldBy": [
+      "CompiledModelJsonTests"
+    ]
+  },
+  {
     "id": "J01-tostring-is-postgres-literal",
     "source": "docs/serialization.md#print-a-range-as-a-literal",
     "quote": "`ToString()` and `IFormattable.ToString(format, provider)` both give you the PostgreSQL range literal.",
@@ -2245,6 +2258,19 @@
     "heldBy": [
       "NodaTimeParseFormatTests",
       "LiteralCorpusProbeTests"
+    ]
+  },
+  {
+    "id": "J42-mvc-range-set-header-refused",
+    "source": "docs/serialization.md#bind-a-range-from-configuration",
+    "quote": "A range set is a list of its ranges, so MVC's\n  `[FromHeader]` splits the header at every comma before it parses, and answers 400 for\n  `{[2026-01-01,2026-01-03)}`. A minimal API binds it, and so does MVC from the query, the route or a\n  form.",
+    "claim": "For every range set type, a minimal-API [FromHeader] parameter binds every valid literal under every request culture; an MVC [FromHeader] parameter answers 400 for every literal that holds a comma (every set but the empty one), and MVC binds the same literals from the query, a route value and a form field.",
+    "oracle": "claim",
+    "surfaces": [
+      "*RangeSet.TryParse"
+    ],
+    "heldBy": [
+      "HostCultureProbeTests"
     ]
   },
   {
