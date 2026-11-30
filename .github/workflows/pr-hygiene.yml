@@ -1,8 +1,8 @@
 # Every PR carries one type label, a severity if it is a bug, and a closing reference to the issue
 # it resolves (CONTRIBUTING.md#issues); a `silent` PR into a minor also carries its issue's row
-# under "### Changed answers" in CHANGELOG.md (CONTRIBUTING.md#branches-and-releases). The rules
-# live in .github/scripts/pr-hygiene.sh, which reads the event payload and two text files of the
-# checkout, CHANGELOG.md and Directory.Build.props: no token, nothing of the PR's executed, and
+# under "### Changed answers", as a changelog fragment in changes/ (CONTRIBUTING.md#branches-and-releases).
+# The rules live in .github/scripts/pr-hygiene.sh, which reads the event payload and text files of the
+# checkout, changes/, CHANGELOG.md and Directory.Build.props: no token, nothing of the PR's executed, and
 # runnable locally. The sparse checkout is in cone mode, which always includes the root's files.
 #
 # Triggered on label and description edits as well as pushes, so adding the missing label turns the
@@ -63,6 +63,8 @@ jobs:
       - if: steps.payload.outputs.superseded == 'false'
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          sparse-checkout: .github/scripts
+          sparse-checkout: |
+            .github/scripts
+            changes
       - if: steps.payload.outputs.superseded == 'false'
         run: .github/scripts/pr-hygiene.sh "$GITHUB_EVENT_PATH"

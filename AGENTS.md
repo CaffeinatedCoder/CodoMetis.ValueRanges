@@ -56,6 +56,14 @@ Pack fails, naming the file, when the section is missing, empty, doubled or over
 35,000 characters, so a version bump needs its section in all four package changelogs before
 `dotnet pack` runs. Never set `PackageReleaseNotes` anywhere else.
 
+A pull request never edits the changelogs: it adds `changes/<issue>.md` (front matter `section:` and
+`packages:`, then the lines; `changes/README.md`), which has no version in it, so parallel pull
+requests and cherry-picks into `release/10.x` don't conflict (#525). The release's dating pull request
+runs `dotnet run tools/changelog.cs release yyyy-mm-dd`, which joins the fragments into the `Version`
+section of every changelog and deletes them; pack reads only the joined section, so the release
+notes of a CI pack of an undated version name only what was joined so far. `ChangelogConventionTests`
+reads the changelogs with the fragments joined in, through the same `tools/lib/ChangelogFragments.cs`.
+
 ## Workflow
 1. Read `docs/architecture.md` before modifying range types or interfaces
 2. Explore the codebase — range operations are per-shape (Finite, UnboundedStart, etc.)
