@@ -399,7 +399,9 @@ JsonSerializer.Serialize(new Booking(Int32Range.CreateFinite(1, 4), StringSet.Fr
 JsonSerializer.Deserialize<Booking>(json);   // NotSupportedException: declare the concrete type
 ```
 
-That covers `IRange<T>`, the shape interfaces such as `IFiniteRange<T>`, and `IValueSet<T>`. The
+That covers every interface of the package: `IRange<T>`, the shape interfaces such as
+`IFiniteRange<T>`, `IValueSet<T>`, and the factory interfaces generic code names,
+`IRangeFactory<TRange, T>` and `IValueSetFactory<TSet, T>`. The
 value is written through its runtime type's converter, so a converter you registered for that type
 applies. Reading into an interface throws `NotSupportedException`, because the interface doesn't
 say which type to construct. Declare the concrete type instead; it reads the same JSON. `null`
@@ -429,6 +431,9 @@ Good to know:
 - **Before 9.0, the interfaces carried no converter.** System.Text.Json dumped the interface's
   members: `IRange<int>` wrote `{}` and `IValueSet<string>` wrote `{"Values":["a"]}`. Neither
   threw, and neither read back.
+- **Before 10.5, `IRangeFactory<TRange, T>` and `IValueSetFactory<TSet, T>` still carried none.** A
+  property declared as one of them wrote `{}`
+  ([Migration](migration.md#check-json-for-a-property-declared-as-a-factory-interface)).
 
 ### Use a range as a dictionary key
 
