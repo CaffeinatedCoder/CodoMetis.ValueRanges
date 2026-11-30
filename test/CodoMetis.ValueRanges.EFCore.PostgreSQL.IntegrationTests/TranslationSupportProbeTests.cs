@@ -261,8 +261,13 @@ public sealed class TranslationSupportProbeTests
 
     private static async Task<string> ObserveAggregate(QueryMembers.Member member, MethodInfo aggregate, Table table, List<string> failures)
     {
-        var input  = aggregate.GetParameters()[0].ParameterType.GetGenericArguments()[0];
-        var column = input == table.Value ? nameof(InventoryRangeRow<Int32Range, int, Int32RangeSet>.Range) : nameof(InventoryRangeRow<Int32Range, int, Int32RangeSet>.Set);
+        // The aggregates over ranges take IRangeSetProducer<TRange, T, TSet> since #549: select the range
+        // column as the range type, which IEnumerable's variance carries to the parameter.
+        var declared = aggregate.GetParameters()[0].ParameterType.GetGenericArguments()[0];
+        var overRanges = declared == table.Value
+                      || declared.IsGenericType && declared.GetGenericTypeDefinition() == typeof(CodoMetis.ValueRanges.Core.IRangeSetProducer<,,>);
+        var input  = overRanges ? table.Value : declared;
+        var column = overRanges ? nameof(InventoryRangeRow<Int32Range, int, Int32RangeSet>.Range) : nameof(InventoryRangeRow<Int32Range, int, Int32RangeSet>.Set);
         var row    = Expression.Parameter(table.Row, "r");
         var group  = Expression.Parameter(typeof(IGrouping<,>).MakeGenericType(typeof(int), table.Row), "g");
         var body   = Expression.Call(aggregate, Expression.Call(typeof(Enumerable), nameof(Enumerable.Select), [table.Row, input], group,

@@ -759,9 +759,7 @@
     "oracle": "differential",
     "surfaces": [
       "RangeAggregateExtensions.RangeAgg",
-      "RangeAggregateExtensions.RangeIntersectAgg",
-      "NodaTimeRangeAggregateExtensions.RangeAgg",
-      "NodaTimeRangeAggregateExtensions.RangeIntersectAgg"
+      "RangeAggregateExtensions.RangeIntersectAgg"
     ],
     "heldBy": [
       "RangeAggregateTests",
@@ -1281,9 +1279,7 @@
     "oracle": "differential",
     "surfaces": [
       "RangeAggregateExtensions.RangeAgg",
-      "RangeAggregateExtensions.RangeIntersectAgg",
-      "NodaTimeRangeAggregateExtensions.RangeAgg",
-      "NodaTimeRangeAggregateExtensions.RangeIntersectAgg"
+      "RangeAggregateExtensions.RangeIntersectAgg"
     ],
     "heldBy": [
       "RangeAggregateTests",

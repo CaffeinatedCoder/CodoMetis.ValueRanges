@@ -8,11 +8,12 @@ namespace CodoMetis.ValueRanges;
 /// The EF Core provider translates them to those aggregates inside grouped queries.
 /// </summary>
 /// <remarks>
-/// The overloads over ranges are declared per range type because C# cannot infer the element type
-/// <c>T</c> from the range type alone (constraints do not participate in type inference). The
-/// overloads over sets are generic over the set type alone
-/// (<see cref="IRangeSetOperations{TSet}"/>), which C# does infer from the source, and so serve
-/// every range set type, the NodaTime ones included.
+/// Four generic methods serve every range and range set type, the NodaTime ones included. C# does not
+/// infer a type argument from a constraint, so the methods over ranges take their source as
+/// <see cref="IRangeSetProducer{TRange,T,TSet}"/>, which every range type implements and which names
+/// the element and set types; the methods over sets are generic over the set type alone
+/// (<see cref="IRangeSetOperations{TSet}"/>). Before 11.0.0 the methods over ranges were one overload
+/// per range type, and the NodaTime ones were in <c>NodaTimeRangeAggregateExtensions</c> (#549).
 /// </remarks>
 public static class RangeAggregateExtensions
 {
@@ -22,48 +23,32 @@ public static class RangeAggregateExtensions
     /// inputs are merged; empty inputs are dropped.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// An empty source yields the empty set. Note that PostgreSQL
     /// aggregates return <c>NULL</c> over zero rows, so the translated SQL can materialize
     /// <see langword="null"/> where the in-memory operation returns the empty set.
     /// A <see langword="null"/> range is skipped, as PostgreSQL skips a <c>NULL</c> input, so a source
     /// of nothing but nulls is an empty source.
+    /// </para>
+    /// <para>
+    /// One method serves every range type, the NodaTime ones included: C# infers all three type
+    /// arguments from the source, <c>ranges.RangeAgg()</c>, because every range type is an
+    /// <see cref="IRangeSetProducer{TRange,T,TSet}"/> that names its set type (#549).
+    /// </para>
     /// </remarks>
-    /// <param name="source">The ranges to aggregate.</param>
+    /// <param name="source">The ranges to aggregate. The element type is nullable, so a sequence read from a nullable property needs no cast.</param>
+    /// <typeparam name="TRange">The range type, inferred from the source.</typeparam>
+    /// <typeparam name="T">The element type of the range.</typeparam>
+    /// <typeparam name="TSet">The range's own set type, <c>Int32RangeSet</c> for <c>Int32Range</c>.</typeparam>
     /// <returns>A normalized set covering every value of every input range.</returns>
-    public static Int32RangeSet RangeAgg(this IEnumerable<Int32Range> source)
-        => Int32RangeSet.From(WithoutNulls(source));
-
-    /// <inheritdoc cref="RangeAgg(IEnumerable{Int32Range})"/>
-    public static Int64RangeSet RangeAgg(this IEnumerable<Int64Range> source)
-        => Int64RangeSet.From(WithoutNulls(source));
-
-    /// <inheritdoc cref="RangeAgg(IEnumerable{Int32Range})"/>
-    public static DecimalRangeSet RangeAgg(this IEnumerable<DecimalRange> source)
-        => DecimalRangeSet.From(WithoutNulls(source));
-
-    /// <inheritdoc cref="RangeAgg(IEnumerable{Int32Range})"/>
-    public static Float64RangeSet RangeAgg(this IEnumerable<Float64Range> source)
-        => Float64RangeSet.From(WithoutNulls(source));
-
-    /// <inheritdoc cref="RangeAgg(IEnumerable{Int32Range})"/>
-    public static Float32RangeSet RangeAgg(this IEnumerable<Float32Range> source)
-        => Float32RangeSet.From(WithoutNulls(source));
-
-    /// <inheritdoc cref="RangeAgg(IEnumerable{Int32Range})"/>
-    public static DateRangeSet RangeAgg(this IEnumerable<DateRange> source)
-        => DateRangeSet.From(WithoutNulls(source));
-
-    /// <inheritdoc cref="RangeAgg(IEnumerable{Int32Range})"/>
-    public static DateTimeRangeSet RangeAgg(this IEnumerable<DateTimeRange> source)
-        => DateTimeRangeSet.From(WithoutNulls(source));
-
-    /// <inheritdoc cref="RangeAgg(IEnumerable{Int32Range})"/>
-    public static DateTimeOffsetRangeSet RangeAgg(this IEnumerable<DateTimeOffsetRange> source)
-        => DateTimeOffsetRangeSet.From(WithoutNulls(source));
-
-    /// <inheritdoc cref="RangeAgg(IEnumerable{Int32Range})"/>
-    public static TimeRangeSet RangeAgg(this IEnumerable<TimeRange> source)
-        => TimeRangeSet.From(WithoutNulls(source));
+    public static TSet RangeAgg<TRange, T, TSet>(this IEnumerable<IRangeSetProducer<TRange, T, TSet>?> source)
+        where TRange : class, IRangeFactory<TRange, T>, IRange<T>, IRangeSetProducer<TRange, T, TSet>
+        where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
+        where T : struct, IComparable<T>, IEquatable<T>
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        return TSet.From(Ranges(source));
+    }
 
     /// <summary>
     /// Intersects all ranges of the sequence into a single range — equivalent to the
@@ -74,46 +59,31 @@ public static class RangeAggregateExtensions
     /// returns for aggregates over zero rows. Disjoint inputs collapse to
     /// <see cref="IRangeFactory{TRange,T}.Empty"/>.
     /// A <see langword="null"/> range is skipped, as PostgreSQL skips a <c>NULL</c> input, so a source
-    /// of nothing but nulls is an empty source.
+    /// of nothing but nulls is an empty source. One method serves every range type, as
+    /// <see cref="RangeAgg{TRange,T,TSet}(IEnumerable{IRangeSetProducer{TRange,T,TSet}})"/> does.
     /// </remarks>
-    /// <param name="source">The ranges to intersect.</param>
+    /// <param name="source">The ranges to intersect. The element type is nullable, as for <c>RangeAgg</c>.</param>
+    /// <typeparam name="TRange">The range type, inferred from the source.</typeparam>
+    /// <typeparam name="T">The element type of the range.</typeparam>
+    /// <typeparam name="TSet">The range's own set type; it takes no part in the answer, and is there so C# can infer the other two.</typeparam>
     /// <returns>
     /// The intersection of all input ranges, or <see langword="null"/> for an empty source.
     /// </returns>
-    public static Int32Range? RangeIntersectAgg(this IEnumerable<Int32Range> source)
-        => IntersectAggCore<Int32Range, int>(WithoutNulls(source));
+    public static TRange? RangeIntersectAgg<TRange, T, TSet>(this IEnumerable<IRangeSetProducer<TRange, T, TSet>?> source)
+        where TRange : class, IRangeFactory<TRange, T>, IRange<T>, IRangeSetProducer<TRange, T, TSet>
+        where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
+        where T : struct, IComparable<T>, IEquatable<T>
+    {
+        ArgumentNullException.ThrowIfNull(source);
 
-    /// <inheritdoc cref="RangeIntersectAgg(IEnumerable{Int32Range})"/>
-    public static Int64Range? RangeIntersectAgg(this IEnumerable<Int64Range> source)
-        => IntersectAggCore<Int64Range, long>(WithoutNulls(source));
+        TRange? accumulator = null;
+        foreach (var range in Ranges(source))
+        {
+            accumulator = accumulator is null ? range : accumulator.Intersect(range);
+        }
 
-    /// <inheritdoc cref="RangeIntersectAgg(IEnumerable{Int32Range})"/>
-    public static DecimalRange? RangeIntersectAgg(this IEnumerable<DecimalRange> source)
-        => IntersectAggCore<DecimalRange, decimal>(WithoutNulls(source));
-
-    /// <inheritdoc cref="RangeIntersectAgg(IEnumerable{Int32Range})"/>
-    public static Float64Range? RangeIntersectAgg(this IEnumerable<Float64Range> source)
-        => IntersectAggCore<Float64Range, double>(WithoutNulls(source));
-
-    /// <inheritdoc cref="RangeIntersectAgg(IEnumerable{Int32Range})"/>
-    public static Float32Range? RangeIntersectAgg(this IEnumerable<Float32Range> source)
-        => IntersectAggCore<Float32Range, float>(WithoutNulls(source));
-
-    /// <inheritdoc cref="RangeIntersectAgg(IEnumerable{Int32Range})"/>
-    public static DateRange? RangeIntersectAgg(this IEnumerable<DateRange> source)
-        => IntersectAggCore<DateRange, DateOnly>(WithoutNulls(source));
-
-    /// <inheritdoc cref="RangeIntersectAgg(IEnumerable{Int32Range})"/>
-    public static DateTimeRange? RangeIntersectAgg(this IEnumerable<DateTimeRange> source)
-        => IntersectAggCore<DateTimeRange, DateTime>(WithoutNulls(source));
-
-    /// <inheritdoc cref="RangeIntersectAgg(IEnumerable{Int32Range})"/>
-    public static DateTimeOffsetRange? RangeIntersectAgg(this IEnumerable<DateTimeOffsetRange> source)
-        => IntersectAggCore<DateTimeOffsetRange, DateTimeOffset>(WithoutNulls(source));
-
-    /// <inheritdoc cref="RangeIntersectAgg(IEnumerable{Int32Range})"/>
-    public static TimeRange? RangeIntersectAgg(this IEnumerable<TimeRange> source)
-        => IntersectAggCore<TimeRange, TimeOnly>(WithoutNulls(source));
+        return accumulator;
+    }
 
     /// <summary>
     /// Aggregates the sets into one normalized set, the union of all of them — equivalent to the
@@ -158,18 +128,12 @@ public static class RangeAggregateExtensions
         return accumulator;
     }
 
-    private static TRange? IntersectAggCore<TRange, T>(IEnumerable<TRange> source)
-        where TRange : class, IRangeFactory<TRange, T>, IRange<T>
+    /// <summary>The ranges of the source, its <see langword="null"/> elements skipped (<see cref="WithoutNulls{TItem}"/>).</summary>
+    private static IEnumerable<TRange> Ranges<TRange, T, TSet>(IEnumerable<IRangeSetProducer<TRange, T, TSet>?> source)
+        where TRange : class, IRangeFactory<TRange, T>, IRange<T>, IRangeSetProducer<TRange, T, TSet>
+        where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
         where T : struct, IComparable<T>, IEquatable<T>
-    {
-        TRange? accumulator = null;
-        foreach (var range in source)
-        {
-            accumulator = accumulator is null ? range : accumulator.Intersect(range);
-        }
-
-        return accumulator;
-    }
+        => WithoutNulls(source).Cast<TRange>();
 
     /// <summary>
     /// The source without its <see langword="null"/> elements. PostgreSQL's aggregates skip a
