@@ -465,6 +465,41 @@ Case("aot-generic-range-agg", () => { Int32Range?[] seats = [Int32Range.CreateFi
 Case("aot-generic-range-agg-noda", () => { LocalDateRange?[] stays = [null, LocalDateRange.Month(2026, 1), LocalDateRange.CreateFinite(new LocalDate(2026, 1, 20), new LocalDate(2026, 2, 5))]; LocalDateRangeSet days = stays.RangeAgg(); return days + " " + stays.RangeIntersectAgg(); });
 Case("aot-collection-expression", () => { TimeRangeSet overnight = [TimeRange.CreateUnboundedEnd(new TimeOnly(22, 0)), TimeRange.CreateUnboundedStart(new TimeOnly(6, 0))]; return overnight.Count + " " + overnight.Contains(new TimeOnly(23, 0)); });
 
+// The span forms (#41): interpolation and Utf8.TryWrite call TryFormat, and generic code reaches it and
+// TryFormatValue through the factory interfaces, a wrapper arity over a value type included (Int32Set<Code>,
+// whose instantiation nothing else here creates), and a destination too small gets false and 0.
+static string SpanChars<TValue>(TValue value) where TValue : ISpanFormattable
+{
+    Span<char> buffer = stackalloc char[128];
+    Span<char> tiny   = stackalloc char[2];
+    return value.TryFormat(buffer, out var n, default, null) && !value.TryFormat(tiny, out var cut, default, null) && cut == 0
+        ? new string(buffer[..n]) : "MISMATCH";
+}
+static string SpanUtf8<TValue>(TValue value) where TValue : IUtf8SpanFormattable
+{
+    Span<byte> buffer = stackalloc byte[128];
+    return value.TryFormat(buffer, out var n, default, null) ? $"{System.Text.Encoding.UTF8.GetString(buffer[..n])}:{n}" : "FAILED";
+}
+static string RangeElement<TRange, T>(T value) where TRange : CodoMetis.ValueRanges.Core.IRangeFactory<TRange, T> where T : struct, IComparable<T>, IEquatable<T>
+{
+    Span<char> buffer = stackalloc char[64];
+    return TRange.TryFormatValue(value, buffer, out var n, default, null) ? new string(buffer[..n]) : "FAILED";
+}
+static string SetElement<TSet, T>(T value) where TSet : CodoMetis.ValueRanges.Core.IValueSetFactory<TSet, T>, CodoMetis.ValueRanges.Core.IValueSet<T> where T : IEquatable<T>
+{
+    Span<char> buffer = stackalloc char[64];
+    return TSet.TryFormatValue(value, buffer, out var n, default, null) ? new string(buffer[..n]) : "FAILED";
+}
+Case("aot-tryformat", () => string.Join(" ", SpanChars(h1), SpanChars(Int32Range.CreateUnboundedEnd(3)), SpanChars(LocalDateRangeSet.From([LocalDateRange.Month(2026, 2)])), SpanChars(Int32Set<Code>.From(new Code(2), new Code(1))), SpanChars(YearMonthSet.From(new YearMonth(2026, 3)))));
+Case("aot-tryformat-utf8", () => string.Join(" ", SpanUtf8(h1), SpanUtf8(StringSet.From("b", "a c")), SpanUtf8(InstantRangeSet.Empty), SpanUtf8(StringSet.From("\u20AC")).Split(':')[1]));
+Case("aot-tryformat-interpolation", () =>
+{
+    Span<byte> utf8 = stackalloc byte[128];
+    var written = System.Text.Unicode.Utf8.TryWrite(utf8, $"{Int64RangeSet.Parse("{[1,5],[7,10]}", null)}|{DecimalSet.From(1.5m)}", out var n);
+    return $"{h1}|{TimeSet.From(new TimeOnly(9, 30))} {(written ? System.Text.Encoding.UTF8.GetString(utf8[..n]) : "FAILED")}";
+});
+Case("aot-tryformatvalue", () => string.Join(" ", RangeElement<Float64Range, double>(0.1), RangeElement<LocalDateRange, LocalDate>(new LocalDate(2026, 1, 2)), SetElement<Int32Set<Code>, Code>(new Code(7)), SetElement<LocalTimeSet, LocalTime>(new LocalTime(9, 30))));
+
 public sealed record Declared(CodoMetis.ValueRanges.Core.IRange<DateOnly> Period, CodoMetis.ValueRanges.Core.IValueSet<string> Tags);
 
 public sealed class TaggedDateRange : JsonConverter<DateRange>
@@ -643,6 +678,10 @@ assert_contains 'aot-except-variant={[1,3],[7,9]}' "$work/aot.native.out" "AOT: 
 assert_contains 'aot-noda-rangeset="{[2026-01,2026-03],[2026-07,2026-09]}" roundtrip' "$work/aot.native.out" "AOT: a NodaTime range set is built from two ranges, serializes and reads back"
 assert_contains 'aot-range-agg-sets={(,)}' "$work/aot.native.out" "AOT: RangeAgg over range sets infers the set type"
 assert_contains 'aot-collection-expression=2 True' "$work/aot.native.out" "AOT: a collection expression builds a range set through the type's own From"
+assert_contains 'aot-tryformat=[2026-01-01,2026-06-30] [3,) {[2026-02-01,2026-02-28]} {1,2} {2026-03}' "$work/aot.native.out" "AOT: TryFormat on a range, a NodaTime range set and a wrapper set, generic over ISpanFormattable (#41)"
+assert_contains 'aot-tryformat-utf8=[2026-01-01,2026-06-30]:23 {"a c",b}:9 {}:2 5' "$work/aot.native.out" "AOT: the UTF-8 TryFormat counts bytes, quoting included (#41)"
+assert_contains 'aot-tryformat-interpolation=[2026-01-01,2026-06-30]|{09:30:00.0000000} {[1,5],[7,10]}|{1.5}' "$work/aot.native.out" "AOT: interpolation and Utf8.TryWrite write the literal (#41)"
+assert_contains 'aot-tryformatvalue=0.1 2026-01-02 7 09:30:00' "$work/aot.native.out" "AOT: TryFormatValue through the factory interfaces, a wrapper arity's included (#41)"
 
 # ── EF Core + NodaTime satellite: the whole dependency chain ──────────────────────────────────────
 

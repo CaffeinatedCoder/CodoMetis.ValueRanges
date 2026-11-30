@@ -619,5 +619,11 @@
     "project": "CodoMetis.ValueRanges.Conventions.Tests",
     "kind": "exception",
     "against": "the whole input and the target type on every refused literal, for every discovered range, range variant, range set and value set, through Parse, the type converter and JSON"
+  },
+  {
+    "class": "SpanFormatContractTests",
+    "project": "CodoMetis.ValueRanges.Conventions.Tests",
+    "kind": "differential",
+    "against": "ToString's text, in UTF-16 and UTF-8, and a refusal of every too-small destination, for every discovered range shape, range set and value set, and FormatValue's text for TryFormatValue"
   }
 ]

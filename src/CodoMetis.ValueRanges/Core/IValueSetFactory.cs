@@ -18,7 +18,7 @@ namespace CodoMetis.ValueRanges.Core;
 /// <typeparam name="TSet">The concrete set type being constructed.</typeparam>
 /// <typeparam name="T">The element type of the set.</typeparam>
 [JsonConverter(typeof(InterfaceDeclaredJsonConverter))]
-public interface IValueSetFactory<TSet, T> : ISpanParsable<TSet>, IFormattable
+public interface IValueSetFactory<TSet, T> : ISpanParsable<TSet>, ISpanFormattable, IUtf8SpanFormattable
     where TSet : IValueSetFactory<TSet, T>, IValueSet<T>
     where T : IEquatable<T>
 {
@@ -72,6 +72,25 @@ public interface IValueSetFactory<TSet, T> : ISpanParsable<TSet>, IFormattable
     /// </remarks>
     virtual static string FormatValue(T value, string? format, IFormatProvider? provider)
         => value is IFormattable f ? f.ToString(format, provider ?? CultureInfo.InvariantCulture) : Convert.ToString(value, CultureInfo.InvariantCulture)!;
+
+    /// <summary>
+    /// Writes a single element into <paramref name="destination"/>: the text <see cref="FormatValue"/> gives,
+    /// by the same rules. Generic code that writes an array literal into a span calls this rather than allocating
+    /// the element's string.
+    /// </summary>
+    /// <remarks>
+    /// The default formats through <see cref="FormatValue"/> and copies, so a type that overrides only
+    /// <see cref="FormatValue"/> stays consistent. A type that overrides this must write exactly what
+    /// <see cref="FormatValue"/> returns; <c>SpanFormatContractTests</c> holds the two equal.
+    /// </remarks>
+    /// <param name="value">The element to write.</param>
+    /// <param name="destination">The span to write into.</param>
+    /// <param name="charsWritten">The number of characters written, or 0 when <paramref name="destination"/> is too small.</param>
+    /// <param name="format">The format <see cref="FormatValue"/> takes; empty is none, as <see langword="null"/> is.</param>
+    /// <param name="provider">The provider <see cref="FormatValue"/> takes.</param>
+    /// <returns><see langword="true"/> when the whole text fits; otherwise <see langword="false"/>.</returns>
+    virtual static bool TryFormatValue(T value, Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
+        => SpanLiteral.TryWrite(TSet.FormatValue(value, SpanLiteral.Format(format), provider), destination, out charsWritten);
 
     /// <summary>
     /// A last-resort element converter for JSON, used only when

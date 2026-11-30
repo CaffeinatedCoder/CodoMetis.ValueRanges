@@ -831,7 +831,8 @@ type per range type, such as `DateRangeSet` and `Int32RangeSet`
 ([details](#rename-rangesettrange-t-to-the-ranges-own-set-type)). `RangeAgg` and
 `RangeIntersectAgg` over ranges are one generic method each, so recompile; source that calls them
 needs no change ([details](#recompile-calls-to-rangeagg-and-rangeintersectagg-over-ranges)).
-Nothing else was removed or renamed.
+Nothing else was removed or renamed. `IRangeFactory<TRange, T>` has two new members, so a range type of
+your own stops compiling ([details](#if-you-implement-irangefactory-yourself)).
 
 One kind of switch stops compiling, and the compiler shows you each one. Every range type is now a
 `closed` record, so a switch expression over its five kinds that also has a `null` arm no longer
@@ -902,6 +903,25 @@ All but two of these also shipped in a 10.x minor: the first four in 10.2.0, the
 and the `RangeLowerBoundComparer` change in 10.3.0, and the next four in 10.4.0. If you upgrade from
 10.4.0 or later, only the `null` range in the combining methods, the order of a string set and the
 final `Select` of `ToRangeSet()` and of `ToInt32Set()`, and the float `FormatValue`, are new.
+
+### If you implement `IRangeFactory` yourself
+
+Implementing the range interfaces outside this library has never been supported. If you do anyway,
+add two methods. `IRangeFactory<TRange, T>` now extends `ISpanFormattable` and `IUtf8SpanFormattable`,
+with no default, so your type needs both `TryFormat` methods. Write the text your `ToString(format,
+provider)` returns, and return `false` when it doesn't fit:
+
+```csharp
+public bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
+{
+    var text = ToString(format.IsEmpty ? null : format.ToString(), provider);
+    charsWritten = text.TryCopyTo(destination) ? text.Length : 0;
+    return charsWritten == text.Length;
+}
+```
+
+The UTF-8 one is the same with `Utf8.FromUtf16`. `IRangeSetFactory` and `IValueSetFactory` gained the
+same two, but no type outside this library can implement those.
 
 ### Rename `RangeSet<TRange, T>` to the range's own set type
 

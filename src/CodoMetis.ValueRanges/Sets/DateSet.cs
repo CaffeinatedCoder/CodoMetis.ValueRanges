@@ -126,6 +126,22 @@ public sealed class DateSet : IValueSet<DateOnly>, IValueSetFactory<DateSet, Dat
     // default's shared-generic stub to a trap under Native AOT (#291).
     string IFormattable.ToString(string? format, IFormatProvider? provider)
         => SetFormat.Format<DateSet, DateOnly>(this, format, provider);
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Writes the text <see cref="ToString()"/> gives, and with a format what <see cref="IFormattable.ToString(string, IFormatProvider)"/>
+    /// gives: without <paramref name="format"/> the invariant array literal whatever <paramref name="provider"/>.
+    /// </remarks>
+    public bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
+        => SpanLiteral.TryWrite(SetFormat.Format<DateSet, DateOnly>(this, SpanLiteral.Format(format), provider), destination, out charsWritten);
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Writes the text <see cref="ToString()"/> gives, and with a format what <see cref="IFormattable.ToString(string, IFormatProvider)"/>
+    /// gives: without <paramref name="format"/> the invariant array literal whatever <paramref name="provider"/>.
+    /// </remarks>
+    public bool TryFormat(Span<byte> utf8Destination, out int bytesWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
+        => SpanLiteral.TryWriteUtf8(SetFormat.Format<DateSet, DateOnly>(this, SpanLiteral.Format(format), provider), utf8Destination, out bytesWritten);
 }
 
 /// <summary>
@@ -291,4 +307,20 @@ public sealed class DateSet<TElement> :
     // default's shared-generic stub to a trap under Native AOT (#291).
     string IFormattable.ToString(string? format, IFormatProvider? provider)
         => SetFormat.Format<DateSet<TElement>, TElement>(this, format, provider);
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Writes the text <see cref="ToString()"/> gives, and with a format what <see cref="IFormattable.ToString(string, IFormatProvider)"/>
+    /// gives: without <paramref name="format"/> the invariant array literal whatever <paramref name="provider"/>.
+    /// </remarks>
+    public bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
+        => SpanLiteral.TryWrite(SetFormat.Format<DateSet<TElement>, TElement>(this, SpanLiteral.Format(format), provider), destination, out charsWritten);
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Writes the text <see cref="ToString()"/> gives, and with a format what <see cref="IFormattable.ToString(string, IFormatProvider)"/>
+    /// gives: without <paramref name="format"/> the invariant array literal whatever <paramref name="provider"/>.
+    /// </remarks>
+    public bool TryFormat(Span<byte> utf8Destination, out int bytesWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
+        => SpanLiteral.TryWriteUtf8(SetFormat.Format<DateSet<TElement>, TElement>(this, SpanLiteral.Format(format), provider), utf8Destination, out bytesWritten);
 }

@@ -18,7 +18,7 @@ namespace CodoMetis.ValueRanges.Core;
 /// <typeparam name="TRange">The concrete range type the set is composed of.</typeparam>
 /// <typeparam name="T">The element type of the ranges.</typeparam>
 [JsonConverter(typeof(InterfaceDeclaredJsonConverter))]
-public interface IRangeSetFactory<TSet, TRange, T> : IRangeSetOperations<TSet>, ISpanParsable<TSet>, IFormattable
+public interface IRangeSetFactory<TSet, TRange, T> : IRangeSetOperations<TSet>, ISpanParsable<TSet>, ISpanFormattable, IUtf8SpanFormattable
     where TSet : IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
     where TRange : IRangeFactory<TRange, T>, IRange<T>
     where T : struct, IComparable<T>, IEquatable<T>

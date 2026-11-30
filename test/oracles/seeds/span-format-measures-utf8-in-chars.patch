@@ -1,0 +1,21 @@
+Seed: the UTF-8 TryFormat measures the destination in chars, so a non-ASCII literal one byte too long for it is treated as fitting (#41)
+Oracles: SpanFormatContractTests
+Fails: NonAsciiAndQuotedElements_CountInTheirOwnUnits and both sweeps, with ArgumentException "The output byte buffer is too small" where false was due
+
+diff --git a/src/CodoMetis.ValueRanges/Internals/SpanLiteral.cs b/src/CodoMetis.ValueRanges/Internals/SpanLiteral.cs
+index 5381f5e..4c3cf4c 100644
+--- a/src/CodoMetis.ValueRanges/Internals/SpanLiteral.cs
++++ b/src/CodoMetis.ValueRanges/Internals/SpanLiteral.cs
+@@ -42,8 +42,11 @@ internal static class SpanLiteral
+     /// </summary>
+     internal static bool TryWriteUtf8(string text, Span<byte> utf8Destination, out int bytesWritten)
+     {
+-        if (Utf8.FromUtf16(text, utf8Destination, out _, out bytesWritten) == OperationStatus.Done)
++        if (text.Length <= utf8Destination.Length)
++        {
++            bytesWritten = System.Text.Encoding.UTF8.GetBytes(text, utf8Destination[..Math.Min(utf8Destination.Length, System.Text.Encoding.UTF8.GetByteCount(text))]);
+             return true;
++        }
+ 
+         bytesWritten = 0;
+         return false;

@@ -1,0 +1,26 @@
+Seed: TryFormat writes what fits of the literal and reports success, so a too-small destination gets a cut literal (#41)
+Oracles: SpanFormatContractTests
+Fails: EveryRangeShapeAndRangeSet_WritesItsToStringText_IntoASpan and EverySetType_WritesItsToStringText_IntoASpan, "returned true or counted" for every type
+
+diff --git a/src/CodoMetis.ValueRanges/Internals/SpanLiteral.cs b/src/CodoMetis.ValueRanges/Internals/SpanLiteral.cs
+index 5381f5e..d0565b8 100644
+--- a/src/CodoMetis.ValueRanges/Internals/SpanLiteral.cs
++++ b/src/CodoMetis.ValueRanges/Internals/SpanLiteral.cs
+@@ -25,14 +25,9 @@ internal static class SpanLiteral
+     /// <summary>Copies <paramref name="text"/> whole, or writes nothing and returns <see langword="false"/>.</summary>
+     internal static bool TryWrite(string text, Span<char> destination, out int charsWritten)
+     {
+-        if (text.AsSpan().TryCopyTo(destination))
+-        {
+-            charsWritten = text.Length;
+-            return true;
+-        }
+-
+-        charsWritten = 0;
+-        return false;
++        charsWritten = Math.Min(text.Length, destination.Length);
++        text.AsSpan(0, charsWritten).CopyTo(destination);
++        return charsWritten > 0 || text.Length == 0;
+     }
+ 
+     /// <summary>
