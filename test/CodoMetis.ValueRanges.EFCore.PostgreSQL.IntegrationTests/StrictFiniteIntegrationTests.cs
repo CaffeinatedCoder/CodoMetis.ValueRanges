@@ -145,6 +145,13 @@ public sealed class StrictFiniteIntegrationTests
                 var entity = modelBuilder.Entity(typeof(Pair<>).MakeGenericType(element));
                 entity.ToTable($"pairs_{element.Name.ToLowerInvariant()}");
                 entity.Property(nameof(Pair<int>.Id)).ValueGeneratedNever();
+
+                // DateTimeRange is a tsrange: its elements are wall clocks, not Npgsql's default timestamptz.
+                if (element == typeof(DateTime))
+                {
+                    entity.Property(nameof(Pair<int>.Lo)).HasColumnType("timestamp without time zone");
+                    entity.Property(nameof(Pair<int>.Hi)).HasColumnType("timestamp without time zone");
+                }
             }
         }
     }
