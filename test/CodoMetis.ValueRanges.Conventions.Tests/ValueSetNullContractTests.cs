@@ -88,7 +88,7 @@ public sealed class ValueSetNullContractTests
           + "wrong answer: it is indistinguishable from a genuine miss.");
 
         // The two wire formats, where a null arrives as text rather than as a reference.
-        Assert.ThrowsExactly<FormatException>(
+        Assert.ThrowsExactly<LiteralFormatException>(
             () => TSet.Parse("{NULL}".AsSpan(), null),
             $"{name}.Parse accepted an unquoted NULL. PostgreSQL writes a genuine array null that "
           + "way, so accepting it would let a null in from the database.");

@@ -306,11 +306,11 @@ public sealed class TimeRangeSet
     /// <see cref="TimeRangeSet"/>, normalizing it.
     /// </summary>
     public static TimeRangeSet Parse(string s, IFormatProvider? provider)
-        => FromEngine(RangeSetEngine<TimeRange, TimeOnly>.Parse(s, provider));
+        => FromEngine(RangeSetEngine<TimeRange, TimeOnly>.Parse(s, provider, typeof(TimeRangeSet)));
 
     /// <inheritdoc cref="Parse(string, IFormatProvider)"/>
     public static TimeRangeSet Parse(ReadOnlySpan<char> s, IFormatProvider? provider)
-        => FromEngine(RangeSetEngine<TimeRange, TimeOnly>.Parse(s, provider));
+        => FromEngine(RangeSetEngine<TimeRange, TimeOnly>.Parse(s, provider, typeof(TimeRangeSet)));
 
     /// <summary>
     /// Tries to parse a PostgreSQL multirange literal into a <see cref="TimeRangeSet"/>.

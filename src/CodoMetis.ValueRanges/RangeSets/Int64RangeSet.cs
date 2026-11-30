@@ -298,11 +298,11 @@ public sealed class Int64RangeSet
     /// <see cref="Int64RangeSet"/>, normalizing it.
     /// </summary>
     public static Int64RangeSet Parse(string s, IFormatProvider? provider)
-        => FromEngine(RangeSetEngine<Int64Range, long>.Parse(s, provider));
+        => FromEngine(RangeSetEngine<Int64Range, long>.Parse(s, provider, typeof(Int64RangeSet)));
 
     /// <inheritdoc cref="Parse(string, IFormatProvider)"/>
     public static Int64RangeSet Parse(ReadOnlySpan<char> s, IFormatProvider? provider)
-        => FromEngine(RangeSetEngine<Int64Range, long>.Parse(s, provider));
+        => FromEngine(RangeSetEngine<Int64Range, long>.Parse(s, provider, typeof(Int64RangeSet)));
 
     /// <summary>
     /// Tries to parse a PostgreSQL multirange literal into an <see cref="Int64RangeSet"/>.

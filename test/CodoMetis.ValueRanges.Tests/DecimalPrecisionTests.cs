@@ -30,20 +30,20 @@ public sealed class DecimalPrecisionTests
     [DataRow("-1.00000000000000000000000000001")]
     public void TextDecimalWouldRound_IsRefused_AtEveryEntryPoint(string text)
     {
-        var error = Assert.ThrowsExactly<FormatException>(() => DecimalRange.Parse($"[{text},)", null));
+        var error = Assert.ThrowsExactly<LiteralFormatException>(() => DecimalRange.Parse($"[{text},)", null));
         StringAssert.Contains(error.Message, "More precision than decimal holds");
-        Assert.ThrowsExactly<FormatException>(() => DecimalRange.Parse($"[{text},)".AsSpan(), null));
+        Assert.ThrowsExactly<LiteralFormatException>(() => DecimalRange.Parse($"[{text},)".AsSpan(), null));
         Assert.IsFalse(DecimalRange.TryParse($"[{text},)", null, out _));
         Assert.IsFalse(DecimalRange.TryParse($"(,{text}]".AsSpan(), null, out _));
-        Assert.ThrowsExactly<FormatException>(() => DecimalRangeSet.Parse($"{{[{text},)}}", null));
+        Assert.ThrowsExactly<LiteralFormatException>(() => DecimalRangeSet.Parse($"{{[{text},)}}", null));
         Assert.ThrowsExactly<JsonException>(() => JsonSerializer.Deserialize<DecimalRange>($"\"[{text},)\""));
-        Assert.ThrowsExactly<FormatException>(() => TypeDescriptor.GetConverter(typeof(DecimalRange)).ConvertFromInvariantString($"[{text},)"));
+        Assert.ThrowsExactly<LiteralFormatException>(() => TypeDescriptor.GetConverter(typeof(DecimalRange)).ConvertFromInvariantString($"[{text},)"));
 
-        Assert.ThrowsExactly<FormatException>(() => DecimalSet.Parse($"{{{text}}}", null));
-        Assert.ThrowsExactly<FormatException>(() => DecimalSet.Parse($"{{\"{text}\"}}".AsSpan(), null));
+        Assert.ThrowsExactly<LiteralFormatException>(() => DecimalSet.Parse($"{{{text}}}", null));
+        Assert.ThrowsExactly<LiteralFormatException>(() => DecimalSet.Parse($"{{\"{text}\"}}".AsSpan(), null));
         Assert.IsFalse(DecimalSet.TryParse($"{{{text},1}}", null, out _));
-        Assert.ThrowsExactly<FormatException>(() => DecimalSet<TestMoney>.Parse($"{{{text}}}", null));
-        Assert.ThrowsExactly<FormatException>(() => TypeDescriptor.GetConverter(typeof(DecimalSet)).ConvertFromInvariantString($"{{{text}}}"));
+        Assert.ThrowsExactly<LiteralFormatException>(() => DecimalSet<TestMoney>.Parse($"{{{text}}}", null));
+        Assert.ThrowsExactly<LiteralFormatException>(() => TypeDescriptor.GetConverter(typeof(DecimalSet)).ConvertFromInvariantString($"{{{text}}}"));
 
         Assert.ThrowsExactly<JsonException>(() => JsonSerializer.Deserialize<DecimalSet>($"[{text}]"));
         Assert.ThrowsExactly<JsonException>(() => JsonSerializer.Deserialize<DecimalSet<TestMoney>>($"[{text}]"));
@@ -109,7 +109,7 @@ public sealed class DecimalPrecisionTests
 
         Assert.AreEqual(DecimalSet.From(0m), DecimalSet.Parse("{0e-10000000}", null));
         Assert.AreEqual(DecimalRange.CreateUnboundedStart(0m), DecimalRange.Parse("(,0e10000000)", null));
-        var error = Assert.ThrowsExactly<FormatException>(() => DecimalSet.Parse("{1e-10000000}", null));
+        var error = Assert.ThrowsExactly<LiteralFormatException>(() => DecimalSet.Parse("{1e-10000000}", null));
         StringAssert.Contains(error.Message, "More precision than decimal holds");
     }
 
@@ -123,8 +123,8 @@ public sealed class DecimalPrecisionTests
     {
         Assert.AreEqual(DecimalSet.From(0m), DecimalSet.Parse("{0e99999999999}", null));
         Assert.AreEqual(DecimalSet.From(0m), DecimalSet.Parse("{-0.000e-99999999999}", null));
-        Assert.ThrowsExactly<FormatException>(() => DecimalSet.Parse("{1e-99999999999}", null));
-        Assert.ThrowsExactly<FormatException>(() => DecimalRange.Parse("[1e-99999999999,)", null));
+        Assert.ThrowsExactly<LiteralFormatException>(() => DecimalSet.Parse("{1e-99999999999}", null));
+        Assert.ThrowsExactly<LiteralFormatException>(() => DecimalRange.Parse("[1e-99999999999,)", null));
     }
 
     /// <summary>

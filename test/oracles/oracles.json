@@ -613,5 +613,11 @@
     "project": "CodoMetis.ValueRanges.Conventions.Tests",
     "kind": "claim",
     "against": "CreateFinite's answer and the literal parser's inverted-bounds rule, for every discovered range type"
+  },
+  {
+    "class": "LiteralFormatExceptionContractTests",
+    "project": "CodoMetis.ValueRanges.Conventions.Tests",
+    "kind": "exception",
+    "against": "the whole input and the target type on every refused literal, for every discovered range, range variant, range set and value set, through Parse, the type converter and JSON"
   }
 ]

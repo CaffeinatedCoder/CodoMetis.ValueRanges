@@ -302,11 +302,11 @@ public sealed class Float64RangeSet
     /// <see cref="Float64RangeSet"/>, normalizing it.
     /// </summary>
     public static Float64RangeSet Parse(string s, IFormatProvider? provider)
-        => FromEngine(RangeSetEngine<Float64Range, double>.Parse(s, provider));
+        => FromEngine(RangeSetEngine<Float64Range, double>.Parse(s, provider, typeof(Float64RangeSet)));
 
     /// <inheritdoc cref="Parse(string, IFormatProvider)"/>
     public static Float64RangeSet Parse(ReadOnlySpan<char> s, IFormatProvider? provider)
-        => FromEngine(RangeSetEngine<Float64Range, double>.Parse(s, provider));
+        => FromEngine(RangeSetEngine<Float64Range, double>.Parse(s, provider, typeof(Float64RangeSet)));
 
     /// <summary>
     /// Tries to parse a PostgreSQL multirange literal into a <see cref="Float64RangeSet"/>.

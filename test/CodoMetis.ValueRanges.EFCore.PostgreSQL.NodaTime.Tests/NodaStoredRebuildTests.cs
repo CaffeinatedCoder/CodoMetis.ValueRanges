@@ -41,7 +41,7 @@ public sealed class NodaStoredRebuildTests
     [TestMethod]
     public void Input_TheLiteralAndAJsonDocument_StillRefuseTheMonth()
     {
-        Assert.ThrowsExactly<FormatException>(() => YearMonthSet<LegacyMonth>.Parse("{1999-12}", CultureInfo.InvariantCulture));
+        Assert.ThrowsExactly<LiteralFormatException>(() => YearMonthSet<LegacyMonth>.Parse("{1999-12}", CultureInfo.InvariantCulture));
 
         // The family's store text, which a set inside a JSON column is read from: dates, read back
         // through the strict leg rather than the rebuild.

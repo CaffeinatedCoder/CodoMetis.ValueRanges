@@ -298,11 +298,11 @@ public sealed class DecimalRangeSet
     /// <see cref="DecimalRangeSet"/>, normalizing it.
     /// </summary>
     public static DecimalRangeSet Parse(string s, IFormatProvider? provider)
-        => FromEngine(RangeSetEngine<DecimalRange, decimal>.Parse(s, provider));
+        => FromEngine(RangeSetEngine<DecimalRange, decimal>.Parse(s, provider, typeof(DecimalRangeSet)));
 
     /// <inheritdoc cref="Parse(string, IFormatProvider)"/>
     public static DecimalRangeSet Parse(ReadOnlySpan<char> s, IFormatProvider? provider)
-        => FromEngine(RangeSetEngine<DecimalRange, decimal>.Parse(s, provider));
+        => FromEngine(RangeSetEngine<DecimalRange, decimal>.Parse(s, provider, typeof(DecimalRangeSet)));
 
     /// <summary>
     /// Tries to parse a PostgreSQL multirange literal into a <see cref="DecimalRangeSet"/>.

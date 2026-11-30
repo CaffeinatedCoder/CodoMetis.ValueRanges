@@ -298,11 +298,11 @@ public sealed class Int32RangeSet
     /// <see cref="Int32RangeSet"/>, normalizing it.
     /// </summary>
     public static Int32RangeSet Parse(string s, IFormatProvider? provider)
-        => FromEngine(RangeSetEngine<Int32Range, int>.Parse(s, provider));
+        => FromEngine(RangeSetEngine<Int32Range, int>.Parse(s, provider, typeof(Int32RangeSet)));
 
     /// <inheritdoc cref="Parse(string, IFormatProvider)"/>
     public static Int32RangeSet Parse(ReadOnlySpan<char> s, IFormatProvider? provider)
-        => FromEngine(RangeSetEngine<Int32Range, int>.Parse(s, provider));
+        => FromEngine(RangeSetEngine<Int32Range, int>.Parse(s, provider, typeof(Int32RangeSet)));
 
     /// <summary>
     /// Tries to parse a PostgreSQL multirange literal into an <see cref="Int32RangeSet"/>.

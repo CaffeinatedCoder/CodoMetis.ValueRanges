@@ -119,7 +119,7 @@ public sealed class StoredRebuildBridgeTests
     [TestMethod]
     public void Input_TheArrayLiteral_StillRefusesTheElement()
     {
-        Assert.ThrowsExactly<FormatException>(() => StringSet<LegacyKey>.Parse("{old:key}", CultureInfo.InvariantCulture));
+        Assert.ThrowsExactly<LiteralFormatException>(() => StringSet<LegacyKey>.Parse("{old:key}", CultureInfo.InvariantCulture));
         Assert.IsFalse(Int32Set<LegacyCode>.TryParse("{-7}", CultureInfo.InvariantCulture, out _));
     }
 
@@ -134,10 +134,10 @@ public sealed class StoredRebuildBridgeTests
     public void Input_ASetInsideAJsonDocument_StillRefusesTheElement()
     {
         var mapping = (IStoreTextMapping<StringSet<LegacyKey>>)Definition<StringSet<LegacyKey>>().SetTypeMapping;
-        Assert.ThrowsExactly<FormatException>(() => mapping.ParseStoreText("{old:key}"));
+        Assert.Throws<FormatException>(() => mapping.ParseStoreText("{old:key}"));
 
         var temporal = (IStoreTextMapping<DateSet<LegacyDay>>)Definition<DateSet<LegacyDay>>().SetTypeMapping;
-        Assert.ThrowsExactly<FormatException>(() => temporal.ParseStoreText("{1999-12-31}"));
+        Assert.Throws<FormatException>(() => temporal.ParseStoreText("{1999-12-31}"));
     }
 
     // -----------------------------------------------------------------------

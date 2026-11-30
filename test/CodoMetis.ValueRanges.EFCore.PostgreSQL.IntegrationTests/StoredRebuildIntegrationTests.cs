@@ -92,9 +92,9 @@ public sealed class StoredRebuildIntegrationTests
         }
 
         // Input still runs Parse.
-        Assert.ThrowsExactly<FormatException>(() => StringSet<LegacyKey>.Parse("{old:key}", CultureInfo.InvariantCulture));
-        Assert.ThrowsExactly<FormatException>(() => Int32Set<LegacyCode>.Parse("{-7}", CultureInfo.InvariantCulture));
-        Assert.ThrowsExactly<FormatException>(() => YearMonthSet<LegacyMonth>.Parse("{1999-12}", CultureInfo.InvariantCulture));
+        Assert.ThrowsExactly<LiteralFormatException>(() => StringSet<LegacyKey>.Parse("{old:key}", CultureInfo.InvariantCulture));
+        Assert.ThrowsExactly<LiteralFormatException>(() => Int32Set<LegacyCode>.Parse("{-7}", CultureInfo.InvariantCulture));
+        Assert.ThrowsExactly<LiteralFormatException>(() => YearMonthSet<LegacyMonth>.Parse("{1999-12}", CultureInfo.InvariantCulture));
         Assert.ThrowsExactly<JsonException>(() => JsonSerializer.Deserialize<StringSet<LegacyKey>>("[\"old:key\"]"));
         Assert.ThrowsExactly<JsonException>(() => JsonSerializer.Deserialize<Int32Set<LegacyCode>>("[-7]"));
         Assert.ThrowsExactly<JsonException>(() => JsonSerializer.Deserialize<YearMonthSet<LegacyMonth>>("[\"1999-12\"]"));

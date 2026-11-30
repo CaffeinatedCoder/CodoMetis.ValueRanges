@@ -281,7 +281,7 @@ public class NodaTimeSetTests
         Assert.AreEqual(LocalTimeSet.From(new LocalTime(9, 0)), LocalTimeSet.Parse("{\"09:00 \"}", CultureInfo.InvariantCulture));
         Assert.AreEqual(YearMonthSet.From(new YearMonth(2026, 1)), YearMonthSet.Parse("{\" 2026-01\"}", CultureInfo.InvariantCulture));
 
-        Assert.ThrowsExactly<FormatException>(() => LocalDateSet.Parse("{\"\u00A02026-01-01\"}", CultureInfo.InvariantCulture));
-        Assert.ThrowsExactly<FormatException>(() => InstantSet.Parse("{\" \"}", CultureInfo.InvariantCulture));
+        Assert.ThrowsExactly<LiteralFormatException>(() => LocalDateSet.Parse("{\"\u00A02026-01-01\"}", CultureInfo.InvariantCulture));
+        Assert.ThrowsExactly<LiteralFormatException>(() => InstantSet.Parse("{\" \"}", CultureInfo.InvariantCulture));
     }
 }

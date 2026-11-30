@@ -13,6 +13,21 @@ internal static class RangeFormat
         where TRange : IRangeFactory<TRange, T>
         where T : struct, IComparable<T>, IEquatable<T>
     {
+        // Every refusal underneath, with its message, as a LiteralFormatException holding the whole input (#44).
+        try
+        {
+            return ParseLiteral<TRange, T>(s);
+        }
+        catch (FormatException ex)
+        {
+            throw LiteralFormatException.For(ex, s, typeof(TRange));
+        }
+    }
+
+    private static TRange ParseLiteral<TRange, T>(ReadOnlySpan<char> s)
+        where TRange : IRangeFactory<TRange, T>
+        where T : struct, IComparable<T>, IEquatable<T>
+    {
         s = LiteralWhiteSpace.Trim(s);
 
         if (s.Equals("empty", StringComparison.OrdinalIgnoreCase))
@@ -210,12 +225,19 @@ internal static class RangeFormat
         where T : struct, IComparable<T>, IEquatable<T>
         where TVariant : class, TRange
     {
-        var parsed = Parse<TRange, T>(s.AsSpan(), CultureInfo.InvariantCulture);
+        try
+        {
+            var parsed = Parse<TRange, T>(s.AsSpan(), CultureInfo.InvariantCulture);
 
-        return parsed as TVariant
-            ?? throw new FormatException(
-                   $"Cannot read '{LiteralExcerpt.Of(s.AsSpan())}' as {typeof(TRange).Name}.{typeof(TVariant).Name}: "
-                 + $"the literal is a {parsed.GetType().Name}.");
+            return parsed as TVariant
+                ?? throw new FormatException(
+                       $"Cannot read '{LiteralExcerpt.Of(s.AsSpan())}' as {typeof(TRange).Name}.{typeof(TVariant).Name}: "
+                     + $"the literal is a {parsed.GetType().Name}.");
+        }
+        catch (FormatException ex)
+        {
+            throw LiteralFormatException.For(ex, s.AsSpan(), typeof(TVariant));
+        }
     }
 
     /// <summary>

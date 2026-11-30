@@ -490,6 +490,21 @@ Good to know:
 - **Your clients may see the excerpt.** If your host returns exception messages to clients (MVC
   does by default, through `JsonOptions.AllowInputFormatterExceptionMessages`), the client sees an
   excerpt of what it sent itself.
+- **The whole input is on the exception.** Every refused literal of a range, a range set or a value
+  set is a `LiteralFormatException`: through `Parse`, the type converters, and JSON, where it is the
+  `JsonException`'s `InnerException`. It is a `FormatException`, so `catch (FormatException)` still
+  catches it. `Input` holds the whole literal and `TargetType` the type it was read as, for a caller
+  that wants to store it somewhere bounded:
+
+  ```csharp
+  catch (FormatException e) when (e is LiteralFormatException { Input: var input, TargetType: var type })
+  {
+      audit.Store(type.Name, input[..Math.Min(input.Length, 4096)]);
+  }
+  ```
+
+  A value set's JSON is an array, not a literal, so a refused element there is the element's own
+  `FormatException`.
 
 ### Element converters
 

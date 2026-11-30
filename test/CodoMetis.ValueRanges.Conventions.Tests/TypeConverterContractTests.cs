@@ -58,7 +58,7 @@ public sealed class TypeConverterContractTests
 
             // TypeConverter is inherited: without the variant's own, the union's would answer here.
             var otherShape = ((IFormattable)shapes[(i + 1) % shapes.Length]).ToString(null, CultureInfo.InvariantCulture);
-            Assert.ThrowsExactly<FormatException>(
+            Assert.ThrowsExactly<LiteralFormatException>(
                 () => TypeDescriptor.GetConverter(variant).ConvertFrom(null, German, otherShape),
                 $"{label}: the variant's converter accepted '{otherShape}', a literal of another shape. "
               + "Is the variant missing its own [TypeConverter], inheriting the union's?");

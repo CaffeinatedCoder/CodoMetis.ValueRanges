@@ -1,0 +1,17 @@
+Seed: A value set literal refused by its grammar or an element is a plain FormatException again, without the whole input or the set type (#44)
+Oracles: LiteralFormatExceptionContractTests
+Fails: EveryValueSet_RefusesWithTheWholeInput_AtEveryEntryPoint, "threw FormatException" for every value set type and entry point
+
+diff --git a/src/CodoMetis.ValueRanges/Internals/SetFormat.cs b/src/CodoMetis.ValueRanges/Internals/SetFormat.cs
+index 97dbc3c..fd8e91d 100644
+--- a/src/CodoMetis.ValueRanges/Internals/SetFormat.cs
++++ b/src/CodoMetis.ValueRanges/Internals/SetFormat.cs
+@@ -44,7 +44,7 @@ internal static class SetFormat
+         {
+             return ParseLiteral<TSet, T>(s);
+         }
+-        catch (FormatException ex)
++        catch (FormatException ex) when (ex is LiteralFormatException)
+         {
+             throw LiteralFormatException.For(ex, s, typeof(TSet));
+         }

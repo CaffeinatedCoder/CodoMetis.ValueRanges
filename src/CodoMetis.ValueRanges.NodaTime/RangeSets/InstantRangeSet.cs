@@ -299,11 +299,11 @@ public sealed class InstantRangeSet
     /// <see cref="InstantRangeSet"/>, normalizing it.
     /// </summary>
     public static InstantRangeSet Parse(string s, IFormatProvider? provider)
-        => FromEngine(RangeSetEngine<InstantRange, Instant>.Parse(s, provider));
+        => FromEngine(RangeSetEngine<InstantRange, Instant>.Parse(s, provider, typeof(InstantRangeSet)));
 
     /// <inheritdoc cref="Parse(string, IFormatProvider)"/>
     public static InstantRangeSet Parse(ReadOnlySpan<char> s, IFormatProvider? provider)
-        => FromEngine(RangeSetEngine<InstantRange, Instant>.Parse(s, provider));
+        => FromEngine(RangeSetEngine<InstantRange, Instant>.Parse(s, provider, typeof(InstantRangeSet)));
 
     /// <summary>
     /// Tries to parse a PostgreSQL multirange literal into an <see cref="InstantRangeSet"/>.

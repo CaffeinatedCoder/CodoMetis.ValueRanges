@@ -777,18 +777,30 @@ internal sealed class RangeSetEngine<TRange, T> : IReadOnlyList<TRange>
 
     public override string ToString() => ToString(null, CultureInfo.InvariantCulture);
 
-    public static RangeSetEngine<TRange, T> Parse(string s, IFormatProvider? provider)
-        => Parse(s.AsSpan(), provider);
+    /// <param name="s">The multirange literal.</param>
+    /// <param name="provider">Unused: the literal is invariant.</param>
+    /// <param name="setType">The range set type being read, which a refusal names (<see cref="LiteralFormatException.TargetType"/>).</param>
+    public static RangeSetEngine<TRange, T> Parse(string s, IFormatProvider? provider, Type setType)
+        => Parse(s.AsSpan(), provider, setType);
 
-    public static RangeSetEngine<TRange, T> Parse(ReadOnlySpan<char> s, IFormatProvider? provider)
+    /// <inheritdoc cref="Parse(string, IFormatProvider?, Type)"/>
+    public static RangeSetEngine<TRange, T> Parse(ReadOnlySpan<char> s, IFormatProvider? provider, Type setType)
     {
         // TRange exposes both Parse overloads through ISpanParsable, so this string argument
         // binds to the span one — it bound to the string overload before ISpanParsable was
         // added. Harmless today: every range type's two overloads are the same RangeFormat
         // call. A range type whose span parser diverged from its string parser would change
         // this result silently, and nothing here would catch it.
-        var literals = RangeFormat.SplitSetLiterals(s);
-        return From(literals.Select(l => TRange.Parse(l, provider)));
+        try
+        {
+            var literals = RangeFormat.SplitSetLiterals(s);
+            return From(literals.Select(l => TRange.Parse(l, provider)));
+        }
+        catch (FormatException ex)
+        {
+            // The engine is shared by every range set type, so the set type names itself (#44).
+            throw LiteralFormatException.For(ex, s, setType);
+        }
     }
 
     public static bool TryParse(string? s, IFormatProvider? provider, out RangeSetEngine<TRange, T> result)

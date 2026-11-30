@@ -93,7 +93,7 @@ public class RangeSetParseFormatTests
 
     [TestMethod]
     public void Parse_MissingBraces_ThrowsFormatException()
-        => Assert.ThrowsExactly<FormatException>(
+        => Assert.ThrowsExactly<LiteralFormatException>(
             () => Int32RangeSet.Parse("[1,5],[7,10]", CultureInfo.InvariantCulture));
 
     /// <summary>
@@ -107,7 +107,7 @@ public class RangeSetParseFormatTests
     [DataRow("")]
     public void Parse_OneBraceMissing_IsRefused(string literal)
     {
-        Assert.ThrowsExactly<FormatException>(() => Int32RangeSet.Parse(literal, CultureInfo.InvariantCulture));
+        Assert.ThrowsExactly<LiteralFormatException>(() => Int32RangeSet.Parse(literal, CultureInfo.InvariantCulture));
         Assert.IsFalse(Int32RangeSet.TryParse(literal, CultureInfo.InvariantCulture, out _));
     }
 

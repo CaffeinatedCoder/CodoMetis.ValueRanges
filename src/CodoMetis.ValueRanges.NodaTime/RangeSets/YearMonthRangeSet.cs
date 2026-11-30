@@ -303,11 +303,11 @@ public sealed class YearMonthRangeSet
     /// <see cref="YearMonthRangeSet"/>, normalizing it.
     /// </summary>
     public static YearMonthRangeSet Parse(string s, IFormatProvider? provider)
-        => FromEngine(RangeSetEngine<YearMonthRange, YearMonth>.Parse(s, provider));
+        => FromEngine(RangeSetEngine<YearMonthRange, YearMonth>.Parse(s, provider, typeof(YearMonthRangeSet)));
 
     /// <inheritdoc cref="Parse(string, IFormatProvider)"/>
     public static YearMonthRangeSet Parse(ReadOnlySpan<char> s, IFormatProvider? provider)
-        => FromEngine(RangeSetEngine<YearMonthRange, YearMonth>.Parse(s, provider));
+        => FromEngine(RangeSetEngine<YearMonthRange, YearMonth>.Parse(s, provider, typeof(YearMonthRangeSet)));
 
     /// <summary>
     /// Tries to parse a PostgreSQL multirange literal into a <see cref="YearMonthRangeSet"/>.

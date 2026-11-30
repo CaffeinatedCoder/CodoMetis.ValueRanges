@@ -299,11 +299,11 @@ public sealed class LocalDateRangeSet
     /// <see cref="LocalDateRangeSet"/>, normalizing it.
     /// </summary>
     public static LocalDateRangeSet Parse(string s, IFormatProvider? provider)
-        => FromEngine(RangeSetEngine<LocalDateRange, LocalDate>.Parse(s, provider));
+        => FromEngine(RangeSetEngine<LocalDateRange, LocalDate>.Parse(s, provider, typeof(LocalDateRangeSet)));
 
     /// <inheritdoc cref="Parse(string, IFormatProvider)"/>
     public static LocalDateRangeSet Parse(ReadOnlySpan<char> s, IFormatProvider? provider)
-        => FromEngine(RangeSetEngine<LocalDateRange, LocalDate>.Parse(s, provider));
+        => FromEngine(RangeSetEngine<LocalDateRange, LocalDate>.Parse(s, provider, typeof(LocalDateRangeSet)));
 
     /// <summary>
     /// Tries to parse a PostgreSQL multirange literal into a <see cref="LocalDateRangeSet"/>.
