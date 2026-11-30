@@ -849,6 +849,9 @@ Some queries return different rows, and the compiler can't show you where, so ch
   before a character from U+E000 to U+FFFF. `Values`, the literal and the JSON array of such a set
   change order, and a stored row that holds such a pair needs one update
   ([details](#rewrite-stored-string-sets-that-are-in-the-old-order)).
+- **A string element holding a lone surrogate now throws.** `From` and `Add` throw
+  `ArgumentException`, and parsing it fails. JSON wrote it as U+FFFD and PostgreSQL couldn't store
+  it ([details](value-sets.md#parse-and-print-literals)).
 - **EF Core: a value set `Union` or `Remove` over NULL is NULL in a query.** A `Select` loaded the
   other set, where `Where(… == null)` selected the row
   ([details](#check-value-set-union-and-remove-over-null-in-queries)).

@@ -276,10 +276,56 @@ public class SetParseFormatTests
         Assert.ThrowsExactly<System.Text.Json.JsonException>(() => System.Text.Json.JsonSerializer.Deserialize<StringSet<TestPermission>>("[\"a.\\u0000b\"]"));
     }
 
-    /// <summary>Only NUL: every other character, including a no-break space or a control character, is text.</summary>
+    /// <summary>Only NUL and a lone surrogate: every other character, including a no-break space, a control character or a paired surrogate, is text.</summary>
     [TestMethod]
     public void StringElement_EveryOtherCharacter_IsText()
-        => Assert.AreEqual(StringSet.From("a\u0001b", "\u00A0", "é"), StringSet.Parse("{a\u0001b,\"\u00A0\",é}", null));
+        => Assert.AreEqual(StringSet.From("a\u0001b", " ", "é", "a😀b"), StringSet.Parse("{a\u0001b,\" \",é,a😀b}", null));
+
+    // -----------------------------------------------------------------------
+    // String elements — a lone UTF-16 surrogate, which UTF-8 text cannot hold (#595)
+    // -----------------------------------------------------------------------
+
+    /// <summary>
+    /// A high surrogate with no low one after it, or a low one with no high one before it, has no UTF-8
+    /// form: System.Text.Json wrote it as U+FFFD, so the set read back was another set, and PostgreSQL
+    /// cannot store it. Every construction path refuses it as it refuses a NUL. Before 11.0.0 the set was built.
+    /// </summary>
+    /// <remarks>
+    /// Not <c>[DataRow]</c>: an attribute's string is stored as UTF-8, so a lone surrogate there reaches
+    /// the test as U+FFFD.
+    /// </remarks>
+    [TestMethod]
+    [DynamicData(nameof(LoneSurrogateLiterals))]
+    public void StringElement_WithALoneSurrogate_IsRefusedByTheLiteral(string literal)
+    {
+        var error = Assert.ThrowsExactly<FormatException>(() => StringSet.Parse(literal, null));
+        StringAssert.Contains(error.Message, "surrogate");
+        Assert.IsFalse(StringSet.TryParse(literal, null, out _));
+        Assert.ThrowsExactly<FormatException>(() => StringSet<TestPermission>.Parse(literal.Replace("{", "{a."), null));
+        Assert.ThrowsExactly<FormatException>(() => System.ComponentModel.TypeDescriptor.GetConverter(typeof(StringSet)).ConvertFromInvariantString(literal));
+    }
+
+    public static IEnumerable<object[]> LoneSurrogateLiterals =>
+    [
+        ["{a\uD800b}"], ["{\"a\uDC00b\"}"], ["{a\\\uD800}"], ["{\uDC00\uD800}"], ["{😀\uD800}"]
+    ];
+
+    [TestMethod]
+    public void StringElement_WithALoneSurrogate_IsRefusedAtConstruction()
+    {
+        var error = Assert.ThrowsExactly<ArgumentException>(() => StringSet.From(["a\uD800b"]));
+        StringAssert.Contains(error.Message, "surrogate");
+        Assert.ThrowsExactly<ArgumentException>(() => StringSet.From("a", "\uDC00"));
+        Assert.ThrowsExactly<ArgumentException>(() => StringSet.From("a").Add("b\uD800"));
+        Assert.ThrowsExactly<ArgumentException>(() => StringSet.From("a").Contains("\uDC00"));
+        Assert.ThrowsExactly<System.Text.Json.JsonException>(() => System.Text.Json.JsonSerializer.Deserialize<StringSet>("[\"a\\uD800b\"]"));
+
+        var element = TestPermission.Parse("a.\uD800", null);
+        Assert.ThrowsExactly<ArgumentException>(() => StringSet<TestPermission>.From([element]));
+        Assert.ThrowsExactly<ArgumentException>(() => StringSet<TestPermission>.From(element));
+        Assert.ThrowsExactly<ArgumentException>(() => StringSet<TestPermission>.Empty.Add(element));
+        Assert.ThrowsExactly<System.Text.Json.JsonException>(() => System.Text.Json.JsonSerializer.Deserialize<StringSet<TestPermission>>("[\"a.\\uDC00\"]"));
+    }
 
     /// <summary>Decimal elements parse with PostgreSQL's numeric grammar; a group separator is not part of it.</summary>
     [TestMethod]
