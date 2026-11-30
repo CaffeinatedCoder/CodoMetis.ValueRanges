@@ -13,6 +13,12 @@ has the rules.
 
 ## [10.5.0]
 
+Some calls answer differently: [Changed answers in 10.5.0](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#changed-answers-in-1050).
+
+### Changed answers
+
+- JSON: a property declared as `IRangeFactory<TRange, T>` or `IValueSetFactory<TSet, T>` is written as the range's literal or the set's array, where it was written as `{}` with no error. Reading into one still throws `NotSupportedException` ([#581](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/581), [Migration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#check-json-for-a-property-declared-as-a-factory-interface)).
+
 ### Fixed
 
 - EF Core: `migrations add` works a second time for a model with a `TimeRange`, `Float64Range` or `Float32Range` column, or a `RangeSet` of one. It failed with a `NullReferenceException`, because nothing mapped the `NpgsqlRange<T>` property a snapshot records for a custom range type. `MapRange` is no longer needed ([EF Core](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/efcore.md#use-migrations-with-a-custom-range-type), [#561](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/561)).

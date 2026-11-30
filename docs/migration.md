@@ -1091,3 +1091,28 @@ as before.
 - **`Clamp` on a `YearMonthRange` first runs as SQL in 10.4.0.** Before, it ran in memory in a final
   projection and failed translation in a filter, so only `UpperBound()` gave other answers.
 - **`LowerBound()` doesn't change.** It always read the first day of the month.
+
+## Changed answers in 10.5.0
+
+Some calls return a different value. Your code stays the same, so the compiler can't show you where.
+Each section below says how to find the calls whose answer changed. 11.0.0 makes the same changes.
+
+### Check JSON for a property declared as a factory interface
+
+A property declared as `IRangeFactory<TRange, T>` or `IValueSetFactory<TSet, T>` is now written as
+the range's literal or the set's array:
+
+```csharp
+record Stay(IRangeFactory<DateRange, DateOnly> Period);
+
+JsonSerializer.Serialize(new Stay(DateRange.CreateFinite(new DateOnly(2026, 3, 1), new DateOnly(2026, 3, 5))));
+// 10.4.0:  {"Period":{}}
+// 10.5.0:  {"Period":"[2026-03-01,2026-03-05]"}
+```
+
+Before 10.5.0 the value was lost, with no error. Your JSON changes only where a property has one of
+these two types, which is rare outside generic code.
+
+- **Reading is unchanged.** Reading into such a property throws `NotSupportedException`, as it did
+  and as it does for the other interfaces. Declare the concrete type to read
+  ([Declare a range as `object`, a shape or an interface](serialization.md#declare-a-range-as-object-a-shape-or-an-interface)).
