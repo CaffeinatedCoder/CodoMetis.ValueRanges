@@ -459,6 +459,10 @@ Case("aot-noda-rangeset", () =>
     return json + " " + (JsonSerializer.Deserialize(json, ctx.YearMonthRangeSet)!.Equals(quarters) ? "roundtrip" : "MISMATCH");
 });
 Case("aot-range-agg-sets", () => new[] { InstantRangeSet.Empty, InstantRangeSet.Infinite }.RangeAgg().ToString());
+// The aggregates over ranges are two generic methods since #549, closed here over a value-type element
+// (Int32Range) and a NodaTime one, with a null from a nullable source skipped (#554).
+Case("aot-generic-range-agg", () => { Int32Range?[] seats = [Int32Range.CreateFinite(1, 3), null, Int32Range.CreateFinite(3, 8)]; Int32RangeSet taken = seats.RangeAgg(); return taken + " " + seats.RangeIntersectAgg(); });
+Case("aot-generic-range-agg-noda", () => { LocalDateRange?[] stays = [null, LocalDateRange.Month(2026, 1), LocalDateRange.CreateFinite(new LocalDate(2026, 1, 20), new LocalDate(2026, 2, 5))]; LocalDateRangeSet days = stays.RangeAgg(); return days + " " + stays.RangeIntersectAgg(); });
 Case("aot-collection-expression", () => { TimeRangeSet overnight = [TimeRange.CreateUnboundedEnd(new TimeOnly(22, 0)), TimeRange.CreateUnboundedStart(new TimeOnly(6, 0))]; return overnight.Count + " " + overnight.Contains(new TimeOnly(23, 0)); });
 
 public sealed record Declared(CodoMetis.ValueRanges.Core.IRange<DateOnly> Period, CodoMetis.ValueRanges.Core.IValueSet<string> Tags);
@@ -587,6 +591,8 @@ assert_contains 'aot-variant=[2026-01-01,2026-06-30]'          "$work/aot.native
 assert_contains 'aot-key={"[2026-01-01,2026-06-30]":181}'      "$work/aot.native.out" "AOT: a range is a dictionary key"
 assert_contains 'aot-kind=finite'                              "$work/aot.native.out" "AOT: a switch over the five kinds compiles with no last arm"
 assert_contains 'aot-noda-kind=unbounded-end'                  "$work/aot.native.out" "AOT: so does one over a NodaTime range"
+assert_contains 'aot-generic-range-agg={[1,8]} [3,3]'           "$work/aot.native.out" "AOT: RangeAgg and RangeIntersectAgg over ranges are generic, a null skipped"
+assert_contains 'aot-generic-range-agg-noda={[2026-01-01,2026-02-05]} [2026-01-20,2026-01-31]' "$work/aot.native.out" "AOT: the same over NodaTime ranges"
 assert_contains 'aot-rangeset="{[2026-01-01,2026-06-30]}"'     "$work/aot.native.out" "AOT: a range set serializes"
 assert_contains 'aot-rangeset-read={[1,5],[7,10]}'             "$work/aot.native.out" "AOT: a range set the program never constructs deserializes"
 assert_contains 'aot-noda-rangeset-read={[2026-01-01,2026-01-31]}' "$work/aot.native.out" "AOT: a NodaTime range set the program never constructs deserializes"
