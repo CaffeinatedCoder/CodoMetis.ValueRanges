@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <TargetFramework>net11.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <IsPackable>false</IsPackable>
+        <NoWarn>$(NoWarn);1591</NoWarn>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <!-- The compile probe: a property that is not a range does not compile under Overlaps. -->
+        <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.12.0" />
+        <PackageReference Include="MSTest" Version="4.5.2" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <Using Include="Microsoft.VisualStudio.TestTools.UnitTesting" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\..\src\CodoMetis.ValueRanges.EFCore.PostgreSQL.SchemaKit\CodoMetis.ValueRanges.EFCore.PostgreSQL.SchemaKit.csproj" />
+    </ItemGroup>
+
+</Project>

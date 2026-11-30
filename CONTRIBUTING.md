@@ -228,7 +228,7 @@ on nuget.org and in Visual Studio: pack writes it into the nuspec in plain text,
 shows no Markdown, and fails when the section is missing or empty (`Directory.Build.targets`).
 
 - **The heading** is `## [x.y.z] — yyyy-mm-dd`. Write entries under the version being prepared,
-  never under `Unreleased`. The date is the tag's: set it in all five changelogs in the commit that
+  never under `Unreleased`. The date is the tag's: set it in all six changelogs in the commit that
   gets tagged, because no test or workflow checks it.
 - **One optional line first**, for a version where something can break you: what kind of change it
   is, and a link to its section of [docs/migration.md](docs/migration.md).
@@ -293,7 +293,7 @@ the invariant literal under six cultures for every discovered type (`LiteralCult
 - **Claims.** `claims.json` lists what the consumer-facing documents promise, each quoting its sentence
   verbatim and naming the tests that hold it. An empty `heldBy` is the worklist. A reworded document
   fails the catalogue test until the claim follows.
-- **Surface.** Every public member of the four packages is named by a claim or waived with a reason in
+- **Surface.** Every public member of the five packages is named by a claim or waived with a reason in
   `surface-waivers.json`. A new public member needs one or the other.
 - **Seeds.** Every registered oracle (`oracles.json`) ships a seed under `seeds/`: a patch to `src/`
   that plants a defect the oracle was shown to catch. `OracleSeedTests` keeps the seeds present and

@@ -2,7 +2,7 @@
 
 All notable changes to CodoMetis.ValueRanges and its packages.
 
-The four packages share one version number (the `Version` property in `Directory.Build.props`) and
+The five packages share one version number (the `Version` property in `Directory.Build.props`) and
 are released together, so a version appears here even when a package saw no change in it. Each
 package also has its own `CHANGELOG.md` with the entries that affect it. Versions follow
 [Semantic Versioning](https://semver.org/). Entries are newest first.
@@ -10,6 +10,12 @@ package also has its own `CHANGELOG.md` with the entries that affect it. Version
 A version's section is the GitHub release's notes. Each line is one change: what happens now, what
 to do about it, and a link to the guide with the detail. [CONTRIBUTING.md](CONTRIBUTING.md#changelog)
 has the rules.
+
+## [11.0.0-preview.3]
+
+### Added
+
+- EF Core: a fifth package, `CodoMetis.ValueRanges.EFCore.PostgreSQL.SchemaKit`, adds **`Overlaps`** to SchemaKit's exclusion constraints for every range and range set type, NodaTime's included. `pg.Exclusion(pg.Equal(b => b.RoomId).Overlaps(b => b.Period))` replaces `WithUncheckedOperator(b => b.Period, "&&")` and does not compile for any other property ([Reject overlapping rows](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/efcore.md#reject-overlapping-rows-with-an-exclusion-constraint)).
 
 ## [11.0.0-preview.2] — 2026-11-30
 

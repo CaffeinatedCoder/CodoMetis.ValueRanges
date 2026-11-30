@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 namespace CodoMetis.ValueRanges.Conventions.Tests;
 
 /// <summary>
-/// The public surface of the four shipping assemblies, enumerated by reflection: one key per
+/// The public surface of the five shipping assemblies, enumerated by reflection: one key per
 /// public member declared on a public type, <c>TypeName.Member</c>, nested types joined with
 /// <c>+</c> and generic arity dropped (<c>RangeSet.Union</c>, <c>Int32Range+Finite.Start</c>).
 /// </summary>
@@ -30,7 +30,8 @@ internal static partial class ApiSurface
         typeof(Int32Range),
         typeof(LocalDateRange),
         typeof(Microsoft.EntityFrameworkCore.NpgsqlValueRangesDbContextOptionsBuilderExtensions),
-        typeof(Microsoft.EntityFrameworkCore.NpgsqlValueRangesNodaTimeDbContextOptionsBuilderExtensions)
+        typeof(Microsoft.EntityFrameworkCore.NpgsqlValueRangesNodaTimeDbContextOptionsBuilderExtensions),
+        typeof(CodoMetis.EFCore.SchemaKit.PostgreSQL.PgSchemaOverlaps)
     ];
 
     /// <summary>Every public member key, sorted ordinally.</summary>

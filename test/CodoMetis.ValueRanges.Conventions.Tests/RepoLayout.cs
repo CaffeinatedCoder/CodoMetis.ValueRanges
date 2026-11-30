@@ -62,7 +62,7 @@ internal static class RepoLayout
         var projects = sourceDirectory
                       .EnumerateFiles("*.csproj", SearchOption.AllDirectories)
                       .Select(file => new PackableProject(file, XDocument.Load(file.FullName)))
-                      .Where(project => !string.Equals(project.Property("IsPackable"), "false", StringComparison.OrdinalIgnoreCase))
+                      .Where(project => !string.Equals(project.UnconditionalProperty("IsPackable"), "false", StringComparison.OrdinalIgnoreCase))
                       .OrderBy(project => project.File.Name, StringComparer.Ordinal)
                       .ToList();
 
@@ -181,6 +181,17 @@ internal sealed record PackableProject(FileInfo File, XDocument Document)
 
     internal string? Property(string name) =>
         Document.Descendants(name).FirstOrDefault()?.Value.Trim();
+
+    /// <summary>
+    /// The property as set with no <c>Condition</c> on it or on its group. A project that is packed only
+    /// under a condition (the SchemaKit satellite, not at a stable Version while SchemaKit is a
+    /// prerelease, #540) is still a shipping project, so the conventions must not read that as
+    /// <c>IsPackable=false</c>.
+    /// </summary>
+    internal string? UnconditionalProperty(string name) =>
+        Document.Descendants(name)
+                .FirstOrDefault(element => element.Attribute("Condition") is null && element.Parent?.Attribute("Condition") is null)
+                ?.Value.Trim();
 
     /// <summary>The <c>None</c> items the project packs, by their <c>Include</c> path.</summary>
     internal IEnumerable<string> PackedFiles =>
