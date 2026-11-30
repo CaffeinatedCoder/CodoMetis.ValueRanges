@@ -1,0 +1,435 @@
+[
+  {
+    "id": "E34-change-detection-no-false-diffs",
+    "source": "docs/value-sets.md#why-every-set-is-sorted-and-deduplicated",
+    "quote": "**Change detection is cheap and exact.** EF Core's `ValueComparer` compares sets with a plain equality check, and never reports a change that isn't one.",
+    "claim": "Reassigning a tracked set property to an equal set built from a different input order issues no UPDATE on SaveChanges, while assigning a different set does.",
+    "oracle": "claim",
+    "surfaces": [
+      "*Set.From",
+      "*Set.Equals"
+    ],
+    "heldBy": [
+      "SetIntegrationTests"
+    ]
+  },
+  {
+    "id": "J28-wrapper-byte-identical-nontemporal",
+    "source": "docs/value-sets.md#how-your-element-types-sort-and-serialize",
+    "quote": "For the string, Guid, integer and decimal versions, the JSON is **byte for byte the same** as for the plain set. You can swap `Int32Set` for `Int32Set<OrderId>` and API clients see no difference.",
+    "claim": "For the same values, JsonSerializer.Serialize of StringSet<T>, GuidSet<T>, Int16/32/64Set<T> and DecimalSet<T> equals byte for byte the output of the closed sibling.",
+    "oracle": "differential",
+    "surfaces": [
+      "*Set.From"
+    ],
+    "heldBy": [
+      "SetJsonConverterTests",
+      "SetWrapperParityTests"
+    ]
+  },
+  {
+    "id": "J29-wrapper-reads-what-the-primitive-reads",
+    "source": "docs/value-sets.md#how-your-element-types-sort-and-serialize",
+    "quote": "Reading is the same too. A wrapper accepts exactly the payloads the plain set accepts:\n\n- **A quoted number** such as `[\"7\"]` is read only when the options set\n  `JsonNumberHandling.AllowReadingFromString`, as ASP.NET Core's web defaults do, and then with\n  System.Text.Json's grammar for the number: a sign and digits for an integer, sign, digits, point\n  and exponent for a decimal, never whitespace.\n- **A Guid** is the hyphenated form, in either case. Braces, the undashed form and padding fail.",
+    "claim": "For every JSON element token (a number, a quoted number with or without sign, padding, point or exponent, a Guid in the hyphenated, braced, undashed or padded form, an empty string, a mistyped token), Int16Set<T>, Int32Set<T>, Int64Set<T>, DecimalSet<T> and GuidSet<T> read the same value as, or throw the same exception type as, their primitive sibling, under the default options and under AllowReadingFromString.",
+    "oracle": "differential",
+    "surfaces": [
+      "IValueSetFactory.ElementJsonConverter"
+    ],
+    "heldBy": [
+      "SetJsonConverterTests",
+      "SetWrapperParityTests"
+    ]
+  },
+  {
+    "id": "J29-wrapper-temporal-same-value-different-text",
+    "source": "docs/value-sets.md#how-your-element-types-sort-and-serialize",
+    "quote": "Each payload still reads into the other's type.",
+    "claim": "DateTimeOffsetSet<T> writes seven fraction digits where DateTimeOffsetSet writes none, and each payload deserializes into the other type as an equal value.",
+    "oracle": "differential",
+    "surfaces": [
+      "DateTimeOffsetSet.From",
+      "DateTimeSet.From",
+      "TimeSet.From",
+      "DateSet.From"
+    ],
+    "heldBy": [
+      "SetJsonConverterTests"
+    ]
+  },
+  {
+    "id": "S01-canonical-set",
+    "source": "docs/value-sets.md#value-sets",
+    "quote": "Every set is immutable and deduplicated, sorted, and free of nulls.",
+    "claim": "For every set type, From over any input yields deduplicated elements in CanonicalComparer order; two sets with the same elements are Equals and share GetHashCode; a null element throws.",
+    "oracle": "metamorphic",
+    "surfaces": [
+      "*Set.From",
+      "*Set.Equals",
+      "*Set.GetHashCode",
+      "*Set.Values",
+      "*Set.op_Equality",
+      "*Set.op_Inequality",
+      "*Set.Count",
+      "*Set.IsEmpty",
+      "*Set.Empty",
+      "IValueSetFactory.From",
+      "IValueSetFactory.Empty"
+    ],
+    "heldBy": [
+      "SetCanonicalFormTests",
+      "SetEqualityTests",
+      "SmallModelSetOracleTests",
+      "ValueSetNullContractTests",
+      "ValueSetContractTests"
+    ]
+  },
+  {
+    "id": "S02-every-construction-path-canonical",
+    "source": "docs/value-sets.md#why-every-set-is-sorted-and-deduplicated",
+    "quote": "Every way you create a set sorts it and removes duplicates: `From`, parsing, JSON, and loading it from the database.",
+    "claim": "The same element multiset reaching a set through From, a collection expression, Parse, JSON deserialization or a database read lands on the identical canonical array.",
+    "oracle": "differential",
+    "surfaces": [
+      "*Set.From",
+      "*Set.Parse",
+      "*Set.Values"
+    ],
+    "heldBy": [
+      "SmallModelSetOracleTests",
+      "SetParseFormatTests",
+      "SetJsonConverterTests",
+      "SetIntegrationTests",
+      "ProviderConversionTests"
+    ]
+  },
+  {
+    "id": "S03-string-sets-sort-ordinal",
+    "source": "docs/value-sets.md#why-every-set-is-sorted-and-deduplicated",
+    "quote": "**String-backed sets sort ordinal.** They never use a culture-sensitive comparison.",
+    "claim": "StringSet and StringSet<T> order elements by StringComparer.Ordinal over the text form (uppercase before lowercase, umlauts after z) under any culture, and Contains/Remove find elements by that order; every non-string family orders by the element's own comparison (10 after 2, chronological, Guid.CompareTo) and a wrapper arity by its backing primitive; StringSet<T> with a culture-comparing element still orders ordinally over the text form.",
+    "oracle": "claim",
+    "surfaces": [
+      "StringSet.From",
+      "StringSet.CanonicalComparer",
+      "ValueSetExtensions.Contains",
+      "*Set.CanonicalComparer",
+      "IValueSetFactory.CanonicalComparer"
+    ],
+    "heldBy": [
+      "SetCanonicalFormTests",
+      "ValueSetContractTests",
+      "SetAlgebraTests",
+      "SetRangeBridgeTests",
+      "SetElementBridgeTests"
+    ]
+  },
+  {
+    "id": "S04-noop-returns-same-instance",
+    "source": "docs/value-sets.md#value-sets",
+    "quote": "**An operation that changes nothing returns the same instance.**",
+    "claim": "Union with a subset, Intersect with a superset, Except with a disjoint set, Add of a present element and Remove of an absent one return the receiver instance itself.",
+    "oracle": "metamorphic",
+    "surfaces": [
+      "ValueSetExtensions.Union",
+      "ValueSetExtensions.Intersect",
+      "ValueSetExtensions.Except",
+      "ValueSetExtensions.Add",
+      "ValueSetExtensions.Remove"
+    ],
+    "heldBy": [
+      "SetAlgebraTests"
+    ]
+  },
+  {
+    "id": "S05-set-algebra-set-theory",
+    "source": "docs/value-sets.md#value-sets",
+    "quote": "tags.IsProperSubsetOf(more); // false — proper containment excludes equality",
+    "claim": "For every set type and every pair of subsets of a probe universe, Union/Intersect/Except/Overlaps/the four subset predicates agree with set theory, and IsProperSubsetOf of equal sets is false.",
+    "oracle": "metamorphic",
+    "surfaces": [
+      "ValueSetExtensions.IsProperSubsetOf",
+      "ValueSetExtensions.IsSubsetOf",
+      "ValueSetExtensions.Union",
+      "ValueSetExtensions.Intersect",
+      "ValueSetExtensions.Except",
+      "ValueSetExtensions.Overlaps"
+    ],
+    "heldBy": [
+      "SmallModelSetOracleTests",
+      "SetAlgebraTests",
+      "SetOperatorParityTests"
+    ]
+  },
+  {
+    "id": "S06-wrapper-revalidates-on-read",
+    "source": "docs/value-sets.md#use-your-own-element-types",
+    "quote": "**`IParsable<TSelf>`** runs your validation again whenever a value is read. So if the database holds bad data, loading it throws, and no invalid value gets into your code.",
+    "claim": "Parsing or deserializing a wrapper set whose element text the wrapper's Parse rejects throws (FormatException/JsonException) rather than yielding a default element; a wrapper element query operand binds as the backing primitive (text, integer, date, …) and a stored element the wrapper's Parse rejects throws on materialization.",
+    "oracle": "exception",
+    "surfaces": [
+      "*Set.Parse",
+      "*Set.ParseValue",
+      "*Set.FormatValue",
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "SetElementBridgeTests",
+      "SetJsonConverterTests",
+      "NodaTimeSetElementBridgeTests",
+      "WrapperArityIntegrationTests",
+      "SetQueryTranslationTests",
+      "WrapperSetTranslationTests"
+    ]
+  },
+  {
+    "id": "S07-decorative-format-fails-loudly",
+    "source": "docs/value-sets.md#keep-the-text-form-of-the-underlying-type",
+    "quote": "A decorative format such as `\"CUST-{value}\"` fails when the value is saved, with an error that names this rule.",
+    "claim": "A wrapper element whose ToString(format, provider) returns text that is not the backing primitive's form is rejected with an error naming the text-form contract when written to a literal, JSON or SQL, for every arity including StringSet<T>; a temporal or decimal wrapper element that swallows the format argument and returns its culture/default text is rejected on Parse, JSON write and SQL literal rendering rather than stored truncated, for the NodaTime arities too.",
+    "oracle": "exception",
+    "surfaces": [
+      "*Set.FormatValue",
+      "*Set.ToString",
+      "*Set.Parse"
+    ],
+    "heldBy": [
+      "SqlLiteralTests",
+      "SetElementBridgeTests",
+      "SetJsonConverterTests",
+      "DecorativeElementContractTests"
+    ]
+  },
+  {
+    "id": "S08-temporal-arities-pin-format",
+    "source": "docs/value-sets.md#keep-the-text-form-of-the-underlying-type",
+    "quote": "The temporal families ask for a specific format because the default one loses data. A `TimeOnly` prints as `09:30`, and a `DateTime` as `06/15/2024 10:30:00`. With the default, every timestamp would be stored cut off at the second, and would lose its `DateTimeKind`.",
+    "claim": "TimeSet<T>, DateTimeSet<T> and DateTimeOffsetSet<T> format elements with \"O\" and DateSet<T> with yyyy-MM-dd, so sub-second ticks and Kind survive the literal, JSON, SQL constant and database round trip.",
+    "oracle": "metamorphic",
+    "surfaces": [
+      "TimeSet.FormatValue",
+      "DateTimeSet.FormatValue",
+      "DateTimeOffsetSet.FormatValue",
+      "DateSet.FormatValue"
+    ],
+    "heldBy": [
+      "SetElementBridgeTests",
+      "WrapperSetTranslationTests",
+      "WrapperArityIntegrationTests",
+      "SqlLiteralTests"
+    ]
+  },
+  {
+    "id": "S09-wrapper-reads-family-grammar",
+    "source": "docs/value-sets.md#keep-the-text-form-of-the-underlying-type",
+    "quote": "Even so, `DecimalSet<Money>` reads `{\"1,5\"}` as a `FormatException` and `{1e3}` as 1000, exactly as `DecimalSet` does. That holds for `Parse`, `TryParse`, JSON and configuration binding alike.",
+    "claim": "Every wrapper arity, even over a lenient element Parse, accepts and refuses element text exactly as its closed sibling does through Parse, TryParse, JSON and TypeConverter.",
+    "oracle": "differential",
+    "surfaces": [
+      "*Set.Parse",
+      "*Set.TryParse",
+      "*Set.ParseValue",
+      "IValueSetFactory.ParseValue",
+      "IValueSetFactory.FormatValue",
+      "*Set.FormatValue"
+    ],
+    "heldBy": [
+      "WrapperGrammarContractTests",
+      "SetParseFormatTests",
+      "SetJsonConverterTests",
+      "TemporalLiteralStrictnessContractTests",
+      "SetWrapperParityTests"
+    ]
+  },
+  {
+    "id": "S10-array-literal-roundtrip",
+    "source": "docs/value-sets.md#parse-and-print-literals",
+    "quote": "`ToString()` gives you the PostgreSQL array literal, quoted the way the server quotes it. `Parse` and `TryParse` read it back and put the set in canonical form:",
+    "claim": "For every set type and every element (spaces, commas, quotes, backslashes, empty string, the word NULL), Parse(ToString()) equals the set and PostgreSQL reads the same literal to the same array.",
+    "oracle": "differential",
+    "surfaces": [
+      "*Set.ToString",
+      "*Set.Parse",
+      "*Set.TryParse"
+    ],
+    "heldBy": [
+      "SetParseFormatTests",
+      "LiteralGrammarParityTests",
+      "SmallModelSetOracleTests",
+      "NodaTimeSetTests"
+    ]
+  },
+  {
+    "id": "S11-parse-null-element-refused",
+    "source": "docs/value-sets.md#parse-and-print-literals",
+    "quote": "StringSet.Parse(\"{a,NULL}\", null);           // FormatException — sets never contain null",
+    "claim": "An unquoted NULL in an array literal throws FormatException for every family; a quoted or escaped \"NULL\" is the string value; From/Add/Remove/Contains with a null element throw; a JSON null element throws JsonException and a non-array token throws, while an unsorted array with duplicates reads canonical.",
+    "oracle": "exception",
+    "surfaces": [
+      "StringSet.Parse",
+      "StringSet.From",
+      "ValueSetExtensions.Add",
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "SetParseFormatTests",
+      "ValueSetNullContractTests",
+      "SetAlgebraTests",
+      "SetJsonConverterTests",
+      "NodaTimeSetJsonTests"
+    ]
+  },
+  {
+    "id": "S12-array-in-grammar",
+    "source": "docs/value-sets.md#parse-and-print-literals",
+    "quote": "The grammar is PostgreSQL's `array_in`.\n\nGood to know:\n\n- **Whitespace around an unquoted element is dropped.** Whitespace inside it is kept, so `{ a b }` is `{\"a b\"}`.\n- **Some text is rejected.** An unescaped `{`, `}` or `\"` inside an unquoted element fails, and so does text after a quoted element.\n- **Only ASCII whitespace counts.** A no-break space is part of the element, as it is on the server.",
+    "claim": "StringSet.Parse drops ASCII whitespace around unquoted elements, keeps inner whitespace and non-ASCII whitespace, honours backslash escapes outside quotes, and refuses nested braces, stray quotes and text after a closing quote exactly as PostgreSQL does.",
+    "oracle": "differential",
+    "surfaces": [
+      "StringSet.Parse",
+      "*Set.Parse"
+    ],
+    "heldBy": [
+      "SetParseFormatTests",
+      "LiteralGrammarParityTests",
+      "LiteralCorpusProbeTests"
+    ]
+  },
+  {
+    "id": "S13-set-range-bridge-membership",
+    "source": "docs/value-sets.md#convert-between-sets-and-ranges",
+    "quote": "For integers and dates, the same values can be written two ways: `{1,2,3,7}` and `{[1,3],[7,7]}` contain exactly the same values.",
+    "claim": "For Int32Set, Int64Set, DateSet, LocalDateSet and YearMonthSet, set.ToRangeSet() collapses consecutive runs, Contains agrees with the set for every value, and the reverse conversion returns the original set; expanding a RangeSet with an unbounded element throws before any partial result.",
+    "oracle": "metamorphic",
+    "surfaces": [
+      "ValueSetRangeExtensions.ToRangeSet",
+      "ValueSetRangeExtensions.ToInt32Set",
+      "ValueSetRangeExtensions.ToDateSet",
+      "NodaTimeValueSetRangeExtensions.ToLocalDateSet",
+      "NodaTimeValueSetRangeExtensions.ToYearMonthSet",
+      "ValueSetRangeExtensions.ToInt64Set",
+      "NodaTimeValueSetRangeExtensions.ToRangeSet"
+    ],
+    "heldBy": [
+      "SetRangeBridgeTests",
+      "NodaTimeLengthAndBridgeTests"
+    ]
+  },
+  {
+    "id": "S16-quoted-element-whitespace-by-type",
+    "source": "docs/value-sets.md#parse-and-print-literals",
+    "quote": "A string keeps it, so `{\" ab\"}` is `{\" ab\"}`. A number, date or time drops it from both ends, so `DateSet.Parse(\"{\\\" 2026-01-01\\\"}\", null)` is `{2026-01-01}`. A backslash-escaped space works the same way, and so does a date or time in JSON.",
+    "claim": "For every value set type, ASCII whitespace at either end of a quoted or escaped element is kept by the string families, as textin keeps it, and stripped by the numeric and temporal families, as their PostgreSQL input functions strip it, through Parse, TryParse, the TypeConverter and (temporal) a JSON element; a no-break space or an element of only whitespace is rejected by every non-string family.",
+    "oracle": "claim",
+    "surfaces": [
+      "*Set.Parse",
+      "*Set.TryParse",
+      "*Set.ParseValue"
+    ],
+    "heldBy": [
+      "SetElementWhiteSpaceContractTests",
+      "LiteralGrammarParityTests",
+      "SetParseFormatTests"
+    ]
+  },
+  {
+    "id": "S17-uuid-in-grammar",
+    "source": "docs/value-sets.md#parse-and-print-literals",
+    "quote": "**A UUID follows PostgreSQL's `uuid_in` grammar.** That is 32 hex digits, with a hyphen allowed\n  after any group of four, optionally in braces. `{6f96-19ff-8b86-d011-b42d-00c0-4fc9-64ff}` parses,\n  and so does `{\"{6f9619ff-8b86-d011-b42d-00c04fc964ff}\"}`. Parentheses, and whitespace inside a\n  quoted element, fail (`FormatException`), as they do on the server. `GuidSet<T>` reads the same\n  grammar and hands your `Parse` the `D` form.",
+    "claim": "GuidSet.Parse and GuidSet<T>.Parse read 32 hex digits with a hyphen after any group of four or none, in either case, optionally in braces, as one value; they refuse the (…) and X forms, a hyphen after two digits or after the last group, whitespace at either end of a quoted or escaped element and urn:uuid:, with FormatException, through Parse, TryParse, the span overloads and the TypeConverter, agreeing with PostgreSQL's uuid_in; the wrapper's element Parse receives the D form.",
+    "oracle": "exception",
+    "surfaces": [
+      "GuidSet.ParseValue",
+      "GuidSet.Parse",
+      "GuidSet.TryParse"
+    ],
+    "heldBy": [
+      "SetParseFormatTests",
+      "SetElementWhiteSpaceContractTests",
+      "LiteralCorpusProbeTests"
+    ]
+  },
+  {
+    "id": "S18-nul-refused",
+    "source": "docs/value-sets.md#parse-and-print-literals",
+    "quote": "**A NUL character is refused.** PostgreSQL `text` can't hold U+0000, so `StringSet.From(\"a\\0b\")`\n  throws `ArgumentException` and `{a\\0b}` fails (`FormatException`), through `Parse`, `TryParse`,\n  JSON and `Add` alike, and `StringSet<T>` checks the element's text form.",
+    "claim": "StringSet and StringSet<T> refuse an element holding U+0000 on every construction path: From (ArgumentException), Add/Contains/Remove (ArgumentException), Parse and the TypeConverter (FormatException), TryParse (false) and JSON (JsonException), with a message naming NUL; every other character is kept as text, agreeing with PostgreSQL's textin, which refuses only a NUL byte.",
+    "oracle": "exception",
+    "surfaces": [
+      "StringSet.ParseValue",
+      "StringSet.From",
+      "StringSet.Parse",
+      "StringSet.TryParse",
+      "ValueSetExtensions.Add"
+    ],
+    "heldBy": [
+      "SetParseFormatTests",
+      "LiteralCorpusProbeTests"
+    ]
+  },
+  {
+    "id": "S19-text-form-round-trip-checked",
+    "source": "docs/value-sets.md#keep-the-text-form-of-the-underlying-type",
+    "quote": "The set checks the whole round trip, not only the grammar: your `Parse` must read the text your\n`ToString` gives back as the same value. The check runs whenever a set is written (`ToString`,\nJSON, the SQL literal and the bound parameter in EF Core) and whenever one is read (`Parse`,\n`TryParse`, JSON, a column).",
+    "claim": "For every core wrapper arity, an element whose invariant text form the family's own parser reads back as a different element, or cannot read, is refused with an exception naming the element type, its text and the text-form contract: InvalidOperationException from ToString, JsonException from the JSON write, InvalidOperationException or ArgumentException from the SQL literal and the bound parameter, FormatException from Parse and the TypeConverter, false from TryParse, JsonException from the JSON read; an element that normalizes on parse is accepted.",
+    "oracle": "exception",
+    "surfaces": [
+      "*Set.FormatValue",
+      "*Set.ParseValue",
+      "*Set.ToString",
+      "*Set.Parse",
+      "*Set.TryParse"
+    ],
+    "heldBy": [
+      "SetElementBridgeTests",
+      "SqlLiteralTests",
+      "DecorativeElementContractTests"
+    ]
+  },
+  {
+    "id": "S20-array-dimension-decoration",
+    "source": "docs/value-sets.md#parse-and-print-literals",
+    "quote": "The decoration must count the elements as written, duplicates included, or the parse fails (`FormatException`), as it does on the server.",
+    "claim": "Every value set type reads array_in's one-dimension decoration ([l:u]= or [u]=) and drops it, accepts and rejects the same decorated text as PostgreSQL 16 and 18, and reads empty arrays nested to one depth ({{}}, {{},{}}) as empty, as PostgreSQL 17 and 18 do.",
+    "oracle": "differential",
+    "surfaces": [
+      "*Set.Parse",
+      "*Set.TryParse"
+    ],
+    "heldBy": [
+      "SetDimensionDecorationTests",
+      "LiteralCorpusProbeTests"
+    ]
+  },
+  {
+    "id": "S21-nested-empty-arrays-version-split",
+    "source": "docs/value-sets.md#parse-and-print-literals",
+    "quote": "`{{}}` and `{{},{}}` are `{}`. PostgreSQL 17 and later read them as `{}`, and PostgreSQL 16 rejects them.",
+    "claim": "Every value set reads empty arrays nested to one depth as the empty set and rejects a nested array holding an element; PostgreSQL 17 and 18 read the nested empties as {} and PostgreSQL 16 rejects them, which a live test asks each version.",
+    "oracle": "differential",
+    "surfaces": [
+      "*Set.Parse",
+      "*Set.TryParse"
+    ],
+    "heldBy": [
+      "SetDimensionDecorationTests",
+      "LiteralGrammarParityTests",
+      "LiteralCorpusProbeTests"
+    ]
+  },
+  {
+    "id": "S22-float64set-wrapper-json-is-postgres-text",
+    "source": "docs/value-sets.md#how-your-element-types-sort-and-serialize",
+    "quote": "**`Float64Set<Score>`** writes `[0.1]`, the same text PostgreSQL prints for the `double` it wraps.",
+    "claim": "Float64Set<T> writes each element as a JSON number holding the float8out text of the double it wraps, identical to Float64Set's JSON, and reads it back as the same element, 2^-25 included.",
+    "oracle": "claim",
+    "surfaces": [
+      "Float64Set.FormatValue",
+      "IValueSetFactory.ElementJsonConverter"
+    ],
+    "heldBy": [
+      "Float64DomainTests",
+      "SetWrapperParityTests"
+    ]
+  }
+]

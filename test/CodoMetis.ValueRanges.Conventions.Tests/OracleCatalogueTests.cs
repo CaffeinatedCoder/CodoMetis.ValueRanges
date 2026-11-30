@@ -1,7 +1,7 @@
 namespace CodoMetis.ValueRanges.Conventions.Tests;
 
 /// <summary>
-/// The claim catalogue (<c>test/oracles/claims.json</c>) stays true to the documents it quotes and
+/// The claim catalogue (<c>test/oracles/claims/</c>, one file per document) stays true to the documents it quotes and
 /// to the tests it names.
 /// </summary>
 /// <remarks>
@@ -32,10 +32,38 @@ public sealed class OracleCatalogueTests
 
         Assert.IsTrue(ids.Count >= KnownClaims, $"Found {ids.Count} claims, fewer than the {KnownClaims} known to exist.");
         CollectionAssert.AllItemsAreUnique(ids, "Duplicate claim ids.");
-        CollectionAssert.AreEqual(ids.OrderBy(id => id, StringComparer.Ordinal).ToList(), ids, "Claims must be sorted by id.");
         Assert.IsTrue(ids.All(id => System.Text.RegularExpressions.Regex.IsMatch(id, @"^[A-Z]\d{2}-[a-z0-9-]+$")),
                       "Every id is a letter, two digits, a hyphen and a kebab-case slug: "
                     + string.Join(", ", ids.Where(id => !System.Text.RegularExpressions.Regex.IsMatch(id, @"^[A-Z]\d{2}-[a-z0-9-]+$"))));
+    }
+
+    /// <summary>
+    /// Each <c>claims/&lt;document&gt;.json</c> holds the claims of that one document, sorted by id, so
+    /// a pull request that adds a promise to a document touches that document's file only (#525).
+    /// </summary>
+    /// <remarks>
+    /// An id's letter and number name no document and no topic: <c>E46</c> is taken in two files. Only
+    /// the whole id is unique, which <see cref="Catalogue_IsNotEmpty_AndIdsAreUniqueAndSorted"/> holds
+    /// across every file (docs/oracles.md#the-claim-catalogue).
+    /// </remarks>
+    [TestMethod]
+    public void EveryClaimFile_HoldsOneDocumentsClaims_SortedById()
+    {
+        var problems = new List<string>();
+
+        Assert.IsGreaterThan(1, OracleCatalogue.ClaimFiles.Count, "test/oracles/claims/ has no claim files to read.");
+
+        foreach (var (file, claims) in OracleCatalogue.ClaimFiles)
+        {
+            problems.AddRange(claims.Where(claim => OracleCatalogue.ClaimFileOf(claim.File) != file)
+                                    .Select(claim => $"{claim.Id} quotes {claim.File}, so it belongs in claims/{OracleCatalogue.ClaimFileOf(claim.File)}, not claims/{file}"));
+
+            var ids = claims.Select(claim => claim.Id).ToList();
+            if (!ids.SequenceEqual(ids.Order(StringComparer.Ordinal)))
+                problems.Add($"claims/{file} is not sorted by id");
+        }
+
+        Assert.AreEqual(0, problems.Count, string.Join(Environment.NewLine, problems));
     }
 
     [TestMethod]

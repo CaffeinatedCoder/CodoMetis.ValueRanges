@@ -1,0 +1,16 @@
+[
+  {
+    "id": "E35-client-side-in-where-throws",
+    "source": "docs/getting-started.md#what-runs-in-memory-only",
+    "quote": "When an in-memory-only operation appears in a `Where`, EF Core **throws**. It does not quietly fetch the whole table.",
+    "claim": "A query whose Where uses an in-memory-only operation (Shift or Expand on a range, Values, Split) throws at translation instead of evaluating the predicate in memory over the whole table.",
+    "oracle": "exception",
+    "surfaces": [
+      "*Range.Shift",
+      "*Range.Expand"
+    ],
+    "heldBy": [
+      "ClientSideOnlyTranslationTests"
+    ]
+  }
+]

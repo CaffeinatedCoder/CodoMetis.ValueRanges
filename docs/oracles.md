@@ -31,7 +31,18 @@ sweeps themselves are ordinary MSTest classes.
 
 ## The seven files
 
-### `claims.json` — what the documents promise
+### `claims/` — what the documents promise
+
+One file per document, `claims/<document>.json`: the document's repository path without `.md`, with
+`/` as `-`, so `docs/efcore.md`'s claims are in `claims/docs-efcore.json` and the NodaTime README's
+in `claims/src-CodoMetis.ValueRanges.NodaTime-README.json`. Each file holds that document's claims,
+sorted by id. Two pull requests that add promises to different documents touch different files, so
+neither has to be merged by hand (#525).
+
+An id is a letter, two digits and a slug, unique across every file. The letter and the number mean
+nothing: `E46` is taken in `docs/ranges.md` and in `docs/efcore.md`, because two branches picked it
+on the same day. Pick the next number free in the document's file, and only the whole id has to be
+unique, which `OracleCatalogueTests` holds.
 
 One entry per sentence a consumer-facing document states about behaviour, in a form a test can decide:
 
