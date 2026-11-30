@@ -32,13 +32,17 @@ public sealed class CalendarFactoryExtremesTests
         await using (var seed = new CalendarContext(connectionString))
         {
             await seed.Database.EnsureCreatedAsync();
-            seed.Rows.AddRange(rows.Select((row, index) => new CalendarRow
+
+            // Written as SQL: the ranges at 9999-12-31 end inclusively on the last date, which SaveChanges
+            // refuses with the switch set (#627); the server stores them as ending before 10000-01-01.
+            foreach (var (row, index) in rows.Select((row, index) => (row, index)))
             {
-                Id = index + 1, Day = row.Day, Year = row.Year, Month = row.Month,
-                MonthOf = DateRange.Month(row.Day), QuarterOf = DateRange.Quarter(row.Day), YearOf = DateRange.Year(row.Day),
-                MonthOfParts = DateRange.Month(row.Year, row.Month)
-            }));
-            await seed.SaveChangesAsync();
+                int id = index + 1;
+                string monthOf = DateRange.Month(row.Day).ToString(), quarterOf = DateRange.Quarter(row.Day).ToString(),
+                       yearOf  = DateRange.Year(row.Day).ToString(), monthOfParts = DateRange.Month(row.Year, row.Month).ToString();
+                await seed.Database.ExecuteSqlAsync(
+                    $"""INSERT INTO "Rows" ("Id", "Day", "Year", "Month", "MonthOf", "QuarterOf", "YearOf", "MonthOfParts") VALUES ({id}, {row.Day}, {row.Year}, {row.Month}, {monthOf}::daterange, {quarterOf}::daterange, {yearOf}::daterange, {monthOfParts}::daterange)""");
+            }
         }
 
         await using var context = new CalendarContext(connectionString);

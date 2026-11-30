@@ -1,0 +1,17 @@
+Seed: a SQL literal writes a NodaTime date or timestamp before year 1 in its ISO text, -0001-01-01, which PostgreSQL refuses, where a parameter finds the row
+Oracles: EraLiteralParityTests
+Fails: AYearBeforeOne_FindsItsRow_InlinedAsAsAParameter, for every type in years 0 and -1 and 4714 BC with the operand inlined (22008, 22007)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/PostgresEra.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/PostgresEra.cs
+index c0c7898..f643e3f 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/PostgresEra.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/PostgresEra.cs
+@@ -47,7 +47,7 @@ internal static class PostgresEra
+     {
+         var year = long.Parse(match.Groups["year"].Value, CultureInfo.InvariantCulture);
+         if (match.Groups["sign"].Value == "-") year = -year;
+-        if (year > 0) return match.Value;
++        if (year > -100_000) return match.Value;
+ 
+         return string.Create(
+             CultureInfo.InvariantCulture,

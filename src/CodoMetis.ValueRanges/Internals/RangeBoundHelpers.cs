@@ -96,6 +96,13 @@ internal static class RangeBoundHelpers
             _   => (aValue, aInclusive || bInclusive)
         };
 
+    // The operand as the shape an engine's (Shape, Shape) arm has already established (#40).
+    internal static IFiniteRange<T> Finite<T>(IRange<T> range) where T : struct, IComparable<T>, IEquatable<T> => (IFiniteRange<T>)range;
+
+    internal static IUnboundedStartRange<T> OpenStart<T>(IRange<T> range) where T : struct, IComparable<T>, IEquatable<T> => (IUnboundedStartRange<T>)range;
+
+    internal static IUnboundedEndRange<T> OpenEnd<T>(IRange<T> range) where T : struct, IComparable<T>, IEquatable<T> => (IUnboundedEndRange<T>)range;
+
     // Re-expresses source as a TRange with the same shape.
     // Used by IInfinityRange<T>.IntersectWith: ∞ ∩ X = X, re-expressed in the target type.
     internal static TRange RecreateAs<TRange, T>(IRange<T> source)

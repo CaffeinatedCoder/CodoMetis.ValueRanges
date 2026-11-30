@@ -838,6 +838,10 @@ takes a last `_` arm
 
 Some queries return different rows, and the compiler can't show you where, so check these:
 
+- **With `Npgsql.DisableDateTimeInfinityConversions` set, `SaveChanges` refuses a date range that ends
+  on the last day.** The row was saved and never loaded again
+  ([details](#end-date-ranges-before-the-last-day-when-infinity-conversions-are-off)).
+
 - **EF Core: a bound tested for `null` in a query selects the rows memory selects.**
   `LowerBound() == null` selected no rows of a required column, and `?? fallback` lost its fallback
   ([details](#check-bound-comparisons-with-null-in-queries)).
@@ -956,6 +960,23 @@ Good to know:
   there. Code that names a set type is unaffected.
 - **Sharing code with a 10.x project.** Give the 10.x side the new name with an alias:
   `using DateRangeSet = CodoMetis.ValueRanges.RangeSet<CodoMetis.ValueRanges.DateRange, System.DateOnly>;`
+
+### End date ranges before the last day when infinity conversions are off
+
+This applies only if you set `Npgsql.DisableDateTimeInfinityConversions`. `SaveChanges` now refuses a
+`DateRange`, `LocalDateRange` or `YearMonthRange` whose inclusive end is the last day its type holds,
+and a range set holding one, with an `InvalidOperationException`:
+
+```csharp
+db.Add(new Booking { Period = DateRange.CreateFinite(start, DateOnly.MaxValue, true, true) });
+await db.SaveChangesAsync();   // 10.x: saved, and the row never loaded again; 11.0.0: throws
+```
+
+PostgreSQL stores that range as ending before 10000-01-01, a date no .NET date type holds, so the row
+was saved and every read of it threw. End the range exclusively on the last day,
+`DateRange.CreateFinite(start, DateOnly.MaxValue)`, or leave its end open,
+`DateRange.CreateUnboundedEnd(start)`. A row already stored that way still doesn't load. Find it with
+`SELECT … WHERE upper("Period") = '10000-01-01'` and rewrite it with an open end.
 
 ### Remove the last arm of a switch that also handles `null`
 
