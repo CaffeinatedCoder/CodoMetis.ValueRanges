@@ -11,6 +11,8 @@ A version's section is the GitHub release's notes. Each line is one change: what
 to do about it, and a link to the guide with the detail. [CONTRIBUTING.md](CONTRIBUTING.md#changelog)
 has the rules.
 
+## [11.0.0-preview.4]
+
 ## [11.0.0-preview.3] — 2026-11-30
 
 ### Added

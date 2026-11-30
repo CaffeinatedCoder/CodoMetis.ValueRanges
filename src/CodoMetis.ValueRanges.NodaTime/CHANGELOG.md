@@ -3,6 +3,10 @@
 The changes that affect the NodaTime package. The [root changelog](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/CHANGELOG.md)
 covers all five packages, which share one version number and release together.
 
+## [11.0.0-preview.4]
+
+No change in this package.
+
 ## [11.0.0-preview.3] — 2026-11-30
 
 No change in this package.
