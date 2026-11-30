@@ -21,7 +21,7 @@
         consumer restores the SchemaKit this package was compiled and tested against.
     -->
     <PropertyGroup>
-        <SchemaKitVersion>11.0.0-preview.3</SchemaKitVersion>
+        <SchemaKitVersion>11.0.0-preview.4</SchemaKitVersion>
     </PropertyGroup>
 
     <!--
