@@ -338,6 +338,82 @@ public sealed class PackagingConventionTests
         }
     }
 
+    /// <summary>
+    /// A stable package cannot depend on a prerelease (NU5104), and the line's stable release does not
+    /// wait for SchemaKit's (#540, #147). So at a stable <c>Version</c> every project that references a
+    /// prerelease package must not be packable, and at a prerelease <c>Version</c> every shipping project
+    /// packs. Each project is evaluated by MSBuild at both versions, so a condition that stops holding
+    /// shows here and not as a failed release.
+    /// </summary>
+    [TestMethod]
+    public void AStableVersion_PacksNoProject_ThatReferencesAPrerelease_AndAPrereleaseVersion_PacksThemAll()
+    {
+        var shipped = ReleaseVersion.Parse(RepoLayout.ShippedVersion);
+        var stable  = $"{shipped.Major}.{shipped.Minor}.{shipped.Patch}";
+        var preview = $"{stable}-preview.1";
+
+        var packedAtStable = new List<string>();
+        var heldBack       = new List<string>();
+        var failures       = new List<string>();
+
+        foreach (var project in RepoLayout.PackableProjects)
+        {
+            var atPreview = Evaluate(project, preview);
+            if (!atPreview.IsPackable) failures.Add($"{project}: not packable at Version {preview}.");
+
+            var atStable    = Evaluate(project, stable);
+            var prereleases = atStable.References.Where(reference => reference.Version.Trim('[', ']', '(', ')').Contains('-')).ToList();
+
+            if (atStable.IsPackable)
+            {
+                packedAtStable.Add(project.PackageId);
+                failures.AddRange(prereleases.Select(reference =>
+                    $"{project}: packable at Version {stable} with a prerelease dependency, {reference.Id} {reference.Version} (NU5104)."));
+            }
+            else if (prereleases.Count > 0) heldBack.Add(project.PackageId);
+            else failures.Add($"{project}: not packable at Version {stable}, with no prerelease dependency to hold it back.");
+        }
+
+        Assert.AreEqual(0, failures.Count, string.Join(Environment.NewLine, failures));
+
+        // Floors, so the rule cannot hold over nothing: four packages ship at a stable Version, and
+        // while SchemaKit is a prerelease the satellite is the one held back.
+        Assert.IsGreaterThanOrEqualTo(4, packedAtStable.Count, string.Join(", ", packedAtStable));
+        if (Evaluate(RepoLayout.PackableProjects.Single(p => p.PackageId.EndsWith(".SchemaKit", StringComparison.Ordinal)), preview)
+               .References.Single(reference => reference.Id == "CodoMetis.EFCore.SchemaKit.PostgreSQL").Version.Contains('-'))
+            CollectionAssert.Contains(heldBack, "CodoMetis.ValueRanges.EFCore.PostgreSQL.SchemaKit");
+    }
+
+    /// <summary>The project's <c>IsPackable</c> and package references, as MSBuild evaluates them at <paramref name="version"/>.</summary>
+    private static (bool IsPackable, List<(string Id, string Version)> References) Evaluate(PackableProject project, string version)
+    {
+        var info = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") is { Length: > 0 } host ? host : "dotnet")
+        {
+            WorkingDirectory       = RepoLayout.Root.FullName,
+            RedirectStandardOutput = true,
+            RedirectStandardError  = true
+        };
+        foreach (var argument in new[] { "msbuild", project.File.FullName, "-nologo", "-getProperty:IsPackable", "-getItem:PackageReference", $"-p:Version={version}" })
+            info.ArgumentList.Add(argument);
+
+        using var msbuild = Process.Start(info) ?? throw new InvalidOperationException("dotnet could not be started.");
+        var error  = msbuild.StandardError.ReadToEndAsync();
+        var output = msbuild.StandardOutput.ReadToEnd();
+        msbuild.WaitForExit();
+        Assert.AreEqual(0, msbuild.ExitCode, $"{project} did not evaluate at Version {version}:\n{output}{error.Result}");
+
+        using var json = System.Text.Json.JsonDocument.Parse(output);
+        var root       = json.RootElement;
+        var packable   = !string.Equals(root.GetProperty("Properties").GetProperty("IsPackable").GetString(), "false", StringComparison.OrdinalIgnoreCase);
+        var references = root.GetProperty("Items").TryGetProperty("PackageReference", out var items)
+                             ? items.EnumerateArray()
+                                    .Where(item => item.TryGetProperty("Version", out _))
+                                    .Select(item => (item.GetProperty("Identity").GetString()!, item.GetProperty("Version").GetString()!))
+                                    .ToList()
+                             : [];
+        return (packable, references);
+    }
+
     private static FileInfo ChangelogOf(PackableProject project) => new(Path.Combine(project.Directory.FullName, "CHANGELOG.md"));
 
     private static string RepoPath(FileInfo file) =>

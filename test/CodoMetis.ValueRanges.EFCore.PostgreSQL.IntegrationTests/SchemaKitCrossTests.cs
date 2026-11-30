@@ -10,8 +10,8 @@ namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
 /// <summary>
 /// <c>CodoMetis.EFCore.SchemaKit.PostgreSQL</c> over the columns this package maps: a <see cref="DateRange"/>,
 /// a range set of them (<c>datemultirange</c>) and a <see cref="TimeRange"/> (the custom <c>timerange</c>),
-/// under its exclusion constraints and GiST indexes (#333). Neither package references the other; the
-/// reference is test-only and names one preview exactly.
+/// under its exclusion constraints and GiST indexes (#333). The core and EF packages do not reference
+/// SchemaKit; the reference comes through the SchemaKit satellite, which names one preview exactly.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -22,11 +22,11 @@ namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
 /// server.
 /// </para>
 /// <para>
-/// A range of this package is not one of the types SchemaKit's typed <c>Overlaps</c> knows, so the
-/// element is declared with <c>WithUncheckedOperator(x => x.Period, "&amp;&amp;")</c>, which the database
-/// checks when the constraint is created. #540 gives it a typed form in a package of its own. As the
-/// only element (<c>pg.WithUncheckedOperator(…)</c>, SchemaKit 11.0.0-preview.3) it excludes an overlap
-/// whatever the other columns hold.
+/// Each element is declared with the typed <c>Overlaps</c> of
+/// <c>CodoMetis.ValueRanges.EFCore.PostgreSQL.SchemaKit</c> (#540), which this project references and which
+/// pins the SchemaKit preview. As the only element (<c>pg.Overlaps(…)</c>) it excludes an overlap whatever
+/// the other columns hold. <c>SchemaKitCrossTests.Overlaps.cs</c> runs the same over every range and range
+/// set type.
 /// </para>
 /// <para>
 /// Each test creates its schema with <c>EnsureCreated</c> in a database of its own, with
@@ -38,7 +38,7 @@ namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
 /// </para>
 /// </remarks>
 [TestClass]
-public class SchemaKitCrossTests
+public partial class SchemaKitCrossTests
 {
     private const string Postgres16 = "postgres:16-alpine";
     private const string Postgres18 = "postgres:18-alpine";
@@ -321,9 +321,9 @@ public class SchemaKitCrossTests
         protected override void Configure(EntityTypeBuilder<Slot> slot)
             => slot.DeclarePostgres(pg =>
             [
-                pg.Exclusion(pg.Equal(s => s.RoomId).WithUncheckedOperator(s => s.Period, "&&"), name: Name(nameof(Slot.Period))),
-                pg.Exclusion(pg.Equal(s => s.RoomId).WithUncheckedOperator(s => s.Days, "&&"), name: Name(nameof(Slot.Days))),
-                pg.Exclusion(pg.Equal(s => s.RoomId).WithUncheckedOperator(s => s.Hours, "&&"), name: Name(nameof(Slot.Hours)))
+                pg.Exclusion(pg.Equal(s => s.RoomId).Overlaps(s => s.Period), name: Name(nameof(Slot.Period))),
+                pg.Exclusion(pg.Equal(s => s.RoomId).Overlaps(s => s.Days), name: Name(nameof(Slot.Days))),
+                pg.Exclusion(pg.Equal(s => s.RoomId).Overlaps(s => s.Hours), name: Name(nameof(Slot.Hours)))
             ]);
     }
 
@@ -335,9 +335,9 @@ public class SchemaKitCrossTests
         protected override void Configure(EntityTypeBuilder<Slot> slot)
             => slot.DeclarePostgres(pg =>
             [
-                pg.Exclusion(pg.WithUncheckedOperator(s => s.Period, "&&"), name: Name(nameof(Slot.Period))),
-                pg.Exclusion(pg.WithUncheckedOperator(s => s.Days, "&&"), name: Name(nameof(Slot.Days))),
-                pg.Exclusion(pg.WithUncheckedOperator(s => s.Hours, "&&"), name: Name(nameof(Slot.Hours)))
+                pg.Exclusion(pg.Overlaps(s => s.Period), name: Name(nameof(Slot.Period))),
+                pg.Exclusion(pg.Overlaps(s => s.Days), name: Name(nameof(Slot.Days))),
+                pg.Exclusion(pg.Overlaps(s => s.Hours), name: Name(nameof(Slot.Hours)))
             ]);
     }
 
@@ -345,7 +345,7 @@ public class SchemaKitCrossTests
     {
         protected override void Configure(EntityTypeBuilder<Slot> slot)
             => slot.DeclarePostgres(pg =>
-                [pg.Exclusion(pg.Equal(s => s.RoomId).WithUncheckedOperator(s => s.Period, "&&"), name: "ex_slots_unwired")]);
+                [pg.Exclusion(pg.Equal(s => s.RoomId).Overlaps(s => s.Period), name: "ex_slots_unwired")]);
     }
 
     private sealed class IndexContext(string connectionString) : CrossContext(connectionString)

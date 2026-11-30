@@ -1,0 +1,51 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <TargetFramework>net11.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <RootNamespace>CodoMetis.EFCore.SchemaKit.PostgreSQL</RootNamespace>
+        <PackageId>CodoMetis.ValueRanges.EFCore.PostgreSQL.SchemaKit</PackageId>
+        <PackageReadmeFile>README.md</PackageReadmeFile>
+        <GenerateDocumentationFile>true</GenerateDocumentationFile>
+        <Description>Typed Overlaps for CodoMetis.EFCore.SchemaKit.PostgreSQL's exclusion constraints over the range and range set columns of CodoMetis.ValueRanges: pg.Exclusion(pg.Equal(b =&gt; b.RoomId).Overlaps(b =&gt; b.Period)) compiles for a DateRange, a LocalDateRange, a DateRangeSet and every other range and range set type of CodoMetis.ValueRanges and CodoMetis.ValueRanges.NodaTime, and does not compile for any other property. Vocabulary only: SchemaKit renders the element (EXCLUDE USING gist ("RoomId" WITH =, "Period" WITH &amp;&amp;)) and creates the constraint.</Description>
+        <PackageTags>range;multirange;postgresql;postgres;npgsql;efcore;entity-framework-core;exclusion-constraint;gist;schemakit;daterange;tstzrange;nodatime</PackageTags>
+        <!-- No release of this package exists to validate against yet (Directory.Build.props). -->
+        <PackageValidationBaselineVersion></PackageValidationBaselineVersion>
+    </PropertyGroup>
+
+    <!--
+        SchemaKit, one preview named exactly. Its previews change the API and the stored form between
+        them (preview.2 refuses a snapshot scaffolded with preview.1), so this is a version to read when
+        it moves, never a range to float. The brackets make the nuspec dependency exact too, so a
+        consumer restores the SchemaKit this package was compiled and tested against.
+    -->
+    <PropertyGroup>
+        <SchemaKitVersion>11.0.0-preview.3</SchemaKitVersion>
+    </PropertyGroup>
+
+    <!--
+        A stable package cannot depend on a prerelease (NU5104), and the line's stable release does not
+        wait for SchemaKit's (#147). So while SchemaKit is a prerelease this package ships only beside a
+        prerelease Version, and a stable Version packs the other four (#540). #541 lifts this when
+        SchemaKit is stable. PackagingConventionTests evaluates the project at a stable Version and fails
+        when it is packable with a prerelease SchemaKit.
+    -->
+    <PropertyGroup Condition="!$(Version.Contains('-')) and $(SchemaKitVersion.Contains('-'))">
+        <IsPackable>false</IsPackable>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <None Include="README.md" Pack="true" PackagePath="\" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\CodoMetis.ValueRanges.EFCore.PostgreSQL\CodoMetis.ValueRanges.EFCore.PostgreSQL.csproj" />
+        <ProjectReference Include="..\CodoMetis.ValueRanges.NodaTime\CodoMetis.ValueRanges.NodaTime.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <PackageReference Include="CodoMetis.EFCore.SchemaKit.PostgreSQL" Version="[$(SchemaKitVersion)]" />
+    </ItemGroup>
+
+</Project>

@@ -27,6 +27,7 @@
         <ProjectReference Include="..\..\src\CodoMetis.ValueRanges.NodaTime\CodoMetis.ValueRanges.NodaTime.csproj" />
         <ProjectReference Include="..\..\src\CodoMetis.ValueRanges.EFCore.PostgreSQL\CodoMetis.ValueRanges.EFCore.PostgreSQL.csproj" />
         <ProjectReference Include="..\..\src\CodoMetis.ValueRanges.EFCore.PostgreSQL.NodaTime\CodoMetis.ValueRanges.EFCore.PostgreSQL.NodaTime.csproj" />
+        <ProjectReference Include="..\..\src\CodoMetis.ValueRanges.EFCore.PostgreSQL.SchemaKit\CodoMetis.ValueRanges.EFCore.PostgreSQL.SchemaKit.csproj" />
     </ItemGroup>
 
     <ItemGroup>

@@ -15,14 +15,14 @@
 # the SQL the EF plugin translates. Never on the exit code alone.
 #
 # Five consumers: one installs only the core package, the most common shape; one installs the
-# NodaTime EF satellite, which pulls in all four through the nuspec dependency chain — the chain is
+# NodaTime EF satellite, which pulls in the other three through the nuspec dependency chain — the chain is
 # what that consumer is testing; one publishes with Native AOT and runs the native binary,
 # because whether a generic instantiation exists under AOT depends on the whole program, and a
 # probe inside the repository can turn green by accident; one is the booking service of
 # docs/walkthrough.md (samples/Bookings), copied out of the repository and run as a web app against
 # a PostgreSQL container, asserting on its HTTP responses, its SQL and the rows it stores; and one
-# installs the EF package next to CodoMetis.EFCore.SchemaKit.PostgreSQL from nuget.org, the pairing
-# docs/efcore.md recommends for exclusion constraints, which neither package references.
+# installs the SchemaKit satellite, which brings CodoMetis.EFCore.SchemaKit.PostgreSQL from nuget.org,
+# the pairing docs/efcore.md recommends for exclusion constraints.
 #
 # Usage: consumer-smoke-test.sh [feed-directory]
 #   With no argument the packages are packed fresh. Pass a directory of existing .nupkg files
@@ -78,7 +78,20 @@ else
     echo "==> Using existing feed: $feed"
 fi
 
-for id in CodoMetis.ValueRanges CodoMetis.ValueRanges.NodaTime CodoMetis.ValueRanges.EFCore.PostgreSQL CodoMetis.ValueRanges.EFCore.PostgreSQL.NodaTime; do
+# The SchemaKit satellite references a SchemaKit preview, and a stable package cannot depend on a
+# prerelease (NU5104). So it ships beside a prerelease Version and is held back at a stable one while
+# SchemaKit is a preview (#540; PackagingConventionTests holds the csproj condition). The feed must say
+# the same: five packages at a prerelease Version, four and no satellite at a stable one.
+satellite=CodoMetis.ValueRanges.EFCore.PostgreSQL.SchemaKit
+schemakit_version="$(dotnet msbuild "$repo_root/src/$satellite/$satellite.csproj" -getProperty:SchemaKitVersion | tr -d '[:space:]')"
+ids=(CodoMetis.ValueRanges CodoMetis.ValueRanges.NodaTime CodoMetis.ValueRanges.EFCore.PostgreSQL CodoMetis.ValueRanges.EFCore.PostgreSQL.NodaTime)
+if [[ "$version" == *-* || "$schemakit_version" != *-* ]]; then
+    ids+=("$satellite")
+elif ls "$feed/$satellite.$version.nupkg" >/dev/null 2>&1; then
+    echo "FAILED: $satellite $version was packed at a stable Version beside SchemaKit $schemakit_version (NU5104)"
+    exit 1
+fi
+for id in "${ids[@]}"; do
     ls "$feed/$id.$version.nupkg" >/dev/null
 done
 
@@ -136,7 +149,7 @@ finish() {
 # section is checked in the plain form nuget.org shows: no heading marker, a link as `text (url)`,
 # no backticks or bold, and XML-escaped as the nuspec holds it.
 echo "==> Release notes in each package"
-for id in CodoMetis.ValueRanges CodoMetis.ValueRanges.NodaTime CodoMetis.ValueRanges.EFCore.PostgreSQL CodoMetis.ValueRanges.EFCore.PostgreSQL.NodaTime; do
+for id in "${ids[@]}"; do
     nuspec="$work/$id.nuspec"
     notes="$work/$id.notes"
     unzip -p "$feed/$id.$version.nupkg" "$id.nuspec" > "$nuspec"
@@ -924,19 +937,21 @@ else
     echo "==> walkthrough (as checked in): the sample names this line ($sample_tfm), built once above"
 fi
 
-# ── EF Core + CodoMetis.EFCore.SchemaKit.PostgreSQL: a joint consumer ────────────────────────────
+# ── The SchemaKit satellite: typed Overlaps under SchemaKit's exclusion constraints ───────────────
 #
 # SchemaKit is the EF Core 11 successor of EFCore.ComplexIndexes, and it owns the model differ and the
-# migrations SQL generator, which this package never replaces. The integration suite holds this
-# package's columns under its exclusion constraints on a live server through a test-only reference
-# (SchemaKitCrossTests, #333); this proves the two packages restore and compose in one consumer, from
-# the feeds a consumer uses. GenerateCreateScript runs SchemaKit's differ, which renders the statements
-# a migration would, and needs no database.
-#
-# One preview, named exactly, as in the integration project: SchemaKit's previews change API and
-# stored form between them. On release/10.x this consumer pairs the package with
-# EFCore.ComplexIndexes.PostgreSQL 5.x.
-schemakit_version=11.0.0-preview.3
+# migrations SQL generator, which this package never replaces. The satellite (#540) adds a typed
+# Overlaps for every range and range set type; the integration suite holds its constraints on a live
+# server (SchemaKitCrossTests). This proves the packages restore and compose in one consumer from the
+# feeds a consumer uses: the satellite from the local feed brings SchemaKit from nuget.org at the one
+# preview its nuspec names exactly, and NodaTime's LocalDateRange, the type AuditOffice's constraints
+# are over, compiles under Overlaps. GenerateCreateScript runs SchemaKit's differ, which renders the
+# statements a migration would, and needs no database. On release/10.x this consumer pairs the EF
+# package with EFCore.ComplexIndexes.PostgreSQL 5.x.
+if [[ " ${ids[*]} " != *" $satellite "* ]]; then
+    echo "==> schemakit: skipped, $satellite is held back at the stable Version $version while SchemaKit is $schemakit_version"
+    finish
+fi
 
 cat > "$work/schemakit.cs" <<'CSHARP'
 using CodoMetis.EFCore.SchemaKit.PostgreSQL;
@@ -957,6 +972,8 @@ public sealed class Booking
     public DateRangeSet Days { get; set; } = DateRangeSet.Empty;
 
     public TimeRange Hours { get; set; } = TimeRange.Empty;
+
+    public LocalDateRange Stay { get; set; } = LocalDateRange.Empty;
 }
 
 public sealed class SmokeContext : DbContext
@@ -966,7 +983,7 @@ public sealed class SmokeContext : DbContext
     protected override void OnConfiguring(DbContextOptionsBuilder options)
         => options.UseNpgsql("Host=localhost;Database=smoke", npgsql =>
         {
-            npgsql.UseValueRanges();
+            npgsql.UseValueRangesNodaTime();
             npgsql.UseSchemaKit();
         });
 
@@ -975,18 +992,19 @@ public sealed class SmokeContext : DbContext
         model.HasPostgresRange("timerange", "time");
         model.Entity<Booking>().DeclarePostgres(pg =>
         [
-            pg.Exclusion(pg.Equal(b => b.RoomId).WithUncheckedOperator(b => b.Period, "&&"), name: "ex_period"),
-            pg.Exclusion(pg.Equal(b => b.RoomId).WithUncheckedOperator(b => b.Days, "&&"), name: "ex_days"),
-            pg.Exclusion(pg.Equal(b => b.RoomId).WithUncheckedOperator(b => b.Hours, "&&"), name: "ex_hours")
+            pg.Exclusion(pg.Equal(b => b.RoomId).Overlaps(b => b.Period), name: "ex_period"),
+            pg.Exclusion(pg.Equal(b => b.RoomId).Overlaps(b => b.Days), name: "ex_days"),
+            pg.Exclusion(pg.Equal(b => b.RoomId).Overlaps(b => b.Hours), name: "ex_hours"),
+            pg.Exclusion(pg.Overlaps(b => b.Stay), name: "ex_stay")
         ]);
     }
 }
 CSHARP
 
-scaffold_consumer schemakit CodoMetis.ValueRanges.EFCore.PostgreSQL "CodoMetis.EFCore.SchemaKit.PostgreSQL@$schemakit_version"
+scaffold_consumer schemakit "$satellite" "CodoMetis.ValueRanges.EFCore.PostgreSQL.NodaTime@$version"
 
 echo "==> schemakit: asserting"
-for pair in "CodoMetis.ValueRanges.EFCore.PostgreSQL $version" "CodoMetis.EFCore.SchemaKit.PostgreSQL $schemakit_version"; do
+for pair in "$satellite $version" "CodoMetis.ValueRanges.EFCore.PostgreSQL $version" "CodoMetis.EFCore.SchemaKit.PostgreSQL $schemakit_version"; do
     id="${pair% *}" expected="${pair#* }"
     assert_contains "> $id " "$work/schemakit.packages" "$id installed"
     if grep -F "> $id " "$work/schemakit.packages" | grep -qvF " $expected"; then
@@ -998,8 +1016,9 @@ done
 assert_contains 'CREATE EXTENSION IF NOT EXISTS btree_gist'                         "$work/schemakit.out" "SchemaKit brings btree_gist for the scalar key"
 assert_contains 'CREATE TYPE timerange AS RANGE'                                    "$work/schemakit.out" "HasPostgresRange creates timerange"
 assert_contains '"Period" daterange NOT NULL'                                       "$work/schemakit.out" "DateRange column is daterange"
-assert_contains 'EXCLUDE USING gist ("RoomId" WITH =, "Period" WITH &&)'            "$work/schemakit.out" "exclusion constraint over a DateRange column"
-assert_contains 'EXCLUDE USING gist ("RoomId" WITH =, "Days" WITH &&)'              "$work/schemakit.out" "exclusion constraint over a range set (datemultirange) column"
-assert_contains 'EXCLUDE USING gist ("RoomId" WITH =, "Hours" WITH &&)'             "$work/schemakit.out" "exclusion constraint over a TimeRange (timerange) column"
+assert_contains 'EXCLUDE USING gist ("RoomId" WITH =, "Period" WITH &&)'            "$work/schemakit.out" "Overlaps over a DateRange column"
+assert_contains 'EXCLUDE USING gist ("RoomId" WITH =, "Days" WITH &&)'              "$work/schemakit.out" "Overlaps over a range set (datemultirange) column"
+assert_contains 'EXCLUDE USING gist ("RoomId" WITH =, "Hours" WITH &&)'             "$work/schemakit.out" "Overlaps over a TimeRange (timerange) column"
+assert_contains 'EXCLUDE USING gist ("Stay" WITH &&)'                               "$work/schemakit.out" "Overlaps alone over a NodaTime LocalDateRange column"
 
 finish

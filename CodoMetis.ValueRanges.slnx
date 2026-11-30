@@ -4,12 +4,14 @@
         <Project Path="src/CodoMetis.ValueRanges.NodaTime/CodoMetis.ValueRanges.NodaTime.csproj" />
         <Project Path="src/CodoMetis.ValueRanges.EFCore.PostgreSQL/CodoMetis.ValueRanges.EFCore.PostgreSQL.csproj" />
         <Project Path="src/CodoMetis.ValueRanges.EFCore.PostgreSQL.NodaTime/CodoMetis.ValueRanges.EFCore.PostgreSQL.NodaTime.csproj" />
+        <Project Path="src/CodoMetis.ValueRanges.EFCore.PostgreSQL.SchemaKit/CodoMetis.ValueRanges.EFCore.PostgreSQL.SchemaKit.csproj" />
     </Folder>
     <Folder Name="/test/">
         <Project Path="test/CodoMetis.ValueRanges.Tests/CodoMetis.ValueRanges.Tests.csproj" />
         <Project Path="test/CodoMetis.ValueRanges.NodaTime.Tests/CodoMetis.ValueRanges.NodaTime.Tests.csproj" />
         <Project Path="test/CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests/CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests.csproj" />
         <Project Path="test/CodoMetis.ValueRanges.EFCore.PostgreSQL.NodaTime.Tests/CodoMetis.ValueRanges.EFCore.PostgreSQL.NodaTime.Tests.csproj" />
+        <Project Path="test/CodoMetis.ValueRanges.EFCore.PostgreSQL.SchemaKit.Tests/CodoMetis.ValueRanges.EFCore.PostgreSQL.SchemaKit.Tests.csproj" />
         <Project Path="test/CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests/CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests.csproj" />
         <Project Path="test/CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTests/CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTests.csproj" />
         <Project Path="test/CodoMetis.ValueRanges.AspNetCore.Tests/CodoMetis.ValueRanges.AspNetCore.Tests.csproj" />

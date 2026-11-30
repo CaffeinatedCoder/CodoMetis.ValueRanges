@@ -12,16 +12,12 @@
         <PackageReference Include="MSTest" Version="4.5.2" />
         <PackageReference Include="Testcontainers.PostgreSql" Version="4.16.0" />
         <!--
-            Test-only, and only here: SchemaKitCrossTests proves that this package's columns work under
-            CodoMetis.EFCore.SchemaKit.PostgreSQL's exclusion constraints and GiST indexes (#333). Neither
-            shipping package references the other.
-
-            One preview, named exactly: SchemaKit's previews change API and stored form between them, so
-            moving this version is a change to read, not a range to float. A prerelease in a test project
-            does not stop a stable pack of the shipping packages. On release/10.x the same columns are
-            held under EFCore.ComplexIndexes.PostgreSQL 5.x, which stays on EF Core 10.
+            SchemaKit comes through the SchemaKit satellite (ProjectReference below), which names one
+            preview exactly: SchemaKitCrossTests holds this package's columns under its exclusion
+            constraints and GiST indexes (#333), declared with the satellite's typed Overlaps (#540). The
+            core and EF packages do not reference SchemaKit. On release/10.x the same columns are held
+            under EFCore.ComplexIndexes.PostgreSQL 5.x, which stays on EF Core 10.
         -->
-        <PackageReference Include="CodoMetis.EFCore.SchemaKit.PostgreSQL" Version="11.0.0-preview.3" />
         <!--
             The design-time services and C# compiled-model generator `dotnet ef dbcontext optimize` runs, at
             the EF Core version the provider resolves, and the Roslyn they bring, which compiles the generated
@@ -53,6 +49,7 @@
     <ItemGroup>
         <ProjectReference Include="..\..\src\CodoMetis.ValueRanges.EFCore.PostgreSQL\CodoMetis.ValueRanges.EFCore.PostgreSQL.csproj" />
         <ProjectReference Include="..\..\src\CodoMetis.ValueRanges.EFCore.PostgreSQL.NodaTime\CodoMetis.ValueRanges.EFCore.PostgreSQL.NodaTime.csproj" />
+        <ProjectReference Include="..\..\src\CodoMetis.ValueRanges.EFCore.PostgreSQL.SchemaKit\CodoMetis.ValueRanges.EFCore.PostgreSQL.SchemaKit.csproj" />
     </ItemGroup>
 
     <ItemGroup>

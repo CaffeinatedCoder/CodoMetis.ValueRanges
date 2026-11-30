@@ -78,7 +78,7 @@ public sealed class InvariantTextConventionTests
     [TestMethod]
     public void TheSweep_CompilesEverySource()
     {
-        Assert.IsTrue(Sources.Value.Count >= 4, $"Expected the four shipping projects, found {Sources.Value.Count}.");
+        Assert.IsTrue(Sources.Value.Count >= 5, $"Expected the five shipping projects, found {Sources.Value.Count}.");
 
         foreach (var source in Sources.Value)
         {
@@ -88,9 +88,12 @@ public sealed class InvariantTextConventionTests
                 $"{source.Name} does not compile in memory, so the sweep cannot tell a value's type:\n"
               + string.Join("\n", errors.Take(10)));
 
-            var holes = source.Trees.Sum(tree => tree.GetRoot().DescendantNodes().OfType<InterpolationSyntax>().Count());
-            Assert.IsTrue(holes > 0, $"{source.Name} has no interpolated string; the sweep is not reading its sources.");
         }
+
+        // Counted over all of them: the SchemaKit satellite makes no text at all (#540), so a package
+        // without an interpolation is no sign of a blind sweep, and none in every package is.
+        var holes = Sources.Value.Sum(source => source.Trees.Sum(tree => tree.GetRoot().DescendantNodes().OfType<InterpolationSyntax>().Count()));
+        Assert.IsTrue(holes > 0, "No package has an interpolated string; the sweep is not reading their sources.");
     }
 
     private static IEnumerable<string> Findings(Source source)

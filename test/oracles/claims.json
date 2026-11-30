@@ -752,12 +752,13 @@
     "id": "E40-complexindexes-accepts-mapped-range-columns",
     "source": "docs/efcore.md#reject-overlapping-rows-with-an-exclusion-constraint",
     "quote": "declares one from your model, over any range or range set column this package maps.",
-    "claim": "A model that declares CodoMetis.EFCore.SchemaKit.PostgreSQL exclusion constraints (pg.Equal(key).WithUncheckedOperator(column, \"&&\")) over a DateRange, a DateRangeSet (datemultirange) and a TimeRange (timerange) column mapped by this package renders EXCLUDE USING gist (\"RoomId\" WITH =, \"<column>\" WITH &&) for each in the create script, on PostgreSQL 16 and 18, with UseSchemaKit() beside UseValueRanges() inside UseNpgsql.",
+    "claim": "A model that declares CodoMetis.EFCore.SchemaKit.PostgreSQL exclusion constraints (pg.Equal(key).Overlaps(column), the typed form of CodoMetis.ValueRanges.EFCore.PostgreSQL.SchemaKit) over a DateRange, a DateRangeSet (datemultirange) and a TimeRange (timerange) column mapped by this package renders EXCLUDE USING gist (\"RoomId\" WITH =, \"<column>\" WITH &&) for each in the create script, on PostgreSQL 16 and 18, with UseSchemaKit() beside UseValueRanges() inside UseNpgsql.",
     "oracle": "claim",
     "surfaces": [
       "NpgsqlValueRangesDbContextOptionsBuilderExtensions.UseValueRanges",
       "DateRange.CreateFinite",
-      "TimeRange.CreateFinite"
+      "TimeRange.CreateFinite",
+      "ExclusionDraftOverlaps.Overlaps"
     ],
     "heldBy": [
       "SchemaKitCrossTests"
@@ -1587,13 +1588,43 @@
   {
     "id": "E95-exclusion-over-the-range-alone",
     "source": "docs/efcore.md#reject-overlapping-rows-with-an-exclusion-constraint",
-    "quote": "**To reject every overlap, whatever the room, declare the range alone.** `pg.Exclusion(pg.WithUncheckedOperator(b => b.Period, \"&&\"), name: \"ex_booking_period\")` creates `EXCLUDE USING gist (\"Period\" WITH &&)`.",
-    "claim": "A SchemaKit exclusion constraint whose only element is pg.WithUncheckedOperator(column, \"&&\") over a DateRange, a DateRangeSet or a TimeRange column renders EXCLUDE USING gist (\"<column>\" WITH &&) in the create script; on PostgreSQL 16 and 18 a row for another room that overlaps an existing row in one column is rejected with 23P01 naming that column's constraint, and an adjacent row is saved.",
+    "quote": "**To reject every overlap, whatever the room, declare the range alone.** `pg.Exclusion(pg.Overlaps(b => b.Period), name: \"ex_booking_period\")` creates `EXCLUDE USING gist (\"Period\" WITH &&)`.",
+    "claim": "A SchemaKit exclusion constraint whose only element is pg.Overlaps(column) over a DateRange, a DateRangeSet or a TimeRange column renders EXCLUDE USING gist (\"<column>\" WITH &&) in the create script; on PostgreSQL 16 and 18 a row for another room that overlaps an existing row in one column is rejected with 23P01 naming that column's constraint, and an adjacent row is saved.",
     "oracle": "claim",
     "surfaces": [
       "NpgsqlValueRangesDbContextOptionsBuilderExtensions.UseValueRanges",
       "DateRange.CreateFinite",
-      "TimeRange.CreateFinite"
+      "TimeRange.CreateFinite",
+      "PgSchemaOverlaps.Overlaps"
+    ],
+    "heldBy": [
+      "SchemaKitCrossTests"
+    ]
+  },
+  {
+    "id": "E96-typed-overlaps-takes-range-types-only",
+    "source": "docs/efcore.md#reject-overlapping-rows-with-an-exclusion-constraint",
+    "quote": "**`Overlaps` takes the range and range set types only.** It compiles for every range type of this package and of `CodoMetis.ValueRanges.NodaTime`, and for their range set types. Over any other property it doesn't compile.",
+    "claim": "PgSchema, ExclusionDraft and ExclusionElements each have exactly one Overlaps per discovered range type and range set type of the core and NodaTime libraries, each building the element WithUncheckedOperator(column, \"&&\") builds; a consumer compilation of Overlaps over a string, int or value set property fails, over a range or range set property it compiles with no warning, and SchemaKit's NpgsqlRange<T> overloads still bind.",
+    "oracle": "claim",
+    "surfaces": [
+      "PgSchemaOverlaps.Overlaps",
+      "ExclusionDraftOverlaps.Overlaps",
+      "ExclusionElementsOverlaps.Overlaps"
+    ],
+    "heldBy": [
+      "ValueRangesOverlapsSurfaceTests",
+      "OverlapsCompilerTests"
+    ]
+  },
+  {
+    "id": "E97-typed-overlaps-rejects-overlap-in-every-type",
+    "source": "docs/efcore.md#reject-overlapping-rows-with-an-exclusion-constraint",
+    "quote": "`Overlaps` was run over a column of every range and range set type, NodaTime's included.",
+    "claim": "On PostgreSQL 16 and 18, an entity with one column per discovered range and range set type, each under pg.Exclusion(pg.Equal(s => s.RoomId).Overlaps(column)), renders EXCLUDE USING gist (\"RoomId\" WITH =, \"<column>\" WITH &&) for each, saves the same values for another room, and rejects a row that overlaps in one column only with 23P01 naming that column's constraint.",
+    "oracle": "claim",
+    "surfaces": [
+      "ExclusionDraftOverlaps.Overlaps"
     ],
     "heldBy": [
       "SchemaKitCrossTests"

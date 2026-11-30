@@ -283,8 +283,15 @@ find the slot free. Only a database constraint is atomic.
 
 PostgreSQL's tool for this is an exclusion constraint.
 [`CodoMetis.EFCore.SchemaKit.PostgreSQL`](https://www.nuget.org/packages/CodoMetis.EFCore.SchemaKit.PostgreSQL)
-declares one from your model, over any range or range set column this package maps. SchemaKit is a preview on NuGet until its
-own 11.0.0. Turn on both packages inside `UseNpgsql`:
+declares one from your model, over any range or range set column this package maps.
+[`CodoMetis.ValueRanges.EFCore.PostgreSQL.SchemaKit`](https://www.nuget.org/packages/CodoMetis.ValueRanges.EFCore.PostgreSQL.SchemaKit)
+gives it an `Overlaps` for those columns. Both are previews on NuGet until SchemaKit's own 11.0.0.
+
+```sh
+dotnet add package CodoMetis.ValueRanges.EFCore.PostgreSQL.SchemaKit
+```
+
+That brings SchemaKit with it, at the version it was tested with. Turn on both inside `UseNpgsql`:
 
 ```csharp
 options.UseNpgsql(connectionString, npgsql =>
@@ -300,8 +307,8 @@ Then declare the constraint on the entity:
 modelBuilder.Entity<Booking>().DeclarePostgres(pg =>
 [
     pg.Exclusion(
-        pg.Equal(b => b.RoomId)                          // same room …
-          .WithUncheckedOperator(b => b.Period, "&&"),   // … must not overlap in time
+        pg.Equal(b => b.RoomId)       // same room …
+          .Overlaps(b => b.Period),   // … must not overlap in time
         name: "ex_booking_room_period")
 ]);
 ```
@@ -325,23 +332,25 @@ raises `23P01` (`exclusion_violation`), and you get a `DbUpdateException` wrappi
 
 Good to know:
 
-- **`WithUncheckedOperator` names the operator as text.** SchemaKit's typed `Overlaps` takes Npgsql's
-  own range types, and a range of this package isn't one of them. PostgreSQL checks the operator
-  when it creates the constraint. A typed form is planned
-  ([#540](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/540)).
+- **`Overlaps` takes the range and range set types only.** It compiles for every range type of
+  this package and of `CodoMetis.ValueRanges.NodaTime`, and for their range set types. Over any other
+  property it doesn't compile. SchemaKit's own `WithUncheckedOperator(b => b.Period, "&&")` still
+  works, and PostgreSQL checks it only when it creates the constraint.
 - **To reject every overlap, whatever the room, declare the range alone.**
-  `pg.Exclusion(pg.WithUncheckedOperator(b => b.Period, "&&"), name: "ex_booking_period")` creates
-  `EXCLUDE USING gist ("Period" WITH &&)`. This form needs SchemaKit 11.0.0-preview.3 or later.
+  `pg.Exclusion(pg.Overlaps(b => b.Period), name: "ex_booking_period")` creates
+  `EXCLUDE USING gist ("Period" WITH &&)`.
 - **`EnsureCreated()` creates the constraint too**, as a migration does.
 - **Without `UseSchemaKit()` the model is rejected.** Declaring a constraint throws when the model is built (`InvalidOperationException`), and the message names `UseSchemaKit()`.
-- **Pin the SchemaKit preview you tested.** Its previews change API and stored form between them.
+- **Install the SchemaKit preview the package names.** Its previews change API and stored form
+  between them, so `CodoMetis.ValueRanges.EFCore.PostgreSQL.SchemaKit` names one exactly.
 - **On the 10.x packages, use `EFCore.ComplexIndexes.PostgreSQL`.** It stays on EF Core 10, so you
   can't install it beside the 11 packages
   ([10.x guide](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/release/10.x/docs/efcore.md#reject-overlapping-rows-with-an-exclusion-constraint)).
 
 Everything in this section was run against PostgreSQL 16 and 18 with
 `CodoMetis.EFCore.SchemaKit.PostgreSQL` 11.0.0-preview.3, over a `DateRange`, a `DateRangeSet` and a
-`TimeRange` column, including the rejected overlap and the accepted adjacent pair.
+`TimeRange` column, including the rejected overlap and the accepted adjacent pair. `Overlaps` was run
+over a column of every range and range set type, NodaTime's included.
 
 ### Reject overlapping rows with Npgsql's temporal keys (PostgreSQL 18)
 

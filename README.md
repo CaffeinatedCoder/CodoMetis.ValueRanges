@@ -22,7 +22,8 @@ dotnet add package CodoMetis.ValueRanges
 Version 11 needs .NET 11, and version 10 needs .NET 10. Until 11.0.0 is released, `dotnet add package`
 installs 10.x, and the 11 previews need `--prerelease`. To run your LINQ queries as SQL, add the EF Core package,
 [`CodoMetis.ValueRanges.EFCore.PostgreSQL`](docs/efcore.md). It needs PostgreSQL 16 or later. For NodaTime types, add the
-[NodaTime packages](#nodatime).
+[NodaTime packages](#nodatime). To reject overlapping rows with an exclusion constraint on the 11 line, add
+[`CodoMetis.ValueRanges.EFCore.PostgreSQL.SchemaKit`](docs/efcore.md#reject-overlapping-rows-with-an-exclusion-constraint).
 
 Good to know:
 
