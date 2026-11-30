@@ -4403,6 +4403,23 @@
     ]
   },
   {
+    "id": "S23-lone-surrogate-refused",
+    "source": "docs/value-sets.md#parse-and-print-literals",
+    "quote": "**A lone surrogate is refused too.** A UTF-16 surrogate that isn't half of a pair has no UTF-8\n  form, so `text` can't hold it. `StringSet.From(\"a\\uD800\")` throws `ArgumentException`, and the\n  same text in a literal or in JSON fails, on the same paths as a NUL. A pair, such as an emoji, is\n  one character and stays valid.",
+    "claim": "StringSet and StringSet<T> refuse an element holding a UTF-16 surrogate that is not half of a high-low pair on every construction path: From (ArgumentException), Add/Contains (ArgumentException), Parse and the TypeConverter (FormatException), TryParse (false) and JSON (JsonException), with a message naming the surrogate; a paired surrogate is kept as text.",
+    "oracle": "exception",
+    "surfaces": [
+      "StringSet.ParseValue",
+      "StringSet.From",
+      "StringSet.Parse",
+      "StringSet.TryParse",
+      "ValueSetExtensions.Add"
+    ],
+    "heldBy": [
+      "SetParseFormatTests"
+    ]
+  },
+  {
     "id": "T01-walkthrough-exclusion-migration",
     "source": "docs/walkthrough.md#reject-double-bookings-in-the-database",
     "quote": "The sample adds an exclusion constraint in its migration, with explicit SQL, because EF Core has no API for one",

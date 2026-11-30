@@ -35,7 +35,7 @@ public sealed class StringSet : IValueSet<string>, IValueSetFactory<StringSet, s
     public static StringSet Empty { get; } = new([]);
 
     /// <inheritdoc cref="IValueSetFactory{TSet,T}.From(IEnumerable{T})"/>
-    /// <exception cref="ArgumentException">An element holds a NUL character, which PostgreSQL <c>text</c> cannot.</exception>
+    /// <exception cref="ArgumentException">An element holds a NUL character or a lone surrogate, which PostgreSQL <c>text</c> cannot.</exception>
     public static StringSet From(IEnumerable<string> values)
     {
         ArgumentNullException.ThrowIfNull(values);
@@ -43,7 +43,7 @@ public sealed class StringSet : IValueSet<string>, IValueSetFactory<StringSet, s
     }
 
     /// <inheritdoc cref="IValueSetFactory{TSet,T}.From(IEnumerable{T})"/>
-    /// <exception cref="ArgumentException">An element holds a NUL character, which PostgreSQL <c>text</c> cannot.</exception>
+    /// <exception cref="ArgumentException">An element holds a NUL character or a lone surrogate, which PostgreSQL <c>text</c> cannot.</exception>
     public static StringSet From(params ReadOnlySpan<string> values)
     {
         foreach (var value in values) TextElement.Require(value);
@@ -95,7 +95,7 @@ public sealed class StringSet : IValueSet<string>, IValueSetFactory<StringSet, s
 
     /// <inheritdoc cref="IValueSetFactory{TSet,T}.ParseValue"/>
     /// <remarks>Text is its own literal — <c>textin</c> applies no grammar and trims nothing — except that a
-    /// NUL character is refused, which <c>text</c> cannot hold; see <see cref="TextElement"/>.</remarks>
+    /// NUL character or a lone surrogate is refused, which <c>text</c> cannot hold; see <see cref="TextElement"/>.</remarks>
     public static string ParseValue(ReadOnlySpan<char> s, IFormatProvider? provider)
         => TextElement.RequireParsable(s).ToString();
 
@@ -211,7 +211,7 @@ public sealed class StringSet<TElement> :
     public static StringSet<TElement> Empty { get; } = new([]);
 
     /// <inheritdoc cref="IValueSetFactory{TSet,T}.From(IEnumerable{T})"/>
-    /// <exception cref="ArgumentException">An element's text form holds a NUL character, which PostgreSQL <c>text</c> cannot.</exception>
+    /// <exception cref="ArgumentException">An element's text form holds a NUL character or a lone surrogate, which PostgreSQL <c>text</c> cannot.</exception>
     public static StringSet<TElement> From(IEnumerable<TElement> values)
     {
         ArgumentNullException.ThrowIfNull(values);
@@ -219,7 +219,7 @@ public sealed class StringSet<TElement> :
     }
 
     /// <inheritdoc cref="IValueSetFactory{TSet,T}.From(IEnumerable{T})"/>
-    /// <exception cref="ArgumentException">An element's text form holds a NUL character, which PostgreSQL <c>text</c> cannot.</exception>
+    /// <exception cref="ArgumentException">An element's text form holds a NUL character or a lone surrogate, which PostgreSQL <c>text</c> cannot.</exception>
     public static StringSet<TElement> From(params ReadOnlySpan<TElement> values)
     {
         foreach (var value in values) RequireText(value);
@@ -271,7 +271,7 @@ public sealed class StringSet<TElement> :
     /// <summary>
     /// Parses an element via <see cref="IParsable{TSelf}"/>, which re-runs the element's
     /// validation — corrupt data throws rather than materializing. The raw text reaches it, as
-    /// <c>textin</c> applies no grammar; only a NUL character is refused first (<see cref="TextElement"/>).
+    /// <c>textin</c> applies no grammar; only a NUL character or a lone surrogate is refused first (<see cref="TextElement"/>).
     /// </summary>
     /// <summary>The family's element parser, unchecked: the grammar, then the element's own <c>Parse</c>. See <see cref="WrapperElement"/>.</summary>
     private static TElement ParseElement(string s)

@@ -347,6 +347,11 @@ Good to know:
   throws `ArgumentException` and `{a\0b}` fails (`FormatException`), through `Parse`, `TryParse`,
   JSON and `Add` alike, and `StringSet<T>` checks the element's text form. Before 10.0 the set
   parsed and failed when it was saved.
+- **A lone surrogate is refused too.** A UTF-16 surrogate that isn't half of a pair has no UTF-8
+  form, so `text` can't hold it. `StringSet.From("a\uD800")` throws `ArgumentException`, and the
+  same text in a literal or in JSON fails, on the same paths as a NUL. A pair, such as an emoji, is
+  one character and stays valid. Before 11.0 the set was built, JSON wrote the surrogate as U+FFFD,
+  and the set failed when it was saved.
 - **A dimension decoration is read and dropped.** PostgreSQL prints an array whose lower bound
   isn't 1 with its bounds, as in `[0:1]={1,2}`, and `Int32Set.Parse("[0:1]={1,2}", null)` reads it
   as `{1,2}`. The decoration must count the elements as written, duplicates included, or the parse
