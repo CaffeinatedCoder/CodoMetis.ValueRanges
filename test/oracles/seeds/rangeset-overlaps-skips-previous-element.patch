@@ -4,17 +4,16 @@ Fails: the predicate sweeps, on every Overlaps row whose operand ends with the o
 History: shipped in 4.x, fixed in 10.0.0 (#106)
 
 diff --git a/src/CodoMetis.ValueRanges/Internals/RangeSetEngine.cs b/src/CodoMetis.ValueRanges/Internals/RangeSetEngine.cs
-index ffbb475..04a3fdd 100644
+index fecc3b0..5b06d92 100644
 --- a/src/CodoMetis.ValueRanges/Internals/RangeSetEngine.cs
 +++ b/src/CodoMetis.ValueRanges/Internals/RangeSetEngine.cs
-@@ -308,9 +308,9 @@ internal sealed class RangeSetEngine<TRange, T> : IReadOnlyList<TRange>
-         // Query has a finite upper bound E: find the last element that starts before E — not the
+@@ -341,8 +341,8 @@ internal sealed class RangeSetEngine<TRange, T> : IReadOnlyList<TRange>
          // last whose lower bound is ≤ E, which on a continuous domain is an element starting at E
          // that shares no value with a query ending there exclusively, while the element before it may.
--        var (upperValue, upperInclusive, upperInfinite) = RangeSetHelpers.RangeUpperBound<T>(range);
-+        var (upperValue, _, upperInfinite) = RangeSetHelpers.RangeUpperBound<T>(range);
-         if (upperInfinite) return false; // unreachable: handled by the IUnboundedEndRange branch above
+         // The bound is finite: an unbounded end returned above, and an empty or infinite query earlier.
+-        var (upperValue, upperInclusive, _) = RangeSetHelpers.RangeUpperBound<T>(range);
 -        int idx = RangeSetHelpers.LastIndexStartingBefore<TRange, T>(_elements, upperValue, upperInclusive);
++        var (upperValue, _, _) = RangeSetHelpers.RangeUpperBound<T>(range);
 +        int idx = RangeSetHelpers.LastIndexWithLowerBoundAtOrBelow<TRange, T>(_elements, upperValue);
          return idx >= 0 && _elements[idx].Overlaps(range);
      }

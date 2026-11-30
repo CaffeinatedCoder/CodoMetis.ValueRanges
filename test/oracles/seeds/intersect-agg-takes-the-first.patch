@@ -3,12 +3,12 @@ Oracles: RangeAggregateParityTests
 Fails: the range_intersect_agg sweep over every subset of the eight-range universe with two or more elements
 
 diff --git a/src/CodoMetis.ValueRanges/RangeAggregateExtensions.cs b/src/CodoMetis.ValueRanges/RangeAggregateExtensions.cs
-index 7ca886a..2db0c9a 100644
+index 71d3e1d..4b5203f 100644
 --- a/src/CodoMetis.ValueRanges/RangeAggregateExtensions.cs
 +++ b/src/CodoMetis.ValueRanges/RangeAggregateExtensions.cs
-@@ -99,7 +99,7 @@ public static class RangeAggregateExtensions
+@@ -79,7 +79,7 @@ public static class RangeAggregateExtensions
          TRange? accumulator = null;
-         foreach (var range in source)
+         foreach (var range in Ranges(source))
          {
 -            accumulator = accumulator is null ? range : accumulator.Intersect(range);
 +            accumulator ??= range;

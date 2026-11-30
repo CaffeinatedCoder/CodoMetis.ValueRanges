@@ -1,3 +1,4 @@
+using CodoMetis.ValueRanges.Core;
 using System.Data.Common;
 using System.Linq.Expressions;
 using System.Reflection;
@@ -246,9 +247,12 @@ public sealed class FilteredAggregateProbeTests
     private static IEnumerable<Aggregate> Aggregates()
     {
         var aggregates = typeof(RangeAggregateExtensions).GetMethods(BindingFlags.Public | BindingFlags.Static);
-        MethodInfo Over(string name, Type input) => aggregates.Single(m => m.Name == name && !m.IsGenericMethodDefinition
-                                                                        && m.GetParameters()[0].ParameterType == typeof(IEnumerable<>).MakeGenericType(input));
-        MethodInfo OverSets(string name) => aggregates.Single(m => m.Name == name && m.IsGenericMethodDefinition).MakeGenericMethod(SetType);
+        // Over ranges: the generic method closed over the range's IRangeSetProducer arguments (#549).
+        MethodInfo Over(string name, Type input) => aggregates.Single(m => m.Name == name && m.GetGenericArguments().Length == 3)
+                                                              .MakeGenericMethod(input.GetInterfaces()
+                                                                                      .Single(face => face.IsGenericType && face.GetGenericTypeDefinition() == typeof(IRangeSetProducer<,,>))
+                                                                                      .GetGenericArguments());
+        MethodInfo OverSets(string name) => aggregates.Single(m => m.Name == name && m.GetGenericArguments().Length == 1).MakeGenericMethod(SetType);
 
         yield return new(nameof(AggregateRow.Period), Over(nameof(RangeAggregateExtensions.RangeAgg), RangeType), SetType,
                          r => r.Period, values => values.Cast<DateRange>().RangeAgg());

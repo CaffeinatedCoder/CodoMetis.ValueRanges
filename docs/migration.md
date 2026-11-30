@@ -828,8 +828,10 @@ Some calls return a different value. Your code stays the same, so the compiler c
 
 One type was renamed, and the compiler shows you every place: `RangeSet<TRange, T>` is now one set
 type per range type, such as `DateRangeSet` and `Int32RangeSet`
-([details](#rename-rangesettrange-t-to-the-ranges-own-set-type)). Nothing else was removed or
-renamed.
+([details](#rename-rangesettrange-t-to-the-ranges-own-set-type)). `RangeAgg` and
+`RangeIntersectAgg` over ranges are one generic method each, so recompile; source that calls them
+needs no change ([details](#recompile-calls-to-rangeagg-and-rangeintersectagg-over-ranges)).
+Nothing else was removed or renamed.
 
 One kind of switch stops compiling, and the compiler shows you each one. Every range type is now a
 `closed` record, so a switch expression over its five kinds that also has a `null` arm no longer
@@ -837,6 +839,10 @@ takes a last `_` arm
 ([details](#remove-the-last-arm-of-a-switch-that-also-handles-null)).
 
 Some queries return different rows, and the compiler can't show you where, so check these:
+
+- **With `Npgsql.DisableDateTimeInfinityConversions` set, `SaveChanges` refuses a date range that ends
+  on the last day.** The row was saved and never loaded again
+  ([details](#end-date-ranges-before-the-last-day-when-infinity-conversions-are-off)).
 
 - **EF Core: a bound tested for `null` in a query selects the rows memory selects.**
   `LowerBound() == null` selected no rows of a required column, and `?? fallback` lost its fallback
@@ -952,6 +958,47 @@ Good to know:
   there. Code that names a set type is unaffected.
 - **Sharing code with a 10.x project.** Give the 10.x side the new name with an alias:
   `using DateRangeSet = CodoMetis.ValueRanges.RangeSet<CodoMetis.ValueRanges.DateRange, System.DateOnly>;`
+
+### End date ranges before the last day when infinity conversions are off
+
+This applies only if you set `Npgsql.DisableDateTimeInfinityConversions`. `SaveChanges` now refuses a
+`DateRange`, `LocalDateRange` or `YearMonthRange` whose inclusive end is the last day its type holds,
+and a range set holding one, with an `InvalidOperationException`:
+
+```csharp
+db.Add(new Booking { Period = DateRange.CreateFinite(start, DateOnly.MaxValue, true, true) });
+await db.SaveChangesAsync();   // 10.x: saved, and the row never loaded again; 11.0.0: throws
+```
+
+PostgreSQL stores that range as ending before 10000-01-01, a date no .NET date type holds, so the row
+was saved and every read of it threw. End the range exclusively on the last day,
+`DateRange.CreateFinite(start, DateOnly.MaxValue)`, or leave its end open,
+`DateRange.CreateUnboundedEnd(start)`. A row already stored that way still doesn't load. Find it with
+`SELECT … WHERE upper("Period") = '10000-01-01'` and rewrite it with an open end.
+
+### Recompile calls to `RangeAgg` and `RangeIntersectAgg` over ranges
+
+`RangeAgg()` and `RangeIntersectAgg()` over a sequence of ranges were one overload per range type:
+nine in `RangeAggregateExtensions` and four more in `NodaTimeRangeAggregateExtensions`. Now each is
+one generic method in `RangeAggregateExtensions`, for every range type, the NodaTime ones included.
+`NodaTimeRangeAggregateExtensions` is gone.
+
+```csharp
+// 10.x, and 11.0.0: the same source
+Int32RangeSet     taken  = bookings.Select(b => b.Seats).RangeAgg();
+LocalDateRange?   common = stays.Select(s => s.Period).RangeIntersectAgg();
+```
+
+- **A call like the one above compiles as it is.** The compiler infers the range, element and set
+  types from the source. An assembly compiled against 10.x that calls one of the old overloads
+  throws `MissingMethodException` until you recompile it.
+- **The source may hold `null`**, from a nullable property, without a warning. The aggregates skip a
+  `null` range, as they did; the old overloads declared a non-nullable source, so the same call raised
+  `CS8620`.
+- **A call that named the class**, `NodaTimeRangeAggregateExtensions.RangeAgg(ranges)`, names
+  `RangeAggregateExtensions` instead. A call with explicit type arguments writes all three:
+  `RangeAgg<DateRange, DateOnly, DateRangeSet>(ranges)`.
+- **EF Core translates them as before**, to `range_agg` and `range_intersect_agg`.
 
 ### Remove the last arm of a switch that also handles `null`
 
