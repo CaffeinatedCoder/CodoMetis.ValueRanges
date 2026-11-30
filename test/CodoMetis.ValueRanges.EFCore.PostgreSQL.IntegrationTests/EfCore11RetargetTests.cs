@@ -9,8 +9,9 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Infrastructure.Internal;
 namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
 
 /// <summary>
-/// The four behaviour changes of EF Core 11 and Npgsql 11 that #103 measured under the plugin before
-/// the retarget, each held by one test against the live server. None is a compile error, which is
+/// The four behaviour changes #103 measured under the plugin before the retarget to EF Core 11 and
+/// Npgsql 11, each held by one test against the live server. One of them, <c>NULLIF</c>, turned out
+/// not to be new in EF Core 11 (#314). None is a compile error, which is
 /// why each has a test rather than a build.
 /// </summary>
 /// <remarks>
@@ -21,8 +22,9 @@ namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
 ///   <item><c>RuntimeConstantExpression</c>, the precompiled-query node that reduces to a constant:
 ///   an inlined range constant must still reach the interceptor as the <c>ConstantExpression</c> the
 ///   retyper handles.</item>
-///   <item><c>SqlExpressionFactory</c> writes <c>a == b ? null : a</c> as <c>NULLIF(a, b)</c>: a new
-///   shape the value set guard must refuse as equality over a server-side <c>Union</c>.</item>
+///   <item><c>SqlExpressionFactory</c> writes <c>a == b ? null : a</c> as <c>NULLIF(a, b)</c>. EF Core 10
+///   writes it too, measured on 10.0.0 and 10.0.13, so it is not an EF Core 11 shape; it stays here
+///   because a <c>NULLIF</c> over a server-side text <c>Union</c> must compare as memory does.</item>
 ///   <item>Npgsql's default PostgreSQL compatibility target moved from 14 to 16: the <c>timerange</c> and
 ///   multirange SQL must not depend on it.</item>
 /// </list>
@@ -124,10 +126,10 @@ public sealed class EfCore11RetargetTests
     }
 
     /// <summary>
-    /// EF Core 11 writes <c>a == b ? null : a</c> as <c>NULLIF(a, b)</c> — shown on a plain column
-    /// first, so the test is about that shape — and a <c>NULLIF</c> whose first operand is a
-    /// server-side text <c>Union</c> compares the concatenation. The guard compares by mutual
-    /// containment instead, as it does <c>==</c> (#485), and the answer is memory's.
+    /// EF Core, 10 and later, writes <c>a == b ? null : a</c> as <c>NULLIF(a, b)</c> — shown on a plain column
+    /// first, so the test is about that shape. A <c>NULLIF</c> whose first operand is a server-side
+    /// text <c>Union</c> compared the concatenation until the guard rewrote it to mutual containment
+    /// (#485); since 11.0.0 the union is the canonical array (#479), so <c>=</c> gives memory's answer.
     /// </summary>
     [TestMethod]
     public async Task ANullIfOverAServerSideUnion_ComparesAsMemoryDoes()

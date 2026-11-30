@@ -114,7 +114,7 @@ dotnet test test/CodoMetis.ValueRanges.AspNetCore.Tests
   the new one has it too, perhaps moved into "Good to know". When unsure what a sentence means, read
   the code or the test it describes before rewriting it. A sentence about PostgreSQL behaviour is
   backed by the integration tests; keep its meaning even when its wording changes.
-- **Promises are quoted by the claim catalogue.** `test/oracles/claims.json` quotes, word for word,
+- **Promises are quoted by the claim catalogue.** `test/oracles/claims/<document>.json` quotes, word for word,
   the sentence that makes each promise, under its heading (`source`). `OracleCatalogueTests` fails
   when a page no longer contains a quote or the heading is gone. When you reword or move one, point
   the claim's `quote` and `source` at the sentence that now makes the same promise. If no sentence

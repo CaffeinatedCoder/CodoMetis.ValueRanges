@@ -9,9 +9,14 @@
     -->
     <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
 
-    <ItemGroup>
+    <ItemGroup Condition="'$(MSBuildProjectName)' == 'oracles.cs'">
         <Compile Include="$(MSBuildThisFileDirectory)../test/oracles/CloneSweep.cs" Link="CloneSweep.cs" />
         <!-- The seed verdict, for the same reason: SeedVerdictTests holds the rule `seeds` applies (#55). -->
         <Compile Include="$(MSBuildThisFileDirectory)../test/oracles/SeedVerdict.cs" Link="SeedVerdict.cs" />
+    </ItemGroup>
+
+    <ItemGroup Condition="'$(MSBuildProjectName)' == 'changelog.cs'">
+        <!-- The changelog fragments' parser and joiner, for tools/changelog.cs; ChangelogFragmentTests links the same file (#525). -->
+        <Compile Include="$(MSBuildThisFileDirectory)lib/ChangelogFragments.cs" Link="ChangelogFragments.cs" />
     </ItemGroup>
 </Project>
