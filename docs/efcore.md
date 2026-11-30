@@ -263,6 +263,12 @@ column:
   a day like any other. One day inside the extremes the two sides agree. If you set
   `Npgsql.DisableDateTimeInfinityConversions`, the extremes stay dates and the two sides agree
   there too.
+- **With `Npgsql.DisableDateTimeInfinityConversions` set, a date range can't end on the last day.**
+  PostgreSQL stores `[2026-01-01,9999-12-31]` as `[2026-01-01,10000-01-01)`, and no .NET date type
+  holds 10000-01-01, so the row would never load again. `SaveChanges` refuses such a `DateRange`,
+  `LocalDateRange` or `YearMonthRange` (one ending on 9999-12), and a range set holding one, with an
+  `InvalidOperationException`. End the range exclusively on the last day, `[2026-01-01,9999-12-31)`,
+  or leave its end open, `[2026-01-01,)`. A query with such a range still runs.
 
 ## Indexing a range column, and preventing overlaps
 
