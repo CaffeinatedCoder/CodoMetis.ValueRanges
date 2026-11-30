@@ -76,7 +76,8 @@ internal sealed class BridgedElementTypeMapping<TElement, TPrimitive> : Relation
 
         // No element-level cast: this mapping only renders inside set contexts
         // (ARRAY[...]::type[]), where the array cast types the element already.
-        return $"'{text.Replace("'", "''")}'";
+        // A year before 1 goes in PostgreSQL's era form, which only a literal needs (#626).
+        return $"'{PostgresEra.Literal(text, StoreType).Replace("'", "''")}'";
     }
 }
 

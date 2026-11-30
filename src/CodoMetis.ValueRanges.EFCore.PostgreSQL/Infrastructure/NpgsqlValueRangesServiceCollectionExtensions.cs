@@ -37,6 +37,7 @@ public static class NpgsqlValueRangesServiceCollectionExtensions
            .TryAdd<IMemberTranslatorPlugin, ValueSetsMemberTranslatorPlugin>()
            .TryAdd<IAggregateMethodCallTranslatorPlugin, ValueRangesAggregateMethodCallTranslatorPlugin>()
            .TryAdd<IInterceptor, ValueRangesQueryExpressionInterceptor>()
+           .TryAdd<IInterceptor, ValueRangesSaveChangesInterceptor>()
            .TryAdd<IEvaluatableExpressionFilterPlugin, ArraySpanConversionFilterPlugin>()
            .TryAdd<IConventionSetPlugin, ValueRangesConventionSetPlugin>();
 

@@ -183,7 +183,8 @@ internal sealed class ValueSetTypeMapping<TSet, TElement, TPrimitive> : Relation
         {
             if (!first) sb.Append(',');
             first = false;
-            sb.Append('\'').Append(text.Replace("'", "''")).Append('\'');
+            // A year before 1 goes in PostgreSQL's era form, which only a literal needs (#626).
+            sb.Append('\'').Append(PostgresEra.Literal(text, StoreType).Replace("'", "''")).Append('\'');
         }
 
         return sb.Append("]::").Append(StoreType).ToString();

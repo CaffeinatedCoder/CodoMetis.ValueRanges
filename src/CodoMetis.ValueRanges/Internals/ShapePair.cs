@@ -15,18 +15,48 @@ namespace CodoMetis.ValueRanges.Internals;
 ///
 /// The engines therefore throw from the discard, naming the pair. `EngineDispatchConventionTests`
 /// keeps it that way.
+/// <summary>
+/// A range's shape, so an engine can switch on the pair with no discard arm and let the compiler
+/// prove the switch complete: a missing pair is CS8509 at build time (#40). Internal on purpose;
+/// a public one would be an invariant to keep for consumers that the closed unions already serve.
+/// </summary>
+internal enum Shape
+{
+    Empty,
+    Infinity,
+    Finite,
+    UnboundedStart,
+    UnboundedEnd
+}
+
 internal static class ShapePair
 {
+    /// <summary>
+    /// The shape of <paramref name="range"/>. The one place that has to cope with a range of none of
+    /// the five shapes, which only an external implementation of <see cref="IRange{T}"/> could be,
+    /// and it throws for one.
+    /// </summary>
+    internal static Shape Of<T>(IRange<T> range)
+        where T : struct, IComparable<T>, IEquatable<T>
+    {
+        if (range is IEmptyRange<T>) return Shape.Empty;
+        if (range is IInfinityRange<T>) return Shape.Infinity;
+        if (range is IFiniteRange<T>) return Shape.Finite;
+        if (range is IUnboundedStartRange<T>) return Shape.UnboundedStart;
+        if (range is IUnboundedEndRange<T>) return Shape.UnboundedEnd;
+        throw new UnreachableException($"'{range.GetType().Name}' is none of the five range shapes; only the sealed variants may implement IRange<T>.");
+    }
+
     internal static UnreachableException Unreachable<T>(string engine, IRange<T> left, IRange<T> right)
         where T : struct, IComparable<T>, IEquatable<T> =>
-        new($"{engine} has no arm for the shape pair ({Shape(left)}, {Shape(right)}). " +
+        new($"{engine} has no arm for the shape pair ({Name(left)}, {Name(right)}). " +
             "Either the caller's guards no longer hold, or the pair is genuinely reachable and " +
             "needs its own arm — never a fallback.");
 
     // Deliberately an if-chain rather than a switch expression: this is the one place that has to
     // cope with a shape it does not recognise, and a switch would need a value-returning discard
     // of exactly the kind the engines are not allowed to have.
-    private static string Shape<T>(IRange<T> range)
+    private static string Name<T>(IRange<T> range)
         where T : struct, IComparable<T>, IEquatable<T>
     {
         if (range is IEmptyRange<T>) return "Empty";

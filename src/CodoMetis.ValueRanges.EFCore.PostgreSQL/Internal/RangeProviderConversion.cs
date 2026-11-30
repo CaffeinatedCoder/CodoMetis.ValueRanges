@@ -44,6 +44,33 @@ internal static class RangeProviderConversion
     }
 
     /// <summary>
+    /// Refuses a range whose inclusive end is the last date of its type while Npgsql's infinity
+    /// conversions are off (#627). PostgreSQL canonicalizes <c>[x, 9999-12-31]</c> to
+    /// <c>[x, 10000-01-01)</c>, which <see cref="DateOnly"/> and NodaTime's <c>LocalDate</c> can't hold,
+    /// so the row would save and never load again. With the conversions on, the last date is
+    /// <c>infinity</c> and the range is stored as it is, so nothing is refused.
+    /// </summary>
+    public static void RequireLoadable<T>(IRange<T> range)
+        where T : struct, IComparable<T>, IEquatable<T>
+    {
+        if (InclusiveLastValue<T>.Refused is not { } last) return;
+
+        var end = range switch
+                  {
+                      IFiniteRange<T> { EndInclusive: true } finite                 => finite.End,
+                      IUnboundedStartRange<T> { EndInclusive: true } unboundedStart => unboundedStart.End,
+                      _                                                              => (T?)null
+                  };
+
+        if (end is { } value && value.Equals(last))
+            throw new InvalidOperationException(
+                "The range " + ((IFormattable)range).ToString(null, System.Globalization.CultureInfo.InvariantCulture)
+              + " ends inclusively on the last date its type holds. With Npgsql.DisableDateTimeInfinityConversions set, "
+              + "PostgreSQL stores that end as the day after it, which no .NET date type can read, so the row would save "
+              + "and never load again. End the range exclusively on that date, or leave its end unbounded.");
+    }
+
+    /// <summary>
     /// Converts an <see cref="NpgsqlRange{T}"/> read from the database back to the range type.
     /// Discrete types re-canonicalize to their closed form at construction.
     /// </summary>
@@ -73,6 +100,14 @@ internal static class RangeProviderConversion
         where T : struct, IComparable<T>, IEquatable<T>
         => set.Select(range => ToProvider(range, normalizeValue)).ToArray();
 
+    /// <summary><see cref="RequireLoadable{T}(IRange{T})"/> for every range of a set.</summary>
+    public static void RequireLoadable<TRange, T>(IRangeSet<TRange, T> set)
+        where TRange : IRangeFactory<TRange, T>, IRange<T>
+        where T : struct, IComparable<T>, IEquatable<T>
+    {
+        foreach (var range in set) RequireLoadable(range);
+    }
+
     /// <summary>
     /// Converts a multirange read from the database back to a normalized
     /// range set.
@@ -82,4 +117,52 @@ internal static class RangeProviderConversion
         where TRange : IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
         => TSet.From(value.Select(FromProvider<TRange, T>));
+}
+
+/// <summary>
+/// The last value of a discrete element type that a stored range may not end on inclusively, or null:
+/// set through <see cref="LastDateRefusal.Register{T}"/> while Npgsql's infinity conversions are off (#627).
+/// </summary>
+internal static class InclusiveLastValue<T>
+    where T : struct
+{
+    internal static T? Refused { get; set; }
+}
+
+/// <summary>
+/// The element types whose last value a saved range may not end on inclusively, as checks over a property
+/// value of any type: a range of that element type, or a set of such ranges (#627). Read by
+/// <see cref="Query.ValueRangesSaveChangesInterceptor"/>.
+/// </summary>
+internal static class LastDateRefusal
+{
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, Action<object>> s_checks = new();
+
+    internal static bool Any => !s_checks.IsEmpty;
+
+    /// <summary>Refuses a saved range of <typeparamref name="T"/> that ends inclusively on <paramref name="last"/>.</summary>
+    internal static void Register<T>(T last)
+        where T : struct, IComparable<T>, IEquatable<T>
+    {
+        InclusiveLastValue<T>.Refused = last;
+        s_checks.TryAdd(typeof(T), static value =>
+        {
+            switch (value)
+            {
+                case IRange<T> range:
+                    RangeProviderConversion.RequireLoadable(range);
+                    break;
+                case IEnumerable<IRange<T>> set:
+                    foreach (var range in set) RangeProviderConversion.RequireLoadable(range);
+                    break;
+            }
+        });
+    }
+
+    /// <summary>Throws for a property value that is a range, or a set of ranges, this would store unreadable.</summary>
+    internal static void Check(object? value)
+    {
+        if (value is null) return;
+        foreach (var check in s_checks.Values) check(value);
+    }
 }
