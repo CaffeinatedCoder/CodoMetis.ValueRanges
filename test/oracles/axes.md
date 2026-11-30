@@ -1,6 +1,6 @@
 # Axes
 
-What a consumer varies, per surface family of `claims.json`, and which test already varies it. Written by
+What a consumer varies, per surface family of `claims/`, and which test already varies it. Written by
 hand, like BLite's catalogue tests (#105): an axis is a setting of an API a claim touches, its values are
 the ones a consumer sets, and a **pair no test varies** is the next probe class (`*ProbeTests`, registered
 in `oracles.json` with a seed, named in the `heldBy` of the claims it holds). #114, #116 and #117 were each

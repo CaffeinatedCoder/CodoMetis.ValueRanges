@@ -7,7 +7,7 @@ namespace CodoMetis.ValueRanges.Conventions.Tests;
 /// <remarks>
 /// <para>
 /// This is the API-surface half of the catalogue. <see cref="ApiSurface"/> enumerates the members
-/// by reflection; <c>test/oracles/claims.json</c> says which a claim covers;
+/// by reflection; <c>test/oracles/claims/</c> says which a claim covers;
 /// <c>test/oracles/surface-waivers.json</c> says which need no oracle and why (an accessor whose
 /// value a sweep reads anyway, a converter's <c>CanConvert</c>, the plumbing EF Core calls). The
 /// first run listed every public member as uncovered; the classification is what the two files
@@ -44,7 +44,7 @@ public sealed class OracleSurfaceCoverageTests
 
         Assert.AreEqual(0, uncovered.Count,
                         $"{uncovered.Count} public members are named by no claim and no waiver. Either a document promises "
-                      + "something about them — then add the claim to test/oracles/claims.json — or they need no oracle, "
+                      + "something about them — then add the claim to its document's file under test/oracles/claims/ — or they need no oracle, "
                       + "and test/oracles/surface-waivers.json says why:" + Environment.NewLine
                       + string.Join(Environment.NewLine, uncovered.Select(member => "  " + member)));
     }

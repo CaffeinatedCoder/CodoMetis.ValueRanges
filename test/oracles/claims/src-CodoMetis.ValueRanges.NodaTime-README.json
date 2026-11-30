@@ -1,0 +1,160 @@
+[
+  {
+    "id": "E32-nodatime-implies-both-plugins",
+    "source": "src/CodoMetis.ValueRanges.NodaTime/README.md#use-them-with-ef-core",
+    "quote": "That one line implies both `UseNodaTime()` (the Npgsql NodaTime plugin) and `UseValueRanges()` (the core EF Core package). So BCL and NodaTime range types work side by side in one model.",
+    "claim": "After UseValueRangesNodaTime() alone, NodaTime scalars, NodaTime ranges/sets and BCL ranges/sets all map and translate in one model and one query.",
+    "oracle": "claim",
+    "surfaces": [
+      "NpgsqlValueRangesNodaTimeDbContextOptionsBuilderExtensions.UseValueRangesNodaTime"
+    ],
+    "heldBy": [
+      "NodaModelMappingTests",
+      "NodaQueryTranslationTests",
+      "MappingParityTests"
+    ]
+  },
+  {
+    "id": "J32-nodatime-literals-iso-culture-free",
+    "source": "src/CodoMetis.ValueRanges.NodaTime/README.md#how-the-nodatime-types-behave",
+    "quote": "**Formatting doesn't depend on the culture.** Literals use NodaTime's ISO patterns: `[2025-01-01,2025-03-31]`, `[2024-06-01T08:00:00,2024-06-01T17:30:00)`, `[2024-06-01T00:00:00Z,2024-07-01T00:00:00Z)`.",
+    "claim": "LocalDateRange, LocalDateTimeRange and InstantRange format as ISO literals (Instant with Z, subsecond digits only when present) under any culture and parse their own output back equal; YearMonthRange writes uuuu-MM bounds and canonicalizes [2025-01,2026-01) to [2025-01,2025-12] on parse; Parse also accepts the psql wire form: a space separator, a numeric offset (+02) converted to the instant it denotes, and infinity/-infinity read as the extreme values.",
+    "oracle": "metamorphic",
+    "surfaces": [
+      "LocalDateRange.ToString",
+      "LocalDateTimeRange.ToString",
+      "InstantRange.ToString",
+      "InstantRange.Parse",
+      "YearMonthRange.ToString",
+      "YearMonthRange.Parse"
+    ],
+    "heldBy": [
+      "NodaTimeParseFormatTests",
+      "LiteralCultureContractTests",
+      "LiteralProviderContractTests",
+      "YearMonthRangeTests",
+      "TemporalLiteralStrictnessContractTests",
+      "CultureEntryPointProbeTests"
+    ]
+  },
+  {
+    "id": "R03-discrete-canonicalization-at-construction",
+    "source": "src/CodoMetis.ValueRanges.NodaTime/README.md#how-the-nodatime-types-behave",
+    "quote": "Discrete canonicalization applies: `(2025-01-01, 2025-01-31)` normalizes to `[2025-01-02, 2025-01-30]`.",
+    "claim": "For every discrete range type, CreateFinite with exclusive bounds returns a Finite whose Start/End are stepped inward and whose inclusiveness flags are both true; CreateUnboundedStart(x) exclusive yields End = predecessor(x).",
+    "oracle": "metamorphic",
+    "surfaces": [
+      "*Range.CreateFinite",
+      "*Range.CreateUnboundedStart",
+      "*Range.CreateUnboundedEnd",
+      "IRangeFactory.NextValueAfter",
+      "IRangeFactory.PreviousValueBefore"
+    ],
+    "heldBy": [
+      "RangeFactoryContractTests",
+      "LocalDateRangeTests",
+      "RangeBoundAccessorTests",
+      "YearMonthRangeTests"
+    ]
+  },
+  {
+    "id": "R22-nodatime-iso-normalization-at-construction",
+    "source": "src/CodoMetis.ValueRanges.NodaTime/README.md#how-the-nodatime-types-behave",
+    "quote": "So `LocalDateRange` and `LocalDateTimeRange` normalize their bounds to ISO at construction (`WithCalendar(CalendarSystem.Iso)`: the same day on the timeline, in ISO form). A range never holds bounds in mixed calendars, so comparisons can't throw.",
+    "claim": "A LocalDateRange or LocalDateTimeRange built from non-ISO-calendar bounds holds ISO bounds denoting the same days, so mixed-calendar operands never throw and compare by timeline.",
+    "oracle": "claim",
+    "surfaces": [
+      "LocalDateRange.CreateFinite",
+      "LocalDateTimeRange.CreateFinite",
+      "LocalDateRange.CreateUnboundedEnd"
+    ],
+    "heldBy": [
+      "LocalDateRangeTests",
+      "LocalDateTimeRangeTests",
+      "NodaTimeInteropTests"
+    ]
+  },
+  {
+    "id": "R23-nodatime-iso-normalization-cannot-fail",
+    "source": "src/CodoMetis.ValueRanges.NodaTime/README.md#how-the-nodatime-types-behave",
+    "quote": "The conversion can't fail either: every calendar NodaTime ships fits inside the ISO calendar's range (the latest, Coptic, ends on ISO 9999-11-10).",
+    "claim": "For every NodaTime calendar, its earliest and latest dates construct LocalDateRange, LocalDateTimeRange, LocalDateSet and LocalDateTimeSet without throwing, with bounds and elements normalized to ISO.",
+    "oracle": "exception",
+    "surfaces": [
+      "LocalDateRange.CreateFinite",
+      "LocalDateTimeRange.CreateFinite",
+      "LocalDateSet.From",
+      "LocalDateTimeSet.From"
+    ],
+    "heldBy": [
+      "CalendarBoundaryTests"
+    ]
+  },
+  {
+    "id": "R24-yearmonthrange-rejects-non-iso",
+    "source": "src/CodoMetis.ValueRanges.NodaTime/README.md#how-the-nodatime-types-behave",
+    "quote": "**`YearMonthRange` is stricter.** A non-ISO year-month spans parts of two ISO months, so it has no lossless ISO equivalent. `YearMonthRange` therefore **rejects** non-ISO bounds (`ArgumentException`) instead of reinterpreting them.",
+    "claim": "Every YearMonthRange factory throws ArgumentException for a YearMonth in a non-ISO calendar.",
+    "oracle": "exception",
+    "surfaces": [
+      "YearMonthRange.CreateFinite",
+      "YearMonthRange.CreateUnboundedStart",
+      "YearMonthRange.CreateUnboundedEnd"
+    ],
+    "heldBy": [
+      "YearMonthRangeTests",
+      "CalendarBoundaryTests"
+    ]
+  },
+  {
+    "id": "R25-interval-interop",
+    "source": "src/CodoMetis.ValueRanges.NodaTime/README.md#convert-to-and-from-nodatimes-interval-types",
+    "quote": "`interval.ToInstantRange()` (total) · `range.ToInterval()` (throws for shapes an `Interval` cannot express)",
+    "claim": "Every NodaTime Interval converts to an InstantRange (absent ends to unbounded shapes, degenerate to Empty) and back equal; ToInterval() on Empty or on a non-half-open Finite throws.",
+    "oracle": "metamorphic",
+    "surfaces": [
+      "NodaTimeInteropExtensions.ToInstantRange",
+      "NodaTimeInteropExtensions.ToInterval",
+      "NodaTimeInteropExtensions.ToDateInterval"
+    ],
+    "heldBy": [
+      "NodaTimeInteropTests"
+    ]
+  },
+  {
+    "id": "S14-calendar-rule-reaches-probes",
+    "source": "src/CodoMetis.ValueRanges.NodaTime/README.md#how-the-nodatime-types-behave",
+    "quote": "**The set types follow the same calendar rule, at every entry point.** `LocalDateSet` and `LocalDateTimeSet` normalize to ISO, and `YearMonthSet` rejects non-ISO. That happens in `From`, and also in `Contains`, `Add` and `Remove`, which take a bare element rather than a set.",
+    "claim": "holidays.Contains(copticEquivalent) is true when the set holds the ISO date, Add of it is a no-op returning the same instance, Remove removes it, and YearMonthSet throws ArgumentException for a non-ISO probe; From itself normalizes LocalDate/LocalDateTime elements to ISO and YearMonthSet.From throws ArgumentException for a non-ISO YearMonth.",
+    "oracle": "silent-default",
+    "surfaces": [
+      "ValueSetExtensions.Contains",
+      "ValueSetExtensions.Add",
+      "ValueSetExtensions.Remove",
+      "LocalDateSet.From",
+      "YearMonthSet.From"
+    ],
+    "heldBy": [
+      "NodaTimeSetTests",
+      "ValueSetContractTests"
+    ]
+  },
+  {
+    "id": "S15-nodatime-wrappers-refuse-non-iso",
+    "source": "src/CodoMetis.ValueRanges.NodaTime/README.md#how-the-nodatime-types-behave",
+    "quote": "`LocalDateSet<T>`, `LocalDateTimeSet<T>` and `YearMonthSet<T>` can't convert an element to ISO, because the only way to build a `T` from an ISO value is to parse it. So an element backed by a value in another calendar fails (`ArgumentException`). That applies in `From`, in a collection expression, when reading (JSON through a registered element converter), and to the element you pass to `Contains`/`Add`/`Remove`.",
+    "claim": "A LocalDateSet<T>/LocalDateTimeSet<T>/YearMonthSet<T> element whose backing value is in a non-ISO calendar throws ArgumentException in From, a collection expression, a registered-converter JSON read, and as a Contains/Add/Remove probe even against the empty set.",
+    "oracle": "exception",
+    "surfaces": [
+      "LocalDateSet.From",
+      "YearMonthSet.From",
+      "ValueSetExtensions.Contains",
+      "ValueSetExtensions.Add"
+    ],
+    "heldBy": [
+      "NodaTimeSetElementBridgeTests",
+      "NodaWrapperSetTranslationTests",
+      "WrapperArityIntegrationTests"
+    ]
+  }
+]

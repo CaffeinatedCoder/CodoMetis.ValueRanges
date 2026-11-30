@@ -163,7 +163,7 @@ string Verdict(string trx, string oracle)
 
 int Status()
 {
-    var claims = Json<List<Claim>>("claims.json");
+    var claims = Claims();
     var oracles = Json<List<Oracle>>("oracles.json");
     var seeds = Directory.GetFiles(Path.Combine(oraclesDir, "seeds"), "*.patch")
                          .Select(s => (Name: Path.GetFileName(s), Oracles: Header(File.ReadAllText(s), "Oracles").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)))
@@ -301,6 +301,14 @@ T Json<T>(string file)
     return JsonSerializer.Deserialize<T>(stream, new JsonSerializerOptions { PropertyNameCaseInsensitive = true, ReadCommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true })
         ?? throw new InvalidOperationException($"{file} is empty");
 }
+
+// One file per document under claims/ (#525), so two pull requests that add promises to different
+// documents touch different files. Ids are unique across all of them; OracleCatalogueTests holds that.
+List<Claim> Claims() =>
+    [.. Directory.GetFiles(Path.Combine(oraclesDir, "claims"), "*.json")
+                 .Order(StringComparer.Ordinal)
+                 .SelectMany(file => Json<List<Claim>>(Path.Combine("claims", Path.GetFileName(file))))
+                 .OrderBy(claim => claim.Id, StringComparer.Ordinal)];
 
 static string Header(string patch, string key)
 {
