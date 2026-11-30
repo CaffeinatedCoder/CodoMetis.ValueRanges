@@ -23,6 +23,7 @@ v6 also maps the value set types to native PostgreSQL arrays (StringSet to text[
     <ItemGroup>
         <InternalsVisibleTo Include="CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests" />
         <InternalsVisibleTo Include="CodoMetis.ValueRanges.EFCore.PostgreSQL.NodaTime" />
+        <InternalsVisibleTo Include="CodoMetis.ValueRanges.EFCore.PostgreSQL.NodaTime.Tests" />
     </ItemGroup>
 
     <ItemGroup>
