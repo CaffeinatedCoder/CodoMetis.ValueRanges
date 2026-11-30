@@ -136,7 +136,8 @@ Your type needs these interfaces:
 
 - **`IFormattable`** gives the text that is stored.
 - **`IParsable<TSelf>`** runs your validation again whenever a value is read. So if the database
-  holds bad data, loading it throws, and no invalid value gets into your code.
+  holds bad data, loading it throws, and no invalid value gets into your code. To load values
+  stored under an older rule, see [Load stored values after a rule tightens](#load-stored-values-after-a-rule-tightens).
 - **`IComparable<TElement>`** is needed by every version except `StringSet<T>`. It must order your
   values as the underlying type orders them, which is what Vogen, StronglyTypedId and a wrapper
   that compares its one field do ([How your element types sort and serialize](#how-your-element-types-sort-and-serialize)).
@@ -152,6 +153,38 @@ Good to know:
 
 - **A lenient `Parse` never sees non-ISO text.** The temporal families first parse the text
   strictly as the underlying type. Then they pass your `Parse` that type's round-trip form.
+
+### Load stored values after a rule tightens
+
+Say you forbid a character in `PermissionKey` after rows were written. Every row that holds an
+older key now fails to load, because the column is read through `Parse`. Implement
+`IStoredValueRebuild<TSelf, TPrimitive>` to read your own stored values without the rules:
+
+```csharp
+public readonly record struct PermissionKey : IParsable<PermissionKey>, IFormattable,
+    IStoredValueRebuild<PermissionKey, string>
+{
+    public static PermissionKey Parse(string s, IFormatProvider? provider) => Create(s); // today's rules
+    public static PermissionKey FromStored(string stored) => new(stored);              // no rules
+    // TryParse, ToString and Create elided
+}
+
+var role = await db.Roles.SingleAsync(r => r.Id == 7);         // loads the old key
+await db.SaveChangesAsync();                                   // saves it
+db.Roles.Where(r => r.Keys.Contains(oldKey));                  // binds it
+StringSet<PermissionKey>.Parse("{old:key}", null);             // FormatException: input
+```
+
+- **Only a column uses it.** EF Core calls `FromStored` to read an array column, to check that an
+  element it writes reads back as itself, and to bind an element in a query (`Contains`). All three
+  agree, so whatever loads also saves and binds.
+- **Input still runs `Parse`:** the array literal, `Parse` and `TryParse`, JSON, and a set inside
+  a JSON column. A JSON column uses the same reader as a request body and can't tell them apart.
+- **`TPrimitive` is the type the family wraps:** `string` for `StringSet<T>`, `int` for
+  `Int32Set<T>`, `DateOnly` for `DateSet<T>`, `YearMonth` for `YearMonthSet<T>`. Over another type,
+  the interface is ignored and the column is read through `Parse`.
+- **The text check stays.** An element built by `FromStored` must still format as the value it
+  holds, or the read throws `FormatException` as it does for any element.
 
 ### Why the element must be a struct
 

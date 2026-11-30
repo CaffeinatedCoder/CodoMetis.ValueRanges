@@ -290,8 +290,10 @@ internal static class CloneSweep
                     parameters[type.Identifier.Text] = ctor.ParameterList.Parameters.Select(p => p.Identifier.Text).ToList();
             }
 
-            foreach (var method in root.DescendantNodes().OfType<MethodDeclarationSyntax>().Where(m => m.Identifier.Text == "Bridged"))
-                parameters["Bridged"] = method.ParameterList.Parameters.Select(p => p.Identifier.Text).ToList();
+            // BridgedVia is Bridged for a family whose store primitive is not the one its element wraps
+            // (YearMonthSet<>, #488): the same family, with one more parameter.
+            foreach (var method in root.DescendantNodes().OfType<MethodDeclarationSyntax>().Where(m => m.Identifier.Text is "Bridged" or "BridgedVia"))
+                parameters[method.Identifier.Text] = method.ParameterList.Parameters.Select(p => p.Identifier.Text).ToList();
         }
 
         var units = new List<Registration>();
@@ -320,15 +322,15 @@ internal static class CloneSweep
                     SimpleNameSyntax simple             => simple,
                     _                                   => null
                 };
-                if (name is null || name.Identifier.Text != "Bridged") continue;
+                if (name is null || name.Identifier.Text is not ("Bridged" or "BridgedVia")) continue;
 
                 var typeName = FamilyTypeOf(invocation);
                 if (typeName is null) continue;
 
-                var element = name is GenericNameSyntax g && g.TypeArgumentList.Arguments.Count == 1
+                var element = name is GenericNameSyntax g && g.TypeArgumentList.Arguments.Count >= 1
                                   ? g.TypeArgumentList.Arguments[0].ToString()
                                   : elementOf.GetValueOrDefault(typeName, "?");
-                units.Add(new Registration("Bridged", ArgumentUnit($"{typeName}<>", typeName, element, invocation.ArgumentList, parameters.GetValueOrDefault("Bridged") ?? [], file)));
+                units.Add(new Registration("Bridged", ArgumentUnit($"{typeName}<>", typeName, element, invocation.ArgumentList, parameters.GetValueOrDefault(name.Identifier.Text) ?? [], file)));
             }
         }
 
