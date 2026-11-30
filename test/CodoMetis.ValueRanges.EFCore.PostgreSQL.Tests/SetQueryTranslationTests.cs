@@ -233,6 +233,28 @@ public sealed class SetQueryTranslationTests
                               $"array_remove({CanonicalUnion}, 'x') = ARRAY['a','b']::text[]");
     }
 
+    /// <summary>
+    /// EF Core, 10 and later, writes <c>a == b ? null : a</c> as <c>NULLIF(a, b)</c> — shown on a plain
+    /// column first, so the test is about that shape — which compares the two with <c>=</c>. Over a server-side text <c>Union</c> both operands are canonical arrays since 11.0.0
+    /// (#479), so the <c>NULLIF</c> stays; until then the guard rewrote it to mutual containment (#485).
+    /// </summary>
+    [TestMethod]
+    public void NullIf_OverAServerSideUnion_ComparesCanonicalArrays()
+    {
+        var operand = StringSet.From("a", "b");
+        var target  = StringSet.From("a", "b", "c");
+
+        using var db = new TestDbContext();
+        StringAssert.Contains(db.Bookings.Select(b => b.Id == 5 ? (int?)null : b.Id).ToQueryString(), "NULLIF(");
+
+        var sql = db.Bookings.Select(b => b.Tags.Union(operand) == target ? null : b.Tags.Union(operand)).ToQueryString();
+
+        StringAssert.Contains(sql, "NULLIF(ARRAY((");
+        StringAssert.Contains(sql, "SELECT DISTINCT ON (convert_to(vr0.x, 'UTF8')) vr0.x");
+        StringAssert.Contains(sql, "FROM unnest(array_cat(b.\"Tags\", @operand)) WITH ORDINALITY AS vr0(x)");
+        StringAssert.Contains(sql, ", @target)");
+    }
+
     [TestMethod]
     public void Union_EqualityAndCount_InAProjection_RunAsSql()
     {
