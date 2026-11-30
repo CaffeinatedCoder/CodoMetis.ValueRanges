@@ -5,7 +5,9 @@ covers all five packages, which share one version number and release together.
 
 ## [11.0.0-preview.3]
 
-No change in this package.
+### Fixed
+
+- EF Core: a set built inline in a query from an array, `Int32Set.From(new[] { 1, 2 })`, translates as the set it builds. Since C# 14 that call takes a span, and EF Core threw while evaluating it. An array of captured variables is refused with what to write instead ([#583](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/583)).
 
 ## [11.0.0-preview.2] — 2026-11-30
 
