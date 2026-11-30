@@ -37,6 +37,10 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// binds to the span overload, into the set it builds — see <see cref="SpanFromRewriter"/>.
 /// </para>
 /// <para>
+/// An eighth keeps a range set converted to an interface it implements, <c>IReadOnlyList&lt;DateRange&gt;</c>
+/// among them, from becoming a cast in SQL — see <see cref="RangeSetConversionRewriter"/>.
+/// </para>
+/// <para>
 /// The value set refusals — a server-computed <c>Union</c> consumed by an order- or
 /// multiplicity-sensitive operation, and <c>ExecuteUpdate</c> writing a value set into a JSON
 /// column — are not made here but on the translated SQL, by <see cref="ValueSetSqlGuard"/>: at the
@@ -52,8 +56,9 @@ public sealed class ValueRangesQueryExpressionInterceptor : IQueryExpressionInte
             RangeVariantConstantRetyper.Instance.Visit(
                 NullOperandCompareToRewriter.Instance.Visit(
                     RangeComparerRewriter.Instance.Visit(
-                        RangeSetContainsRewriter.Instance.Visit(
-                            RangeSetOperatorRewriter.Instance.Visit(SpanFromRewriter.Instance.Visit(queryExpression)))))),
+                        RangeSetConversionRewriter.Instance.Visit(
+                            RangeSetContainsRewriter.Instance.Visit(
+                                RangeSetOperatorRewriter.Instance.Visit(SpanFromRewriter.Instance.Visit(queryExpression))))))),
             DefaultCollectionMode(eventData.Context));
 
     private static ParameterTranslationMode DefaultCollectionMode(DbContext? context)
@@ -395,6 +400,84 @@ public sealed class ValueRangesQueryExpressionInterceptor : IQueryExpressionInte
                 receiver = inner;
 
             return setType.IsAssignableFrom(receiver.Type) ? receiver : Expression.Convert(receiver, setType);
+        }
+    }
+
+    /// <summary>
+    /// Runs the conversion of a range set to an interface it implements in memory, where EF Core made it a
+    /// cast PostgreSQL refuses (#585).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A final <c>Select</c> of <c>(IReadOnlyList&lt;DateRange&gt;)r.BlockedDays</c>, or of a DTO member
+    /// declared <c>IEnumerable&lt;DateRange&gt;</c>, for which the compiler writes the conversion, failed on the
+    /// server with <c>42846</c>: EF Core cast the column to the array type Npgsql maps a list of ranges to.
+    /// The conversion becomes <see cref="RangeSetAsInterface.InMemory{TSet,TInterface}"/>, so the column is
+    /// read as the set, and the set is the list.
+    /// </para>
+    /// <para>
+    /// A member read through the conversion is the set's own member where the set implements it publicly:
+    /// <c>((IReadOnlyCollection&lt;DateRange&gt;)r.BlockedDays).Count</c> is <c>r.BlockedDays.Count</c>, which
+    /// runs as SQL, and the indexer is the set's indexer. A conversion handed to a method as an argument is
+    /// left to that method's translator, which reads its operand through it.
+    /// </para>
+    /// </remarks>
+    private sealed class RangeSetConversionRewriter : ExpressionVisitor
+    {
+        public static readonly RangeSetConversionRewriter Instance = new();
+
+        protected override Expression VisitUnary(UnaryExpression node)
+            => SetConvertedToInterface(node) is { } set
+                   ? RangeSetAsInterface.Of(Visit(set), node.Type)
+                   : base.VisitUnary(node);
+
+        protected override Expression VisitMember(MemberExpression node)
+        {
+            if (node is not { Expression: UnaryExpression conversion, Member: PropertyInfo { GetMethod: { } getter } }
+             || SetConvertedToInterface(conversion) is not { } set)
+                return base.VisitMember(node);
+
+            return Implementation(set.Type, getter) is { } own
+                && set.Type.GetProperties().FirstOrDefault(property => property.GetMethod == own) is { } property
+                       ? Expression.Property(Visit(set), property)
+                       : node.Update(Keep(conversion));
+        }
+
+        protected override Expression VisitMethodCall(MethodCallExpression node)
+        {
+            var arguments = node.Arguments.Select(Keep).ToList();
+
+            if (node.Object is UnaryExpression conversion && SetConvertedToInterface(conversion) is { } set)
+                return Implementation(set.Type, node.Method) is { } own
+                           ? Expression.Call(Visit(set), own, arguments)
+                           : node.Update(Keep(conversion), arguments);
+
+            return node.Update(Visit(node.Object), arguments);
+        }
+
+        /// <summary>A conversion of a set left as it is, with its operand visited; anything else visited.</summary>
+        private Expression Keep(Expression expression)
+            => expression is UnaryExpression conversion && SetConvertedToInterface(conversion) is { } set
+                   ? conversion.Update(Visit(set))
+                   : Visit(expression);
+
+        /// <summary>The range set a conversion to an interface it implements converts, or <see langword="null"/>.</summary>
+        private static Expression? SetConvertedToInterface(UnaryExpression node)
+            => node is { NodeType: ExpressionType.Convert or ExpressionType.TypeAs, Type.IsInterface: true, Operand: var set }
+               && RangeTypeRegistry.TryGetByClrType(set.Type, out _, out var isSet) && isSet
+               && node.Type.IsAssignableFrom(set.Type)
+                   ? set
+                   : null;
+
+        /// <summary>The set type's public instance method that implements an interface method, or <see langword="null"/>.</summary>
+        private static MethodInfo? Implementation(Type setType, MethodInfo method)
+        {
+            if (method.DeclaringType is not { IsInterface: true } declaringType || !declaringType.IsAssignableFrom(setType)) return null;
+
+            var map   = setType.GetInterfaceMap(declaringType);
+            var index = Array.IndexOf(map.InterfaceMethods, method);
+
+            return index >= 0 && map.TargetMethods[index] is { IsPublic: true, IsStatic: false } target ? target : null;
         }
     }
 
