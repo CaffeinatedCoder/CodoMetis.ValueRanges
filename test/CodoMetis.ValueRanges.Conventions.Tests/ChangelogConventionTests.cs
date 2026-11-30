@@ -220,7 +220,7 @@ public sealed class ChangelogConventionTests
 
             foreach (var (number, line) in lines)
             {
-                var where = $"{RepoPath(changelog)}:{number} ({version})";
+                var where = $"{number} ({version})";
 
                 if (line.Length == 0 || ReferenceDefinition.IsMatch(line)) continue;
 
@@ -274,7 +274,7 @@ public sealed class ChangelogConventionTests
                 var words = LinkTarget.Replace(line, "]").Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
 
                 if (words > limit)
-                    offenders.Add($"{RepoPath(changelog)}:{number} ({version}): {words} words, at most {limit}");
+                    offenders.Add($"{number} ({version}): {words} words, at most {limit}");
             }
         }
 
@@ -298,7 +298,7 @@ public sealed class ChangelogConventionTests
                        .SelectMany(section => section.Lines.SelectMany(entry => LinkTarget.Matches(entry.Line)
                                                                     .Select(match => match.Groups["target"].Value)
                                                                     .Where(target => !target.StartsWith("https://", StringComparison.Ordinal))
-                                                                    .Select(target => $"{RepoPath(section.Changelog)}:{entry.Number} ({section.Version}): {target}")))
+                                                                    .Select(target => $"{entry.Where} ({section.Version}): {target}")))
                        .ToList();
 
         Assert.AreEqual(
@@ -360,7 +360,7 @@ public sealed class ChangelogConventionTests
         {
             foreach (var (number, line) in ChangesUnder(lines, ChangedAnswers))
             {
-                var where = $"{RepoPath(changelog)}:{number} ({version})";
+                var where = $"{number} ({version})";
 
                 if (!IssueLink.IsMatch(line))
                     offenders.Add($"{where}: no link to the issue it closes ({IssuesPrefix}n)");
@@ -416,7 +416,7 @@ public sealed class ChangelogConventionTests
             {
                 if (line.StartsWith("### ", StringComparison.Ordinal)) section = line[4..].Trim();
                 else if (section != ChangedAnswers && line.StartsWith("- ", StringComparison.Ordinal) && PriorValue.Match(line) is { Success: true } clause)
-                    offenders.Add($"{RepoPath(changelog)}:{number} ({version}, ### {section}): '{clause.Value}'");
+                    offenders.Add($"{number} ({version}, ### {section}): '{clause.Value}'");
             }
         }
 
@@ -446,7 +446,7 @@ public sealed class ChangelogConventionTests
         line.StartsWith("### ", StringComparison.Ordinal) && line[4..].Trim() == name;
 
     /// <summary>The change lines under one <c>###</c> section of a version.</summary>
-    private static IEnumerable<(int Number, string Line)> ChangesUnder(List<(int Number, string Line)> lines, string name)
+    private static IEnumerable<(string Number, string Line)> ChangesUnder(List<(string Where, string Line)> lines, string name)
     {
         var inside = false;
 
@@ -465,19 +465,21 @@ public sealed class ChangelogConventionTests
 
     /// <summary>
     /// Each version section of every changelog: the lines after its <c>## [x.y.z]</c> heading up to
-    /// the next <c>##</c> heading, with their line numbers. The file's own header is not a section.
+    /// the next <c>##</c> heading, with where each was read. The file's own header is not a section.
+    /// The fragments under <c>changes/</c> are joined into the shipped version's section first, as
+    /// the release step will join them (#525), so a fragment's line is held to the same form and
+    /// named by its own file and line.
     /// </summary>
-    private static IEnumerable<(FileInfo Changelog, string Version, List<(int Number, string Line)> Lines)> VersionSections()
+    private static IEnumerable<(FileInfo Changelog, string Version, List<(string Where, string Line)> Lines)> VersionSections()
     {
-        foreach (var changelog in AllChangelogs().Where(file => file.Exists))
+        foreach (var (changelog, joined) in ChangelogFragmentTests.JoinedChangelogs())
         {
             string? version = null;
-            var lines = new List<(int Number, string Line)>();
-            var all   = File.ReadAllLines(changelog.FullName);
+            var lines = new List<(string Where, string Line)>();
 
-            for (var index = 0; index < all.Length; index++)
+            foreach (var entry in joined)
             {
-                var line = all[index].TrimEnd();
+                var line = entry.Text.TrimEnd();
 
                 if (line.StartsWith("## ", StringComparison.Ordinal))
                 {
@@ -489,7 +491,7 @@ public sealed class ChangelogConventionTests
                 }
                 else if (version is not null)
                 {
-                    lines.Add((index + 1, line));
+                    lines.Add((entry.Where, line));
                 }
             }
 
