@@ -16,8 +16,9 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.NodaTime.Storage;
 // EF Core JSON column they are written in that same date form rather than their own "2026-01"
 // literal: EF queries into a document by extracting the text and casting it to the store type,
 // and PostgreSQL cannot read "2026-01" as a date. Reads validate month alignment through the same
-// conversions the column mappings use. Public because a compiled model re-creates them through
-// ConstructorExpression.
+// conversions the column mappings use. Public because the Native AOT form of a compiled model
+// (--nativeaot) would re-create them through ConstructorExpression. That form is not supported and
+// fails to generate (#209), so this has never run (#547); the standard compiled model never reads it.
 
 /// <summary>
 /// Reads and writes a <see cref="YearMonthRange"/> inside an EF Core JSON column as the

@@ -1631,6 +1631,19 @@
     ]
   },
   {
+    "id": "E98-native-aot-compiled-model-fails-to-generate",
+    "source": "docs/efcore.md#use-a-compiled-model",
+    "quote": "The Native AOT form doesn't work yet. `dotnet ef dbcontext optimize --nativeaot`, and `--precompile-queries`, which needs it, fail before they write any code when the model has one of these types:",
+    "claim": "Generating the Native AOT compiled model (ForNativeAot) of a context with every discovered range, range set and value set type throws InvalidOperationException with EF Core's 'type mapping used is incompatible with a compiled model' message naming the missing static Default, before any file is returned; the standard form of the same context generates, compiles and round-trips.",
+    "oracle": "exception",
+    "surfaces": [
+      "LiteralJsonValueReaderWriter.ConstructorExpression"
+    ],
+    "heldBy": [
+      "CompiledModelJsonTests"
+    ]
+  },
+  {
     "id": "J01-tostring-is-postgres-literal",
     "source": "docs/serialization.md#print-a-range-as-a-literal",
     "quote": "`ToString()` and `IFormattable.ToString(format, provider)` both give you the PostgreSQL range literal.",
