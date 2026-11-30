@@ -1,0 +1,20 @@
+[
+  {
+    "id": "E33-calendar-normalization-reaches-operands",
+    "source": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL.NodaTime/README.md#other-calendars",
+    "quote": "**`LocalDateSet` and `LocalDateTimeSet` convert it to ISO before it is bound.** They hold ISO elements. So `Holidays.Contains(copticDate)` queries the ISO date that the Coptic date denotes. It doesn't read the Coptic year, month and day as if they were ISO.",
+    "claim": "A Contains query with a LocalDate/LocalDateTime operand in a non-ISO calendar binds the ISO date it denotes and matches the same row as in memory; a non-ISO YearMonth operand, or a non-ISO wrapper element, is refused with ArgumentException.",
+    "oracle": "differential",
+    "surfaces": [
+      "ValueSetExtensions.Contains",
+      "RangeExtensions.Contains"
+    ],
+    "heldBy": [
+      "NodaSetTests",
+      "SetIntegrationTests",
+      "NodaTimeIntegrationTests",
+      "NodaWrapperSetTranslationTests",
+      "WrapperArityIntegrationTests"
+    ]
+  }
+]

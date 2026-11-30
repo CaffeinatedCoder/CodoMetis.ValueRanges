@@ -1,0 +1,57 @@
+[
+  {
+    "id": "R09-discrete-step-adjacency",
+    "source": "README.md#supported-types",
+    "quote": "Discrete types (`int`, `long`, `DateOnly`) know their step size. That matters when you check adjacency. For integers, `[1, 5]` and `[6, 10]` are adjacent, because there is no integer between 5 and 6.",
+    "claim": "For every discrete type, IsDiscrete is true, NextValueAfter(x) is the successor (null at the domain maximum), and [a,b] is adjacent to [b+1,c].",
+    "oracle": "claim",
+    "surfaces": [
+      "IRangeFactory.NextValueAfter",
+      "IRangeFactory.PreviousValueBefore",
+      "IRangeFactory.IsDiscrete",
+      "RangeExtensions.IsAdjacentTo",
+      "*Range.IsDiscrete",
+      "*Range.NextValueAfter",
+      "*Range.PreviousValueBefore"
+    ],
+    "heldBy": [
+      "RangeIsAdjacentTests",
+      "RangeFactoryContractTests",
+      "DiscreteDomainBoundaryTests",
+      "YearMonthRangeTests",
+      "LocalDateRangeTests"
+    ]
+  },
+  {
+    "id": "R20-timerange-cannot-cross-midnight",
+    "source": "README.md#supported-types",
+    "quote": "**A single `TimeRange` can't cross midnight.** A 22:00–06:00 window is two ranges. A two-element `TimeRangeSet` holds exactly that, and so does its PostgreSQL multirange counterpart.",
+    "claim": "TimeRange.CreateFinite(22:00, 06:00) is Empty (inverted), and the overnight window is RangeSet.From([22:00,24h), [00:00,06:00)) with Count 2 that round-trips as a timemultirange.",
+    "oracle": "claim",
+    "surfaces": [
+      "TimeRange.CreateFinite",
+      "*RangeSet*.From",
+      "*RangeSet*.Count"
+    ],
+    "heldBy": [
+      "TimeRangeTests",
+      "TimeAndYearMonthIntegrationTests"
+    ]
+  },
+  {
+    "id": "R21-yearmonth-localdate-lossless",
+    "source": "README.md#nodatime",
+    "quote": "It converts losslessly to the `LocalDateRange` that covers exactly its months, and back (`ToLocalDateRange()` / `ToYearMonthRange()`).",
+    "claim": "For every YearMonthRange shape, ToLocalDateRange() covers exactly the days of its months and ToYearMonthRange() inverts it; ToYearMonthRange on a LocalDateRange whose bound is not a month boundary throws.",
+    "oracle": "metamorphic",
+    "surfaces": [
+      "NodaTimeInteropExtensions.ToLocalDateRange",
+      "NodaTimeInteropExtensions.ToYearMonthRange",
+      "NodaTimeInteropExtensions.ToDateInterval"
+    ],
+    "heldBy": [
+      "YearMonthRangeTests",
+      "NodaTimeLengthAndBridgeTests"
+    ]
+  }
+]
