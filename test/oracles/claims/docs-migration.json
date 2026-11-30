@@ -1,0 +1,67 @@
+[
+  {
+    "id": "M23-factory-interface-declared-writes-the-literal",
+    "source": "docs/migration.md#check-json-for-a-property-declared-as-a-factory-interface",
+    "quote": "A property declared as `IRangeFactory<TRange, T>` or `IValueSetFactory<TSet, T>` is now written as the range's literal or the set's array:",
+    "claim": "For every discovered range type, range set type and value set type, a value declared as each interface of the core namespace it implements, the factory and operations interfaces included, is written by System.Text.Json with nothing registered as the JSON its own type writes, and a read into that declaration throws NotSupportedException.",
+    "oracle": "silent-default",
+    "surfaces": [
+      "InterfaceDeclaredJsonConverter.*"
+    ],
+    "heldBy": [
+      "JsonDefaultContractTests"
+    ]
+  },
+  {
+    "id": "M24-migrations-need-no-rename",
+    "source": "docs/migration.md#rename-rangesettrange-t-to-the-ranges-own-set-type",
+    "quote": "Your EF Core migrations and the model snapshot need no change. They name the column's provider type, such as `NpgsqlRange<DateOnly>[]`, and never the set type, in seed data too.",
+    "claim": "The snapshot, the designer file and the migration EF Core scaffolds for a model with a range column, a range set column and a value set column, with seed data for each, name NpgsqlRange<T>, NpgsqlRange<T>[] and the element array for the properties and the seeded values, and contain neither a range type nor a set type of this package.",
+    "oracle": "claim",
+    "surfaces": [
+      "NpgsqlValueRangesDbContextOptionsBuilderExtensions.UseValueRanges"
+    ],
+    "heldBy": [
+      "MigrationScaffoldTests"
+    ]
+  },
+  {
+    "id": "M25-stored-string-set-rewritten-in-a-column",
+    "source": "docs/migration.md#rewrite-stored-string-sets-that-are-in-the-old-order",
+    "quote": "In the database, `==` between that column and a set built in 11.0.0 is `false` until the row is rewritten",
+    "claim": "A text[] column holding a string set in UTF-16 code unit order loads as the sorted set and answers Contains, while == against the same set built in 11.0.0 matches no row; the guide's UPDATE, read from the page, touches exactly that row, after which == matches and a second run touches nothing; rows in the new order, with elements PostgreSQL quotes and empty sets load unchanged.",
+    "oracle": "differential",
+    "surfaces": [
+      "StringSet.From"
+    ],
+    "heldBy": [
+      "StoredStringSetOrderTests"
+    ]
+  },
+  {
+    "id": "M26-stored-string-set-rewritten-in-a-document",
+    "source": "docs/migration.md#rewrite-stored-string-sets-that-are-in-the-old-order",
+    "quote": "Loading sorts it, and in the database `==` is `false` in the same way until the document is rewritten.",
+    "claim": "A string set literal in UTF-16 code unit order inside a jsonb column loads as the sorted set, and == against the same set matches no row until the guide's jsonb_set UPDATE, read from the page, has run; it touches exactly that document, leaves the others byte for byte as they were, a null property included, and with the nested path written in all four places rewrites a nested property.",
+    "oracle": "differential",
+    "surfaces": [
+      "StringSet.From"
+    ],
+    "heldBy": [
+      "StoredStringSetOrderTests"
+    ]
+  },
+  {
+    "id": "M27-saving-rewrites-a-complex-document-only",
+    "source": "docs/migration.md#rewrite-stored-string-sets-that-are-in-the-old-order",
+    "quote": "A document mapped as a complex type is written whole when you change a property inside it, and its sets are then in the new order. A `text[]` column and a document mapped as an owned entity keep the old order, because EF Core writes only what changed.",
+    "claim": "After a tracked change to another property and SaveChanges, a string set stored in the old order is in the new order inside a complex-type JSON document, and still in the old order in a text[] column and inside an owned-entity JSON document.",
+    "oracle": "claim",
+    "surfaces": [
+      "StringSet.From"
+    ],
+    "heldBy": [
+      "StoredStringSetOrderTests"
+    ]
+  }
+]

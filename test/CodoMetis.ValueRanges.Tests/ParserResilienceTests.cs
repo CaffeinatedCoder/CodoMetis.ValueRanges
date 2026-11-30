@@ -8,13 +8,24 @@ namespace CodoMetis.ValueRanges.Tests;
 /// in scope — so this is the suite that backs that line: megabyte-scale malformed input must be
 /// accepted or rejected in bounded time, <c>TryParse</c> must never throw, and a rejection must not
 /// echo the whole input back in its message. Sizes are chosen so that a quadratic parser takes
-/// minutes where a linear one takes milliseconds; the <see cref="TimeoutAttribute"/> is the
-/// assertion on time.
+/// minutes where a linear one takes milliseconds.
 /// </summary>
+/// <remarks>
+/// Two checks share the assertion on time. The <see cref="TimeoutAttribute"/> of
+/// <see cref="HangBound"/> catches a parse that never finishes. It is a minute, not ten seconds: on
+/// a loaded release runner the two-hundred-thousand-range rows took over ten seconds where they take
+/// half a second here, with no change to the code (#623). What the tighter bound used to catch, a
+/// parse that grows faster than its input, <see cref="RangeSetParse_TakesAboutAsLongAsParsingEachRange"/>
+/// now measures on the machine it runs on, against parsing the same ranges one by one, so a slow
+/// runner slows both sides.
+/// </remarks>
 [TestClass]
 public sealed class ParserResilienceTests
 {
     private const int Size = 1_000_000;
+
+    /// <summary>A parse that has not finished in a minute is a hang, on any runner (#623).</summary>
+    private const int HangBound = 60_000;
 
     /// <summary>The most a rejection message may carry: an excerpt of the input plus its length, not the input.</summary>
     private const int MaxMessageLength = 512;
@@ -43,11 +54,26 @@ public sealed class ParserResilienceTests
 
     private static readonly Dictionary<string, Func<string>> SetLiterals = new()
     {
-        ["two hundred thousand ranges"]             = () => "{" + string.Join(",", Enumerable.Range(0, 200_000).Select(i => $"[{i * 2},{i * 2 + 1}]")) + "}",
-        ["two hundred thousand identical ranges"]   = () => "{" + string.Join(",", Enumerable.Repeat("[1,10]", 200_000)) + "}",
+        ["two hundred thousand ranges"]             = () => DisjointRanges(RangeCount),
+        ["two hundred thousand identical ranges"]   = () => IdenticalRanges(RangeCount),
         ["a million nested brackets"]               = () => "{" + new string('[', Size) + "}",
         ["a million characters, never closed"]      = () => "{" + new string('[', Size),
     };
+
+    private const int RangeCount = 200_000;
+
+    private static string DisjointRanges(int count) => "{" + string.Join(",", Enumerable.Range(0, count).Select(i => $"[{i * 2},{i * 2 + 1}]")) + "}";
+
+    private static string IdenticalRanges(int count) => "{" + string.Join(",", Enumerable.Repeat("[1,10]", count)) + "}";
+
+    /// <summary>The set literals whose size is a number of ranges, by row name, so the scaling check can build them at any size.</summary>
+    private static readonly Dictionary<string, Func<int, string>> ScalableSetLiterals = new()
+    {
+        ["two hundred thousand ranges"]           = DisjointRanges,
+        ["two hundred thousand identical ranges"] = IdenticalRanges,
+    };
+
+    public static IEnumerable<object[]> ScalableSetLiteralNames() => ScalableSetLiterals.Keys.Select(name => new object[] { name });
 
     public static IEnumerable<object[]> HostileSetLiterals() => SetLiterals.Keys.Select(name => new object[] { name });
 
@@ -65,7 +91,7 @@ public sealed class ParserResilienceTests
 
     // ---- bounded time, documented failure modes ------------------------------------------------
 
-    [TestMethod, DynamicData(nameof(HostileRangeLiterals)), Timeout(10_000)]
+    [TestMethod, DynamicData(nameof(HostileRangeLiterals)), Timeout(HangBound)]
     public void RangeParse_HostileInput_IsAcceptedOrRejectedInBoundedTime(string name)
     {
         var input = RangeLiterals[name]();
@@ -76,7 +102,7 @@ public sealed class ParserResilienceTests
         Assert.IsFalse(Throws(() => DateTimeRange.TryParse(input, null, out _)), "DateTimeRange.TryParse threw on hostile input.");
     }
 
-    [TestMethod, DynamicData(nameof(HostileSetLiterals)), Timeout(10_000)]
+    [TestMethod, DynamicData(nameof(HostileSetLiterals)), Timeout(HangBound)]
     public void RangeSetParse_HostileInput_IsAcceptedOrRejectedInBoundedTime(string name)
     {
         var input = SetLiterals[name]();
@@ -84,7 +110,60 @@ public sealed class ParserResilienceTests
         Assert.IsFalse(Throws(() => Int32RangeSet.TryParse(input, null, out _)), "RangeSet.TryParse threw on hostile input.");
     }
 
-    [TestMethod, DynamicData(nameof(HostileArrayLiterals)), Timeout(10_000)]
+    /// <summary>
+    /// Parsing a set of two hundred thousand ranges takes a few times as long as parsing the same two
+    /// hundred thousand range literals one by one, never fifty: measured on this machine, against work
+    /// of the same size and the same allocations, so the answer depends neither on how loaded the
+    /// machine is nor on how its memory behaves at that size (#623). Each side is the fastest of seven
+    /// runs after a warm-up, each after a full garbage collection. Measured at 2.5 to 3.8; a set parse
+    /// that is quadratic in its ranges comes out near 50, and anything above <see cref="MaxRatio"/> fails.
+    /// </summary>
+    /// <remarks>
+    /// Two forms came before. A ten-second wall clock failed on a loaded release runner with no change
+    /// to the code. Then eight times the ranges against the same parse of an eighth, with a limit of 24,
+    /// failed on CI at 26.1 (9 ms against 228 ms): the large side paid for memory the small one did not,
+    /// which a comparison at one size cannot.
+    /// </remarks>
+    [TestMethod, DynamicData(nameof(ScalableSetLiteralNames)), Timeout(HangBound)]
+    public void RangeSetParse_TakesAboutAsLongAsParsingEachRange(string name)
+    {
+        var set      = ScalableSetLiterals[name](RangeCount);
+        var literals = set[1..^1].Replace("],[", "]|[", StringComparison.Ordinal).Split('|');
+        Assert.HasCount(RangeCount, literals);
+
+        Int32RangeSet.Parse(set, null);
+        foreach (var literal in literals) Int32Range.Parse(literal, null);
+
+        var setTime  = Fastest(() => Int32RangeSet.Parse(set, null));
+        var eachTime = Fastest(() => { foreach (var literal in literals) Int32Range.Parse(literal, null); });
+        var ratio    = setTime.TotalMilliseconds / Math.Max(eachTime.TotalMilliseconds, 0.001);
+
+        Assert.IsLessThan(
+            MaxRatio, ratio,
+            string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"The set of {RangeCount} ranges took {ratio:F1} times as long as its ranges parsed one by one ({setTime.TotalMilliseconds:F0} ms against {eachTime.TotalMilliseconds:F0} ms); a linear parse takes a few times as long."));
+
+        static TimeSpan Fastest(Action parse)
+        {
+            var fastest = TimeSpan.MaxValue;
+            for (var run = 0; run < 7; run++)
+            {
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                parse();
+                watch.Stop();
+                if (watch.Elapsed < fastest) fastest = watch.Elapsed;
+            }
+
+            return fastest;
+        }
+    }
+
+    /// <summary>Four times the most a linear set parse measured, and a third of a quadratic one's.</summary>
+    private const double MaxRatio = 16;
+
+    [TestMethod, DynamicData(nameof(HostileArrayLiterals)), Timeout(HangBound)]
     public void SetParse_HostileInput_IsAcceptedOrRejectedInBoundedTime(string name)
     {
         var input = ArrayLiterals[name]();
@@ -94,7 +173,7 @@ public sealed class ParserResilienceTests
         Assert.IsFalse(Throws(() => Int32Set.TryParse(input, null, out _)),  "Int32Set.TryParse threw on hostile input.");
     }
 
-    [TestMethod, DynamicData(nameof(HostileRangeLiterals)), Timeout(10_000)]
+    [TestMethod, DynamicData(nameof(HostileRangeLiterals)), Timeout(HangBound)]
     public void JsonRead_HostileRangeString_IsAcceptedOrRejectedInBoundedTime(string name)
     {
         var input = RangeLiterals[name]();
@@ -103,7 +182,7 @@ public sealed class ParserResilienceTests
         AssertRejectedOrParsed(() => JsonSerializer.Deserialize<Int32RangeSet>(payload, Json), typeof(JsonException));
     }
 
-    [TestMethod, Timeout(10_000)]
+    [TestMethod, Timeout(HangBound)]
     public void JsonRead_HostileSetPayloads_AreAcceptedOrRejectedInBoundedTime()
     {
         var hugeArray   = "[" + string.Join(",", Enumerable.Range(0, 200_000).Select(i => $"\"e{i}\"")) + "]";
@@ -124,7 +203,7 @@ public sealed class ParserResilienceTests
     /// whose message embeds it again — a megabyte in, a megabyte per log sink out. The excerpt in the
     /// message is what a reader needs to recognise the input; the rest is the attacker's.
     /// </summary>
-    [TestMethod, Timeout(10_000)]
+    [TestMethod, Timeout(HangBound)]
     public void Rejections_DoNotEchoTheWholeInput()
     {
         var cases = new (string Name, Func<object?> Parse)[]

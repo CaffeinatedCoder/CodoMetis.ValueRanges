@@ -10,7 +10,7 @@ namespace CodoMetis.ValueRanges.Conventions.Tests;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <c>claims.json</c> holds the documents to the tests and <c>surface-waivers.json</c> holds the
+/// <c>claims/</c> holds the documents to the tests and <c>surface-waivers.json</c> holds the
 /// public members to the claims; nothing held the server's surface to the library until the sweep
 /// of 2026-10-17 enumerated it by hand and found seven gaps. <c>test/oracles/postgres-surface.json</c>
 /// is that enumeration kept as data, one entry per catalogue row; this class holds it to the

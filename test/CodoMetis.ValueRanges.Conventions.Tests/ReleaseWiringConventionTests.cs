@@ -258,6 +258,73 @@ public sealed class ReleaseWiringConventionTests
     }
 
     /// <summary>
+    /// The <c>CI</c> job is the one required build check (#341): it needs every other job of the .NET
+    /// workflow, runs with <c>if: always()</c>, and its step fails unless each of them succeeded. A job
+    /// left out of its <c>needs</c> could be skipped or fail and the check would still pass, and a gate
+    /// without <c>if: always()</c> is itself skipped when a lane fails, which GitHub reports as Success.
+    /// </summary>
+    [TestMethod]
+    public void TheCiGate_NeedsEveryOtherJob_AndRunsAlways()
+    {
+        var workflow = BuildWorkflowText();
+        var jobs     = Regex.Matches(workflow[workflow.IndexOf("\njobs:", StringComparison.Ordinal)..], @"^  (?<id>[a-z][a-z0-9-]*):\s*$", RegexOptions.Multiline)
+                            .Select(match => match.Groups["id"].Value)
+                            .ToList();
+        var gate     = Regex.Match(workflow, @"(?ms)^  ci:\n.*?(?=^  \S|\z)").Value;
+
+        Assert.AreNotEqual(0, gate.Length, "dotnet.yml has no `ci` job, the one required build check (#341).");
+        StringAssert.Contains(gate, "    name: CI\n");
+        Assert.IsTrue(Regex.IsMatch(gate, @"(?m)^    if:\s*always\(\)\s*$"), "The CI gate does not run with if: always(), so a failed lane skips it, and a skipped check passes.");
+
+        var needs = Regex.Match(gate, @"(?m)^    needs:\s*\[(?<needs>[^\]]*)\]").Groups["needs"].Value
+                         .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        var missing = jobs.Where(job => job != "ci" && !needs.Contains(job)).ToList();
+
+        Assert.IsGreaterThan(3, jobs.Count, "Found too few jobs in dotnet.yml to trust the job list.");
+        Assert.AreEqual(0, missing.Count, $"The CI gate does not need {string.Join(", ", missing)}, so that job can fail or be skipped and the required check still pass. Add it to `needs`.");
+    }
+
+    /// <summary>
+    /// The gate's step, run with the results a skipped, a cancelled, a failed and a passing set of jobs
+    /// give <c>toJSON(needs)</c>: only every job's <c>success</c> passes.
+    /// </summary>
+    [TestMethod]
+    [DataRow("""{"test":{"result":"success"},"pack":{"result":"success"}}""", 0)]
+    [DataRow("""{"test":{"result":"success"},"pack":{"result":"skipped"}}""", 1)]
+    [DataRow("""{"test":{"result":"cancelled"},"pack":{"result":"success"}}""", 1)]
+    [DataRow("""{"test":{"result":"failure"},"pack":{"result":"success"}}""", 1)]
+    [DataRow("""{}""", 1)]
+    public void TheCiGate_PassesOnlyWhenEveryJobSucceeded(string needs, int expected)
+    {
+        var gate   = Regex.Match(BuildWorkflowText(), @"(?ms)^  ci:\n.*?(?=^  \S|\z)").Value;
+        var script = Regex.Match(gate, @"(?ms)^        run: \|\n(?<body>.*)").Groups["body"].Value;
+        script = string.Join('\n', script.Split('\n').Select(line => line.Length >= 10 ? line[10..] : line.Trim()));
+        Assert.IsTrue(script.Contains("NEEDS", StringComparison.Ordinal), "Could not read the CI gate's step.");
+
+        var start = new System.Diagnostics.ProcessStartInfo("bash", ["-c", script]) { RedirectStandardOutput = true, RedirectStandardError = true };
+        start.Environment["NEEDS"] = needs;
+        start.Environment.Remove("GITHUB_STEP_SUMMARY");
+
+        System.Diagnostics.Process process;
+        try
+        {
+            process = System.Diagnostics.Process.Start(start)!;
+        }
+        catch (System.ComponentModel.Win32Exception exception) when (Environment.GetEnvironmentVariable("CI") != "true")
+        {
+            Assert.Inconclusive($"The CI gate's step needs bash: {exception.Message}");
+            return;
+        }
+
+        using (process)
+        {
+            var output = process.StandardOutput.ReadToEnd() + process.StandardError.ReadToEnd();
+            process.WaitForExit();
+            Assert.AreEqual(expected, process.ExitCode, output);
+        }
+    }
+
+    /// <summary>
     /// The integration legs run as a matrix (one check per PostgreSQL major), so the required
     /// "Integration (live PostgreSQL)" check is a gate job over them. It must run whatever the legs did
     /// (<c>if: always()</c>) and pass only on success: a gate that is skipped when a leg fails reports

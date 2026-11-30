@@ -1,0 +1,1396 @@
+[
+  {
+    "id": "E46-calendar-range-inlined-as-constant",
+    "source": "docs/ranges.md#create-a-month-a-quarter-a-year-or-a-week",
+    "quote": "`b.Period.Overlaps(DateRange.Month(2026, 10))` runs as SQL with the month as one constant.",
+    "claim": "A calendar factory called with values the query does not read is evaluated in memory and inlined as one daterange constant, and the query runs and returns the in-memory answer; on LocalDateRange and YearMonthRange one that reads a column fails translation in a Where and runs in memory in a Select.",
+    "oracle": "differential",
+    "surfaces": [
+      "DateRange.Month",
+      "DateRange.IsoWeek",
+      "LocalDateRange.Month",
+      "YearMonthRange.Quarter"
+    ],
+    "heldBy": [
+      "InlineRangeConstantTests",
+      "NodaCalendarFactoryClientSideTests",
+      "ClientSideOnlyProjectionTests"
+    ]
+  },
+  {
+    "id": "M01-rangeset-invariant-on-construction",
+    "source": "docs/ranges.md#range-sets--multirange-support",
+    "quote": "Every way you create a set keeps three rules. The elements are sorted by lower bound, no two of them overlap, and no two are adjacent. To keep those rules, creating a set: - **Drops empty ranges.** - **Merges ranges that overlap or are adjacent.** - **Collapses the set to `Infinite` (`Int32RangeSet.Infinite`) when any input is `Infinity`.**",
+    "claim": "RangeSet.From over any input yields elements sorted by lower bound, pairwise disjoint and non-adjacent, with empties dropped and an Infinity input yielding the Infinite singleton.",
+    "oracle": "metamorphic",
+    "surfaces": [
+      "*RangeSet*.From",
+      "*RangeSet*.From",
+      "*RangeSet*.Infinite",
+      "*RangeSet*.Empty"
+    ],
+    "heldBy": [
+      "RangeSetTests",
+      "SmallModelMultirangeOracleTests",
+      "NodaTimeRangeSetTests",
+      "ContinuousMultirangeParityTests"
+    ]
+  },
+  {
+    "id": "M02-set-adjacency-directional-outer-edges",
+    "source": "docs/ranges.md#adjacency-counts-only-at-the-outer-edges",
+    "quote": "A set's adjacency matches PostgreSQL exactly. It is directional, through the set's outer edges. The range you pass must end exactly where the set's first element begins, or begin exactly where the set's last element ends.",
+    "claim": "RangeSet.IsAdjacentTo(range) is true only when the operand abuts the first element's start or the last element's end; touching an interior boundary answers false, as PostgreSQL's multirange -|- does.",
+    "oracle": "differential",
+    "surfaces": [
+      "*RangeSet*.IsAdjacentTo"
+    ],
+    "heldBy": [
+      "RangeSetComparisonTests",
+      "ExecutedQueryTests",
+      "SmallModelMultirangeOracleTests"
+    ]
+  },
+  {
+    "id": "M03-set-positional-operators-first-last",
+    "source": "docs/ranges.md#adjacency-counts-only-at-the-outer-edges",
+    "quote": "The positional operators (`<<`, `>>`, `&<`, `&>`) work the same way. They compare the bounds of the first and last element.",
+    "claim": "RangeSet.IsStrictlyLeftOf/DoesNotExtendRightOf are decided by the last element and IsStrictlyRightOf/DoesNotExtendLeftOf by the first, matching PostgreSQL's multirange operators.",
+    "oracle": "differential",
+    "surfaces": [
+      "*RangeSet*.IsStrictlyLeftOf",
+      "*RangeSet*.IsStrictlyRightOf",
+      "*RangeSet*.DoesNotExtendLeftOf",
+      "*RangeSet*.DoesNotExtendRightOf"
+    ],
+    "heldBy": [
+      "RangeSetComparisonTests",
+      "ExecutedQueryTests",
+      "RangeSetLiftParityTests"
+    ]
+  },
+  {
+    "id": "M04-isinfinity-not-conjunction",
+    "source": "docs/ranges.md#a-set-open-at-both-ends-can-still-have-a-gap",
+    "quote": "`IsInfinity()` is not the same as `IsUnboundedStart()` and `IsUnboundedEnd()` both being true.",
+    "claim": "A RangeSet of (-∞,5] and [10,+∞) answers IsUnboundedStart() and IsUnboundedEnd() true, Contains(7) false and IsInfinity() false; only RangeSet.Infinite answers IsInfinity() true.",
+    "oracle": "claim",
+    "surfaces": [
+      "*RangeSet*.IsInfinity",
+      "*RangeSet*.IsUnboundedStart",
+      "*RangeSet*.IsUnboundedEnd",
+      "*RangeSet*.IsFinite"
+    ],
+    "heldBy": [
+      "RangeSetComparisonTests",
+      "ExecutedQueryTests",
+      "QueryTranslationTests"
+    ]
+  },
+  {
+    "id": "M05-collection-expressions-normalize",
+    "source": "docs/ranges.md#build-a-set-with-a-collection-expression",
+    "quote": "A collection expression normalizes the ranges exactly as `From` does. An empty one gives you the `Empty` singleton, and one that contains `Infinite` gives you the `Infinite` singleton.",
+    "claim": "A RangeSet collection expression yields the same set as From over the same elements; `[]` is the Empty singleton and one containing Infinite is the Infinite singleton; From(IEnumerable) and From(params ReadOnlySpan) over the same ranges produce equal sets with equal hash codes.",
+    "oracle": "differential",
+    "surfaces": [
+      "*RangeSet*.From",
+      "*RangeSet*.From",
+      "*RangeSet*.Empty",
+      "*RangeSet*.Infinite"
+    ],
+    "heldBy": [
+      "RangeSetTests"
+    ]
+  },
+  {
+    "id": "M06-readonlylist-and-structural-equality",
+    "source": "docs/ranges.md#read-and-compare-sets",
+    "quote": "A set implements `IReadOnlyList<T>` over its range type. You can enumerate it in lower-bound order, and use `Count` and the indexer. In an EF Core query, `Count` runs as SQL and the indexer runs in memory ([What runs where](efcore.md#what-runs-where)). Sets also have structural equality, including `==` and `!=`. Two sets built from different ranges are equal when they normalize to the same ranges:",
+    "claim": "Two RangeSets whose inputs normalize to the same elements are Equals, ==, share GetHashCode, enumerate the same elements in lower-bound order and agree on Count and indexer.",
+    "oracle": "metamorphic",
+    "surfaces": [
+      "*RangeSet*.Equals",
+      "*RangeSet*.GetHashCode",
+      "*RangeSet*.op_Equality",
+      "*RangeSet*.Count",
+      "*RangeSet*.GetEnumerator",
+      "*RangeSet*.op_Inequality",
+      "*RangeSet*.Item"
+    ],
+    "heldBy": [
+      "RangeSetTests",
+      "RangeSetComparisonTests",
+      "SmallModelMultirangeOracleTests"
+    ]
+  },
+  {
+    "id": "M07-range-equality-value-semantics",
+    "source": "docs/ranges.md#read-and-compare-sets",
+    "quote": "a == b;       // true — same value semantics as the ranges themselves",
+    "claim": "Two ranges holding the same values (e.g. (1,5), [2,5), (1,4], [2,4] over int) are Equals, ==, and have equal hash codes; ranges holding different values are not equal.",
+    "oracle": "metamorphic",
+    "surfaces": [
+      "*Range.Equals",
+      "*Range.GetHashCode",
+      "*Range.CreateFinite",
+      "*Range.op_Equality",
+      "*Range.op_Inequality",
+      "*Range+*.Equals",
+      "*Range+*.GetHashCode",
+      "*Range+*.op_Equality",
+      "*Range+*.op_Inequality"
+    ],
+    "heldBy": [
+      "SmallModelOracleTests",
+      "RangeSetTests",
+      "RangeSetLiftParityTests"
+    ]
+  },
+  {
+    "id": "M08-lowerboundcomparer-order",
+    "source": "docs/ranges.md#sort-ranges-the-way-a-set-does",
+    "quote": "- **An `IUnboundedStartRange<T>` sorts first.** Its lower bound is -∞. - **At the same finite value, an inclusive lower bound sorts first.** `[5, …` comes before `(5, …`.",
+    "claim": "Sorting a List<TRange> with RangeSet.LowerBoundComparer places UnboundedStart first and, at equal lower values, an inclusive bound before an exclusive one; the result order equals the set's enumeration order.",
+    "oracle": "claim",
+    "surfaces": [
+      "*RangeSet*.LowerBoundComparer",
+      "RangeLowerBoundComparer.Compare"
+    ],
+    "heldBy": [
+      "RangeSetOptimizationTests"
+    ]
+  },
+  {
+    "id": "M09-lowerboundcomparer-same-instance",
+    "source": "docs/ranges.md#sort-ranges-the-way-a-set-does",
+    "quote": "The same instance is also available as `RangeLowerBoundComparer<Int32Range, int>.Instance`.",
+    "claim": "Each range set type's LowerBoundComparer (Int32RangeSet.LowerBoundComparer, …) and RangeLowerBoundComparer<TRange,T>.Instance are the same object reference.",
+    "oracle": "differential",
+    "surfaces": [
+      "*RangeSet*.LowerBoundComparer",
+      "RangeLowerBoundComparer.Instance"
+    ],
+    "heldBy": [
+      "RangeSetOptimizationTests"
+    ]
+  },
+  {
+    "id": "M10-complement-every-value-not-covered",
+    "source": "docs/ranges.md#range-sets--multirange-support",
+    "quote": "// Complement — every value not covered by the set",
+    "claim": "For every value v, set.Complement().Contains(v) == !set.Contains(v); Complement of Empty is Infinite, of Infinite is Empty, and Complement is its own inverse.",
+    "oracle": "metamorphic",
+    "surfaces": [
+      "*RangeSet*.Complement",
+      "*RangeSet*.Contains"
+    ],
+    "heldBy": [
+      "RangeSetTests",
+      "RangeSetOptimizationTests",
+      "SmallModelMultirangeOracleTests",
+      "ContinuousMultirangeParityTests"
+    ]
+  },
+  {
+    "id": "M11-operator-aliases",
+    "source": "docs/ranges.md#range-sets--multirange-support",
+    "quote": "// Set operations — single-range and bulk variants, with operator aliases (|, &, -)",
+    "claim": "set | x, set & x and set - x (x a range or a set) return sets equal to set.Union(x), set.Intersect(x) and set.Except(x).",
+    "oracle": "differential",
+    "surfaces": [
+      "*RangeSet*.op_BitwiseOr",
+      "*RangeSet*.op_BitwiseAnd",
+      "*RangeSet*.op_Subtraction",
+      "*RangeSet*.Union",
+      "*RangeSet*.Intersect",
+      "*RangeSet*.Except"
+    ],
+    "heldBy": [
+      "SmallModelMultirangeOracleTests"
+    ]
+  },
+  {
+    "id": "M12-gaps-inner-complement",
+    "source": "docs/ranges.md#find-the-free-slots-in-a-set",
+    "quote": "Unlike `Complement()`, it leaves out what lies before the first element and after the last.",
+    "claim": "set.Gaps() holds exactly the values of set.Merge() the set does not hold, canonically, for every multirange; a set with fewer than two elements has no gaps.",
+    "oracle": "metamorphic",
+    "surfaces": [
+      "*RangeSet*.Gaps",
+      "*RangeSet*.Merge",
+      "*RangeSet*.Complement"
+    ],
+    "heldBy": [
+      "RangeGapTests",
+      "SmallModelMultirangeOracleTests",
+      "RangeSetLiftParityTests",
+      "ShapeMatrixParityTests"
+    ]
+  },
+  {
+    "id": "M12-multirange-order",
+    "source": "docs/ranges.md#read-and-compare-sets",
+    "quote": "Two sets compare element by element in the [range order](#sort-ranges), and a set that runs out of elements first sorts first.",
+    "claim": "RangeSet.CompareTo gives the sign PostgreSQL's multirange <, = and > give for every pair, and sorts a list of sets as ORDER BY sorts the multirange values; it returns 0 exactly when Equals is true, and is antisymmetric and transitive.",
+    "oracle": "differential",
+    "surfaces": [
+      "*RangeSet*.CompareTo"
+    ],
+    "heldBy": [
+      "RangeOrderParityTests",
+      "RangeCompareToTests"
+    ]
+  },
+  {
+    "id": "M13-gaps-in-window",
+    "source": "docs/ranges.md#find-the-free-slots-in-a-set",
+    "quote": "It gives the same values as `Complement().Intersect(window)`.",
+    "claim": "set.Gaps(window) holds exactly the values of window the set does not hold, canonically, for every multirange and window; an unbounded window keeps its open side where the set leaves it uncovered.",
+    "oracle": "metamorphic",
+    "surfaces": [
+      "*RangeSet*.Gaps",
+      "*RangeSet*.Complement",
+      "*RangeSet*.Intersect"
+    ],
+    "heldBy": [
+      "RangeGapTests",
+      "SmallModelMultirangeOracleTests",
+      "RangeSetLiftParityTests",
+      "ShapeMatrixParityTests"
+    ]
+  },
+  {
+    "id": "M13-range-against-set-is-postgres-operator",
+    "source": "docs/ranges.md#compare-a-range-with-a-set",
+    "quote": "You can call the comparisons on a range and pass a set. Each one is the PostgreSQL operator with the range on the left:",
+    "claim": "For every range shape and every set (built from up to two shapes, discrete; every subset of six fragments, continuous), the eight range-receiver predicates with a set operand answer what PostgreSQL's anyrange op anymultirange answers, and RangeSet.IsContainedBy with a range or a set answers what anymultirange <@ answers.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Contains",
+      "RangeExtensions.IsContainedBy",
+      "RangeExtensions.Overlaps",
+      "RangeExtensions.IsStrictlyLeftOf",
+      "RangeExtensions.IsStrictlyRightOf",
+      "RangeExtensions.DoesNotExtendRightOf",
+      "RangeExtensions.DoesNotExtendLeftOf",
+      "RangeExtensions.IsAdjacentTo",
+      "*RangeSet*.IsContainedBy"
+    ],
+    "heldBy": [
+      "ShapeMatrixParityTests",
+      "ContinuousMultirangeParityTests",
+      "RangeSetOperandTests"
+    ]
+  },
+  {
+    "id": "M14-range-against-set-reads-outer-elements",
+    "source": "docs/ranges.md#compare-a-range-with-a-set",
+    "quote": "A range compares with a set through the set's outer elements.",
+    "claim": "IsStrictlyLeftOf and DoesNotExtendLeftOf with a set operand are decided by the set's first element, IsStrictlyRightOf and DoesNotExtendRightOf by its last, and Contains by both, so a set with two or more elements answers as PostgreSQL does.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.IsStrictlyLeftOf",
+      "RangeExtensions.IsStrictlyRightOf",
+      "RangeExtensions.DoesNotExtendRightOf",
+      "RangeExtensions.DoesNotExtendLeftOf",
+      "RangeExtensions.Contains"
+    ],
+    "heldBy": [
+      "ShapeMatrixParityTests",
+      "ContinuousMultirangeParityTests",
+      "RangeSetOperandTests"
+    ]
+  },
+  {
+    "id": "M15-range-against-set-edges-not-converses",
+    "source": "docs/ranges.md#compare-a-range-with-a-set",
+    "quote": "`&<` and `&>` are not the set's methods turned around.",
+    "claim": "range.DoesNotExtendRightOf(set) compares upper bounds and differs from set.DoesNotExtendLeftOf(range), which compares lower bounds: [4,5) &< {[3,9)} is true and {[3,9)} &> [4,5) is false.",
+    "oracle": "claim",
+    "surfaces": [
+      "RangeExtensions.DoesNotExtendRightOf",
+      "*RangeSet*.DoesNotExtendLeftOf"
+    ],
+    "heldBy": [
+      "RangeSetOperandTests",
+      "ContinuousMultirangeParityTests"
+    ]
+  },
+  {
+    "id": "M16-range-against-empty-set",
+    "source": "docs/ranges.md#compare-a-range-with-a-set",
+    "quote": "With an empty set on either side, `IsStrictlyLeftOf`, `IsStrictlyRightOf`, `DoesNotExtendLeftOf`, `DoesNotExtendRightOf`, `Overlaps` and `IsAdjacentTo` return `false`.",
+    "claim": "A range Contains the empty set (the empty range included), and the positional predicates, Overlaps and IsAdjacentTo with an empty range or an empty set operand return false, as PostgreSQL does.",
+    "oracle": "claim",
+    "surfaces": [
+      "RangeExtensions.Contains",
+      "RangeExtensions.IsStrictlyLeftOf",
+      "RangeExtensions.IsAdjacentTo"
+    ],
+    "heldBy": [
+      "RangeSetOperandTests",
+      "ShapeMatrixParityTests",
+      "ContinuousMultirangeParityTests"
+    ]
+  },
+  {
+    "id": "M17-float64-length-may-be-infinite",
+    "source": "docs/ranges.md#measure-a-range",
+    "quote": "For `[double.MinValue, double.MaxValue]` that difference is larger than any `double`, so `Length` returns `double.PositiveInfinity`.",
+    "claim": "Float64Range.Length is End - Start for a finite range, 0 for the empty one, null when unbounded, and +Infinity for [MinValue, MaxValue].",
+    "oracle": "claim",
+    "surfaces": [
+      "Float64Range.Length"
+    ],
+    "heldBy": [
+      "Float64DomainTests"
+    ]
+  },
+  {
+    "id": "M18-rangeset-refuses-a-null-range",
+    "source": "docs/ranges.md#range-sets--multirange-support",
+    "quote": "A `null` range is not an empty range, so it isn't dropped. Creating a set from one throws `ArgumentException`, wherever it stands among the inputs.",
+    "claim": "For every range type of both libraries, RangeSet.From over an IEnumerable and over a span, and RangeSet.Create (the collection-expression builder), throw ArgumentException for a null range placed first, after a bounded range, after the empty range or after the infinite one; Union and Except called on a null range throw an ArgumentException too, where each built a set holding null.",
+    "oracle": "exception",
+    "surfaces": [
+      "*RangeSet*.From",
+      "*RangeSet*.From"
+    ],
+    "heldBy": [
+      "RangeSetNullContractTests"
+    ]
+  },
+  {
+    "id": "M19-one-range-set-type-per-range",
+    "source": "docs/ranges.md#range-sets--multirange-support",
+    "quote": "Every range type has a range set type of its own, which holds several ranges as one value: `Int32RangeSet` for `Int32Range`, `DateRangeSet` for `DateRange`, and so on.",
+    "claim": "Every range type the two libraries export names exactly one range set type through IRangeSetProducer; that type is sealed, not generic, named <Range>Set, declared beside its range, implements IRangeSet over the range and its element and IRangeSetFactory over itself, and no two ranges share one. Its Empty and Infinite are single instances, and an operation that changes nothing returns the operand it was given.",
+    "oracle": "claim",
+    "surfaces": [
+      "*RangeSet.From",
+      "*RangeSet.Empty",
+      "*RangeSet.Infinite",
+      "IRangeSetOperations.Empty",
+      "IRangeSetOperations.Infinite",
+      "IRangeSetFactory.From"
+    ],
+    "heldBy": [
+      "RangeSetFamilyContractTests"
+    ]
+  },
+  {
+    "id": "M20-set-type-with-no-type-argument",
+    "source": "docs/ranges.md#union-of-two-ranges",
+    "quote": "`Union` returns a range set that holds every value of both ranges. For two `Int32Range`s that is an `Int32RangeSet`, and you write no type argument to get it.",
+    "claim": "a.Union(b) and a.Except(b) on a range or one of its sealed variants compile with no type argument and are typed as the range's own set type; RangeAgg() and RangeIntersectAgg() over a sequence of sets infer the set type from the source.",
+    "oracle": "claim",
+    "surfaces": [
+      "RangeExtensions.Union",
+      "RangeExtensions.Except",
+      "RangeAggregateExtensions.RangeAgg",
+      "RangeAggregateExtensions.RangeIntersectAgg"
+    ],
+    "heldBy": [
+      "RangeSetGenericCodeTests"
+    ]
+  },
+  {
+    "id": "M21-generic-code-over-a-range-set",
+    "source": "docs/ranges.md#write-code-that-works-for-any-range-set",
+    "quote": "`Free` builds a `DateRangeSet` from a `DateRangeSet` and a `DateRange`, and an `InstantRangeSet` from the NodaTime types. You name the three type arguments when you call it, because C# doesn't infer a type argument from a constraint. `IsOpenEnded` and `Either` need none.",
+    "claim": "The three helpers the page shows compile as written: a method generic over TSet, TRange and T constrained on IRangeSetFactory and IRangeSet builds the set type from a set and a range; one taking IRangeSet<TRange, T> infers both type arguments from a set; one constrained on IRangeSetOperations<TSet> infers the set type; and IRangeSetProducer on the range's constraints gives two ranges their set.",
+    "oracle": "claim",
+    "surfaces": [
+      "IRangeSetFactory.Gaps",
+      "IRangeSet.IsUnboundedStart",
+      "IRangeSet.IsUnboundedEnd",
+      "IRangeSetOperations.Union"
+    ],
+    "heldBy": [
+      "RangeSetGenericCodeTests"
+    ]
+  },
+  {
+    "id": "M22-set-operations-refuse-a-null",
+    "source": "docs/ranges.md#range-sets--multirange-support",
+    "quote": "A set's `Union`, `Intersect`, `Except` and `Gaps(window)`, and its operators `|`, `&` and `-`, throw `ArgumentNullException` for a `null` range or set you pass.",
+    "claim": "For every range set type of both libraries, every instance member that takes a range or a set and returns a set throws ArgumentNullException naming its parameter for a null operand, and every operator returning a set does for a null on either side, naming the first null.",
+    "oracle": "exception",
+    "surfaces": [
+      "*RangeSet*.Union",
+      "*RangeSet*.Intersect",
+      "*RangeSet*.Except",
+      "*RangeSet*.Gaps"
+    ],
+    "heldBy": [
+      "RangeNullValueContractTests"
+    ]
+  },
+  {
+    "id": "R01-createfinite-degenerate-is-empty",
+    "source": "docs/ranges.md#create-a-range",
+    "quote": "**An impossible range comes back empty.** `CreateFinite()` returns `Empty` when the bounds form an empty or inverted interval. Examples are `start > end`, or equal bounds that are both exclusive.",
+    "claim": "For every range type, CreateFinite with start > end, or equal bounds with any exclusive side (continuous), or exclusive bounds one step apart (discrete), returns the Empty variant.",
+    "oracle": "claim",
+    "surfaces": [
+      "*Range.CreateFinite",
+      "*Range.Empty",
+      "IRangeFactory.CreateFinite",
+      "IRangeFactory.CreateUnboundedStart",
+      "IRangeFactory.CreateUnboundedEnd",
+      "IRangeFactory.Empty",
+      "IRangeFactory.Infinite",
+      "*Range+EmptyRange..ctor",
+      "*Range+Infinity..ctor",
+      "*Range+UnboundedStart..ctor",
+      "*Range+UnboundedEnd..ctor"
+    ],
+    "heldBy": [
+      "RangeShapePredicateTests",
+      "TimeRangeTests",
+      "InstantRangeTests",
+      "LocalDateRangeTests",
+      "YearMonthRangeTests",
+      "LocalDateTimeRangeTests"
+    ]
+  },
+  {
+    "id": "R02-default-inclusiveness",
+    "source": "docs/ranges.md#create-a-range",
+    "quote": "Discrete types, whose values have a next value (integers and dates), include both bounds. Continuous types include the start and exclude the end.",
+    "claim": "CreateFinite(a,b) on Int32/Int64/Date/LocalDate/YearMonth ranges is [a,b]; on Decimal/DateTime/DateTimeOffset/Time/LocalDateTime/Instant ranges it is [a,b) and Contains(b) is false.",
+    "oracle": "claim",
+    "surfaces": [
+      "*Range.CreateFinite",
+      "RangeExtensions.Contains",
+      "RangeExtensions.UpperBoundInclusive",
+      "*Range+Finite.StartInclusive",
+      "*Range+Finite.EndInclusive",
+      "*Range+UnboundedStart.EndInclusive",
+      "*Range+UnboundedEnd.StartInclusive",
+      "IFiniteRange.StartInclusive",
+      "IFiniteRange.EndInclusive",
+      "IUnboundedStartRange.EndInclusive",
+      "IUnboundedEndRange.StartInclusive"
+    ],
+    "heldBy": [
+      "RangeParseFormatTests",
+      "RangeBoundAccessorTests",
+      "TimeRangeTests",
+      "InstantRangeTests",
+      "LocalDateRangeTests",
+      "YearMonthRangeTests",
+      "LocalDateTimeRangeTests"
+    ]
+  },
+  {
+    "id": "R04-deconstruction-forms",
+    "source": "docs/ranges.md#pattern-matching",
+    "quote": "Every shape that carries a bound also deconstructs into exactly what its constructor takes. So positional patterns and deconstruction work on all of them: - **A discrete type's `Finite`** gives `(start, end)`, both inclusive. That is its canonical form. - **A continuous type's `Finite`** gives `(start, end, startInclusive, endInclusive)`.",
+    "claim": "Deconstructing a discrete Finite yields (start,end) that passed to CreateFinite rebuilds an equal range; a continuous Finite yields four values that rebuild an equal range; unbounded variants deconstruct into their constructor arguments.",
+    "oracle": "metamorphic",
+    "surfaces": [
+      "*Range+Finite.Deconstruct",
+      "*Range+UnboundedStart.Deconstruct",
+      "*Range+UnboundedEnd.Deconstruct",
+      "*Range.CreateFinite",
+      "*Range.CreateUnboundedStart",
+      "*Range.CreateUnboundedEnd"
+    ],
+    "heldBy": [
+      "RangeDeconstructTests",
+      "VariantDeconstructContractTests",
+      "NodaTimeDeconstructTests"
+    ]
+  },
+  {
+    "id": "R05-empty-contained-by-everything",
+    "source": "docs/ranges.md#check-containment",
+    "quote": "The empty range is contained by every range, including itself. That is the vacuous reading of \"every value of the inner range is also in the outer one\", and it matches PostgreSQL's `@>`.",
+    "claim": "For every range shape S, S.Contains(Empty) is true (Empty included) and Empty.Contains(S) is false for non-empty S, matching PostgreSQL's @>.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Contains",
+      "RangeExtensions.IsContainedBy",
+      "*Range.Empty"
+    ],
+    "heldBy": [
+      "RangeContainsTests",
+      "ShapeMatrixParityTests",
+      "SmallModelOracleTests",
+      "RangeContainedByTests",
+      "DifferentialFuzzParityTests"
+    ]
+  },
+  {
+    "id": "R06-empty-overlaps-nothing",
+    "source": "docs/ranges.md#check-containment",
+    "quote": "**Containment and overlap differ for the empty range.** `sprint.Overlaps(DateRange.Empty)` is `false`, because overlap needs a shared value, and the empty range has none.",
+    "claim": "For every range shape S, S.Overlaps(Empty) and Empty.Overlaps(S) are false, while Overlaps is true exactly when some value is in both.",
+    "oracle": "metamorphic",
+    "surfaces": [
+      "RangeExtensions.Overlaps",
+      "*Range.Empty"
+    ],
+    "heldBy": [
+      "RangeOverlapsTests",
+      "ShapeMatrixParityTests",
+      "SmallModelOracleTests",
+      "DifferentialFuzzParityTests"
+    ]
+  },
+  {
+    "id": "R07-adjacency-definition",
+    "source": "docs/ranges.md#check-adjacency",
+    "quote": "Two ranges are adjacent when they touch with no gap and no overlap. Their union would be a single range.",
+    "claim": "a.IsAdjacentTo(b) is true iff a and b do not overlap and a.Union(b) has exactly one element; discrete neighbours one step apart and continuous ranges touching with complementary inclusiveness are adjacent.",
+    "oracle": "metamorphic",
+    "surfaces": [
+      "RangeExtensions.IsAdjacentTo",
+      "RangeExtensions.Union",
+      "RangeExtensions.Overlaps"
+    ],
+    "heldBy": [
+      "RangeIsAdjacentTests",
+      "ShapeMatrixParityTests",
+      "SmallModelOracleTests",
+      "RangeUnionTests"
+    ]
+  },
+  {
+    "id": "R08-adjacency-symmetric-unbounded",
+    "source": "docs/ranges.md#check-adjacency",
+    "quote": "An unbounded range is adjacent on its bounded edge. The relation is symmetric: the shape of the range you call it on doesn't change the result. This matches PostgreSQL's `-|-`:",
+    "claim": "For every ordered pair of shapes, a.IsAdjacentTo(b) == b.IsAdjacentTo(a); (-∞,0] is adjacent to [1,+∞) and to [1,3]; Empty and Infinite are adjacent to nothing; two ranges unbounded at the same end are never adjacent.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.IsAdjacentTo"
+    ],
+    "heldBy": [
+      "RangeIsAdjacentTests",
+      "ShapeMatrixParityTests",
+      "ExecutedQueryTests"
+    ]
+  },
+  {
+    "id": "R10-length-convention",
+    "source": "docs/ranges.md#measure-a-range",
+    "quote": "A discrete range counts its values, including both bounds. A continuous range measures the span between its bounds.",
+    "claim": "Length of a discrete Finite equals its Values().Count() (DateRange in days, int ranges as long), and of a continuous Finite equals End - Start regardless of inclusiveness; Empty.Length is 0 and Length of UnboundedStart, UnboundedEnd and Infinite is null for every type.",
+    "oracle": "metamorphic",
+    "surfaces": [
+      "*Range.Length",
+      "*Range.Values",
+      "*Range.Empty",
+      "*Range.Infinite"
+    ],
+    "heldBy": [
+      "RangeLengthTests",
+      "NodaTimeLengthAndBridgeTests"
+    ]
+  },
+  {
+    "id": "R11-values-enumerates-contents",
+    "source": "docs/ranges.md#list-the-values-of-a-discrete-range",
+    "quote": "A discrete range can list the values it contains with `Values()`.",
+    "claim": "For a discrete Finite range, Values() yields exactly the values v with Contains(v) true, ascending, including both bounds, and terminates at the domain maximum; Empty yields nothing; Values() on an unbounded shape throws NotSupportedException at the call, before any enumeration.",
+    "oracle": "metamorphic",
+    "surfaces": [
+      "*Range.Values",
+      "RangeExtensions.Contains"
+    ],
+    "heldBy": [
+      "RangeValuesAndClampTests",
+      "NodaTimeLengthAndBridgeTests",
+      "YearMonthRangeTests"
+    ]
+  },
+  {
+    "id": "R12-clamp-unbounded-side-never-constrains",
+    "source": "docs/ranges.md#clamp-a-value-into-a-range",
+    "quote": "**An unbounded side never constrains.** Clamping into `(-∞, 10]` only ever pulls a value down.",
+    "claim": "Clamp returns the value unchanged when Contains(value), the nearest bound otherwise, the value itself for Infinite, and never moves a value across an unbounded side; the result is always contained (discrete); Clamp on Empty returns null.",
+    "oracle": "metamorphic",
+    "surfaces": [
+      "RangeExtensions.Clamp",
+      "RangeExtensions.Contains",
+      "*Range.Empty"
+    ],
+    "heldBy": [
+      "RangeValuesAndClampTests",
+      "SmallModelOracleTests",
+      "NodaTimeLengthAndBridgeTests"
+    ]
+  },
+  {
+    "id": "R13-strictly-left-shared-point",
+    "source": "docs/ranges.md#compare-positions",
+    "quote": "Two ranges that share a value are not strictly left or right of each other.",
+    "claim": "IsStrictlyLeftOf is true iff every value of the receiver is below every value of the operand (touching with complementary inclusiveness counts); IsStrictlyRightOf is its mirror; both match PostgreSQL << and >> for every shape pair; DoesNotExtendRightOf compares upper bounds and DoesNotExtendLeftOf lower bounds, matching &< and &> for every ordered shape pair.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.IsStrictlyLeftOf",
+      "RangeExtensions.IsStrictlyRightOf",
+      "RangeExtensions.DoesNotExtendRightOf",
+      "RangeExtensions.DoesNotExtendLeftOf"
+    ],
+    "heldBy": [
+      "RangeStrictlyLeftOrRightOfTests",
+      "ShapeMatrixParityTests",
+      "SmallModelOracleTests",
+      "ExecutedQueryTests",
+      "RangeDoesNotExtendLeftOfTests",
+      "RangeDoesNotExtendRightOfTests",
+      "DifferentialFuzzParityTests"
+    ]
+  },
+  {
+    "id": "R14-bound-accessors-null-semantics",
+    "source": "docs/ranges.md#read-the-bounds",
+    "quote": "The shapes only have `Start` and `End` properties where that bound exists. The bound methods give you the same information on every shape, as `T?`, with `null` for a missing bound. That is exactly how PostgreSQL returns `NULL`.",
+    "claim": "LowerBound()/UpperBound() return the bound where the shape has one and null for an unbounded side or Empty; LowerBoundInclusive()/UpperBoundInclusive() are false for Empty, Infinite and unbounded sides, matching lower/upper/lower_inc/upper_inc; on a RangeSet the accessors report the first element's lower and the last element's upper bound, null/false for the empty set.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.LowerBound",
+      "RangeExtensions.UpperBound",
+      "RangeExtensions.LowerBoundInclusive",
+      "RangeExtensions.UpperBoundInclusive",
+      "*RangeSet*.LowerBound",
+      "*RangeSet*.UpperBound",
+      "*Range+Finite.Start",
+      "*Range+Finite.End",
+      "*Range+UnboundedStart.End",
+      "*Range+UnboundedEnd.Start",
+      "IFiniteRange.Start",
+      "IFiniteRange.End",
+      "IUnboundedStartRange.End",
+      "IUnboundedEndRange.Start",
+      "*RangeSet*.LowerBoundInclusive",
+      "*RangeSet*.UpperBoundInclusive"
+    ],
+    "heldBy": [
+      "RangeBoundAccessorTests",
+      "SmallModelOracleTests",
+      "ExecutedQueryTests",
+      "InstantRangeTests",
+      "LocalDateRangeTests"
+    ]
+  },
+  {
+    "id": "R15-intersect-single-range",
+    "source": "docs/ranges.md#intersect-two-ranges",
+    "quote": "The intersection of two ranges is always a single range, so `Intersect` returns the range type itself. An `Empty` result really means that the two ranges have no value in common.",
+    "claim": "For every shape pair, a.Intersect(b) contains exactly the values in both, is Empty when they share none, and equals PostgreSQL's `*`.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Intersect"
+    ],
+    "heldBy": [
+      "RangeIntersectTests",
+      "ShapeMatrixParityTests",
+      "SmallModelOracleTests",
+      "ExecutedQueryTests",
+      "DifferentialFuzzParityTests"
+    ]
+  },
+  {
+    "id": "R16-union-merge-or-two-elements",
+    "source": "docs/ranges.md#union-of-two-ranges",
+    "quote": "- **Ranges that overlap or are adjacent** give a set with one merged range. - **Ranges with a gap between them** give a set with both. The union of two separate ranges really is two ranges, and the result type says so.",
+    "claim": "a.Union(b) is a one-element RangeSet when a and b overlap or are adjacent and a two-element set otherwise, containing exactly the values of either, and equals PostgreSQL's multirange `+`; UnboundedEnd ∪ overlapping Finite is one UnboundedEnd element and UnboundedStart ∪ overlapping UnboundedEnd is RangeSet.Infinite.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Union",
+      "*RangeSet*.Count",
+      "*RangeSet*.Infinite"
+    ],
+    "heldBy": [
+      "RangeUnionTests",
+      "ShapeMatrixParityTests",
+      "SmallModelOracleTests",
+      "DifferentialFuzzParityTests"
+    ]
+  },
+  {
+    "id": "R17-except-cardinality",
+    "source": "docs/ranges.md#subtract-one-range-from-another",
+    "quote": "`Except` removes from the range you call it on every value it shares with `other`. You get a range set, and its number of elements tells you what happened.",
+    "claim": "a.Except(b) has 0 elements when b contains a, 2 when b is strictly interior to a, and 1 otherwise, holding exactly the values of a not in b, and equals PostgreSQL's multirange `-`; for every value v exactly one of a.Except(b).Contains(v) and (b.Contains(v) || !a.Contains(v)) holds, with a continuous cut flipping inclusiveness at the boundary.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Except",
+      "*RangeSet*.Count",
+      "*RangeSet*.Contains"
+    ],
+    "heldBy": [
+      "RangeExceptTests",
+      "ShapeMatrixParityTests",
+      "SmallModelOracleTests",
+      "ContinuousMultirangeParityTests",
+      "DifferentialFuzzParityTests"
+    ]
+  },
+  {
+    "id": "R18-merge-covers-gap",
+    "source": "docs/ranges.md#cover-two-ranges-and-the-gap-between-them",
+    "quote": "Unlike `Union`, the result also covers any gap between two separate ranges.",
+    "claim": "a.Merge(b) is the smallest single range containing both, so a.Merge(b).Contains(v) for every v in a or b or between them, matching PostgreSQL's range_merge; RangeSet.Merge() spans the whole set (Empty for the empty set, the element for a singleton); a.Merge(Empty) equals a and UnboundedStart.Merge(UnboundedEnd) is Infinite even when disjoint.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Merge",
+      "*RangeSet*.Merge",
+      "*Range.Empty",
+      "*Range.Infinite"
+    ],
+    "heldBy": [
+      "RangeMergeSpanTests",
+      "ShapeMatrixParityTests",
+      "ExecutedQueryTests",
+      "LocalDateRangeTests",
+      "DifferentialFuzzParityTests"
+    ]
+  },
+  {
+    "id": "R19-aggregates-in-memory",
+    "source": "docs/ranges.md#aggregate-a-sequence-of-ranges",
+    "quote": "`RangeAgg()` and `RangeIntersectAgg()` combine a sequence of ranges. They are the in-memory versions of PostgreSQL's `range_agg` and `range_intersect_agg`:",
+    "claim": "RangeAgg of a sequence equals RangeSet.From of it (normalized, empties dropped) and RangeIntersectAgg equals the fold of Intersect (null for an empty source, Empty for disjoint inputs, Infinity neutral), each agreeing with PostgreSQL over every subset of inputs.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeAggregateExtensions.RangeAgg",
+      "RangeAggregateExtensions.RangeIntersectAgg",
+      "NodaTimeRangeAggregateExtensions.RangeAgg",
+      "NodaTimeRangeAggregateExtensions.RangeIntersectAgg"
+    ],
+    "heldBy": [
+      "RangeAggregateTests",
+      "RangeAggregateParityTests",
+      "NodaTimeRangeSetTests",
+      "YearMonthRangeTests",
+      "TimeRangeTests"
+    ]
+  },
+  {
+    "id": "R26-gap-between-two-ranges",
+    "source": "docs/ranges.md#find-the-gap-between-two-ranges",
+    "quote": "So the two ranges and their gap together make up exactly `a.Merge(b)`.",
+    "claim": "For every pair of ranges, a.Gap(b) is one range, equal to b.Gap(a), sharing no value with either operand, and a ∪ a.Gap(b) ∪ b holds exactly the values of a.Merge(b); in PostgreSQL the same as range_merge(multirange(range_merge(a,b)) - multirange(a) - multirange(b)).",
+    "oracle": "metamorphic",
+    "surfaces": [
+      "RangeExtensions.Gap",
+      "RangeExtensions.Merge"
+    ],
+    "heldBy": [
+      "RangeGapTests",
+      "SmallModelOracleTests",
+      "DomainParityOracleTests",
+      "RangeSetLiftParityTests",
+      "ShapeMatrixParityTests"
+    ]
+  },
+  {
+    "id": "R26-range-order-is-postgres-order",
+    "source": "docs/ranges.md#sort-ranges",
+    "quote": "The empty range sorts first. Every other range sorts by its lower bound, then by its upper bound.",
+    "claim": "For every range type and every ordered pair of shapes built from two values with every inclusivity, CompareTo gives the sign PostgreSQL's <, = and > give, and sorting the list gives the order ORDER BY gives.",
+    "oracle": "differential",
+    "surfaces": [
+      "*Range.CompareTo"
+    ],
+    "heldBy": [
+      "RangeOrderParityTests",
+      "RangeCompareToTests",
+      "NodaTimeRangeOrderTests"
+    ]
+  },
+  {
+    "id": "R27-gap-empty-when-touching",
+    "source": "docs/ranges.md#find-the-gap-between-two-ranges",
+    "quote": "`Gap` returns `Empty` when the ranges overlap or are adjacent, and when either of them is empty.",
+    "claim": "a.Gap(b) is Empty exactly when a and b overlap, are adjacent, or either is empty; otherwise it is non-empty, with each bound the opposite inclusiveness of the operand bound it meets.",
+    "oracle": "claim",
+    "surfaces": [
+      "RangeExtensions.Gap",
+      "RangeExtensions.Overlaps",
+      "RangeExtensions.IsAdjacentTo"
+    ],
+    "heldBy": [
+      "RangeGapTests",
+      "SmallModelOracleTests",
+      "DomainParityOracleTests"
+    ]
+  },
+  {
+    "id": "R27-range-order-zero-is-equals",
+    "source": "docs/ranges.md#sort-ranges",
+    "quote": "`CompareTo` returns 0 exactly when the two ranges are equal, so a `SortedSet` keeps every distinct range.",
+    "claim": "For every pair of ranges, CompareTo returns 0 exactly when Equals returns true (including equal values spelled differently, such as two offsets of one instant or 1.0 and 1.00), the order is antisymmetric and transitive, and a SortedSet built from the ranges holds every distinct one.",
+    "oracle": "metamorphic",
+    "surfaces": [
+      "*Range.CompareTo",
+      "*Range.Equals"
+    ],
+    "heldBy": [
+      "RangeCompareToTests",
+      "RangeOrderParityTests",
+      "NodaTimeRangeOrderTests"
+    ]
+  },
+  {
+    "id": "R28-range-order-null-first",
+    "source": "docs/ranges.md#sort-ranges",
+    "quote": "`null` sorts before every range.",
+    "claim": "CompareTo(null) is positive for every range and every RangeSet, and the default comparer sorts a null range first.",
+    "oracle": "claim",
+    "surfaces": [
+      "*Range.CompareTo",
+      "*RangeSet*.CompareTo"
+    ],
+    "heldBy": [
+      "RangeCompareToTests",
+      "NodaTimeRangeOrderTests"
+    ]
+  },
+  {
+    "id": "R28-shift-and-expand-keep-shape",
+    "source": "docs/ranges.md#move-or-widen-a-range",
+    "quote": "`Shift` moves a range, and `Expand` grows it on both sides. Both keep the shape and the inclusiveness of each bound, unless the move leaves nothing between the bounds:",
+    "claim": "For every range type, shape and inclusivity, unless the moved bounds meet or cross and the result is Empty, r.Shift(d) is r with both finite bounds moved by d and r.Expand(a) is r with the lower bound moved by -a and the upper by +a, each keeping its inclusiveness; Empty and Infinite come back unchanged and an unbounded side stays unbounded; r.Shift(d).Shift(-d) == r for an exact step, Expand(a) contains r for a >= 0, Expand(a) is the hull of Shift(-a) and Shift(a), and Expand(-a) their intersection. A DateTimeRange bound keeps its own DateTimeKind and a DateTimeOffsetRange bound its own offset through Shift, Expand and every Split piece. Where a move would land a finite bound on a value standing for infinity it throws instead (R44), so the round trip holds wherever the move succeeds.",
+    "oracle": "metamorphic",
+    "surfaces": [
+      "*Range.Shift",
+      "*Range.Expand"
+    ],
+    "heldBy": [
+      "RangeArithmeticOracleTests",
+      "RangeShiftExpandTests",
+      "NodaTimeShiftExpandTests"
+    ]
+  },
+  {
+    "id": "R29-aggregates-over-sets",
+    "source": "docs/ranges.md#aggregate-a-sequence-of-ranges",
+    "quote": "Both also take a sequence of sets, as PostgreSQL's aggregates also take multiranges:",
+    "claim": "RangeAgg over a sequence of sets is the union of every set and RangeIntersectAgg is the fold of Intersect (null for an empty source, the empty set when an input is empty, the infinite set neutral), for core and NodaTime types, in either input order, each agreeing with range_agg(anymultirange) and range_intersect_agg(anymultirange) over every subset of eight sets.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeAggregateExtensions.RangeAgg",
+      "RangeAggregateExtensions.RangeIntersectAgg"
+    ],
+    "heldBy": [
+      "RangeAggregateParityTests",
+      "RangeAggregateTests",
+      "NodaTimeRangeSetTests"
+    ]
+  },
+  {
+    "id": "R29-expand-shrinks-to-empty",
+    "source": "docs/ranges.md#move-or-widen-a-range",
+    "quote": "`Expand` with a negative amount moves the bounds inward, and bounds that cross make the empty range, as `CreateFinite` does.",
+    "claim": "r.Expand(-a) for a > 0 moves both bounds inward and returns Empty once they cross or meet without both being inclusive.",
+    "oracle": "claim",
+    "surfaces": [
+      "*Range.Expand",
+      "*Range.CreateFinite"
+    ],
+    "heldBy": [
+      "RangeArithmeticOracleTests",
+      "RangeShiftExpandTests"
+    ]
+  },
+  {
+    "id": "R30-set-intersect-agg-empty-input",
+    "source": "docs/ranges.md#aggregate-a-sequence-of-ranges",
+    "quote": "An empty set among the inputs makes it the empty set.",
+    "claim": "RangeIntersectAgg over sets returns RangeSet.Empty when any input is the empty set, wherever it appears in the sequence, as range_intersect_agg does.",
+    "oracle": "claim",
+    "surfaces": [
+      "RangeAggregateExtensions.RangeIntersectAgg"
+    ],
+    "heldBy": [
+      "RangeAggregateTests",
+      "RangeAggregateParityTests"
+    ]
+  },
+  {
+    "id": "R30-shift-overflow-throws",
+    "source": "docs/ranges.md#move-or-widen-a-range",
+    "quote": "`Shift` and `Expand` throw `OverflowException` when a bound would leave the element type, such as past `int.MaxValue` or `DateOnly.MaxValue`. They never wrap around.",
+    "claim": "For every range type, Shift or Expand moving a finite bound past the element type's least or greatest value throws OverflowException, a TimeRange bound moved past either end of the day included, and moving away from the extreme, or an unbounded side, does not throw; on the temporal types a bound already at an extreme stands for infinity and stays (R42).",
+    "oracle": "exception",
+    "surfaces": [
+      "*Range.Shift",
+      "*Range.Expand"
+    ],
+    "heldBy": [
+      "RangeArithmeticOracleTests",
+      "RangeShiftExpandTests",
+      "NodaTimeShiftExpandTests"
+    ]
+  },
+  {
+    "id": "R31-shift-by-months-follows-calendar",
+    "source": "docs/ranges.md#move-or-widen-a-range",
+    "quote": "A `LocalDateRange` moves the day after its last day, as PostgreSQL stores a `daterange`, so a whole month moves to a whole month: `LocalDateRange.Month(2026, 2).Shift(Period.FromMonths(1))` is `LocalDateRange.Month(2026, 3)`, and moving it back gives February again.",
+    "claim": "LocalDateRange.Shift and Expand by a period of months move the upper bound as its exclusive end and step back a day, so Month(y, m).Shift(P1M) is Month(y, m + 1), Quarter(y, q).Shift(P3M) the next quarter and Year(y).Shift(P1Y) the next year, for every month of a leap and a non-leap year, and the shift back restores the range, as PostgreSQL moves the daterange [first, next first) and LocalDateTimeRange moves [first, next first); a start on the 31st still clips to the shorter month; YearMonthRange.Quarter(y, q).Shift(3) is the next quarter; a period with a time part throws ArgumentException. Because the start and the day after the end clip separately, a short range ending on the 28th to 31st can shift to Empty, as PostgreSQL's daterange and LocalDateTimeRange do: [2024-02-28,2024-02-28] by P1Y, [2024-03-30,2024-03-30] and [2024-01-29,2024-01-29] by P1M, [2023-12-30,2023-12-30] by P-1M (#259).",
+    "oracle": "claim",
+    "surfaces": [
+      "LocalDateRange.Shift",
+      "LocalDateRange.Expand",
+      "LocalDateTimeRange.Shift",
+      "YearMonthRange.Shift"
+    ],
+    "heldBy": [
+      "NodaTimeShiftExpandTests",
+      "CalendarShiftAgreementTests"
+    ]
+  },
+  {
+    "id": "R32-calendar-factories",
+    "source": "docs/ranges.md#create-a-month-a-quarter-a-year-or-a-week",
+    "quote": "Each factory takes either the numbers of the period or any day inside it.",
+    "claim": "DateRange and LocalDateRange Month, Quarter, Year and IsoWeek, and YearMonthRange Quarter and Year, return the closed range from the period's first day (or month) to its last; the overload taking a day returns the period holding it; months and quarters partition their year, and the two packages return the same days for every date.",
+    "oracle": "differential",
+    "surfaces": [
+      "DateRange.Month",
+      "DateRange.Quarter",
+      "DateRange.Year",
+      "DateRange.IsoWeek",
+      "LocalDateRange.Month",
+      "LocalDateRange.Quarter",
+      "LocalDateRange.Year",
+      "LocalDateRange.IsoWeek",
+      "YearMonthRange.Quarter",
+      "YearMonthRange.Year"
+    ],
+    "heldBy": [
+      "CalendarRangeParityTests",
+      "CalendarRangeTests",
+      "NodaTimeCalendarRangeTests"
+    ]
+  },
+  {
+    "id": "R32-union-closed-at-construction",
+    "source": "docs/ranges.md#the-compiler-checks-that-your-switch-is-complete",
+    "quote": "A type built with reflection, or in a language that doesn't read the mark, still can't become a sixth shape: constructing it throws (`InvalidOperationException`).",
+    "claim": "For every range union, constructing a type derived from it outside the union — chaining to the copy constructor as a derived record does — throws InvalidOperationException naming the union, while a `with` on each of the five variants still yields an equal value of the same variant.",
+    "oracle": "exception",
+    "surfaces": [
+      "*Range.Empty",
+      "*Range.Infinite",
+      "*Range.CreateFinite",
+      "*Range.CreateUnboundedStart",
+      "*Range.CreateUnboundedEnd"
+    ],
+    "heldBy": [
+      "ClosedUnionContractTests"
+    ]
+  },
+  {
+    "id": "R33-iso-weeks-only",
+    "source": "docs/ranges.md#create-a-month-a-quarter-a-year-or-a-week",
+    "quote": "A week starts on Monday, and week 1 is the week that holds the year's first Thursday. The current culture's first day of the week plays no part, the same way it plays no part in a literal.",
+    "claim": "IsoWeek returns Monday to Sunday, numbered by ISO 8601 week-year as .NET's ISOWeek and NodaTime's WeekYearRules.Iso number it, under every current culture whatever its first day of the week.",
+    "oracle": "differential",
+    "surfaces": [
+      "DateRange.IsoWeek",
+      "LocalDateRange.IsoWeek"
+    ],
+    "heldBy": [
+      "CalendarRangeParityTests",
+      "CalendarRangeTests",
+      "NodaTimeCalendarRangeTests"
+    ]
+  },
+  {
+    "id": "R34-calendar-out-of-range-throws",
+    "source": "docs/ranges.md#create-a-month-a-quarter-a-year-or-a-week",
+    "quote": "A month outside 1 to 12, a quarter outside 1 to 4, or a week past the last of its week-year throws `ArgumentOutOfRangeException`. So does a week that runs past the last date the type can hold, such as week 52 of 9999.",
+    "claim": "Month(y, 13), Quarter(y, 0) and Quarter(y, 5), IsoWeek(y, 0) and IsoWeek(y, n+1) for a week-year of n weeks, and a week running past the type's last or before its first date throw ArgumentOutOfRangeException in both packages, never return another period.",
+    "oracle": "exception",
+    "surfaces": [
+      "DateRange.Month",
+      "DateRange.Quarter",
+      "DateRange.IsoWeek",
+      "LocalDateRange.IsoWeek",
+      "LocalDateRange.Quarter",
+      "YearMonthRange.Quarter"
+    ],
+    "heldBy": [
+      "CalendarRangeParityTests",
+      "CalendarRangeTests",
+      "NodaTimeCalendarRangeTests"
+    ]
+  },
+  {
+    "id": "R35-split-pieces-are-the-range",
+    "source": "docs/ranges.md#split-a-range-into-pieces",
+    "quote": "The pieces are adjacent and hold exactly the values of the range. So `DateRangeSet.From(contract.Split(DateRange.Month))` is `{contract}` again.",
+    "claim": "For every range type, bounded shape, inclusivity and positive step, RangeSet.From(range.Split(step)) equals RangeSet.From([range]); consecutive pieces are adjacent and strictly ordered; none is empty; piece i starts i steps from the range's start; the last is at most one step long and keeps the range's upper bound; the same holds for the calendar split, whose inner pieces are whole periods, and DateRange and LocalDateRange give the same pieces. A LocalDateTimeRange split by a period whose nanosecond count times n leaves long still reaches the range's end, one step per piece (#255).",
+    "oracle": "metamorphic",
+    "surfaces": [
+      "*Range.Split"
+    ],
+    "heldBy": [
+      "RangeSplitOracleTests",
+      "RangeSplitTests",
+      "NodaTimeSplitTests"
+    ]
+  },
+  {
+    "id": "R36-split-continuous-half-open",
+    "source": "docs/ranges.md#split-a-range-into-pieces",
+    "quote": "The last piece keeps the range's own end, so `[0,10]` split by 5 is `[0,5) [5,10]`.",
+    "claim": "On a continuous range every piece but the last is half-open at its boundary, and the last takes the range's upper bound with its inclusiveness, so a closed range never ends in a single-point piece.",
+    "oracle": "claim",
+    "surfaces": [
+      "DecimalRange.Split",
+      "DateTimeRange.Split",
+      "TimeRange.Split",
+      "InstantRange.Split"
+    ],
+    "heldBy": [
+      "RangeSplitOracleTests",
+      "RangeSplitTests"
+    ]
+  },
+  {
+    "id": "R37-split-by-calendar-period",
+    "source": "docs/ranges.md#split-a-range-into-pieces",
+    "quote": "The function must return a bounded range that holds the day it was given, or `Split` throws `ArgumentException`.",
+    "claim": "range.Split(period) cuts at the end of the period holding each piece's first value, for the calendar factories and any function; a function returning a range that is unbounded or does not hold the value it was given throws ArgumentException.",
+    "oracle": "exception",
+    "surfaces": [
+      "DateRange.Split",
+      "LocalDateRange.Split",
+      "YearMonthRange.Split"
+    ],
+    "heldBy": [
+      "RangeSplitOracleTests",
+      "RangeSplitTests",
+      "NodaTimeSplitTests"
+    ]
+  },
+  {
+    "id": "R38-split-errors-at-the-call",
+    "source": "docs/ranges.md#split-a-range-into-pieces",
+    "quote": "An unbounded range throws `NotSupportedException`. A step of zero or less throws `ArgumentOutOfRangeException`. So does a step too small to move the start, such as `0.5m` near `decimal.MaxValue`.",
+    "claim": "Split and Values(step) on an unbounded or infinite range throw NotSupportedException, and with a step of zero or less (or a Period with a negative unit, or a step that does not move the start at the element type's precision) throw ArgumentOutOfRangeException, at the call rather than at the first MoveNext; Empty yields nothing; a range ending at the domain's maximum splits without overflowing.",
+    "oracle": "exception",
+    "surfaces": [
+      "*Range.Split",
+      "*Range.Values"
+    ],
+    "heldBy": [
+      "RangeSplitOracleTests",
+      "RangeSplitTests",
+      "NodaTimeSplitTests"
+    ]
+  },
+  {
+    "id": "R39-values-step",
+    "source": "docs/ranges.md#list-the-values-of-a-discrete-range",
+    "quote": "`Int32Range.CreateFinite(1, 10).Values(3)` gives 1, 4, 7, 10.",
+    "claim": "On every discrete range type, Values(step) yields every k-th value of Values() for a grid step k, and a Period or month step counts from the start. This holds from a start half the domain below zero with a step a third of its width, where n × step overflows before start + n × step does (#219).",
+    "oracle": "metamorphic",
+    "surfaces": [
+      "*Range.Values"
+    ],
+    "heldBy": [
+      "RangeSplitOracleTests",
+      "RangeSplitTests",
+      "NodaTimeSplitTests"
+    ]
+  },
+  {
+    "id": "R40-float64-shift-is-ieee-addition",
+    "source": "docs/ranges.md#move-or-widen-a-range",
+    "quote": "**A `Float64Range` or `Float32Range` moves by IEEE addition.** Each moved bound is rounded to the nearest `double`, so `[0.1,1).Shift(0.2)` starts at `0.30000000000000004`. A bound pushed past `double.MaxValue` throws `OverflowException`, as for the other types. A `NaN` or infinite step throws `ArgumentException`.",
+    "claim": "Float64Range.Shift and Expand move each bound by one IEEE addition; a bound that would become an infinity throws OverflowException, one unit in the last place past MaxValue included; a NaN or infinite delta or amount throws ArgumentException; the grid of shapes agrees with the moved specification. Float32Range.Shift and Expand do the same over float, one unit in the last place past float.MaxValue throwing.",
+    "oracle": "claim",
+    "surfaces": [
+      "Float64Range.Shift",
+      "Float64Range.Expand",
+      "Float32Range.Shift",
+      "Float32Range.Expand"
+    ],
+    "heldBy": [
+      "Float32DomainTests",
+      "Float64DomainTests",
+      "RangeArithmeticOracleTests"
+    ]
+  },
+  {
+    "id": "R41-float64-split-rounds-once",
+    "source": "docs/ranges.md#split-a-range-into-pieces",
+    "quote": "**A `Float64Range` or `Float32Range` step is rounded at each boundary, once.** The boundaries are `Start + n × step`, so the error doesn't build up from piece to piece. Near the top of the domain, where `n × step` alone is too large for the type, a boundary is the one before it plus the step. A step too small to move the start at its magnitude, such as `1.0` near `1e17`, throws `ArgumentOutOfRangeException`.",
+    "claim": "Float64Range.Split's nth boundary is Start + n * step rounded once ([0,1) by 0.1 starts its eighth piece at 0.7000000000000001); a step that does not move the start throws ArgumentOutOfRangeException at the call; near MaxValue the last piece ends at MaxValue; the pieces are adjacent and their union is the range. Float32Range.Split behaves the same over float. Where n × step alone overflows and the boundary still fits, the boundary is the previous one plus the step, so the walk reaches the range's end (#219).",
+    "oracle": "claim",
+    "surfaces": [
+      "Float64Range.Split",
+      "Float32Range.Split"
+    ],
+    "heldBy": [
+      "Float32DomainTests",
+      "Float64DomainTests",
+      "RangeSplitOracleTests",
+      "RangeSplitTests"
+    ]
+  },
+  {
+    "id": "R42-compareto-null-operand-in-a-query",
+    "source": "docs/ranges.md#sort-ranges",
+    "quote": "With a `null` range on the right, the query returns the rows memory returns: `> 0`, `>= 0` and `!= 0` hold for every row, and `< 0`, `<= 0` and `== 0` for none.",
+    "claim": "In an EF Core predicate, a range or multirange CompareTo against a null operand compared with 0 returns every row for > 0, >= 0 and != 0 and no row for < 0, <= 0 and == 0, with 0 on either side and under negation, as the same predicate in memory; a non-null operand still runs as the bare comparison operator.",
+    "oracle": "differential",
+    "surfaces": [
+      "*Range.CompareTo",
+      "*RangeSet*.CompareTo"
+    ],
+    "heldBy": [
+      "RangeOrderParityTests",
+      "QueryTranslationTests"
+    ]
+  },
+  {
+    "id": "R42-shift-keeps-infinite-bounds",
+    "source": "docs/ranges.md#move-or-widen-a-range",
+    "quote": "`Shift` and `Expand` leave such a bound alone, as `infinity - 1` is still `infinity` in PostgreSQL.",
+    "claim": "On DateRange, DateTimeRange, DateTimeOffsetRange, LocalDateRange, LocalDateTimeRange, InstantRange and YearMonthRange, Shift and Expand leave a bound at the element type's least or greatest value where it is, and on the two closed date ranges also an end the day before the maximum, but not a closed end at the minimum, which moves (as YearMonthRange's first month as an end does) (#257); a finite bound moved past an extreme still throws OverflowException; Shift(d).Shift(-d) is the identity on such a range; a row read from a tsrange, tstzrange or daterange open to infinity (inclusive for daterange), moved and saved, still holds infinity, and one read from daterange [x,infinity) saves the same upper bound moved or not.",
+    "oracle": "metamorphic",
+    "surfaces": [
+      "*Range.Shift",
+      "*Range.Expand"
+    ],
+    "heldBy": [
+      "RangeArithmeticOracleTests",
+      "RangeShiftExpandTests",
+      "NodaTimeShiftExpandTests",
+      "InfinityShiftRoundTripTests"
+    ]
+  },
+  {
+    "id": "R43-nongeneric-icomparable",
+    "source": "docs/ranges.md#sort-ranges",
+    "quote": "Every range type implements `IComparable<TRange>` and `IComparable`, so `Order()`, `List.Sort()` and `SortedSet` work with no comparer, also on a `List<IRange<T>>` or an `ArrayList`.",
+    "claim": "For every discovered range union and its RangeSet, the non-generic IComparable.CompareTo gives the sign the generic CompareTo gives for every ordered pair of shapes, is positive for null, throws ArgumentException naming the type for an argument of another range type, the element type or a string, and List<IRange<T>>.Sort() and ArrayList.Sort() sort as Order() does.",
+    "oracle": "metamorphic",
+    "surfaces": [
+      "*Range.CompareTo",
+      "*RangeSet*.CompareTo"
+    ],
+    "heldBy": [
+      "NonGenericComparableContractTests"
+    ]
+  },
+  {
+    "id": "R44-compareto-null-against-any-number",
+    "source": "docs/ranges.md#sort-ranges",
+    "quote": "The same holds when you compare `CompareTo` with `-1` or `1`, which EF Core also turns into operators.",
+    "claim": "In an EF Core predicate and in ExecuteUpdate, a range or multirange CompareTo against a null operand compared with -1, 0 or 1 by any operator, the number on either side, returns the rows Comparer<T>.Default returns in memory: CompareTo(null) == 1, >= 1, > -1 and != -1 match every non-null row, == -1, < 1 and <= -1 none.",
+    "oracle": "differential",
+    "surfaces": [
+      "*Range.CompareTo",
+      "*RangeSet*.CompareTo"
+    ],
+    "heldBy": [
+      "RangeOrderParityTests"
+    ]
+  },
+  {
+    "id": "R44-finite-bound-cannot-land-on-infinity",
+    "source": "docs/ranges.md#move-or-widen-a-range",
+    "quote": "`Shift` and `Expand` throw `OverflowException` when they would move a finite bound onto a value that stands for infinity, as they do for a move past it.",
+    "claim": "On the seven infinity-backed range types, a Shift or Expand that would move a finite bound onto a value that stands for infinity (an extreme, or a closed date range's end the day before the maximum) throws OverflowException, and one step short of it Shift(d).Shift(-d) and Expand(d).Expand(-d) are the identity; a stored finite daterange [2026-01-01,9999-12-30) cannot be shifted onto infinity) and round-trips unchanged.",
+    "oracle": "exception",
+    "surfaces": [
+      "*Range.Shift",
+      "*Range.Expand"
+    ],
+    "heldBy": [
+      "RangeArithmeticOracleTests",
+      "RangeShiftExpandTests",
+      "NodaTimeShiftExpandTests",
+      "InfinityShiftRoundTripTests"
+    ]
+  },
+  {
+    "id": "R45-month-shift-can-empty",
+    "source": "docs/ranges.md#move-or-widen-a-range",
+    "quote": "`[2024-02-28,2024-02-28]` moved by one year starts on 2025-02-28 and would end the day before, so it is `Empty`.",
+    "claim": "A month or year Shift of a short LocalDateRange ending on the 28th to 31st returns Empty exactly when the clipped start passes the clipped day-after-the-end, as PostgreSQL's daterange(d + interval, (d + 1) + interval) and LocalDateTimeRange [d,d+1).Shift do; a whole month or quarter never empties.",
+    "oracle": "claim",
+    "surfaces": [
+      "LocalDateRange.Shift",
+      "LocalDateTimeRange.Shift"
+    ],
+    "heldBy": [
+      "NodaTimeShiftExpandTests",
+      "CalendarShiftAgreementTests"
+    ]
+  },
+  {
+    "id": "R45-null-column-compares-as-default-comparer",
+    "source": "docs/ranges.md#sort-ranges",
+    "quote": "**A NULL column compares as `Comparer<T>.Default` orders a null.** It is equal to a `null` range, and before every other range.",
+    "claim": "For a nullable range and multirange column, every comparison of CompareTo with -1, 0 or 1, on either side, against a null and a non-null operand, returns on the server exactly the rows for which Comparer<T>.Default.Compare(column, operand) satisfies it: a NULL column equals a null operand and sorts before a non-null one.",
+    "oracle": "differential",
+    "surfaces": [
+      "*Range.CompareTo",
+      "*RangeSet*.CompareTo"
+    ],
+    "heldBy": [
+      "RangeOrderParityTests"
+    ]
+  },
+  {
+    "id": "R46-compareto-answers-minus-one-zero-or-one",
+    "source": "docs/ranges.md#sort-ranges",
+    "quote": "`CompareTo` answers only `-1`, `0` or `1`, so `== 1` means \"sorts after\" in memory as in SQL.",
+    "claim": "For every discovered range type and its RangeSet, CompareTo over every ordered pair of shapes answers -1, 0 or 1 and no other value.",
+    "oracle": "claim",
+    "surfaces": [
+      "*Range.CompareTo",
+      "*RangeSet*.CompareTo"
+    ],
+    "heldBy": [
+      "RangeOrderSignContractTests"
+    ]
+  },
+  {
+    "id": "R47-projected-compareto-null",
+    "source": "docs/ranges.md#sort-ranges",
+    "quote": "A projected `CompareTo`, such as `Select(b => b.Period.CompareTo(other))`, returns the same number in the query as in memory, also for a `null` operand.",
+    "claim": "A range or multirange CompareTo projected or ordered by in an EF Core query, over a nullable column, against a null and a non-null operand, returns for every row the number Comparer<T>.Default.Compare(column, operand) returns, and sorts as it does; a null operand translates to the constant 1 and a non-null one to EF Core's own CASE.",
+    "oracle": "differential",
+    "surfaces": [
+      "*Range.CompareTo",
+      "*RangeSet*.CompareTo"
+    ],
+    "heldBy": [
+      "RangeOrderParityTests",
+      "QueryTranslationTests"
+    ]
+  },
+  {
+    "id": "R48-aggregates-skip-null-inputs",
+    "source": "docs/ranges.md#aggregate-a-sequence-of-ranges",
+    "quote": "**A `null` range is skipped**, as PostgreSQL skips a `NULL` row. So a group over a nullable column aggregates the ranges it has, and a sequence of nothing but `null` counts as empty.",
+    "claim": "RangeAgg and RangeIntersectAgg over ranges of every type (every per-type overload, core and NodaTime) and over sets skip a null element wherever it stands, answering what the same sequence without it answers; a sequence of only nulls answers as an empty one. Over a nullable range, multirange and NodaTime range column, range_agg and range_intersect_agg agree with them for every subset of inputs with a NULL row at every position, except that a group of only NULLs is NULL for range_agg where RangeAgg answers the empty set (the zero-rows case of E07).",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeAggregateExtensions.RangeAgg",
+      "RangeAggregateExtensions.RangeIntersectAgg",
+      "NodaTimeRangeAggregateExtensions.RangeAgg",
+      "NodaTimeRangeAggregateExtensions.RangeIntersectAgg"
+    ],
+    "heldBy": [
+      "RangeAggregateTests",
+      "NodaTimeRangeAggregateTests",
+      "RangeAggregateParityTests"
+    ]
+  },
+  {
+    "id": "R49-predicates-false-for-a-null",
+    "source": "docs/ranges.md#ask-questions-about-a-range",
+    "quote": "If the range you call it on, or the range or set you pass, is `null`, a query method returns `false`. That is what the same query returns for a NULL column in the database. The range set methods return `false` for a `null` range or set you pass, too.",
+    "claim": "For every range type of both libraries, every public bool member of RangeExtensions answers false, without throwing, with null as the range it is called on, as the operand, or both, against every shape and set probe; and every Boolean instance member of RangeSet taking a range or a set answers false for a null operand.",
+    "oracle": "claim",
+    "surfaces": [
+      "RangeExtensions.Contains",
+      "RangeExtensions.IsContainedBy",
+      "RangeExtensions.Overlaps",
+      "RangeExtensions.IsAdjacentTo",
+      "*RangeSet*.Contains",
+      "*RangeSet*.IsContainedBy",
+      "*RangeSet*.Overlaps",
+      "*RangeSet*.IsAdjacentTo"
+    ],
+    "heldBy": [
+      "RangeNullPredicateContractTests"
+    ]
+  },
+  {
+    "id": "R50-combining-methods-refuse-a-null",
+    "source": "docs/ranges.md#combine-two-ranges",
+    "quote": "If the range you call one on, or the range you pass, is `null`, `Intersect`, `Union`, `Except`, `Merge` and `Gap` throw `ArgumentNullException`.",
+    "claim": "For every range type of both libraries, Intersect, Union, Except, Merge and Gap throw ArgumentNullException with null as the range they are called on, as the operand, or both, against every shape on the other side, naming the parameter that is null (the receiver when both are).",
+    "oracle": "exception",
+    "surfaces": [
+      "RangeExtensions.Intersect",
+      "RangeExtensions.Union",
+      "RangeExtensions.Except",
+      "RangeExtensions.Merge",
+      "RangeExtensions.Gap"
+    ],
+    "heldBy": [
+      "RangeNullValueContractTests"
+    ]
+  },
+  {
+    "id": "R51-bounds-and-clamp-null-for-a-null",
+    "source": "docs/ranges.md#read-the-bounds",
+    "quote": "For a `null` range, `LowerBound()`, `UpperBound()` and `Clamp` return `null`.",
+    "claim": "For every range type of both libraries, LowerBound(), UpperBound() and Clamp(value) return null, without throwing, when the range they are called on is null.",
+    "oracle": "claim",
+    "surfaces": [
+      "RangeExtensions.LowerBound",
+      "RangeExtensions.UpperBound",
+      "RangeExtensions.Clamp"
+    ],
+    "heldBy": [
+      "RangeNullValueContractTests"
+    ]
+  },
+  {
+    "id": "R52-switch-over-the-shapes-is-complete",
+    "source": "docs/ranges.md#the-compiler-checks-that-your-switch-is-complete",
+    "quote": "**A switch expression over the five shapes needs no discard arm.**",
+    "claim": "For every range type of both libraries, consumer code compiled against the built assemblies at C# 15 compiles a switch expression over the five variants with no diagnostic, with or without a null arm; with one variant left out it warns CS8509 naming that variant; a record derived from the range type in another assembly is the error CS9382; and at C# 14 the five arms warn CS8509 as before 11.0.0.",
+    "oracle": "claim",
+    "surfaces": [
+      "*Range.Empty",
+      "*Range.Infinite",
+      "*Range.CreateFinite",
+      "*Range.CreateUnboundedStart",
+      "*Range.CreateUnboundedEnd"
+    ],
+    "heldBy": [
+      "ClosedUnionCompilerTests"
+    ]
+  },
+  {
+    "id": "R53-discard-beside-null-is-rejected",
+    "source": "docs/ranges.md#the-compiler-checks-that-your-switch-is-complete",
+    "quote": "If the switch also has a `null` arm, nothing is left for the discard arm, and the compiler rejects it (`CS8510`).",
+    "claim": "For every range type of both libraries, a consumer's switch expression at C# 15 with a null arm, the five variants and a last discard arm is the error CS8510, while the five variants and a discard arm without a null arm compile with no diagnostic, and at C# 14 both compile.",
+    "oracle": "claim",
+    "surfaces": [
+      "*Range.Empty",
+      "*Range.Infinite",
+      "*Range.CreateFinite",
+      "*Range.CreateUnboundedStart",
+      "*Range.CreateUnboundedEnd"
+    ],
+    "heldBy": [
+      "ClosedUnionCompilerTests"
+    ]
+  },
+  {
+    "id": "R54-interface-typed-set-queries-as-the-set-type",
+    "source": "docs/ranges.md#write-code-that-works-for-any-range-set",
+    "quote": "In an EF Core query, a method you call on an `IRangeSet<TRange, T>` or an `IRangeSetOperations<TSet>` runs as the same SQL as on `DateRangeSet`. That holds for a parameter of your own method and for a column you cast.",
+    "claim": "A range set member called in a query on a receiver typed IRangeSet<TRange, T> or IRangeSetOperations<TSet>, as a captured value and as a column cast to the interface, gives the SQL of the same call on the set type: the three Contains overloads, the predicates and Union, Intersect, Except and Complement, in a filter and in a final projection, for a core set type and a NodaTime one; and code generic over the set gives it too.",
+    "oracle": "claim",
+    "surfaces": [
+      "IRangeSet.Contains",
+      "IRangeSetOperations.Contains",
+      "IRangeSetOperations.Union"
+    ],
+    "heldBy": [
+      "InterfaceTypedRangeSetQueryTranslationTests",
+      "GenericRangeSetQueryTranslationTests"
+    ]
+  }
+]

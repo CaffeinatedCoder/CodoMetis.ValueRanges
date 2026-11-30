@@ -28,7 +28,23 @@ internal static partial class OracleCatalogue
 
     internal static DirectoryInfo Directory { get; } = new(Path.Combine(RepoLayout.Root.FullName, "test", "oracles"));
 
-    internal static IReadOnlyList<Claim> Claims { get; } = Load<List<Claim>>("claims.json");
+    /// <summary>
+    /// <c>claims/&lt;document&gt;.json</c>, one file per document a claim quotes (#525), each with its
+    /// claims in the order the file holds them. Two pull requests that add promises to different
+    /// documents touch different files, so neither has to be merged by hand.
+    /// </summary>
+    internal static IReadOnlyDictionary<string, IReadOnlyList<Claim>> ClaimFiles { get; } = LoadClaimFiles();
+
+    /// <summary>Every claim of every file in <see cref="ClaimFiles"/>, sorted by id.</summary>
+    internal static IReadOnlyList<Claim> Claims { get; } =
+        [.. ClaimFiles.Values.SelectMany(claims => claims).OrderBy(claim => claim.Id, StringComparer.Ordinal)];
+
+    /// <summary>
+    /// The claim file a document's claims belong in: its repository path without <c>.md</c>, with
+    /// <c>/</c> as <c>-</c>, so <c>docs/efcore.md</c> is <c>claims/docs-efcore.json</c>.
+    /// </summary>
+    internal static string ClaimFileOf(string document) =>
+        (document.EndsWith(".md", StringComparison.Ordinal) ? document[..^3] : document).Replace('/', '-') + ".json";
 
     internal static IReadOnlyList<Oracle> Oracles { get; } = Load<List<Oracle>>("oracles.json");
 
@@ -102,6 +118,13 @@ internal static partial class OracleCatalogue
     /// <summary>A file's text with every run of whitespace collapsed to one space, for quote matching across line wraps.</summary>
     internal static string Flattened(string relativePath) =>
         Regex.Replace(File.ReadAllText(Path.Combine(RepoLayout.Root.FullName, relativePath)), @"\s+", " ");
+
+    private static Dictionary<string, IReadOnlyList<Claim>> LoadClaimFiles() =>
+        System.IO.Directory.GetFiles(Path.Combine(Directory.FullName, "claims"), "*.json")
+                           .Order(StringComparer.Ordinal)
+                           .Select(Path.GetFileName)
+                           .OfType<string>()
+                           .ToDictionary(file => file, file => (IReadOnlyList<Claim>)Load<List<Claim>>(Path.Combine("claims", file)), StringComparer.Ordinal);
 
     private static T Load<T>(string file)
     {

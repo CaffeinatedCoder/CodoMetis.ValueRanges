@@ -3,9 +3,11 @@ using Microsoft.EntityFrameworkCore;
 namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests;
 
 /// <summary>
-/// Two shapes EF Core 11 gives a query before the plugin sees it, held here without a database so a
-/// revert of either fix fails on <c>ToQueryString</c> alone. <c>EfCore11RetargetTests</c> (integration)
-/// runs the same against a live server.
+/// A shape EF Core 11 gives a query before the plugin sees it, held here without a database so a
+/// revert of the fix fails on <c>ToQueryString</c> alone. <c>EfCore11RetargetTests</c> (integration)
+/// runs the same against a live server. <c>NULLIF</c> is not one: EF Core 10 writes it too, and its
+/// test is in <c>SetQueryTranslationTests</c> beside the other server-side <c>Union</c> shapes, where
+/// <c>release/10.x</c> has it (#314).
 /// </summary>
 [TestClass]
 public sealed class EfCore11ShapeTests
@@ -34,25 +36,5 @@ public sealed class EfCore11ShapeTests
         StringAssert.Contains(Sql(db => db.Bookings.Where(b => b.BlockedDays.Contains(b.Period))), "b.\"BlockedDays\" @> b.\"Period\"");
         StringAssert.Contains(Sql(db => db.Bookings.Where(b => b.BlockedDays.Contains(other))),    "b.\"BlockedDays\" @> @other");
         StringAssert.Contains(Sql(db => db.Bookings.Where(b => other.Contains(b.Period))),         "@other @> b.\"Period\"");
-    }
-
-    /// <summary>
-    /// EF Core 11 writes <c>a == b ? null : a</c> as <c>NULLIF(a, b)</c>, which compares the two with
-    /// <c>=</c>. Over a server-side text <c>Union</c> both operands are canonical arrays since 11.0.0
-    /// (#479), so the <c>NULLIF</c> stays; until then the guard rewrote it to mutual containment (#485).
-    /// </summary>
-    [TestMethod]
-    public void NullIf_OverAServerSideUnion_ComparesCanonicalArrays()
-    {
-        var operand = StringSet.From("a", "b");
-        var target  = StringSet.From("a", "b", "c");
-
-        using var db = new TestDbContext();
-        var sql = db.Bookings.Select(b => b.Tags.Union(operand) == target ? null : b.Tags.Union(operand)).ToQueryString();
-
-        StringAssert.Contains(sql, "NULLIF(ARRAY((");
-        StringAssert.Contains(sql, "SELECT DISTINCT ON (convert_to(vr0.x, 'UTF8')) vr0.x");
-        StringAssert.Contains(sql, "FROM unnest(array_cat(b.\"Tags\", @operand)) WITH ORDINALITY AS vr0(x)");
-        StringAssert.Contains(sql, ", @target)");
     }
 }

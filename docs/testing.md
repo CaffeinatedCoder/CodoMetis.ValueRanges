@@ -108,7 +108,7 @@ Every test in this project has been verified by seeding the defect it claims to 
 
 ### The Oracle Catalogue
 
-The sweeps below are the oracles; `test/oracles/` is what makes them a system. `claims.json` lists
+The sweeps below are the oracles; `test/oracles/` is what makes them a system. `claims/` lists
 every promise the consumer-facing documents make, quoting the sentence verbatim and naming the test
 that holds it — or nothing, which is the worklist. `ApiSurface` enumerates every public member and
 `OracleSurfaceCoverageTests` requires each to be named by a claim or waived with a reason. Every
