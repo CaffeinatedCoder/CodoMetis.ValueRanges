@@ -1097,56 +1097,22 @@ as before.
 Some calls return a different value. Your code stays the same, so the compiler can't show you where.
 Each section below says how to find the calls whose answer changed. 11.0.0 makes the same changes.
 
-### Check a final `Select` of `ToRangeSet()` at the ends of a domain
+### Check JSON for a property declared as a factory interface
 
-Check EF Core queries whose final `Select` calls `ToRangeSet()` on an `Int32Set`, `Int64Set`,
-`DateSet`, `LocalDateSet` or `YearMonthSet` column. Only a set that holds the first or last value of
-its element type is affected.
-
-`ToRangeSet()` now runs in the database
-([Ask a range question of a set](efcore.md#ask-a-range-question-of-a-set-with-torangeset)). Before, a
-final `Select` loaded the set and converted it in memory, so every row gave the range set. Now the
-database builds it, and at the ends of a domain it gives something else:
-
-| The set holds | Before | Now |
-|---|---|---|
-| `int.MaxValue`, in an `Int32Set` | the range set | the query fails: `integer out of range` (`PostgresException`, `22003`) |
-| `long.MaxValue`, in an `Int64Set` | the range set | the query fails: `bigint out of range` (`PostgresException`, `22003`) |
-| -9998-01, NodaTime's first month, in a `YearMonthSet` | the range set | the row doesn't load (`InvalidOperationException`) |
-| the last date, in a `DateSet` or `LocalDateSet`, with `Npgsql.DisableDateTimeInfinityConversions` | the range set | the row doesn't load (`ArgumentOutOfRangeException`) |
-| 9999-12, in a `YearMonthSet`, with `Npgsql.DisableDateTimeInfinityConversions` | the range set | the row doesn't load (`ArgumentOutOfRangeException`) |
-
-In each case, the range set that memory returns can't be stored in a multirange column and read back
-either. Saving `[int.MaxValue,int.MaxValue]` fails with the same `22003`, because PostgreSQL stores
-a range of whole numbers as `[x, x+1)`. So the query fails where the value doesn't fit, and it
-doesn't return a different one.
-
-One more case returns a different value. It needs Npgsql's default infinity conversions, a date set
-that holds the first or last date and the day beside it, and a `Select` that counts or compares the
-result in the database:
-
-| Query, on a `DateSet` holding 9999-12-30 and 9999-12-31 | Before | Now |
-|---|---|---|
-| `Select(b => b.Days.ToRangeSet())` | `{[9999-12-30,9999-12-31]}` | `{[9999-12-30,9999-12-31]}` |
-| `Select(b => b.Days.ToRangeSet().Count)` | 1 | 2 |
-| `Select(b => b.Days.ToRangeSet() == merged)` | `true` | `false` |
-
-Npgsql writes the last date as `infinity`, and no date is next to that, so the two days stay two
-ranges until the row loads
-([Domain width](architecture.md#domain-width-and-the-boundary)).
-
-To keep the in-memory answer, call `AsEnumerable()` before the `Select` that converts:
+A property declared as `IRangeFactory<TRange, T>` or `IValueSetFactory<TSet, T>` is now written as
+the range's literal or the set's array:
 
 ```csharp
-// Runs in the database now:
-db.Bookings.Select(b => b.Codes.ToRangeSet());
+record Stay(IRangeFactory<DateRange, DateOnly> Period);
 
-// Loads the set and converts it in memory, as before:
-db.Bookings.Select(b => b.Codes).AsEnumerable().Select(codes => codes.ToRangeSet());
+JsonSerializer.Serialize(new Stay(DateRange.CreateFinite(new DateOnly(2026, 3, 1), new DateOnly(2026, 3, 5))));
+// 10.4.0:  {"Period":{}}
+// 10.5.0:  {"Period":"[2026-03-01,2026-03-05]"}
 ```
 
-- **A `Where` doesn't change an answer.** Before, a filter over `ToRangeSet()` failed to translate.
-  Now it runs. Over a set that holds `int.MaxValue` or `long.MaxValue` it fails with the same
-  `22003`, and over the other sets above it answers as memory does.
-- **A set your code passes in is not affected.** `ToRangeSet()` on a parameter still runs in memory
-  before the query.
+Before 10.5.0 the value was lost, with no error. Your JSON changes only where a property has one of
+these two types, which is rare outside generic code.
+
+- **Reading is unchanged.** Reading into such a property throws `NotSupportedException`, as it did
+  and as it does for the other interfaces. Declare the concrete type to read
+  ([Declare a range as `object`, a shape or an interface](serialization.md#declare-a-range-as-object-a-shape-or-an-interface)).

@@ -107,7 +107,5 @@ internal sealed class RangeTypeDefinition<TRange, T> : IRangeTypeDefinition
 
     public object EmptyRange => TRange.Empty;
 
-    public object EmptyRangeSet => RangeSet<TRange, T>.Empty;
-
     public object InfiniteRangeSet => RangeSet<TRange, T>.Infinite;
 }
