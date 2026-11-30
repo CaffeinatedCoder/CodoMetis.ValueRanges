@@ -7,6 +7,7 @@ covers all four packages, which share one version number and release together.
 
 ### Fixed
 
+- EF Core: `UseValueRanges()`, `UseValueRangesNodaTime()` and `AddEntityFrameworkNpgsqlValueRanges()` throw an `InvalidOperationException` naming the 11.x packages when the application loads EF Core 11 or another major. The application restored and built without a warning and failed at the first context with a `TypeLoadException` that named an Npgsql type ([#543](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/543)).
 - EF Core: `migrations add` works a second time for a model with a `TimeRange`, `Float64Range` or `Float32Range` column, or a `RangeSet` of one. It failed with a `NullReferenceException`, because nothing mapped the `NpgsqlRange<T>` property a snapshot records for a custom range type. `MapRange` is no longer needed ([EF Core](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/efcore.md#use-migrations-with-a-custom-range-type), [#561](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/561)).
 - EF Core: `DateRange.IsoWeek` over a column translates under every culture. Under `ar-SA` translation threw `ArgumentOutOfRangeException`, and under `th-TH` the message the SQL raises named the year 10542. EF Core caches the SQL, so the first culture to translate a query decided its text ([#552](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/552)).
 
@@ -58,6 +59,10 @@ Some calls answer differently: [Changed answers in 10.3.0](https://github.com/Ca
 - EF Core: a range, multirange or value set predicate over a NULL column is `false`, so its negation keeps the row, as EF Core does for `string` and `string[]`. `!b.Period.Overlaps(p)` dropped the NULL rows, and a projected predicate threw ([#357](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/357), [Migration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#changed-answers-in-1020)).
 - EF Core: `Contains(T)` on a range or multirange is `false` in a query when the element is NULL: a column of a missing child in an outer join, or a nullable column read with `.Value`. Its negation dropped the row, and a projection threw ([#387](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/387), [Migration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#changed-answers-in-1020)).
 - EF Core: `CreateFinite`, `CreateUnboundedStart` and `CreateUnboundedEnd` over a NULL element are NULL in a query, as EF Core's own `AddDays` is. They built `empty` or `(,)`, so `Contains(v)` selected a row without the element ([#388](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/388), [Migration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#changed-answers-in-1020)).
+
+### Changed
+
+- Packaging: a package's release notes on nuget.org and in Visual Studio are its version's section of its changelog, in plain text, ending with a link to the changelog at the version's tag, in place of a link to the latest changelog ([Changelog](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/CHANGELOG.md)).
 
 ### Fixed
 

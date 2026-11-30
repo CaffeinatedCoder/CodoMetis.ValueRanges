@@ -1,4 +1,5 @@
 using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Infrastructure;
+using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Infrastructure;
 
@@ -20,8 +21,13 @@ public static class NpgsqlValueRangesDbContextOptionsBuilderExtensions
     /// </summary>
     /// <param name="optionsBuilder">The Npgsql options builder.</param>
     /// <returns>The same options builder, for chaining.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// The application loaded an EF Core major other than 10. This line supports EF Core 10; the 11.x
+    /// packages support EF Core 11.
+    /// </exception>
     public static NpgsqlDbContextOptionsBuilder UseValueRanges(this NpgsqlDbContextOptionsBuilder optionsBuilder)
     {
+        EfCoreVersionGuard.ThrowIfUnsupported();
         ArgumentNullException.ThrowIfNull(optionsBuilder);
 
         var coreOptionsBuilder = ((IRelationalDbContextOptionsBuilderInfrastructure)optionsBuilder).OptionsBuilder;
