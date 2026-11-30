@@ -6,8 +6,8 @@ using Microsoft.EntityFrameworkCore.Query.SqlExpressions;
 namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 
 /// <summary>
-/// Gives the query root EF Core writes for a captured collection that expanded to no rows the
-/// typed <c>NULL</c>s the plugin's operators need.
+/// Gives the ordering column of the query root EF Core writes for a captured collection that expanded
+/// to no rows the integer type it has when the collection has elements.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -25,11 +25,12 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// EF Core 10.0.2, dotnet/efcore#37216) replaces the empty <c>VALUES</c> itself, in its nullability processing, with
 /// <c>(SELECT NULL AS "Value" WHERE FALSE) AS w</c> — but the <c>NULL</c> is bare: Npgsql writes a
 /// null constant without its type, PostgreSQL types a bare <c>NULL</c> as <c>text</c>, and
-/// <c>w."Value" &amp;&amp; b."Seats"</c> then fails on the server with <c>42883</c>, "operator does
-/// not exist: text &amp;&amp; int4range" (#290). So the constants are cast: <c>NULL::int4range</c>,
-/// the type EF Core already attached to them from the parameter's element mapping. EF Core types its
-/// <c>_ord</c> ordering column the same way, so that one becomes <c>0</c> instead, the integer it is
-/// when the list has elements (#319). Every consumer of
+/// <c>w."Value" &amp;&amp; b."Seats"</c> then failed on the server with <c>42883</c>, "operator does
+/// not exist: text &amp;&amp; int4range" (#290). Since #327 the plugin's range, range set and value set
+/// mappings write a <c>NULL</c> constant typed themselves, <c>NULL::int4range</c>, wherever EF Core puts
+/// one, so the value column needs nothing here. EF Core types its <c>_ord</c> ordering column with the
+/// element's mapping too, which would make it <c>NULL::int4range</c>, so that one becomes <c>0</c>, the
+/// integer it is when the list has elements (#319). Every consumer of
 /// the subquery then answers for an empty table: <c>EXISTS</c> is false, <c>count(*)</c> is 0,
 /// <c>NOT EXISTS</c> (<c>All</c>) is true, an aggregate is <c>NULL</c>.
 /// </para>
@@ -58,12 +59,12 @@ internal static class EmptyCollectionRewriter
             var visited = base.VisitExtension(node);
             if (visited is not SelectExpression select || !IsEmptyRoot(select)) return visited;
 
+            // The value columns need nothing: the plugin's mappings write their NULL typed (#327).
+            // EF Core types its ordering column like the elements, though; it is an integer when the
+            // list has any, so it is written as one here too (#319).
             var projections = select.Projection.Select(projection =>
-                projection.Expression is SqlConstantExpression { Value: null, TypeMapping: { } mapping } constant && HoldsAPluginType(constant)
-                    // EF Core types its ordering column like the elements; it is an integer when the list has any (#319).
-                    ? projection.Update(projection.Alias == "_ord"
-                        ? factory.ApplyDefaultTypeMapping(factory.Constant(0))
-                        : factory.Convert(constant, constant.Type, mapping))
+                projection is { Alias: "_ord", Expression: SqlConstantExpression { Value: null } constant } && HoldsAPluginType(constant)
+                    ? projection.Update(factory.ApplyDefaultTypeMapping(factory.Constant(0)))
                     : projection).ToList();
 
             return projections.SequenceEqual(select.Projection)

@@ -166,6 +166,10 @@ internal sealed class ValueSetTypeMapping<TSet, TElement, TPrimitive> : Relation
     }
 
     /// <inheritdoc />
+    public override string GenerateSqlLiteral(object? value)
+        => value is null ? $"NULL::{StoreType}" : base.GenerateSqlLiteral(value);
+
+    /// <inheritdoc />
     protected override string GenerateNonNullSqlLiteral(object value)
     {
         // Every element renders as a quoted string literal and the whole array is cast to the
