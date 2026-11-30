@@ -1,0 +1,17 @@
+Seed: IRangeFactory<TRange, T> carries no [JsonConverter]: a range declared as the interface is written as {} with no error, and the read is not refused by this package
+Oracles: JsonDefaultContractTests
+Fails: every range type declared as IRangeFactory<TRange, T>
+History: the factory interfaces carried no converter before 10.5.0 (#581, the 10.x port of #579); the convention test skipped interfaces with static abstract members as not declarable
+
+diff --git a/src/CodoMetis.ValueRanges/Core/IRangeFactory.cs b/src/CodoMetis.ValueRanges/Core/IRangeFactory.cs
+index b41e548..890eb0c 100644
+--- a/src/CodoMetis.ValueRanges/Core/IRangeFactory.cs
++++ b/src/CodoMetis.ValueRanges/Core/IRangeFactory.cs
+@@ -28,7 +28,6 @@ namespace CodoMetis.ValueRanges.Core;
+ /// </remarks>
+ /// <typeparam name="TRange">The concrete range type being constructed.</typeparam>
+ /// <typeparam name="T">The element type of the range.</typeparam>
+-[JsonConverter(typeof(InterfaceDeclaredJsonConverter))]
+ public interface IRangeFactory<TRange, T> : ISpanParsable<TRange>, IFormattable, IComparable<TRange>, IComparable
+     where TRange : IRangeFactory<TRange, T>
+     where T : struct, IComparable<T>, IEquatable<T>
