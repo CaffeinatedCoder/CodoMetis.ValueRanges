@@ -142,6 +142,10 @@ internal sealed class YearMonthRangeTypeMapping : RelationalTypeMapping, INpgsql
     }
 
     /// <inheritdoc />
+    public override string GenerateSqlLiteral(object? value)
+        => value is null ? $"NULL::{StoreType}" : base.GenerateSqlLiteral(value);
+
+    /// <inheritdoc />
     protected override string GenerateNonNullSqlLiteral(object value)
     {
         // A month literal must print in date form — [2024-01,2024-03] is not a daterange.
@@ -204,6 +208,10 @@ internal sealed class YearMonthRangeSetTypeMapping : RelationalTypeMapping, INpg
 
         npgsqlParameter.DataTypeName = StoreType;
     }
+
+    /// <inheritdoc />
+    public override string GenerateSqlLiteral(object? value)
+        => value is null ? $"NULL::{StoreType}" : base.GenerateSqlLiteral(value);
 
     /// <inheritdoc />
     protected override string GenerateNonNullSqlLiteral(object value)

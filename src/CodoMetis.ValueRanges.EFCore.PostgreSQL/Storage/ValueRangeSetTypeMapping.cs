@@ -89,6 +89,10 @@ internal sealed class ValueRangeSetTypeMapping<TSet, TRange, T> : RelationalType
     }
 
     /// <inheritdoc />
+    public override string GenerateSqlLiteral(object? value)
+        => value is null ? $"NULL::{StoreType}" : base.GenerateSqlLiteral(value);
+
+    /// <inheritdoc />
     protected override string GenerateNonNullSqlLiteral(object value)
     {
         // A range set prints PostgreSQL multirange literals itself, e.g. {[1,3],[5,7]}.

@@ -63,7 +63,7 @@ public sealed class CalendarFactoryTranslationTests
         StringAssert.Contains(Normalize(sql), Normalize(
             """
             SELECT CASE
-                WHEN lower(b."Seats") IS NULL THEN NULL
+                WHEN lower(b."Seats") IS NULL THEN NULL::daterange
                 ELSE daterange(CASE
                     WHEN b."Id" = 1 AND lower(b."Seats") = 1 THEN DATE '-infinity'
                     ELSE make_date(CASE
