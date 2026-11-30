@@ -138,7 +138,9 @@ public sealed class LiteralProviderContractTests
         where T : struct, IComparable<T>, IEquatable<T>
         => FormatValueFailures(
             typeof(TRange).Name,
-            [(T)RangeProbes.Bounds[typeof(T)].Low, (T)RangeProbes.Bounds[typeof(T)].High],
+            // The set probes too where the element has them: the range bounds are values on which a float's
+            // own text and float8out agree, and an empty format read as explicit hid behind them (#655).
+            [(T)RangeProbes.Bounds[typeof(T)].Low, (T)RangeProbes.Bounds[typeof(T)].High, .. SetProbes.HasProbes(typeof(T)) ? SetProbes.For<T>() : []],
             TRange.FormatValue);
 
     private static IEnumerable<string> SetFormatValueFailures<TSet, T>()
@@ -152,12 +154,15 @@ public sealed class LiteralProviderContractTests
         var failures = new List<string>();
 
         foreach (var value in values)
+        foreach (var provider in Providers.Prepend(CultureInfo.InvariantCulture))
         {
-            var none  = formatValue(value, null, CultureInfo.InvariantCulture);
-            var empty = formatValue(value, "", CultureInfo.InvariantCulture);
+            // Under every provider, not the invariant one alone: a FormatValue that took "" as explicit wrote
+            // the provider's decimal comma there and the invariant text here (#655).
+            var none  = formatValue(value, null, provider);
+            var empty = formatValue(value, "", provider);
 
             if (none != empty)
-                failures.Add($"  {label}: null -> '{none}', \"\" -> '{empty}'");
+                failures.Add($"  {label} ({provider.Name}): null -> '{none}', \"\" -> '{empty}'");
         }
 
         return failures;
