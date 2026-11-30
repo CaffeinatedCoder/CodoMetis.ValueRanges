@@ -5,13 +5,11 @@ covers all five packages, which share one version number and release together.
 
 ## [11.0.0-preview.4]
 
-No change in this package.
-
-## [11.0.0-preview.3] — 2026-11-30
-
 ### Breaking
 
 - Value sets: `StringSet` and `StringSet<T>` refuse an element holding a lone UTF-16 surrogate, as they refuse a NUL: `From` and `Add` throw `ArgumentException` and parsing fails, where JSON wrote it as U+FFFD and the set failed when saved ([Value sets](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/value-sets.md#parse-and-print-literals), [#595](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/595)).
+
+## [11.0.0-preview.3] — 2026-11-30
 
 ### Added
 
