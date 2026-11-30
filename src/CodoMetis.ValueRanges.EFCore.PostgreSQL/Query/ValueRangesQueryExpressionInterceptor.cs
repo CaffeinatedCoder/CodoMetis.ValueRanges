@@ -33,7 +33,11 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// the natural order — see <see cref="RangeComparerRewriter"/>.
 /// </para>
 /// <para>
-/// A seventh keeps a range set converted to an interface it implements, <c>IReadOnlyList&lt;DateRange&gt;</c>
+/// A seventh turns a set built inline from an array, <c>Int32Set.From(new[] { 1, 2 })</c>, which C# 14
+/// binds to the span overload, into the set it builds — see <see cref="SpanFromRewriter"/>.
+/// </para>
+/// <para>
+/// An eighth keeps a range set converted to an interface it implements, <c>IReadOnlyList&lt;DateRange&gt;</c>
 /// among them, from becoming a cast in SQL — see <see cref="RangeSetConversionRewriter"/>.
 /// </para>
 /// <para>
@@ -53,7 +57,8 @@ public sealed class ValueRangesQueryExpressionInterceptor : IQueryExpressionInte
                 NullOperandCompareToRewriter.Instance.Visit(
                     RangeComparerRewriter.Instance.Visit(
                         RangeSetConversionRewriter.Instance.Visit(
-                            RangeSetContainsRewriter.Instance.Visit(RangeSetOperatorRewriter.Instance.Visit(queryExpression)))))),
+                            RangeSetContainsRewriter.Instance.Visit(
+                                RangeSetOperatorRewriter.Instance.Visit(SpanFromRewriter.Instance.Visit(queryExpression))))))),
             DefaultCollectionMode(eventData.Context));
 
     private static ParameterTranslationMode DefaultCollectionMode(DbContext? context)
@@ -552,6 +557,95 @@ public sealed class ValueRangesQueryExpressionInterceptor : IQueryExpressionInte
                     return true;
 
             return false;
+        }
+    }
+
+    /// <summary>
+    /// Turns <c>XSet.From(new[] { … })</c>, which C# 14 binds to <c>From(params ReadOnlySpan&lt;T&gt;)</c>,
+    /// into the set it builds (#583).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <see cref="ArraySpanConversionFilterPlugin"/> keeps EF Core from evaluating the span conversion,
+    /// which its LINQ interpreter cannot run, so the call reaches here with the array under it as EF Core
+    /// left it. An array of constants is built into the set now, through <c>From(IEnumerable&lt;T&gt;)</c>,
+    /// and inlined as a constant, which is what EF Core does with <c>XSet.Parse("{1,2}", null)</c>. An
+    /// array that reads a column is handed to the <see cref="IEnumerable{T}"/> overload and left to the
+    /// rest of the query, where a final projection runs it.
+    /// </para>
+    /// <para>
+    /// An array of captured variables cannot be built here: their values are bound when the query runs,
+    /// and this rewrite runs once, when it compiles. EF Core would have evaluated the whole call as one
+    /// parameter and failed in the interpreter, so it is refused, with the two spellings that evaluate.
+    /// </para>
+    /// </remarks>
+    private sealed class SpanFromRewriter : ExpressionVisitor
+    {
+        public static readonly SpanFromRewriter Instance = new();
+
+        protected override Expression VisitMethodCall(MethodCallExpression node)
+        {
+            if (node is not { Object: null, Method: { Name: "From", DeclaringType: { } setType }, Arguments: [MethodCallExpression conversion] }
+             || !ArraySpanConversionFilterPlugin.IsArrayToSpan(conversion)
+             || !IsSetType(setType)
+             || EnumerableFrom(setType, conversion.Arguments[0].Type.GetElementType()!) is not { } enumerableFrom)
+                return base.VisitMethodCall(node);
+
+            var array = Visit(conversion.Arguments[0]);
+            var call  = Expression.Call(enumerableFrom, Expression.Convert(array, enumerableFrom.GetParameters()[0].ParameterType));
+
+            return ReadsOf(array) switch
+                   {
+                       Reads.Nothing => Expression.Constant(
+                           Expression.Lambda<Func<object>>(Expression.Convert(call, typeof(object))).Compile(preferInterpretation: true)(),
+                           node.Type),
+                       Reads.ParametersOnly => throw CapturedRefused(setType, array.Type.GetElementType()!),
+                       _                    => call
+                   };
+        }
+
+        private static bool IsSetType(Type type)
+            => SetTypeRegistry.TryGetByClrType(type, out _)
+               || (RangeTypeRegistry.TryGetByClrType(type, out _, out var isSet) && isSet);
+
+        private static MethodInfo? EnumerableFrom(Type setType, Type element)
+            => setType.GetMethod("From", BindingFlags.Public | BindingFlags.Static, [typeof(IEnumerable<>).MakeGenericType(element)]);
+
+        private static InvalidOperationException CapturedRefused(Type setType, Type element)
+            => new($"'{setType.Name}.From(new[] {{ … }})' over captured variables cannot be evaluated in a query: since C# 14 it "
+                 + $"calls 'From(ReadOnlySpan<{element.Name}>)', and EF Core evaluates query parameters with an interpreter that "
+                 + $"cannot create a span. Build the set before the query and capture it, or pass the array as "
+                 + $"'IEnumerable<{element.Name}>' (a list, or '(IEnumerable<{element.Name}>)new[] {{ … }}').");
+
+        private enum Reads { Nothing, ParametersOnly, Query }
+
+        /// <summary>What an array expression reads: nothing, only query parameters, or the query itself.</summary>
+        private static Reads ReadsOf(Expression array)
+        {
+            var visitor = new ReadsVisitor();
+            visitor.Visit(array);
+
+            return visitor.Query ? Reads.Query : visitor.Parameters ? Reads.ParametersOnly : Reads.Nothing;
+        }
+
+        private sealed class ReadsVisitor : ExpressionVisitor
+        {
+            public bool Parameters { get; private set; }
+            public bool Query { get; private set; }
+
+            protected override Expression VisitParameter(ParameterExpression node)
+            {
+                Query = true;
+                return node;
+            }
+
+            protected override Expression VisitExtension(Expression node)
+            {
+                if (node is QueryParameterExpression) Parameters = true;
+                else Query = true;
+
+                return node;
+            }
         }
     }
 
