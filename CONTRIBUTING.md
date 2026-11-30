@@ -237,7 +237,7 @@ changelogs themselves** (#525). Every pull request used to add the same line to 
 to the changelog of each package it changed, so open pull requests conflicted with each other in five
 files, and a cherry-pick into `release/10.x` conflicted because the version's heading differs between
 the lines. The release joins the fragments ([Releases on two lines](#releases-on-two-lines)), and from
-then on the dated section is the only record, as before. [changes/README.md](changes/README.md) has the
+then on the dated section is the only record, as before. `changes/README.md` has the
 form:
 
 ```markdown
