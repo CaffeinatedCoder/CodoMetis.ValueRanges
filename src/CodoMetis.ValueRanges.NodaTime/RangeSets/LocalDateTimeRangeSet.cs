@@ -294,6 +294,22 @@ public sealed class LocalDateTimeRangeSet
     /// <summary>Returns the PostgreSQL multirange literal for this set, e.g. <c>{[2026-01-01T09:00:00,2026-01-01T12:00:00)}</c>.</summary>
     public override string ToString() => _core.ToString();
 
+    /// <inheritdoc />
+    /// <remarks>
+    /// Writes the text <see cref="ToString()"/> gives, and with a format what <see cref="IFormattable.ToString(string, IFormatProvider)"/>
+    /// gives: without <paramref name="format"/> the invariant multirange literal whatever <paramref name="provider"/>.
+    /// </remarks>
+    public bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
+        => _core.TryFormat(destination, out charsWritten, format, provider);
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Writes the text <see cref="ToString()"/> gives, and with a format what <see cref="IFormattable.ToString(string, IFormatProvider)"/>
+    /// gives: without <paramref name="format"/> the invariant multirange literal whatever <paramref name="provider"/>.
+    /// </remarks>
+    public bool TryFormat(Span<byte> utf8Destination, out int bytesWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
+        => _core.TryFormat(utf8Destination, out bytesWritten, format, provider);
+
     /// <summary>
     /// Parses a PostgreSQL multirange literal (e.g. <c>{[2026-01-01T09:00:00,2026-01-01T12:00:00)}</c> or <c>{}</c>) into a
     /// <see cref="LocalDateTimeRangeSet"/>, normalizing it.
