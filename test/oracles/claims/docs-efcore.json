@@ -1506,5 +1506,20 @@
     "heldBy": [
       "CompiledModelJsonTests"
     ]
+  },
+  {
+    "id": "E99-last-day-range-refused-without-infinity",
+    "source": "docs/efcore.md#store-timestamp-ranges",
+    "quote": "`SaveChanges` refuses such a `DateRange`, `LocalDateRange` or `YearMonthRange` (one ending on 9999-12), and a range set holding one, with an `InvalidOperationException`.",
+    "claim": "With Npgsql.DisableDateTimeInfinityConversions set, SaveChanges of a DateRange, LocalDateRange or YearMonthRange ending inclusively on the type's last day, or a range set holding one, throws InvalidOperationException and writes no row; an exclusive end on that day or an open end saves and loads.",
+    "oracle": "exception",
+    "surfaces": [
+      "DateRange.CreateFinite",
+      "LocalDateRange.CreateFinite",
+      "YearMonthRange.CreateFinite"
+    ],
+    "heldBy": [
+      "LastDateRefusalTests"
+    ]
   }
 ]

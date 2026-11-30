@@ -37,6 +37,17 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.NodaTime.Internal
 /// </remarks>
 internal sealed class YearMonthRangeTypeDefinition : IRangeTypeDefinition
 {
+    /// <summary>
+    /// 9999-12 ends on 9999-12-31, which with Npgsql's infinity conversions off the server stores as ending
+    /// before 10000-01-01, a date no <see cref="LocalDate"/> holds: a saved range ending inclusively on it is
+    /// refused, as the date ranges' are (#627).
+    /// </summary>
+    public YearMonthRangeTypeDefinition()
+    {
+        if (!StoreTemporal.InfinityConversions)
+            LastDateRefusal.Register(new YearMonth(9999, 12));
+    }
+
     public Type RangeClrType => typeof(YearMonthRange);
 
     public Type ElementClrType => typeof(YearMonth);
