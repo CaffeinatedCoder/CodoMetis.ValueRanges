@@ -39,6 +39,21 @@ internal static class SetFormat
         where TSet : IValueSetFactory<TSet, T>, IValueSet<T>
         where T : IEquatable<T>
     {
+        // Every refusal underneath, with its message, as a LiteralFormatException holding the whole input (#44).
+        try
+        {
+            return ParseLiteral<TSet, T>(s);
+        }
+        catch (FormatException ex)
+        {
+            throw LiteralFormatException.For(ex, s, typeof(TSet));
+        }
+    }
+
+    private static TSet ParseLiteral<TSet, T>(ReadOnlySpan<char> s)
+        where TSet : IValueSetFactory<TSet, T>, IValueSet<T>
+        where T : IEquatable<T>
+    {
         s = LiteralWhiteSpace.Trim(s);
         var decorated = TryReadDimension(ref s, out var declared);
 

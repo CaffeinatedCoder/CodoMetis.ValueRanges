@@ -135,7 +135,7 @@ public class NodaTimeSetElementBridgeTests
 
     [TestMethod]
     public void WrapperSets_ParseInvalidElement_Throws()
-        => Assert.ThrowsExactly<FormatException>(
+        => Assert.ThrowsExactly<LiteralFormatException>(
             () => LocalDateSet<CalendarDay>.Parse("{not-a-date}", CultureInfo.InvariantCulture));
 
     // -----------------------------------------------------------------------
@@ -309,7 +309,7 @@ public class NodaTimeSetElementBridgeTests
 
         StringAssert.Contains(set.ToString(), "June");
 
-        Assert.ThrowsExactly<FormatException>(
+        Assert.ThrowsExactly<LiteralFormatException>(
             () => LocalDateSet<CultureBoundDay>.Parse(set.ToString(), CultureInfo.InvariantCulture));
     }
 }

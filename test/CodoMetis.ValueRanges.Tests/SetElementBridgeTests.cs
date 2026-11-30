@@ -49,7 +49,7 @@ public class SetElementBridgeTests
 
     [TestMethod]
     public void WrapperStringSet_ParseInvalidElement_Throws()
-        => Assert.ThrowsExactly<FormatException>(
+        => Assert.ThrowsExactly<LiteralFormatException>(
             () => StringSet<TestPermission>.Parse("{no-dot}", CultureInfo.InvariantCulture));
 
     [TestMethod]
@@ -226,7 +226,7 @@ public class SetElementBridgeTests
 
         // Quoted, because the culture form contains a space — itself a hint that the element is
         // not answering with anything the store would recognize.
-        Assert.ThrowsExactly<FormatException>(
+        Assert.ThrowsExactly<LiteralFormatException>(
             () => DateTimeSet<TestLossyStamp>.Parse("{\"06/15/2024 10:30:00\"}", CultureInfo.InvariantCulture));
     }
 
@@ -250,7 +250,7 @@ public class SetElementBridgeTests
         Assert.ThrowsExactly<JsonException>(() => JsonSerializer.Serialize(set));
 
         // Data written before the check: read back as a different element, so it is refused too.
-        var read = Assert.ThrowsExactly<FormatException>(() => Int32Set<TestOffByOne>.Parse("{124}", CultureInfo.InvariantCulture));
+        var read = Assert.ThrowsExactly<LiteralFormatException>(() => Int32Set<TestOffByOne>.Parse("{124}", CultureInfo.InvariantCulture));
         StringAssert.Contains(read.Message, "text form");
         Assert.IsFalse(Int32Set<TestOffByOne>.TryParse("{124}", CultureInfo.InvariantCulture, out _));
         Assert.ThrowsExactly<JsonException>(() => JsonSerializer.Deserialize<Int32Set<TestOffByOne>>("[124]"));
@@ -270,7 +270,7 @@ public class SetElementBridgeTests
         StringAssert.Contains(refusal.Message, "text form");
         Assert.ThrowsExactly<JsonException>(() => JsonSerializer.Serialize(set));
 
-        Assert.ThrowsExactly<FormatException>(() => StringSet<TestLenientKey>.Parse("{CUST-123}", CultureInfo.InvariantCulture));
+        Assert.ThrowsExactly<LiteralFormatException>(() => StringSet<TestLenientKey>.Parse("{CUST-123}", CultureInfo.InvariantCulture));
         Assert.ThrowsExactly<JsonException>(() => JsonSerializer.Deserialize<StringSet<TestLenientKey>>("[\"CUST-123\"]"));
     }
 

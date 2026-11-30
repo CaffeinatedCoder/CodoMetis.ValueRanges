@@ -755,5 +755,19 @@
     "heldBy": [
       "HostCultureProbeTests"
     ]
+  },
+  {
+    "id": "S99-literal-format-exception-holds-the-input",
+    "source": "docs/serialization.md#when-a-literal-does-not-parse",
+    "quote": "**The whole input is on the exception.** Every refused literal of a range, a range set or a value set is a `LiteralFormatException`: through `Parse`, the type converters, and JSON, where it is the `JsonException`'s `InnerException`. It is a `FormatException`, so `catch (FormatException)` still catches it. `Input` holds the whole literal and `TargetType` the type it was read as, for a caller that wants to store it somewhere bounded:",
+    "claim": "For every discovered range, range variant, range set and value set, a refused literal through Parse(string), Parse(span) and the TypeConverter (and JSON for ranges and range sets, as the JsonException's InnerException) is a LiteralFormatException whose Input is the whole input and whose TargetType is the type read, with a message that does not hold the whole of a long input.",
+    "oracle": "claim",
+    "surfaces": [
+      "LiteralFormatException.Input",
+      "LiteralFormatException.TargetType"
+    ],
+    "heldBy": [
+      "LiteralFormatExceptionContractTests"
+    ]
   }
 ]

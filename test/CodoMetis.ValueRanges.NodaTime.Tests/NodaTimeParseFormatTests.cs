@@ -138,7 +138,7 @@ public class NodaTimeParseFormatTests
     /// <summary>A time of day has no infinity, in PostgreSQL or in NodaTime.</summary>
     [TestMethod]
     public void Parse_Infinity_IsRefusedForATimeOfDay()
-        => Assert.ThrowsExactly<FormatException>(() => LocalTimeSet.Parse("{infinity}", null));
+        => Assert.ThrowsExactly<LiteralFormatException>(() => LocalTimeSet.Parse("{infinity}", null));
 
     [TestMethod]
     public void Parse_Instant_NonUtcOffset_ConvertsToInstant()
@@ -183,9 +183,9 @@ public class NodaTimeParseFormatTests
     [DataRow("2026-01-01T10:00+16:00")]
     public void Parse_OffsetBeyondPostgres_IsRefused(string text)
     {
-        Assert.ThrowsExactly<FormatException>(() => InstantRange.Parse($"[\"{text}\",)", null));
+        Assert.ThrowsExactly<LiteralFormatException>(() => InstantRange.Parse($"[\"{text}\",)", null));
         Assert.IsFalse(InstantSet.TryParse($"{{\"{text}\"}}", null, out _));
-        Assert.ThrowsExactly<FormatException>(() => LocalDateTimeRange.Parse($"[\"{text}\",)", null));
+        Assert.ThrowsExactly<LiteralFormatException>(() => LocalDateTimeRange.Parse($"[\"{text}\",)", null));
     }
 
     [TestMethod]
@@ -237,7 +237,7 @@ public class NodaTimeParseFormatTests
             YearMonthRange.CreateFinite(new YearMonth(2026, 1), new YearMonth(2026, 3), endInclusive: false),
             YearMonthRange.Parse("[\" 2026-01\",2026-03)", null));
 
-        Assert.ThrowsExactly<FormatException>(() => LocalDateRange.Parse("[\"\u00A02026-01-01\",2026-02-01)", null));
-        Assert.ThrowsExactly<FormatException>(() => InstantRange.Parse("[\" \",2026-02-01T00:00:00Z)", null));
+        Assert.ThrowsExactly<LiteralFormatException>(() => LocalDateRange.Parse("[\"\u00A02026-01-01\",2026-02-01)", null));
+        Assert.ThrowsExactly<LiteralFormatException>(() => InstantRange.Parse("[\" \",2026-02-01T00:00:00Z)", null));
     }
 }

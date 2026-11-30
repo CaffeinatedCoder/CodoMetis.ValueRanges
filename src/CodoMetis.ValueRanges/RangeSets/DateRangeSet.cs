@@ -298,11 +298,11 @@ public sealed class DateRangeSet
     /// <see cref="DateRangeSet"/>, normalizing it.
     /// </summary>
     public static DateRangeSet Parse(string s, IFormatProvider? provider)
-        => FromEngine(RangeSetEngine<DateRange, DateOnly>.Parse(s, provider));
+        => FromEngine(RangeSetEngine<DateRange, DateOnly>.Parse(s, provider, typeof(DateRangeSet)));
 
     /// <inheritdoc cref="Parse(string, IFormatProvider)"/>
     public static DateRangeSet Parse(ReadOnlySpan<char> s, IFormatProvider? provider)
-        => FromEngine(RangeSetEngine<DateRange, DateOnly>.Parse(s, provider));
+        => FromEngine(RangeSetEngine<DateRange, DateOnly>.Parse(s, provider, typeof(DateRangeSet)));
 
     /// <summary>
     /// Tries to parse a PostgreSQL multirange literal into a <see cref="DateRangeSet"/>.

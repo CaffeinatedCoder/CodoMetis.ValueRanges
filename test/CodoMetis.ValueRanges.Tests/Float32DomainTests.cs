@@ -121,17 +121,17 @@ public sealed class Float32DomainTests
     [DataRow(" 1.5")]
     public void NonFiniteOrOutOfRangeText_IsRefused_AtEveryEntryPoint(string text)
     {
-        Assert.ThrowsExactly<FormatException>(() => Float32Range.Parse($"[{text},)", null));
+        Assert.ThrowsExactly<LiteralFormatException>(() => Float32Range.Parse($"[{text},)", null));
         Assert.IsFalse(Float32Range.TryParse($"[{text},)", null, out _));
         Assert.IsFalse(Float32Range.TryParse($"(,{text}]".AsSpan(), null, out _));
         Assert.IsFalse(Float32Range.TryParse($"[5,{text})", null, out _));
-        Assert.ThrowsExactly<FormatException>(() => Float32RangeSet.Parse($"{{[{text},)}}", null));
+        Assert.ThrowsExactly<LiteralFormatException>(() => Float32RangeSet.Parse($"{{[{text},)}}", null));
         Assert.ThrowsExactly<JsonException>(() => JsonSerializer.Deserialize<Float32Range>($"\"[{text},)\""));
-        Assert.ThrowsExactly<FormatException>(() => TypeDescriptor.GetConverter(typeof(Float32Range)).ConvertFromInvariantString($"[{text},)"));
+        Assert.ThrowsExactly<LiteralFormatException>(() => TypeDescriptor.GetConverter(typeof(Float32Range)).ConvertFromInvariantString($"[{text},)"));
 
-        Assert.ThrowsExactly<FormatException>(() => Float32Set.Parse($"{{\"{text}\"}}", null));
+        Assert.ThrowsExactly<LiteralFormatException>(() => Float32Set.Parse($"{{\"{text}\"}}", null));
         Assert.IsFalse(Float32Set.TryParse($"{{1,\"{text}\"}}", null, out _));
-        Assert.ThrowsExactly<FormatException>(() => Float32Set<TestWeight>.Parse($"{{\"{text}\"}}", null));
+        Assert.ThrowsExactly<LiteralFormatException>(() => Float32Set<TestWeight>.Parse($"{{\"{text}\"}}", null));
         Assert.ThrowsExactly<JsonException>(() => JsonSerializer.Deserialize<Float32Set>($"[{JsonSerializer.Serialize(text)}]", ReadingFromString));
         Assert.ThrowsExactly<JsonException>(() => JsonSerializer.Deserialize<Float32Set<TestWeight>>($"[{JsonSerializer.Serialize(text)}]", ReadingFromString));
     }

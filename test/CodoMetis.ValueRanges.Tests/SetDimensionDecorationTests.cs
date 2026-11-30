@@ -92,7 +92,7 @@ public class SetDimensionDecorationTests
     [DataRow("{{},{1}}")]
     public void Rejects_WhatPostgresRejects(string literal)
     {
-        Assert.ThrowsExactly<FormatException>(() => Int32Set.Parse(literal, CultureInfo.InvariantCulture));
+        Assert.ThrowsExactly<LiteralFormatException>(() => Int32Set.Parse(literal, CultureInfo.InvariantCulture));
         Assert.IsFalse(Int32Set.TryParse(literal, CultureInfo.InvariantCulture, out _));
     }
 

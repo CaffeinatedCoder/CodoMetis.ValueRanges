@@ -229,15 +229,15 @@ public sealed class TemporalLiteralStrictnessContractTests
         var literal = $"[\"{element}\",\"{element}\"]";
         var label   = $"{typeof(TRange).Name} {literal}";
 
-        Assert.ThrowsExactly<FormatException>(() => StringOverloads.Parse<TRange>(literal, CultureInfo.InvariantCulture), $"{label}: Parse accepted it.");
-        Assert.ThrowsExactly<FormatException>(() => TRange.Parse(literal.AsSpan(), CultureInfo.InvariantCulture), $"{label}: Parse(span) accepted it.");
+        Assert.ThrowsExactly<LiteralFormatException>(() => StringOverloads.Parse<TRange>(literal, CultureInfo.InvariantCulture), $"{label}: Parse accepted it.");
+        Assert.ThrowsExactly<LiteralFormatException>(() => TRange.Parse(literal.AsSpan(), CultureInfo.InvariantCulture), $"{label}: Parse(span) accepted it.");
         Assert.IsFalse(StringOverloads.TryParse<TRange>(literal, CultureInfo.InvariantCulture, out _), $"{label}: TryParse accepted it.");
         Assert.ThrowsExactly<JsonException>(() => JsonSerializer.Deserialize<TRange>(JsonSerializer.Serialize(literal)), $"{label}: JSON accepted it.");
-        Assert.ThrowsExactly<FormatException>(
+        Assert.ThrowsExactly<LiteralFormatException>(
             () => TypeDescriptor.GetConverter(typeof(TRange)).ConvertFromInvariantString(literal), $"{label}: the TypeConverter accepted it.");
 
         var multirange = $"{{{literal}}}";
-        Assert.ThrowsExactly<FormatException>(
+        Assert.ThrowsExactly<LiteralFormatException>(
             () => StringOverloads.Parse<TSet>(multirange, CultureInfo.InvariantCulture), $"{label}: RangeSet.Parse accepted it.");
     }
 
@@ -257,10 +257,10 @@ public sealed class TemporalLiteralStrictnessContractTests
         var literal = $"{{\"{element}\"}}";
         var label   = $"{(typeof(TSet).IsGenericType ? $"{typeof(TSet).Name.Split('`')[0]}<{typeof(T).Name}>" : typeof(TSet).Name)} {literal}";
 
-        Assert.ThrowsExactly<FormatException>(() => StringOverloads.Parse<TSet>(literal, CultureInfo.InvariantCulture), $"{label}: Parse accepted it.");
+        Assert.ThrowsExactly<LiteralFormatException>(() => StringOverloads.Parse<TSet>(literal, CultureInfo.InvariantCulture), $"{label}: Parse accepted it.");
         Assert.IsFalse(StringOverloads.TryParse<TSet>(literal, CultureInfo.InvariantCulture, out _), $"{label}: TryParse accepted it.");
         Assert.ThrowsExactly<JsonException>(() => JsonSerializer.Deserialize<TSet>($"[{JsonSerializer.Serialize(element)}]"), $"{label}: JSON accepted it.");
-        Assert.ThrowsExactly<FormatException>(
+        Assert.ThrowsExactly<LiteralFormatException>(
             () => TypeDescriptor.GetConverter(typeof(TSet)).ConvertFromInvariantString(literal), $"{label}: the TypeConverter accepted it.");
     }
 }

@@ -191,7 +191,7 @@ public class RangeParseFormatTests
 
     [TestMethod]
     public void Parse_InvalidFormat_ThrowsFormatException()
-        => Assert.ThrowsExactly<FormatException>(
+        => Assert.ThrowsExactly<LiteralFormatException>(
             () => Int32Range.Parse("not-a-range", CultureInfo.InvariantCulture));
 
     /// <summary>
@@ -206,9 +206,9 @@ public class RangeParseFormatTests
     [DataRow("[2,1)")]
     public void Parse_InvertedLiteral_IsRefusedByEveryEntryPoint(string literal)
     {
-        var message = Assert.ThrowsExactly<FormatException>(() => Int32Range.Parse(literal, CultureInfo.InvariantCulture)).Message;
+        var message = Assert.ThrowsExactly<LiteralFormatException>(() => Int32Range.Parse(literal, CultureInfo.InvariantCulture)).Message;
         StringAssert.Contains(message, "lower bound is greater than the upper bound");
-        Assert.ThrowsExactly<FormatException>(() => Int32Range.Parse(literal.AsSpan(), CultureInfo.InvariantCulture));
+        Assert.ThrowsExactly<LiteralFormatException>(() => Int32Range.Parse(literal.AsSpan(), CultureInfo.InvariantCulture));
         Assert.IsFalse(Int32Range.TryParse(literal, CultureInfo.InvariantCulture, out _));
         Assert.IsFalse(Int32Range.TryParse(literal.AsSpan(), CultureInfo.InvariantCulture, out _));
         Assert.ThrowsExactly<JsonException>(() => JsonSerializer.Deserialize<Int32Range>(JsonSerializer.Serialize(literal)));
@@ -223,15 +223,15 @@ public class RangeParseFormatTests
     [DataRow("(2026-01-01,-infinity]")]
     public void Parse_InvertedTemporalLiteral_IsRefused(string literal)
     {
-        Assert.ThrowsExactly<FormatException>(() => DateRange.Parse(literal, CultureInfo.InvariantCulture));
+        Assert.ThrowsExactly<LiteralFormatException>(() => DateRange.Parse(literal, CultureInfo.InvariantCulture));
         Assert.IsFalse(DateRange.TryParse(literal, CultureInfo.InvariantCulture, out _));
     }
 
     [TestMethod]
     public void Parse_InvertedContinuousLiteral_IsRefused()
     {
-        Assert.ThrowsExactly<FormatException>(() => DecimalRange.Parse("[1.5,1.25)", CultureInfo.InvariantCulture));
-        Assert.ThrowsExactly<FormatException>(() => DateTimeOffsetRange.Parse(
+        Assert.ThrowsExactly<LiteralFormatException>(() => DecimalRange.Parse("[1.5,1.25)", CultureInfo.InvariantCulture));
+        Assert.ThrowsExactly<LiteralFormatException>(() => DateTimeOffsetRange.Parse(
             "[2026-01-01 10:00:00+00,2026-01-01 11:00:00+02)", CultureInfo.InvariantCulture));
     }
 
@@ -257,7 +257,7 @@ public class RangeParseFormatTests
         Assert.IsTrue(Int32Range.Finite.TryParse("[1,5)", null, out var tried));
         Assert.AreEqual(finite, tried);
 
-        var message = Assert.ThrowsExactly<FormatException>(() => Int32Range.Finite.Parse("(,5]", null)).Message;
+        var message = Assert.ThrowsExactly<LiteralFormatException>(() => Int32Range.Finite.Parse("(,5]", null)).Message;
         StringAssert.Contains(message, "the literal is a UnboundedStart");
         Assert.IsFalse(Int32Range.Finite.TryParse("(,5]", null, out var wrong));
         Assert.IsNull(wrong);
@@ -294,13 +294,13 @@ public class RangeParseFormatTests
     [DataRow("[1,2)3)")]
     public void Parse_MalformedLiteral_IsRefused(string literal)
     {
-        Assert.ThrowsExactly<FormatException>(() => Int32Range.Parse(literal, CultureInfo.InvariantCulture));
+        Assert.ThrowsExactly<LiteralFormatException>(() => Int32Range.Parse(literal, CultureInfo.InvariantCulture));
         Assert.IsFalse(Int32Range.TryParse(literal, CultureInfo.InvariantCulture, out _));
     }
 
     [TestMethod]
     public void Parse_MissingComma_ThrowsFormatException()
-        => Assert.ThrowsExactly<FormatException>(
+        => Assert.ThrowsExactly<LiteralFormatException>(
             () => Int32Range.Parse("[15]", CultureInfo.InvariantCulture));
 
     // -----------------------------------------------------------------------
@@ -486,7 +486,7 @@ public class RangeParseFormatTests
     [DataRow("[\"(5)\",10]")]
     [DataRow("[\"¤5\",10]")]
     public void DecimalBound_OutsidePostgresNumericGrammar_IsRejected(string literal)
-        => Assert.ThrowsExactly<FormatException>(() => DecimalRange.Parse(literal, null));
+        => Assert.ThrowsExactly<LiteralFormatException>(() => DecimalRange.Parse(literal, null));
 
     [TestMethod]
     public void DecimalBound_ExponentStillParses()
@@ -579,7 +579,7 @@ public class RangeParseFormatTests
     [DataRow("[\"\t\n\",2026-02-01)")]
     [DataRow("[\\ ,2026-02-01)")]
     public void Parse_QuotedBound_NonAsciiOrOnlyWhitespace_IsRefused(string literal)
-        => Assert.ThrowsExactly<FormatException>(() => DateRange.Parse(literal, CultureInfo.InvariantCulture));
+        => Assert.ThrowsExactly<LiteralFormatException>(() => DateRange.Parse(literal, CultureInfo.InvariantCulture));
 
     /// <summary>
     /// The other half of the provider rule: with an explicit format the caller asks for display text,

@@ -56,10 +56,18 @@ public class RangeJsonConverter<TRange, T> : JsonConverter<TRange>
     public override void WriteAsPropertyName(Utf8JsonWriter writer, TRange value, JsonSerializerOptions options)
         => writer.WritePropertyName(((IFormattable)value).ToString(null, CultureInfo.InvariantCulture));
 
+    // The refusal is the inner exception: a LiteralFormatException holding the whole input (#44).
     private static TRange Parse(string s)
-        => TRange.TryParse(s, CultureInfo.InvariantCulture, out var result)
-               ? result
-               : throw new JsonException($"Cannot parse '{LiteralExcerpt.Of(s)}' as {typeof(TRange).Name}.");
+    {
+        try
+        {
+            return TRange.Parse(s, CultureInfo.InvariantCulture);
+        }
+        catch (FormatException ex)
+        {
+            throw new JsonException($"Cannot parse '{LiteralExcerpt.Of(s)}' as {typeof(TRange).Name}.", ex);
+        }
+    }
 
     /// <inheritdoc />
     public override void Write(Utf8JsonWriter writer, TRange value, JsonSerializerOptions options)
@@ -140,8 +148,16 @@ public class RangeVariantJsonConverter<TVariant, TRange, T> : JsonConverter<TVar
 
     private static TVariant Parse(string s)
     {
-        if (!TRange.TryParse(s, CultureInfo.InvariantCulture, out var parsed))
-            throw new JsonException($"Cannot parse '{LiteralExcerpt.Of(s)}' as {typeof(TRange).Name}.");
+        TRange parsed;
+        try
+        {
+            parsed = TRange.Parse(s, CultureInfo.InvariantCulture);
+        }
+        catch (FormatException ex)
+        {
+            // The refusal is the inner exception: a LiteralFormatException holding the whole input (#44).
+            throw new JsonException($"Cannot parse '{LiteralExcerpt.Of(s)}' as {typeof(TRange).Name}.", ex);
+        }
 
         if (parsed is not TVariant variant)
             throw new JsonException(

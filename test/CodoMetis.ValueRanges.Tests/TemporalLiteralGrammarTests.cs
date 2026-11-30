@@ -303,10 +303,10 @@ public class TemporalLiteralGrammarTests
     [TestMethod]
     public void DottedDateRange_IsRefused_NotReadMonthFirst()
     {
-        Assert.ThrowsExactly<FormatException>(() => DateRange.Parse("[01.02.2027,05.03.2027)", CultureInfo.InvariantCulture));
+        Assert.ThrowsExactly<LiteralFormatException>(() => DateRange.Parse("[01.02.2027,05.03.2027)", CultureInfo.InvariantCulture));
         Assert.IsFalse(DateRange.TryParse("[01.02.2027,05.03.2027)", CultureInfo.InvariantCulture, out _));
-        Assert.ThrowsExactly<FormatException>(() => DateSet.Parse("{01.02.2027}", CultureInfo.InvariantCulture));
-        Assert.ThrowsExactly<FormatException>(() => DateSet<TestDay>.Parse("{01.02.2027}", CultureInfo.InvariantCulture));
+        Assert.ThrowsExactly<LiteralFormatException>(() => DateSet.Parse("{01.02.2027}", CultureInfo.InvariantCulture));
+        Assert.ThrowsExactly<LiteralFormatException>(() => DateSet<TestDay>.Parse("{01.02.2027}", CultureInfo.InvariantCulture));
     }
 
     /// <summary>
@@ -354,6 +354,6 @@ public class TemporalLiteralGrammarTests
         var set = DateTimeSet<TestStamp>.Parse("{\"2026-01-01 09:30:00.123456\"}", CultureInfo.InvariantCulture);
 
         Assert.AreEqual(DateTimeSet<TestStamp>.From(TestStamp.Parse(Wall.AddTicks(1_234_560).ToString("O", CultureInfo.InvariantCulture), null)), set);
-        Assert.ThrowsExactly<FormatException>(() => DateTimeSet<TestStamp>.Parse("{\"01/01/2026 09:30:00\"}", CultureInfo.InvariantCulture));
+        Assert.ThrowsExactly<LiteralFormatException>(() => DateTimeSet<TestStamp>.Parse("{\"01/01/2026 09:30:00\"}", CultureInfo.InvariantCulture));
     }
 }

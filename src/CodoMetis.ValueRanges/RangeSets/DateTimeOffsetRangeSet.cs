@@ -298,11 +298,11 @@ public sealed class DateTimeOffsetRangeSet
     /// <see cref="DateTimeOffsetRangeSet"/>, normalizing it.
     /// </summary>
     public static DateTimeOffsetRangeSet Parse(string s, IFormatProvider? provider)
-        => FromEngine(RangeSetEngine<DateTimeOffsetRange, DateTimeOffset>.Parse(s, provider));
+        => FromEngine(RangeSetEngine<DateTimeOffsetRange, DateTimeOffset>.Parse(s, provider, typeof(DateTimeOffsetRangeSet)));
 
     /// <inheritdoc cref="Parse(string, IFormatProvider)"/>
     public static DateTimeOffsetRangeSet Parse(ReadOnlySpan<char> s, IFormatProvider? provider)
-        => FromEngine(RangeSetEngine<DateTimeOffsetRange, DateTimeOffset>.Parse(s, provider));
+        => FromEngine(RangeSetEngine<DateTimeOffsetRange, DateTimeOffset>.Parse(s, provider, typeof(DateTimeOffsetRangeSet)));
 
     /// <summary>
     /// Tries to parse a PostgreSQL multirange literal into a <see cref="DateTimeOffsetRangeSet"/>.

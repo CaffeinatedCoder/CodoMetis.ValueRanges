@@ -103,27 +103,27 @@ public class SetParseFormatTests
 
     [TestMethod]
     public void Parse_UnquotedNull_Throws()
-        => Assert.ThrowsExactly<FormatException>(
+        => Assert.ThrowsExactly<LiteralFormatException>(
             () => StringSet.Parse("{a,NULL}", CultureInfo.InvariantCulture));
 
     [TestMethod]
     public void Parse_MissingBraces_Throws()
-        => Assert.ThrowsExactly<FormatException>(
+        => Assert.ThrowsExactly<LiteralFormatException>(
             () => Int32Set.Parse("1,2", CultureInfo.InvariantCulture));
 
     [TestMethod]
     public void Parse_EmptyUnquotedElement_Throws()
-        => Assert.ThrowsExactly<FormatException>(
+        => Assert.ThrowsExactly<LiteralFormatException>(
             () => Int32Set.Parse("{1,,2}", CultureInfo.InvariantCulture));
 
     [TestMethod]
     public void Parse_UnterminatedQuote_Throws()
-        => Assert.ThrowsExactly<FormatException>(
+        => Assert.ThrowsExactly<LiteralFormatException>(
             () => StringSet.Parse("{\"a}", CultureInfo.InvariantCulture));
 
     [TestMethod]
     public void Parse_InvalidElement_Throws()
-        => Assert.ThrowsExactly<FormatException>(
+        => Assert.ThrowsExactly<LiteralFormatException>(
             () => Int32Set.Parse("{a}", CultureInfo.InvariantCulture));
 
     [TestMethod]
@@ -226,10 +226,10 @@ public class SetParseFormatTests
     {
         var literal = $"{{\"{element.Replace("\\", "\\\\").Replace("\"", "\\\"")}\"}}";
 
-        var error = Assert.ThrowsExactly<FormatException>(() => GuidSet.Parse(literal, null));
+        var error = Assert.ThrowsExactly<LiteralFormatException>(() => GuidSet.Parse(literal, null));
         StringAssert.Contains(error.Message, "Not a valid uuid");
         Assert.IsFalse(GuidSet.TryParse(literal, null, out _));
-        Assert.ThrowsExactly<FormatException>(() => GuidSet<TestId>.Parse(literal, null));
+        Assert.ThrowsExactly<LiteralFormatException>(() => GuidSet<TestId>.Parse(literal, null));
     }
 
     /// <summary>The literal written is the <c>D</c> form, which is what <c>uuid_out</c> prints.</summary>
@@ -253,10 +253,10 @@ public class SetParseFormatTests
     [DataRow("{\0}")]
     public void StringElement_WithANulCharacter_IsRefusedByTheLiteral(string literal)
     {
-        var error = Assert.ThrowsExactly<FormatException>(() => StringSet.Parse(literal, null));
+        var error = Assert.ThrowsExactly<LiteralFormatException>(() => StringSet.Parse(literal, null));
         StringAssert.Contains(error.Message, "NUL");
         Assert.IsFalse(StringSet.TryParse(literal, null, out _));
-        Assert.ThrowsExactly<FormatException>(() => StringSet<TestPermission>.Parse(literal.Replace("a", "a."), null));
+        Assert.ThrowsExactly<LiteralFormatException>(() => StringSet<TestPermission>.Parse(literal.Replace("a", "a."), null));
     }
 
     [TestMethod]
@@ -298,11 +298,11 @@ public class SetParseFormatTests
     [DynamicData(nameof(LoneSurrogateLiterals))]
     public void StringElement_WithALoneSurrogate_IsRefusedByTheLiteral(string literal)
     {
-        var error = Assert.ThrowsExactly<FormatException>(() => StringSet.Parse(literal, null));
+        var error = Assert.ThrowsExactly<LiteralFormatException>(() => StringSet.Parse(literal, null));
         StringAssert.Contains(error.Message, "surrogate");
         Assert.IsFalse(StringSet.TryParse(literal, null, out _));
-        Assert.ThrowsExactly<FormatException>(() => StringSet<TestPermission>.Parse(literal.Replace("{", "{a."), null));
-        Assert.ThrowsExactly<FormatException>(() => System.ComponentModel.TypeDescriptor.GetConverter(typeof(StringSet)).ConvertFromInvariantString(literal));
+        Assert.ThrowsExactly<LiteralFormatException>(() => StringSet<TestPermission>.Parse(literal.Replace("{", "{a."), null));
+        Assert.ThrowsExactly<LiteralFormatException>(() => System.ComponentModel.TypeDescriptor.GetConverter(typeof(StringSet)).ConvertFromInvariantString(literal));
     }
 
     public static IEnumerable<object[]> LoneSurrogateLiterals =>
@@ -330,7 +330,7 @@ public class SetParseFormatTests
     /// <summary>Decimal elements parse with PostgreSQL's numeric grammar; a group separator is not part of it.</summary>
     [TestMethod]
     public void DecimalElement_WithAGroupSeparator_IsRejected()
-        => Assert.ThrowsExactly<FormatException>(() => DecimalSet.Parse("{\"1,000\"}", null));
+        => Assert.ThrowsExactly<LiteralFormatException>(() => DecimalSet.Parse("{\"1,000\"}", null));
 
     // The wrapper arity reads the same grammar, whatever its element's Parse accepts. TestMoney is
     // the generated shape — decimal.Parse with NumberStyles.Number — which allows group separators
@@ -343,8 +343,8 @@ public class SetParseFormatTests
     [TestMethod]
     public void WrapperDecimalElement_WithAGroupSeparator_IsRejected()
     {
-        Assert.ThrowsExactly<FormatException>(() => DecimalSet<TestMoney>.Parse("{\"1,5\"}", null));
-        Assert.ThrowsExactly<FormatException>(() => DecimalSet<TestMoney>.Parse("{\"1,000.5\"}", null));
+        Assert.ThrowsExactly<LiteralFormatException>(() => DecimalSet<TestMoney>.Parse("{\"1,5\"}", null));
+        Assert.ThrowsExactly<LiteralFormatException>(() => DecimalSet<TestMoney>.Parse("{\"1,000.5\"}", null));
         Assert.IsFalse(DecimalSet<TestMoney>.TryParse("{\"1,000\"}", null, out _));
     }
 
@@ -452,7 +452,7 @@ public class SetParseFormatTests
     [DataRow("{\" \"}")]
     [DataRow("{\\ }")]
     public void Parse_TemporalElement_NonAsciiOrOnlyWhitespace_IsRejected(string literal)
-        => Assert.ThrowsExactly<FormatException>(() => DateSet.Parse(literal, null));
+        => Assert.ThrowsExactly<LiteralFormatException>(() => DateSet.Parse(literal, null));
 
     /// <summary>
     /// Text PostgreSQL refuses, or reads as something a one-dimensional set cannot be. A nested
@@ -479,7 +479,7 @@ public class SetParseFormatTests
     [DataRow("ab}")]
     public void Parse_MalformedArrayLiteral_IsRejected(string literal)
     {
-        Assert.ThrowsExactly<FormatException>(() => StringSet.Parse(literal, null));
+        Assert.ThrowsExactly<LiteralFormatException>(() => StringSet.Parse(literal, null));
         Assert.IsFalse(StringSet.TryParse(literal, null, out _));
     }
 

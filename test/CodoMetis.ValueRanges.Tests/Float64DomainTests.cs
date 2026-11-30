@@ -121,17 +121,17 @@ public sealed class Float64DomainTests
     [DataRow(" 1.5")]
     public void NonFiniteOrOutOfRangeText_IsRefused_AtEveryEntryPoint(string text)
     {
-        Assert.ThrowsExactly<FormatException>(() => Float64Range.Parse($"[{text},)", null));
+        Assert.ThrowsExactly<LiteralFormatException>(() => Float64Range.Parse($"[{text},)", null));
         Assert.IsFalse(Float64Range.TryParse($"[{text},)", null, out _));
         Assert.IsFalse(Float64Range.TryParse($"(,{text}]".AsSpan(), null, out _));
         Assert.IsFalse(Float64Range.TryParse($"[5,{text})", null, out _));
-        Assert.ThrowsExactly<FormatException>(() => Float64RangeSet.Parse($"{{[{text},)}}", null));
+        Assert.ThrowsExactly<LiteralFormatException>(() => Float64RangeSet.Parse($"{{[{text},)}}", null));
         Assert.ThrowsExactly<JsonException>(() => JsonSerializer.Deserialize<Float64Range>($"\"[{text},)\""));
-        Assert.ThrowsExactly<FormatException>(() => TypeDescriptor.GetConverter(typeof(Float64Range)).ConvertFromInvariantString($"[{text},)"));
+        Assert.ThrowsExactly<LiteralFormatException>(() => TypeDescriptor.GetConverter(typeof(Float64Range)).ConvertFromInvariantString($"[{text},)"));
 
-        Assert.ThrowsExactly<FormatException>(() => Float64Set.Parse($"{{\"{text}\"}}", null));
+        Assert.ThrowsExactly<LiteralFormatException>(() => Float64Set.Parse($"{{\"{text}\"}}", null));
         Assert.IsFalse(Float64Set.TryParse($"{{1,\"{text}\"}}", null, out _));
-        Assert.ThrowsExactly<FormatException>(() => Float64Set<TestScore>.Parse($"{{\"{text}\"}}", null));
+        Assert.ThrowsExactly<LiteralFormatException>(() => Float64Set<TestScore>.Parse($"{{\"{text}\"}}", null));
         Assert.ThrowsExactly<JsonException>(() => JsonSerializer.Deserialize<Float64Set>($"[{JsonSerializer.Serialize(text)}]", ReadingFromString));
         Assert.ThrowsExactly<JsonException>(() => JsonSerializer.Deserialize<Float64Set<TestScore>>($"[{JsonSerializer.Serialize(text)}]", ReadingFromString));
     }
