@@ -185,6 +185,10 @@ StringSet<PermissionKey>.Parse("{old:key}", null);             // FormatExceptio
   the interface is ignored and the column is read through `Parse`.
 - **The text check stays.** An element built by `FromStored` must still format as the value it
   holds, or the read throws `FormatException` as it does for any element.
+- **Text output still runs `Parse`.** `ToString()` and JSON check that each element reads back
+  through `Parse`, so a set holding an element `Parse` now refuses throws
+  `InvalidOperationException` when it is formatted. Load, change and save it in EF Core, but don't
+  send it to a client before the element is fixed.
 
 ### Why the element must be a struct
 

@@ -76,9 +76,11 @@ public sealed class StoredRebuildIntegrationTests
         await using (var context = new RebuildContext(connectionString))
         {
             var row = await context.Rows.AsNoTracking().SingleAsync(r => r.Id == 1);
-            Assert.AreEqual("{new:key,old:key}", row.Keys.ToString());
-            Assert.AreEqual(2, row.Codes.Count);
-            Assert.AreEqual(2, row.Months.Count);
+            // Compared as sets, not as text: formatting a set still checks each element through Parse, so the
+            // literal of a set holding an old element throws (docs/value-sets.md#load-stored-values-after-a-rule-tightens).
+            Assert.AreEqual(StringSet<LegacyKey>.From([OldKey, LegacyKey.Parse("new:key", null)]), row.Keys);
+            Assert.AreEqual(Int32Set<LegacyCode>.From([OldCode, LegacyCode.Parse("3", null)]), row.Codes);
+            Assert.AreEqual(YearMonthSet<LegacyMonth>.From([OldMonth, LegacyMonth.Parse("2026-01", null)]), row.Months);
 
             // A bound element: each Contains binds an old element as a parameter.
             var key   = OldKey;
