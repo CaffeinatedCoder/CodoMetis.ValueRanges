@@ -3,35 +3,46 @@ using System.Reflection;
 namespace CodoMetis.ValueRanges.Tests;
 
 /// <summary>
-/// Calls every per-type <c>RangeAgg</c> and <c>RangeIntersectAgg</c> overload a class declares with a
-/// <see langword="null"/> range among its inputs, and compares the answer with the same inputs without
+/// Calls <c>RangeAgg</c> and <c>RangeIntersectAgg</c> for every range type an assembly declares, with a
+/// <see langword="null"/> range among the inputs, and compares the answer with the same inputs without
 /// it. PostgreSQL's <c>range_agg</c> and <c>range_intersect_agg</c> skip a <c>NULL</c> input, so the two
 /// answers must be equal wherever the null stands (#361).
 /// </summary>
 /// <remarks>
-/// The overloads are found by reflection, so one added for a new range type is covered with no edit
-/// here. The inputs are the infinite and the empty range, which every range type has without an element
-/// value. A null after another input is the case that mattered: <c>RangeIntersectAgg</c> folded it in as
-/// <c>Intersect(null)</c>, which is <c>Empty</c>. Linked into the NodaTime tests for that package's
-/// overloads.
+/// The range types are found by reflection, every type that is an <c>IRangeSetProducer</c> of itself, so
+/// a new range type is covered with no edit here. Since #549 one generic method serves them all, closed
+/// here over each type's range, element and set types. The inputs are the infinite and the empty range,
+/// which every range type has without an element value. A null after another input is the case that
+/// mattered: <c>RangeIntersectAgg</c> folded it in as <c>Intersect(null)</c>, which is <c>Empty</c>.
+/// Linked into the NodaTime tests for that package's range types.
 /// </remarks>
 internal static class AggregateNullInputs
 {
-    public static List<string> Disagreements(Type declaringType, int minimumOverloads)
+    public static List<string> Disagreements(Assembly assembly, int minimumRangeTypes)
     {
-        var overloads = declaringType.GetMethods(BindingFlags.Public | BindingFlags.Static)
-                                     .Where(method => !method.IsGenericMethodDefinition
-                                                   && method.Name is "RangeAgg" or "RangeIntersectAgg")
-                                     .ToList();
+        var producers = assembly.GetExportedTypes()
+                                .Select(type => (Type: type, Producer: type.GetInterfaces().FirstOrDefault(face =>
+                                            face.IsGenericType
+                                         && face.GetGenericTypeDefinition() == typeof(Core.IRangeSetProducer<,,>)
+                                         && face.GetGenericArguments()[0] == type)))
+                                .Where(entry => entry.Producer is not null)
+                                .ToList();
 
-        Assert.IsGreaterThanOrEqualTo(minimumOverloads, overloads.Count,
-                                      $"{declaringType.Name} declares fewer per-type aggregate overloads than expected");
+        Assert.IsGreaterThanOrEqualTo(minimumRangeTypes, producers.Count,
+                                      $"{assembly.GetName().Name} declares fewer range types than expected");
+
+        var definitions = typeof(RangeAggregateExtensions).GetMethods(BindingFlags.Public | BindingFlags.Static)
+                                                          .Where(method => method.IsGenericMethodDefinition
+                                                                        && method.GetGenericArguments().Length == 3
+                                                                        && method.Name is "RangeAgg" or "RangeIntersectAgg")
+                                                          .ToList();
+        Assert.AreEqual(2, definitions.Count, "RangeAggregateExtensions has no generic RangeAgg and RangeIntersectAgg over ranges.");
 
         var failures = new List<string>();
 
-        foreach (var method in overloads)
+        foreach (var (rangeType, producer) in producers)
+        foreach (var method in definitions.Select(definition => definition.MakeGenericMethod(producer!.GetGenericArguments())))
         {
-            var rangeType = method.GetParameters()[0].ParameterType.GetGenericArguments()[0];
             var infinite  = Static(rangeType, "Infinite");
             var empty     = Static(rangeType, "Empty");
 

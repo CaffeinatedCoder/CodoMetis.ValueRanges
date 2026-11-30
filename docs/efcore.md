@@ -263,6 +263,12 @@ column:
   a day like any other. One day inside the extremes the two sides agree. If you set
   `Npgsql.DisableDateTimeInfinityConversions`, the extremes stay dates and the two sides agree
   there too.
+- **With `Npgsql.DisableDateTimeInfinityConversions` set, a date range can't end on the last day.**
+  PostgreSQL stores `[2026-01-01,9999-12-31]` as `[2026-01-01,10000-01-01)`, and no .NET date type
+  holds 10000-01-01, so the row would never load again. `SaveChanges` refuses such a `DateRange`,
+  `LocalDateRange` or `YearMonthRange` (one ending on 9999-12), and a range set holding one, with an
+  `InvalidOperationException`. End the range exclusively on the last day, `[2026-01-01,9999-12-31)`,
+  or leave its end open, `[2026-01-01,)`. A query with such a range still runs.
 
 ## Indexing a range column, and preventing overlaps
 
@@ -664,8 +670,40 @@ Good to know:
   ([Migration](migration.md#check-a-final-select-of-torangeset-at-the-ends-of-a-domain)).
 - **A `NULL` element another tool wrote is skipped.** A set never holds one
   ([Rows written by other tools](#rows-written-by-other-tools)).
-- **The other direction runs in memory.** `ToInt32Set()`, `ToDateSet()` and their siblings list every
-  value of a range set, which may be unbounded ([What runs where](#what-runs-where)).
+- **The other direction runs in the database too.** See
+  [List the values of a range set](#list-the-values-of-a-range-set-with-toint32set).
+
+### List the values of a range set with `ToInt32Set`
+
+```csharp
+// Does every blackout day fall on a blocked day?
+bookings.Where(b => b.BlockedDays.ToDateSet().IsSupersetOf(b.BlackoutDays));
+
+// WHERE ARRAY((
+//     SELECT … FROM unnest(b."BlockedDays") AS vr0(r)
+//     CROSS JOIN generate_series(lower(vr0.r), upper(vr0.r) - 1, INTERVAL '1 day') AS vr1(x)))
+//   @> b."BlackoutDays"
+```
+
+`ToInt32Set()`, `ToInt64Set()` and `ToDateSet()`, and `ToLocalDateSet()` and `ToYearMonthSet()` in the
+NodaTime package, run in the database. You get every value the range set holds, sorted, as in
+memory, so the set operators and `==` work on the result.
+
+Good to know:
+
+- **A range set with an unbounded range fails.** Memory throws `NotSupportedException`, because the
+  list would never end. In a query, PostgreSQL raises an error (`PostgresException`) whose message
+  starts with `Cannot enumerate`. A `null` range set gives `null`, and the empty one the empty set.
+- **One value per step, in every row.** A range over a year of days lists 365 values, and a range
+  over a million integers lists a million. Filter the rows first if the ranges are long.
+- **The first and last date come back as Npgsql stores them.** A range that ends on
+  `DateOnly.MaxValue` lists it as `infinity`, the way the set holding it is stored, so `==` against a
+  stored set is `true`. With `Npgsql.DisableDateTimeInfinityConversions` they are dates like any
+  other, and a stored `infinity` fails, as it does when you load it.
+- **A `LocalDateRange` or `YearMonthRange` that starts at NodaTime's first date fails.** The days or
+  months after it are before PostgreSQL's first date, so the set memory returns couldn't be saved
+  either.
+- **A `YearMonthSet` holds the first day of each month,** as the column does.
 
 ### Index a value set column
 
@@ -1049,6 +1087,7 @@ don't count; see
 | a range set (`DateRangeSet`, …) | the same operations over multirange columns, plus `Complement` and `IsContainedBy` | the multirange forms, and `'{(,)}' - x` |
 | | `Gaps()`, `Gaps(window)` | `multirange(range_merge(x)) - x`, `multirange(window) - x` |
 | | `Count` | `(SELECT count(*) FROM unnest(x))`, and NULL for a NULL multirange |
+| | `ToInt32Set()`, `ToInt64Set()`, `ToDateSet()`, `ToLocalDateSet()` and `ToYearMonthSet()` | `generate_series` over each range of `unnest(x)`, sorted, an error for an unbounded range, and NULL for a NULL multirange |
 | Value sets | `Contains`, `Overlaps`, `IsSubsetOf`, `IsSupersetOf`, and the proper variants | `@>`, `&&`, `<@` |
 | | `Count`, `IsEmpty` | `cardinality` |
 | | `Union`, `Add`, `Intersect`, `Except` | `ARRAY(SELECT DISTINCT ON … FROM unnest(…) WITH ORDINALITY …)`, deduplicated and sorted, on text by `convert_to(x, 'UTF8')`; `array_cat` or a plain filter where order and duplicates can't change the answer |
@@ -1063,7 +1102,6 @@ translation, and in the final projection EF runs them in memory instead:
 |---|---|
 | `Length` on the other range types | Not translated. A temporal range open to `infinity` differs: PostgreSQL fails (`cannot subtract infinite dates`) where memory returns a finite length. On `Int32Range` and `Int64Range` it runs as SQL. |
 | `Values()` and `Values(step)` on a discrete range, `Split` on any range | Not translated. Each returns a sequence, which in SQL would be `generate_series` wrapped in `ARRAY(SELECT …)`. A long range produces one element per step. |
-| `ToInt32Set()`, `ToInt64Set()`, `ToDateSet()`, `ToLocalDateSet()` and `ToYearMonthSet()` | Not translated. A multirange becomes an array only by listing every value in it, as `Values` does, and it may be unbounded. The other direction, [`ToRangeSet()`](#ask-a-range-question-of-a-set-with-torangeset), runs as SQL. |
 | `Shift`, `Expand` on any range | Not translated. Rebuilding the range from `lower(x) + d` differs from memory unless each case is handled: the empty range becomes `(,)`, `time` wraps at midnight where `TimeRange` throws, and a bound moved past the last date .NET holds throws in memory where PostgreSQL returns a later date. A bound at `infinity` stays there in both. |
 | `LocalDateRange.Month`, `Quarter`, `Year` and `IsoWeek`, and `YearMonthRange.Quarter` and `Year`, with an argument read from a column | Not translated. PostgreSQL has no dates before 4714-11-24 BC, so the month and the year that hold its first day have no start, and the database would fail where memory returns a range. That holds with Npgsql's infinity conversions on or off. Built from values your code passes in, the range is computed in memory and sent as one constant, so comparing a column against a month runs as SQL. On `DateRange` these run as SQL. |
 | `Clamp(value)` on a `DateTimeRange`, with a `DateTime` stored as `timestamp with time zone` | Not translated. Npgsql stores a `DateTime` property as `timestamp with time zone` unless you map it otherwise, and a `DateTimeRange` as a `tsrange`. `GREATEST` and `LEAST` would compare the two through the session's time zone, while memory compares the clock times. Map the property with `HasColumnType("timestamp without time zone")` and `Clamp` runs as SQL. |

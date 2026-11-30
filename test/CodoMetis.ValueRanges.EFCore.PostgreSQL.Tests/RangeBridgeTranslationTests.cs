@@ -225,19 +225,4 @@ public sealed class RangeBridgeTranslationTests
             WHERE b."MaybeCodes" IS NULL
             """,
             Sql(db => db.Bookings.Where(b => b.MaybeCodes!.ToRangeSet() == null).Select(b => b.Id)));
-
-    // -------------------------------------------------------------------------
-    // The other direction still runs in memory (#407)
-    // -------------------------------------------------------------------------
-
-    [TestMethod]
-    public void TheReverseConversion_IsNotTranslated()
-    {
-        using var context = new TestDbContext();
-
-        var refusal = Assert.ThrowsExactly<InvalidOperationException>(
-            () => context.Bookings.Where(b => b.SeatBlocks.ToInt32Set().Contains(5)).ToQueryString());
-
-        StringAssert.Contains(refusal.Message, "could not be translated");
-    }
 }

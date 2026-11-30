@@ -14,21 +14,28 @@ internal static class MergeEngine
     internal static TRange Execute<TRange, T>(IRange<T> left, IRange<T> right)
         where TRange : IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
-        => (left, right) switch
+        // A switch over the Shape pair with no discard arm, so a missing pair does not compile (#40):
+        // CS8509 names it. The last arm covers the values no Shape member names, which ShapePair.Of
+        // never returns; suppressing CS8524 instead would also hide CS8509.
+        => (ShapePair.Of(left), ShapePair.Of(right)) switch
            {
-               (IFiniteRange<T> l, IFiniteRange<T> o)         => FiniteWithFinite<TRange, T>(l, o),
-               (IFiniteRange<T> l, IUnboundedStartRange<T> o) => OpenStartWithFinite<TRange, T>(o, l),
-               (IFiniteRange<T> l, IUnboundedEndRange<T> o)   => OpenEndWithFinite<TRange, T>(o, l),
+               (Shape.Finite, Shape.Finite)         => FiniteWithFinite<TRange, T>(Finite(left), Finite(right)),
+               (Shape.Finite, Shape.UnboundedStart) => OpenStartWithFinite<TRange, T>(OpenStart(right), Finite(left)),
+               (Shape.Finite, Shape.UnboundedEnd)   => OpenEndWithFinite<TRange, T>(OpenEnd(right), Finite(left)),
 
-               (IUnboundedStartRange<T> l, IFiniteRange<T> o)         => OpenStartWithFinite<TRange, T>(l, o),
-               (IUnboundedStartRange<T> l, IUnboundedStartRange<T> o) => OpenStartWithOpenStart<TRange, T>(l, o),
-               (IUnboundedStartRange<T>, IUnboundedEndRange<T>)       => TRange.Infinite,
+               (Shape.UnboundedStart, Shape.Finite)         => OpenStartWithFinite<TRange, T>(OpenStart(left), Finite(right)),
+               (Shape.UnboundedStart, Shape.UnboundedStart) => OpenStartWithOpenStart<TRange, T>(OpenStart(left), OpenStart(right)),
+               (Shape.UnboundedStart, Shape.UnboundedEnd)   => TRange.Infinite,
 
-               (IUnboundedEndRange<T> l, IFiniteRange<T> o)         => OpenEndWithFinite<TRange, T>(l, o),
-               (IUnboundedEndRange<T>, IUnboundedStartRange<T>)     => TRange.Infinite,
-               (IUnboundedEndRange<T> l, IUnboundedEndRange<T> o)   => OpenEndWithOpenEnd<TRange, T>(l, o),
+               (Shape.UnboundedEnd, Shape.Finite)         => OpenEndWithFinite<TRange, T>(OpenEnd(left), Finite(right)),
+               (Shape.UnboundedEnd, Shape.UnboundedStart) => TRange.Infinite,
+               (Shape.UnboundedEnd, Shape.UnboundedEnd)   => OpenEndWithOpenEnd<TRange, T>(OpenEnd(left), OpenEnd(right)),
 
-               _ => throw ShapePair.Unreachable(nameof(MergeEngine), left, right)
+               (Shape.Empty or Shape.Infinity, _) or (_, Shape.Empty or Shape.Infinity)
+                   => throw ShapePair.Unreachable(nameof(MergeEngine), left, right),
+
+               (< Shape.Empty or > Shape.UnboundedEnd, _) or (_, < Shape.Empty or > Shape.UnboundedEnd)
+                   => throw ShapePair.Unreachable(nameof(MergeEngine), left, right)
            };
 
     private static TRange FiniteWithFinite<TRange, T>(IFiniteRange<T> b, IFiniteRange<T> o)

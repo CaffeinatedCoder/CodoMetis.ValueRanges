@@ -127,6 +127,88 @@ public class EngineDispatchConventionTests
                       + Environment.NewLine + string.Join(Environment.NewLine, violations));
     }
 
+    /// <summary>
+    /// Each engine's entry point switches on <c>(ShapePair.Of(left), ShapePair.Of(right))</c>, with no
+    /// discard arm, so the compiler proves the switch complete (#40). A discard, or a suppressed
+    /// CS8509 or CS8524, would let a missing pair compile again.
+    /// </summary>
+    [TestMethod]
+    public void EngineEntryPoints_SwitchOnTheShapePair_WithNoDiscardArm()
+    {
+        var violations = new List<string>();
+        var switches   = 0;
+
+        foreach (var file in InternalsFiles().Where(file => file.Name.EndsWith("Engine.cs", StringComparison.Ordinal)))
+        {
+            var text = File.ReadAllText(file.FullName);
+            if (text.Contains("CS8509", StringComparison.Ordinal) && text.Contains("#pragma warning disable", StringComparison.Ordinal)
+             || text.Contains("#pragma warning disable CS8524", StringComparison.Ordinal))
+                violations.Add($"{Relative(file)} suppresses CS8509 or CS8524, which hides a missing pair");
+
+            foreach (var expression in CSharpSyntaxTree.ParseText(text).GetRoot().DescendantNodes().OfType<SwitchExpressionSyntax>()
+                                                       .Where(expression => expression.GoverningExpression.ToString().Contains("ShapePair.Of(", StringComparison.Ordinal)))
+            {
+                switches++;
+                violations.AddRange(expression.Arms.Where(arm => arm.Pattern is DiscardPatternSyntax)
+                                              .Select(arm => $"{Relative(file)}:{LineOf(arm)} — a discard arm over the shape pair"));
+            }
+        }
+
+        Assert.IsGreaterThanOrEqualTo(3, switches, "Expected the three engines to switch on (ShapePair.Of(left), ShapePair.Of(right)).");
+        Assert.AreEqual(0, violations.Count, string.Join(Environment.NewLine, violations));
+    }
+
+    /// <summary>
+    /// The point of #40, measured: the core compiled from its sources with one arm taken out of each
+    /// engine's shape-pair switch fails with CS8509, which names the pair. The unchanged sources compile
+    /// without it, so the error is the removed arm's.
+    /// </summary>
+    [TestMethod]
+    public void RemovingAnEngineArm_FailsTheBuild()
+    {
+        var core = RepoLayout.PackableProjects.Single(project => project.PackageId == "CodoMetis.ValueRanges");
+
+        Assert.IsFalse(CompileCore(core, null).Any(IsMissingArm), "The core does not compile without CS8509 as it is.");
+
+        foreach (var engine in InternalsFiles().Where(file => file.Name.EndsWith("Engine.cs", StringComparison.Ordinal)
+                                                            && file.FullName.StartsWith(core.Directory.FullName, StringComparison.Ordinal)))
+        {
+            var root   = CSharpSyntaxTree.ParseText(File.ReadAllText(engine.FullName)).GetRoot();
+            var arm    = root.DescendantNodes().OfType<SwitchExpressionSyntax>()
+                             .Where(expression => expression.GoverningExpression.ToString().Contains("ShapePair.Of(", StringComparison.Ordinal))
+                             .Select(expression => expression.Arms.First())
+                             .FirstOrDefault();
+            if (arm is null) continue;
+
+            var without = root.RemoveNode(arm, SyntaxRemoveOptions.KeepNoTrivia)!.ToFullString();
+            var errors  = CompileCore(core, (engine.FullName, without));
+
+            Assert.IsTrue(errors.Any(IsMissingArm), $"{engine.Name} without its arm `{arm.Pattern}` still compiled without CS8509: " + string.Join(" | ", errors.Take(5).Select(e => e.Id + " " + e.GetMessage(System.Globalization.CultureInfo.InvariantCulture))));
+        }
+
+        static bool IsMissingArm(Diagnostic diagnostic) => diagnostic.Id == "CS8509";
+    }
+
+    private static IEnumerable<Diagnostic> CompileCore(PackableProject core, (string Path, string Text)? replacement)
+    {
+        var options = new CSharpParseOptions(LanguageVersion.Preview);
+        var trees   = core.Directory.EnumerateFiles("*.cs", SearchOption.AllDirectories)
+                          .Where(file => Path.GetRelativePath(core.Directory.FullName, file.FullName).Split(Path.DirectorySeparatorChar)[0] is not ("bin" or "obj"))
+                          .Select(file => CSharpSyntaxTree.ParseText(
+                                      replacement is { } swap && swap.Path == file.FullName ? swap.Text : File.ReadAllText(file.FullName), options, file.FullName))
+                          .Append(CSharpSyntaxTree.ParseText(
+                                      "global using System; global using System.Collections.Generic; global using System.IO; global using System.Linq; global using System.Threading; global using System.Threading.Tasks;", options));
+        var platform = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
+                           .Where(path => Path.GetFileNameWithoutExtension(path) != "CodoMetis.ValueRanges")
+                           .Select(path => MetadataReference.CreateFromFile(path));
+
+        return CSharpCompilation.Create("CodoMetis.ValueRanges", trees, platform,
+                                        new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable))
+                                .GetDiagnostics()
+                                // CS8509 is a warning that Directory.Build.props makes an error.
+                                .Where(diagnostic => diagnostic.Severity >= DiagnosticSeverity.Warning);
+    }
+
     private static bool DispatchesOnShape(PatternSyntax pattern) =>
         ShapeInterfaces.Any(shape => pattern.ToString().Contains(shape, StringComparison.Ordinal));
 
