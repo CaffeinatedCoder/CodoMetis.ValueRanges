@@ -191,8 +191,13 @@ public static class NpgsqlValueRangesNodaTimeDbContextOptionsBuilderExtensions
     /// </remarks>
     /// <param name="optionsBuilder">The Npgsql options builder.</param>
     /// <returns>The same options builder, for chaining.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// The application loaded an EF Core major other than 10. This line supports EF Core 10; the 11.x
+    /// packages support EF Core 11.
+    /// </exception>
     public static NpgsqlDbContextOptionsBuilder UseValueRangesNodaTime(this NpgsqlDbContextOptionsBuilder optionsBuilder)
     {
+        EfCoreVersionGuard.ThrowIfUnsupported();
         ArgumentNullException.ThrowIfNull(optionsBuilder);
 
         foreach (var definition in Definitions)

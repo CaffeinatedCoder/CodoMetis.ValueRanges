@@ -8,6 +8,11 @@ same code gives in memory.
 dotnet add package CodoMetis.ValueRanges.EFCore.PostgreSQL
 ```
 
+The 10.x packages work with EF Core 10 and Npgsql's EF Core provider 10, on .NET 10 or .NET 11. For
+EF Core 11, use the 11.x packages: `UseValueRanges()` and `UseValueRangesNodaTime()` throw an
+`InvalidOperationException` that names them when the application loads another EF Core major. NuGet
+doesn't stop that pairing, because the dependency on the provider has no upper bound.
+
 ## Map ranges to PostgreSQL columns
 
 Turn the package on with one line:
