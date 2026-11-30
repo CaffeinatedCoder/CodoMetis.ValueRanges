@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Checks a pull_request event payload against the tracking rules in CONTRIBUTING.md#issues:
 # exactly one type label, a severity on a bug, and a closing reference to the issue it resolves.
-# A `silent` PR into a minor must also have its issue's row under "### Changed answers" in that
-# version's CHANGELOG.md section (CONTRIBUTING.md#branches-and-releases); that is the one rule here
-# that reads the checkout, and only those two text files. Needs no token and runs locally on a
+# A `silent` PR into a minor must also have its issue's row under "### Changed answers": a changelog
+# fragment in changes/ with that section (#525), or a row in that version's CHANGELOG.md section
+# (CONTRIBUTING.md#branches-and-releases). That is the one rule here that reads the checkout, and only
+# Directory.Build.props, CHANGELOG.md and changes/. Needs no token and runs locally on a
 # saved event:
 #   .github/scripts/pr-hygiene.sh path/to/event.json [checkout root, default .]
 set -euo pipefail
@@ -49,7 +50,8 @@ if grep -qx silent <<<"$labels"; then
     if (( patch != 0 )); then
       problems+=("A silent fix ships in a minor, not a patch, but Directory.Build.props prepares $version. Bump the minor and add a '### Changed answers' row.")
     elif (( minor != 0 )); then
-      # The version's section, then its "### Changed answers" subsection.
+      # The version's section, then its "### Changed answers" subsection, as the release step
+      # wrote it, and every changelog fragment filed under that subsection (#525).
       changed=$(awk -v version="$version" '
         BEGIN { heading = "^## \\[" version "\\]" }
         $0 ~ heading { found = 1; next }
@@ -57,9 +59,15 @@ if grep -qx silent <<<"$labels"; then
         found && /^### / { inside = ($0 ~ /^### Changed answers[[:space:]]*$/); next }
         found && inside { print }
       ' "$root/CHANGELOG.md")
+      for fragment in "$root"/changes/*.md; do
+        [[ -f $fragment && $(basename "$fragment") != README.md ]] || continue
+        if awk 'NR == 1 { if ($0 != "---") exit; next } $0 == "---" { exit } /^section:[[:space:]]*Changed answers[[:space:]]*$/ { found = 1 } END { exit !found }' "$fragment"; then
+          changed+=$'\n'$(cat "$fragment")
+        fi
+      done
       for issue in $(grep -oiE "$closing" <<<"$body" | grep -oE '[0-9]+$' | sort -u); do
         if ! grep -qE "/issues/$issue\)" <<<"$changed"; then
-          problems+=("This PR is labelled silent and closes #$issue, but CHANGELOG.md's [$version] section has no '### Changed answers' row linking that issue (CONTRIBUTING.md#branches-and-releases).")
+          problems+=("This PR is labelled silent and closes #$issue, but no changelog fragment under changes/ with 'section: Changed answers', and no '### Changed answers' row in CHANGELOG.md's [$version] section, links that issue (CONTRIBUTING.md#branches-and-releases).")
         fi
       done
     fi
