@@ -14,36 +14,44 @@ internal static class ExceptEngine
     internal static (TRange Left, TRange? Right) Execute<TRange, T>(IRange<T> left, IRange<T> right)
         where TRange : IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
-        => (left, right) switch
+        // A switch over the Shape pair with no discard arm, so a missing pair does not compile (#40):
+        // CS8509 names it. The last arm covers the values no Shape member names, which ShapePair.Of
+        // never returns; suppressing CS8524 instead would also hide CS8509.
+        => (ShapePair.Of(left), ShapePair.Of(right)) switch
            {
                // Infinity receiver — removes a bounded region from the entire domain.
-               (IInfinityRange<T>, IFiniteRange<T> o) => (TRange.CreateUnboundedStart(o.Start, !o.StartInclusive),
-                                                          (TRange?)TRange.CreateUnboundedEnd(o.End, !o.EndInclusive)),
-               (IInfinityRange<T>, IUnboundedStartRange<T> o) => (TRange.CreateUnboundedEnd(o.End, !o.EndInclusive), default),
-               (IInfinityRange<T>, IUnboundedEndRange<T> o)   => (TRange.CreateUnboundedStart(o.Start, !o.StartInclusive), default),
+               (Shape.Infinity, Shape.Finite) => (TRange.CreateUnboundedStart(Finite(right).Start, !Finite(right).StartInclusive),
+                                                  (TRange?)TRange.CreateUnboundedEnd(Finite(right).End, !Finite(right).EndInclusive)),
+               (Shape.Infinity, Shape.UnboundedStart) => (TRange.CreateUnboundedEnd(OpenStart(right).End, !OpenStart(right).EndInclusive), default),
+               (Shape.Infinity, Shape.UnboundedEnd)   => (TRange.CreateUnboundedStart(OpenEnd(right).Start, !OpenEnd(right).StartInclusive), default),
 
                // Finite receiver.
-               (IFiniteRange<T> l, IFiniteRange<T> o)         => FiniteExceptFinite<TRange, T>(l, o),
-               (IFiniteRange<T> l, IUnboundedStartRange<T> o) => (TRange.CreateFinite(o.End,   l.End,   !o.EndInclusive,   l.EndInclusive), default),
-               (IFiniteRange<T> l, IUnboundedEndRange<T> o)   => (TRange.CreateFinite(l.Start, o.Start, l.StartInclusive, !o.StartInclusive), default),
+               (Shape.Finite, Shape.Finite)         => FiniteExceptFinite<TRange, T>(Finite(left), Finite(right)),
+               (Shape.Finite, Shape.UnboundedStart) => (TRange.CreateFinite(OpenStart(right).End, Finite(left).End, !OpenStart(right).EndInclusive, Finite(left).EndInclusive), default),
+               (Shape.Finite, Shape.UnboundedEnd)   => (TRange.CreateFinite(Finite(left).Start, OpenEnd(right).Start, Finite(left).StartInclusive, !OpenEnd(right).StartInclusive), default),
 
                // UnboundedStart receiver.
-               (IUnboundedStartRange<T> l, IFiniteRange<T> o)         => OpenStartExceptFinite<TRange, T>(l, o),
-               (IUnboundedStartRange<T> l, IUnboundedStartRange<T> o) => (TRange.CreateFinite(o.End, l.End, !o.EndInclusive, l.EndInclusive), default),
+               (Shape.UnboundedStart, Shape.Finite)         => OpenStartExceptFinite<TRange, T>(OpenStart(left), Finite(right)),
+               (Shape.UnboundedStart, Shape.UnboundedStart) => (TRange.CreateFinite(OpenStart(right).End, OpenStart(left).End, !OpenStart(right).EndInclusive, OpenStart(left).EndInclusive), default),
 
                // (-∞, l.End] minus [o.Start, +∞): the operand runs to +∞, so it removes everything
                // from its own start upwards and what survives is (-∞, o.Start). Callers guarantee
                // the two overlap, so o.Start is at or below l.End and this bound is the binding one.
-               (IUnboundedStartRange<T> _, IUnboundedEndRange<T> o) => (TRange.CreateUnboundedStart(o.Start, !o.StartInclusive), default),
+               (Shape.UnboundedStart, Shape.UnboundedEnd) => (TRange.CreateUnboundedStart(OpenEnd(right).Start, !OpenEnd(right).StartInclusive), default),
 
                // UnboundedEnd receiver.
-               (IUnboundedEndRange<T> l, IFiniteRange<T> o)       => OpenEndExceptFinite<TRange, T>(l, o),
-               (IUnboundedEndRange<T> l, IUnboundedEndRange<T> o) => (TRange.CreateFinite(l.Start, o.Start, l.StartInclusive, !o.StartInclusive), default),
+               (Shape.UnboundedEnd, Shape.Finite)       => OpenEndExceptFinite<TRange, T>(OpenEnd(left), Finite(right)),
+               (Shape.UnboundedEnd, Shape.UnboundedEnd) => (TRange.CreateFinite(OpenEnd(left).Start, OpenEnd(right).Start, OpenEnd(left).StartInclusive, !OpenEnd(right).StartInclusive), default),
 
                // The mirror of the case above: [l.Start, +∞) minus (-∞, o.End] leaves (o.End, +∞).
-               (IUnboundedEndRange<T> _, IUnboundedStartRange<T> o) => (TRange.CreateUnboundedEnd(o.End, !o.EndInclusive), default),
+               (Shape.UnboundedEnd, Shape.UnboundedStart) => (TRange.CreateUnboundedEnd(OpenStart(right).End, !OpenStart(right).EndInclusive), default),
 
-               _ => throw ShapePair.Unreachable(nameof(ExceptEngine), left, right)
+               // An empty operand on either side, and an Infinity operand, are answered by the callers.
+               (Shape.Empty, _) or (_, Shape.Empty) or (_, Shape.Infinity)
+                   => throw ShapePair.Unreachable(nameof(ExceptEngine), left, right),
+
+               (< Shape.Empty or > Shape.UnboundedEnd, _) or (_, < Shape.Empty or > Shape.UnboundedEnd)
+                   => throw ShapePair.Unreachable(nameof(ExceptEngine), left, right)
            };
 
     // Three cases: o sits strictly inside b (split), o covers b's start (left-trim), o covers b's end (right-trim).
