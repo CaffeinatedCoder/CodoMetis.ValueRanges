@@ -120,8 +120,9 @@ jobs:
           path: TestResults/*.trx
           if-no-files-found: ignore
 
-  # One leg per supported PostgreSQL major of the 10.x line: 16, the floor, and 18, the newest
-  # (SECURITY.md, #215). VALUERANGES_POSTGRES_IMAGE picks the shared container's image in both
+  # One leg per supported PostgreSQL major of this line: 16, the floor, and 18, the newest
+  # (SECURITY.md, #215; PostgresFloorConventionTests holds the four statements of the floor
+  # together, #152). VALUERANGES_POSTGRES_IMAGE picks the shared container's image in both
   # projects (PostgresServer.cs); tests that start servers of their own versions are unaffected.
   integration-legs:
     name: Integration (PostgreSQL ${{ matrix.postgres }})
