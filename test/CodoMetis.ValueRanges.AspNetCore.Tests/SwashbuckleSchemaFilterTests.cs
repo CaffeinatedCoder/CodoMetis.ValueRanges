@@ -81,6 +81,7 @@ public sealed class SwashbuckleSchemaFilterTests
         Assert.AreEqual("string", blocks["type"]?.GetValue<string>(), blocks.ToJsonString());
         Assert.AreEqual(PatternOf("MultirangePattern"), blocks["pattern"]?.GetValue<string>(), blocks.ToJsonString());
         Assert.IsNull(blocks["properties"], blocks.ToJsonString());
+        Assert.IsNull(blocks["items"], blocks.ToJsonString());
         StringAssert.Contains(blocks["description"]!.GetValue<string>(), "multirange literal over DateOnly");
     }
 

@@ -737,10 +737,12 @@ public sealed class ValueRangesSchemaFilter : ISchemaFilter
         }
     }
 
-    // Swashbuckle describes the type from its public properties; none of them is on the wire.
+    // Swashbuckle describes the type from its public properties, or a range set as a list of ranges;
+    // none of that is on the wire.
     private static void Replace(OpenApiSchema schema, JsonSchemaType type)
     {
         schema.Type                        = type;
+        schema.Items                       = null;
         schema.Properties                  = null;
         schema.Required                    = null;
         schema.AdditionalProperties        = null;
@@ -767,5 +769,3 @@ Good to know:
   accept the same literals.
 - **Query, route and header parameters need nothing.** They bind through `TryParse`, as with
   ASP.NET Core's own generator.
-- **Swashbuckle 10 works too.** It uses Microsoft.OpenApi 2, whose `IOpenApiSchema` and
-  `JsonSchemaType` the filter already uses.

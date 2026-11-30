@@ -48,10 +48,12 @@ public sealed class ValueRangesSchemaFilter : ISchemaFilter
         }
     }
 
-    // Swashbuckle describes the type from its public properties; none of them is on the wire.
+    // Swashbuckle describes the type from its public properties, or a range set as a list of ranges;
+    // none of that is on the wire.
     private static void Replace(OpenApiSchema schema, JsonSchemaType type)
     {
         schema.Type                        = type;
+        schema.Items                       = null;
         schema.Properties                  = null;
         schema.Required                    = null;
         schema.AdditionalProperties        = null;
