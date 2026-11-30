@@ -658,6 +658,13 @@
     "reason": "the one family whose element text (2024-06) differs from its store text (2024-06-01): a JSON document holds the dates and is read back through LocalDateSet"
   },
   {
+    "family": "efcore wrapper bridges",
+    "unit": "YearMonthSet<>",
+    "member": "storedValue",
+    "kind": "extra",
+    "reason": "the one family whose store primitive (a first-of-month LocalDate) is not the primitive its element wraps (YearMonth): an element's IStoredValueRebuild is handed the month (#488); every other family stores what it wraps"
+  },
+  {
     "family": "core wrapper arities",
     "unit": "StringSet<TElement>",
     "member": "RequireText($T)",

@@ -1,0 +1,26 @@
+Seed: A wrapper set column reads its elements through Parse although the element implements IStoredValueRebuild, so a row written under an older rule stops loading (#488)
+Oracles: StoredRebuildBridgeTests
+Fails: Read_StringFamily_LoadsAnElementItsParseNowRefuses, Read_PrimitiveFamily_LoadsAnElementItsParseNowRefuses, Read_TemporalFamily_LoadsAnElementItsParseNowRefuses
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/SetTypeDefinition.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/SetTypeDefinition.cs
+index f485772..604ba8a 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/SetTypeDefinition.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/SetTypeDefinition.cs
+@@ -150,7 +150,7 @@ internal sealed class StringBridgedSetTypeDefinition<TSet, TElement> : ISetTypeD
+     public string ArrayStoreType => "text[]";
+ 
+     public RelationalTypeMapping SetTypeMapping { get; } = new ValueSetTypeMapping<TSet, TElement, string>(
+-        "text[]", ToPrimitive, FromPrimitive);
++        "text[]", ToPrimitive, static primitive => TSet.ParseValue(primitive, CultureInfo.InvariantCulture));
+ 
+     public RelationalTypeMapping ElementTypeMapping { get; } = new BridgedElementTypeMapping<TElement, string>(
+         "text", ToPrimitive, FromPrimitive);
+@@ -260,7 +260,7 @@ internal sealed class BridgedSetTypeDefinition<TSet, TElement, TPrimitive> : ISe
+         ElementStoreType = elementStoreType;
+         ArrayStoreType   = elementStoreType + "[]";
+         SetTypeMapping   = new ValueSetTypeMapping<TSet, TElement, TPrimitive>(
+-            ArrayStoreType, ToPrimitive, FromPrimitive, literalText,
++            ArrayStoreType, ToPrimitive, Parsed, literalText,
+             storeText: storeText, parseStoreText: parseStoreText, fromStoreText: Parsed);
+         ElementTypeMapping = new BridgedElementTypeMapping<TElement, TPrimitive>(
+             ElementStoreType, ToPrimitive, FromPrimitive, literalText);

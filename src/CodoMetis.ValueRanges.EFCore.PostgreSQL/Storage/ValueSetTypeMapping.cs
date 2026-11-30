@@ -33,6 +33,7 @@ internal sealed class ValueSetTypeMapping<TSet, TElement, TPrimitive> : Relation
     private readonly Func<TPrimitive, string>                _literalText;
     private readonly bool                                    _storeText;
     private readonly Func<string, IEnumerable<TPrimitive>>?  _parseStoreText;
+    private readonly Func<TPrimitive, TElement>              _fromStoreText;
 
     /// <param name="storeType">The array store type, e.g. <c>date[]</c>.</param>
     /// <param name="toPrimitive">An element as the store holds it.</param>
@@ -44,6 +45,11 @@ internal sealed class ValueSetTypeMapping<TSet, TElement, TPrimitive> : Relation
     /// rather than its own literal — for the temporal families and <c>YearMonthSet&lt;T&gt;</c>.
     /// </param>
     /// <param name="parseStoreText">The store primitives back from that text, where the set's own <c>Parse</c> cannot read it.</param>
+    /// <param name="fromStoreText">
+    /// A primitive of that text back to an element; defaults to <paramref name="fromPrimitive"/>. A JSON
+    /// document is input, so a wrapper element that rebuilds a column's values without its rules is
+    /// parsed here (#488).
+    /// </param>
     internal ValueSetTypeMapping(
         string                                  storeType,
         Func<TElement, TPrimitive>              toPrimitive,
@@ -51,7 +57,8 @@ internal sealed class ValueSetTypeMapping<TSet, TElement, TPrimitive> : Relation
         Func<TPrimitive, string>?               literalText           = null,
         JsonValueReaderWriter?                  jsonValueReaderWriter = null,
         bool                                    storeText             = false,
-        Func<string, IEnumerable<TPrimitive>>?  parseStoreText        = null
+        Func<string, IEnumerable<TPrimitive>>?  parseStoreText        = null,
+        Func<TPrimitive, TElement>?             fromStoreText         = null
     )
         : base(new RelationalTypeMappingParameters(
                    new CoreTypeMappingParameters(
@@ -69,6 +76,7 @@ internal sealed class ValueSetTypeMapping<TSet, TElement, TPrimitive> : Relation
         _literalText    = literalText ?? SetProviderText.Of;
         _storeText      = storeText;
         _parseStoreText = parseStoreText;
+        _fromStoreText  = fromStoreText ?? fromPrimitive;
     }
 
     private ValueSetTypeMapping(
@@ -77,7 +85,8 @@ internal sealed class ValueSetTypeMapping<TSet, TElement, TPrimitive> : Relation
         Func<TPrimitive, TElement>              fromPrimitive,
         Func<TPrimitive, string>                literalText,
         bool                                    storeText,
-        Func<string, IEnumerable<TPrimitive>>?  parseStoreText
+        Func<string, IEnumerable<TPrimitive>>?  parseStoreText,
+        Func<TPrimitive, TElement>              fromStoreText
     )
         : base(parameters)
     {
@@ -86,12 +95,13 @@ internal sealed class ValueSetTypeMapping<TSet, TElement, TPrimitive> : Relation
         _literalText    = literalText;
         _storeText      = storeText;
         _parseStoreText = parseStoreText;
+        _fromStoreText  = fromStoreText;
     }
 
     /// <inheritdoc />
     protected override RelationalTypeMapping Clone(RelationalTypeMappingParameters parameters)
         => new ValueSetTypeMapping<TSet, TElement, TPrimitive>(
-            parameters, _toPrimitive, _fromPrimitive, _literalText, _storeText, _parseStoreText);
+            parameters, _toPrimitive, _fromPrimitive, _literalText, _storeText, _parseStoreText, _fromStoreText);
 
     private static TPrimitive[] ToProvider(TSet set, Func<TElement, TPrimitive> toPrimitive)
         => [.. Primitives(set, toPrimitive)];
@@ -141,7 +151,7 @@ internal sealed class ValueSetTypeMapping<TSet, TElement, TPrimitive> : Relation
     public TSet ParseStoreText(string text)
         => _parseStoreText is null
                ? TSet.Parse(text, CultureInfo.InvariantCulture)
-               : TSet.From([.. _parseStoreText(text).Select(_fromPrimitive)]);
+               : TSet.From([.. _parseStoreText(text).Select(_fromStoreText)]);
 
     private static TSet FromProvider(TPrimitive[] array, Func<TPrimitive, TElement> fromPrimitive)
     {
@@ -164,6 +174,10 @@ internal sealed class ValueSetTypeMapping<TSet, TElement, TPrimitive> : Relation
 
         npgsqlParameter.DataTypeName = StoreType;
     }
+
+    /// <inheritdoc />
+    public override string GenerateSqlLiteral(object? value)
+        => value is null ? $"NULL::{StoreType}" : base.GenerateSqlLiteral(value);
 
     /// <inheritdoc />
     protected override string GenerateNonNullSqlLiteral(object value)

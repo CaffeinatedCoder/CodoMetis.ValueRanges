@@ -116,9 +116,9 @@ public class NullOperandTranslationTests
     [TestMethod]
     public void ARangeFactoryOverANullableElement_IsNull()
     {
-        Assert.AreEqual("CASE     WHEN r.\"Day\" IS NULL THEN NULL     ELSE daterange(r.\"Day\", NULL, '[)') END IS NOT NULL AND CASE     WHEN r.\"Day\" IS NULL THEN NULL     ELSE daterange(r.\"Day\", NULL, '[)') END @> r.\"Start\"", Flat(rows => rows.Where(r => DateRange.CreateUnboundedEnd(r.Day!.Value, true).Contains(r.Start))));
-        Assert.AreEqual("CASE     WHEN r.\"Day\" IS NULL THEN NULL     ELSE daterange(NULL, r.\"Day\", '(]') END IS NULL", Flat(rows => rows.Where(r => DateRange.CreateUnboundedStart(r.Day!.Value, true) == null)));
-        Assert.AreEqual("CASE     WHEN r.\"Day\" IS NULL THEN NULL     WHEN r.\"Start\" <= r.\"Day\" THEN daterange(r.\"Start\", r.\"Day\", '[]')     ELSE 'empty'::daterange END IS NOT NULL AND isempty(CASE     WHEN r.\"Day\" IS NULL THEN NULL     WHEN r.\"Start\" <= r.\"Day\" THEN daterange(r.\"Start\", r.\"Day\", '[]')     ELSE 'empty'::daterange END)", Flat(rows => rows.Where(r => DateRange.CreateFinite(r.Start, r.Day!.Value, true, true).IsEmpty())));
+        Assert.AreEqual("CASE     WHEN r.\"Day\" IS NULL THEN NULL::daterange     ELSE daterange(r.\"Day\", NULL, '[)') END IS NOT NULL AND CASE     WHEN r.\"Day\" IS NULL THEN NULL::daterange     ELSE daterange(r.\"Day\", NULL, '[)') END @> r.\"Start\"", Flat(rows => rows.Where(r => DateRange.CreateUnboundedEnd(r.Day!.Value, true).Contains(r.Start))));
+        Assert.AreEqual("CASE     WHEN r.\"Day\" IS NULL THEN NULL::daterange     ELSE daterange(NULL, r.\"Day\", '(]') END IS NULL", Flat(rows => rows.Where(r => DateRange.CreateUnboundedStart(r.Day!.Value, true) == null)));
+        Assert.AreEqual("CASE     WHEN r.\"Day\" IS NULL THEN NULL::daterange     WHEN r.\"Start\" <= r.\"Day\" THEN daterange(r.\"Start\", r.\"Day\", '[]')     ELSE 'empty'::daterange END IS NOT NULL AND isempty(CASE     WHEN r.\"Day\" IS NULL THEN NULL::daterange     WHEN r.\"Start\" <= r.\"Day\" THEN daterange(r.\"Start\", r.\"Day\", '[]')     ELSE 'empty'::daterange END)", Flat(rows => rows.Where(r => DateRange.CreateFinite(r.Start, r.Day!.Value, true, true).IsEmpty())));
 
         // Required elements keep their SQL.
         Assert.AreEqual("daterange(r.\"Start\", NULL, '[)') IS NOT NULL AND daterange(r.\"Start\", NULL, '[)') && r.\"Period\"", Flat(rows => rows.Where(r => DateRange.CreateUnboundedEnd(r.Start, true).Overlaps(r.Period))));

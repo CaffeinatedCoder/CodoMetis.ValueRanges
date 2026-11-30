@@ -511,7 +511,10 @@ Good to know:
 - **`Remove` keeps the set canonical.** `array_remove` leaves the array sorted and deduplicated,
   so you can combine it with anything.
 - **Your own element types travel as their underlying type.** An `AccessRight` parameter is bound
-  as `text`, and loading a row runs the element's validation again.
+  as `text`, and loading a row runs the element's validation again. An element type that implements
+  `IStoredValueRebuild<TSelf, TPrimitive>` is rebuilt without its validation instead, when a row is
+  loaded, saved or bound as a parameter. A set inside a JSON column is still validated
+  ([Load stored values after a rule tightens](value-sets.md#load-stored-values-after-a-rule-tightens)).
 - **An empty set and `NULL` stay different.** They are `{}` and `NULL` in the column. Whether the
   column allows `NULL` is up to the property.
 - **A NULL set or element gives NULL.** In a query, `Union`, `Intersect` and `Except` give NULL when
@@ -836,7 +839,7 @@ the row it was saved from. `TemporalStoreParityTests` checks the rule against a 
 | `ExecuteUpdate` of the whole JSON property, a JSON-to-JSON copy, a range or multirange | ✓ — a range is then stored in PostgreSQL's own text form, which reads back |
 | `ExecuteUpdate` of a value set | **refused** — EF Core would write it with `to_jsonb`, a JSON array the document cannot hold, and the row would no longer load. Recognized in the translated `UPDATE`, so it holds however the setter reaches the property (a join, `EF.Property`, a nested complex type) |
 | `ExecuteUpdate` of a whole complex property that contains a value set | ✓ — EF serializes the complex value through the plugin's writer |
-| `ExecuteUpdate` setting a property to `null` | fails for every type — a range or multirange in Npgsql (`42804`, the untyped `NULL` in `to_jsonb(NULL)`); a value set is refused before it reaches Npgsql, for the same reason. Set it to `null` with `SaveChanges`, or replace the whole JSON property |
+| `ExecuteUpdate` setting a property to `null` | ✓ where the property is nullable: it writes JSON `null`, as `SaveChanges` does. **Refused** where it isn't, since the row would no longer load |
 | `ExecuteUpdate` on an owned JSON type | refused by EF Core |
 
 Good to know:
