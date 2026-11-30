@@ -237,6 +237,27 @@ public sealed class ReleaseWiringConventionTests
     }
 
     /// <summary>
+    /// The nightly run (#343) runs every lane on both lines: it calls dotnet.yml on <c>main</c>, where
+    /// a schedule runs, and dispatches it on <c>release/10.x</c> and waits for that run, so a failure
+    /// there fails the nightly and notifies someone. Each half breaks without an error: a dotnet.yml
+    /// without <c>workflow_dispatch</c> refuses the dispatch only at night, and a dispatch that is not
+    /// watched passes whatever 10.x does.
+    /// </summary>
+    [TestMethod]
+    public void TheNightly_RunsEveryLaneOnBothLines()
+    {
+        var path = Path.Combine(RepoLayout.Root.FullName, ".github", "workflows", "nightly.yml");
+        Assert.IsTrue(File.Exists(path), "No .github/workflows/nightly.yml (#343).");
+        var nightly = File.ReadAllText(path);
+
+        Assert.IsNotNull(TriggerSettings(nightly, "schedule"), "nightly.yml has no schedule trigger.");
+        StringAssert.Contains(nightly, "uses: ./.github/workflows/dotnet.yml", "nightly.yml does not call dotnet.yml on main.");
+        StringAssert.Contains(nightly, "gh workflow run dotnet.yml --ref release/10.x", "nightly.yml does not dispatch dotnet.yml on release/10.x.");
+        StringAssert.Contains(nightly, "--exit-status", "nightly.yml does not wait for the release/10.x run and fail with it.");
+        Assert.IsNotNull(TriggerSettings(BuildWorkflowText(), "workflow_dispatch"), "dotnet.yml has no workflow_dispatch trigger, so the nightly cannot run it on release/10.x.");
+    }
+
+    /// <summary>
     /// The <c>CI</c> job is the one required build check (#341): it needs every other job of the .NET
     /// workflow, runs with <c>if: always()</c>, and its step fails unless each of them succeeded. A job
     /// left out of its <c>needs</c> could be skipped or fail and the check would still pass, and a gate

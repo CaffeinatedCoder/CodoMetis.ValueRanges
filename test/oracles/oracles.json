@@ -246,6 +246,24 @@
     ]
   },
   {
+    "class": "EraLiteralParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "a parameter, for every NodaTime date or timestamp type with a value in year 1, 0, -1 and 4714 BC written into the SQL as a constant",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
+    "class": "LastDateRefusalTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTests",
+    "kind": "exception",
+    "against": "SaveChanges of every date range type and its range set ending inclusively on the last date, with the infinity conversions off",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
     "class": "LiteralGrammarParityTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
     "kind": "differential",
@@ -541,6 +559,15 @@
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
     "kind": "differential",
     "against": "memory's ToRangeSet() over the subset each row was built from, for Int32Set, Int64Set, DateSet, LocalDateSet and YearMonthSet over every subset of six or seven points, stored canonical, out of order and twice, and with a NULL element: the bridge projected, compared by the server with the multirange memory computed and EF Core stored, counted, asked for each point and its neighbours, under a range and a multirange operator and IsEmpty, over a server-computed Union, over a nullable column, and stored by ExecuteUpdate",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
+    "class": "ValueBridgeParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "memory's ToInt32Set(), ToInt64Set(), ToDateSet(), ToLocalDateSet() and ToYearMonthSet() over every subset of four ranges holding runs, single values and the values at and next to the domain's ends: the bridge projected and loaded, compared by the server with the set memory computed and EF Core stored, asked for each bound and its neighbours, over a nullable column, and stored by ExecuteUpdate; an unbounded range and a NodaTime range from -infinity raise; ranges another tool wrote bridge to what memory loads",
     "needs": [
       "docker"
     ]

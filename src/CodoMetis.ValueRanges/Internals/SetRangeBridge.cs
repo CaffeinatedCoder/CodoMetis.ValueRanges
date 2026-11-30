@@ -11,9 +11,8 @@ namespace CodoMetis.ValueRanges.Internals;
 /// <remarks>
 /// This is the in-memory half. The EF Core package runs <see cref="ToRangeSet{TSet,TRange,T}"/> in the
 /// database as well, as <c>range_agg</c> over the one-element range of each value, which is what lets a
-/// set column go under a range operator in a filter. <see cref="ToValues{TRange,T}"/> runs in memory
-/// only: PostgreSQL turns a multirange into an array only by enumerating each range, and the set may
-/// be unbounded.
+/// set column go under a range operator in a filter, and <see cref="ToValues{TRange,T}"/> as
+/// <c>generate_series</c> over each range of <c>unnest</c>, raising for an unbounded range as memory throws.
 /// </remarks>
 internal static class SetRangeBridge
 {
@@ -63,13 +62,8 @@ internal static class SetRangeBridge
         where TRange : IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
     {
-        // Eager, so an unbounded set fails at the call rather than mid-enumeration.
-        foreach (var range in ranges)
-            if (range is not IFiniteRange<T>)
-                throw new NotSupportedException(
-                    $"Cannot expand '{ranges}' to values: the element '{range}' is unbounded and "
-                  + "would not terminate. Intersect the set with a bounded range first.");
-
+        // An unbounded element throws NotSupportedException from DiscreteEnumeration.Values. Every caller
+        // builds a set from the sequence at once, so the call fails before any value escapes (#112).
         return ranges.SelectMany(range => DiscreteEnumeration.Values<TRange, T>(range));
     }
 }

@@ -298,8 +298,8 @@ internal sealed class RangeSetEngine<TRange, T> : IReadOnlyList<TRange>
         // Query has a finite lower bound S: find the last element whose lower bound ≤ S —
         // the only candidate that could contain the query. Earlier elements end before S
         // (disjoint + sorted); later elements start after S.
-        var (lowerValue, _, lowerInfinite) = RangeSetHelpers.RangeLowerBound<T>(range);
-        if (lowerInfinite) return false; // unreachable: handled by the IUnboundedStartRange branch above
+        // The bound is finite: an unbounded start returned above, and an empty or infinite query earlier.
+        var (lowerValue, _, _) = RangeSetHelpers.RangeLowerBound<T>(range);
         int idx = RangeSetHelpers.LastIndexWithLowerBoundAtOrBelow<TRange, T>(_elements, lowerValue);
         return idx >= 0 && _elements[idx].Contains(range);
     }
@@ -340,8 +340,8 @@ internal sealed class RangeSetEngine<TRange, T> : IReadOnlyList<TRange>
         // Query has a finite upper bound E: find the last element that starts before E — not the
         // last whose lower bound is ≤ E, which on a continuous domain is an element starting at E
         // that shares no value with a query ending there exclusively, while the element before it may.
-        var (upperValue, upperInclusive, upperInfinite) = RangeSetHelpers.RangeUpperBound<T>(range);
-        if (upperInfinite) return false; // unreachable: handled by the IUnboundedEndRange branch above
+        // The bound is finite: an unbounded end returned above, and an empty or infinite query earlier.
+        var (upperValue, upperInclusive, _) = RangeSetHelpers.RangeUpperBound<T>(range);
         int idx = RangeSetHelpers.LastIndexStartingBefore<TRange, T>(_elements, upperValue, upperInclusive);
         return idx >= 0 && _elements[idx].Overlaps(range);
     }
@@ -683,9 +683,8 @@ internal sealed class RangeSetEngine<TRange, T> : IReadOnlyList<TRange>
 
     // Returns (Lower, LowerIncl, LowerInfinite, Upper, UpperIncl, UpperInfinite) for any
     // non-empty range shape. The Lower/Upper values are `default` for unbounded sides and
-    // must not be read when the corresponding Infinite flag is true. IInfinityRange is
-    // included for completeness; callers that reach BoundsOf have already excluded it via
-    // IsInfiniteSet.
+    // must not be read when the corresponding Infinite flag is true. A set holding the infinity
+    // range holds nothing else, and the only caller excludes that set via IsInfiniteSet first.
     private static (T Lower, bool LowerIncl, bool LowerInfinite,
         T Upper, bool UpperIncl, bool UpperInfinite) BoundsOf(IRange<T> range)
         => range switch
@@ -696,10 +695,10 @@ internal sealed class RangeSetEngine<TRange, T> : IReadOnlyList<TRange>
                                              s.End, s.EndInclusive, false),
                IUnboundedEndRange<T> e => (e.Start, e.StartInclusive, false,
                                            default!, false, true),
-               IInfinityRange<T> => (default!, false, true,
-                                     default!, false, true),
-               _ => throw new InvalidOperationException(
-                        $"Range shape '{range.GetType().Name}' has no bounds.")
+               // The infinity range never reaches here: Except returns Empty for an infinite operand
+               // before the complement walk, so it is unreachable like every other shape left (#112).
+               _ => throw new System.Diagnostics.UnreachableException(
+                        $"BoundsOf reached a {range.GetType().Name}; Except handles the infinite set before the complement walk.")
            };
 
     public RangeSetEngine<TRange, T> Complement() => Infinite.Except(this);

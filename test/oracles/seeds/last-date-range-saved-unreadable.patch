@@ -1,0 +1,16 @@
+Seed: SaveChanges stores a date range that ends inclusively on the last date with Npgsql.DisableDateTimeInfinityConversions set, and the row never loads again
+Oracles: LastDateRefusalTests
+Fails: AnInclusiveEndOnTheLastDate_IsRefusedAtSaveChanges_AndNoRowIsWritten, every row (DateRange, LocalDateRange, YearMonthRange and their range sets)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Infrastructure/NpgsqlValueRangesServiceCollectionExtensions.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Infrastructure/NpgsqlValueRangesServiceCollectionExtensions.cs
+index f63d943..4680de3 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Infrastructure/NpgsqlValueRangesServiceCollectionExtensions.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Infrastructure/NpgsqlValueRangesServiceCollectionExtensions.cs
+@@ -37,7 +37,6 @@ public static class NpgsqlValueRangesServiceCollectionExtensions
+            .TryAdd<IMemberTranslatorPlugin, ValueSetsMemberTranslatorPlugin>()
+            .TryAdd<IAggregateMethodCallTranslatorPlugin, ValueRangesAggregateMethodCallTranslatorPlugin>()
+            .TryAdd<IInterceptor, ValueRangesQueryExpressionInterceptor>()
+-           .TryAdd<IInterceptor, ValueRangesSaveChangesInterceptor>()
+            .TryAdd<IEvaluatableExpressionFilterPlugin, ArraySpanConversionFilterPlugin>()
+            .TryAdd<IConventionSetPlugin, ValueRangesConventionSetPlugin>();
+ 
