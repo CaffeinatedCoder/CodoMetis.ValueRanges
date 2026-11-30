@@ -32,6 +32,14 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// the natural order — see <see cref="RangeComparerRewriter"/>.
 /// </para>
 /// <para>
+/// A seventh turns a set built inline from an array, <c>Int32Set.From(new[] { 1, 2 })</c>, which C# 14
+/// binds to the span overload, into the set it builds — see <see cref="SpanFromRewriter"/>.
+/// </para>
+/// <para>
+/// An eighth keeps a range set converted to an interface it implements, <c>IReadOnlyList&lt;DateRange&gt;</c>
+/// among them, from becoming a cast in SQL — see <see cref="RangeSetConversionRewriter"/>.
+/// </para>
+/// <para>
 /// The value set refusals — a server-computed <c>Union</c> consumed by an order- or
 /// multiplicity-sensitive operation, and <c>ExecuteUpdate</c> writing a value set into a JSON
 /// column — are not made here but on the translated SQL, by <see cref="ValueSetSqlGuard"/>: at the
@@ -47,7 +55,9 @@ public sealed class ValueRangesQueryExpressionInterceptor : IQueryExpressionInte
             RangeVariantConstantRetyper.Instance.Visit(
                 NullOperandCompareToRewriter.Instance.Visit(
                     RangeComparerRewriter.Instance.Visit(
-                        RangeSetContainsRewriter.Instance.Visit(RangeSetOperatorRewriter.Instance.Visit(queryExpression))))),
+                        RangeSetConversionRewriter.Instance.Visit(
+                            RangeSetContainsRewriter.Instance.Visit(
+                                RangeSetOperatorRewriter.Instance.Visit(SpanFromRewriter.Instance.Visit(queryExpression))))))),
             DefaultCollectionMode(eventData.Context));
 
     private static ParameterTranslationMode DefaultCollectionMode(DbContext? context)
@@ -440,6 +450,173 @@ public sealed class ValueRangesQueryExpressionInterceptor : IQueryExpressionInte
                     return true;
 
             return false;
+        }
+    }
+
+    /// <summary>
+    /// Runs the conversion of a range set to an interface it implements in memory, where EF Core made it a
+    /// cast PostgreSQL refuses (#585).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A final <c>Select</c> of <c>(IReadOnlyList&lt;DateRange&gt;)r.BlockedDays</c>, or of a DTO member
+    /// declared <c>IEnumerable&lt;DateRange&gt;</c>, for which the compiler writes the conversion, failed on the
+    /// server with <c>42846</c>: EF Core cast the column to the array type Npgsql maps a list of ranges to.
+    /// The conversion becomes <see cref="RangeSetAsInterface.InMemory{TSet,TInterface}"/>, so the column is
+    /// read as the set, and the set is the list.
+    /// </para>
+    /// <para>
+    /// A member read through the conversion is the set's own member where the set implements it publicly:
+    /// <c>((IReadOnlyCollection&lt;DateRange&gt;)r.BlockedDays).Count</c> is <c>r.BlockedDays.Count</c>, which
+    /// runs as SQL, and the indexer is the set's indexer. A conversion handed to a method as an argument is
+    /// left to that method's translator, which reads its operand through it.
+    /// </para>
+    /// </remarks>
+    private sealed class RangeSetConversionRewriter : ExpressionVisitor
+    {
+        public static readonly RangeSetConversionRewriter Instance = new();
+
+        protected override Expression VisitUnary(UnaryExpression node)
+            => SetConvertedToInterface(node) is { } set
+                   ? RangeSetAsInterface.Of(Visit(set), node.Type)
+                   : base.VisitUnary(node);
+
+        protected override Expression VisitMember(MemberExpression node)
+        {
+            if (node is not { Expression: UnaryExpression conversion, Member: PropertyInfo { GetMethod: { } getter } }
+             || SetConvertedToInterface(conversion) is not { } set)
+                return base.VisitMember(node);
+
+            return Implementation(set.Type, getter) is { } own
+                && set.Type.GetProperties().FirstOrDefault(property => property.GetMethod == own) is { } property
+                       ? Expression.Property(Visit(set), property)
+                       : node.Update(Keep(conversion));
+        }
+
+        protected override Expression VisitMethodCall(MethodCallExpression node)
+        {
+            var arguments = node.Arguments.Select(Keep).ToList();
+
+            if (node.Object is UnaryExpression conversion && SetConvertedToInterface(conversion) is { } set)
+                return Implementation(set.Type, node.Method) is { } own
+                           ? Expression.Call(Visit(set), own, arguments)
+                           : node.Update(Keep(conversion), arguments);
+
+            return node.Update(Visit(node.Object), arguments);
+        }
+
+        /// <summary>A conversion of a set left as it is, with its operand visited; anything else visited.</summary>
+        private Expression Keep(Expression expression)
+            => expression is UnaryExpression conversion && SetConvertedToInterface(conversion) is { } set
+                   ? conversion.Update(Visit(set))
+                   : Visit(expression);
+
+        /// <summary>The range set a conversion to an interface it implements converts, or <see langword="null"/>.</summary>
+        private static Expression? SetConvertedToInterface(UnaryExpression node)
+            => node is { NodeType: ExpressionType.Convert or ExpressionType.TypeAs, Type.IsInterface: true, Operand: var set }
+               && RangeTypeRegistry.TryGetByClrType(set.Type, out _, out var isSet) && isSet
+               && node.Type.IsAssignableFrom(set.Type)
+                   ? set
+                   : null;
+
+        /// <summary>The set type's public instance method that implements an interface method, or <see langword="null"/>.</summary>
+        private static MethodInfo? Implementation(Type setType, MethodInfo method)
+        {
+            if (method.DeclaringType is not { IsInterface: true } declaringType || !declaringType.IsAssignableFrom(setType)) return null;
+
+            var map   = setType.GetInterfaceMap(declaringType);
+            var index = Array.IndexOf(map.InterfaceMethods, method);
+
+            return index >= 0 && map.TargetMethods[index] is { IsPublic: true, IsStatic: false } target ? target : null;
+        }
+    }
+
+    /// <summary>
+    /// Turns <c>XSet.From(new[] { … })</c>, which C# 14 binds to <c>From(params ReadOnlySpan&lt;T&gt;)</c>,
+    /// into the set it builds (#583).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <see cref="ArraySpanConversionFilterPlugin"/> keeps EF Core from evaluating the span conversion,
+    /// which its LINQ interpreter cannot run, so the call reaches here with the array under it as EF Core
+    /// left it. An array of constants is built into the set now, through <c>From(IEnumerable&lt;T&gt;)</c>,
+    /// and inlined as a constant, which is what EF Core does with <c>XSet.Parse("{1,2}", null)</c>. An
+    /// array that reads a column is handed to the <see cref="IEnumerable{T}"/> overload and left to the
+    /// rest of the query, where a final projection runs it.
+    /// </para>
+    /// <para>
+    /// An array of captured variables cannot be built here: their values are bound when the query runs,
+    /// and this rewrite runs once, when it compiles. EF Core would have evaluated the whole call as one
+    /// parameter and failed in the interpreter, so it is refused, with the two spellings that evaluate.
+    /// </para>
+    /// </remarks>
+    private sealed class SpanFromRewriter : ExpressionVisitor
+    {
+        public static readonly SpanFromRewriter Instance = new();
+
+        protected override Expression VisitMethodCall(MethodCallExpression node)
+        {
+            if (node is not { Object: null, Method: { Name: "From", DeclaringType: { } setType }, Arguments: [MethodCallExpression conversion] }
+             || !ArraySpanConversionFilterPlugin.IsArrayToSpan(conversion)
+             || !IsSetType(setType)
+             || EnumerableFrom(setType, conversion.Arguments[0].Type.GetElementType()!) is not { } enumerableFrom)
+                return base.VisitMethodCall(node);
+
+            var array = Visit(conversion.Arguments[0]);
+            var call  = Expression.Call(enumerableFrom, Expression.Convert(array, enumerableFrom.GetParameters()[0].ParameterType));
+
+            return ReadsOf(array) switch
+                   {
+                       Reads.Nothing => Expression.Constant(
+                           Expression.Lambda<Func<object>>(Expression.Convert(call, typeof(object))).Compile(preferInterpretation: true)(),
+                           node.Type),
+                       Reads.ParametersOnly => throw CapturedRefused(setType, array.Type.GetElementType()!),
+                       _                    => call
+                   };
+        }
+
+        private static bool IsSetType(Type type)
+            => SetTypeRegistry.TryGetByClrType(type, out _)
+               || (RangeTypeRegistry.TryGetByClrType(type, out _, out var isSet) && isSet);
+
+        private static MethodInfo? EnumerableFrom(Type setType, Type element)
+            => setType.GetMethod("From", BindingFlags.Public | BindingFlags.Static, [typeof(IEnumerable<>).MakeGenericType(element)]);
+
+        private static InvalidOperationException CapturedRefused(Type setType, Type element)
+            => new($"'{setType.Name}.From(new[] {{ … }})' over captured variables cannot be evaluated in a query: since C# 14 it "
+                 + $"calls 'From(ReadOnlySpan<{element.Name}>)', and EF Core evaluates query parameters with an interpreter that "
+                 + $"cannot create a span. Build the set before the query and capture it, or pass the array as "
+                 + $"'IEnumerable<{element.Name}>' (a list, or '(IEnumerable<{element.Name}>)new[] {{ … }}').");
+
+        private enum Reads { Nothing, ParametersOnly, Query }
+
+        /// <summary>What an array expression reads: nothing, only query parameters, or the query itself.</summary>
+        private static Reads ReadsOf(Expression array)
+        {
+            var visitor = new ReadsVisitor();
+            visitor.Visit(array);
+
+            return visitor.Query ? Reads.Query : visitor.Parameters ? Reads.ParametersOnly : Reads.Nothing;
+        }
+
+        private sealed class ReadsVisitor : ExpressionVisitor
+        {
+            public bool Parameters { get; private set; }
+            public bool Query { get; private set; }
+
+            protected override Expression VisitParameter(ParameterExpression node)
+            {
+                Query = true;
+                return node;
+            }
+
+            protected override Expression VisitExtension(Expression node)
+            {
+                if (node is QueryParameterExpression) Parameters = true;
+                else Query = true;
+
+                return node;
+            }
         }
     }
 
