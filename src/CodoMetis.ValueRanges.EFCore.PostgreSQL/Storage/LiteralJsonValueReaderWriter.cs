@@ -32,8 +32,11 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Storage;
 /// below.
 /// </para>
 /// <para>
-/// Public because a compiled model (<c>dotnet ef dbcontext optimize</c>) re-creates the reader/writer
-/// through <see cref="ConstructorExpression"/>, which generated code must be able to reference.
+/// Public because the Native AOT form of a compiled model (<c>dotnet ef dbcontext optimize
+/// --nativeaot</c>) would re-create the reader/writer through <see cref="ConstructorExpression"/>, which
+/// generated code must be able to reference. That form is not supported (#209): it fails to generate,
+/// because the plugin's type mappings have no static <c>Default</c>, so this has never run (#547). The
+/// standard compiled model carries no type mappings and never reads it.
 /// </para>
 /// </remarks>
 /// <typeparam name="TValue">The range, multirange or value set type.</typeparam>

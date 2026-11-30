@@ -936,6 +936,31 @@ reservations.Where(r => YearMonthRange.CreateUnboundedEnd(r.Day.ToYearMonth())
 To build a range from a column, use a `LocalDateRange` built from the date column instead. Building
 a `daterange` in SQL is fully supported there.
 
+## Use a compiled model
+
+A compiled model works with every range, range set and value set type, as a column or inside a JSON
+column:
+
+```bash
+dotnet ef dbcontext optimize
+```
+
+The Native AOT form doesn't work yet. `dotnet ef dbcontext optimize --nativeaot`, and
+`--precompile-queries`, which needs it, fail before they write any code when the model has one of
+these types:
+
+```
+System.InvalidOperationException: The type mapping used is incompatible with a compiled model.
+The mapping type must have a 'public static readonly ValueRangeTypeMapping<DateRange, DateOnly> ValueRangeTypeMapping<DateRange, DateOnly>.Default' property.
+```
+
+Good to know:
+
+- **The standard compiled model resolves the mappings at run time.** It names your property types
+  and asks the package for their mappings when the context starts, as the model EF Core builds does.
+- **The EF Core packages don't claim Native AOT support.** The core and NodaTime packages do
+  ([Native AOT](serialization.md#native-aot)); #547 tracks the Native AOT compiled model.
+
 ## What runs where
 
 Most of the API runs as SQL and gives the same answers in the database as in memory. That is the
