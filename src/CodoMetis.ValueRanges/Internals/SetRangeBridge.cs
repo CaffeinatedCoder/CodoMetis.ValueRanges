@@ -63,13 +63,8 @@ internal static class SetRangeBridge
         where TRange : IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
     {
-        // Eager, so an unbounded set fails at the call rather than mid-enumeration.
-        foreach (var range in ranges)
-            if (range is not IFiniteRange<T>)
-                throw new NotSupportedException(
-                    $"Cannot expand '{ranges}' to values: the element '{range}' is unbounded and "
-                  + "would not terminate. Intersect the set with a bounded range first.");
-
+        // An unbounded element throws NotSupportedException from DiscreteEnumeration.Values. Every caller
+        // builds a set from the sequence at once, so the call fails before any value escapes (#112).
         return ranges.SelectMany(range => DiscreteEnumeration.Values<TRange, T>(range));
     }
 }
