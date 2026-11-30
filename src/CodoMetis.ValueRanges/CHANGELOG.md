@@ -5,7 +5,9 @@ covers all five packages, which share one version number and release together.
 
 ## [11.0.0-preview.3]
 
-No change in this package.
+### Added
+
+- Docs: a schema filter for Swashbuckle, to copy into your API, describes a range, range set or value set as it is sent, as the transformer for `Microsoft.AspNetCore.OpenApi` does ([Swashbuckle](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/serialization.md#swashbuckle), [#49](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/49)).
 
 ## [11.0.0-preview.2] — 2026-11-30
 
