@@ -5,6 +5,12 @@ covers all four packages, which share one version number and release together.
 
 ## [10.5.0]
 
+Some calls answer differently: [Changed answers in 10.5.0](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#changed-answers-in-1050).
+
+### Changed answers
+
+- JSON: a property declared as `IRangeFactory<TRange, T>` or `IValueSetFactory<TSet, T>` is written as the range's literal or the set's array, where it was written as `{}` with no error. Reading into one still throws `NotSupportedException` ([#581](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/581), [Migration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#check-json-for-a-property-declared-as-a-factory-interface)).
+
 ### Fixed
 
 - Ranges: `Shift` and `Expand` throw the documented `OverflowException` under every culture when a bound would land on the day that stands for infinity. Under `ar-SA` they threw `ArgumentOutOfRangeException`, because the message formatted the day with the current culture. A message now names a value as its literal text, `9999-12-30` ([#552](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/552)).

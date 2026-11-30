@@ -6,7 +6,8 @@ namespace CodoMetis.ValueRanges.Serialization;
 
 /// <summary>
 /// Serializes a value <em>declared</em> as one of the range or value set interfaces —
-/// <see cref="IRange{T}"/>, its five shape interfaces, or <see cref="IValueSet{T}"/> — through the
+/// <see cref="IRange{T}"/>, its five shape interfaces, <see cref="IRangeFactory{TRange,T}"/>,
+/// <see cref="IValueSet{T}"/> or <see cref="IValueSetFactory{TSet,T}"/> — through the
 /// converter of its runtime type, so it writes the same literal or array as when it is declared as
 /// that type. Reading into such a declaration is refused with <see cref="NotSupportedException"/>.
 /// </summary>
@@ -15,7 +16,9 @@ namespace CodoMetis.ValueRanges.Serialization;
 /// System.Text.Json resolves the declared type, and before 9.0.0 the interfaces carried no
 /// converter: a property of type <c>IRange&lt;int&gt;</c> was written as <c>{}</c> and one of type
 /// <c>IValueSet&lt;string&gt;</c> as <c>{"Values":["a"]}</c> — a dump of the interface's members,
-/// with no error, and nothing that read back.
+/// with no error, and nothing that read back. The two factory interfaces carried none
+/// until #579 and were written as <c>{}</c>: a static abstract member keeps an interface from being a
+/// type argument (CS8920), not from being the type of a property.
 /// </para>
 /// <para>
 /// The write asks the options for the runtime type's contract, so whatever would serialize that
@@ -43,7 +46,8 @@ public sealed class InterfaceDeclaredJsonConverter : JsonConverter<object>
     public override object Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
         var declared = Display(typeToConvert);
-        var concrete = typeToConvert.IsGenericType && typeToConvert.GetGenericTypeDefinition() == typeof(IValueSet<>)
+        var definition = typeToConvert.IsGenericType ? typeToConvert.GetGenericTypeDefinition() : null;
+        var concrete = definition == typeof(IValueSet<>) || definition == typeof(IValueSetFactory<,>)
                            ? "the value set type (StringSet, Int32Set<OrderId>, …)"
                            : "the range type (Int32Range, DateRange, …), one of its variants, or RangeSet<TRange, T>";
 
@@ -64,7 +68,9 @@ public sealed class InterfaceDeclaredJsonConverter : JsonConverter<object>
         || definition == typeof(IUnboundedEndRange<>)
         || definition == typeof(IEmptyRange<>)
         || definition == typeof(IInfinityRange<>)
-        || definition == typeof(IValueSet<>);
+        || definition == typeof(IRangeFactory<,>)
+        || definition == typeof(IValueSet<>)
+        || definition == typeof(IValueSetFactory<,>);
 
     private static string Display(Type type)
         => type.IsGenericType
