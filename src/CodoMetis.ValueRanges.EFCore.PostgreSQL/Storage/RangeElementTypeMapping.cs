@@ -1,6 +1,7 @@
 using System.Data.Common;
 using System.Globalization;
 using CodoMetis.ValueRanges.Core;
+using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Npgsql;
@@ -80,7 +81,8 @@ internal sealed class RangeElementTypeMapping<TRange, T> : RelationalTypeMapping
                 $"Cannot generate a '{StoreType}' SQL literal for a value of type '{value.GetType()}'.");
 
         var stored = _toStore(model);
-        var text   = _infinityText(stored) ?? TRange.FormatValue(stored, null, CultureInfo.InvariantCulture);
+        // A year before 1 goes in PostgreSQL's era form, which only a literal needs (#626).
+        var text   = PostgresEra.Literal(_infinityText(stored) ?? TRange.FormatValue(stored, null, CultureInfo.InvariantCulture), StoreType);
 
         return StoreType switch
                {

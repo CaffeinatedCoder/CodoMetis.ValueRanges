@@ -17,6 +17,10 @@ has the rules.
 
 - Value sets: `StringSet` and `StringSet<T>` refuse an element holding a lone UTF-16 surrogate, as they refuse a NUL: `From` and `Add` throw `ArgumentException` and parsing fails, where JSON wrote it as U+FFFD and the set failed when saved ([Value sets](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/value-sets.md#parse-and-print-literals), [#595](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/595)).
 
+### Fixed
+
+- EF Core: a NodaTime date or timestamp in year 0 or earlier finds its row when EF Core writes it into the SQL as a constant, in a range, range set, value set or as an element. PostgreSQL refused the ISO year with `22008` or `22007`; the constant now uses PostgreSQL's `BC` form ([#626](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/626)).
+
 ## [11.0.0-preview.3] — 2026-11-30
 
 ### Added
