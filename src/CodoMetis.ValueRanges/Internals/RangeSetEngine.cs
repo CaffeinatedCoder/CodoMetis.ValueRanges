@@ -777,6 +777,13 @@ internal sealed class RangeSetEngine<TRange, T> : IReadOnlyList<TRange>
 
     public override string ToString() => ToString(null, CultureInfo.InvariantCulture);
 
+    // The span forms write what ToString writes (#41): the set types forward here, as they do for ToString.
+    public bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
+        => SpanLiteral.TryWrite(ToString(SpanLiteral.Format(format), provider), destination, out charsWritten);
+
+    public bool TryFormat(Span<byte> utf8Destination, out int bytesWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
+        => SpanLiteral.TryWriteUtf8(ToString(SpanLiteral.Format(format), provider), utf8Destination, out bytesWritten);
+
     /// <param name="s">The multirange literal.</param>
     /// <param name="provider">Unused: the literal is invariant.</param>
     /// <param name="setType">The range set type being read, which a refusal names (<see cref="LiteralFormatException.TargetType"/>).</param>

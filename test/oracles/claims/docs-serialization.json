@@ -757,6 +757,37 @@
     ]
   },
   {
+    "id": "J43-tryformat-writes-the-tostring-text",
+    "source": "docs/serialization.md#print-a-range-as-a-literal",
+    "quote": "`TryFormat` writes exactly the text `ToString(format, provider)` returns, as UTF-16 or as UTF-8, by the same rule. When the destination is too small, it returns `false` and counts nothing written:",
+    "claim": "For every range shape, range set and value set, TryFormat into a char span and into a UTF-8 byte span writes the text ToString(format, provider) returns for every format and provider (a refused format refused alike), and every destination shorter than it gets false with 0 written; interpolation and Utf8.TryWrite give the invariant literal under any culture.",
+    "oracle": "differential",
+    "surfaces": [
+      "*Range.TryFormat",
+      "*RangeSet.TryFormat",
+      "*Set.TryFormat"
+    ],
+    "heldBy": [
+      "SpanFormatContractTests",
+      "LiteralProviderContractTests",
+      "LiteralCultureContractTests"
+    ]
+  },
+  {
+    "id": "J44-tryformatvalue-writes-formatvalue-text",
+    "source": "docs/serialization.md#print-a-range-as-a-literal",
+    "quote": "Code that is generic over `IRangeFactory<TRange, T>` or `IValueSetFactory<TSet, T>` can write a single element with `TRange.TryFormatValue(…)` or `TSet.TryFormatValue(…)`, which writes what `FormatValue` returns.",
+    "claim": "For every range type's bounds and every value set's probe elements, TryFormatValue writes the text FormatValue returns (an empty format span read as no format) and refuses a destination one char too small.",
+    "oracle": "differential",
+    "surfaces": [
+      "IRangeFactory.TryFormatValue",
+      "IValueSetFactory.TryFormatValue"
+    ],
+    "heldBy": [
+      "SpanFormatContractTests"
+    ]
+  },
+  {
     "id": "S99-literal-format-exception-holds-the-input",
     "source": "docs/serialization.md#when-a-literal-does-not-parse",
     "quote": "**The whole input is on the exception.** Every refused literal of a range, a range set or a value set is a `LiteralFormatException`: through `Parse`, the type converters, and JSON, where it is the `JsonException`'s `InnerException`. It is a `FormatException`, so `catch (FormatException)` still catches it. `Input` holds the whole literal and `TargetType` the type it was read as, for a caller that wants to store it somewhere bounded:",

@@ -57,5 +57,13 @@ public class UnknownRangeVariantTests
         public int CompareTo(RogueRange? other) => throw new NotSupportedException();
 
         int IComparable.CompareTo(object? other) => throw new NotSupportedException();
+
+        // Since 11.0.0 the interface has the span forms in its base list (#41), with no default; the
+        // shipped types write ToString's text there. This test is about ToString's discard arm only.
+        public bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
+            => throw new NotSupportedException();
+
+        public bool TryFormat(Span<byte> utf8Destination, out int bytesWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
+            => throw new NotSupportedException();
     }
 }

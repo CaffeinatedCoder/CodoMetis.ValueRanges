@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Text;
+using System.Text.Unicode;
 using CodoMetis.ValueRanges.Core;
 
 namespace CodoMetis.ValueRanges.Conventions.Tests;
@@ -74,6 +76,18 @@ public sealed class LiteralCultureContractTests
                 Assert.AreEqual(literal, value.ToString("", null),
                     $"{label} under {culture}: ToString(\"\", null) is not the invariant literal. An empty "
                   + "format is the general format, exactly like null, and must not count as an explicit one.");
+
+                // Interpolation and UTF-8 writers reach the value through its span forms, not ToString (#41).
+                Assert.AreEqual(literal, $"{value}",
+                    $"{label} under {culture}: $\"{{value}}\" is not the invariant literal.");
+                Assert.AreEqual(literal, SpanText.Chars((ISpanFormattable)value, null, null),
+                    $"{label} under {culture}: TryFormat(char, \"\", null) is not the invariant literal.");
+                Assert.AreEqual(literal, Encoding.UTF8.GetString(SpanText.Utf8((IUtf8SpanFormattable)value, null, null)),
+                    $"{label} under {culture}: TryFormat(byte, \"\", null) is not the invariant literal.");
+                var utf8 = new byte[4096];
+                Assert.IsTrue(Utf8.TryWrite(utf8, $"{value}", out var utf8Written), $"{label}: Utf8.TryWrite did not fit.");
+                Assert.AreEqual(literal, Encoding.UTF8.GetString(utf8, 0, utf8Written),
+                    $"{label} under {culture}: Utf8.TryWrite($\"{{value}}\") is not the invariant literal.");
             }
             finally
             {

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using CodoMetis.ValueRanges.Core;
 using CodoMetis.ValueRanges.Oracles;
 
@@ -61,6 +62,8 @@ public sealed class LiteralProviderContractTests
                         $"{label}: ToString({Show(format)}, {provider.Name}) is not the invariant literal.");
                     Assert.AreEqual(setText, set.ToString(format, provider),
                         $"{label} as RangeSet: ToString({Show(format)}, {provider.Name}) is not the invariant literal.");
+                    AssertSpanForms(label, literal, range, format, provider);
+                    AssertSpanForms($"{label} as RangeSet", setText, set, format, provider);
                 }
 
                 Assert.AreEqual(range, StringOverloads.Parse<TRange>(literal, provider),
@@ -96,6 +99,7 @@ public sealed class LiteralProviderContractTests
             {
                 Assert.AreEqual(literal, set.ToString(format, provider),
                     $"{typeof(TSet).Name}: ToString({Show(format)}, {provider.Name}) is not the invariant literal.");
+                AssertSpanForms(typeof(TSet).Name, literal, set, format, provider);
             }
 
             Assert.AreEqual(set, StringOverloads.Parse<TSet>(literal, provider),
@@ -161,6 +165,21 @@ public sealed class LiteralProviderContractTests
         }
 
         return failures;
+    }
+
+    /// <summary>
+    /// The span forms (#41) follow the same rule: string interpolation and <c>Utf8.TryWrite</c> reach a
+    /// value through them, with the provider of the handler.
+    /// </summary>
+    private static void AssertSpanForms<TValue>(string label, string literal, TValue value, string? format, CultureInfo provider)
+        where TValue : ISpanFormattable, IUtf8SpanFormattable
+    {
+        Assert.AreEqual(literal, SpanText.Chars(value, format, provider),
+            $"{label}: TryFormat(char, {Show(format)}, {provider.Name}) is not the invariant literal.");
+        Assert.AreEqual(literal, Encoding.UTF8.GetString(SpanText.Utf8(value, format, provider)),
+            $"{label}: TryFormat(byte, {Show(format)}, {provider.Name}) is not the invariant literal.");
+        Assert.AreEqual(literal, string.Create(provider, $"{value}"),
+            $"{label}: string.Create({provider.Name}, $\"{{value}}\") is not the invariant literal.");
     }
 
     private static string Show(string? format) => format is null ? "null" : $"\"{format}\"";
