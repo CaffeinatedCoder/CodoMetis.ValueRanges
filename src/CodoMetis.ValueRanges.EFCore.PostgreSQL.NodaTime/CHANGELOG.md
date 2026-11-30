@@ -7,6 +7,7 @@ covers all four packages, which share one version number and release together.
 
 ### Fixed
 
+- EF Core: `UseValueRanges()`, `UseValueRangesNodaTime()` and `AddEntityFrameworkNpgsqlValueRanges()` throw an `InvalidOperationException` naming the 11.x packages when the application loads EF Core 11 or another major. The application restored and built without a warning and failed at the first context with a `TypeLoadException` that named an Npgsql type ([#543](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/543)).
 - EF Core: the message for a `YearMonthSet` column that holds a day other than a first of the month names the day as ISO text, `2024-06-02`. It wrote it in the current culture's long date pattern and words ([#552](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/552)).
 
 ## [10.4.0] — 2026-10-26

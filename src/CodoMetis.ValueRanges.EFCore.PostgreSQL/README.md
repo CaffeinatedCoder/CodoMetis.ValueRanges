@@ -10,7 +10,7 @@ the database as SQL, and they return the same results as the same code in memory
 dotnet add package CodoMetis.ValueRanges.EFCore.PostgreSQL
 ```
 
-It needs PostgreSQL 16 or later. You turn it on with one line. You don't configure value converters,
+It needs PostgreSQL 16 or later, and EF Core 10: for EF Core 11, use the 11.x packages. You turn it on with one line. You don't configure value converters,
 comparers or column types:
 
 ```csharp

@@ -28,4 +28,25 @@
         <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL.NodaTime" Version="$(NpgsqlEfFloat)" />
         <PackageReference Update="Microsoft.EntityFrameworkCore.Design" Version="$(EfFloat)" />
     </ItemGroup>
+
+    <!--
+        Runs a net10.0 test project on a newer runtime major, for one run (#324):
+
+            dotnet build -c Release -p:ExpectRuntimeMajor=11
+
+        A net11.0 application runs the 10.x packages on the .NET 11 runtime, and a fix whose subject
+        is .NET 11 behaviour (#300, an hour of 24 in temporal text) has no test on the 10.x line that
+        can fail on .NET 10. RollForward=LatestMajor writes rollForward into each test host's
+        runtimeconfig, so the host takes the newest installed runtime. RuntimeMajorProbe fails
+        unless the tests really ran on the expected major: without it, a property that no longer
+        reaches the host would test .NET 10 a second time and pass. CI's roll-forward job sets it
+        (dotnet.yml). Without ExpectRuntimeMajor nothing changes.
+    -->
+    <PropertyGroup Condition="'$(ExpectRuntimeMajor)' != ''">
+        <RollForward>LatestMajor</RollForward>
+    </PropertyGroup>
+    <ItemGroup Condition="'$(ExpectRuntimeMajor)' != ''">
+        <Compile Include="$(MSBuildThisFileDirectory)RuntimeMajorProbe.cs" Link="RuntimeMajorProbe.cs" />
+        <AssemblyMetadata Include="ExpectRuntimeMajor" Value="$(ExpectRuntimeMajor)" />
+    </ItemGroup>
 </Project>

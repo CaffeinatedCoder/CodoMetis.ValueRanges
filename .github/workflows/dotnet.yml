@@ -113,6 +113,75 @@ jobs:
           path: TestResults/*.trx
           if-no-files-found: ignore
 
+  # The same suites on the .NET 11 runtime (#324). The packages target net10.0, and a net11.0
+  # application runs them on .NET 11, generally available since 2026-11-10. A fix whose subject is
+  # .NET 11 behaviour has no test on .NET 10 that can fail: with only #300's hour-24 check stripped,
+  # every temporal grammar row passes on 10 and seven fail on 11. Built with the 10.0 SDK that
+  # global.json names; the 11.0 SDK is installed only for its runtime. ExpectRuntimeMajor rolls each
+  # test host forward to it and compiles RuntimeMajorProbe into every project
+  # (test/Directory.Build.targets), and the last step requires that probe to have passed in every
+  # project, so a roll-forward that stopped reaching the hosts fails here rather than testing .NET 10
+  # a second time.
+  test-roll-forward:
+    name: Test (.NET 11 runtime, roll-forward)
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      # Exact versions, as in the test job (#461). 11.0.100 carries the 11.0.0 runtime.
+      - name: Setup .NET
+        uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+        with:
+          dotnet-version: |
+            10.0.402
+            11.0.100
+
+      - name: Restore dependencies
+        run: dotnet restore
+
+      - name: Build
+        run: dotnet build -c Release --no-restore -p:ExpectRuntimeMajor=11
+
+      - name: Unit and convention tests on .NET 11
+        run: |
+          dotnet --version
+          failed=0
+          for project in test/*/; do
+            case "$project" in
+              *IntegrationTests/) continue ;;
+            esac
+            ls "$project"*.csproj >/dev/null 2>&1 || continue
+            echo "==> $project"
+            dotnet test "$project" -c Release --no-build \
+              --logger "trx;LogFileName=$(basename "$project")-net11.trx" \
+              --results-directory TestResults || failed=1
+          done
+          exit $failed
+
+      - name: Check every suite ran on .NET 11
+        run: |
+          for project in test/*/; do
+            case "$project" in
+              *IntegrationTests/) continue ;;
+            esac
+            ls "$project"*.csproj >/dev/null 2>&1 || continue
+            trx="TestResults/$(basename "$project")-net11.trx"
+            if ! grep -q 'testName="TheTestHost_RunsOnTheExpectedRuntimeMajor"[^>]*outcome="Passed"' "$trx"; then
+              echo "::error::$trx has no passing RuntimeMajorProbe, so $project may not have run on .NET 11."
+              exit 1
+            fi
+            echo "$project ran on .NET 11"
+          done
+
+      - name: Upload test results
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: always()
+        with:
+          name: test-results-ubuntu-net11
+          path: TestResults/*.trx
+          if-no-files-found: ignore
+
   # One leg per supported PostgreSQL major of the 10.x line: 16, the floor, and 18, the newest
   # (SECURITY.md, #215). VALUERANGES_POSTGRES_IMAGE picks the shared container's image in both
   # projects (PostgresServer.cs); tests that start servers of their own versions are unaffected.
