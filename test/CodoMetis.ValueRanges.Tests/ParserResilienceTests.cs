@@ -15,9 +15,9 @@ namespace CodoMetis.ValueRanges.Tests;
 /// <see cref="HangBound"/> catches a parse that never finishes. It is a minute, not ten seconds: on
 /// a loaded release runner the two-hundred-thousand-range rows took over ten seconds where they take
 /// half a second here, with no change to the code (#623). What the tighter bound used to catch, a
-/// parse that grows faster than its input, <see cref="RangeSetParse_ScalesLinearlyWithTheNumberOfRanges"/>
-/// now measures on the machine it runs on: the same literal at an eighth of the size, against the
-/// whole, so a slow runner slows both sides.
+/// parse that grows faster than its input, <see cref="RangeSetParse_TakesAboutAsLongAsParsingEachRange"/>
+/// now measures on the machine it runs on, against parsing the same ranges one by one, so a slow
+/// runner slows both sides.
 /// </remarks>
 [TestClass]
 public sealed class ParserResilienceTests
@@ -111,34 +111,45 @@ public sealed class ParserResilienceTests
     }
 
     /// <summary>
-    /// Parsing eight times the ranges takes about eight times as long, not sixty-four: measured on
-    /// this machine, so the answer does not depend on how loaded it is (#623). Each side is the
-    /// fastest of five parses after a warm-up, which leaves out a garbage collection or a scheduler
-    /// pause that lands on one of them. A linear parse comes out near 8 and an n log n one near 10;
-    /// a quadratic one is near 64, and anything above <see cref="MaxGrowth"/> fails.
+    /// Parsing a set of two hundred thousand ranges takes a few times as long as parsing the same two
+    /// hundred thousand range literals one by one, never fifty: measured on this machine, against work
+    /// of the same size and the same allocations, so the answer depends neither on how loaded the
+    /// machine is nor on how its memory behaves at that size (#623). Each side is the fastest of seven
+    /// runs after a warm-up, each after a full garbage collection. Measured at 2.5 to 3.8; a set parse
+    /// that is quadratic in its ranges comes out near 50, and anything above <see cref="MaxRatio"/> fails.
     /// </summary>
+    /// <remarks>
+    /// Two forms came before. A ten-second wall clock failed on a loaded release runner with no change
+    /// to the code. Then eight times the ranges against the same parse of an eighth, with a limit of 24,
+    /// failed on CI at 26.1 (9 ms against 228 ms): the large side paid for memory the small one did not,
+    /// which a comparison at one size cannot.
+    /// </remarks>
     [TestMethod, DynamicData(nameof(ScalableSetLiteralNames)), Timeout(HangBound)]
-    public void RangeSetParse_ScalesLinearlyWithTheNumberOfRanges(string name)
+    public void RangeSetParse_TakesAboutAsLongAsParsingEachRange(string name)
     {
-        const int factor = 8;
-        var small = ScalableSetLiterals[name](RangeCount / factor);
-        var large = ScalableSetLiterals[name](RangeCount);
+        var set      = ScalableSetLiterals[name](RangeCount);
+        var literals = set[1..^1].Replace("],[", "]|[", StringComparison.Ordinal).Split('|');
+        Assert.HasCount(RangeCount, literals);
 
-        RangeSet<Int32Range, int>.Parse(small, null);
+        RangeSet<Int32Range, int>.Parse(set, null);
+        foreach (var literal in literals) Int32Range.Parse(literal, null);
 
-        var smallTime = Fastest(() => RangeSet<Int32Range, int>.Parse(small, null));
-        var largeTime = Fastest(() => RangeSet<Int32Range, int>.Parse(large, null));
-        var growth    = largeTime.TotalMilliseconds / Math.Max(smallTime.TotalMilliseconds, 0.001);
+        var setTime  = Fastest(() => RangeSet<Int32Range, int>.Parse(set, null));
+        var eachTime = Fastest(() => { foreach (var literal in literals) Int32Range.Parse(literal, null); });
+        var ratio    = setTime.TotalMilliseconds / Math.Max(eachTime.TotalMilliseconds, 0.001);
 
         Assert.IsLessThan(
-            MaxGrowth, growth,
-            $"{factor} times the ranges took {growth:F1} times as long ({smallTime.TotalMilliseconds:F0} ms against {largeTime.TotalMilliseconds:F0} ms); a linear parse takes about {factor}.");
+            MaxRatio, ratio,
+            string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"The set of {RangeCount} ranges took {ratio:F1} times as long as its ranges parsed one by one ({setTime.TotalMilliseconds:F0} ms against {eachTime.TotalMilliseconds:F0} ms); a linear parse takes a few times as long."));
 
         static TimeSpan Fastest(Action parse)
         {
             var fastest = TimeSpan.MaxValue;
-            for (var run = 0; run < 5; run++)
+            for (var run = 0; run < 7; run++)
             {
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
                 var watch = System.Diagnostics.Stopwatch.StartNew();
                 parse();
                 watch.Stop();
@@ -149,8 +160,8 @@ public sealed class ParserResilienceTests
         }
     }
 
-    /// <summary>Three times what a linear parse of eight times the input shows, and well under the 64 of a quadratic one.</summary>
-    private const double MaxGrowth = 24;
+    /// <summary>Four times the most a linear set parse measured, and a third of a quadratic one's.</summary>
+    private const double MaxRatio = 16;
 
     [TestMethod, DynamicData(nameof(HostileArrayLiterals)), Timeout(HangBound)]
     public void SetParse_HostileInput_IsAcceptedOrRejectedInBoundedTime(string name)

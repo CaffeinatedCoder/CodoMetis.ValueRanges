@@ -45,6 +45,8 @@
         <!-- The rule `tools/oracles.cs seeds` judges a failed test by, compiled into it the same way (#55). -->
         <Compile Include="..\oracles\SeedVerdict.cs" Link="SeedVerdict.cs" />
         <Compile Include="..\oracles\StringOverloads.cs" Link="StringOverloads.cs" />
+        <!-- The changelog fragments' parser and joiner, which tools/changelog.cs compiles too (#525). -->
+        <Compile Include="..\..\tools\lib\ChangelogFragments.cs" Link="ChangelogFragments.cs" />
     </ItemGroup>
 
 </Project>

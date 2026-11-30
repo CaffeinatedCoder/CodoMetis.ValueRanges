@@ -1,7 +1,7 @@
 # Oracles
 
 The machinery that turns bug-finding from one-off sweeps into a system: the claim catalogue
-(`claims.json`), the registry of oracle test classes (`oracles.json`), the seeds that prove each
+(`claims/`, one file per document), the registry of oracle test classes (`oracles.json`), the seeds that prove each
 oracle can fail (`seeds/`), the public-surface waivers (`surface-waivers.json`), the known
 disagreements (`candidates.json`), the hand-written list of what a consumer varies (`axes.md`),
 which the `*ProbeTests` sweeps take their products from, and the clone-divergence sweep over the
