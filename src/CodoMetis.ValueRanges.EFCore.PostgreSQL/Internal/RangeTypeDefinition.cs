@@ -54,6 +54,11 @@ internal sealed class RangeTypeDefinition<TRange, T, TSet> : IRangeTypeDefinitio
         if (exclusiveInfinity is { } bounds && infinityText?.Invoke(bounds.Min) is not null && infinityText(bounds.Max) is not null)
             ExclusiveInfinity = new ExclusiveInfinity(bounds.Min, bounds.Lower, bounds.Max, bounds.Upper);
 
+        // With the infinity conversions off, the server reads an inclusive end on the last date as the
+        // day after it, which no .NET date type holds; the writes refuse that range (#627).
+        if (exclusiveInfinity is { } last && !StoreTemporal.InfinityConversions)
+            LastDateRefusal.Register(last.Max);
+
         var toStore = (normalizeValue, storeValue) switch
                       {
                           (null, null)   => null,
