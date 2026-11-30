@@ -7,6 +7,7 @@ covers all four packages, which share one version number and release together.
 
 ### Fixed
 
+- Docs: the EF Core packages say that a compiled model works with every type and that its Native AOT form (`--nativeaot`, and `--precompile-queries`, which needs it) does not, with the error it fails with ([Use a compiled model](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/efcore.md#use-a-compiled-model), [#209](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/209)).
 - EF Core: `migrations add` works a second time for a model with a `TimeRange`, `Float64Range` or `Float32Range` column, or a `RangeSet` of one. It failed with a `NullReferenceException`, because nothing mapped the `NpgsqlRange<T>` property a snapshot records for a custom range type. `MapRange` is no longer needed ([EF Core](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/efcore.md#use-migrations-with-a-custom-range-type), [#561](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/561)).
 - EF Core: `DateRange.IsoWeek` over a column translates under every culture. Under `ar-SA` translation threw `ArgumentOutOfRangeException`, and under `th-TH` the message the SQL raises named the year 10542. EF Core caches the SQL, so the first culture to translate a query decided its text ([#552](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/552)).
 

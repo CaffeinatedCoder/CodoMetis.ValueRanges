@@ -134,6 +134,38 @@ public sealed class CompiledModelJsonTests
     }
 
     /// <summary>One type: its reader/writer, then each value written through each model and read through both.</summary>
+    /// <summary>
+    /// The Native AOT form (<c>dotnet ef dbcontext optimize --nativeaot</c>, which
+    /// <c>--precompile-queries</c> needs) is not supported, and <c>docs/efcore.md</c> says so with the
+    /// error a consumer sees (#209). Generation fails before any code is written, because the plugin's
+    /// type mappings have no public static <c>Default</c>. When #547 makes the form work, this fails
+    /// and the documentation changes with it. Generation does not connect, so no database is needed.
+    /// </summary>
+    [TestMethod]
+    public void TheNativeAotForm_FailsToGenerate_WithTheTypeMappingError()
+    {
+        using var context = new CompiledJsonContext("Host=localhost;Database=never_opened");
+        var contextType = context.GetType();
+        var services = new DesignTimeServicesBuilder(contextType.Assembly, contextType.Assembly, new OperationReporter(handler: null), [])
+                      .Build(context);
+        var options = new CompiledModelCodeGenerationOptions
+        {
+            ContextType               = contextType,
+            ModelNamespace            = "CodoMetis.ValueRanges.CompiledJsonAot",
+            Language                  = "C#",
+            UseNullableReferenceTypes = true,
+            ForNativeAot              = true
+        };
+
+        var thrown = Assert.ThrowsExactly<InvalidOperationException>(
+            () => services.GetRequiredService<ICompiledModelCodeGeneratorSelector>()
+                          .Select(options)
+                          .GenerateModel(context.GetService<IDesignTimeModel>().Model, options));
+
+        Assert.Contains("The type mapping used is incompatible with a compiled model.", thrown.Message);
+        Assert.Contains("Default", thrown.Message);
+    }
+
     private static async Task<int> Sweep<TValue>(string connectionString, IModel compiledModel, List<string> failures)
     {
         var name   = FuzzTypes.Name(typeof(TValue));

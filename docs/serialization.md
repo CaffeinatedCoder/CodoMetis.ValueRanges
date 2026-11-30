@@ -539,6 +539,8 @@ Good to know:
 Every type works under Native AOT and trimming. You register nothing beyond what source generation
 always needs. Both packages build with `IsAotCompatible` and raise no trim or AOT warnings when you
 publish your project. A NativeAOT consumer in this repository's smoke test exercises them.
+The EF Core packages don't claim it: a compiled model works, but its Native AOT form doesn't
+([Use a compiled model](efcore.md#use-a-compiled-model)).
 
 Use a source-generated context, as for any AOT JSON. List the types you serialize. For a value set,
 also list its element type, because the set converter resolves the element's contract through the
