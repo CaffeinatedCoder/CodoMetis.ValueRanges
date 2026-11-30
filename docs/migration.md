@@ -895,10 +895,14 @@ Some queries return different rows, and the compiler can't show you where, so ch
   `NotSupportedException`
   ([details](#check-a-final-select-of-toint32set-and-its-siblings)).
 
+- **`Float64Range.FormatValue` and `Float32Range.FormatValue` read an empty format as no format.** They
+  wrote the provider's text for `""`, such as `1,5` with a German provider
+  ([details](#check-formatvalue-on-the-float-ranges-with-an-empty-format)).
+
 All but two of these also shipped in a 10.x minor: the first four in 10.2.0, the value set `Union`
 and the `RangeLowerBoundComparer` change in 10.3.0, and the next four in 10.4.0. If you upgrade from
 10.4.0 or later, only the `null` range in the combining methods, the order of a string set and the
-final `Select` of `ToRangeSet()` and of `ToInt32Set()` are new.
+final `Select` of `ToRangeSet()` and of `ToInt32Set()`, and the float `FormatValue`, are new.
 
 ### If you implement `IRangeFactory` yourself
 
@@ -1562,3 +1566,17 @@ differs from its `IComparer<T>.Compare` gets the public one, as in memory.
   ([details](efcore.md#read-bounds-merge-ranges-and-aggregate)).
 - **Use `CompareTo` for the range order.** `r.Period.CompareTo(p)` runs as SQL in the order
   `Comparer<DateRange>.Default` uses.
+
+### Check `FormatValue` on the float ranges with an empty format
+
+`Float64Range.FormatValue` and `Float32Range.FormatValue` read an empty format string as an explicit
+one, so they formatted the number with the provider. Every other type, the float sets included,
+reads `""` as no format, as .NET does. Now the float ranges do too, and write the literal's text:
+
+| Call | Before | Now |
+|---|---|---|
+| `Float64Range.FormatValue(1.5, "", CultureInfo.GetCultureInfo("de-DE"))` | `1,5` | `1.5` |
+| `Float64Range.FormatValue(1e300, "", CultureInfo.InvariantCulture)` | `1E+300` | `1e+300` |
+
+The range literal didn't change: `ToString`, interpolation, JSON and EF Core already read `""` as no
+format before calling `FormatValue`. Only a direct call to `FormatValue` with `""` answers differently.
