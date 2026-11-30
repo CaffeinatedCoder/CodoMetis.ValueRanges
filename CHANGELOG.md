@@ -17,6 +17,10 @@ has the rules.
 
 - EF Core: a fifth package, `CodoMetis.ValueRanges.EFCore.PostgreSQL.SchemaKit`, adds **`Overlaps`** to SchemaKit's exclusion constraints for every range and range set type, NodaTime's included. `pg.Exclusion(pg.Equal(b => b.RoomId).Overlaps(b => b.Period))` replaces `WithUncheckedOperator(b => b.Period, "&&")` and does not compile for any other property ([Reject overlapping rows](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/efcore.md#reject-overlapping-rows-with-an-exclusion-constraint)).
 
+### Fixed
+
+- EF Core: a set built inline in a query from an array, `Int32Set.From(new[] { 1, 2 })`, translates as the set it builds. Since C# 14 that call takes a span, and EF Core threw while evaluating it. An array of captured variables is refused with what to write instead ([#583](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/583)).
+
 ## [11.0.0-preview.2] — 2026-11-30
 
 The range set type was renamed, one kind of switch stops compiling, and some calls answer differently: [Migration from v10.x](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#migration-from-v10x).

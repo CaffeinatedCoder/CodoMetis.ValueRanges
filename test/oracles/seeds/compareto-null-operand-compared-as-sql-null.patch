@@ -3,18 +3,20 @@ Oracles: RangeOrderParityTests
 Fails: every CompareTo comparison with a null operand that memory answers true (> 0, >= 0, != 0), which returns no rows
 History: found by the pre-tag analysis (#179), fixed before 10.0.0 shipped (#220)
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesQueryExpressionInterceptor.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesQueryExpressionInterceptor.cs
-index d8a20c2..de88f0f 100644
+index a22fc74..b061156 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesQueryExpressionInterceptor.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesQueryExpressionInterceptor.cs
-@@ -44,9 +44,8 @@ public sealed class ValueRangesQueryExpressionInterceptor : IQueryExpressionInte
+@@ -50,10 +50,9 @@ public sealed class ValueRangesQueryExpressionInterceptor : IQueryExpressionInte
      public Expression QueryCompilationStarting(Expression queryExpression, QueryExpressionEventData eventData)
          => CollectionParameterExpander.Expand(
              RangeVariantConstantRetyper.Instance.Visit(
 -                NullOperandCompareToRewriter.Instance.Visit(
 -                    RangeComparerRewriter.Instance.Visit(
--                        RangeSetContainsRewriter.Instance.Visit(RangeSetOperatorRewriter.Instance.Visit(queryExpression))))),
+-                        RangeSetContainsRewriter.Instance.Visit(
+-                            RangeSetOperatorRewriter.Instance.Visit(SpanFromRewriter.Instance.Visit(queryExpression)))))),
 +                RangeComparerRewriter.Instance.Visit(
-+                    RangeSetContainsRewriter.Instance.Visit(RangeSetOperatorRewriter.Instance.Visit(queryExpression)))),
++                    RangeSetContainsRewriter.Instance.Visit(
++                        RangeSetOperatorRewriter.Instance.Visit(SpanFromRewriter.Instance.Visit(queryExpression))))),
              DefaultCollectionMode(eventData.Context));
  
      private static ParameterTranslationMode DefaultCollectionMode(DbContext? context)
