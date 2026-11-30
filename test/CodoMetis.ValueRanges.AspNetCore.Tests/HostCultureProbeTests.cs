@@ -31,9 +31,9 @@ namespace CodoMetis.ValueRanges.AspNetCore.Tests;
 /// <para>
 /// <see cref="HostBindingTests"/> holds the promise for a <see cref="DateRange"/> and a
 /// <see cref="StringSet"/> under the default culture. This class keeps the product: query, nullable
-/// query, route value, form field and JSON body, through MVC and a minimal API, for the union, each sealed
+/// query, route value, form field, header and JSON body, through MVC and a minimal API, for the union, each sealed
 /// variant, the multirange and every set type, under four request cultures set the way a host sets them,
-/// by <c>UseRequestLocalization</c> from <c>Accept-Language</c>. Form binding in MVC is the entry point
+/// by <c>UseRequestLocalization</c> from <c>Accept-Language</c>. A header joined the sources with #584. Form binding in MVC is the entry point
 /// that hands the current culture to the binder, so the culture axis is not decorative; each answer
 /// echoes the culture the handler ran under, and a row whose culture never arrived fails.
 /// </para>
@@ -200,7 +200,7 @@ public sealed class HostCultureProbeTests
 
     /// <summary>
     /// The host's ways in, as the failure line names them; the second item builds the request from the
-    /// literal and the JSON value. A minimal API binds the four non-body sources through the static
+    /// literal and the JSON value. A minimal API binds the five non-body sources through the static
     /// <c>TryParse</c> (J15), and the name says so: it is the mechanism #116 is about, and it lets one
     /// candidate row cover exactly those cells.
     /// </summary>
@@ -213,9 +213,28 @@ public sealed class HostCultureProbeTests
             yield return ($"{host} nullable query", (literal, _) => new(HttpMethod.Get, $"{prefix}/nullable?v={Uri.EscapeDataString(literal)}"));
             yield return ($"{host} route value",    (literal, _) => new(HttpMethod.Get, $"{prefix}/route/{Uri.EscapeDataString(literal)}"));
             yield return ($"{host} form field",     (literal, _) => new(HttpMethod.Post, $"{prefix}/form") { Content = new FormUrlEncodedContent([new("v", literal)]) });
+            yield return ($"{host} header",         (literal, _) => WithHeader(new(HttpMethod.Get, $"{prefix}/header"), literal));
             yield return ($"{segment} JSON body",   (_, json) => new(HttpMethod.Post, $"{prefix}/body") { Content = new StringContent($$"""{"value":{{json}}}""", Encoding.UTF8, "application/json") });
         }
     }
+
+    private static HttpRequestMessage WithHeader(HttpRequestMessage message, string literal)
+    {
+        message.Headers.TryAddWithoutValidation(HeaderName, literal);
+        return message;
+    }
+
+    private const string HeaderName = "X-Value";
+
+    /// <summary>
+    /// MVC's header binder splits the value of a parameter whose type is a collection at every comma before
+    /// any binder parses it, and a range set is the list of its ranges, so MVC answers 400 for every range set
+    /// literal that holds a comma, which is every one but the empty set's <c>{}</c> (#584).
+    /// <c>docs/serialization.md</c> says so and names the way round it; this cell is held to that 400, so it
+    /// fails when MVC starts binding it and the page can say so.
+    /// </summary>
+    private static bool MvcRefusesFromHeader(Type declared, string entryPoint, string literal)
+        => entryPoint == "mvc header" && Kind(declared) == "multirange" && literal.Contains(',');
 
     /// <summary>What the declaration is, named in the line before the entry point so a candidate row can scope to one kind.</summary>
     private static string Kind(Type declared)
@@ -250,6 +269,13 @@ public sealed class HostCultureProbeTests
 
                 using var response = await _client.SendAsync(message);
                 var body = await response.Content.ReadAsStringAsync();
+                if (MvcRefusesFromHeader(declared, entryPoint, literal))
+                {
+                    if (response.StatusCode != HttpStatusCode.BadRequest)
+                        failures.Add($"{where}: answered {(int)response.StatusCode} {at}, where docs/serialization.md says MVC refuses a range set from a header: {Excerpt(body)}");
+                    continue;
+                }
+
                 if (response.StatusCode != HttpStatusCode.OK)
                 {
                     failures.Add($"{where}: answered {(int)response.StatusCode} {at}: {Excerpt(body)}");
@@ -311,6 +337,7 @@ public sealed class HostCultureProbeTests
         Map("minimal TryParse nullable query", "nullable",  (Delegate)(([FromQuery] T? v) => Echo.Of(v)), HttpMethods.Get);
         Map("minimal TryParse route value",    "route/{v}", (Delegate)(([FromRoute] T v) => Echo.Of(v)), HttpMethods.Get);
         Map("minimal TryParse form field",     "form",      (Delegate)(([FromForm] T v) => Echo.Of(v)), HttpMethods.Post);
+        Map("minimal TryParse header",         "header",    (Delegate)(([FromHeader(Name = HeaderName)] T v) => Echo.Of(v)), HttpMethods.Get);
         Map("minimal JSON body",               "body",      (Delegate)(([FromBody] Body<T> body) => Echo.Of(body.Value)), HttpMethods.Post);
 
         void Map(string entryPoint, string route, Delegate handler, string method)
@@ -384,6 +411,9 @@ public sealed class ProbeController<T> : ControllerBase where T : class
 
     [HttpPost("form")]
     public ActionResult<Echo<T>> Form([FromForm] T v) => Echo.Of(v);
+
+    [HttpGet("header")]
+    public ActionResult<Echo<T>> Header([FromHeader(Name = "X-Value")] T v) => Echo.Of(v);
 
     [HttpPost("body")]
     public ActionResult<Echo<T>> Body([FromBody] Body<T> body) => Echo.Of(body.Value);
