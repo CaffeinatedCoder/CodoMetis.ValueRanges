@@ -22,8 +22,8 @@ namespace CodoMetis.ValueRanges;
 /// <para>
 /// In an EF Core query, <c>ToRangeSet()</c> runs in the database, as <c>range_agg</c> over the
 /// one-element range of each value, so a set column can go under the range operators. The
-/// conversions back to a set run in memory only: PostgreSQL turns a multirange into an array only
-/// by enumerating each range, and a range set may be unbounded.
+/// conversions back to a set run there too, listing the values of each range with
+/// <c>generate_series</c>; an unbounded range raises an error, as it throws here.
 /// </para>
 /// </remarks>
 public static class ValueSetRangeExtensions

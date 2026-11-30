@@ -4,7 +4,8 @@ using NodaTime;
 namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTests;
 
 /// <summary>
-/// <c>ToRangeSet()</c> at the date extremes with the switch set (#487). The extremes are dates here, so the
+/// <c>ToRangeSet()</c> at the date extremes with the switch set (#487), and the other direction, <c>ToDateSet()</c>
+/// and <c>ToYearMonthSet()</c> (#650). The extremes are dates here, so the
 /// bridge builds a day's range at each like any other: the maximum merges with the day before it, which it does
 /// not while it is an <c>infinity</c> (<c>RangeBridgeParityTests</c>), and every predicate answers as memory does.
 /// </summary>
@@ -101,6 +102,38 @@ public sealed class RangeBridgeInfinityDisabledTests
             () => context.Rows.Where(r => r.Id == 1).Select(r => r.Months.ToRangeSet()).SingleAsync(), "the row ends at 10000-01-01, which no LocalDate holds");
     }
 
+    /// <summary>
+    /// The other direction (#650): with the extremes as dates, a range set ending on the maximum is stored
+    /// <c>[…,10000-01-01)</c>, which memory can't load, but the bridge lists its days up to 9999-12-31 and gives back
+    /// the set that was saved. The first date is a day like any other.
+    /// </summary>
+    [TestMethod]
+    public async Task TheBridgeToAValueSet_ListsTheExtremesAsDates()
+    {
+        var context = await Seeded();
+        await using var _ = context;
+
+        Assert.IsTrue(await context.Rows.AnyAsync(r => r.Id == 1 && r.StoredDays.ToDateSet() == r.Days), "row 1: the maximum, as the set that was saved");
+        Assert.IsTrue(await context.Rows.AnyAsync(r => r.Id == 2 && r.StoredDays.ToDateSet() == r.Days), "row 2: the minimum, as the set that was saved");
+        Assert.IsTrue(await context.Rows.AnyAsync(r => r.Id == 1 && r.StoredMonths.ToYearMonthSet() == r.Months), "row 1: 9999-12, as the set that was saved");
+        Assert.AreEqual(
+            DateSet.From(DateOnly.MinValue, new DateOnly(1, 1, 2), new DateOnly(2026, 3, 15)),
+            await context.Rows.Where(r => r.Id == 2).Select(r => r.StoredDays.ToDateSet()).SingleAsync());
+    }
+
+    /// <summary>An <c>infinity</c> another tool wrote is no date here, so memory can't load it; the bridge raises.</summary>
+    [TestMethod]
+    public async Task TheBridgeToAValueSet_RaisesOverAnInfinity()
+    {
+        var context = await Seeded();
+        await using var _ = context;
+
+        var raised = await Assert.ThrowsExactlyAsync<Npgsql.PostgresException>(
+            () => context.Rows.Where(r => r.Id == 3).Select(r => r.StoredDays.ToDateSet()).SingleAsync());
+        Assert.AreEqual("22007", raised.SqlState, raised.MessageText);
+        StringAssert.Contains(raised.MessageText, "Cannot enumerate");
+    }
+
     // The methods run in parallel, and PostgreSQL's CREATE TABLE IF NOT EXISTS races with itself, so the table
     // is created and filled once, by whichever test gets here first.
     private static readonly Lazy<Task> Seed = new(async () =>
@@ -124,6 +157,10 @@ public sealed class RangeBridgeInfinityDisabledTests
             atMaximum.ToRangeSet().ToString(), "{[9999-11-01,9999-12-31]}");
         context.Rows.Add(new BridgeRow { Id = 2, Days = atMinimum, StoredDays = atMinimum.ToRangeSet() });
         await context.SaveChangesAsync();
+
+        // Row 3: an infinity another tool wrote, which no date reads as here. The braces are doubled for the format string.
+        await context.Database.ExecuteSqlRawAsync(
+            """INSERT INTO bridge_extremes VALUES (3, '{{}}', '{{}}', '{{}}', '{{[2026-01-01,infinity)}}', '{{}}')""");
     });
 
     private static async Task<BridgeContext> Seeded()
