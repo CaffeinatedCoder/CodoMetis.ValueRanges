@@ -7,7 +7,6 @@ covers all five packages, which share one version number and release together.
 
 ### Breaking
 
-- Ranges: `RangeAgg()` and `RangeIntersectAgg()` over ranges are one generic method each in `RangeAggregateExtensions`, for every range type, the NodaTime ones included, and take a source with `null` ranges without a warning. Source that calls them compiles as before; recompile, since the per-type overloads and `NodaTimeRangeAggregateExtensions` are gone ([Migration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#recompile-calls-to-rangeagg-and-rangeintersectagg-over-ranges), [#549](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/549)).
 - Value sets: `StringSet` and `StringSet<T>` refuse an element holding a lone UTF-16 surrogate, as they refuse a NUL: `From` and `Add` throw `ArgumentException` and parsing fails, where JSON wrote it as U+FFFD and the set failed when saved ([Value sets](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/value-sets.md#parse-and-print-literals), [#595](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/595)).
 
 ## [11.0.0-preview.3] — 2026-11-30

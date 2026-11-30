@@ -5,9 +5,7 @@ covers all five packages, which share one version number and release together.
 
 ## [11.0.0-preview.4]
 
-### Breaking
-
-- Ranges: `NodaTimeRangeAggregateExtensions` is gone. `RangeAgg()` and `RangeIntersectAgg()` over `LocalDateRange`, `LocalDateTimeRange`, `InstantRange` and `YearMonthRange` are the core's generic methods, so source that calls them compiles as before; recompile ([Migration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#recompile-calls-to-rangeagg-and-rangeintersectagg-over-ranges), [#549](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/549)).
+No change in this package.
 
 ## [11.0.0-preview.3] — 2026-11-30
 
