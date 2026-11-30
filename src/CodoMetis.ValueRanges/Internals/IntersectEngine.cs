@@ -13,21 +13,28 @@ internal static class IntersectEngine
     internal static TRange Execute<TRange, T>(IRange<T> left, IRange<T> right)
         where TRange : IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
-        => (left, right) switch
+        // A switch over the Shape pair with no discard arm, so a missing pair does not compile (#40):
+        // CS8509 names it. The last arm covers the values no Shape member names, which ShapePair.Of
+        // never returns; suppressing CS8524 instead would also hide CS8509.
+        => (ShapePair.Of(left), ShapePair.Of(right)) switch
            {
-               (IFiniteRange<T> l, IFiniteRange<T> o)         => FiniteWithFinite<TRange, T>(l, o),
-               (IFiniteRange<T> l, IUnboundedStartRange<T> o) => FiniteWithOpenStart<TRange, T>(l, o),
-               (IFiniteRange<T> l, IUnboundedEndRange<T> o)   => FiniteWithOpenEnd<TRange, T>(l, o),
+               (Shape.Finite, Shape.Finite)         => FiniteWithFinite<TRange, T>(Finite(left), Finite(right)),
+               (Shape.Finite, Shape.UnboundedStart) => FiniteWithOpenStart<TRange, T>(Finite(left), OpenStart(right)),
+               (Shape.Finite, Shape.UnboundedEnd)   => FiniteWithOpenEnd<TRange, T>(Finite(left), OpenEnd(right)),
 
-               (IUnboundedStartRange<T> l, IFiniteRange<T> o)         => FiniteWithOpenStart<TRange, T>(o, l),
-               (IUnboundedStartRange<T> l, IUnboundedStartRange<T> o) => OpenStartWithOpenStart<TRange, T>(l, o),
-               (IUnboundedStartRange<T> l, IUnboundedEndRange<T> o)   => OpenStartWithOpenEnd<TRange, T>(l, o),
+               (Shape.UnboundedStart, Shape.Finite)         => FiniteWithOpenStart<TRange, T>(Finite(right), OpenStart(left)),
+               (Shape.UnboundedStart, Shape.UnboundedStart) => OpenStartWithOpenStart<TRange, T>(OpenStart(left), OpenStart(right)),
+               (Shape.UnboundedStart, Shape.UnboundedEnd)   => OpenStartWithOpenEnd<TRange, T>(OpenStart(left), OpenEnd(right)),
 
-               (IUnboundedEndRange<T> l, IFiniteRange<T> o)         => FiniteWithOpenEnd<TRange, T>(o, l),
-               (IUnboundedEndRange<T> l, IUnboundedStartRange<T> o) => OpenStartWithOpenEnd<TRange, T>(o, l),
-               (IUnboundedEndRange<T> l, IUnboundedEndRange<T> o)   => OpenEndWithOpenEnd<TRange, T>(l, o),
+               (Shape.UnboundedEnd, Shape.Finite)         => FiniteWithOpenEnd<TRange, T>(Finite(right), OpenEnd(left)),
+               (Shape.UnboundedEnd, Shape.UnboundedStart) => OpenStartWithOpenEnd<TRange, T>(OpenStart(right), OpenEnd(left)),
+               (Shape.UnboundedEnd, Shape.UnboundedEnd)   => OpenEndWithOpenEnd<TRange, T>(OpenEnd(left), OpenEnd(right)),
 
-               _ => throw ShapePair.Unreachable(nameof(IntersectEngine), left, right)
+               (Shape.Empty or Shape.Infinity, _) or (_, Shape.Empty or Shape.Infinity)
+                   => throw ShapePair.Unreachable(nameof(IntersectEngine), left, right),
+
+               (< Shape.Empty or > Shape.UnboundedEnd, _) or (_, < Shape.Empty or > Shape.UnboundedEnd)
+                   => throw ShapePair.Unreachable(nameof(IntersectEngine), left, right)
            };
 
     private static TRange FiniteWithFinite<TRange, T>(IFiniteRange<T> b, IFiniteRange<T> o)
