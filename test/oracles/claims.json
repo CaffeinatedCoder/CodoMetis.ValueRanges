@@ -2385,6 +2385,19 @@
     ]
   },
   {
+    "id": "J42-mvc-range-set-header-refused",
+    "source": "docs/serialization.md#bind-a-range-from-configuration",
+    "quote": "A range set is a list of its ranges, so MVC's\n  `[FromHeader]` splits the header at every comma before it parses, and answers 400 for\n  `{[2026-01-01,2026-01-03)}`. A minimal API binds it, and so does MVC from the query, the route or a\n  form.",
+    "claim": "For every range set type, a minimal-API [FromHeader] parameter binds every valid literal under every request culture; an MVC [FromHeader] parameter answers 400 for every literal that holds a comma (every set but the empty one), and MVC binds the same literals from the query, a route value and a form field.",
+    "oracle": "claim",
+    "surfaces": [
+      "*RangeSet.TryParse"
+    ],
+    "heldBy": [
+      "HostCultureProbeTests"
+    ]
+  },
+  {
     "id": "M01-rangeset-invariant-on-construction",
     "source": "docs/ranges.md#range-sets--multirange-support",
     "quote": "Every way you create a set keeps three rules. The elements are sorted by lower bound, no two of them overlap, and no two are adjacent. To keep those rules, creating a set: - **Drops empty ranges.** - **Merges ranges that overlap or are adjacent.** - **Collapses the set to `Infinite` (`Int32RangeSet.Infinite`) when any input is `Infinity`.**",
