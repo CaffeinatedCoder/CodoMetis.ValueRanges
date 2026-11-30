@@ -194,7 +194,7 @@ public sealed class NodaQueryTranslationTests
     }
 
     // -------------------------------------------------------------------------
-    // Aggregates — satellite overloads recognized via RegisterAggregateExtensions
+    // Aggregates — the core's generic RangeAgg and RangeIntersectAgg over the NodaTime ranges (#549)
     // -------------------------------------------------------------------------
 
     [TestMethod]

@@ -103,8 +103,8 @@
   },
   {
     "members": "*ValueSetRangeExtensions.*",
-    "support": "client",
-    "reason": "docs/efcore.md#what-runs-where: the conversions from a range set to a value set (ToInt32Set and its siblings) are not translated. A multirange becomes an array only by enumerating it, as Values does"
+    "support": "server",
+    "reason": "docs/efcore.md#what-runs-where: ToInt32Set and its siblings, ARRAY((SELECT x FROM unnest(ranges) AS r CROSS JOIN generate_series(lower(r), upper(r) - 1) AS x ORDER BY x)), built after EF Core's alias pass; NULL for a NULL range set, an error for an unbounded range as memory throws, and a date extreme as the sentinel Npgsql stores (#650)"
   },
   {
     "members": "NodaTimeInteropExtensions.*",

@@ -1,3 +1,4 @@
+using CodoMetis.ValueRanges.Core;
 using System.Reflection;
 using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
 using Microsoft.EntityFrameworkCore;
@@ -39,8 +40,14 @@ internal sealed class ValueRangesAggregateMethodCallTranslator(
         var input = method.GetParameters() is [{ ParameterType: { IsGenericType: true } sourceType }]
             ? sourceType.GetGenericArguments()[0]
             : null;
-        var overSets = input == definition.RangeSetClrType;
-        if (!overSets && input != definition.RangeClrType)
+        // The methods over ranges take their source as IRangeSetProducer<TRange, T, TSet>, so their
+        // element type is that interface, closed over this definition's range and set types (#549).
+        var overSets   = input == definition.RangeSetClrType;
+        var overRanges = input is { IsGenericType: true }
+                      && input.GetGenericTypeDefinition() == typeof(IRangeSetProducer<,,>)
+                      && input.GetGenericArguments() is [var range, var element, var set]
+                      && range == definition.RangeClrType && element == definition.ElementClrType && set == definition.RangeSetClrType;
+        if (!overSets && !overRanges)
             throw MissingArm.For(method, input);
 
         var argument = sqlExpressionFactory.ApplyTypeMapping(

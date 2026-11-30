@@ -399,8 +399,8 @@ Good to know:
 - **In an EF Core query, `ToRangeSet()` runs in the database.** You can put a set column under the
   range operators, as in `b.BlackoutDays.ToRangeSet().IsContainedBy(b.Period)`
   ([Ask a range question of a set](efcore.md#ask-a-range-question-of-a-set-with-torangeset)). The
-  other direction, `ToInt32Set()` and its siblings, runs in memory only: a multirange becomes an
-  array only by listing every value in it ([What runs where](efcore.md#what-runs-where)).
+  other direction, `ToInt32Set()` and its siblings, runs there too
+  ([List the values of a range set](efcore.md#list-the-values-of-a-range-set-with-toint32set)).
 - **An unbounded range set throws instead of hanging.** Expanding one would never finish.
 
 ## When to use something else

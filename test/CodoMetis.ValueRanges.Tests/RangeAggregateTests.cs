@@ -149,7 +149,7 @@ public class RangeAggregateTests
     [TestMethod]
     public void EveryRangeOverload_SkipsANullRangeWhereverItStands()
     {
-        var failures = AggregateNullInputs.Disagreements(typeof(RangeAggregateExtensions), minimumOverloads: 18);
+        var failures = AggregateNullInputs.Disagreements(typeof(Int32Range).Assembly, minimumRangeTypes: 9);
 
         Assert.AreEqual(0, failures.Count, string.Join(Environment.NewLine, failures));
     }
@@ -246,5 +246,37 @@ public class RangeAggregateTests
 
         Assert.AreEqual("{[1,9]}", union.ToString());
         Assert.AreEqual("{[2,3]}", common!.ToString());
+    }
+
+    /// <summary>
+    /// The aggregates over ranges take a sequence read from a nullable property, which the test project
+    /// builds with warnings as errors: one generic method per aggregate (#549), whose source element is
+    /// nullable (#554). Before, each per-type overload took <c>IEnumerable&lt;Int32Range&gt;</c> and this
+    /// call raised CS8620. The three type arguments are inferred from every receiver shape, in an
+    /// expression tree too.
+    /// </summary>
+    [TestMethod]
+    public void TheRangeAggregates_TakeANullableSource_WithoutAWarning_AndInferTheirTypes()
+    {
+        IEnumerable<Int32Range?> fromANullableProperty = [Int32Range.CreateFinite(1, 3), null];
+        Int32Range?[] array = [null, Int32Range.CreateFinite(2, 9)];
+
+        IntSet      union  = fromANullableProperty.Concat(array).RangeAgg();
+        Int32Range? common = fromANullableProperty.Concat(array).RangeIntersectAgg();
+
+        Assert.AreEqual("{[1,9]}", union.ToString());
+        Assert.AreEqual("[2,3]", common!.ToString());
+
+        List<Int32Range> list = [Int32Range.CreateFinite(1, 2)];
+        Int32Range.Finite[] variants = [(Int32Range.Finite)Int32Range.CreateFinite(5, 6)];
+        System.Collections.Immutable.ImmutableArray<Int64Range> immutable = [Int64Range.CreateFinite(1, 2)];
+
+        Assert.AreEqual("{[1,2]}", list.RangeAgg().ToString());
+        Assert.AreEqual("[5,6]", variants.RangeIntersectAgg()!.ToString());
+        Int64RangeSet longs = immutable.RangeAgg();
+        Assert.AreEqual("{[1,2]}", longs.ToString());
+
+        System.Linq.Expressions.Expression<Func<IEnumerable<Int32Range?>, IntSet>> tree = ranges => ranges.RangeAgg();
+        Assert.AreEqual("{[1,9]}", tree.Compile()(fromANullableProperty.Concat(array)).ToString());
     }
 }

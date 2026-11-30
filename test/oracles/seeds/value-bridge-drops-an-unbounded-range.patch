@@ -1,0 +1,18 @@
+Seed: ToInt32Set() and ToInt64Set() are built without the unbounded guard: generate_series(NULL, …) has no rows, so an unbounded range is dropped from the set without an error
+Oracles: ValueBridgeParityTests
+Fails: AnUnboundedRange_Raises_AsMemoryThrows, Int32RangeSet {[1,3],[5,)}: no exception where memory throws NotSupportedException
+History: the guard was measured before the translation shipped (#650); never shipped without it
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+index 0236409..96958c5 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+@@ -789,7 +789,7 @@ internal static class ValueSetSqlGuard
+ 
+             if (range.ElementStoreType != "date")
+             {
+-                first = new CaseExpression([new CaseWhenClause(unbounded, NotUnbounded())], lower);
++                first = lower;
+                 last  = Step(upper, ExpressionType.Subtract);
+             }
+             else if (range.CoarseUpperBound is { } coarse)

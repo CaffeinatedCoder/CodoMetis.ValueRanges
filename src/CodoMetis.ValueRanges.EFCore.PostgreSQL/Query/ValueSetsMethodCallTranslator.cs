@@ -202,9 +202,8 @@ internal sealed class ValueSetsMethodCallTranslator(
     /// <remarks>
     /// <para>
     /// The classes that declare the bridge are registered (<see cref="SetTypeRegistry.RegisterRangeBridgeExtensions"/>),
-    /// so the name alone never decides. Within one, <c>ToRangeSet</c> is the only direction that translates:
-    /// <c>ToInt32Set()</c> and its siblings enumerate a multirange that may be unbounded (#407), and are
-    /// declined, which leaves them to run in memory.
+    /// so the name alone never decides. The other direction, <c>ToInt32Set()</c> and its siblings, is
+    /// <see cref="TranslateValueBridge"/> (#650).
     /// </para>
     /// <para>
     /// The operand is mapped as the set type the overload declares, and the result as the multirange the
@@ -219,11 +218,11 @@ internal sealed class ValueSetsMethodCallTranslator(
     /// </remarks>
     private SqlExpression? TranslateRangeBridge(MethodInfo method, IReadOnlyList<SqlExpression> arguments)
     {
-        if (method.Name != nameof(ValueSetRangeExtensions.ToRangeSet))
-            return null;
-
         if (method.GetParameters() is not [{ ParameterType: var declared }] || arguments is not [var operand])
             throw MissingArm.For(method);
+
+        if (method.Name != nameof(ValueSetRangeExtensions.ToRangeSet))
+            return TranslateValueBridge(method, declared, operand);
 
         if (!SetTypeRegistry.TryGetByClrType(declared, out var set)
          || !RangeTypeRegistry.TryGetByClrType(method.ReturnType, out var range, out var isRangeSet)
@@ -245,6 +244,42 @@ internal sealed class ValueSetsMethodCallTranslator(
                 argumentsPropagateNullability: [false],
                 range.RangeSetClrType,
                 range.RangeSetTypeMapping));
+    }
+
+    /// <summary>
+    /// <c>ranges.ToInt32Set()</c> and its siblings on a discrete range set (#650): <c>CASE WHEN ranges IS NULL THEN
+    /// NULL ELSE &lt;placeholder&gt;(ranges) END</c>, typed as the value set the overload returns.
+    /// <see cref="ValueSetSqlGuard"/> builds the placeholder as the array of every value each range holds, for the
+    /// reason it builds the other direction: the subquery needs aliases.
+    /// </summary>
+    /// <remarks>
+    /// The operand is mapped as the range set the overload declares, and the result as the set it returns. Any
+    /// other overload, one over a continuous range set, or one whose set holds another element type, has no arm
+    /// and is refused (#295). A NULL range set is NULL; the placeholder never is (no ranges is <c>'{}'</c>).
+    /// </remarks>
+    private SqlExpression TranslateValueBridge(MethodInfo method, Type declared, SqlExpression operand)
+    {
+        if (!RangeTypeRegistry.TryGetByClrType(declared, out var range, out var isRangeSet)
+         || !isRangeSet || !range.IsDiscrete
+         || !SetTypeRegistry.TryGetByClrType(method.ReturnType, out var set)
+         || set.ElementClrType != range.ElementClrType)
+            throw MissingArm.For(method, declared);
+
+        var mapped = sqlExpressionFactory.ApplyTypeMapping(Unwrap(operand), range.RangeSetTypeMapping);
+
+        return sqlExpressionFactory.Case(
+            [
+                new CaseWhenClause(
+                    sqlExpressionFactory.IsNull(mapped),
+                    sqlExpressionFactory.Constant(null, set.SetClrType, set.SetTypeMapping))
+            ],
+            sqlExpressionFactory.Function(
+                ValueSetSqlGuard.ValueBridge,
+                [mapped],
+                nullable: false,
+                argumentsPropagateNullability: [false],
+                set.SetClrType,
+                set.SetTypeMapping));
     }
 
     /// <summary>

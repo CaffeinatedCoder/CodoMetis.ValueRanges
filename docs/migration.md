@@ -828,8 +828,10 @@ Some calls return a different value. Your code stays the same, so the compiler c
 
 One type was renamed, and the compiler shows you every place: `RangeSet<TRange, T>` is now one set
 type per range type, such as `DateRangeSet` and `Int32RangeSet`
-([details](#rename-rangesettrange-t-to-the-ranges-own-set-type)). Nothing else was removed or
-renamed.
+([details](#rename-rangesettrange-t-to-the-ranges-own-set-type)). `RangeAgg` and
+`RangeIntersectAgg` over ranges are one generic method each, so recompile; source that calls them
+needs no change ([details](#recompile-calls-to-rangeagg-and-rangeintersectagg-over-ranges)).
+Nothing else was removed or renamed.
 
 One kind of switch stops compiling, and the compiler shows you each one. Every range type is now a
 `closed` record, so a switch expression over its five kinds that also has a `null` arm no longer
@@ -887,11 +889,15 @@ Some queries return different rows, and the compiler can't show you where, so ch
   the range set. A set that holds the first or last value of its element type can now fail, not
   load, or count one range more
   ([details](#check-a-final-select-of-torangeset-at-the-ends-of-a-domain)).
+- **EF Core: a final `Select` of `ToInt32Set()` and its siblings runs in the database.** It ran in
+  memory. A range set with an unbounded range fails with a `PostgresException` where it threw
+  `NotSupportedException`
+  ([details](#check-a-final-select-of-toint32set-and-its-siblings)).
 
 All but two of these also shipped in a 10.x minor: the first four in 10.2.0, the value set `Union`
 and the `RangeLowerBoundComparer` change in 10.3.0, and the next four in 10.4.0. If you upgrade from
 10.4.0 or later, only the `null` range in the combining methods, the order of a string set and the
-final `Select` of `ToRangeSet()` are new.
+final `Select` of `ToRangeSet()` and of `ToInt32Set()` are new.
 
 ### Rename `RangeSet<TRange, T>` to the range's own set type
 
@@ -973,6 +979,30 @@ was saved and every read of it threw. End the range exclusively on the last day,
 `DateRange.CreateFinite(start, DateOnly.MaxValue)`, or leave its end open,
 `DateRange.CreateUnboundedEnd(start)`. A row already stored that way still doesn't load. Find it with
 `SELECT … WHERE upper("Period") = '10000-01-01'` and rewrite it with an open end.
+
+### Recompile calls to `RangeAgg` and `RangeIntersectAgg` over ranges
+
+`RangeAgg()` and `RangeIntersectAgg()` over a sequence of ranges were one overload per range type:
+nine in `RangeAggregateExtensions` and four more in `NodaTimeRangeAggregateExtensions`. Now each is
+one generic method in `RangeAggregateExtensions`, for every range type, the NodaTime ones included.
+`NodaTimeRangeAggregateExtensions` is gone.
+
+```csharp
+// 10.x, and 11.0.0: the same source
+Int32RangeSet     taken  = bookings.Select(b => b.Seats).RangeAgg();
+LocalDateRange?   common = stays.Select(s => s.Period).RangeIntersectAgg();
+```
+
+- **A call like the one above compiles as it is.** The compiler infers the range, element and set
+  types from the source. An assembly compiled against 10.x that calls one of the old overloads
+  throws `MissingMethodException` until you recompile it.
+- **The source may hold `null`**, from a nullable property, without a warning. The aggregates skip a
+  `null` range, as they did; the old overloads declared a non-nullable source, so the same call raised
+  `CS8620`.
+- **A call that named the class**, `NodaTimeRangeAggregateExtensions.RangeAgg(ranges)`, names
+  `RangeAggregateExtensions` instead. A call with explicit type arguments writes all three:
+  `RangeAgg<DateRange, DateOnly, DateRangeSet>(ranges)`.
+- **EF Core translates them as before**, to `range_agg` and `range_intersect_agg`.
 
 ### Remove the last arm of a switch that also handles `null`
 
@@ -1450,6 +1480,34 @@ db.Bookings.Select(b => b.Codes).AsEnumerable().Select(codes => codes.ToRangeSet
   `22003`, and over the other sets above it answers as memory does.
 - **A set your code passes in is not affected.** `ToRangeSet()` on a parameter still runs in memory
   before the query.
+
+### Check a final `Select` of `ToInt32Set()` and its siblings
+
+Check EF Core queries whose final `Select` calls `ToInt32Set()`, `ToInt64Set()`, `ToDateSet()`,
+`ToLocalDateSet()` or `ToYearMonthSet()` on a range set column. Only a range set that is unbounded,
+or that starts at NodaTime's first date or month, is affected.
+
+These now run in the database
+([List the values of a range set](efcore.md#list-the-values-of-a-range-set-with-toint32set)). Before, a
+final `Select` loaded the range set and listed its values in memory. Now the database lists them, and
+gives the same set, except here:
+
+| The range set holds | Before | Now |
+|---|---|---|
+| an unbounded range | `NotSupportedException` | the query fails: `PostgresException` (`22P02` or `22007`), `Cannot enumerate an unbounded range …` |
+| a `LocalDateRange` or `YearMonthRange` from NodaTime's first date or month | a set whose dates PostgreSQL can't store | the query fails: `PostgresException` (`22007`) |
+
+To keep the in-memory answer, call `AsEnumerable()` before the `Select` that converts:
+
+```csharp
+// Runs in the database now:
+db.Bookings.Select(b => b.BlockedDays.ToDateSet());
+
+// Loads the range set and lists its values in memory, as before:
+db.Bookings.Select(b => b.BlockedDays).AsEnumerable().Select(days => days.ToDateSet());
+```
+
+A `Where` doesn't change an answer: before, a filter over these failed to translate.
 
 ### Move `RangeLowerBoundComparer` out of queries
 
