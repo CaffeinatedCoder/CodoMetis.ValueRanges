@@ -607,5 +607,11 @@
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests",
     "kind": "claim",
     "against": "the element's own IStoredValueRebuild in the read, the write's round-trip check and a bound element of a wrapper set column, and Parse for every input"
+  },
+  {
+    "class": "StrictFiniteContractTests",
+    "project": "CodoMetis.ValueRanges.Conventions.Tests",
+    "kind": "claim",
+    "against": "CreateFinite's answer and the literal parser's inverted-bounds rule, for every discovered range type"
   }
 ]

@@ -1507,6 +1507,20 @@
     ]
   },
   {
+    "id": "E99-create-finite-strict-raises-on-the-server",
+    "source": "docs/efcore.md#query-ranges-with-linq",
+    "quote": "**`CreateFiniteStrict`** is the range constructor without the guard. A row whose start is after its end makes PostgreSQL raise `22000` (range lower bound must be less than or equal to range upper bound), as memory throws. Over a NULL element the range is NULL here too.",
+    "claim": "CreateFiniteStrict over columns translates to the bare range constructor (no CASE on lower <= upper, no 'empty' constant) inside a NULL-over-NULL-element CASE; on a live server an inverted row raises 22000 and the other rows equal CreateFinite's answer.",
+    "oracle": "claim",
+    "surfaces": [
+      "*Range.CreateFiniteStrict"
+    ],
+    "heldBy": [
+      "NullOperandTranslationTests",
+      "StrictFiniteIntegrationTests"
+    ]
+  },
+  {
     "id": "E99-last-day-range-refused-without-infinity",
     "source": "docs/efcore.md#store-timestamp-ranges",
     "quote": "`SaveChanges` refuses such a `DateRange`, `LocalDateRange` or `YearMonthRange` (one ending on 9999-12), and a range set holding one, with an `InvalidOperationException`.",

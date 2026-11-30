@@ -933,6 +933,20 @@
   {
     "family": "core ranges",
     "unit": "Float32Range + Float64Range",
+    "member": "CreateFiniteStrict($T, $T, bool, bool)",
+    "kind": "lone body",
+    "reason": "refuses NaN and the infinities before comparing, as its CreateFinite does: under CompareTo a NaN end reads as a start after the end, which would be refused for the wrong reason (#429)"
+  },
+  {
+    "family": "core ranges",
+    "unit": "DateRange + Int32Range + Int64Range",
+    "member": "CreateFiniteStrict($T, $T, bool, bool)",
+    "kind": "lone body",
+    "reason": "defaults endInclusive to true, as each one's CreateFinite does: the discrete types default to the closed [start, end] (docs/ranges.md#create-a-range, #429)"
+  },
+  {
+    "family": "core ranges",
+    "unit": "Float32Range + Float64Range",
     "member": "FormatValue($T, string?, IFormatProvider?)",
     "kind": "lone body",
     "reason": "the text PostgreSQL's float8out prints (FloatLiteral): .NET's shortest form differs in its digits for about one double in three hundred and does not read back at all for 2^-25 and 2^-958 (#153) The float family over real shares it: Float32 differs from the siblings exactly as Float64 does (#153)."
