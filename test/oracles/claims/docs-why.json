@@ -1,0 +1,113 @@
+[
+  {
+    "id": "W01-float-finite-only",
+    "source": "docs/why.md#why-doubles-are-finite-only",
+    "quote": "`Float64Range` and `Float64Set` hold every `double` except `NaN`, `+∞` and `-∞`. Creating, parsing or loading one with those values throws.",
+    "claim": "Every Float64Range factory and both unbounded constructors, Float64Set.From (both overloads) and Float64Set<T>.From throw ArgumentException for NaN, +Infinity and -Infinity; Parse, JSON and the TypeConverter throw and TryParse returns false for a literal holding them; a float8range, float8multirange or double precision[] value holding them throws ArgumentException when EF Core loads it.",
+    "oracle": "exception",
+    "surfaces": [
+      "Float64Range.CreateFinite",
+      "Float64Range.CreateUnboundedStart",
+      "Float64Range.CreateUnboundedEnd",
+      "Float64Range.Parse",
+      "Float64Set.From",
+      "Float64Set.Parse",
+      "*RangeSet*.Parse",
+      "RangeSetJsonConverter.Read"
+    ],
+    "heldBy": [
+      "Float32DomainTests",
+      "Float64DomainTests",
+      "FloatDomainParityTests"
+    ]
+  },
+  {
+    "id": "W02-float-nan-ordering-measured",
+    "source": "docs/why.md#why-doubles-are-finite-only",
+    "quote": "**`NaN` is the one value the two sides order differently.** .NET sorts it below every number, and PostgreSQL sorts it above `Infinity`. No comparison involving `NaN` could give the same answer in memory and in the database, so the library throws instead of answering.",
+    "claim": "PostgreSQL holds [5,NaN) as a non-empty range and refuses [NaN,5); with the finite guard removed the model loads [5,NaN) as empty, and with it the load throws; Contains, Clamp and RangeSet.Contains throw for a NaN operand on every shape, the empty and infinite ones included.",
+    "oracle": "differential",
+    "surfaces": [
+      "Float64Range.CreateFinite",
+      "RangeExtensions.Contains",
+      "RangeExtensions.Clamp",
+      "*RangeSet*.Contains",
+      "ValueSetExtensions.Contains",
+      "ValueSetExtensions.Add",
+      "ValueSetExtensions.Remove"
+    ],
+    "heldBy": [
+      "Float32DomainTests",
+      "Float64DomainTests",
+      "FloatDomainParityTests"
+    ]
+  },
+  {
+    "id": "W03-float-agrees-without-nan",
+    "source": "docs/why.md#why-doubles-are-finite-only",
+    "quote": "Without those three values, `CompareTo`, the `<` and `>` operators and PostgreSQL agree on every pair, including `-0` and `0`, which are equal on both sides.",
+    "claim": "Over finite doubles, every ordered shape pair and the range algebra of Float64Range agree with float8range on PostgreSQL, the differential fuzz agrees on every translated operation, and -0 equals 0 in range and set equality, hashing and containment.",
+    "oracle": "differential",
+    "surfaces": [
+      "Float64Range.CreateFinite",
+      "RangeExtensions.Overlaps",
+      "RangeExtensions.Union",
+      "RangeExtensions.Except",
+      "Float64Set.From"
+    ],
+    "heldBy": [
+      "ShapeMatrixParityTests",
+      "DifferentialFuzzParityTests",
+      "Float64DomainTests"
+    ]
+  },
+  {
+    "id": "W04-float-stored-nonfinite-throws",
+    "source": "docs/why.md#where-is-the-model-stricter-than-the-database",
+    "quote": "Loading such a row throws (`ArgumentException`) instead of returning a value that would sort differently in memory. A `NaN` or infinite query parameter throws in the same way, before the query runs.",
+    "claim": "A float8range, float8multirange or double precision[] row holding NaN or an infinity throws ArgumentException ('finite numbers only') when EF Core loads it, and a query whose Contains operand is NaN or an infinity, on a Float64Range or Float64Set column, throws the same before it runs.",
+    "oracle": "exception",
+    "surfaces": [
+      "Float64Range.CreateFinite",
+      "Float64Set.From",
+      "ValueRangesTypeMappingSourcePlugin.FindMapping",
+      "ValueSetsTypeMappingSourcePlugin.FindMapping"
+    ],
+    "heldBy": [
+      "FloatDomainParityTests",
+      "Float64TranslationTests"
+    ]
+  },
+  {
+    "id": "W05-float32-finite-only",
+    "source": "docs/why.md#why-doubles-are-finite-only",
+    "quote": "`Float32Range` and `Float32Set` do the same for `float`.",
+    "claim": "Every Float32Range factory and both unbounded constructors, Float32Set.From and Float32Set<T>.From throw ArgumentException for NaN and the infinities; Parse and JSON refuse them and out-of-range real text (1e39, 1e-46); a stored float4range, float4multirange or real[] value holding them throws when EF Core loads it, and with the guard removed [5,NaN) loads as empty.",
+    "oracle": "exception",
+    "surfaces": [
+      "Float32Range.CreateFinite",
+      "Float32Range.CreateUnboundedStart",
+      "Float32Range.CreateUnboundedEnd",
+      "Float32Range.Parse",
+      "Float32Set.From",
+      "Float32Set.Parse"
+    ],
+    "heldBy": [
+      "Float32DomainTests",
+      "FloatDomainParityTests"
+    ]
+  },
+  {
+    "id": "W06-float-server-predicate-boundary",
+    "source": "docs/why.md#where-is-the-model-stricter-than-the-database",
+    "quote": "A query that runs in the database over such a row still answers in PostgreSQL's order: `[0,NaN)` matches `Contains(1e308)` there.",
+    "claim": "Without a CHECK constraint, Where(r => r.Range.Contains(1e308)) returns a row holding [0,NaN) written in SQL, while loading that row throws.",
+    "oracle": "claim",
+    "surfaces": [
+      "RangeExtensions.Contains"
+    ],
+    "heldBy": [
+      "FloatCheckConstraintTests"
+    ]
+  }
+]
