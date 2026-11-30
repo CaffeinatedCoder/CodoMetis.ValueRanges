@@ -76,7 +76,7 @@ public sealed class ExecuteUpdateGuardTests
         StringAssert.Contains(refusal.Message, "'Doc.Nested.Flags'");
     }
 
-    // -- Null gets its own message (#57); what PostgreSQL does with each is measured in ExecuteUpdateJsonTests --
+    // -- Null gets its own message (#57, #327); what PostgreSQL does with each is measured in ExecuteUpdateJsonTests --
     //
     // Until 10.0.0 a value that may be null on some row was refused for a second reason, "writes NULL as
     // the whole document": jsonb_set returned NULL for a NULL value. Npgsql 11 writes such a value through
@@ -84,18 +84,30 @@ public sealed class ExecuteUpdateGuardTests
     // refused (#289).
 
     private const string ArrayReason = "stores a JSON array";
-    private const string NullReason  = "cannot type the untyped NULL (42804)";
+    private const string NullReason  = "the property is not nullable";
+
+    // Since 11.0.0 a null is a typed NULL (#327), which jsonb_set_lax writes as JSON null: on a nullable property it
+    // runs (ExecuteUpdateJsonTests, #72), and on one that is not nullable it is refused, as the row would not load.
 
     [TestMethod]
-    public void ANullConstant_IsRefusedForWhatNullDoes()
-        => AssertNullRefusal(() => new UpdateTestContext().Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.MaybeTags, (StringSet?)null)));
+    public void ANullConstant_IntoAValueSetThatIsNotNullable_IsRefused()
+        => AssertNullRefusal("'Doc.Tags'", () => new UpdateTestContext().Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.Tags, (StringSet)null!)));
 
     [TestMethod]
-    public void ANullParameter_IsRefusedForWhatNullDoes()
+    public void ANullParameter_IntoAValueSetThatIsNotNullable_IsRefused()
     {
-        StringSet? none = null;
-        AssertNullRefusal(() => new UpdateTestContext().Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.MaybeTags, none)));
+        StringSet none = null!;
+        AssertNullRefusal("'Doc.Tags'", () => new UpdateTestContext().Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.Tags, none)));
     }
+
+    /// <summary>The path is followed through the nested complex type to the property it names.</summary>
+    [TestMethod]
+    public void ANull_IntoANestedValueSetThatIsNotNullable_IsRefused()
+        => AssertNullRefusal("'Doc.Nested.Flags'", () => new UpdateTestContext().Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.Nested.Flags, (StringSet)null!)));
+
+    [TestMethod]
+    public void ANull_IntoARangeThatIsNotNullable_IsRefused()
+        => AssertNullRefusal("'Doc.Period'", () => new UpdateTestContext().Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.Period, (DateTimeRange)null!)));
 
     [TestMethod]
     public void AConditionalWithANullBranch_IsRefusedForTheJsonArrayOnly()
@@ -122,13 +134,12 @@ public sealed class ExecuteUpdateGuardTests
         Assert.IsFalse(refusal.Message.Contains(NullReason), refusal.Message);
     }
 
-    private static void AssertNullRefusal(Action update)
+    private static void AssertNullRefusal(string property, Action update)
     {
         var refusal = Assert.ThrowsExactly<InvalidOperationException>(update);
 
-        StringAssert.Contains(refusal.Message, "'Doc.MaybeTags' inside a JSON column to null");
+        StringAssert.Contains(refusal.Message, property + " inside a JSON column to null");
         StringAssert.Contains(refusal.Message, NullReason);
-        StringAssert.Contains(refusal.Message, "SaveChanges, which writes JSON null");
         Assert.IsFalse(refusal.Message.Contains(ArrayReason), refusal.Message);
     }
 

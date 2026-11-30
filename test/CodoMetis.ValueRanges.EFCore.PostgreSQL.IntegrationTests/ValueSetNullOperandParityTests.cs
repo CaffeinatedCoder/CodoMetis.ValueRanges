@@ -88,7 +88,7 @@ public sealed class ValueSetNullOperandParityTests
             """SELECT CASE WHEN r."MaybeTags" IS NULL THEN NULL::text[] ELSE array_cat(r."MaybeTags", r."Tags") END""",
             Select(rows.Select(r => r.MaybeTags!.Union(r.Tags))));
         Assert.AreEqual(
-            """SELECT CASE WHEN r."Label" IS NULL THEN NULL ELSE array_remove(r."Tags", r."Label") END""",
+            """SELECT CASE WHEN r."Label" IS NULL THEN NULL::text[] ELSE array_remove(r."Tags", r."Label") END""",
             Select(rows.Select(r => r.Tags.Remove(r.Label!))));
 
         var filter = rows.Where(r => r.Tags.Union(r.Tags).Contains("a")).ToQueryString();

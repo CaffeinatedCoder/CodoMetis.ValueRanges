@@ -2,6 +2,8 @@ using System.Globalization;
 using System.Linq.Expressions;
 using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Infrastructure;
 using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.EntityFrameworkCore.Query.SqlExpressions;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -71,8 +73,9 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// <c>jsonb_set(doc, path, to_jsonb(value))</c> — <c>jsonb_set_lax</c> from Npgsql 11 on PostgreSQL 16
 /// and later when the value may be null. For a value set, <c>value</c> is the PostgreSQL array, so the
 /// document receives a JSON array where it holds the set's literal string: the update reports success
-/// and the row no longer loads. A <c>null</c> value set is refused too, with its own message: it
-/// arrives as <c>to_jsonb(NULL)</c>, which PostgreSQL cannot type (<c>42804</c>). Detecting it here,
+/// and the row no longer loads. A <c>null</c> value set, range or range set is written as a typed
+/// <c>NULL</c>, which stores JSON null; it is refused only where the property is not nullable, since
+/// the row would then no longer load (#327, #72). Detecting it here,
 /// by what will be written rather than by how the setter lambda named the property, covers every
 /// route to the property — a join, <c>EF.Property</c>, a nested complex type.
 /// </para>
@@ -384,7 +387,7 @@ internal static class ValueSetSqlGuard
         /// Refuses <c>to_jsonb(set)</c> (or <c>to_json</c>) inside an <c>UPDATE</c> setter, naming the
         /// JSON path from the enclosing <c>jsonb_set</c> where there is one.
         /// </summary>
-        private static void JsonSetter(ColumnExpression column, SqlExpression? value, string? path)
+        private static void JsonSetter(ColumnExpression column, SqlExpression? value, string? path, IReadOnlyList<PathSegment>? segments = null)
         {
             switch (value)
             {
@@ -392,24 +395,79 @@ internal static class ValueSetSqlGuard
                     break;
 
                 // Npgsql 11 writes jsonb_set_lax on PostgreSQL 16 and later when the value may be null.
-                case SqlFunctionExpression { Name: "jsonb_set" or "jsonb_set_lax" or "json_set", Arguments: [var document, SqlConstantExpression { Value: var segments }, var written, ..] }:
-                    JsonSetter(column, document, path);
-                    JsonSetter(column, written, segments is IEnumerable<PathSegment> named ? string.Join('.', named) : path);
+                case SqlFunctionExpression { Name: "jsonb_set" or "jsonb_set_lax" or "json_set", Arguments: [var document, SqlConstantExpression { Value: var written }, var serialized, ..] }:
+                    JsonSetter(column, document, path, segments);
+                    var named = written as IReadOnlyList<PathSegment> ?? (written as IEnumerable<PathSegment>)?.ToList();
+                    JsonSetter(column, serialized, named is null ? path : string.Join('.', named), named ?? segments);
                     break;
 
-                // A null value set — a constant or a null parameter, which the provider's processing has
-                // inlined as NULL by now — gets its own message: it is refused, but not for the JSON array.
+                // A null value, range or range set — a constant or a null parameter, which the provider's processing
+                // has inlined as NULL by now — is written as a typed NULL (#327), which jsonb_set_lax stores as JSON
+                // null, as SaveChanges does. On a nullable property that is the update asked for (#72); on one that
+                // is not nullable the row would no longer load.
+                case SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var serialized] }
+                    when Unwrap(serialized) is SqlConstantExpression { Value: null } nothing
+                      && (IsSet(nothing) || RangeTypeRegistry.TryGetByClrType(nothing.Type, out _, out _)):
+                    if (TargetIsNullable(column, segments) is not true) throw Refusal.NullIntoRequired(column.Name, path);
+                    break;
+
+                // Any other value set is the JSON array the document can't hold.
                 case SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var serialized] } when IsSet(Unwrap(serialized)):
-                    throw Unwrap(serialized) is SqlConstantExpression { Value: null }
-                        ? Refusal.NullJsonSetter(column.Name, path)
-                        : Refusal.JsonSetter(column.Name, path);
+                    throw Refusal.JsonSetter(column.Name, path);
 
                 default:
                     foreach (var child in ChildCollector.Of(value))
-                        if (child is SqlExpression sql) JsonSetter(column, sql, path);
+                        if (child is SqlExpression sql) JsonSetter(column, sql, path, segments);
                     break;
             }
         }
+
+        /// <summary>
+        /// Whether the property a JSON path names inside <paramref name="column"/> is nullable: the path is followed
+        /// from the complex or owned type stored in that column, by JSON property name. <see langword="null"/> where
+        /// the model doesn't say, which the caller treats as not nullable.
+        /// </summary>
+        private static bool? TargetIsNullable(ColumnExpression column, IReadOnlyList<PathSegment>? segments)
+        {
+            if (column.Column?.Table is not { } table || segments is not { Count: > 0 }
+             || segments.Any(segment => segment.PropertyName is null)) return null;
+
+            foreach (var root in table.EntityTypeMappings.Select(mapping => mapping.TypeBase))
+            foreach (var container in Containers(root))
+            {
+                if (container.Type.GetContainerColumnName() != column.Name) continue;
+
+                ITypeBase current = container.Type;
+                for (var i = 0; i < segments.Count - 1; i++)
+                {
+                    if (Nested(current, segments[i].PropertyName!) is not { } next) return null;
+                    current = next.Type;
+                }
+
+                var last = segments[^1].PropertyName!;
+                return current.GetProperties().FirstOrDefault(property => (property.GetJsonPropertyName() ?? property.Name) == last)?.IsNullable
+                    ?? Nested(current, last)?.Nullable;
+            }
+
+            return null;
+        }
+
+        /// <summary>The complex properties and owned navigations of a type, each with the type it holds.</summary>
+        private static IEnumerable<(ITypeBase Type, bool Nullable, string JsonName)> Children(ITypeBase type)
+        {
+            foreach (var complex in type.GetComplexProperties())
+                yield return (complex.ComplexType, complex.IsNullable, complex.ComplexType.GetJsonPropertyName() ?? complex.Name);
+
+            if (type is IEntityType entity)
+                foreach (var navigation in entity.GetNavigations().Where(navigation => navigation.ForeignKey.IsOwnership && navigation.IsOnDependent is false))
+                    yield return (navigation.TargetEntityType, !navigation.ForeignKey.IsRequiredDependent, navigation.TargetEntityType.GetJsonPropertyName() ?? navigation.Name);
+        }
+
+        private static IEnumerable<(ITypeBase Type, bool Nullable, string JsonName)> Containers(ITypeBase type)
+            => Children(type).SelectMany(child => new[] { child }.Concat(Containers(child.Type)));
+
+        private static (ITypeBase Type, bool Nullable, string JsonName)? Nested(ITypeBase type, string jsonName)
+            => Children(type).Where(child => child.JsonName == jsonName).Select(child => ((ITypeBase, bool, string)?)child).FirstOrDefault();
 
         private static SqlExpression Unwrap(SqlExpression expression)
             => expression is SqlUnaryExpression { OperatorType: ExpressionType.Convert } convert ? Unwrap(convert.Operand) : expression;
@@ -802,11 +860,9 @@ internal static class ValueSetSqlGuard
           + "which compares ordinally, and Remove in ExecuteUpdate would delete elements memory keeps. Collate the value "
           + "with EF.Functions.Collate(value, \"C\"), or compare in memory.");
 
-        public static InvalidOperationException NullJsonSetter(string column, string? path) => new(
-            $"'ExecuteUpdate' cannot set the value set '{column}{(path is null ? "" : "." + path)}' inside a JSON column "
-          + "to null. EF Core writes it as to_jsonb(NULL), and PostgreSQL cannot type the untyped NULL (42804). "
-          + "Load the entity, set the property to null and save it with SaveChanges, which writes JSON null, or set "
-          + $"the whole JSON property (SetProperty(e => e.{column}, …)) or a whole complex property that contains the "
-          + "set to a value holding null.");
+        public static InvalidOperationException NullIntoRequired(string column, string? path) => new(
+            $"'ExecuteUpdate' cannot set '{column}{(path is null ? "" : "." + path)}' inside a JSON column to null: the "
+          + "property is not nullable, so the document would hold JSON null where the row reads a value, and the row "
+          + "would no longer load. Make the property nullable, or set it to a value such as the empty range or set.");
     }
 }

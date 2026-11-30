@@ -33,6 +33,7 @@ public sealed class JsonDocument
     public DateRangeSet        Blocks        { get; set; } = DateRangeSet.Empty;
     public DecimalRangeSet      Bands         { get; set; } = DecimalRangeSet.Empty;
     public YearMonthRangeSet  BillingBlocks { get; set; } = YearMonthRangeSet.Empty;
+    public DateRangeSet?       MaybeBlocks   { get; set; }
 
     public StringSet          Tags      { get; set; } = StringSet.Empty;
     public GuidSet            Ids       { get; set; } = GuidSet.Empty;
