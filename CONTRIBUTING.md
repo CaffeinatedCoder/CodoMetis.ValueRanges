@@ -290,7 +290,7 @@ the invariant literal under six cultures for every discovered type (`LiteralCult
 [docs/oracles.md](docs/oracles.md) describes the machinery around them, which lives under
 `test/oracles/`:
 
-- **Claims.** `claims.json` lists what the consumer-facing documents promise, each quoting its sentence
+- **Claims.** `claims/<document>.json` lists what the consumer-facing documents promise, each quoting its sentence
   verbatim and naming the tests that hold it. An empty `heldBy` is the worklist. A reworded document
   fails the catalogue test until the claim follows.
 - **Surface.** Every public member of the five packages is named by a claim or waived with a reason in
