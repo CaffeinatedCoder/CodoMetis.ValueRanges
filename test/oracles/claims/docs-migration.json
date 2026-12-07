@@ -79,6 +79,24 @@
     ]
   },
   {
+    "id": "M28-length-null-in-a-query",
+    "source": "docs/migration.md#check-length-on-a-range-that-reaches-an-infinity",
+    "quote": "On the date and timestamp ranges, `LocalDateRange` and `InstantRange`, `Length` runs as SQL and is NULL for these rows, so `Where(r => r.Length > 30)` leaves them out.",
+    "claim": "In a query, Length on DateRange, LocalDateRange, DateTimeRange, DateTimeOffsetRange and InstantRange is NULL for a row whose bound stands for an infinity, as memory's null, so a comparison filters the row out.",
+    "oracle": "differential",
+    "surfaces": [
+      "DateRange.Length",
+      "LocalDateRange.Length",
+      "DateTimeRange.Length",
+      "DateTimeOffsetRange.Length",
+      "InstantRange.Length"
+    ],
+    "heldBy": [
+      "DateLengthParityTests",
+      "TimestampLengthParityTests"
+    ]
+  },
+  {
     "id": "M29-decimal-length-next-to-the-maximum",
     "source": "docs/migration.md#check-decimalrangelength-next-to-decimalmaxvalue",
     "quote": "`DecimalRange.Length` is `End - Start` as `decimal` subtraction gives it, and `null` where that subtraction overflows.",

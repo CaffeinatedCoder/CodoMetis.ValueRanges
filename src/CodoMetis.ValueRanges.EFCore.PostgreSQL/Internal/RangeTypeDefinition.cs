@@ -39,7 +39,7 @@ internal sealed class RangeTypeDefinition<TRange, T, TSet> : IRangeTypeDefinitio
     /// <paramref name="infinityText"/> maps them, so not with <c>Npgsql.DisableDateTimeInfinityConversions</c> set.
     /// </param>
     /// <param name="elapsedLength">
-    /// For a timestamp type, how SQL measures its <c>Length</c> (<see cref="IRangeTypeDefinition.ElapsedLength"/>, #684).
+    /// For a timestamp or date type, how SQL measures its <c>Length</c> (<see cref="IRangeTypeDefinition.ElapsedLength"/>, #684, #689).
     /// </param>
     internal RangeTypeDefinition(
         string                         rangeStoreType,

@@ -1,0 +1,31 @@
+Seed: Length on DateRange and LocalDateRange guards the infinity with isfinite on both bounds in a query, as on an InstantRange, which misses the finite days a daterange loads as an infinity
+Oracles: DateLengthParityTests, DateLengthInfinityDisabledTests
+Fails: Day.Length on rows starting on 0001-01-01 or 0001-01-02 or ending on 9999-12-31), and Noda.Length on rows ending on 9999-12-31): the server measures, rule (c) NULL; with the infinity conversions off, the range saved from DateOnly.MinValue measures in SQL where memory answers null
+History: the timestamp slice's guard (#684), which the date types need more than (#689)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL.NodaTime/Infrastructure/NpgsqlValueRangesNodaTimeDbContextOptionsBuilderExtensions.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL.NodaTime/Infrastructure/NpgsqlValueRangesNodaTimeDbContextOptionsBuilderExtensions.cs
+index fff9714..9145083 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL.NodaTime/Infrastructure/NpgsqlValueRangesNodaTimeDbContextOptionsBuilderExtensions.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL.NodaTime/Infrastructure/NpgsqlValueRangesNodaTimeDbContextOptionsBuilderExtensions.cs
+@@ -42,7 +42,7 @@ public static class NpgsqlValueRangesNodaTimeDbContextOptionsBuilderExtensions
+                 exclusiveInfinity: (LocalDate.MinIsoValue, null, LocalDate.MaxIsoValue, new LocalDate(9999, 12, 30)),
+                 // Length is upper - lower in days. LocalDate.MinIsoValue is below PostgreSQL's 4714 BC, so every finite
+                 // lower bound is measured; the upper side is DateRange's: to an exclusive 9999-12-30 (#689).
+-                elapsedLength: new ElapsedLength(typeof(int), FirstMeasured: null, LastMeasured: new LocalDate(9999, 12, 30))),
++                elapsedLength: new ElapsedLength(typeof(int), FirstMeasured: null)),
+             new RangeTypeDefinition<LocalDateTimeRange, LocalDateTime, LocalDateTimeRangeSet>(
+                 "tsrange", "tsmultirange", "timestamp without time zone",
+                 normalizeValue: static value => value.Calendar == CalendarSystem.Iso ? value : value.WithCalendar(CalendarSystem.Iso),
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeTypeRegistry.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeTypeRegistry.cs
+index e430712..8946be4 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeTypeRegistry.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeTypeRegistry.cs
+@@ -59,7 +59,7 @@ internal static class RangeTypeRegistry
+             new RangeTypeDefinition<DateRange, DateOnly, DateRangeSet>(
+                 "daterange", "datemultirange", "date", infinityText: StoreTemporal.InfinityText,
+                 exclusiveInfinity: (DateOnly.MinValue, new DateOnly(1, 1, 2), DateOnly.MaxValue, new DateOnly(9999, 12, 30)),
+-                elapsedLength: new ElapsedLength(typeof(int), new DateOnly(1, 1, 3), new DateOnly(9999, 12, 30))),
++                elapsedLength: new ElapsedLength(typeof(int), FirstMeasured: null)),
+ 
+             // PostgreSQL `timestamp` has no time zone: Npgsql rejects UTC-kinded values, so
+             // bounds are written as wall-clock time with DateTimeKind.Unspecified.

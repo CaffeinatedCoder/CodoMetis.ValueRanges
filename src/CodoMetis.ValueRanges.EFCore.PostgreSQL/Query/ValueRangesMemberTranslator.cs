@@ -12,7 +12,8 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// <summary>
 /// Translates <c>Length</c> on <see cref="Int32Range"/> and <see cref="Int64Range"/>, the number of
 /// integers the range holds (#405), on <see cref="TimeRange"/> and <see cref="DecimalRange"/>, the span
-/// between the bounds (#669), and on the timestamp ranges, the time elapsed between the bounds (#684), to SQL that answers what memory answers, and <c>Count</c> on a range set, the
+/// between the bounds (#669), on the timestamp ranges, the time elapsed between the bounds (#684), and on the date
+/// ranges, the days they cover (#689), to SQL that answers what memory answers, and <c>Count</c> on a range set, the
 /// number of ranges it holds (#484, <see cref="MultirangeCount"/>).
 /// </summary>
 /// <remarks>
@@ -40,6 +41,8 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// On <see cref="DateTimeRange"/>, <see cref="DateTimeOffsetRange"/> and a satellite's timestamp type
 /// (<c>InstantRange</c>) <c>Length</c> is the elapsed time, NULL where a bound stands for an infinity
 /// (<see cref="TimestampLength"/>, #684); the definition says so (<see cref="IRangeTypeDefinition.ElapsedLength"/>).
+/// <see cref="DateRange"/> and a satellite's date type (<c>LocalDateRange</c>) go the same way, measured in days
+/// (#689).
 /// </para>
 /// <para>
 /// <c>Length</c> on every other range type runs in memory (<c>docs/efcore.md#what-runs-where</c>, #661). The
@@ -182,7 +185,11 @@ internal sealed class ValueRangesMemberTranslator(
     /// </code>
     /// <para>
     /// The second condition is <c>isfinite(lower(x))</c> on an <c>InstantRange</c>
-    /// (<see cref="ElapsedLength.FirstMeasured"/>). Memory answers <see langword="null"/> at a bound that stands for
+    /// (<see cref="ElapsedLength.FirstMeasured"/>). On a <c>daterange</c> (#689) the condition is
+    /// <c>lower(x) &gt;= DATE '0001-01-03' AND upper(x) &lt;= DATE '9999-12-30'</c>, with <c>isfinite(lower(x))</c> on a
+    /// <c>LocalDateRange</c> (<see cref="ElapsedLength.LastMeasured"/>), and <c>date - date</c> is an <c>integer</c>,
+    /// which over the canonical <c>[)</c> form counts both ends of the closed range memory holds; there PostgreSQL 16
+    /// and 18 both raise <c>cannot subtract infinite dates</c> at an <c>infinity</c> bound. Memory answers <see langword="null"/> at a bound that stands for
     /// an infinity (#662), and the SQL has to as well, on every server: at an <c>infinity</c> bound PostgreSQL 16
     /// raises <c>cannot subtract infinite timestamps</c>, and 18 answers an infinite <c>interval</c> that Npgsql
     /// cannot read as a <see cref="TimeSpan"/> or a <c>Duration</c> (measured, #661). <c>lower_inf</c> and
@@ -212,6 +219,9 @@ internal sealed class ValueRangesMemberTranslator(
         var lowerMeasured = length.FirstMeasured is { } first
                                 ? sqlExpressionFactory.GreaterThanOrEqual(lower, sqlExpressionFactory.Constant(first, elementType, element))
                                 : IsFinite(lower);
+        var upperMeasured = length.LastMeasured is { } last
+                                ? sqlExpressionFactory.LessThanOrEqual(upper, sqlExpressionFactory.Constant(last, elementType, element))
+                                : IsFinite(upper);
 
         return sqlExpressionFactory.Case(
             [
@@ -219,7 +229,7 @@ internal sealed class ValueRangesMemberTranslator(
                     sqlExpressionFactory.Function("isempty", [range], nullable: true, argumentsPropagateNullability: [true], typeof(bool)),
                     sqlExpressionFactory.Constant(Activator.CreateInstance(length.ResultClrType), result, interval)),
                 new CaseWhenClause(
-                    sqlExpressionFactory.AndAlso(lowerMeasured, IsFinite(upper)),
+                    sqlExpressionFactory.AndAlso(lowerMeasured, upperMeasured),
                     new SqlBinaryExpression(ExpressionType.Subtract, upper, lower, result, interval))
             ],
             elseResult: null);

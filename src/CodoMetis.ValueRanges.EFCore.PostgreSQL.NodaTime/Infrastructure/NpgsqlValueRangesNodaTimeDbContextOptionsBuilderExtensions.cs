@@ -39,7 +39,10 @@ public static class NpgsqlValueRangesNodaTimeDbContextOptionsBuilderExtensions
                 "daterange", "datemultirange", "date",
                 normalizeValue: static value => value.Calendar == CalendarSystem.Iso ? value : value.WithCalendar(CalendarSystem.Iso),
                 infinityText: NodaStoreTemporal.InfinityText,
-                exclusiveInfinity: (LocalDate.MinIsoValue, null, LocalDate.MaxIsoValue, new LocalDate(9999, 12, 30))),
+                exclusiveInfinity: (LocalDate.MinIsoValue, null, LocalDate.MaxIsoValue, new LocalDate(9999, 12, 30)),
+                // Length is upper - lower in days. LocalDate.MinIsoValue is below PostgreSQL's 4714 BC, so every finite
+                // lower bound is measured; the upper side is DateRange's: to an exclusive 9999-12-30 (#689).
+                elapsedLength: new ElapsedLength(typeof(int), FirstMeasured: null, LastMeasured: new LocalDate(9999, 12, 30))),
             new RangeTypeDefinition<LocalDateTimeRange, LocalDateTime, LocalDateTimeRangeSet>(
                 "tsrange", "tsmultirange", "timestamp without time zone",
                 normalizeValue: static value => value.Calendar == CalendarSystem.Iso ? value : value.WithCalendar(CalendarSystem.Iso),
