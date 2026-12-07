@@ -318,9 +318,10 @@ Good to know:
   a span that needs more digits than a `decimal` holds, so a span below `decimal.MaxValue + 0.5`
   measures `decimal.MaxValue`, and `Length` never throws. Before 11.0.0 some ranges this wide threw
   or measured `null` ([Migration](migration.md#check-decimalrangelength-next-to-decimalmaxvalue)).
-- **`Length` runs as SQL on `Int32Range`, `Int64Range`, `TimeRange`, `DecimalRange`, `DateRange`,
-  `DateTimeRange`, `DateTimeOffsetRange`, `LocalDateRange`, `YearMonthRange` and `InstantRange`.** On
-  the floating-point ranges and `LocalDateTimeRange` it runs in memory ([What runs where](efcore.md#what-runs-where)).
+- **`Length` runs as SQL on every range type but `LocalDateTimeRange`.** A query returns what memory
+  returns, `double.PositiveInfinity` for `[double.MinValue, double.MaxValue]` included. On
+  `LocalDateTimeRange` it runs in memory, because it measures a `Period` in calendar units
+  ([What runs where](efcore.md#what-runs-where)).
 
 ### List the values of a discrete range
 

@@ -1417,6 +1417,25 @@
     ]
   },
   {
+    "id": "R57-length-runs-as-sql-but-on-localdatetimerange",
+    "source": "docs/ranges.md#measure-a-range",
+    "quote": "A query returns what memory returns, `double.PositiveInfinity` for `[double.MinValue, double.MaxValue]` included.",
+    "claim": "Length on every range type but LocalDateTimeRange runs as SQL and returns what memory returns over the loaded rows, Infinity for a float range whose difference overflows included; LocalDateTimeRange.Length runs in memory.",
+    "oracle": "differential",
+    "surfaces": [
+      "*Range.Length"
+    ],
+    "heldBy": [
+      "IntegerLengthParityTests",
+      "ContinuousLengthParityTests",
+      "TimestampLengthParityTests",
+      "DateLengthParityTests",
+      "MonthLengthParityTests",
+      "FloatLengthParityTests",
+      "TranslationSupportProbeTests"
+    ]
+  },
+  {
     "id": "R99-create-finite-strict-refuses-inverted",
     "source": "docs/ranges.md#create-a-range",
     "quote": "**Want swapped bounds to fail instead?** Use `CreateFiniteStrict()`. It answers as `CreateFinite()` does, except that a start after the end throws `ArgumentException`, naming both bounds. Equal bounds that are not both inclusive still give `Empty`, as `(1,2)` over integers does.",

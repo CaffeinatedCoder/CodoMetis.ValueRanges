@@ -1,0 +1,17 @@
+Seed: the float Length constants take the provider's untyped literals, so a float4range's guard resolves real * 0.5 to double precision and compares with 1.7014118e+38 read as a numeric, which is below 2^127
+Oracles: FloatLengthParityTests
+Fails: the float4 tie [-2^103, float.MaxValue] passes below the threshold and the subtraction raises 22003: value out of range: overflow
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
+index e8ab17f..c0b2058 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
+@@ -496,7 +496,7 @@ internal sealed class ValueRangesMemberTranslator(
+             ],
+             sqlExpressionFactory.Subtract(upper, lower, length));
+ 
+-        SqlExpression Number(T value) => sqlExpressionFactory.Constant(value, type, length);
++        SqlExpression Number(T value) => sqlExpressionFactory.Constant(value, type, lower.TypeMapping);
+ 
+         // greatest(bound, 1) or least(bound, -1): NULL only where the bound is, which it ignores.
+         SqlExpression Extreme(string name, SqlExpression bound, T value)

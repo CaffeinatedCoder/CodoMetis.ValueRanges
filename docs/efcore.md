@@ -1117,7 +1117,7 @@ translation, and in the final projection EF runs them in memory instead:
 
 | Operation | Why it runs in memory |
 |---|---|
-| `Length` on the floating-point ranges and `LocalDateTimeRange` | Not translated. A difference of two floats that overflows fails in PostgreSQL, where memory returns `∞`. A `LocalDateTimeRange` measures a `Period` in calendar units, which `upper(x) - lower(x)` doesn't give. On the integer, time, decimal, date, month and timestamp ranges, `LocalDateRange` and `InstantRange` it runs as SQL. |
+| `Length` on `LocalDateTimeRange` | Not translated. A `LocalDateTimeRange` measures a `Period` in calendar units, which `upper(x) - lower(x)` doesn't give. On every other range type it runs as SQL. |
 | `Values()` and `Values(step)` on a discrete range, `Split` on any range | Not translated. Each returns a sequence, which in SQL would be `generate_series` wrapped in `ARRAY(SELECT …)`. A long range produces one element per step. |
 | `Shift`, `Expand` on any range | Not translated. Rebuilding the range from `lower(x) + d` differs from memory unless each case is handled: the empty range becomes `(,)`, `time` wraps at midnight where `TimeRange` throws, and a bound moved past the last date .NET holds throws in memory where PostgreSQL returns a later date. A bound at `infinity` stays there in both. |
 | `LocalDateRange.Month`, `Quarter`, `Year` and `IsoWeek`, and `YearMonthRange.Quarter` and `Year`, with an argument read from a column | Not translated. PostgreSQL has no dates before 4714-11-24 BC, so the month and the year that hold its first day have no start, and the database would fail where memory returns a range. That holds with Npgsql's infinity conversions on or off. Built from values your code passes in, the range is computed in memory and sent as one constant, so comparing a column against a month runs as SQL. On `DateRange` these run as SQL. |
@@ -1177,6 +1177,23 @@ Good to know:
   Your code can't load a `daterange` such as `[2026-01-15,2026-02-15)` into a `YearMonthRange`
   (`InvalidOperationException`), so there is no month count to match. In a query its `Length` is
   NULL, and `Where(r => r.Length > 0)` leaves the row out.
+- **`Length` on `Float64Range` and `Float32Range` measures in the database as it does in memory.**
+  `[1,5)` measures 4, the empty range 0, and a range unbounded on either side `null`. The query
+  returns the same `double` or `float` as memory, bit for bit, `-0` and the smallest differences
+  included. So you can filter and sort by how wide a band is.
+- **A float range too wide to measure measures infinity in the database too.**
+  `[double.MinValue,double.MaxValue]` measures `double.PositiveInfinity` in memory, because the
+  difference is larger than any `double`. PostgreSQL fails a subtraction that overflows, so the query
+  checks for that first and returns `Infinity`, on PostgreSQL 16 and 18 alike.
+- **Compare a float length with a number or an infinity, not with `NaN`.**
+  `Where(r => r.Score.Length == double.PositiveInfinity)` finds the ranges too wide to measure. A query
+  that compares a length with `NaN` throws (`ArgumentException`). PostgreSQL sorts `NaN` above every
+  number, where .NET returns `false` for every comparison with it.
+- **A float row your code can't load still measures in a query.** A row another tool wrote with a `NaN`
+  or an infinity bound throws when you load it
+  ([Keep NaN and infinity out of a float column](#keep-nan-and-infinity-out-of-a-float-column)). A query
+  that only reads its `Length` returns what PostgreSQL's own subtraction gives, without an error:
+  `NaN` for `[NaN,NaN]` and `Infinity` for `[1,Infinity)`.
 - **A `TimeSpan` or `Duration` you compare a length with is sent at the microsecond.** PostgreSQL's
   `interval` holds a microsecond. Npgsql drops a seventh fraction digit when it sends a `TimeSpan`,
   and the part below a microsecond when it sends a `Duration`. A loaded range has whole
