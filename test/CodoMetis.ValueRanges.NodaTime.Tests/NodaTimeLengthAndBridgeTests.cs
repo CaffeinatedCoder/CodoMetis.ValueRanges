@@ -104,6 +104,24 @@ public class NodaTimeLengthAndBridgeTests
         Assert.IsNull(LocalDateRange.CreateFinite(LocalDate.MinIsoValue, LocalDate.MaxIsoValue).Length);
     }
 
+    /// <summary>
+    /// The lower side mirrors the upper one (#664). A column holding <c>(-infinity,x)</c> loads as
+    /// starting the day after <see cref="LocalDate.MinIsoValue"/>, which PostgreSQL has no date for,
+    /// so as a start that day stands for <c>-infinity</c>. Until #664 the range measured from it.
+    /// </summary>
+    [TestMethod]
+    public void LocalDate_StartThatStandsForAnExclusiveMinusInfinity_MeasuresNull()
+    {
+        var first = LocalDate.MinIsoValue.PlusDays(1);
+
+        var fromMinusInfinity = LocalDateRange.Parse("(-infinity,2026-01-02)", null);
+        Assert.AreEqual(LocalDateRange.CreateFinite(first, new LocalDate(2026, 1, 1)), fromMinusInfinity, "as the column and the literal load");
+
+        Assert.IsNull(fromMinusInfinity.Length, "(-infinity,x) as it loads");
+        Assert.IsNull(LocalDateRange.CreateFinite(first, first).Length);
+        Assert.IsNull(LocalDateRange.CreateFinite(first, LocalDate.MaxIsoValue.PlusDays(-2)).Length);
+    }
+
     [TestMethod]
     public void YearMonth_BoundThatStandsForInfinity_MeasuresNull()
     {
@@ -139,13 +157,14 @@ public class NodaTimeLengthAndBridgeTests
     }
 
     /// <summary>
-    /// The rule is exact: the nearest bound that is a value still measures. Holds with or without #662.
+    /// The rule is exact: the nearest bound that is a value still measures. For a date start that is
+    /// two days after the minimum since #664.
     /// </summary>
     [TestMethod]
     public void BoundNextToAnInfinity_StillMeasures()
     {
         var lastDate  = LocalDate.MaxIsoValue.PlusDays(-2);
-        var firstDate = LocalDate.MinIsoValue.PlusDays(1);
+        var firstDate = LocalDate.MinIsoValue.PlusDays(2);
         Assert.AreEqual(2, LocalDateRange.CreateFinite(lastDate.PlusDays(-1), lastDate).Length);
         Assert.AreEqual(2, LocalDateRange.CreateFinite(firstDate, firstDate.PlusDays(1)).Length);
 

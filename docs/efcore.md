@@ -772,10 +772,13 @@ exclusive `-infinity` in the database, and on 0001-01-02 in memory.
 `tsrange('2026-01-01', 'infinity')`, moved and saved, still ends at `infinity`
 ([Move or widen a range](ranges.md#move-or-widen-a-range)). A `daterange` with an exclusive
 `infinity)` is the exception on the way back: it loads as `[x,9999-12-30]`, and that saves as
-`[x,9999-12-31)`, a finite date, whether or not you moved it.
+`[x,9999-12-31)`, a finite date, whether or not you moved it. An exclusive `(-infinity` is the same
+on the lower side of a `DateRange`: it loads as starting on 0001-01-02, `Shift` and `Expand` keep
+that start, and it saves as `[0001-01-02`, a date.
 
 `Length` reads such a bound the same way. A row read from `tsrange('2026-01-01', 'infinity')` has a
-`Length` of `null`, and so does a `daterange` that loads as `[x,9999-12-30]`
+`Length` of `null`, and so does a `daterange` that loads as `[x,9999-12-30]` or as starting on
+0001-01-02
 ([Measure a range](ranges.md#measure-a-range)).
 
 If other tools write open-ended dates into your tables, have them write an absent bound

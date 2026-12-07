@@ -623,13 +623,6 @@
     "reason": "a month stands for an infinity on one side only: the first month's first day is -infinity and the last month's last day is infinity, but the last month as a lower bound and the first as an upper bound are dates (#257), so YearMonthRange has StartIsInfinity and EndIsInfinity instead of one IsInfinity"
   },
   {
-    "family": "nodatime ranges",
-    "unit": "YearMonthRange",
-    "member": "StartIsInfinity($T)",
-    "kind": "extra",
-    "reason": "a month stands for an infinity on one side only: the first month's first day is -infinity and the last month's last day is infinity, but the last month as a lower bound and the first as an upper bound are dates (#257); the day and instant siblings' extremes are infinities on either side"
-  },
-  {
     "family": "efcore wrapper bridges",
     "unit": "DateSet<>",
     "member": "formatPrimitive",
@@ -1104,6 +1097,13 @@
     "member": "EndIsInfinity($T)",
     "kind": "extra",
     "reason": "a closed date range's end stands for infinity) the day before the maximum, where its exclusive end is the extreme (#117, #224); the timestamp siblings store their end as written, so the extreme alone stands for infinity"
+  },
+  {
+    "family": "core ranges",
+    "unit": "DateRange",
+    "member": "StartIsInfinity($T)",
+    "kind": "extra",
+    "reason": "a closed date range's start stands for (-infinity the day after the minimum, where its exclusive bound is the extreme: the form a column holding (-infinity,x) loads as (#664); the timestamp siblings store their start as written, so the extreme alone stands for -infinity"
   },
   {
     "family": "efcore wrapper bridges",

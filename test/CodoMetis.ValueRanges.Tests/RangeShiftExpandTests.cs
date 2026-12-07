@@ -213,6 +213,34 @@ public class RangeShiftExpandTests
     }
 
     /// <summary>
+    /// The lower side mirrors the upper one (#664). A column holding <c>(-infinity,x)</c> loads as
+    /// <c>[0001-01-02,x-1]</c>, and that start stands for <c>-infinity</c>: it stays where it is.
+    /// Until #664 it moved as a date, and <c>Shift(-1)</c> and <c>Expand(1)</c> threw, because the
+    /// start would have landed on the minimum. A finite start moved onto that day throws (#260),
+    /// and one step short of it moves and comes back.
+    /// </summary>
+    [TestMethod]
+    public void ShiftAndExpand_AStartThatStandsForAnExclusiveMinusInfinity_Stays()
+    {
+        var fromMinusInfinity = DateRange.Parse("(-infinity,2026-06-02)", null);
+        Assert.AreEqual("[0001-01-02,2026-06-01]", fromMinusInfinity.ToString(), "as the column and the literal load");
+
+        Assert.AreEqual("[0001-01-02,2026-06-08]", fromMinusInfinity.Shift(7).ToString());
+        Assert.AreEqual("[0001-01-02,2026-05-31]", fromMinusInfinity.Shift(-1).ToString());
+        Assert.AreEqual(fromMinusInfinity, fromMinusInfinity.Shift(7).Shift(-7));
+        Assert.AreEqual("[0001-01-02,2026-06-02]", fromMinusInfinity.Expand(1).ToString());
+        Assert.AreEqual("[0001-01-02,2026-05-31]", fromMinusInfinity.Expand(-1).ToString());
+
+        var first = DateOnly.MinValue.AddDays(2);
+        Assert.ThrowsExactly<OverflowException>(() => DateRange.CreateFinite(first, June(1)).Shift(-1), "the start would land on 0001-01-02, which stands for (-infinity");
+        Assert.ThrowsExactly<OverflowException>(() => DateRange.CreateFinite(first, June(1)).Expand(1));
+
+        var dates = DateRange.CreateFinite(first.AddDays(1), first.AddDays(2));
+        Assert.AreEqual(dates, dates.Shift(-1).Shift(1));
+        Assert.AreEqual(DateRange.CreateFinite(first, first.AddDays(1)), dates.Shift(-1));
+    }
+
+    /// <summary>
     /// A closed end at the minimum date is a date, not <c>-infinity</c>: in PostgreSQL's half-open form
     /// it is <c>[-infinity,0001-01-02)</c>, whose upper bound is finite. It moved nowhere before #257.
     /// The start at the minimum still stands for <c>-infinity</c> and stays.

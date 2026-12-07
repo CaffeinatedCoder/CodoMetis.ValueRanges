@@ -467,16 +467,16 @@ public closed partial record LocalDateRange
     /// the same convention as the BCL <c>DateRange</c>.
     /// <para>
     /// A bound at <see cref="LocalDate.MinIsoValue"/> or <see cref="LocalDate.MaxIsoValue"/> stands for PostgreSQL's <c>-infinity</c> or
-    /// <c>infinity</c>, and so does a closed end the day before the maximum, which is how a column holding <c>[x,infinity)</c> loads, and a range that has one measures <see langword="null"/>, as an unbounded one does:
+    /// <c>infinity</c>, and so do a closed end the day before the maximum and a start the day after the minimum, which is how a column holding <c>[x,infinity)</c> or <c>(-infinity,x)</c> loads, and a range that has one measures <see langword="null"/>, as an unbounded one does:
     /// <see cref="Shift"/> and <see cref="Expand"/> leave such a bound where it is, and there is no length to it.
-    /// Until 11.0.0 this measured to the extreme (#662).
+    /// Until 11.0.0 this measured to the extreme (#662), and from the day after the minimum (#664).
     /// </para>
     /// </remarks>
     public int? Length =>
         this switch
         {
             IEmptyRange<LocalDate>    => 0,
-            IFiniteRange<LocalDate> f when IsInfinity(f.Start) || EndIsInfinity(f.End) => null,
+            IFiniteRange<LocalDate> f when StartIsInfinity(f.Start) || EndIsInfinity(f.End) => null,
             IFiniteRange<LocalDate> f => Period.Between(f.Start, f.End, PeriodUnits.Days).Days + 1,
             _                         => null
         };
@@ -556,13 +556,13 @@ public closed partial record LocalDateRange
     /// as <see cref="LocalDate.Plus(Period)"/> does.
     /// This runs in memory only; an EF Core query doesn't translate it.
     /// A bound at <see cref="LocalDate.MinIsoValue"/> or <see cref="LocalDate.MaxIsoValue"/> stands for PostgreSQL's <c>-infinity</c> or
-    /// <c>infinity</c>, and it stays where it is, and so does a closed end the day before the maximum, whose exclusive end it is, as <c>infinity ± d</c> does in PostgreSQL. A finite
+    /// <c>infinity</c>, and it stays where it is, and so do a closed end the day before the maximum and a start the day after the minimum, whose exclusive bound the extreme is, as <c>infinity ± d</c> does in PostgreSQL. A finite
     /// bound moved past either one still throws.
     /// </remarks>
     /// <param name="delta">How far to move the range.</param>
     /// <returns>The moved range.</returns>
     /// <exception cref="OverflowException">A moved bound is outside the values <see cref="LocalDate"/> can hold.</exception>
-    public LocalDateRange Shift(Period delta) => RangeArithmetic.MoveKeepingInfinity<LocalDateRange, LocalDate>(this, value => RangeArithmetic.Checked(() => value.Plus(delta)), value => EndMoved(value, delta), IsInfinity, EndIsInfinity);
+    public LocalDateRange Shift(Period delta) => RangeArithmetic.MoveKeepingInfinity<LocalDateRange, LocalDate>(this, value => RangeArithmetic.Checked(() => value.Plus(delta)), value => EndMoved(value, delta), StartIsInfinity, EndIsInfinity);
 
     /// <summary>
     /// Returns the range grown by <paramref name="amount"/> on both sides: the lower bound moves down
@@ -575,19 +575,28 @@ public closed partial record LocalDateRange
     /// <see cref="Shift(Period)"/>: <c>Month(2026, 2).Expand(Period.FromMonths(1))</c> is
     /// <c>[2026-01-01,2026-03-31]</c>. This runs in memory only; an EF Core query doesn't translate it.
     /// A bound at <see cref="LocalDate.MinIsoValue"/> or <see cref="LocalDate.MaxIsoValue"/> stands for PostgreSQL's <c>-infinity</c> or
-    /// <c>infinity</c>, and it stays where it is, and so does a closed end the day before the maximum, whose exclusive end it is, as <c>infinity ± d</c> does in PostgreSQL. A finite
+    /// <c>infinity</c>, and it stays where it is, and so do a closed end the day before the maximum and a start the day after the minimum, whose exclusive bound the extreme is, as <c>infinity ± d</c> does in PostgreSQL. A finite
     /// bound moved past either one still throws.
     /// </remarks>
     /// <param name="amount">How far to move each bound outward.</param>
     /// <returns>The grown, or shrunk, range.</returns>
     /// <exception cref="OverflowException">A moved bound is outside the values <see cref="LocalDate"/> can hold.</exception>
-    public LocalDateRange Expand(Period amount) => RangeArithmetic.MoveKeepingInfinity<LocalDateRange, LocalDate>(this, value => RangeArithmetic.Checked(() => value.Minus(amount)), value => EndMoved(value, amount), IsInfinity, EndIsInfinity);
+    public LocalDateRange Expand(Period amount) => RangeArithmetic.MoveKeepingInfinity<LocalDateRange, LocalDate>(this, value => RangeArithmetic.Checked(() => value.Minus(amount)), value => EndMoved(value, amount), StartIsInfinity, EndIsInfinity);
 
     /// <summary>
     /// Whether <paramref name="value"/> is an extreme that stands for PostgreSQL's <c>-infinity</c> or
     /// <c>infinity</c>, which <see cref="Shift"/> and <see cref="Expand"/> leave where it is (#224) and <see cref="Length"/> does not measure to (#662).
     /// </summary>
     private static bool IsInfinity(LocalDate value) => value == LocalDate.MinIsoValue || value == LocalDate.MaxIsoValue;
+
+    /// <summary>
+    /// Whether a start stands for an infinity: at either extreme, and the day after the minimum, because
+    /// its exclusive bound is the minimum — a column holding <c>(-infinity,x)</c> reads as starting on
+    /// -9998-01-02, which PostgreSQL has no date for (#664). The lower side of what
+    /// <see cref="EndIsInfinity"/> reads on the upper one. A start at the maximum is <c>[infinity</c>,
+    /// and one the day before it is a date.
+    /// </summary>
+    private static bool StartIsInfinity(LocalDate start) => IsInfinity(start) || start == LocalDate.MinIsoValue.PlusDays(1);
 
     /// <summary>
     /// Whether a closed end stands for <c>infinity</c>: at the maximum, and the day before it, because
