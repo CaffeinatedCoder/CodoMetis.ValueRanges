@@ -351,6 +351,13 @@
   },
   {
     "family": "core ranges",
+    "unit": "TimeRange",
+    "member": "Length",
+    "kind": "lone body",
+    "reason": "time has no infinity in PostgreSQL, so no TimeOnly value stands for one and a TimeRange measures to both extremes; the timestamp siblings measure null at theirs (#662)"
+  },
+  {
+    "family": "core ranges",
     "unit": "DateRange",
     "member": "Shift(int)",
     "kind": "extra",

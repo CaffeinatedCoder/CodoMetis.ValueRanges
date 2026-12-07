@@ -87,6 +87,82 @@ public class NodaTimeLengthAndBridgeTests
         Assert.IsNull(LocalDateTimeRange.Infinite.Length);
     }
 
+    /// <summary>
+    /// A bound that stands for PostgreSQL's <c>infinity</c> or <c>-infinity</c> measures
+    /// <see langword="null"/>, as an absent bound does, by the test <c>Shift</c> and <c>Expand</c>
+    /// use (#224, #662). The day before <see cref="LocalDate.MaxIsoValue"/> is one as a closed end,
+    /// because a column holding <c>[x,infinity)</c> loads as <c>[x,9999-12-30]</c>.
+    /// </summary>
+    [TestMethod]
+    public void LocalDate_BoundThatStandsForInfinity_MeasuresNull()
+    {
+        var day = new LocalDate(2026, 1, 1);
+
+        Assert.IsNull(LocalDateRange.CreateFinite(day, LocalDate.MaxIsoValue).Length, "[x,infinity]");
+        Assert.IsNull(LocalDateRange.CreateFinite(day, LocalDate.MaxIsoValue.PlusDays(-1)).Length, "[x,infinity) as it loads");
+        Assert.IsNull(LocalDateRange.CreateFinite(LocalDate.MinIsoValue, day).Length, "[-infinity,x]");
+        Assert.IsNull(LocalDateRange.CreateFinite(LocalDate.MinIsoValue, LocalDate.MaxIsoValue).Length);
+    }
+
+    [TestMethod]
+    public void YearMonth_BoundThatStandsForInfinity_MeasuresNull()
+    {
+        var first = LocalDate.MinIsoValue.ToYearMonth();
+        var last  = LocalDate.MaxIsoValue.ToYearMonth();
+        var month = new YearMonth(2026, 1);
+
+        Assert.IsNull(YearMonthRange.CreateFinite(month, last).Length, "9999-12 ends at infinity");
+        Assert.IsNull(YearMonthRange.CreateFinite(first, month).Length, "the first month starts at -infinity");
+        Assert.IsNull(YearMonthRange.CreateFinite(first, last).Length);
+    }
+
+    [TestMethod]
+    public void Instant_BoundThatStandsForInfinity_MeasuresNull()
+    {
+        var moment = Instant.FromUtc(2026, 1, 1, 9, 0);
+
+        Assert.IsNull(InstantRange.CreateFinite(moment, Instant.MaxValue).Length);
+        Assert.IsNull(InstantRange.CreateFinite(moment, Instant.MaxValue, true, true).Length);
+        Assert.IsNull(InstantRange.CreateFinite(Instant.MinValue, moment).Length);
+        Assert.IsNull(InstantRange.CreateFinite(Instant.MinValue, Instant.MaxValue).Length);
+    }
+
+    [TestMethod]
+    public void LocalDateTime_BoundThatStandsForInfinity_MeasuresNull()
+    {
+        var moment = new LocalDateTime(2026, 1, 1, 9, 0);
+
+        Assert.IsNull(LocalDateTimeRange.CreateFinite(moment, LocalDateTime.MaxIsoValue).Length);
+        Assert.IsNull(LocalDateTimeRange.CreateFinite(moment, LocalDateTime.MaxIsoValue, true, true).Length);
+        Assert.IsNull(LocalDateTimeRange.CreateFinite(LocalDateTime.MinIsoValue, moment).Length);
+        Assert.IsNull(LocalDateTimeRange.CreateFinite(LocalDateTime.MinIsoValue, LocalDateTime.MaxIsoValue).Length);
+    }
+
+    /// <summary>
+    /// The rule is exact: the nearest bound that is a value still measures. Holds with or without #662.
+    /// </summary>
+    [TestMethod]
+    public void BoundNextToAnInfinity_StillMeasures()
+    {
+        var lastDate  = LocalDate.MaxIsoValue.PlusDays(-2);
+        var firstDate = LocalDate.MinIsoValue.PlusDays(1);
+        Assert.AreEqual(2, LocalDateRange.CreateFinite(lastDate.PlusDays(-1), lastDate).Length);
+        Assert.AreEqual(2, LocalDateRange.CreateFinite(firstDate, firstDate.PlusDays(1)).Length);
+
+        var lastMonth  = LocalDate.MaxIsoValue.ToYearMonth().PlusMonths(-1);
+        var firstMonth = LocalDate.MinIsoValue.ToYearMonth().PlusMonths(1);
+        Assert.AreEqual(2, YearMonthRange.CreateFinite(lastMonth.PlusMonths(-1), lastMonth).Length);
+        Assert.AreEqual(2, YearMonthRange.CreateFinite(firstMonth, firstMonth.PlusMonths(1)).Length);
+
+        var firstInstant = Instant.MinValue.Plus(Duration.Epsilon);
+        var lastInstant  = Instant.MaxValue.Minus(Duration.Epsilon);
+        Assert.AreEqual(lastInstant - firstInstant, InstantRange.CreateFinite(firstInstant, lastInstant).Length);
+
+        var firstMoment = LocalDateTime.MinIsoValue.PlusNanoseconds(1);
+        var lastMoment  = LocalDateTime.MaxIsoValue.PlusNanoseconds(-1);
+        Assert.AreEqual(Period.Between(firstMoment, lastMoment), LocalDateTimeRange.CreateFinite(firstMoment, lastMoment).Length);
+    }
+
     // -------------------------------------------------------------------------
     // Values()
     // -------------------------------------------------------------------------

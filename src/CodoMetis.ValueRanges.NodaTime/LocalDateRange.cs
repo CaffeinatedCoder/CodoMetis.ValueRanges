@@ -458,17 +458,25 @@ public closed partial record LocalDateRange
     }
 
     /// <summary>
-    /// The number of days the range covers, or <see langword="null"/> when it is unbounded.
+    /// The number of days the range covers, or <see langword="null"/> when it is unbounded
+    /// or a bound stands for an infinity.
     /// The empty range measures 0.
     /// </summary>
     /// <remarks>
     /// Inclusive of both ends, because the domain is discrete and canonicalizes closed —
     /// the same convention as the BCL <c>DateRange</c>.
+    /// <para>
+    /// A bound at <see cref="LocalDate.MinIsoValue"/> or <see cref="LocalDate.MaxIsoValue"/> stands for PostgreSQL's <c>-infinity</c> or
+    /// <c>infinity</c>, and so does a closed end the day before the maximum, which is how a column holding <c>[x,infinity)</c> loads, and a range that has one measures <see langword="null"/>, as an unbounded one does:
+    /// <see cref="Shift"/> and <see cref="Expand"/> leave such a bound where it is, and there is no length to it.
+    /// Until 11.0.0 this measured to the extreme (#662).
+    /// </para>
     /// </remarks>
     public int? Length =>
         this switch
         {
             IEmptyRange<LocalDate>    => 0,
+            IFiniteRange<LocalDate> f when IsInfinity(f.Start) || EndIsInfinity(f.End) => null,
             IFiniteRange<LocalDate> f => Period.Between(f.Start, f.End, PeriodUnits.Days).Days + 1,
             _                         => null
         };
@@ -577,7 +585,7 @@ public closed partial record LocalDateRange
 
     /// <summary>
     /// Whether <paramref name="value"/> is an extreme that stands for PostgreSQL's <c>-infinity</c> or
-    /// <c>infinity</c>, which <see cref="Shift"/> and <see cref="Expand"/> leave where it is (#224).
+    /// <c>infinity</c>, which <see cref="Shift"/> and <see cref="Expand"/> leave where it is (#224) and <see cref="Length"/> does not measure to (#662).
     /// </summary>
     private static bool IsInfinity(LocalDate value) => value == LocalDate.MinIsoValue || value == LocalDate.MaxIsoValue;
 

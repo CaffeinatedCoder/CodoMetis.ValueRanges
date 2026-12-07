@@ -131,7 +131,8 @@ public sealed class CalendarRangeParityTests
             }
 
             var week = DateRange.IsoWeek(day);
-            if (week is not DateRange.Finite { Start.DayOfWeek: DayOfWeek.Monday } || week.Length != 7 || !week.Contains(day))
+            // By its bounds, not by Length: the first week starts on the day that stands for -infinity, and measures null (#662).
+            if (week is not DateRange.Finite { Start.DayOfWeek: DayOfWeek.Monday } finite || finite.End.DayNumber - finite.Start.DayNumber != 6 || !week.Contains(day))
                 failures.Add($"{label} IsoWeek {Text(week)} is not the Monday-to-Sunday week holding the day");
 
             // .NET's own ISO 8601 calendar, as the independent answer for the numbering.

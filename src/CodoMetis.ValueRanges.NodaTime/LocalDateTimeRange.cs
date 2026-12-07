@@ -299,17 +299,24 @@ public closed partial record LocalDateTimeRange
 
     /// <summary>
     /// The calendar period between the bounds, or <see langword="null"/> when the range is
-    /// unbounded. The empty range measures <see cref="Period.Zero"/>.
+    /// unbounded or a bound stands for an infinity. The empty range measures <see cref="Period.Zero"/>.
     /// </summary>
     /// <remarks>
     /// A <see cref="Period"/> rather than a <see cref="Duration"/>, because the bounds are
     /// wall-clock and a period is what NodaTime defines between them: months and years are
     /// calendar quantities whose length in time depends on where they start.
+    /// <para>
+    /// A bound at <see cref="LocalDateTime.MinIsoValue"/> or <see cref="LocalDateTime.MaxIsoValue"/> stands for PostgreSQL's <c>-infinity</c> or
+    /// <c>infinity</c>, and a range that has one measures <see langword="null"/>, as an unbounded one does:
+    /// <see cref="Shift"/> and <see cref="Expand"/> leave such a bound where it is, and there is no length to it.
+    /// Until 11.0.0 this measured to the extreme (#662).
+    /// </para>
     /// </remarks>
     public Period? Length =>
         this switch
         {
             IEmptyRange<LocalDateTime>    => Period.Zero,
+            IFiniteRange<LocalDateTime> f when IsInfinity(f.Start) || IsInfinity(f.End) => null,
             IFiniteRange<LocalDateTime> f => Period.Between(f.Start, f.End),
             _                             => null
         };
@@ -413,7 +420,7 @@ public closed partial record LocalDateTimeRange
 
     /// <summary>
     /// Whether <paramref name="value"/> is an extreme that stands for PostgreSQL's <c>-infinity</c> or
-    /// <c>infinity</c>, which <see cref="Shift"/> and <see cref="Expand"/> leave where it is (#224).
+    /// <c>infinity</c>, which <see cref="Shift"/> and <see cref="Expand"/> leave where it is (#224) and <see cref="Length"/> does not measure to (#662).
     /// </summary>
     private static bool IsInfinity(LocalDateTime value) => value == LocalDateTime.MinIsoValue || value == LocalDateTime.MaxIsoValue;
 
