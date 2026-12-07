@@ -1155,7 +1155,7 @@
     "id": "R42-shift-keeps-infinite-bounds",
     "source": "docs/ranges.md#move-or-widen-a-range",
     "quote": "`Shift` and `Expand` leave such a bound alone, as `infinity - 1` is still `infinity` in PostgreSQL.",
-    "claim": "On DateRange, DateTimeRange, DateTimeOffsetRange, LocalDateRange, LocalDateTimeRange, InstantRange and YearMonthRange, Shift and Expand leave a bound at the element type's least or greatest value where it is, and on the two closed date ranges also an end the day before the maximum, but not a closed end at the minimum, which moves (as YearMonthRange's first month as an end does) (#257); a finite bound moved past an extreme still throws OverflowException; Shift(d).Shift(-d) is the identity on such a range; a row read from a tsrange, tstzrange or daterange open to infinity (inclusive for daterange), moved and saved, still holds infinity, and one read from daterange [x,infinity) saves the same upper bound moved or not.",
+    "claim": "On DateRange, DateTimeRange, DateTimeOffsetRange, LocalDateRange, LocalDateTimeRange, InstantRange and YearMonthRange, Shift and Expand leave a bound at the element type's least or greatest value where it is, and on the two closed date ranges also an end the day before the maximum and a start the day after the minimum (#664), but not a closed end at the minimum, which moves (as YearMonthRange's first month as an end does) (#257); a finite bound moved past an extreme still throws OverflowException; Shift(d).Shift(-d) is the identity on such a range; a row read from a tsrange, tstzrange or daterange open to infinity (inclusive for daterange), moved and saved, still holds infinity, and one read from daterange [x,infinity) saves the same upper bound moved or not, as one read from (-infinity,x) saves the same lower bound.",
     "oracle": "metamorphic",
     "surfaces": [
       "*Range.Shift",
@@ -1200,7 +1200,7 @@
     "id": "R44-finite-bound-cannot-land-on-infinity",
     "source": "docs/ranges.md#move-or-widen-a-range",
     "quote": "`Shift` and `Expand` throw `OverflowException` when they would move a finite bound onto a value that stands for infinity, as they do for a move past it.",
-    "claim": "On the seven infinity-backed range types, a Shift or Expand that would move a finite bound onto a value that stands for infinity (an extreme, or a closed date range's end the day before the maximum) throws OverflowException, and one step short of it Shift(d).Shift(-d) and Expand(d).Expand(-d) are the identity; a stored finite daterange [2026-01-01,9999-12-30) cannot be shifted onto infinity) and round-trips unchanged.",
+    "claim": "On the seven infinity-backed range types, a Shift or Expand that would move a finite bound onto a value that stands for infinity (an extreme, or a closed date range's end the day before the maximum or its start the day after the minimum) throws OverflowException, and one step short of it Shift(d).Shift(-d) and Expand(d).Expand(-d) are the identity; a stored finite daterange [2026-01-01,9999-12-30) cannot be shifted onto infinity) and round-trips unchanged.",
     "oracle": "exception",
     "surfaces": [
       "*Range.Shift",
@@ -1393,7 +1393,7 @@
     "id": "R55-length-null-at-a-bound-that-stands-for-infinity",
     "source": "docs/ranges.md#measure-a-range",
     "quote": "**A range with a bound that stands for infinity measures `null`.** On the date and timestamp ranges, `DateOnly.MaxValue`, `DateTime.MinValue` and the other extremes stand for PostgreSQL's `infinity` and `-infinity`, and nothing measures up to an infinity.",
-    "claim": "Length is null for a Finite range whose lower or upper bound stands for an infinity by the test Shift and Expand use: DateRange and LocalDateRange (a start at the minimum or maximum, a closed end at the maximum or the day before it), YearMonthRange (a start in the first month, an end in the last), DateTimeRange, DateTimeOffsetRange, LocalDateTimeRange and InstantRange (either bound at the type's minimum or maximum). One step inside either extreme it measures as before, and TimeRange and the numeric ranges measure to their extremes.",
+    "claim": "Length is null for a Finite range whose lower or upper bound stands for an infinity by the test Shift and Expand use: DateRange and LocalDateRange (a start at the minimum, the day after it or the maximum, a closed end at the maximum or the day before it), YearMonthRange (a start in the first month, an end in the last), DateTimeRange, DateTimeOffsetRange, LocalDateTimeRange and InstantRange (either bound at the type's minimum or maximum). One step inside those bounds it measures as before, and TimeRange and the numeric ranges measure to their extremes.",
     "oracle": "claim",
     "surfaces": [
       "*Range.Length"
