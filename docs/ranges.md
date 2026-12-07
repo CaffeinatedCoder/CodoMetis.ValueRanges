@@ -308,6 +308,7 @@ Good to know:
   `DateOnly.MaxValue`, `DateTime.MinValue` and the other extremes stand for PostgreSQL's `infinity`
   and `-infinity`, and nothing measures up to an infinity. So `[2026-01-01,9999-12-30]`, which is how a
   column holding `[2026-01-01,infinity)` loads, has no `Length`, although it is a `Finite` range.
+  The same goes for `[0001-01-02,2026-01-01]`, which is how `(-infinity,2026-01-02)` loads.
   Where you limit a length, write `Length is null or > 30`. These are the bounds `Shift` and `Expand`
   keep in place ([Move or widen a range](#move-or-widen-a-range)). A `TimeRange` and the numeric
   ranges have no such bound. Before 11.0.0, `Length` measured to the extreme
@@ -545,9 +546,10 @@ Good to know:
   `infinity` and `-infinity`. `Shift` and `Expand` leave such a bound alone, as `infinity - 1`
   is still `infinity` in PostgreSQL. A closed date range counts the day before the maximum too,
   because a column holding `[2026-01-01,infinity)` loads as `[2026-01-01,9999-12-30]`. So that
-  range shifted back a day is `[2025-12-31,9999-12-30]`, and it still ends at infinity. A closed
-  date range's end at the minimum is a date, though, and moves. The integer and float ranges have
-  no infinity, so their extremes still throw.
+  range shifted back a day is `[2025-12-31,9999-12-30]`, and it still ends at infinity. The day
+  after the minimum counts as a start in the same way, because `(-infinity,2026-06-02)` loads as
+  `[0001-01-02,2026-06-01]`. A closed date range's end at the minimum is a date, though, and
+  moves. The integer and float ranges have no infinity, so their extremes still throw.
 - **A finite bound can't move onto infinity.** `Shift` and `Expand` throw `OverflowException` when
   they would move a finite bound onto a value that stands for infinity, as they do for a move past
   it. Saved, the bound would come back as infinity, and shifting back wouldn't restore the range.

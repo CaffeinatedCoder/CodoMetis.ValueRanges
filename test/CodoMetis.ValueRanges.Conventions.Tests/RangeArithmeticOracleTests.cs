@@ -53,20 +53,22 @@ public sealed class RangeArithmeticOracleTests
     /// <summary>
     /// The element types whose extremes stand for PostgreSQL's <c>-infinity</c> and <c>infinity</c>. On these
     /// a bound that stands for an infinity stays where it is under <c>Shift</c> and <c>Expand</c> (#224); a
-    /// finite bound moved onto such a value, or past it, throws (#260). Per type: a value two grid steps
-    /// above the minimum, the first value that stands for <c>infinity</c> as an upper bound (the day
+    /// finite bound moved onto such a value, or past it, throws (#260). Per type: the last value that
+    /// stands for <c>-infinity</c> as a lower bound (the day after the minimum for a closed date range,
+    /// whose exclusive bound the minimum is: the form <c>(-infinity,x)</c> loads as, #664), a value two
+    /// grid steps above it, the first value that stands for <c>infinity</c> as an upper bound (the day
     /// before the maximum for a closed date range, whose exclusive end the maximum is), a value two grid
     /// steps below it, and whether a closed upper bound at the minimum is a finite value (#257).
     /// </summary>
-    private static readonly Dictionary<Type, (object AboveMin, object EndSentinel, object BelowEnd, bool MinEndIsFinite)> InfinityBacked = new()
+    private static readonly Dictionary<Type, (object StartSentinel, object AboveStart, object EndSentinel, object BelowEnd, bool MinEndIsFinite)> InfinityBacked = new()
     {
-        [typeof(DateOnly)]       = (DateOnly.MinValue.AddDays(2), DateOnly.MaxValue.AddDays(-1), DateOnly.MaxValue.AddDays(-3), true),
-        [typeof(DateTime)]       = (DateTime.MinValue.AddMinutes(60), DateTime.MaxValue, DateTime.MaxValue.AddMinutes(-60), false),
-        [typeof(DateTimeOffset)] = (DateTimeOffset.MinValue.AddMinutes(60), DateTimeOffset.MaxValue, DateTimeOffset.MaxValue.AddMinutes(-60), false),
-        [typeof(LocalDate)]      = (LocalDate.MinIsoValue.PlusDays(2), LocalDate.MaxIsoValue.PlusDays(-1), LocalDate.MaxIsoValue.PlusDays(-3), true),
-        [typeof(LocalDateTime)]  = (LocalDateTime.MinIsoValue.PlusMinutes(60), LocalDateTime.MaxIsoValue, LocalDateTime.MaxIsoValue.PlusMinutes(-60), false),
-        [typeof(Instant)]        = (Instant.MinValue.Plus(Duration.FromMinutes(60)), Instant.MaxValue, Instant.MaxValue.Minus(Duration.FromMinutes(60)), false),
-        [typeof(YearMonth)]      = (new YearMonth(-9998, 3), new YearMonth(9999, 12), new YearMonth(9999, 10), true)
+        [typeof(DateOnly)]       = (DateOnly.MinValue.AddDays(1), DateOnly.MinValue.AddDays(3), DateOnly.MaxValue.AddDays(-1), DateOnly.MaxValue.AddDays(-3), true),
+        [typeof(DateTime)]       = (DateTime.MinValue, DateTime.MinValue.AddMinutes(60), DateTime.MaxValue, DateTime.MaxValue.AddMinutes(-60), false),
+        [typeof(DateTimeOffset)] = (DateTimeOffset.MinValue, DateTimeOffset.MinValue.AddMinutes(60), DateTimeOffset.MaxValue, DateTimeOffset.MaxValue.AddMinutes(-60), false),
+        [typeof(LocalDate)]      = (LocalDate.MinIsoValue.PlusDays(1), LocalDate.MinIsoValue.PlusDays(3), LocalDate.MaxIsoValue.PlusDays(-1), LocalDate.MaxIsoValue.PlusDays(-3), true),
+        [typeof(LocalDateTime)]  = (LocalDateTime.MinIsoValue, LocalDateTime.MinIsoValue.PlusMinutes(60), LocalDateTime.MaxIsoValue, LocalDateTime.MaxIsoValue.PlusMinutes(-60), false),
+        [typeof(Instant)]        = (Instant.MinValue, Instant.MinValue.Plus(Duration.FromMinutes(60)), Instant.MaxValue, Instant.MaxValue.Minus(Duration.FromMinutes(60)), false),
+        [typeof(YearMonth)]      = (new YearMonth(-9998, 1), new YearMonth(-9998, 3), new YearMonth(9999, 12), new YearMonth(9999, 10), true)
     };
 
     /// <summary>
@@ -253,14 +255,14 @@ public sealed class RangeArithmeticOracleTests
 
         if (infinite)
         {
-            var (aboveMin, endSentinel, belowEnd) = ((T)sentinels.AboveMin, (T)sentinels.EndSentinel, (T)sentinels.BelowEnd);
+            var (startSentinel, aboveStart, endSentinel, belowEnd) = ((T)sentinels.StartSentinel, (T)sentinels.AboveStart, (T)sentinels.EndSentinel, (T)sentinels.BelowEnd);
 
             // A finite bound two steps from a value that stands for an infinity moves one step and back
             // to itself; two steps would land on the infinity, and that throws, as a move past it does (#260).
             foreach (var (name, range, toward) in new[]
                      {
                          ("two steps below the infinite end", TRange.CreateFinite(belowEnd, belowEnd, true, true), 1),
-                         ("two steps above the minimum", TRange.CreateFinite(aboveMin, aboveMin, true, true), -1)
+                         ("two steps above the infinite start", TRange.CreateFinite(aboveStart, aboveStart, true, true), -1)
                      })
             {
                 Same($"{name}: Shift({toward}).Shift({-toward})", () => Call(shift, Call(shift, range, toward, edge), -toward, edge), range);
@@ -277,6 +279,17 @@ public sealed class RangeArithmeticOracleTests
             var shiftedBack = Outcome(() => Equals(Call(shift, openEnded, -1, edge).UpperBound(), endSentinel) ? "kept" : Call(shift, openEnded, -1, edge).ToString());
             if (shiftedBack != "kept")
                 failures.Add($"{label} {openEnded} Shift(-1) → {shiftedBack}, expected the upper bound to stay where it stands for infinity");
+
+            // The last value that stands for -infinity at the lower end stays there: for a closed date
+            // range that is the day after the minimum, the form (-infinity,x) loads as (#664).
+            var openStarted = TRange.CreateFinite(startSentinel, middle, true, true);
+            foreach (var (operation, method, k) in new[] { ("Shift", shift, 1), ("Shift", shift, -1), ("Expand", expand, 1) })
+            {
+                checks++;
+                var moved = Outcome(() => Equals(Call(method, openStarted, k, edge).LowerBound(), startSentinel) ? "kept" : Call(method, openStarted, k, edge).ToString());
+                if (moved != "kept")
+                    failures.Add($"{label} {openStarted} {operation}({k}) → {moved}, expected the lower bound to stay where it stands for -infinity");
+            }
 
             // A closed end at the minimum is a finite value where its exclusive end is a date, so it moves (#257).
             if (sentinels.MinEndIsFinite)

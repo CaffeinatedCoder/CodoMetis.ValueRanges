@@ -1595,6 +1595,7 @@ time. `Shift` and `Expand` already keep such a bound in place, and `Length` now 
 |---|---|---|
 | `DateRange` `[2026-01-01,9999-12-30]`, which is how `[2026-01-01,infinity)` loads | `2912442` | `null` |
 | `DateRange` `[0001-01-01,2026-01-01]` | `739617` | `null` |
+| `DateRange` `[0001-01-02,2026-01-01]`, which is how `(-infinity,2026-01-02)` loads | `739616` | `null` |
 | `DateRange.Year(9999)` | `365` | `null` |
 | `DateTimeRange` from 2026-01-01 to `DateTime.MaxValue` | `2912442.23:59:59.9999999` | `null` |
 | `DateRange` `[2026-01-01,9999-12-29]` | `2912441` | `2912441` |
@@ -1603,13 +1604,14 @@ These are the bounds that stand for an infinity:
 
 | Range type | Lower bound | Upper bound |
 |---|---|---|
-| `DateRange` | `DateOnly.MinValue` or `MaxValue` | `DateOnly.MaxValue`, or the day before it |
-| `LocalDateRange` | `LocalDate.MinIsoValue` or `MaxIsoValue` | `LocalDate.MaxIsoValue`, or the day before it |
+| `DateRange` | `DateOnly.MinValue`, the day after it, or `MaxValue` | `DateOnly.MaxValue`, or the day before it |
+| `LocalDateRange` | `LocalDate.MinIsoValue`, the day after it, or `MaxIsoValue` | `LocalDate.MaxIsoValue`, or the day before it |
 | `YearMonthRange` | the first month of the ISO calendar | the last month, 9999-12 |
 | `DateTimeRange`, `DateTimeOffsetRange`, `LocalDateTimeRange`, `InstantRange` | the type's minimum or maximum | the type's minimum or maximum |
 
 The day before the maximum counts on the upper side because a column holding `[x,infinity)` loads as
-`[x,9999-12-30]`. `TimeRange` and the numeric ranges have no such bound, and their `Length` didn't
+`[x,9999-12-30]`. The day after the minimum counts on the lower side because a column holding
+`(-infinity,x)` loads as starting on that day. `TimeRange` and the numeric ranges have no such bound, and their `Length` didn't
 change.
 
 - **Check each place that limits a length.** `range.Length > 30` and
@@ -1617,6 +1619,10 @@ change.
   Write `Length is null or > 30` to keep rejecting it.
 - **A `Finite` range can have no `Length`.** If your code reads `Length.Value` of a `Finite` range
   without a check, it now throws for these ranges.
+- **`Shift` and `Expand` keep a start on the day after the minimum.** Before 11.0.0 they moved it as
+  a date: `[0001-01-02,2026-01-01].Shift(7)` started on 0001-01-09, and now it starts on 0001-01-02.
+  A finite start that would land on that day throws (`OverflowException`), as an end that would land
+  on 9999-12-30 does.
 - **`Values()` didn't change.** It still lists the days up to the last one, so `Values().Count()` and
   `Length` differ for these ranges.
 - **A query's final `Select` returns `null` too.** On these types `Length` runs in memory

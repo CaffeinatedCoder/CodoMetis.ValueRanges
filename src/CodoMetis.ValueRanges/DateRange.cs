@@ -410,16 +410,16 @@ public closed partial record DateRange
     /// <c>[2024-01-01, 2024-01-31]</c> measures 31, which is the answer a calendar gives.
     /// <para>
     /// A bound at <see cref="DateOnly.MinValue"/> or <see cref="DateOnly.MaxValue"/> stands for PostgreSQL's <c>-infinity</c> or
-    /// <c>infinity</c>, and so does a closed end the day before the maximum, which is how a column holding <c>[x,infinity)</c> loads, and a range that has one measures <see langword="null"/>, as an unbounded one does:
+    /// <c>infinity</c>, and so do a closed end the day before the maximum and a start the day after the minimum, which is how a column holding <c>[x,infinity)</c> or <c>(-infinity,x)</c> loads, and a range that has one measures <see langword="null"/>, as an unbounded one does:
     /// <see cref="Shift"/> and <see cref="Expand"/> leave such a bound where it is, and there is no length to it.
-    /// Until 11.0.0 this measured to the extreme (#662).
+    /// Until 11.0.0 this measured to the extreme (#662), and from the day after the minimum (#664).
     /// </para>
     /// </remarks>
     public int? Length =>
         this switch
         {
             IEmptyRange<DateOnly>    => 0,
-            IFiniteRange<DateOnly> f when IsInfinity(f.Start) || EndIsInfinity(f.End) => null,
+            IFiniteRange<DateOnly> f when StartIsInfinity(f.Start) || EndIsInfinity(f.End) => null,
             IFiniteRange<DateOnly> f => f.End.DayNumber - f.Start.DayNumber + 1,
             _                        => null
         };
@@ -492,13 +492,13 @@ public closed partial record DateRange
     /// unbounded. A negative <paramref name="days"/> moves the range down.
     /// This runs in memory only; an EF Core query doesn't translate it.
     /// A bound at <see cref="DateOnly.MinValue"/> or <see cref="DateOnly.MaxValue"/> stands for PostgreSQL's <c>-infinity</c> or
-    /// <c>infinity</c>, and it stays where it is, and so does a closed end the day before the maximum, whose exclusive end it is, as <c>infinity ± d</c> does in PostgreSQL. A finite
+    /// <c>infinity</c>, and it stays where it is, and so do a closed end the day before the maximum and a start the day after the minimum, whose exclusive bound the extreme is, as <c>infinity ± d</c> does in PostgreSQL. A finite
     /// bound moved past either one still throws.
     /// </remarks>
     /// <param name="days">How far to move the range, in days.</param>
     /// <returns>The moved range.</returns>
     /// <exception cref="OverflowException">A moved bound is outside the values <see cref="DateOnly"/> can hold.</exception>
-    public DateRange Shift(int days) => RangeArithmetic.MoveKeepingInfinity<DateRange, DateOnly>(this, value => RangeArithmetic.Checked(() => value.AddDays(days)), value => RangeArithmetic.Checked(() => value.AddDays(days)), IsInfinity, EndIsInfinity);
+    public DateRange Shift(int days) => RangeArithmetic.MoveKeepingInfinity<DateRange, DateOnly>(this, value => RangeArithmetic.Checked(() => value.AddDays(days)), value => RangeArithmetic.Checked(() => value.AddDays(days)), StartIsInfinity, EndIsInfinity);
 
     /// <summary>
     /// Returns the range grown by <paramref name="days"/>, in days on both sides: the lower bound moves down
@@ -509,19 +509,27 @@ public closed partial record DateRange
     /// <see cref="Empty"/>. <see cref="Empty"/> and <see cref="Infinite"/> come back as they are, and an
     /// unbounded side stays unbounded. This runs in memory only; an EF Core query doesn't translate it.
     /// A bound at <see cref="DateOnly.MinValue"/> or <see cref="DateOnly.MaxValue"/> stands for PostgreSQL's <c>-infinity</c> or
-    /// <c>infinity</c>, and it stays where it is, and so does a closed end the day before the maximum, whose exclusive end it is, as <c>infinity ± d</c> does in PostgreSQL. A finite
+    /// <c>infinity</c>, and it stays where it is, and so do a closed end the day before the maximum and a start the day after the minimum, whose exclusive bound the extreme is, as <c>infinity ± d</c> does in PostgreSQL. A finite
     /// bound moved past either one still throws.
     /// </remarks>
     /// <param name="days">How far to move each bound outward, in days.</param>
     /// <returns>The grown, or shrunk, range.</returns>
     /// <exception cref="OverflowException">A moved bound is outside the values <see cref="DateOnly"/> can hold.</exception>
-    public DateRange Expand(int days) => RangeArithmetic.MoveKeepingInfinity<DateRange, DateOnly>(this, value => RangeArithmetic.Checked(() => value.AddDays(checked(-days))), value => RangeArithmetic.Checked(() => value.AddDays(days)), IsInfinity, EndIsInfinity);
+    public DateRange Expand(int days) => RangeArithmetic.MoveKeepingInfinity<DateRange, DateOnly>(this, value => RangeArithmetic.Checked(() => value.AddDays(checked(-days))), value => RangeArithmetic.Checked(() => value.AddDays(days)), StartIsInfinity, EndIsInfinity);
 
     /// <summary>
     /// Whether <paramref name="value"/> is an extreme that stands for PostgreSQL's <c>-infinity</c> or
     /// <c>infinity</c>, which <see cref="Shift"/> and <see cref="Expand"/> leave where it is (#224) and <see cref="Length"/> does not measure to (#662).
     /// </summary>
     private static bool IsInfinity(DateOnly value) => value == DateOnly.MinValue || value == DateOnly.MaxValue;
+
+    /// <summary>
+    /// Whether a start stands for an infinity: at either extreme, and the day after the minimum, because
+    /// its exclusive bound is the minimum — a column holding <c>(-infinity,x)</c> reads as
+    /// <c>[0001-01-02,x-1]</c> (#664). The lower side of what <see cref="EndIsInfinity"/> reads on the
+    /// upper one. A start at the maximum is <c>[infinity</c>, and one the day before it is a date.
+    /// </summary>
+    private static bool StartIsInfinity(DateOnly start) => IsInfinity(start) || start.DayNumber == DateOnly.MinValue.DayNumber + 1;
 
     /// <summary>
     /// Whether a closed end stands for <c>infinity</c>: at the maximum, and the day before it, because

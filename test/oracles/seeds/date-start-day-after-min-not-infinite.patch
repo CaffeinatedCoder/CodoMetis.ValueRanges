@@ -1,0 +1,18 @@
+Seed: DateRange counts only the extremes as an infinite start, not the day after the minimum, which is how a column holding (-infinity,x) loads
+Oracles: RangeArithmeticOracleTests
+Fails: the DateRange row whose start stands for (-infinity: Shift(1) moves the start off 0001-01-02, and a finite start lands on it without throwing
+History: the lower side was left a date when the upper side became an infinity (#117, #224); recorded with #662 and mirrored in #664
+
+diff --git a/src/CodoMetis.ValueRanges/DateRange.cs b/src/CodoMetis.ValueRanges/DateRange.cs
+index 87c7839..410eb40 100644
+--- a/src/CodoMetis.ValueRanges/DateRange.cs
++++ b/src/CodoMetis.ValueRanges/DateRange.cs
+@@ -529,7 +529,7 @@ public closed partial record DateRange
+     /// <c>[0001-01-02,x-1]</c> (#664). The lower side of what <see cref="EndIsInfinity"/> reads on the
+     /// upper one. A start at the maximum is <c>[infinity</c>, and one the day before it is a date.
+     /// </summary>
+-    private static bool StartIsInfinity(DateOnly start) => IsInfinity(start) || start.DayNumber == DateOnly.MinValue.DayNumber + 1;
++    private static bool StartIsInfinity(DateOnly start) => IsInfinity(start);
+ 
+     /// <summary>
+     /// Whether a closed end stands for <c>infinity</c>: at the maximum, and the day before it, because

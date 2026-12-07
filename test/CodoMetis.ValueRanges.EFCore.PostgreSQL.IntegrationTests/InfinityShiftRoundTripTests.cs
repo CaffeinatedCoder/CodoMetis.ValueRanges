@@ -153,6 +153,31 @@ public sealed class InfinityShiftRoundTripTests
     }
 
     /// <summary>
+    /// The lower side of the same rule (#664). <c>(-infinity,x)</c> as a <c>daterange</c> loads as
+    /// starting on 0001-01-02 and comes back from a plain save starting on that date, so here too the
+    /// promise is that moving the range changes only its finite end: the moved row and the unmoved row
+    /// hold the same lower bound. The loaded range has no <c>Length</c>. Until #664 the start moved
+    /// with the range and <c>Length</c> counted from it.
+    /// </summary>
+    [TestMethod]
+    public async Task Date_OpenFromExclusiveMinusInfinity_ShiftedAndSaved_SavesAsTheUnshiftedRowDoes()
+    {
+        ContainerLifecycle.RequireDatabase();
+
+        const string literal = "daterange('-infinity', '2026-01-02', '()')";
+        var moved = await RoundTrip<DateRange>(2252, "Period", literal, r => r.Period, range =>
+        {
+            Assert.AreEqual("[0001-01-02,2026-01-01]", range.ToString());
+            Assert.IsNull(range.Length);
+            return range.Shift(1);
+        });
+        var unmoved = await RoundTrip<DateRange>(2253, "Period", literal, r => r.Period, range => range);
+
+        Assert.AreEqual("2026-01-03", moved.Upper);
+        Assert.AreEqual(unmoved.Lower, moved.Lower, "the start that stands for (-infinity moved with the range before #664");
+    }
+
+    /// <summary>
     /// A finite date range ending the day before PostgreSQL's last date loads as <c>[x,9999-12-29]</c>.
     /// Shifting it a day forward would land its end on 9999-12-30, which stands for <c>infinity)</c>, so it
     /// throws (#260); before, it saved as <c>[2026-01-02,9999-12-31)</c> and a shift back could not
