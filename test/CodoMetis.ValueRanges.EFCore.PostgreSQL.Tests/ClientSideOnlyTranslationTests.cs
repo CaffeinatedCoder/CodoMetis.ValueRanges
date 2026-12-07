@@ -15,8 +15,9 @@ public sealed class ClientSideOnlyTranslationTests
 {
     public static IEnumerable<object[]> Predicates =>
     [
-        // Length on Int32Range and Int64Range translates (#405); on the other range types it stays in memory.
-        ["Length", (Func<TestDbContext, IQueryable<Booking>>)(db => db.Bookings.Where(b => b.Price.Length > 3m))],
+        // Length translates on Int32Range and Int64Range (#405) and on TimeRange and DecimalRange (#669); on the
+        // other range types it stays in memory (#661).
+        ["Length", (Func<TestDbContext, IQueryable<Booking>>)(db => db.Bookings.Where(b => b.Period.Length > 3))],
         ["Values()", (Func<TestDbContext, IQueryable<Booking>>)(db => db.Bookings.Where(b => b.Seats.Values().Contains(5)))],
         // Clamp translates on every range type (#406, #486), but not with a value whose time zone differs from the
         // range's elements: a timestamptz column against a tsrange.

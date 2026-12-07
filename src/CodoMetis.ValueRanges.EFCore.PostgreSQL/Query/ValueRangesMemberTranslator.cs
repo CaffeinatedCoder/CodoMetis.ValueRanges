@@ -11,8 +11,9 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 
 /// <summary>
 /// Translates <c>Length</c> on <see cref="Int32Range"/> and <see cref="Int64Range"/>, the number of
-/// integers the range holds, to SQL that answers what memory answers (#405), and <c>Count</c> on a
-/// range set, the number of ranges it holds (#484, <see cref="MultirangeCount"/>).
+/// integers the range holds (#405), and on <see cref="TimeRange"/> and <see cref="DecimalRange"/>, the span
+/// between the bounds (#669), to SQL that answers what memory answers, and <c>Count</c> on a range set, the
+/// number of ranges it holds (#484, <see cref="MultirangeCount"/>).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -30,8 +31,15 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// constant too large to count raises nothing either.
 /// </para>
 /// <para>
-/// <c>Length</c> on every other range type runs in memory (<c>docs/efcore.md#what-runs-where</c>). The two
-/// members are matched by identity, so a <c>Length</c> on another type is never taken for one of these (#295).
+/// A <c>timerange</c> and a <c>numrange</c> are continuous, so <c>upper(x) - lower(x)</c> is the span whatever
+/// the bounds' inclusiveness, with the same three rules for the empty range, an unbounded side and a NULL
+/// range. Neither has an infinity bound. <see cref="TimeLength"/> and <see cref="DecimalLength"/> say what
+/// each needs beyond the subtraction.
+/// </para>
+/// <para>
+/// <c>Length</c> on every other range type runs in memory (<c>docs/efcore.md#what-runs-where</c>, #661). The
+/// members are matched by identity, and the range is mapped from the type that declares the member, so a
+/// <c>Length</c> on another type is never taken for one of these (#295).
 /// </para>
 /// </remarks>
 internal sealed class ValueRangesMemberTranslator(
@@ -39,8 +47,14 @@ internal sealed class ValueRangesMemberTranslator(
     IRelationalTypeMappingSource typeMappingSource
 ) : IMemberTranslator
 {
-    private static readonly PropertyInfo Int32Length = typeof(Int32Range).GetProperty(nameof(Int32Range.Length))!;
-    private static readonly PropertyInfo Int64Length = typeof(Int64Range).GetProperty(nameof(Int64Range.Length))!;
+    /// <summary>The <c>Length</c> members that run as SQL, each with the range type that declares it.</summary>
+    private static readonly (PropertyInfo Member, Type RangeType)[] Lengths =
+    [
+        (typeof(Int32Range).GetProperty(nameof(Int32Range.Length))!, typeof(Int32Range)),
+        (typeof(Int64Range).GetProperty(nameof(Int64Range.Length))!, typeof(Int64Range)),
+        (typeof(TimeRange).GetProperty(nameof(TimeRange.Length))!, typeof(TimeRange)),
+        (typeof(DecimalRange).GetProperty(nameof(DecimalRange.Length))!, typeof(DecimalRange))
+    ];
 
     /// <inheritdoc />
     public SqlExpression? Translate(
@@ -56,35 +70,36 @@ internal sealed class ValueRangesMemberTranslator(
          && CountedSet(instance, member.DeclaringType) is { } setDefinition)
             return RangeSetCount(instance, setDefinition);
 
-        var overInt64 = member.HasSameMetadataDefinitionAs(Int64Length);
-        if (!overInt64 && !member.HasSameMetadataDefinitionAs(Int32Length)) return null;
-
-        if (!RangeTypeRegistry.TryGetByClrType(overInt64 ? typeof(Int64Range) : typeof(Int32Range), out var definition, out _))
-            return null;
+        var rangeType = Lengths.FirstOrDefault(length => member.HasSameMetadataDefinitionAs(length.Member)).RangeType;
+        if (rangeType is null || !RangeTypeRegistry.TryGetByClrType(rangeType, out var definition, out _)) return null;
 
         var range   = sqlExpressionFactory.ApplyTypeMapping(Unwrap(instance), definition.RangeTypeMapping);
-        var bigint  = typeMappingSource.FindMapping(typeof(long))!;
         var isEmpty = sqlExpressionFactory.Function(
             "isempty",
             [range],
             nullable: true,
             argumentsPropagateNullability: [true],
             typeof(bool));
-        var zero = sqlExpressionFactory.Constant(0L, typeof(long?), bigint);
 
-        if (!overInt64)
+        if (rangeType == typeof(TimeRange)) return TimeLength(isEmpty, Bound("lower"), Bound("upper"));
+        if (rangeType == typeof(DecimalRange)) return DecimalLength(isEmpty, Bound("lower"), Bound("upper"));
+
+        var bigint = typeMappingSource.FindMapping(typeof(long))!;
+        var zero   = sqlExpressionFactory.Constant(0L, typeof(long?), bigint);
+
+        if (rangeType == typeof(Int32Range))
         {
             // CASE WHEN isempty(x) THEN 0 ELSE upper(x)::bigint - lower(x)::bigint END
             return sqlExpressionFactory.Case(
                 [new CaseWhenClause(isEmpty, zero)],
-                sqlExpressionFactory.Subtract(Bound("upper", range, typeof(long?), bigint), Bound("lower", range, typeof(long?), bigint), bigint));
+                sqlExpressionFactory.Subtract(Widened("upper", typeof(long?), bigint), Widened("lower", typeof(long?), bigint), bigint));
         }
 
         // CASE WHEN isempty(x) THEN 0
         //      WHEN upper(x)::numeric - lower(x)::numeric <= 9223372036854775807 THEN (upper(x)::numeric - lower(x)::numeric)::bigint
         // END
         var numeric = typeMappingSource.FindMapping(typeof(decimal))!;
-        var count   = sqlExpressionFactory.Subtract(Bound("upper", range, typeof(decimal?), numeric), Bound("lower", range, typeof(decimal?), numeric), numeric);
+        var count   = sqlExpressionFactory.Subtract(Widened("upper", typeof(decimal?), numeric), Widened("lower", typeof(decimal?), numeric), numeric);
 
         return sqlExpressionFactory.Case(
             [
@@ -95,19 +110,150 @@ internal sealed class ValueRangesMemberTranslator(
             ],
             elseResult: null);
 
-        // lower(x) or upper(x), widened. The function is NULL for an empty or unbounded side of a non-null
-        // range, so its argument is not declared as propagating nullability (as for LowerBound/UpperBound).
-        SqlExpression Bound(string name, SqlExpression argument, Type type, RelationalTypeMapping mapping)
-            => sqlExpressionFactory.Convert(
-                sqlExpressionFactory.Function(
-                    name,
-                    [argument],
-                    nullable: true,
-                    argumentsPropagateNullability: [false],
-                    typeof(Nullable<>).MakeGenericType(definition.ElementClrType),
-                    typeMappingSource.FindMapping(definition.ElementClrType)),
-                type,
-                mapping);
+        // lower(x) or upper(x). The function is NULL for an empty or unbounded side of a non-null range, so
+        // its argument is not declared as propagating nullability (as for LowerBound/UpperBound).
+        SqlExpression Bound(string name)
+            => sqlExpressionFactory.Function(
+                name,
+                [range],
+                nullable: true,
+                argumentsPropagateNullability: [false],
+                typeof(Nullable<>).MakeGenericType(definition.ElementClrType),
+                typeMappingSource.FindMapping(definition.ElementClrType));
+
+        SqlExpression Widened(string name, Type type, RelationalTypeMapping mapping)
+            => sqlExpressionFactory.Convert(Bound(name), type, mapping);
+    }
+
+    /// <summary>
+    /// <c>CASE WHEN isempty(x) THEN INTERVAL '00:00:00' ELSE upper(x) - lower(x) END</c>: <c>time - time</c> is
+    /// an <c>interval</c>, which is read as a <see cref="TimeSpan"/>.
+    /// </summary>
+    /// <remarks>
+    /// Nothing beyond the subtraction: <c>time</c> has no infinity, a stored bound is a whole microsecond, and
+    /// Npgsql reads the interval's microseconds as ticks without rounding (measured on PostgreSQL 16 and 18,
+    /// #661). The upper bound is never below the lower one, so the interval is never negative and never holds
+    /// days or months. The binary node is built directly, typed as the interval it is: the two operands are
+    /// <c>time</c> and must keep that mapping, where inferring one mapping for both sides and the result would
+    /// give them the interval's.
+    /// </remarks>
+    private SqlExpression TimeLength(SqlExpression isEmpty, SqlExpression lower, SqlExpression upper)
+    {
+        var interval = typeMappingSource.FindMapping(typeof(TimeSpan))!;
+
+        return sqlExpressionFactory.Case(
+            [new CaseWhenClause(isEmpty, sqlExpressionFactory.Constant(TimeSpan.Zero, typeof(TimeSpan?), interval))],
+            new SqlBinaryExpression(ExpressionType.Subtract, upper, lower, typeof(TimeSpan?), interval));
+    }
+
+    /// <summary>
+    /// The span of a <c>numrange</c> as <see cref="decimal"/> subtraction gives it: <c>upper(x) - lower(x)</c>
+    /// rounded half to even to the digits a <see cref="decimal"/> holds, and NULL where that subtraction
+    /// overflows.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <c>numeric</c> subtracts exactly, and a <see cref="decimal"/> holds 96 bits of digits with at most 28
+    /// after the point. The span of <c>[0.1, 79228162514264337593543950335]</c> is
+    /// <c>79228162514264337593543950334.9</c> in <c>numeric</c>, which Npgsql refuses to read
+    /// (<see cref="OverflowException"/>, measured on PostgreSQL 16 and 18, #661), and which memory answers as
+    /// <c>79228162514264337593543950335</c>. So the SQL rounds as <see cref="decimal"/> does: at the scale of
+    /// the exact difference where its digits fit, otherwise at the largest scale at which they do, half to
+    /// even. Compared with .NET's subtraction over twenty million pairs biased to the extremes (#669).
+    /// </para>
+    /// <para>
+    /// With <c>d</c> the exact difference and <c>n</c> the number of digits before its point:
+    /// </para>
+    /// <code>
+    /// CASE WHEN isempty(x) THEN 0::numeric
+    ///      WHEN d - 0.5 &gt;= 79228162514264337593543950335 THEN NULL             -- the subtraction overflows
+    ///      WHEN scale(d) + n &lt;= 28 THEN d                                       -- exact: at most 28 digits
+    ///      WHEN d * power(10.0, 29 - n) - 0.5 &lt; 79228162514264337593543950335   -- 29 digits fit 96 bits
+    ///          THEN &lt;d rounded to 29 - n fraction digits&gt;
+    ///      ELSE &lt;d rounded to 28 - n fraction digits&gt;
+    /// END
+    /// </code>
+    /// <para>
+    /// EF Core folds the last arm's <c>CASE</c> into the outer one when it prints the SQL. The second arm leaves
+    /// <c>n</c> at 29 or less, so neither scale is negative. Each arm's result has the
+    /// scale memory's has (<c>5.00 - 1.0</c> is <c>4.00</c> in both), and the empty range measures <c>0</c>
+    /// with no fraction digit, as <c>0m</c> does. A missing bound makes <c>d</c> NULL, no condition holds, and
+    /// the last arm rounds NULL to NULL. The half is subtracted on the left of each comparison because
+    /// <see cref="decimal.MaxValue"/> plus a half is not a <see cref="decimal"/> a constant could hold.
+    /// </para>
+    /// <para>
+    /// Memory's own boundary differs within half a unit of <see cref="decimal.MaxValue"/>, where it throws or
+    /// answers <see langword="null"/> for a span the subtraction has (#670). The SQL follows the documented
+    /// rule there.
+    /// </para>
+    /// </remarks>
+    private SqlExpression DecimalLength(SqlExpression isEmpty, SqlExpression lower, SqlExpression upper)
+    {
+        var numeric = typeMappingSource.FindMapping(typeof(decimal))!;
+        var integer = typeMappingSource.FindMapping(typeof(int))!;
+        var text    = typeMappingSource.FindMapping(typeof(string))!;
+
+        var difference = sqlExpressionFactory.Subtract(upper, lower, numeric);
+        var half       = Number(0.5m);
+        var max        = Number(decimal.MaxValue);
+        var digits     = sqlExpressionFactory.Function(
+            "length",
+            [sqlExpressionFactory.Convert(Numeric("trunc", difference), typeof(string), text)],
+            nullable: true,
+            argumentsPropagateNullability: [true],
+            typeof(int?),
+            integer);
+        var scale = sqlExpressionFactory.Function(
+            "scale", [difference], nullable: true, argumentsPropagateNullability: [true], typeof(int?), integer);
+
+        return sqlExpressionFactory.Case(
+            [
+                new CaseWhenClause(isEmpty, sqlExpressionFactory.Convert(sqlExpressionFactory.Constant(0, integer), typeof(decimal?), numeric)),
+                new CaseWhenClause(
+                    sqlExpressionFactory.GreaterThanOrEqual(sqlExpressionFactory.Subtract(difference, half, numeric), max),
+                    sqlExpressionFactory.Constant(null, typeof(decimal?), numeric)),
+                new CaseWhenClause(
+                    sqlExpressionFactory.LessThanOrEqual(sqlExpressionFactory.Add(scale, digits, integer), Integer(28)),
+                    difference),
+                new CaseWhenClause(
+                    sqlExpressionFactory.LessThan(sqlExpressionFactory.Subtract(Shifted(FractionDigits(29)), half, numeric), max),
+                    HalfEven(FractionDigits(29)))
+            ],
+            HalfEven(FractionDigits(28)));
+
+        SqlExpression Number(decimal value) => sqlExpressionFactory.Constant(value, typeof(decimal?), numeric);
+
+        SqlExpression Integer(int value) => sqlExpressionFactory.Constant(value, typeof(int?), integer);
+
+        SqlExpression Numeric(string name, params SqlExpression[] arguments)
+            => sqlExpressionFactory.Function(
+                name,
+                arguments,
+                nullable: true,
+                argumentsPropagateNullability: arguments.Select(_ => true),
+                typeof(decimal?),
+                numeric);
+
+        // The fraction digits left when the difference is written with that many digits in all.
+        SqlExpression FractionDigits(int total) => sqlExpressionFactory.Subtract(Integer(total), digits, integer);
+
+        // d * power(10.0, k): the difference with k fraction digits moved before the point.
+        SqlExpression Shifted(SqlExpression fractionDigits)
+            => sqlExpressionFactory.Multiply(difference, Numeric("power", Number(10m), fractionDigits), numeric);
+
+        // CASE WHEN (d * power(10.0, k) + 0.5) % 2.0 = 1.0 THEN trunc(d, k) ELSE round(d, k) END. PostgreSQL's
+        // round goes away from zero at a half. The condition holds when d is exactly halfway and rounding it
+        // up gives an odd last digit, which is the one case where half to even goes down.
+        SqlExpression HalfEven(SqlExpression fractionDigits)
+            => sqlExpressionFactory.Case(
+                [
+                    new CaseWhenClause(
+                        sqlExpressionFactory.Equal(
+                            sqlExpressionFactory.Modulo(sqlExpressionFactory.Add(Shifted(fractionDigits), half, numeric), Number(2m), numeric),
+                            Number(1m)),
+                        Numeric("trunc", difference, fractionDigits))
+                ],
+                Numeric("round", difference, fractionDigits));
     }
 
     /// <summary>

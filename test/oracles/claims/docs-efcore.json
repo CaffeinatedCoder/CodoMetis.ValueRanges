@@ -550,7 +550,7 @@
     "id": "E31-range-client-side-only-operations",
     "source": "docs/efcore.md#what-runs-where",
     "quote": "**Runs in memory only.** These compute the right answer in memory. In a predicate they fail translation, and in the final projection EF runs them in memory instead:",
-    "claim": "Length (on every range type but Int32Range and Int64Range), Values(), Values(step), Split, Clamp (on a DateTimeRange with a DateTime stored as timestamp with time zone, which GREATEST and LEAST would compare through the session's time zone), Shift, Expand, the set indexer and Compare on RangeLowerBoundComparer, RangeSet.LowerBoundComparer and any IComparer of ranges or sets (decided by the operands, so also a comparer declared over IRange<T>, the non-generic IComparer and a comparer of value sets), and any other Compare(x, y) over ranges or sets (a static one, or one on a class that is no comparer, running the method called rather than IComparer<T>.Compare) each throw an EF translation exception inside a Where (an OrderBy for the comparer) and evaluate on the client with the in-memory answer inside a Select.",
+    "claim": "Length (on every range type but Int32Range, Int64Range, TimeRange and DecimalRange), Values(), Values(step), Split, Clamp (on a DateTimeRange with a DateTime stored as timestamp with time zone, which GREATEST and LEAST would compare through the session's time zone), Shift, Expand, the set indexer and Compare on RangeLowerBoundComparer, RangeSet.LowerBoundComparer and any IComparer of ranges or sets (decided by the operands, so also a comparer declared over IRange<T>, the non-generic IComparer and a comparer of value sets), and any other Compare(x, y) over ranges or sets (a static one, or one on a class that is no comparer, running the method called rather than IComparer<T>.Compare) each throw an EF translation exception inside a Where (an OrderBy for the comparer) and evaluate on the client with the in-memory answer inside a Select.",
     "oracle": "exception",
     "surfaces": [
       "*Range.Length",
@@ -1507,6 +1507,23 @@
     ]
   },
   {
+    "id": "E99-continuous-length-runs-as-sql",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "**`Length` on `TimeRange` and `DecimalRange` measures in the database as it does in memory.** `[09:00,17:30)` measures eight and a half hours and `[1.0,5.00)` measures `4.00`. The empty range measures zero, and a range unbounded on either side `null`.",
+    "claim": "TimeRange.Length and DecimalRange.Length run as SQL (zero for isempty, else upper - lower: an interval read as a TimeSpan, or the numeric difference with its scale) and match memory over every shape and inclusiveness, the widest storable ranges, a NULL column and a missing outer-join child, in a filter, its negation, a null test, a compound predicate, an ordering and a final projection.",
+    "oracle": "differential",
+    "surfaces": [
+      "TimeRange.Length",
+      "DecimalRange.Length",
+      "ValueRangesMemberTranslatorPlugin.Translators"
+    ],
+    "heldBy": [
+      "ContinuousLengthTranslationTests",
+      "ContinuousLengthParityTests",
+      "TranslationSupportProbeTests"
+    ]
+  },
+  {
     "id": "E99-create-finite-strict-raises-on-the-server",
     "source": "docs/efcore.md#query-ranges-with-linq",
     "quote": "**`CreateFiniteStrict`** is the range constructor without the guard. A row whose start is after its end makes PostgreSQL raise `22000` (range lower bound must be less than or equal to range upper bound), as memory throws. Over a NULL element the range is NULL here too.",
@@ -1518,6 +1535,19 @@
     "heldBy": [
       "NullOperandTranslationTests",
       "StrictFiniteIntegrationTests"
+    ]
+  },
+  {
+    "id": "E99-decimal-length-rounds-as-decimal",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "The query rounds it as .NET does, so `[0.1,79228162514264337593543950335]` measures `79228162514264337593543950335` in both. Where the subtraction overflows in .NET, as it does for `[decimal.MinValue,decimal.MaxValue]`, `Length` is `null` in both.",
+    "claim": "DecimalRange.Length in SQL is the exact numeric difference rounded half to even at the largest scale whose digits fit a decimal's 96 bits, bit for bit what decimal subtraction gives (a half rounding up to an even digit, a half rounding down to one, a 40-digit span, 2,000 generated ranges biased to the extremes), and NULL exactly where that subtraction overflows, so Npgsql never reads a numeric a decimal cannot hold.",
+    "oracle": "differential",
+    "surfaces": [
+      "DecimalRange.Length"
+    ],
+    "heldBy": [
+      "ContinuousLengthParityTests"
     ]
   },
   {
@@ -1554,6 +1584,19 @@
       "NodaRangeBridgeTranslationTests",
       "RangeBridgeInfinityDisabledTests",
       "TranslationSupportProbeTests"
+    ]
+  },
+  {
+    "id": "E99-time-length-compared-at-the-microsecond",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "But `Length == TimeSpan.FromTicks(306000000015)` is true in the database for a length of `08:30:00.000001`, and false in memory.",
+    "claim": "A TimeSpan parameter compared with a TimeRange length is sent as an interval truncated toward zero to the microsecond: against a length of 08:30:00.000001, a TimeSpan up to nine ticks longer compares equal and not greater in SQL, and the next microsecond compares greater.",
+    "oracle": "claim",
+    "surfaces": [
+      "TimeRange.Length"
+    ],
+    "heldBy": [
+      "ContinuousLengthParityTests"
     ]
   }
 ]

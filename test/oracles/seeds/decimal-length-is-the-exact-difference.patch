@@ -1,0 +1,18 @@
+Seed: Length on DecimalRange is the exact numeric difference in a query, with more digits than a decimal holds
+Oracles: ContinuousLengthParityTests
+Fails: every query that reads Price.Length over [0.1,79228162514264337593543950335): Npgsql throws OverflowException (Numeric value does not fit in a System.Decimal), and an ordering separates spans that are one decimal
+History: the plan of #661, upper(x) - lower(x) with NULL above decimal.MaxValue, measured for #669 before it was written
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
+index 64cd889..60486de 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
+@@ -213,7 +213,7 @@ internal sealed class ValueRangesMemberTranslator(
+                     sqlExpressionFactory.GreaterThanOrEqual(sqlExpressionFactory.Subtract(difference, half, numeric), max),
+                     sqlExpressionFactory.Constant(null, typeof(decimal?), numeric)),
+                 new CaseWhenClause(
+-                    sqlExpressionFactory.LessThanOrEqual(sqlExpressionFactory.Add(scale, digits, integer), Integer(28)),
++                    sqlExpressionFactory.IsNotNull(difference),
+                     difference),
+                 new CaseWhenClause(
+                     sqlExpressionFactory.LessThan(sqlExpressionFactory.Subtract(Shifted(FractionDigits(29)), half, numeric), max),

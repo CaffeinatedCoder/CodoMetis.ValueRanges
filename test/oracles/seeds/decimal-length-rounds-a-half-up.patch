@@ -1,0 +1,25 @@
+Seed: Length on DecimalRange rounds a half up in a query, as PostgreSQL's round does, where decimal subtraction rounds it to the even digit
+Oracles: ContinuousLengthParityTests
+Fails: Price.Length on [1.5,79228162514264337593543950334): server 79228162514264337593543950333, rule (c) 79228162514264337593543950332
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
+index 64cd889..9f8f7dd 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
+@@ -245,15 +245,7 @@ internal sealed class ValueRangesMemberTranslator(
+         // round goes away from zero at a half. The condition holds when d is exactly halfway and rounding it
+         // up gives an odd last digit, which is the one case where half to even goes down.
+         SqlExpression HalfEven(SqlExpression fractionDigits)
+-            => sqlExpressionFactory.Case(
+-                [
+-                    new CaseWhenClause(
+-                        sqlExpressionFactory.Equal(
+-                            sqlExpressionFactory.Modulo(sqlExpressionFactory.Add(Shifted(fractionDigits), half, numeric), Number(2m), numeric),
+-                            Number(1m)),
+-                        Numeric("trunc", difference, fractionDigits))
+-                ],
+-                Numeric("round", difference, fractionDigits));
++            => Numeric("round", difference, fractionDigits);
+     }
+ 
+     /// <summary>

@@ -1,0 +1,17 @@
+Seed: Length on TimeRange measures the empty range as NULL in a query, where memory measures TimeSpan.Zero
+Oracles: ContinuousLengthParityTests
+Fails: every Hours.Length call on the empty rows: server NULL, rule (c) 00:00:00
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
+index 64cd889..2a3286c 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
+@@ -142,7 +142,7 @@ internal sealed class ValueRangesMemberTranslator(
+         var interval = typeMappingSource.FindMapping(typeof(TimeSpan))!;
+ 
+         return sqlExpressionFactory.Case(
+-            [new CaseWhenClause(isEmpty, sqlExpressionFactory.Constant(TimeSpan.Zero, typeof(TimeSpan?), interval))],
++            [new CaseWhenClause(isEmpty, sqlExpressionFactory.Constant(null, typeof(TimeSpan?), interval))],
+             new SqlBinaryExpression(ExpressionType.Subtract, upper, lower, typeof(TimeSpan?), interval));
+     }
+ 
