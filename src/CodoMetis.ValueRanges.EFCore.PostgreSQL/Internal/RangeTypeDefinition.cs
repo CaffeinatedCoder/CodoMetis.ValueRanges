@@ -38,6 +38,9 @@ internal sealed class RangeTypeDefinition<TRange, T, TSet> : IRangeTypeDefinitio
     /// loads for an exclusive bound at each (<see cref="IRangeTypeDefinition.ExclusiveInfinity"/>). It applies only while
     /// <paramref name="infinityText"/> maps them, so not with <c>Npgsql.DisableDateTimeInfinityConversions</c> set.
     /// </param>
+    /// <param name="elapsedLength">
+    /// For a timestamp type, how SQL measures its <c>Length</c> (<see cref="IRangeTypeDefinition.ElapsedLength"/>, #684).
+    /// </param>
     internal RangeTypeDefinition(
         string                         rangeStoreType,
         string                         multirangeStoreType,
@@ -45,8 +48,11 @@ internal sealed class RangeTypeDefinition<TRange, T, TSet> : IRangeTypeDefinitio
         Func<T, T>?                    normalizeValue    = null,
         Func<T, T>?                    storeValue        = null,
         Func<T, string?>?              infinityText      = null,
-        (T Min, T? Lower, T Max, T? Upper)? exclusiveInfinity = null)
+        (T Min, T? Lower, T Max, T? Upper)? exclusiveInfinity = null,
+        ElapsedLength?                 elapsedLength     = null)
     {
+        ElapsedLength = elapsedLength;
+
         RangeStoreType      = rangeStoreType;
         MultirangeStoreType = multirangeStoreType;
         ElementStoreType    = elementStoreType;
@@ -101,6 +107,8 @@ internal sealed class RangeTypeDefinition<TRange, T, TSet> : IRangeTypeDefinitio
     public bool IsDiscrete { get; } = TRange.NextValueAfter(default) is not null;
 
     public ExclusiveInfinity? ExclusiveInfinity { get; }
+
+    public ElapsedLength? ElapsedLength { get; }
 
     public RelationalTypeMapping RangeTypeMapping { get; }
 

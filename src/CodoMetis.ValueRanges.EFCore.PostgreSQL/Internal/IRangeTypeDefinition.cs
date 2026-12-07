@@ -61,6 +61,13 @@ internal interface IRangeTypeDefinition
     CoarseUpperBound? CoarseUpperBound => null;
 
     /// <summary>
+    /// For a timestamp type whose <c>Length</c> is the time elapsed between its bounds, how SQL measures it (#684).
+    /// <see langword="null"/> for every other type, whose <c>Length</c> the member translator knows by itself or
+    /// leaves in memory.
+    /// </summary>
+    ElapsedLength? ElapsedLength => null;
+
+    /// <summary>
     /// The type mapping for elements of the range, or <see langword="null"/> to resolve it
     /// from the type mapping source via <see cref="ElementClrType"/>/<see cref="ElementStoreType"/>.
     /// A definition whose element CLR type is unknown to the provider (e.g. NodaTime

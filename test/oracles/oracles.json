@@ -537,6 +537,24 @@
     ]
   },
   {
+    "class": "TimestampLengthParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "memory over the loaded rows (NullRule), for Length on DateTimeRange, DateTimeOffsetRange and InstantRange over every shape, an infinity or -infinity bound on either side, the widest finite ranges, a daylight-saving change in the session's time zone, a NULL column and a missing outer-join child, in a filter, its negation, a null test, a compound predicate, an ordering and a final projection, with and without the NodaTime package",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
+    "class": "TimestampLengthInfinityDisabledTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTests",
+    "kind": "differential",
+    "against": "memory over the loaded rows, for Length on the timestamp ranges at the finite extremes with Npgsql.DisableDateTimeInfinityConversions set",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
     "class": "TranslationSupportProbeTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
     "kind": "differential",
