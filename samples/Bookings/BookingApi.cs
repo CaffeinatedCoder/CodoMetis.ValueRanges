@@ -135,7 +135,7 @@ public static class BookingApi
     static string? CheckStay(DateRange? stay) => stay switch
     {
         null => "Give the stay.",
-        DateRange.Finite { Length: > 30 } => "A stay is at most 30 nights.",
+        DateRange.Finite { Length: null or > 30 } => "A stay is at most 30 nights.",
         DateRange.Finite => null,
         DateRange.EmptyRange => "The stay has no nights.",
         DateRange.UnboundedStart or DateRange.UnboundedEnd or DateRange.Infinity => "The stay needs a first and a last night.",
@@ -144,7 +144,7 @@ public static class BookingApi
     static string? CheckStay(DateRange? stay) => stay switch
     {
         null => "Give the stay.",
-        DateRange.Finite { Length: > 30 } => "A stay is at most 30 nights.",
+        DateRange.Finite { Length: null or > 30 } => "A stay is at most 30 nights.",
         DateRange.Finite => null,
         DateRange.EmptyRange => "The stay has no nights.",
         DateRange.UnboundedStart or DateRange.UnboundedEnd or DateRange.Infinity => "The stay needs a first and a last night.",

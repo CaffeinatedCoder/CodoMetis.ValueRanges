@@ -860,6 +860,10 @@ Some queries return different rows, and the compiler can't show you where, so ch
   range.** Some calls returned `empty` or the other range, and others threw
   `NullReferenceException`, depending on the range you passed
   ([details](#guard-the-combining-methods-against-a-null-range)).
+- **`Length` is `null` for a range with a bound that stands for infinity.** A range that ends at
+  `DateOnly.MaxValue`, or starts at `DateTime.MinValue`, measured to that value. `Length > 30` was
+  `true` for it and is now `false`
+  ([details](#check-length-on-a-range-that-reaches-an-infinity)).
 - **A string set sorts by Unicode code point.** It sorted by UTF-16 code unit, which puts an emoji
   before a character from U+E000 to U+FFFF. `Values`, the literal and the JSON array of such a set
   change order, and a stored row that holds such a pair needs one update
@@ -1580,3 +1584,40 @@ reads `""` as no format, as .NET does. Now the float ranges do too, and write th
 
 The range literal didn't change: `ToString`, interpolation, JSON and EF Core already read `""` as no
 format before calling `FormatValue`. Only a direct call to `FormatValue` with `""` answers differently.
+
+### Check `Length` on a range that reaches an infinity
+
+`Length` is `null` for a range with a bound that stands for PostgreSQL's `infinity` or `-infinity`,
+as it is for an unbounded range. Before 11.0.0 it measured to that bound as if it were a date or a
+time. `Shift` and `Expand` already keep such a bound in place, and `Length` now reads it the same way:
+
+| Range | Before | Now |
+|---|---|---|
+| `DateRange` `[2026-01-01,9999-12-30]`, which is how `[2026-01-01,infinity)` loads | `2912442` | `null` |
+| `DateRange` `[0001-01-01,2026-01-01]` | `739617` | `null` |
+| `DateRange.Year(9999)` | `365` | `null` |
+| `DateTimeRange` from 2026-01-01 to `DateTime.MaxValue` | `2912442.23:59:59.9999999` | `null` |
+| `DateRange` `[2026-01-01,9999-12-29]` | `2912441` | `2912441` |
+
+These are the bounds that stand for an infinity:
+
+| Range type | Lower bound | Upper bound |
+|---|---|---|
+| `DateRange` | `DateOnly.MinValue` or `MaxValue` | `DateOnly.MaxValue`, or the day before it |
+| `LocalDateRange` | `LocalDate.MinIsoValue` or `MaxIsoValue` | `LocalDate.MaxIsoValue`, or the day before it |
+| `YearMonthRange` | the first month of the ISO calendar | the last month, 9999-12 |
+| `DateTimeRange`, `DateTimeOffsetRange`, `LocalDateTimeRange`, `InstantRange` | the type's minimum or maximum | the type's minimum or maximum |
+
+The day before the maximum counts on the upper side because a column holding `[x,infinity)` loads as
+`[x,9999-12-30]`. `TimeRange` and the numeric ranges have no such bound, and their `Length` didn't
+change.
+
+- **Check each place that limits a length.** `range.Length > 30` and
+  `range is DateRange.Finite { Length: > 30 }` are `false` for such a range, where they were `true`.
+  Write `Length is null or > 30` to keep rejecting it.
+- **A `Finite` range can have no `Length`.** If your code reads `Length.Value` of a `Finite` range
+  without a check, it now throws for these ranges.
+- **`Values()` didn't change.** It still lists the days up to the last one, so `Values().Count()` and
+  `Length` differ for these ranges.
+- **A query's final `Select` returns `null` too.** On these types `Length` runs in memory
+  ([What runs where](efcore.md#what-runs-where)).

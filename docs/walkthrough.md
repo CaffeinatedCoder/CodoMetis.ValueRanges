@@ -235,7 +235,7 @@ switch is complete, and it warns you if you leave one out:
 static string? CheckStay(DateRange? stay) => stay switch
 {
     null => "Give the stay.",
-    DateRange.Finite { Length: > 30 } => "A stay is at most 30 nights.",
+    DateRange.Finite { Length: null or > 30 } => "A stay is at most 30 nights.",
     DateRange.Finite => null,
     DateRange.EmptyRange => "The stay has no nights.",
     DateRange.UnboundedStart or DateRange.UnboundedEnd or DateRange.Infinity => "The stay needs a first and a last night.",
@@ -250,13 +250,17 @@ completes the switch:
 static string? CheckStay(DateRange? stay) => stay switch
 {
     null => "Give the stay.",
-    DateRange.Finite { Length: > 30 } => "A stay is at most 30 nights.",
+    DateRange.Finite { Length: null or > 30 } => "A stay is at most 30 nights.",
     DateRange.Finite => null,
     DateRange.EmptyRange => "The stay has no nights.",
     DateRange.UnboundedStart or DateRange.UnboundedEnd or DateRange.Infinity => "The stay needs a first and a last night.",
     _ => throw new UnreachableException(),
 };
 ```
+
+The `null` in the second arm is for a stay that reaches a day standing for PostgreSQL's `infinity`,
+such as one that ends on 9999-12-30. From 11.0.0 such a range has no `Length`
+([Measure a range](ranges.md#measure-a-range)).
 
 A stay with no last night, `[2026-08-01,)`, is a valid range, so it binds. The check rejects it:
 

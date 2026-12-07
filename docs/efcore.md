@@ -774,6 +774,10 @@ exclusive `-infinity` in the database, and on 0001-01-02 in memory.
 `infinity)` is the exception on the way back: it loads as `[x,9999-12-30]`, and that saves as
 `[x,9999-12-31)`, a finite date, whether or not you moved it.
 
+`Length` reads such a bound the same way. A row read from `tsrange('2026-01-01', 'infinity')` has a
+`Length` of `null`, and so does a `daterange` that loads as `[x,9999-12-30]`
+([Measure a range](ranges.md#measure-a-range)).
+
 If other tools write open-ended dates into your tables, have them write an absent bound
 (`daterange('2026-01-01', NULL)`, which loads as `[2026-01-01,)`) or an inclusive one
 (`'[2026-01-01,infinity]'`, which loads as `[2026-01-01,9999-12-31]`). The same holds for
@@ -1106,7 +1110,7 @@ translation, and in the final projection EF runs them in memory instead:
 
 | Operation | Why it runs in memory |
 |---|---|
-| `Length` on the other range types | Not translated. A temporal range open to `infinity` differs: PostgreSQL fails (`cannot subtract infinite dates`) where memory returns a finite length. On `Int32Range` and `Int64Range` it runs as SQL. |
+| `Length` on the other range types | Not translated. `upper(x) - lower(x)` needs a guard for each type. At a bound of `infinity`, PostgreSQL fails (`cannot subtract infinite dates`) or returns an infinite interval, where memory returns `null`. A difference of two floats that overflows fails, where memory returns `∞`. On `Int32Range` and `Int64Range` it runs as SQL. |
 | `Values()` and `Values(step)` on a discrete range, `Split` on any range | Not translated. Each returns a sequence, which in SQL would be `generate_series` wrapped in `ARRAY(SELECT …)`. A long range produces one element per step. |
 | `Shift`, `Expand` on any range | Not translated. Rebuilding the range from `lower(x) + d` differs from memory unless each case is handled: the empty range becomes `(,)`, `time` wraps at midnight where `TimeRange` throws, and a bound moved past the last date .NET holds throws in memory where PostgreSQL returns a later date. A bound at `infinity` stays there in both. |
 | `LocalDateRange.Month`, `Quarter`, `Year` and `IsoWeek`, and `YearMonthRange.Quarter` and `Year`, with an argument read from a column | Not translated. PostgreSQL has no dates before 4714-11-24 BC, so the month and the year that hold its first day have no start, and the database would fail where memory returns a range. That holds with Npgsql's infinity conversions on or off. Built from values your code passes in, the range is computed in memory and sent as one constant, so comparing a column against a month runs as SQL. On `DateRange` these run as SQL. |
