@@ -864,6 +864,10 @@ Some queries return different rows, and the compiler can't show you where, so ch
   `DateOnly.MaxValue`, or starts at `DateTime.MinValue`, measured to that value. `Length > 30` was
   `true` for it and is now `false`
   ([details](#check-length-on-a-range-that-reaches-an-infinity)).
+- **`DecimalRange.Length` follows `decimal` subtraction next to `decimal.MaxValue`.** For a range
+  whose span is within half a unit of it, `Length` threw `OverflowException` or returned `null` where
+  the subtraction gives `decimal.MaxValue`
+  ([details](#check-decimalrangelength-next-to-decimalmaxvalue)).
 - **A string set sorts by Unicode code point.** It sorted by UTF-16 code unit, which puts an emoji
   before a character from U+E000 to U+FFFF. `Values`, the literal and the JSON array of such a set
   change order, and a stored row that holds such a pair needs one update
@@ -906,7 +910,8 @@ Some queries return different rows, and the compiler can't show you where, so ch
 All but two of these also shipped in a 10.x minor: the first four in 10.2.0, the value set `Union`
 and the `RangeLowerBoundComparer` change in 10.3.0, and the next four in 10.4.0. If you upgrade from
 10.4.0 or later, only the `null` range in the combining methods, the order of a string set and the
-final `Select` of `ToRangeSet()` and of `ToInt32Set()`, and the float `FormatValue`, are new.
+final `Select` of `ToRangeSet()` and of `ToInt32Set()`, the float `FormatValue` and `DecimalRange.Length`
+next to `decimal.MaxValue`, are new.
 
 ### If you implement `IRangeFactory` yourself
 
@@ -1626,4 +1631,29 @@ change.
 - **`Values()` didn't change.** It still lists the days up to the last one, so `Values().Count()` and
   `Length` differ for these ranges.
 - **A query's final `Select` returns `null` too.** On these types `Length` runs in memory
+  ([What runs where](efcore.md#what-runs-where)).
+
+### Check `DecimalRange.Length` next to `decimal.MaxValue`
+
+`DecimalRange.Length` is `End - Start` as `decimal` subtraction gives it, and `null` where that
+subtraction overflows. Before 11.0.0, a range whose span is within half a unit of `decimal.MaxValue`
+could do neither:
+
+| Range | Before | Now |
+|---|---|---|
+| `[-1.5,79228162514264337593543950334]` | throws `OverflowException` | `null` |
+| `[decimal.MinValue,0.09999997]` | `null` | `79228162514264337593543950335` |
+| `[-0.4,decimal.MaxValue]` | `79228162514264337593543950335` | `79228162514264337593543950335` |
+| `[-0.5,decimal.MaxValue]` | `null` | `null` |
+
+The subtraction rounds a span that needs more digits than a `decimal` holds. A span below
+`decimal.MaxValue + 0.5` rounds to `decimal.MaxValue`, and from there on the subtraction overflows.
+`Length` now follows it in every case, as the last two rows always did.
+
+- **Only a very wide range is affected.** It starts below zero, ends above zero, and its span is
+  within half a unit of `decimal.MaxValue`.
+- **Remove a `catch` for `OverflowException` around `Length`.** It no longer throws.
+- **Check code that reads `null` as "too wide to measure".** For some of these ranges `Length` is now
+  `decimal.MaxValue`.
+- **A query gives the same value.** `Length` on a `DecimalRange` column follows the same rule in SQL
   ([What runs where](efcore.md#what-runs-where)).

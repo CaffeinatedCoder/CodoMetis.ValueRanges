@@ -313,6 +313,11 @@ Good to know:
   keep in place ([Move or widen a range](#move-or-widen-a-range)). A `TimeRange` and the numeric
   ranges have no such bound. Before 11.0.0, `Length` measured to the extreme
   ([Migration](migration.md#check-length-on-a-range-that-reaches-an-infinity)).
+- **A `DecimalRange` wider than `decimal` itself measures `null`.** `Length` is `End - Start` as
+  `decimal` subtraction gives it, and `null` where that subtraction overflows. The subtraction rounds
+  a span that needs more digits than a `decimal` holds, so a span below `decimal.MaxValue + 0.5`
+  measures `decimal.MaxValue`, and `Length` never throws. Before 11.0.0 some ranges this wide threw
+  or measured `null` ([Migration](migration.md#check-decimalrangelength-next-to-decimalmaxvalue)).
 - **`Length` runs as SQL on `Int32Range`, `Int64Range`, `TimeRange` and `DecimalRange`.** On the
   other range types it runs in memory ([What runs where](efcore.md#what-runs-where)).
 

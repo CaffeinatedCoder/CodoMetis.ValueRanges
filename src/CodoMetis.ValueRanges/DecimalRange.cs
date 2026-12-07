@@ -251,16 +251,40 @@ public closed partial record DecimalRange
         };
 
     /// <summary>
-    /// <c>end - start</c>, or <see langword="null"/> when that subtraction would overflow.
+    /// <c>end - start</c>, or <see langword="null"/> where that subtraction overflows.
+    /// </summary>
+    private static decimal? FiniteLength(decimal start, decimal end)
+        => SpanOverflows(start, end) ? null : end - start;
+
+    /// <summary>
+    /// Whether <c>end - start</c> throws <see cref="OverflowException"/>, decided without the exception.
     /// </summary>
     /// <remarks>
-    /// Only a negative lower bound can overflow: with <c>start >= 0</c> the difference is at most
-    /// <c>end</c>. Otherwise the largest representable <c>end</c> is
-    /// <c>decimal.MaxValue + start</c>, and the comparison is written that way so the check itself
-    /// cannot overflow.
+    /// <para>
+    /// The subtraction rounds a result that needs more than 96 bits, half to even, and overflows only when
+    /// the rounded result is above <see cref="decimal.MaxValue"/>. That value is odd, so the subtraction
+    /// overflows exactly where the exact span is <c>decimal.MaxValue + 0.5</c> or more. Only a range with a
+    /// negative start and a positive end can be that wide: any other span is at most one of its bounds.
+    /// </para>
+    /// <para>
+    /// Every step here is exact, which the comparison <c>end > decimal.MaxValue + start</c> was not (#670):
+    /// its sum is itself rounded to 96 bits, so within half a unit of the maximum it refused a span the
+    /// subtraction has, or let through one that throws. A whole part takes no rounding to split off, the
+    /// two fractions add up to less than 2 in at most 29 digits, and the room the whole parts leave below
+    /// <see cref="decimal.MaxValue"/> is a whole number between its negative and itself.
+    /// </para>
     /// </remarks>
-    private static decimal? FiniteLength(decimal start, decimal end)
-        => start < 0m && end > decimal.MaxValue + start ? null : end - start;
+    private static bool SpanOverflows(decimal start, decimal end)
+    {
+        if (start >= 0m || end <= 0m) return false;
+
+        var below = -start;
+        var (endWhole, belowWhole) = (decimal.Truncate(end), decimal.Truncate(below));
+        var fraction = (end - endWhole) + (below - belowWhole);
+        var room     = decimal.MaxValue - belowWhole - endWhole;
+
+        return fraction - 0.5m >= room;
+    }
 
     /// <inheritdoc />
     /// <remarks>PostgreSQL's <c>numeric</c> grammar, refused where <see cref="decimal"/> would round the number

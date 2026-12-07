@@ -182,9 +182,7 @@ internal sealed class ValueRangesMemberTranslator(
     /// <see cref="decimal.MaxValue"/> plus a half is not a <see cref="decimal"/> a constant could hold.
     /// </para>
     /// <para>
-    /// Memory's own boundary differs within half a unit of <see cref="decimal.MaxValue"/>, where it throws or
-    /// answers <see langword="null"/> for a span the subtraction has (#670). The SQL follows the documented
-    /// rule there.
+    /// Memory follows the same rule within half a unit of <see cref="decimal.MaxValue"/> too, since #670.
     /// </para>
     /// </remarks>
     private SqlExpression DecimalLength(SqlExpression isEmpty, SqlExpression lower, SqlExpression upper)
