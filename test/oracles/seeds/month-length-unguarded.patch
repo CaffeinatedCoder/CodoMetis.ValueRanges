@@ -1,18 +1,22 @@
-Seed: Length on YearMonthRange counts the months of every non-empty month-aligned range in a query, with no infinity guard
+Seed: Length on YearMonthRange counts the months of every non-empty range in a query, with neither the infinity guard nor the alignment test
 Oracles: MonthLengthParityTests, MonthLengthInfinityDisabledTests
-Fails: PostgreSQL 16 raises 22008 timestamp out of range at -infinity and counts 292251 years to infinity; 18 casts an infinite age() to integer and fails; a finite 10000-01-01 end measures where memory refuses the row
+Fails: every Month Length call over the loaded rows: PostgreSQL 16 raises 22008 timestamp out of range at -infinity, 18 fails casting the infinite age() to integer; the rows memory refuses to load measure a count
 History: the revert of #691's guard, run on PostgreSQL 16 and 18
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
-index d762234..1883dcf 100644
+index d762234..ff6251c 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
-@@ -224,7 +224,7 @@ internal sealed class ValueRangesMemberTranslator(
-                                 ? sqlExpressionFactory.LessThanOrEqual(upper, sqlExpressionFactory.Constant(last, elementType, element))
-                                 : IsFinite(upper);
+@@ -254,9 +254,9 @@ internal sealed class ValueRangesMemberTranslator(
+                 argumentsPropagateNullability: [true, true],
+                 typeof(TimeSpan?));
  
--        var measured = sqlExpressionFactory.AndAlso(lowerMeasured, upperMeasured);
-+        var measured = length.InMonths ? sqlExpressionFactory.IsNotNull(range) : sqlExpressionFactory.AndAlso(lowerMeasured, upperMeasured);
-         var elapsed  = length.InMonths
-                            ? Months(ref measured)
-                            : new SqlBinaryExpression(ExpressionType.Subtract, upper, lower, result, interval);
+-            condition = sqlExpressionFactory.AndAlso(
+-                condition,
+-                sqlExpressionFactory.AndAlso(FirstOfMonth(lower), FirstOfMonth(upper)));
++            condition = sqlExpressionFactory.OrElse(
++                sqlExpressionFactory.IsNotNull(range),
++                sqlExpressionFactory.AndAlso(condition, sqlExpressionFactory.AndAlso(FirstOfMonth(lower), FirstOfMonth(upper))));
+ 
+             return sqlExpressionFactory.Convert(
+                 sqlExpressionFactory.Add(
