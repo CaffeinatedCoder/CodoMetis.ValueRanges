@@ -1,0 +1,18 @@
+Seed: Length on YearMonthRange counts the months of every non-empty month-aligned range in a query, with no infinity guard
+Oracles: MonthLengthParityTests, MonthLengthInfinityDisabledTests
+Fails: PostgreSQL 16 raises 22008 timestamp out of range at -infinity and counts 292251 years to infinity; 18 casts an infinite age() to integer and fails; a finite 10000-01-01 end measures where memory refuses the row
+History: the revert of #691's guard, run on PostgreSQL 16 and 18
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
+index d762234..1883dcf 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
+@@ -224,7 +224,7 @@ internal sealed class ValueRangesMemberTranslator(
+                                 ? sqlExpressionFactory.LessThanOrEqual(upper, sqlExpressionFactory.Constant(last, elementType, element))
+                                 : IsFinite(upper);
+ 
+-        var measured = sqlExpressionFactory.AndAlso(lowerMeasured, upperMeasured);
++        var measured = length.InMonths ? sqlExpressionFactory.IsNotNull(range) : sqlExpressionFactory.AndAlso(lowerMeasured, upperMeasured);
+         var elapsed  = length.InMonths
+                            ? Months(ref measured)
+                            : new SqlBinaryExpression(ExpressionType.Subtract, upper, lower, result, interval);

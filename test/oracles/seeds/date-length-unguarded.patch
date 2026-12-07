@@ -4,15 +4,15 @@ Fails: every Day and Noda Length call: PostgreSQL 16 and 18 both raise 22008 can
 History: the revert of #689's guard, run on PostgreSQL 16 and 18
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
-index e990938..4d9cf54 100644
+index d762234..508c054 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
-@@ -229,7 +229,7 @@ internal sealed class ValueRangesMemberTranslator(
-                     sqlExpressionFactory.Function("isempty", [range], nullable: true, argumentsPropagateNullability: [true], typeof(bool)),
-                     sqlExpressionFactory.Constant(Activator.CreateInstance(length.ResultClrType), result, interval)),
-                 new CaseWhenClause(
--                    sqlExpressionFactory.AndAlso(lowerMeasured, upperMeasured),
-+                    length.ResultClrType == typeof(int) ? sqlExpressionFactory.IsNotNull(range) : sqlExpressionFactory.AndAlso(lowerMeasured, upperMeasured),
-                     new SqlBinaryExpression(ExpressionType.Subtract, upper, lower, result, interval))
-             ],
-             elseResult: null);
+@@ -224,7 +224,7 @@ internal sealed class ValueRangesMemberTranslator(
+                                 ? sqlExpressionFactory.LessThanOrEqual(upper, sqlExpressionFactory.Constant(last, elementType, element))
+                                 : IsFinite(upper);
+ 
+-        var measured = sqlExpressionFactory.AndAlso(lowerMeasured, upperMeasured);
++        var measured = length.ResultClrType == typeof(int) ? sqlExpressionFactory.IsNotNull(range) : sqlExpressionFactory.AndAlso(lowerMeasured, upperMeasured);
+         var elapsed  = length.InMonths
+                            ? Months(ref measured)
+                            : new SqlBinaryExpression(ExpressionType.Subtract, upper, lower, result, interval);
