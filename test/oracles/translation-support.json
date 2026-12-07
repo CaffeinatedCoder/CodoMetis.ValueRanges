@@ -75,9 +75,14 @@
     "reason": "docs/efcore.md#what-runs-where: upper(x) - lower(x) in days over the canonical [) daterange, 0 for the empty range and NULL at -infinity and where the exclusive end passes 9999-12-30, as in memory (#689)"
   },
   {
+    "members": "YearMonthRange.Length",
+    "support": "server",
+    "reason": "docs/efcore.md#what-runs-where: the months between the bounds of the month-aligned daterange, counted by age() over them as timestamps, 0 for the empty range and NULL at -infinity, where the exclusive end passes 9999-12-01 and where a bound is not the first day of a month, a row memory refuses to load (#691)"
+  },
+  {
     "members": "*Range.Length",
     "support": "client",
-    "reason": "docs/efcore.md#what-runs-where: not translated on YearMonthRange, the floats and LocalDateTimeRange (#661). upper(x) - lower(x) needs a guard per type: at a bound of infinity PostgreSQL fails (cannot subtract infinite dates) where memory returns null (#662), a float difference that overflows fails where memory returns infinity, and a LocalDateTimeRange measures a Period in calendar units"
+    "reason": "docs/efcore.md#what-runs-where: not translated on the floats and LocalDateTimeRange (#661). A float difference that overflows fails where memory returns infinity, and a LocalDateTimeRange measures a Period in calendar units"
   },
   {
     "members": "*Range.Values(*",

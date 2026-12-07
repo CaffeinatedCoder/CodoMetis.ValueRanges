@@ -1,0 +1,22 @@
+Seed: Length on YearMonthRange counts the months of every non-empty range in a query, with neither the infinity guard nor the alignment test
+Oracles: MonthLengthParityTests, MonthLengthInfinityDisabledTests
+Fails: on PostgreSQL 16 every Month Length call raises 22008 timestamp out of range at -infinity (3 of 3 tests); on 18 date_part('month') of the infinite age() is NULL, so the loaded rows agree by accident, and the refused rows fail: a point at either infinity raises 22008 interval out of range, and [2026-01-01,10000-01-01) and the partial months measure a count
+History: the revert of #691's guard, run on PostgreSQL 16 and 18
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
+index d762234..ff6251c 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
+@@ -254,9 +254,9 @@ internal sealed class ValueRangesMemberTranslator(
+                 argumentsPropagateNullability: [true, true],
+                 typeof(TimeSpan?));
+ 
+-            condition = sqlExpressionFactory.AndAlso(
+-                condition,
+-                sqlExpressionFactory.AndAlso(FirstOfMonth(lower), FirstOfMonth(upper)));
++            condition = sqlExpressionFactory.OrElse(
++                sqlExpressionFactory.IsNotNull(range),
++                sqlExpressionFactory.AndAlso(condition, sqlExpressionFactory.AndAlso(FirstOfMonth(lower), FirstOfMonth(upper))));
+ 
+             return sqlExpressionFactory.Convert(
+                 sqlExpressionFactory.Add(

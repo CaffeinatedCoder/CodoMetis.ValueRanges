@@ -28,6 +28,7 @@ public class ClientSideOnlyProjectionTests
             Period     = DateRange.CreateFinite(new DateOnly(2026, 6, 3), new DateOnly(2026, 6, 5)),
             NodaPeriod = LocalDateRange.CreateFinite(new LocalDate(2026, 6, 3), new LocalDate(2026, 6, 5)),
             BillingPeriod = YearMonthRange.CreateFinite(new YearMonth(2026, 6), new YearMonth(2026, 8)),
+            NodaWallClock = LocalDateTimeRange.CreateFinite(new LocalDateTime(2026, 6, 3, 9, 0), new LocalDateTime(2026, 7, 5, 17, 30)),
             Codes      = Int32Set.From([5, 1, 2, 3]),
             SeatBlocks = Int32RangeSet.From([Int32Range.CreateFinite(1, 2), Int32Range.CreateFinite(4, 4)]),
             Tags       = StringSet.From(["b", "a"]),
@@ -44,9 +45,9 @@ public class ClientSideOnlyProjectionTests
             .Where(r => r.Id == Id)
             .Select(r => new
             {
-                // Length translates on the integer, time, decimal, timestamp and date ranges (#405, #669, #684, #689);
-                // on YearMonthRange, the floats and LocalDateTimeRange it stays in memory (#661).
-                r.BillingPeriod.Length,
+                // Length translates on the integer, time, decimal, timestamp, date and month ranges (#405, #669, #684,
+                // #689, #691); on the floats and LocalDateTimeRange, a Period in calendar units, it stays in memory (#661).
+                r.NodaWallClock.Length,
                 Values   = r.Seats.Values().ToList(),
                 // Clamp translates on every range type (#406, #486); its one in-memory case, a value whose time zone
                 // differs from the range's, is ClampDomainParityTests' (DateTimeRange_OfATimestamptzValue_…).
@@ -62,7 +63,7 @@ public class ClientSideOnlyProjectionTests
             })
             .SingleAsync();
 
-        Assert.AreEqual(row.BillingPeriod.Length, server.Length, "Length");
+        Assert.AreEqual(row.NodaWallClock.Length, server.Length, "Length");
         CollectionAssert.AreEqual(row.Seats.Values().ToList(), server.Values, "Values()");
         Assert.AreEqual(row.Seats.Shift(10), server.Shifted, "Shift");
         Assert.AreEqual(row.Seats.Expand(-1), server.Expanded, "Expand");
