@@ -60,17 +60,22 @@ internal static class RangeTypeRegistry
 
             // PostgreSQL `timestamp` has no time zone: Npgsql rejects UTC-kinded values, so
             // bounds are written as wall-clock time with DateTimeKind.Unspecified.
+            // Length is the interval between the bounds, measured from 0001-01-01 00:00:00.000001 up: the
+            // microsecond below is DateTime.MinValue, which memory does not measure from (#662, #684). The same
+            // holds for DateTimeOffsetRange.
             new RangeTypeDefinition<DateTimeRange, DateTime, DateTimeRangeSet>(
                 "tsrange", "tsmultirange", "timestamp without time zone",
                 value => DateTime.SpecifyKind(value, DateTimeKind.Unspecified),
-                StoreTemporal.Truncate, StoreTemporal.InfinityText),
+                StoreTemporal.Truncate, StoreTemporal.InfinityText,
+                elapsedLength: new ElapsedLength(typeof(TimeSpan), new DateTime(1, 1, 1, 0, 0, 0, 0, 1))),
 
             // PostgreSQL `timestamptz` stores an instant: Npgsql requires offset zero, so bounds
             // are normalized to UTC. This preserves the instant (DateTimeOffset compares by UTC ticks).
             new RangeTypeDefinition<DateTimeOffsetRange, DateTimeOffset, DateTimeOffsetRangeSet>(
                 "tstzrange", "tstzmultirange", "timestamp with time zone",
                 value => value.ToUniversalTime(),
-                StoreTemporal.Truncate, StoreTemporal.InfinityText),
+                StoreTemporal.Truncate, StoreTemporal.InfinityText,
+                elapsedLength: new ElapsedLength(typeof(TimeSpan), new DateTimeOffset(1, 1, 1, 0, 0, 0, 0, 1, TimeSpan.Zero))),
 
             // `timerange` is not built into PostgreSQL: the database needs
             // `CREATE TYPE timerange AS RANGE (subtype = time)` (e.g. via HasPostgresRange)

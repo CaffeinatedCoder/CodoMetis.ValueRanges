@@ -50,6 +50,21 @@
     "reason": "docs/efcore.md#what-runs-where: upper(x) - lower(x) in numeric, rounded half to even to the digits a decimal holds, 0 for the empty range and NULL where decimal subtraction overflows, as in memory (#669)"
   },
   {
+    "members": "DateTimeRange.Length",
+    "support": "server",
+    "reason": "docs/efcore.md#what-runs-where: upper(x) - lower(x), an interval read as a TimeSpan, INTERVAL '00:00:00' for the empty range and NULL where a bound is an infinity or loads as DateTime.MinValue, as in memory (#684)"
+  },
+  {
+    "members": "DateTimeOffsetRange.Length",
+    "support": "server",
+    "reason": "docs/efcore.md#what-runs-where: upper(x) - lower(x), an interval read as a TimeSpan, INTERVAL '00:00:00' for the empty range and NULL where a bound is an infinity or loads as DateTimeOffset.MinValue, as in memory (#684)"
+  },
+  {
+    "members": "InstantRange.Length",
+    "support": "server",
+    "reason": "docs/efcore.md#what-runs-where: upper(x) - lower(x), an interval read as a Duration, zero for the empty range and NULL where a bound is an infinity, as in memory (#684)"
+  },
+  {
     "members": "*Range.Length",
     "support": "client",
     "reason": "docs/efcore.md#what-runs-where: not translated on the other range types (#661). upper(x) - lower(x) needs a guard per type: at a bound of infinity PostgreSQL fails (cannot subtract infinite dates) or returns an infinite interval where memory returns null (#662), and a float difference that overflows fails where memory returns infinity"

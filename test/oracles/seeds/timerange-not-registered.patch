@@ -3,12 +3,12 @@ Oracles: MappingParityTests
 Fails: the every-range-type-is-mapped sweep for TimeRange and its multirange
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeTypeRegistry.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeTypeRegistry.cs
-index ab1b7e7..bf3f343 100644
+index b92ad05..79b3a02 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeTypeRegistry.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeTypeRegistry.cs
-@@ -72,11 +72,6 @@ internal static class RangeTypeRegistry
-                 value => value.ToUniversalTime(),
-                 StoreTemporal.Truncate, StoreTemporal.InfinityText),
+@@ -77,11 +77,6 @@ internal static class RangeTypeRegistry
+                 StoreTemporal.Truncate, StoreTemporal.InfinityText,
+                 elapsedLength: new ElapsedLength(typeof(TimeSpan), new DateTimeOffset(1, 1, 1, 0, 0, 0, 0, 1, TimeSpan.Zero))),
  
 -            // `timerange` is not built into PostgreSQL: the database needs
 -            // `CREATE TYPE timerange AS RANGE (subtype = time)` (e.g. via HasPostgresRange)

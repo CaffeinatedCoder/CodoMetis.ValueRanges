@@ -1,0 +1,20 @@
+Seed: Length on a timestamp range guards the infinity with lower_inf and upper_inf in a query, which are false at an infinity bound
+Oracles: TimestampLengthParityTests
+Fails: every Local, Offset and Window Length call: PostgreSQL 16 raises 22008 cannot subtract infinite timestamps, 18 raises 22008 interval out of range or answers an infinite interval Npgsql cannot read as a TimeSpan (InvalidCastException)
+History: the guard #661 measured as wrong before #684 was written
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
+index 64fdc30..853f783 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
+@@ -219,7 +219,9 @@ internal sealed class ValueRangesMemberTranslator(
+                     sqlExpressionFactory.Function("isempty", [range], nullable: true, argumentsPropagateNullability: [true], typeof(bool)),
+                     sqlExpressionFactory.Constant(Activator.CreateInstance(length.ResultClrType), result, interval)),
+                 new CaseWhenClause(
+-                    sqlExpressionFactory.AndAlso(lowerMeasured, IsFinite(upper)),
++                    sqlExpressionFactory.AndAlso(
++                        sqlExpressionFactory.Not(sqlExpressionFactory.Function("lower_inf", [range], nullable: true, argumentsPropagateNullability: [true], typeof(bool))),
++                        sqlExpressionFactory.Not(sqlExpressionFactory.Function("upper_inf", [range], nullable: true, argumentsPropagateNullability: [true], typeof(bool)))),
+                     new SqlBinaryExpression(ExpressionType.Subtract, upper, lower, result, interval))
+             ],
+             elseResult: null);

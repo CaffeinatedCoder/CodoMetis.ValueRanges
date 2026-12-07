@@ -550,7 +550,7 @@
     "id": "E31-range-client-side-only-operations",
     "source": "docs/efcore.md#what-runs-where",
     "quote": "**Runs in memory only.** These compute the right answer in memory. In a predicate they fail translation, and in the final projection EF runs them in memory instead:",
-    "claim": "Length (on every range type but Int32Range, Int64Range, TimeRange and DecimalRange), Values(), Values(step), Split, Clamp (on a DateTimeRange with a DateTime stored as timestamp with time zone, which GREATEST and LEAST would compare through the session's time zone), Shift, Expand, the set indexer and Compare on RangeLowerBoundComparer, RangeSet.LowerBoundComparer and any IComparer of ranges or sets (decided by the operands, so also a comparer declared over IRange<T>, the non-generic IComparer and a comparer of value sets), and any other Compare(x, y) over ranges or sets (a static one, or one on a class that is no comparer, running the method called rather than IComparer<T>.Compare) each throw an EF translation exception inside a Where (an OrderBy for the comparer) and evaluate on the client with the in-memory answer inside a Select.",
+    "claim": "Length (on every range type but Int32Range, Int64Range, TimeRange, DecimalRange, DateTimeRange, DateTimeOffsetRange and InstantRange), Values(), Values(step), Split, Clamp (on a DateTimeRange with a DateTime stored as timestamp with time zone, which GREATEST and LEAST would compare through the session's time zone), Shift, Expand, the set indexer and Compare on RangeLowerBoundComparer, RangeSet.LowerBoundComparer and any IComparer of ranges or sets (decided by the operands, so also a comparer declared over IRange<T>, the non-generic IComparer and a comparer of value sets), and any other Compare(x, y) over ranges or sets (a static one, or one on a class that is no comparer, running the method called rather than IComparer<T>.Compare) each throw an EF translation exception inside a Where (an OrderBy for the comparer) and evaluate on the client with the in-memory answer inside a Select.",
     "oracle": "exception",
     "surfaces": [
       "*Range.Length",
@@ -1590,13 +1590,68 @@
     "id": "E99-time-length-compared-at-the-microsecond",
     "source": "docs/efcore.md#what-runs-where",
     "quote": "But `Length == TimeSpan.FromTicks(306000000015)` is true in the database for a length of `08:30:00.000001`, and false in memory.",
-    "claim": "A TimeSpan parameter compared with a TimeRange length is sent as an interval truncated toward zero to the microsecond: against a length of 08:30:00.000001, a TimeSpan up to nine ticks longer compares equal and not greater in SQL, and the next microsecond compares greater.",
+    "claim": "A TimeSpan or Duration parameter compared with a TimeRange, DateTimeRange, DateTimeOffsetRange or InstantRange length is sent as an interval truncated toward zero to the microsecond: against a length of 08:30:00.000001, a TimeSpan up to nine ticks longer (a Duration up to 999 nanoseconds longer) compares equal and not greater in SQL, and the next microsecond compares greater.",
     "oracle": "claim",
     "surfaces": [
-      "TimeRange.Length"
+      "TimeRange.Length",
+      "DateTimeRange.Length",
+      "DateTimeOffsetRange.Length",
+      "InstantRange.Length"
     ],
     "heldBy": [
-      "ContinuousLengthParityTests"
+      "ContinuousLengthParityTests",
+      "TimestampLengthParityTests"
+    ]
+  },
+  {
+    "id": "E99-timestamp-length-null-from-the-minimum",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "That bound loads as `DateTime.MinValue` or `DateTimeOffset.MinValue`, which stands for `-infinity`, so memory doesn't measure from it, and the database doesn't either.",
+    "claim": "A tsrange or tstzrange written with the finite lower bound 0001-01-01 00:00:00 loads as DateTime.MinValue / DateTimeOffset.MinValue and measures null in memory and NULL in SQL, with Npgsql's infinity conversions on and off, while an InstantRange from the same instant, or from 4714 BC, is measured in both.",
+    "oracle": "differential",
+    "surfaces": [
+      "DateTimeRange.Length",
+      "DateTimeOffsetRange.Length",
+      "InstantRange.Length"
+    ],
+    "heldBy": [
+      "TimestampLengthParityTests",
+      "TimestampLengthInfinityDisabledTests"
+    ]
+  },
+  {
+    "id": "E99-timestamp-length-runs-as-sql",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "A range with a bound at `infinity` or `-infinity` measures `null` too, on PostgreSQL 16 and 18 alike, where subtracting that bound would fail the query.",
+    "claim": "DateTimeRange.Length, DateTimeOffsetRange.Length and InstantRange.Length run as SQL (zero for isempty, NULL unless the lower bound is measured from and isfinite(upper), else upper - lower read as a TimeSpan or Duration) and match memory on PostgreSQL 16 and 18 over every shape and inclusiveness, an infinity or -infinity bound on either side, a point at each infinity, the widest finite ranges, a span of days, a NULL column and a missing outer-join child, in a filter, its negation, a null test, a compound predicate, an ordering and a final projection, with and without the NodaTime package; and with Npgsql's infinity conversions off at the finite extremes.",
+    "oracle": "differential",
+    "surfaces": [
+      "DateTimeRange.Length",
+      "DateTimeOffsetRange.Length",
+      "InstantRange.Length",
+      "ValueRangesMemberTranslatorPlugin.Translators"
+    ],
+    "heldBy": [
+      "TimestampLengthTranslationTests",
+      "NodaLengthTranslationTests",
+      "TimestampLengthParityTests",
+      "TimestampLengthInfinityDisabledTests",
+      "TranslationSupportProbeTests"
+    ]
+  },
+  {
+    "id": "E99-timestamptz-length-is-elapsed-time",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "Across a daylight-saving change, `[2026-03-28 12:00+01,2026-03-29 12:00+02)` measures 23 hours in the database and in memory, whatever the session's time zone.",
+    "claim": "In a session whose time zone is Europe/Berlin, DateTimeOffsetRange.Length and InstantRange.Length over 2026-03-28 12:00+01 to 2026-03-29 12:00+02 are 23 hours in SQL and in memory, and DateTimeRange.Length over the same clock times is 24 hours in both.",
+    "oracle": "differential",
+    "surfaces": [
+      "DateTimeRange.Length",
+      "DateTimeOffsetRange.Length",
+      "InstantRange.Length"
+    ],
+    "heldBy": [
+      "TimestampLengthParityTests"
     ]
   }
 ]
