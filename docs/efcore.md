@@ -357,7 +357,7 @@ Good to know:
   ([10.x guide](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/release/10.x/docs/efcore.md#reject-overlapping-rows-with-an-exclusion-constraint)).
 
 Everything in this section was run against PostgreSQL 16 and 18 with
-`CodoMetis.EFCore.SchemaKit.PostgreSQL` 11.0.0-preview.4, over a `DateRange`, a `DateRangeSet` and a
+`CodoMetis.EFCore.SchemaKit.PostgreSQL` 11.0.0-preview.5, over a `DateRange`, a `DateRangeSet` and a
 `TimeRange` column, including the rejected overlap and the accepted adjacent pair. `Overlaps` was run
 over a column of every range and range set type, NodaTime's included.
 
