@@ -93,7 +93,8 @@ internal sealed class ValueRangeTypeMapping<TRange, T> : RelationalTypeMapping, 
         // The store text: the invariant literal, or for a temporal range the value as Npgsql would
         // bind it — a literal with seven fraction digits would be rounded by the server where the
         // parameter is truncated, and the constant would not match its own row.
-        return $"'{FormatStoreText(range)}'::{StoreType}";
+        // A year before 1 goes in PostgreSQL's era form, which only a literal needs (#626).
+        return $"'{PostgresEra.Literal(FormatStoreText(range), StoreType)}'::{StoreType}";
     }
 
     /// <summary>
