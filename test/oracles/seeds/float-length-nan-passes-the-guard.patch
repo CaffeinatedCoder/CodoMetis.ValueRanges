@@ -1,0 +1,19 @@
+Seed: the float Length guard has no upper end, so a NaN bound, which sorts above every number in PostgreSQL, measures Infinity
+Oracles: FloatLengthParityTests
+Fails: FloatLength_OfARowNoQueryCanLoad_IsPostgresSubtraction_WithoutAnError: float8range [NaN,NaN] measures Infinity, where PostgreSQL's subtraction gives NaN
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
+index e8ab17f..8d284b2 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
+@@ -489,9 +489,7 @@ internal sealed class ValueRangesMemberTranslator(
+             [
+                 new CaseWhenClause(isEmpty, Number(T.Zero)),
+                 new CaseWhenClause(
+-                    sqlExpressionFactory.AndAlso(
+-                        sqlExpressionFactory.GreaterThanOrEqual(halves, Number(threshold)),
+-                        sqlExpressionFactory.LessThanOrEqual(halves, Number(T.MaxValue))),
++                    sqlExpressionFactory.GreaterThanOrEqual(halves, Number(threshold)),
+                     Number(T.PositiveInfinity))
+             ],
+             sqlExpressionFactory.Subtract(upper, lower, length));

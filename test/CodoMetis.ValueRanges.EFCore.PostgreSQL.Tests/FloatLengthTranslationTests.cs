@@ -1,0 +1,142 @@
+using Microsoft.EntityFrameworkCore;
+
+namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests;
+
+/// <summary>
+/// <c>Length</c> on <see cref="Float64Range"/> and <see cref="Float32Range"/> runs as SQL (#693): the IEEE
+/// difference of the bounds, and <c>Infinity</c> where it overflows, which PostgreSQL raises as an error. Every
+/// constant is typed as the element and written as <c>float8out</c> and <c>float4out</c> print it, so a
+/// <c>float4range</c> is measured and compared in <c>real</c>. That the server's answers are memory's, bit for
+/// bit, is <c>FloatLengthParityTests</c>' (integration) to show.
+/// </summary>
+[TestClass]
+public sealed class FloatLengthTranslationTests
+{
+    private const string Halves8 =
+        """greatest(upper(b."Score"), '1'::double precision) * '0.5'::double precision - least(lower(b."Score"), '-1'::double precision) * '0.5'::double precision""";
+
+    private const string Float64Length =
+        $"""
+        CASE
+            WHEN isempty(b."Score") THEN '0'::double precision
+            WHEN {Halves8} >= '8.98846567431158e+307'::double precision AND {Halves8} <= '1.7976931348623157e+308'::double precision THEN 'Infinity'::double precision
+            ELSE upper(b."Score") - lower(b."Score")
+        END
+        """;
+
+    private const string Halves4 =
+        """greatest(upper(b."Ratio"), '1'::real) * '0.5'::real - least(lower(b."Ratio"), '-1'::real) * '0.5'::real""";
+
+    private const string Float32Length =
+        $"""
+        CASE
+            WHEN isempty(b."Ratio") THEN '0'::real
+            WHEN {Halves4} >= '1.7014118e+38'::real AND {Halves4} <= '3.4028235e+38'::real THEN 'Infinity'::real
+            ELSE upper(b."Ratio") - lower(b."Ratio")
+        END
+        """;
+
+    [TestMethod]
+    public void FloatLength_InAProjection_IsTheDifference_InfinityWhereItOverflows()
+    {
+        using var context = new BandContext();
+
+        var sql = context.Bands.Select(b => new { Score = b.Score.Length, Ratio = b.Ratio.Length }).ToQueryString();
+
+        StringAssert.Contains(Normalize(sql), Normalize($"SELECT {Float64Length} AS \"Score\", {Float32Length} AS \"Ratio\""));
+    }
+
+    [TestMethod]
+    public void FloatLength_ComparedWithAConstant_ComparesWithATypedExactLiteral()
+    {
+        using var context = new BandContext();
+
+        var sql = context.Bands.Where(b => b.Score.Length > 2.9802322387695312e-08 && b.Ratio.Length == 0.1f).Select(b => b.Id).ToQueryString();
+
+        // '0.1'::real, not 0.1: PostgreSQL reads 0.1 as numeric and compares it with a real in float8, where it is
+        // another number (#693).
+        StringAssert.Contains(
+            Normalize(sql),
+            Normalize($"WHERE {Float64Length} > '2.9802322387695312e-08'::double precision AND {Float32Length} = '0.1'::real"));
+    }
+
+    [TestMethod]
+    public void FloatLength_ComparedWithInfinity_IsTheInfinityMemoryAnswers()
+    {
+        using var context = new BandContext();
+
+        var sql = context.Bands.Where(b => b.Score.Length == double.PositiveInfinity || b.Ratio.Length < float.PositiveInfinity)
+                         .Select(b => b.Id).ToQueryString();
+
+        StringAssert.Contains(Normalize(sql), Normalize($"WHERE {Float64Length} = 'Infinity'::double precision OR {Float32Length} < 'Infinity'::real"));
+    }
+
+    [TestMethod]
+    public void FloatLength_ComparedWithAParameter_BindsItAsTheElement()
+    {
+        using var context = new BandContext();
+        var (wide, narrow) = (double.PositiveInfinity, 2.5f);
+
+        var sql = context.Bands.Where(b => b.Score.Length == wide && b.Ratio.Length < narrow).Select(b => b.Id).ToQueryString();
+
+        StringAssert.Contains(Normalize(sql), Normalize($"WHERE {Float64Length} = @wide AND {Float32Length} < @narrow"));
+    }
+
+    [TestMethod]
+    public void FloatLength_ComparedWithNaN_IsRefused()
+    {
+        using var context = new BandContext();
+        var (nan, nanf) = (double.NaN, float.NaN);
+
+        foreach (var query in new[]
+                 {
+                     context.Bands.Where(b => b.Score.Length < nan).Select(b => b.Id),
+                     context.Bands.Where(b => b.Ratio.Length < nanf).Select(b => b.Id),
+                     context.Bands.Where(b => b.Score.Length < double.NaN).Select(b => b.Id)
+                 })
+        {
+            var error = Assert.Throws<Exception>(() => query.ToQueryString());
+            Assert.IsTrue(Chain(error).Any(ex => ex is ArgumentException && ex.Message.Contains("Length is compared with a number or an infinity only; got NaN.")),
+                          error.ToString());
+        }
+    }
+
+    [TestMethod]
+    public void FloatLength_InANullTest_AndAnOrdering_IsTheSpan()
+    {
+        using var context = new BandContext();
+
+        var filtered = context.Bands.Where(b => b.Score.Length == null || b.Ratio.Length == null).Select(b => b.Id).ToQueryString();
+        var ordered  = context.Bands.OrderBy(b => b.Score.Length).ThenBy(b => b.Ratio.Length).Select(b => b.Id).ToQueryString();
+
+        StringAssert.Contains(Normalize(filtered), Normalize($"WHERE {Float64Length} IS NULL OR {Float32Length} IS NULL"));
+        StringAssert.Contains(Normalize(ordered), Normalize($"ORDER BY {Float64Length}, {Float32Length}"));
+    }
+
+    private static IEnumerable<Exception> Chain(Exception? exception)
+    {
+        for (; exception is not null; exception = exception.InnerException) yield return exception;
+    }
+
+    private static string Normalize(string sql) => string.Join(' ', sql.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
+    private sealed class Band
+    {
+        public int Id { get; set; }
+
+        public Float64Range Score { get; set; } = Float64Range.Empty;
+
+        public Float32Range Ratio { get; set; } = Float32Range.Empty;
+    }
+
+    private sealed class BandContext : DbContext
+    {
+        public DbSet<Band> Bands => Set<Band>();
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+            => optionsBuilder.UseNpgsql("Host=localhost;Database=design_time", npgsql => npgsql.UseValueRanges());
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+            => modelBuilder.HasPostgresRange("float8range", "double precision").HasPostgresRange("float4range", "real");
+    }
+}

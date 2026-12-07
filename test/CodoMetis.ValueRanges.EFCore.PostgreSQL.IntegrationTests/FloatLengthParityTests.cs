@@ -1,0 +1,457 @@
+using System.Globalization;
+using System.Linq.Expressions;
+using CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests.Composition;
+using CodoMetis.ValueRanges.Oracles;
+using Microsoft.EntityFrameworkCore;
+
+namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
+
+/// <summary>
+/// <c>Length</c> on <see cref="Float64Range"/> and <see cref="Float32Range"/> runs as SQL and answers what memory
+/// answers over the loaded rows, bit for bit (#693), for every condition on the 10.3.0 parity list (#408).
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>Shapes and extremes</b> are the rows: empty, finite with each inclusiveness, unbounded on either side,
+/// <c>(,)</c>, the widest range each type holds, whose difference overflows to an infinity in memory and raises
+/// <c>value out of range: overflow</c> in PostgreSQL, the pairs on each side of that overflow (the exact difference
+/// a tie that rounds up to infinity, and one unit below it), <c>-0</c> bounds, whose difference is <c>+0</c> or
+/// <c>-0</c>, subnormal results, and a <c>float4</c> difference that is not a <see cref="float"/>.
+/// </para>
+/// <para>
+/// <b>Nullable operands and composition</b> go through <see cref="CompositionRunner.Judge"/>: a nullable column
+/// and the child of an outer join, each value in <c>Where(== null)</c>, <c>Where(!= null)</c> and a final
+/// <c>Select</c>, and each predicate built on it (a comparison with a constant, a <see cref="double"/> or
+/// <see cref="float"/> parameter, an infinity, a compound one, a coalesce) in <c>Where</c>, <c>Where(!)</c> and
+/// <c>Select</c>. The runner compares with <see cref="object.Equals(object, object)"/>, which takes <c>-0</c> for
+/// <c>0</c>, so the projection of every row is compared by bits on its own as well.
+/// </para>
+/// <para>
+/// <b>Ordering</b> is checked on its own, with NULL placed where PostgreSQL puts it
+/// (<c>docs/ranges.md#sort-ranges</c>, #359).
+/// </para>
+/// <para>
+/// <b>The bits of the difference</b> are checked over 2,000 generated ranges of each type biased to the extremes,
+/// to subnormals, to signed zeros and to neighbouring values.
+/// </para>
+/// </remarks>
+[TestClass]
+public sealed class FloatLengthParityTests
+{
+    private const string Oracle = nameof(FloatLengthParityTests);
+
+    private static readonly double P970  = Math.Pow(2, 970);
+    private static readonly double P1023 = Math.Pow(2, 1023);
+    private static readonly float  P103  = MathF.Pow(2, 103);
+    private static readonly float  P127  = MathF.Pow(2, 127);
+
+    private static readonly Float64Range[] Scores =
+    [
+        Float64Range.Empty,
+        Float64Range.CreateFinite(1, 5),
+        Float64Range.Infinite,
+        Float64Range.CreateUnboundedEnd(1),
+        Float64Range.CreateUnboundedStart(10, endInclusive: true),
+        // Infinity in memory, an overflow error from upper - lower.
+        Float64Range.CreateFinite(double.MinValue, double.MaxValue, endInclusive: true),
+        Float64Range.CreateFinite(0, double.MaxValue),
+        // The exact difference is double.MaxValue plus half its last unit, a tie that rounds up: Infinity.
+        Float64Range.CreateFinite(-P970, double.MaxValue),
+        // One unit less: double.MaxValue.
+        Float64Range.CreateFinite(-Math.BitDecrement(P970), double.MaxValue),
+        Float64Range.CreateFinite(-(P1023 - P970), P1023),
+        Float64Range.CreateFinite(-(P1023 - 2 * P970), P1023),
+        Float64Range.CreateFinite(-0.0, 0.0, endInclusive: true),
+        Float64Range.CreateFinite(0.0, -0.0, endInclusive: true),
+        Float64Range.CreateFinite(double.Epsilon, 2 * double.Epsilon),
+        Float64Range.CreateFinite(0.1, 0.3),
+        Float64Range.CreateFinite(1.5, 4, startInclusive: false, endInclusive: false),
+        Float64Range.CreateFinite(double.MinValue, -1),
+    ];
+
+    private static readonly Float32Range[] Ratios =
+    [
+        Float32Range.Empty,
+        Float32Range.CreateFinite(1, 5),
+        Float32Range.Infinite,
+        Float32Range.CreateUnboundedEnd(1),
+        Float32Range.CreateUnboundedStart(10, endInclusive: true),
+        Float32Range.CreateFinite(float.MinValue, float.MaxValue, endInclusive: true),
+        Float32Range.CreateFinite(0, float.MaxValue),
+        Float32Range.CreateFinite(-P103, float.MaxValue),
+        Float32Range.CreateFinite(-MathF.BitDecrement(P103), float.MaxValue),
+        Float32Range.CreateFinite(-(P127 - MathF.Pow(2, 103)), P127),
+        Float32Range.CreateFinite(-(P127 - MathF.Pow(2, 104)), P127),
+        Float32Range.CreateFinite(-0.0f, 0.0f, endInclusive: true),
+        Float32Range.CreateFinite(0.0f, -0.0f, endInclusive: true),
+        Float32Range.CreateFinite(float.Epsilon, 2 * float.Epsilon),
+        Float32Range.CreateFinite(0.1f, 0.3f),
+        // 16777217 is no float, so the difference rounds to 16777216.
+        Float32Range.CreateFinite(-16777215f, 1f, startInclusive: false, endInclusive: false),
+        Float32Range.CreateFinite(float.MinValue, -1),
+    ];
+
+    private static readonly int Agreed = Math.Max(Scores.Length, Ratios.Length);
+
+    [TestMethod]
+    public async Task FloatLength_InEveryQueryForm_AnswersWhatMemoryAnswers()
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await Seed();
+
+        await using var context = new LengthContext(connectionString);
+        var loaded = await context.Rows.Include(r => r.Child).AsNoTracking().OrderBy(r => r.Id).ToListAsync();
+        Assert.IsTrue(loaded.Any(r => r.MaybeScore is null) && loaded.Any(r => r.MaybeRatio is null) && loaded.Any(r => r.Child is null),
+                      "Some rows must hold a NULL column and some no child, or rule (c) is never reached.");
+        Assert.IsTrue(loaded.Any(r => r.Score.Length is double.PositiveInfinity) && loaded.Any(r => r.Ratio.Length is float.PositiveInfinity),
+                      "Some rows must overflow, or the guard is never reached.");
+
+        var failures = new List<string>();
+        foreach (var (name, lambda) in Calls())
+        {
+            var outcome = await CompositionRunner.Judge(
+                "float length", new Call(name, lambda.Body), lambda.Parameters[0], context.Rows.AsNoTracking(), loaded,
+                r => r.Id, id => $"{id} ({Describe(loaded.Single(r => r.Id == id))})", failures);
+
+            if (outcome != Outcome.Compared) failures.Add($"{name}: {outcome}, where it must run as SQL and be compared");
+        }
+
+        // By bits, which Equals is not: -0 is a different answer from 0.
+        var projected = await context.Rows.OrderBy(r => r.Id)
+                                     .Select(r => new { r.Id, Score = r.Score.Length, MaybeScore = r.MaybeScore!.Length, Ratio = r.Ratio.Length, MaybeRatio = r.MaybeRatio!.Length })
+                                     .ToListAsync();
+        foreach (var (row, server) in loaded.Zip(projected))
+        {
+            if (!Same(server.Score, row.Score.Length)) failures.Add($"Score.Length by bits, row {row.Id} {row.Score}: server {Show(server.Score)}, memory {Show(row.Score.Length)}");
+            if (!Same(server.MaybeScore, row.MaybeScore?.Length)) failures.Add($"MaybeScore.Length by bits, row {row.Id}: server {Show(server.MaybeScore)}, memory {Show(row.MaybeScore?.Length)}");
+            if (!Same(server.Ratio, row.Ratio.Length)) failures.Add($"Ratio.Length by bits, row {row.Id} {row.Ratio}: server {Show(server.Ratio)}, memory {Show(row.Ratio.Length)}");
+            if (!Same(server.MaybeRatio, row.MaybeRatio?.Length)) failures.Add($"MaybeRatio.Length by bits, row {row.Id}: server {Show(server.MaybeRatio)}, memory {Show(row.MaybeRatio?.Length)}");
+        }
+
+        Candidates.Verdict(Oracle, failures, "Length on Float64Range and Float32Range in SQL against memory over the loaded rows",
+                           method: nameof(FloatLength_InEveryQueryForm_AnswersWhatMemoryAnswers));
+    }
+
+    [TestMethod]
+    public async Task FloatLength_InAnOrdering_SortsAsMemoryDoes_WithNullWherePostgresPutsIt()
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await Seed();
+
+        await using var context = new LengthContext(connectionString);
+        var rows   = context.Rows.Where(r => r.Id <= Agreed);
+        var loaded = await rows.AsNoTracking().ToListAsync();
+
+        async Task Agree<TKey>(string label, Expression<Func<LengthRow, TKey?>> key, bool descending) where TKey : struct
+        {
+            var compiled = key.Compile();
+            var server = descending
+                ? await rows.OrderByDescending(key).ThenBy(r => r.Id).Select(r => r.Id).ToListAsync()
+                : await rows.OrderBy(key).ThenBy(r => r.Id).Select(r => r.Id).ToListAsync();
+            var memory = descending
+                ? loaded.OrderBy(r => compiled(r) is not null).ThenByDescending(compiled).ThenBy(r => r.Id).Select(r => r.Id).ToList()
+                : loaded.OrderBy(r => compiled(r) is null).ThenBy(compiled).ThenBy(r => r.Id).Select(r => r.Id).ToList();
+
+            CollectionAssert.AreEqual(memory, server, $"{label}: server {string.Join(",", server)}, memory {string.Join(",", memory)}");
+        }
+
+        await Agree("OrderBy(Score.Length)", r => r.Score.Length, descending: false);
+        await Agree("OrderByDescending(Score.Length)", r => r.Score.Length, descending: true);
+        await Agree("OrderBy(Ratio.Length)", r => r.Ratio.Length, descending: false);
+        await Agree("OrderByDescending(Ratio.Length)", r => r.Ratio.Length, descending: true);
+    }
+
+    /// <summary>
+    /// The difference of 2,000 generated ranges of each type is memory's bit for bit, <see cref="double.PositiveInfinity"/>
+    /// where it overflows, and never an error: the generator reaches the overflow, subnormal differences and
+    /// <c>-0</c>.
+    /// </summary>
+    [TestMethod]
+    public async Task FloatLength_OverGeneratedExtremes_IsMemorysDifferenceBitForBit()
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await CompositionDatabase.Create("float_length");
+        await using (var seed = new LengthContext(connectionString))
+        {
+            await seed.Database.EnsureCreatedAsync();
+            var random = new Random(693);
+            for (var i = 1; i <= 2000; i++)
+            {
+                var (a, b) = Pair(random, Double);
+                var (c, d) = Pair(random, Single);
+                seed.Rows.Add(new LengthRow
+                {
+                    Id    = i,
+                    Score = Float64Range.CreateFinite(a, b, endInclusive: true),
+                    Ratio = Float32Range.CreateFinite(c, d, endInclusive: true)
+                });
+            }
+
+            await seed.SaveChangesAsync();
+        }
+
+        await using var context = new LengthContext(connectionString);
+        var loaded = await context.Rows.AsNoTracking().ToDictionaryAsync(r => r.Id);
+        var server = await context.Rows.Select(r => new { r.Id, Score = r.Score.Length, Ratio = r.Ratio.Length }).ToListAsync();
+
+        var failures = new List<string>();
+        var (overflowed, subnormal, negativeZero) = (0, 0, 0);
+        foreach (var row in server.OrderBy(r => r.Id))
+        {
+            var (score, ratio) = (loaded[row.Id].Score.Length, loaded[row.Id].Ratio.Length);
+            if (score is double.PositiveInfinity) overflowed++;
+            if (ratio is float.PositiveInfinity) overflowed++;
+            if (score is { } s && double.IsSubnormal(s)) subnormal++;
+            if (ratio is { } q && float.IsSubnormal(q)) subnormal++;
+            if (score is { } z && double.IsNegative(z) || ratio is { } y && float.IsNegative(y)) negativeZero++;
+
+            if (!Same(row.Score, score)) failures.Add($"row {row.Id} {loaded[row.Id].Score}: server {Show(row.Score)}, memory {Show(score)}");
+            if (!Same(row.Ratio, ratio)) failures.Add($"row {row.Id} {loaded[row.Id].Ratio}: server {Show(row.Ratio)}, memory {Show(ratio)}");
+        }
+
+        Assert.AreEqual(0, failures.Count, string.Join(Environment.NewLine, failures.Take(25)));
+        Assert.IsTrue(overflowed >= 40 && subnormal >= 100 && negativeZero >= 20,
+                      $"The generator must reach the overflow, subnormal differences and -0: {overflowed} overflowed, {subnormal} subnormal, {negativeZero} -0.");
+    }
+
+    /// <summary>
+    /// A range constant at the extremes is folded when the query is planned: the arm that would raise is dropped
+    /// with the condition that is true, and the answer is memory's infinity.
+    /// </summary>
+    [TestMethod]
+    public async Task FloatLength_OfAConstantRangeThatOverflows_IsInfinity_WithoutAnError()
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await Seed();
+
+        await using var context = new LengthContext(connectionString);
+        var wide   = Float64Range.CreateFinite(double.MinValue, double.MaxValue);
+        var wide32 = Float32Range.CreateFinite(float.MinValue, float.MaxValue);
+
+        var lengths = await context.Rows.Where(r => r.Id == 2)
+                                   .Select(r => new { Score = EF.Constant(wide).Length, Ratio = EF.Constant(wide32).Length, Parameter = r.Score.Intersect(wide).Length })
+                                   .SingleAsync();
+
+        Assert.AreEqual(double.PositiveInfinity, lengths.Score);
+        Assert.AreEqual(float.PositiveInfinity, lengths.Ratio);
+        Assert.AreEqual(4d, lengths.Parameter);
+    }
+
+    /// <summary>
+    /// A row another tool wrote with a <c>NaN</c> or an infinity bound cannot be loaded, but a query that only
+    /// measures it runs in the database, and answers as PostgreSQL's own subtraction does, without an error: the
+    /// guard stops at the largest number, because <c>NaN</c> sorts above it (measured on 16 and 18, #693).
+    /// </summary>
+    [TestMethod]
+    public async Task FloatLength_OfARowNoQueryCanLoad_IsPostgresSubtraction_WithoutAnError()
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await CompositionDatabase.Create("float_length_unloadable");
+        await using var context = new LengthContext(connectionString);
+        await context.Database.EnsureCreatedAsync();
+
+        (string Literal, double Expected)[] rows =
+        [
+            ("[NaN,NaN]", double.NaN), ("[1,NaN)", double.NaN), ("[1,Infinity)", double.PositiveInfinity),
+            ("[-Infinity,1]", double.PositiveInfinity), ("[-Infinity,Infinity]", double.PositiveInfinity),
+            ("[Infinity,Infinity]", double.NaN), ("[-Infinity,-Infinity]", double.NaN)
+        ];
+        for (var i = 0; i < rows.Length; i++)
+        {
+            var (id, literal) = (i + 1, rows[i].Literal);
+            await context.Database.ExecuteSqlAsync(
+                $"""INSERT INTO "Rows" ("Id", "Score", "Ratio") VALUES ({id}, CAST({literal} AS float8range), CAST({literal} AS float4range))""");
+        }
+
+        var lengths = await context.Rows.OrderBy(r => r.Id).Select(r => new { r.Id, Score = r.Score.Length, Ratio = r.Ratio.Length }).ToListAsync();
+
+        foreach (var row in lengths)
+        {
+            var (literal, expected) = rows[row.Id - 1];
+            // NaN by IsNaN: PostgreSQL's is 7ff8…, .NET's double.NaN fff8….
+            Assert.IsTrue(double.IsNaN(expected) ? row.Score is { } s && double.IsNaN(s) : Same(row.Score, expected), $"float8range {literal}: {Show(row.Score)}, where PostgreSQL's subtraction gives {Show(expected)}");
+            Assert.IsTrue(double.IsNaN(expected) ? row.Ratio is { } q && float.IsNaN(q) : Same(row.Ratio, (float)expected), $"float4range {literal}: {Show(row.Ratio)}, where PostgreSQL's subtraction gives {Show((float)expected)}");
+        }
+    }
+
+    private static IEnumerable<(string Name, LambdaExpression Lambda)> Calls()
+    {
+        (string, LambdaExpression) Wide(string name, Expression<Func<LengthRow, double?>> lambda) => (name, lambda);
+        (string, LambdaExpression) Narrow(string name, Expression<Func<LengthRow, float?>> lambda) => (name, lambda);
+        (string, LambdaExpression) Predicate(string name, Expression<Func<LengthRow, bool>> lambda) => (name, lambda);
+
+        var (twoAndAHalf, infinity, tiny)      = (2.5, double.PositiveInfinity, 2 * double.Epsilon);
+        var (twoAndAHalfF, infinityF, nearlyF) = (2.5f, float.PositiveInfinity, 0.20000002f);
+
+        yield return Wide("r.Score.Length", r => r.Score.Length);
+        yield return Wide("r.MaybeScore.Length", r => r.MaybeScore!.Length);
+        yield return Wide("r.Child.Score.Length", r => r.Child!.Score.Length);
+        yield return Wide("r.Score.Intersect(r.MaybeScore).Length", r => r.Score.Intersect(r.MaybeScore!).Length);
+        yield return Narrow("r.Ratio.Length", r => r.Ratio.Length);
+        yield return Narrow("r.MaybeRatio.Length", r => r.MaybeRatio!.Length);
+        yield return Narrow("r.Child.Ratio.Length", r => r.Child!.Ratio.Length);
+        yield return Narrow("r.Ratio.Intersect(r.MaybeRatio).Length", r => r.Ratio.Intersect(r.MaybeRatio!).Length);
+
+        yield return Predicate("r.Score.Length > 2.5", r => r.Score.Length > 2.5);
+        yield return Predicate("r.Score.Length > @twoAndAHalf", r => r.Score.Length > twoAndAHalf);
+        yield return Predicate("r.Score.Length == double.PositiveInfinity", r => r.Score.Length == double.PositiveInfinity);
+        yield return Predicate("r.Score.Length == @infinity", r => r.Score.Length == infinity);
+        yield return Predicate("r.Score.Length >= double.MaxValue", r => r.Score.Length >= double.MaxValue);
+        yield return Predicate("r.Score.Length == 0", r => r.Score.Length == 0d);
+        yield return Predicate("r.Score.Length < @tiny", r => r.Score.Length < tiny);
+        yield return Predicate("r.Score.Length == 0.19999999999999998", r => r.Score.Length == 0.19999999999999998);
+        yield return Predicate("r.MaybeScore.Length == 4", r => r.MaybeScore!.Length == 4d);
+        yield return Predicate("r.Child.Score.Length > 0", r => r.Child!.Score.Length > 0d);
+        yield return Predicate("r.Score.Length > 2.5 && r.Score.Contains(2)", r => r.Score.Length > 2.5 && r.Score.Contains(2d));
+        yield return Predicate("r.Score.Length == null || r.Score.IsEmpty()", r => r.Score.Length == null || r.Score.IsEmpty());
+        yield return Predicate("(r.MaybeScore.Length ?? -1) > 0", r => (r.MaybeScore!.Length ?? -1d) > 0d);
+        yield return Predicate("r.Score.Length < r.MaybeScore.Length", r => r.Score.Length < r.MaybeScore!.Length);
+
+        yield return Predicate("r.Ratio.Length > 2.5f", r => r.Ratio.Length > 2.5f);
+        yield return Predicate("r.Ratio.Length > @twoAndAHalfF", r => r.Ratio.Length > twoAndAHalfF);
+        yield return Predicate("r.Ratio.Length == float.PositiveInfinity", r => r.Ratio.Length == float.PositiveInfinity);
+        yield return Predicate("r.Ratio.Length == @infinityF", r => r.Ratio.Length == infinityF);
+        yield return Predicate("r.Ratio.Length == 0.20000002f", r => r.Ratio.Length == 0.20000002f);
+        yield return Predicate("r.Ratio.Length == @nearlyF", r => r.Ratio.Length == nearlyF);
+        yield return Predicate("r.Ratio.Length == 16777216f", r => r.Ratio.Length == 16777216f);
+        yield return Predicate("r.Ratio.Length >= float.MaxValue", r => r.Ratio.Length >= float.MaxValue);
+        yield return Predicate("r.MaybeRatio.Length == 0", r => r.MaybeRatio!.Length == 0f);
+        yield return Predicate("r.Child.Ratio.Length > 0", r => r.Child!.Ratio.Length > 0f);
+        yield return Predicate("r.Ratio.Length > 2.5f && r.Ratio.Contains(2f)", r => r.Ratio.Length > 2.5f && r.Ratio.Contains(2f));
+        yield return Predicate("r.Ratio.Length == null || r.Ratio.IsEmpty()", r => r.Ratio.Length == null || r.Ratio.IsEmpty());
+        yield return Predicate("(r.MaybeRatio.Length ?? -1) > 0", r => (r.MaybeRatio!.Length ?? -1f) > 0f);
+        yield return Predicate("r.Ratio.Length < r.MaybeRatio.Length", r => r.Ratio.Length < r.MaybeRatio!.Length);
+    }
+
+    private static bool Same(double? left, double? right)
+        => left is null ? right is null : right is not null && BitConverter.DoubleToInt64Bits(left.Value) == BitConverter.DoubleToInt64Bits(right.Value);
+
+    private static bool Same(float? left, float? right)
+        => left is null ? right is null : right is not null && BitConverter.SingleToInt32Bits(left.Value) == BitConverter.SingleToInt32Bits(right.Value);
+
+    private static string Show(double? value)
+        => value is { } v ? $"{v.ToString("R", CultureInfo.InvariantCulture)} ({BitConverter.DoubleToInt64Bits(v):x16})" : "NULL";
+
+    private static string Show(float? value)
+        => value is { } v ? $"{v.ToString("R", CultureInfo.InvariantCulture)} ({BitConverter.SingleToInt32Bits(v):x8})" : "NULL";
+
+    /// <summary>
+    /// Two bounds in order, by <c>CompareTo</c>, which takes <c>-0</c> for <c>0</c>, so a pair of zeros keeps the order
+    /// it was drawn in and <c>[0, -0]</c> measures <c>-0</c>: the next value up, the negation (across zero, where a large
+    /// pair overflows), or another draw.
+    /// </summary>
+    private static (T, T) Pair<T>(Random random, Func<Random, T> one) where T : System.Numerics.IFloatingPointIeee754<T>
+    {
+        var a = one(random);
+        var b = random.Next(4) switch
+        {
+            0 => T.BitIncrement(a),
+            1 => -a,
+            _ => one(random)
+        };
+        if (!T.IsFinite(b)) b = a;
+        return a.CompareTo(b) <= 0 ? (a, b) : (b, a);
+    }
+
+    /// <summary>A finite double of either sign: any bits, near the largest, subnormal, a power of two near the top, a zero, or anywhere.</summary>
+    private static double Double(Random random)
+    {
+        var sign = random.Next(2) == 0 ? 1.0 : -1.0;
+        return random.Next(6) switch
+        {
+            0 => sign * BitConverter.Int64BitsToDouble(random.NextInt64(0, 0x7FEFFFFFFFFFFFFF + 1L)),
+            1 => sign * BitConverter.Int64BitsToDouble(0x7FEFFFFFFFFFFFFF - random.NextInt64(0, 1L << 54)),
+            2 => sign * BitConverter.Int64BitsToDouble(random.NextInt64(0, 0x0020000000000000)),
+            3 => sign * Math.Pow(2, random.Next(1015, 1024)) * (1 - random.NextDouble() * 1e-10),
+            4 => sign * 0.0,
+            _ => (random.NextDouble() - 0.5) * Math.Pow(10, random.Next(-320, 309))
+        };
+    }
+
+    /// <summary>The same for a float.</summary>
+    private static float Single(Random random)
+    {
+        var sign = random.Next(2) == 0 ? 1f : -1f;
+        return random.Next(6) switch
+        {
+            0 => sign * BitConverter.Int32BitsToSingle(random.Next(0, 0x7F7FFFFF + 1)),
+            1 => sign * BitConverter.Int32BitsToSingle(0x7F7FFFFF - random.Next(0, 1 << 25)),
+            2 => sign * BitConverter.Int32BitsToSingle(random.Next(0, 0x01000000)),
+            3 => sign * MathF.Pow(2, random.Next(120, 128)) * (1 - (float)random.NextDouble() * 1e-5f),
+            4 => sign * 0f,
+            _ => (float)((random.NextDouble() - 0.5) * Math.Pow(10, random.Next(-45, 39)))
+        };
+    }
+
+    private static string Describe(LengthRow row) =>
+        $"Score {row.Score}, MaybeScore {row.MaybeScore?.ToString() ?? "NULL"}, Ratio {row.Ratio}, MaybeRatio {row.MaybeRatio?.ToString() ?? "NULL"}, "
+      + (row.Child is { } child ? $"child {child.Score} / {child.Ratio}" : "no child");
+
+    /// <summary>A database of its own: one row per extreme, a NULL column every third row, a child every other row.</summary>
+    private static async Task<string> Seed()
+    {
+        var connectionString = await CompositionDatabase.Create("float_length");
+        await using var seed = new LengthContext(connectionString);
+        await seed.Database.EnsureCreatedAsync();
+
+        for (var i = 0; i < Agreed; i++)
+        {
+            seed.Rows.Add(new LengthRow
+            {
+                Id         = i + 1,
+                Score      = Scores[i % Scores.Length],
+                MaybeScore = i % 3 == 0 ? null : Scores[(i + 1) % Scores.Length],
+                Ratio      = Ratios[i % Ratios.Length],
+                MaybeRatio = i % 3 == 1 ? null : Ratios[(i + 2) % Ratios.Length],
+                Child      = i % 2 == 0 ? new LengthChild { Id = 100 + i, Score = Scores[(i + 3) % Scores.Length], Ratio = Ratios[(i + 4) % Ratios.Length] } : null
+            });
+        }
+
+        await seed.SaveChangesAsync();
+        return connectionString;
+    }
+
+    public sealed class LengthRow
+    {
+        public int Id { get; set; }
+
+        public Float64Range Score { get; set; } = Float64Range.Empty;
+
+        public Float64Range? MaybeScore { get; set; }
+
+        public Float32Range Ratio { get; set; } = Float32Range.Empty;
+
+        public Float32Range? MaybeRatio { get; set; }
+
+        public LengthChild? Child { get; set; }
+    }
+
+    public sealed class LengthChild
+    {
+        public int Id { get; set; }
+
+        public int ParentId { get; set; }
+
+        public Float64Range Score { get; set; } = Float64Range.Empty;
+
+        public Float32Range Ratio { get; set; } = Float32Range.Empty;
+    }
+
+    private sealed class LengthContext(string connectionString) : DbContext
+    {
+        public DbSet<LengthRow> Rows => Set<LengthRow>();
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+            => optionsBuilder.UseNpgsql(
+                connectionString,
+                npgsql => npgsql.UseValueRanges().ConfigureDataSource(dataSource => dataSource.EnableUnmappedTypes()));
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.HasPostgresRange("float8range", "double precision").HasPostgresRange("float4range", "real");
+            modelBuilder.Entity<LengthRow>().Property(r => r.Id).ValueGeneratedNever();
+            modelBuilder.Entity<LengthChild>().Property(c => c.Id).ValueGeneratedNever();
+            modelBuilder.Entity<LengthRow>().HasOne(r => r.Child).WithOne().HasForeignKey<LengthChild>(c => c.ParentId);
+        }
+    }
+}

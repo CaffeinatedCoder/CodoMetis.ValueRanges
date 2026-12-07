@@ -80,9 +80,19 @@
     "reason": "docs/efcore.md#what-runs-where: the months between the bounds of the month-aligned daterange, counted by age() over them as timestamps, 0 for the empty range and NULL at -infinity, where the exclusive end passes 9999-12-01 and where a bound is not the first day of a month, a row memory refuses to load (#691)"
   },
   {
-    "members": "*Range.Length",
+    "members": "Float64Range.Length",
+    "support": "server",
+    "reason": "docs/efcore.md#what-runs-where: upper(x) - lower(x) in float8, 0 for the empty range and Infinity where the difference overflows, which PostgreSQL raises as an error, as in memory (#693)"
+  },
+  {
+    "members": "Float32Range.Length",
+    "support": "server",
+    "reason": "docs/efcore.md#what-runs-where: upper(x) - lower(x) in real, 0 for the empty range and Infinity where the difference overflows, which PostgreSQL raises as an error, as in memory (#693)"
+  },
+  {
+    "members": "LocalDateTimeRange.Length",
     "support": "client",
-    "reason": "docs/efcore.md#what-runs-where: not translated on the floats and LocalDateTimeRange (#661). A float difference that overflows fails where memory returns infinity, and a LocalDateTimeRange measures a Period in calendar units"
+    "reason": "docs/efcore.md#what-runs-where: the one Length not translated (#661). A LocalDateTimeRange measures a Period in calendar units, which upper(x) - lower(x), an interval of days and time, is not"
   },
   {
     "members": "*Range.Values(*",
