@@ -61,6 +61,14 @@ updates:
       # The ASP.NET Core packages version with the shared framework: 11.x needs net11.0.
       - dependency-name: "Microsoft.AspNetCore*"
         update-types: [ "version-update:semver-major" ]
+      # Two more follow the .NET major. Swashbuckle 11.x needs Microsoft.OpenApi 3, where
+      # Microsoft.AspNetCore.OpenApi 10 needs 2, so the release/10.x group could not restore (NU1107,
+      # #666). A Microsoft.Extensions package at 11.x in a test project lifts the ones EF Core 10
+      # runs on. Move either by hand, with the framework.
+      - dependency-name: "Swashbuckle.AspNetCore*"
+        update-types: [ "version-update:semver-major" ]
+      - dependency-name: "Microsoft.Extensions.*"
+        update-types: [ "version-update:semver-major" ]
       # Reached only through the Microsoft.EntityFrameworkCore.Design reference of two test projects
       # (-> Microsoft.Build.Tasks.Core, Microsoft.CodeAnalysis.Workspaces.MSBuild): the EF Core tests,
       # for MigrationScaffoldTests, and the integration tests, for CompiledModelJsonTests (#43).
@@ -89,6 +97,14 @@ updates:
       - dependency-name: "NodaTime"
       # The ASP.NET Core packages version with the shared framework: 11.x needs net11.0.
       - dependency-name: "Microsoft.AspNetCore*"
+        update-types: [ "version-update:semver-major" ]
+      # Two more follow the .NET major. Swashbuckle 11.x needs Microsoft.OpenApi 3, where
+      # Microsoft.AspNetCore.OpenApi 10 needs 2, so the release/10.x group could not restore (NU1107,
+      # #666). A Microsoft.Extensions package at 11.x in a test project lifts the ones EF Core 10
+      # runs on. Move either by hand, with the framework.
+      - dependency-name: "Swashbuckle.AspNetCore*"
+        update-types: [ "version-update:semver-major" ]
+      - dependency-name: "Microsoft.Extensions.*"
         update-types: [ "version-update:semver-major" ]
       # Reached only through the Microsoft.EntityFrameworkCore.Design reference of two test projects
       # (-> Microsoft.Build.Tasks.Core, Microsoft.CodeAnalysis.Workspaces.MSBuild): the EF Core tests,
