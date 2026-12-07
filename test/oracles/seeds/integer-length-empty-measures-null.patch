@@ -3,15 +3,15 @@ Oracles: IntegerLengthParityTests
 Fails: every Seats.Length and Tickets.Length call on the empty rows: server NULL, rule (c) 0
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
-index 56d00b9..ff6a852 100644
+index 64cd889..392b4cf 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
-@@ -65,7 +65,7 @@ internal sealed class ValueRangesMemberTranslator(
-             nullable: true,
-             argumentsPropagateNullability: [true],
-             typeof(bool));
--        var zero = sqlExpressionFactory.Constant(0L, typeof(long?), bigint);
-+        var zero = sqlExpressionFactory.Constant(null, typeof(long?), bigint);
+@@ -85,7 +85,7 @@ internal sealed class ValueRangesMemberTranslator(
+         if (rangeType == typeof(DecimalRange)) return DecimalLength(isEmpty, Bound("lower"), Bound("upper"));
  
-         if (!overInt64)
+         var bigint = typeMappingSource.FindMapping(typeof(long))!;
+-        var zero   = sqlExpressionFactory.Constant(0L, typeof(long?), bigint);
++        var zero   = sqlExpressionFactory.Constant(null, typeof(long?), bigint);
+ 
+         if (rangeType == typeof(Int32Range))
          {

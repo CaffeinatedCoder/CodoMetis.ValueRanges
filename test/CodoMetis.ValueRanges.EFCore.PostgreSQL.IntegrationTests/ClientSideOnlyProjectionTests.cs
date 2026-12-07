@@ -44,8 +44,9 @@ public class ClientSideOnlyProjectionTests
             .Where(r => r.Id == Id)
             .Select(r => new
             {
-                // Length on Int32Range and Int64Range translates (#405); on the other range types it stays in memory.
-                r.Price.Length,
+                // Length translates on Int32Range and Int64Range (#405) and on TimeRange and DecimalRange (#669); on
+                // the other range types it stays in memory (#661).
+                r.Period.Length,
                 Values   = r.Seats.Values().ToList(),
                 // Clamp translates on every range type (#406, #486); its one in-memory case, a value whose time zone
                 // differs from the range's, is ClampDomainParityTests' (DateTimeRange_OfATimestamptzValue_…).
@@ -61,7 +62,7 @@ public class ClientSideOnlyProjectionTests
             })
             .SingleAsync();
 
-        Assert.AreEqual(row.Price.Length, server.Length, "Length");
+        Assert.AreEqual(row.Period.Length, server.Length, "Length");
         CollectionAssert.AreEqual(row.Seats.Values().ToList(), server.Values, "Values()");
         Assert.AreEqual(row.Seats.Shift(10), server.Shifted, "Shift");
         Assert.AreEqual(row.Seats.Expand(-1), server.Expanded, "Expand");

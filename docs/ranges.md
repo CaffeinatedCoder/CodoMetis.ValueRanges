@@ -313,8 +313,8 @@ Good to know:
   keep in place ([Move or widen a range](#move-or-widen-a-range)). A `TimeRange` and the numeric
   ranges have no such bound. Before 11.0.0, `Length` measured to the extreme
   ([Migration](migration.md#check-length-on-a-range-that-reaches-an-infinity)).
-- **`Length` runs as SQL on `Int32Range` and `Int64Range`.** On the other range types it runs in
-  memory ([What runs where](efcore.md#what-runs-where)).
+- **`Length` runs as SQL on `Int32Range`, `Int64Range`, `TimeRange` and `DecimalRange`.** On the
+  other range types it runs in memory ([What runs where](efcore.md#what-runs-where)).
 
 ### List the values of a discrete range
 
