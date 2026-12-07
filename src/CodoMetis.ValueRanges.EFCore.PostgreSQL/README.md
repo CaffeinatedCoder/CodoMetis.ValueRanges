@@ -192,7 +192,7 @@ table. In the final `Select`, EF Core computes them in memory after it loads the
 
 | Operation | Why |
 |---|---|
-| `Length` on the date and floating-point ranges, `LocalDateRange`, `LocalDateTimeRange` and `YearMonthRange` | not translated: at a bound of `infinity` PostgreSQL fails, where memory returns `null`, and a `LocalDateTimeRange` measures a `Period` in calendar units |
+| `Length` on the floating-point ranges, `LocalDateTimeRange` and `YearMonthRange` | not translated: at a bound of `infinity` PostgreSQL fails, where memory returns `null`, and a `LocalDateTimeRange` measures a `Period` in calendar units |
 | `Values()` and `Values(step)` on a discrete range, `Split` on any range | not translated: each would be `generate_series` collected into an array |
 | `Shift`, `Expand` on any range | not translated: rebuilding the range from `lower(x) + d` answers differently for the empty range, `time` past midnight and a bound moved past the last date .NET holds |
 | `LocalDateRange.Month`, `Quarter`, `Year` and `IsoWeek`, and `YearMonthRange.Quarter` and `Year`, with an argument read from a column | not translated: PostgreSQL has no dates before 4714-11-24 BC, so the month and the year that hold its first day have no start, with Npgsql's infinity conversions on or off. Built from values your code passes in, the range is sent as one constant, so comparing a column against a month runs as SQL. On `DateRange` they run as SQL |

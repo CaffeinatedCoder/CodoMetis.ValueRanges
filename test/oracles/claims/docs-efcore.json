@@ -1538,6 +1538,40 @@
     ]
   },
   {
+    "id": "E99-date-length-null-at-the-loaded-extremes",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "So `[0001-01-01,x)`, `[0001-01-02,x)` and `[x,9999-12-31)` measure `null` in both, also with Npgsql's infinity conversions off.",
+    "claim": "A daterange written by SQL with the finite start 0001-01-01 or 0001-01-02 or the finite exclusive end 9999-12-31 loads as a DateRange that measures null in memory and NULL in SQL, and (-infinity,x) and [x,infinity) the same, with Npgsql's infinity conversions on and off; a LocalDateRange from 0001-01-01, 0001-01-02 or 4714 BC is measured in both.",
+    "oracle": "differential",
+    "surfaces": [
+      "DateRange.Length",
+      "LocalDateRange.Length"
+    ],
+    "heldBy": [
+      "DateLengthParityTests",
+      "DateLengthInfinityDisabledTests"
+    ]
+  },
+  {
+    "id": "E99-date-length-runs-as-sql",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "**`Length` on `DateRange` and `LocalDateRange` counts days in the database as it does in memory.** `[2026-01-01,2026-01-31]` measures 31 days. The empty range measures 0, and a range unbounded on either side `null`.",
+    "claim": "DateRange.Length and LocalDateRange.Length run as SQL (0 for isempty, NULL unless the lower bound is measured from and the exclusive upper bound is at most 9999-12-30, else upper - lower as an integer) and match memory on PostgreSQL 16 and 18 over every shape and inclusiveness, an infinity or -infinity bound on either side, a point at each infinity, the widest measured ranges, a NULL column and a missing outer-join child, in a filter, its negation, a null test, a compound predicate, an ordering and a final projection, with and without the NodaTime package; and with Npgsql's infinity conversions off at the finite extremes.",
+    "oracle": "differential",
+    "surfaces": [
+      "DateRange.Length",
+      "LocalDateRange.Length",
+      "ValueRangesMemberTranslatorPlugin.Translators"
+    ],
+    "heldBy": [
+      "DateLengthTranslationTests",
+      "NodaLengthTranslationTests",
+      "DateLengthParityTests",
+      "DateLengthInfinityDisabledTests",
+      "TranslationSupportProbeTests"
+    ]
+  },
+  {
     "id": "E99-decimal-length-rounds-as-decimal",
     "source": "docs/efcore.md#what-runs-where",
     "quote": "The query rounds it as .NET does, so `[0.1,79228162514264337593543950335]` measures `79228162514264337593543950335` in both. Where the subtraction overflows in .NET, as it does for `[decimal.MinValue,decimal.MaxValue]`, `Length` is `null` in both.",

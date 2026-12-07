@@ -4,14 +4,14 @@ Fails: every Local, Offset and Window Length call: PostgreSQL 16 raises 22008 ca
 History: the guard #661 measured as wrong before #684 was written
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
-index 64fdc30..853f783 100644
+index e990938..abee4ff 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
-@@ -219,7 +219,9 @@ internal sealed class ValueRangesMemberTranslator(
+@@ -229,7 +229,9 @@ internal sealed class ValueRangesMemberTranslator(
                      sqlExpressionFactory.Function("isempty", [range], nullable: true, argumentsPropagateNullability: [true], typeof(bool)),
                      sqlExpressionFactory.Constant(Activator.CreateInstance(length.ResultClrType), result, interval)),
                  new CaseWhenClause(
--                    sqlExpressionFactory.AndAlso(lowerMeasured, IsFinite(upper)),
+-                    sqlExpressionFactory.AndAlso(lowerMeasured, upperMeasured),
 +                    sqlExpressionFactory.AndAlso(
 +                        sqlExpressionFactory.Not(sqlExpressionFactory.Function("lower_inf", [range], nullable: true, argumentsPropagateNullability: [true], typeof(bool))),
 +                        sqlExpressionFactory.Not(sqlExpressionFactory.Function("upper_inf", [range], nullable: true, argumentsPropagateNullability: [true], typeof(bool)))),

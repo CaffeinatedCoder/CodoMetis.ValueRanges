@@ -555,6 +555,24 @@
     ]
   },
   {
+    "class": "DateLengthParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "memory over the loaded rows (NullRule), for Length on DateRange and LocalDateRange over every shape, an infinity or -infinity bound on either side, the first two and the last two days, a start in 4714 BC, a NULL column and a missing outer-join child, in a filter, its negation, a null test, a compound predicate, an ordering and a final projection, with and without the NodaTime package",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
+    "class": "DateLengthInfinityDisabledTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTests",
+    "kind": "differential",
+    "against": "memory over the loaded rows, for Length on the date ranges at the finite extremes with Npgsql.DisableDateTimeInfinityConversions set",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
     "class": "TranslationSupportProbeTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
     "kind": "differential",
