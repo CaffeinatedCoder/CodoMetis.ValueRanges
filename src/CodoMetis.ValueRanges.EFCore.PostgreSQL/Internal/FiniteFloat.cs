@@ -28,4 +28,18 @@ internal static class FiniteFloat
                      $"float4range, float4multirange and real[] operands are finite numbers only; got {value.ToString(CultureInfo.InvariantCulture)}. "
                    + "Float32Range and Float32Set hold no NaN or infinity, so no query over them can be answered for one.",
                      nameof(value));
+
+    /// <summary>
+    /// The guard of a value a float range's <c>Length</c> is compared with (#693): an infinity is a length memory
+    /// answers, where the difference overflows, but <c>NaN</c> is none, and PostgreSQL sorts it above every number
+    /// where .NET's operators answer <see langword="false"/>, so <c>Length &lt; NaN</c> would hold on the server
+    /// for every row.
+    /// </summary>
+    internal static T RequireNumber<T>(T value) where T : System.Numerics.IFloatingPointIeee754<T>
+        => !T.IsNaN(value)
+               ? value
+               : throw new ArgumentException(
+                     $"A {(typeof(T) == typeof(float) ? "Float32Range" : "Float64Range")}.Length is compared with a number or an infinity only; got NaN. "
+                   + "PostgreSQL sorts NaN above every number, where .NET answers false for every comparison with it.",
+                     nameof(value));
 }

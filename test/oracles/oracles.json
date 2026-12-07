@@ -537,6 +537,15 @@
     ]
   },
   {
+    "class": "FloatLengthParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "memory over the loaded rows (NullRule), bit for bit, for Length on Float64Range and Float32Range over every shape, the widest ranges, whose difference overflows to Infinity, the pairs on each side of that overflow, -0 bounds, subnormal and inexact float4 differences, a NULL column and a missing outer-join child, in a filter, its negation, a null test, a comparison with a constant, a parameter and an infinity, a compound predicate, an ordering and a final projection; and IEEE subtraction itself over 2,000 generated ranges of each type biased to the extremes",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
     "class": "TimestampLengthParityTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
     "kind": "differential",

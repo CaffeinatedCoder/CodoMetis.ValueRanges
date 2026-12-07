@@ -1,6 +1,8 @@
 using System.Linq.Expressions;
+using System.Numerics;
 using System.Reflection;
 using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
+using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Storage;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Query;
@@ -13,7 +15,8 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// Translates <c>Length</c> on <see cref="Int32Range"/> and <see cref="Int64Range"/>, the number of
 /// integers the range holds (#405), on <see cref="TimeRange"/> and <see cref="DecimalRange"/>, the span
 /// between the bounds (#669), on the timestamp ranges, the time elapsed between the bounds (#684), and on the date
-/// ranges, the days they cover (#689), and on the month range, the months it covers (#691), to SQL that answers what memory answers, and <c>Count</c> on a range set, the
+/// ranges, the days they cover (#689), on the month range, the months it covers (#691), and on the float ranges, the
+/// IEEE difference of the bounds (#693), to SQL that answers what memory answers, and <c>Count</c> on a range set, the
 /// number of ranges it holds (#484, <see cref="MultirangeCount"/>).
 /// </summary>
 /// <remarks>
@@ -46,7 +49,11 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// (#691, <see cref="ElapsedLength.InMonths"/>).
 /// </para>
 /// <para>
-/// <c>Length</c> on every other range type runs in memory (<c>docs/efcore.md#what-runs-where</c>, #661). The
+/// A <c>float8range</c> and a <c>float4range</c> are continuous too, and their subtraction is IEEE's, as in memory;
+/// only where it overflows does PostgreSQL raise where memory answers an infinity (<see cref="FloatLength{T}"/>).
+/// </para>
+/// <para>
+/// <c>Length</c> on <c>LocalDateTimeRange</c> runs in memory (<c>docs/efcore.md#what-runs-where</c>, #661). The
 /// members are matched by identity, and the range is mapped from the type that declares the member, so a
 /// <c>Length</c> on another type is never taken for one of these (#295).
 /// </para>
@@ -62,8 +69,26 @@ internal sealed class ValueRangesMemberTranslator(
         (typeof(Int32Range).GetProperty(nameof(Int32Range.Length))!, typeof(Int32Range)),
         (typeof(Int64Range).GetProperty(nameof(Int64Range.Length))!, typeof(Int64Range)),
         (typeof(TimeRange).GetProperty(nameof(TimeRange.Length))!, typeof(TimeRange)),
-        (typeof(DecimalRange).GetProperty(nameof(DecimalRange.Length))!, typeof(DecimalRange))
+        (typeof(DecimalRange).GetProperty(nameof(DecimalRange.Length))!, typeof(DecimalRange)),
+        (typeof(Float64Range).GetProperty(nameof(Float64Range.Length))!, typeof(Float64Range)),
+        (typeof(Float32Range).GetProperty(nameof(Float32Range.Length))!, typeof(Float32Range))
     ];
+
+    /// <summary>
+    /// The mapping of a float range's length and of every constant and value it meets (#693): a typed literal with
+    /// the text <c>float8out</c> prints (Npgsql writes <c>0.1</c>, which PostgreSQL reads as a <c>numeric</c> and
+    /// compares with a <c>real</c> in <c>float8</c>, so <c>'0.1'::real = 0.1</c> is false), <c>'Infinity'</c> for the
+    /// infinity memory answers on overflow, and <c>NaN</c> refused (<see cref="FiniteFloat.RequireNumber{T}"/>).
+    /// </summary>
+    private static readonly RelationalTypeMapping Float64Length =
+        new RangeElementTypeMapping<Float64Range, double>("double precision", FiniteFloat.RequireNumber, Infinity);
+
+    /// <inheritdoc cref="Float64Length" />
+    private static readonly RelationalTypeMapping Float32Length =
+        new RangeElementTypeMapping<Float32Range, float>("real", FiniteFloat.RequireNumber, Infinity);
+
+    private static string? Infinity<T>(T value) where T : IFloatingPointIeee754<T>
+        => T.IsPositiveInfinity(value) ? "Infinity" : T.IsNegativeInfinity(value) ? "-Infinity" : null;
 
     /// <inheritdoc />
     public SqlExpression? Translate(
@@ -94,6 +119,10 @@ internal sealed class ValueRangesMemberTranslator(
 
         if (rangeType == typeof(TimeRange)) return TimeLength(isEmpty, Bound("lower"), Bound("upper"));
         if (rangeType == typeof(DecimalRange)) return DecimalLength(isEmpty, Bound("lower"), Bound("upper"));
+        if (rangeType == typeof(Float64Range))
+            return FloatLength<double>(isEmpty, Bound("lower"), Bound("upper"), Float64Length);
+        if (rangeType == typeof(Float32Range))
+            return FloatLength<float>(isEmpty, Bound("lower"), Bound("upper"), Float32Length);
 
         var bigint = typeMappingSource.FindMapping(typeof(long))!;
         var zero   = sqlExpressionFactory.Constant(0L, typeof(long?), bigint);
@@ -393,6 +422,91 @@ internal sealed class ValueRangesMemberTranslator(
                         Numeric("trunc", difference, fractionDigits))
                 ],
                 Numeric("round", difference, fractionDigits));
+    }
+
+    /// <summary>
+    /// The span of a <c>float8range</c> or <c>float4range</c> as IEEE subtraction gives it in memory:
+    /// <c>upper(x) - lower(x)</c>, and <c>Infinity</c> where that difference overflows, which PostgreSQL raises
+    /// as an error (#693).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// PostgreSQL subtracts <c>float8</c> and <c>float4</c> as IEEE doubles and singles, rounded to nearest even,
+    /// as .NET does: the answers agreed bit for bit with memory's over a hundred thousand pairs on 16 and 18,
+    /// <c>-0</c> bounds, subnormal results and <c>float4</c> differences that are not a <see cref="float"/>
+    /// included. Only where the rounded difference is infinite does PostgreSQL raise
+    /// <c>22003: value out of range: overflow</c>, where memory answers <see cref="double.PositiveInfinity"/>
+    /// (<c>[double.MinValue, double.MaxValue]</c>). So the SQL answers <c>Infinity</c> there first:
+    /// </para>
+    /// <code>
+    /// CASE WHEN isempty(x) THEN 0
+    ///      WHEN greatest(upper(x), 1) * 0.5 - least(lower(x), -1) * 0.5 &gt;= 2^1023
+    ///       AND greatest(upper(x), 1) * 0.5 - least(lower(x), -1) * 0.5 &lt;= 1.7976931348623157e+308 THEN 'Infinity'
+    ///      ELSE upper(x) - lower(x)
+    /// END
+    /// </code>
+    /// <para>
+    /// with <c>2^127</c> and <see cref="float.MaxValue"/> for a <c>float4range</c>, every constant typed as the
+    /// element. The difference overflows when the exact one is at least <see cref="double.MaxValue"/> plus half its
+    /// last unit, a tie that rounds up; half of it is <c>2^1023</c> less a quarter unit, and the half-difference
+    /// rounds to <c>2^1023</c> or more exactly when the whole one rounds to infinity. Halving a bound at least 1 in
+    /// size is exact, and the sum of two halves cannot overflow. A bound below 1 in size is not halved, because
+    /// <c>5e-324 * 0.5</c> raises <c>underflow</c>; a pair that close to zero cannot overflow anyway, and
+    /// <c>greatest</c> and <c>least</c> replace it with 1 and -1, which keeps the half-difference below the
+    /// threshold. They ignore NULL too, so an absent bound leaves the condition false and the last arm NULL,
+    /// as memory's <see langword="null"/> for an unbounded range; a NULL range is NULL (rule (c)), and the empty
+    /// range measures 0, where <c>upper(x) - lower(x)</c> is NULL.
+    /// </para>
+    /// <para>
+    /// The upper end of the test leaves a row another tool wrote with a <c>NaN</c> or an infinity bound, which no
+    /// query can load, to PostgreSQL's own subtraction, which does not raise for one: <c>NaN</c> sorts above every
+    /// number there, so it would pass the lower end alone. A constant range is folded when the query is planned,
+    /// and the arm that would raise is dropped then (measured on 16 and 18).
+    /// </para>
+    /// <para>
+    /// The length, its constants and a value it is compared with take <see cref="Float64Length"/> or
+    /// <see cref="Float32Length"/>: typed literals, so a <c>float4range</c> is measured and compared in <c>real</c>,
+    /// an infinity binds, and <c>NaN</c> is refused.
+    /// </para>
+    /// </remarks>
+    private SqlExpression FloatLength<T>(
+        SqlExpression         isEmpty,
+        SqlExpression         lower,
+        SqlExpression         upper,
+        RelationalTypeMapping length
+    ) where T : struct, IFloatingPointIeee754<T>, IMinMaxValue<T>
+    {
+        var type      = typeof(T?);
+        var half      = T.One / (T.One + T.One);
+        // 2^1023 or 2^127: the power of two just above half the largest value.
+        var threshold = T.BitIncrement(T.MaxValue * half);
+        var halves    = sqlExpressionFactory.Subtract(
+            sqlExpressionFactory.Multiply(Extreme("greatest", upper, T.One), Number(half), length),
+            sqlExpressionFactory.Multiply(Extreme("least", lower, -T.One), Number(half), length),
+            length);
+
+        return sqlExpressionFactory.Case(
+            [
+                new CaseWhenClause(isEmpty, Number(T.Zero)),
+                new CaseWhenClause(
+                    sqlExpressionFactory.AndAlso(
+                        sqlExpressionFactory.GreaterThanOrEqual(halves, Number(threshold)),
+                        sqlExpressionFactory.LessThanOrEqual(halves, Number(T.MaxValue))),
+                    Number(T.PositiveInfinity))
+            ],
+            sqlExpressionFactory.Subtract(upper, lower, length));
+
+        SqlExpression Number(T value) => sqlExpressionFactory.Constant(value, type, length);
+
+        // greatest(bound, 1) or least(bound, -1): NULL only where the bound is, which it ignores.
+        SqlExpression Extreme(string name, SqlExpression bound, T value)
+            => sqlExpressionFactory.Function(
+                name,
+                [bound, Number(value)],
+                nullable: true,
+                argumentsPropagateNullability: [false, false],
+                type,
+                length);
     }
 
     /// <summary>
