@@ -153,6 +153,33 @@ public class NodaTimeShiftExpandTests
     }
 
     /// <summary>
+    /// The lower side mirrors the upper one (#664). A column holding <c>(-infinity,x)</c> loads as
+    /// starting the day after <see cref="LocalDate.MinIsoValue"/>, and that start stands for
+    /// <c>-infinity</c>: it stays where it is. Until #664 it moved as a date, and a move down threw,
+    /// because the start would have landed on the minimum. A finite start moved onto that day throws
+    /// (#260), and one step short of it moves and comes back.
+    /// </summary>
+    [TestMethod]
+    public void LocalDateRange_AStartThatStandsForAnExclusiveMinusInfinity_Stays()
+    {
+        var first             = LocalDate.MinIsoValue.PlusDays(1);
+        var fromMinusInfinity = LocalDateRange.CreateFinite(first, new LocalDate(2026, 6, 1));
+
+        Assert.AreEqual(LocalDateRange.CreateFinite(first, new LocalDate(2026, 6, 8)), fromMinusInfinity.Shift(Period.FromDays(7)));
+        Assert.AreEqual(LocalDateRange.CreateFinite(first, new LocalDate(2026, 5, 31)), fromMinusInfinity.Shift(Period.FromDays(-1)));
+        Assert.AreEqual(fromMinusInfinity, fromMinusInfinity.Shift(Period.FromMonths(1)).Shift(Period.FromMonths(-1)));
+        Assert.AreEqual(LocalDateRange.CreateFinite(first, new LocalDate(2026, 6, 2)), fromMinusInfinity.Expand(Period.FromDays(1)));
+
+        var firstDate = first.PlusDays(1);
+        Assert.ThrowsExactly<OverflowException>(() => LocalDateRange.CreateFinite(firstDate, new LocalDate(2026, 6, 1)).Shift(Period.FromDays(-1)),
+                                                "the start would land on the day that stands for (-infinity");
+        Assert.ThrowsExactly<OverflowException>(() => LocalDateRange.CreateFinite(firstDate, new LocalDate(2026, 6, 1)).Expand(Period.FromDays(1)));
+
+        var dates = LocalDateRange.CreateFinite(firstDate.PlusDays(1), firstDate.PlusDays(2));
+        Assert.AreEqual(dates, dates.Shift(Period.FromDays(-1)).Shift(Period.FromDays(1)));
+    }
+
+    /// <summary>
     /// A month or year shift of a short range ending on the 28th to 31st can be <c>Empty</c>: the start
     /// and the day after the end clip separately and can meet. That is PostgreSQL's answer for the
     /// <c>daterange</c> and <c>LocalDateTimeRange</c>'s for the same days, and the maintainer kept it (#259).

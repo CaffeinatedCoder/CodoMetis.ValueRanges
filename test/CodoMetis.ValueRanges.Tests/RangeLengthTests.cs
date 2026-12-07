@@ -179,12 +179,32 @@ public class RangeLengthTests
         Assert.IsNull(DateRange.Year(9999).Length, "a calendar range that reaches the last day");
     }
 
-    /// <summary>The rule is exact: the last end and the first start that are dates still count. Holds with or without #662.</summary>
+    /// <summary>
+    /// The lower side mirrors the upper one (#664). A column holding <c>(-infinity,x)</c> loads as
+    /// <c>[0001-01-02,x-1]</c>, so as a start the day after the minimum stands for <c>-infinity</c>,
+    /// as the day before the maximum stands for <c>infinity</c> as an end. Until #664 such a range
+    /// measured from 0001-01-02.
+    /// </summary>
+    [TestMethod]
+    public void Date_StartThatStandsForAnExclusiveMinusInfinity_MeasuresNull()
+    {
+        var fromMinusInfinity = DateRange.Parse("(-infinity,2026-01-02)", null);
+        Assert.AreEqual("[0001-01-02,2026-01-01]", fromMinusInfinity.ToString(), "as the column and the literal load");
+
+        Assert.IsNull(fromMinusInfinity.Length, "(-infinity,x) as it loads");
+        Assert.IsNull(DateRange.CreateFinite(DateOnly.MinValue.AddDays(1), DateOnly.MinValue.AddDays(1)).Length);
+        Assert.IsNull(DateRange.CreateFinite(DateOnly.MinValue.AddDays(1), DateOnly.MaxValue.AddDays(-2)).Length);
+    }
+
+    /// <summary>
+    /// The rule is exact: the last end and the first start that are dates still count. The first
+    /// such start is 0001-01-03 since #664.
+    /// </summary>
     [TestMethod]
     public void Date_BoundNextToAnInfinity_StillCounts()
     {
         var lastDate  = DateOnly.MaxValue.AddDays(-2);
-        var firstDate = DateOnly.MinValue.AddDays(1);
+        var firstDate = DateOnly.MinValue.AddDays(2);
 
         Assert.AreEqual(2, DateRange.CreateFinite(lastDate.AddDays(-1), lastDate).Length);
         Assert.AreEqual(2, DateRange.CreateFinite(firstDate, firstDate.AddDays(1)).Length);
