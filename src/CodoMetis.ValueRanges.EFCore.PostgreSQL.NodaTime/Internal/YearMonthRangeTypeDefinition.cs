@@ -152,7 +152,8 @@ internal sealed class YearMonthRangeTypeMapping : RelationalTypeMapping
 
         // The date form's store text: its invariant literal, with LocalDate.MaxIsoValue — the end of a
         // range up to 9999-12 — written as infinity, as Npgsql sends it.
-        return $"'{StoreText<LocalDateRange>.Format(range)}'::{StoreType}";
+        // A year before 1 goes in PostgreSQL's era form, which only a literal needs (#626).
+        return $"'{PostgresEra.Literal(StoreText<LocalDateRange>.Format(range), StoreType)}'::{StoreType}";
     }
 }
 
@@ -211,7 +212,8 @@ internal sealed class YearMonthRangeSetTypeMapping : RelationalTypeMapping
                                $"Cannot generate a '{StoreType}' SQL literal for a value of type '{value.GetType()}'.")
                   };
 
-        return $"'{StoreText<RangeSet<LocalDateRange, LocalDate>>.Format(set)}'::{StoreType}";
+        // A year before 1 goes in PostgreSQL's era form, which only a literal needs (#626).
+        return $"'{PostgresEra.Literal(StoreText<RangeSet<LocalDateRange, LocalDate>>.Format(set), StoreType)}'::{StoreType}";
     }
 }
 
@@ -280,6 +282,6 @@ internal sealed class YearMonthTypeMapping : RelationalTypeMapping
                                 $"Cannot generate a '{StoreType}' SQL literal for a value of type '{value.GetType()}'.")
                    };
 
-        return $"DATE '{NodaStoreTemporal.Literal(date)}'";
+        return $"DATE '{PostgresEra.Literal(NodaStoreTemporal.Literal(date), StoreType)}'";
     }
 }
