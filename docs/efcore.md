@@ -1096,6 +1096,7 @@ don't count; see
 | | `Length` on `TimeRange` and `DecimalRange` | `upper(x) - lower(x)`, an `interval` on a `TimeRange` and on a `DecimalRange` a `numeric` rounded to the digits a `decimal` holds, and zero for the empty range |
 | | `Length` on `DateTimeRange`, `DateTimeOffsetRange` and `InstantRange` | `upper(x) - lower(x)`, an `interval` read as a `TimeSpan` or a `Duration`, zero for the empty range, and NULL where a bound is `infinity` or `-infinity` or loads as `DateTime.MinValue` |
 | | `Length` on `DateRange` and `LocalDateRange` | `upper(x) - lower(x)`, the days as an `integer`, 0 for the empty range, and NULL where a bound is `infinity` or `-infinity` or loads as a day that stands for one |
+| | `Length` on `YearMonthRange` | the months between the bounds, counted by `age()`, 0 for the empty range, and NULL where a bound is `-infinity`, the range ends in 9999-12, or a bound isn't the first day of a month |
 | | `Clamp(value)` | `LEAST(GREATEST(value, lower(x)), upper(x))`, one step back from a discrete type's exclusive upper bound, and NULL for the empty range |
 | | `CreateFinite`/`CreateUnboundedStart`/`CreateUnboundedEnd` | range constructor functions |
 | | `DateRange.Month`, `Quarter`, `Year` and `IsoWeek` with an argument read from a column | `daterange(first, last, '[]')`, the days from `date_trunc` or `make_date`, and an error where memory throws |
@@ -1116,7 +1117,7 @@ translation, and in the final projection EF runs them in memory instead:
 
 | Operation | Why it runs in memory |
 |---|---|
-| `Length` on the floating-point ranges, `LocalDateTimeRange` and `YearMonthRange` | Not translated. `upper(x) - lower(x)` needs a guard for each type. At a bound of `infinity`, PostgreSQL fails (`cannot subtract infinite dates`), where memory returns `null`. A difference of two floats that overflows fails, where memory returns `∞`. A `LocalDateTimeRange` measures a `Period` in calendar units, which the subtraction doesn't give. On the integer, time, decimal, date and timestamp ranges, `LocalDateRange` and `InstantRange` it runs as SQL. |
+| `Length` on the floating-point ranges and `LocalDateTimeRange` | Not translated. A difference of two floats that overflows fails in PostgreSQL, where memory returns `∞`. A `LocalDateTimeRange` measures a `Period` in calendar units, which `upper(x) - lower(x)` doesn't give. On the integer, time, decimal, date, month and timestamp ranges, `LocalDateRange` and `InstantRange` it runs as SQL. |
 | `Values()` and `Values(step)` on a discrete range, `Split` on any range | Not translated. Each returns a sequence, which in SQL would be `generate_series` wrapped in `ARRAY(SELECT …)`. A long range produces one element per step. |
 | `Shift`, `Expand` on any range | Not translated. Rebuilding the range from `lower(x) + d` differs from memory unless each case is handled: the empty range becomes `(,)`, `time` wraps at midnight where `TimeRange` throws, and a bound moved past the last date .NET holds throws in memory where PostgreSQL returns a later date. A bound at `infinity` stays there in both. |
 | `LocalDateRange.Month`, `Quarter`, `Year` and `IsoWeek`, and `YearMonthRange.Quarter` and `Year`, with an argument read from a column | Not translated. PostgreSQL has no dates before 4714-11-24 BC, so the month and the year that hold its first day have no start, and the database would fail where memory returns a range. That holds with Npgsql's infinity conversions on or off. Built from values your code passes in, the range is computed in memory and sent as one constant, so comparing a column against a month runs as SQL. On `DateRange` these run as SQL. |
@@ -1167,6 +1168,15 @@ Good to know:
   date itself. So `[0001-01-01,x)`, `[0001-01-02,x)` and `[x,9999-12-31)` measure `null` in both, also
   with Npgsql's infinity conversions off. A `LocalDateRange` measures from 0001-01-01 and earlier
   dates: `LocalDate.MinIsoValue` is earlier than any date PostgreSQL holds.
+- **`Length` on `YearMonthRange` counts months in the database as it does in memory.**
+  `[2024-01,2024-03]` measures 3 months. The empty range measures 0, and a range unbounded on either
+  side `null`. A range that starts at `-infinity` or ends in 9999-12, which is stored as `infinity`,
+  measures `null` too, on PostgreSQL 16 and 18 alike. So you can filter and sort by how many months a
+  contract covers.
+- **A month range another tool wrote that isn't month-aligned measures `null` in the database.**
+  Your code can't load a `daterange` such as `[2026-01-15,2026-02-15)` into a `YearMonthRange`
+  (`InvalidOperationException`), so there is no month count to match. In a query its `Length` is
+  NULL, and `Where(r => r.Length > 0)` leaves the row out.
 - **A `TimeSpan` or `Duration` you compare a length with is sent at the microsecond.** PostgreSQL's
   `interval` holds a microsecond. Npgsql drops a seventh fraction digit when it sends a `TimeSpan`,
   and the part below a microsecond when it sends a `Duration`. A loaded range has whole

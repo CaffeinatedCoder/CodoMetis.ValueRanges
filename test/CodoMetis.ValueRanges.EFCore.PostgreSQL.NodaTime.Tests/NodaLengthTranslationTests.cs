@@ -8,8 +8,12 @@ namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.NodaTime.Tests;
 /// <see cref="Duration"/>, zero for the empty range and NULL where a bound is <c>-infinity</c> or <c>infinity</c>.
 /// On <see cref="LocalDateRange"/> it runs as SQL too (#689): the days between the bounds, measured from every finite
 /// lower bound (<see cref="LocalDate.MinIsoValue"/> is below PostgreSQL's 4714 BC) and to an exclusive 9999-12-30.
+/// On <see cref="YearMonthRange"/>, stored as a month-aligned <c>daterange</c>, it is the months between the bounds
+/// (#691), counted by <c>age()</c> over the bounds as timestamps, from every finite lower bound and to an exclusive
+/// 9999-12-01, and NULL for a row whose bounds are not first days of a month.
 /// <see cref="LocalDateTimeRange"/>'s <c>Length</c>, a <see cref="Period"/> in calendar units, stays in memory
-/// (#661), and so does <see cref="YearMonthRange"/>'s for now. That the server's answers are memory's is <c>TimestampLengthParityTests</c>' (integration) to show.
+/// (#661). That the server's answers are memory's is the integration project's <c>TimestampLengthParityTests</c>,
+/// <c>DateLengthParityTests</c> and <c>MonthLengthParityTests</c> to show.
 /// </summary>
 [TestClass]
 public sealed class NodaLengthTranslationTests
@@ -27,6 +31,14 @@ public sealed class NodaLengthTranslationTests
         CASE
             WHEN isempty(r."Period") THEN 0
             WHEN isfinite(lower(r."Period")) AND upper(r."Period") <= DATE '9999-12-30' THEN upper(r."Period") - lower(r."Period")
+        END
+        """;
+
+    private const string BillingLength =
+        """
+        CASE
+            WHEN isempty(r."BillingPeriod") THEN 0
+            WHEN isfinite(lower(r."BillingPeriod")) AND upper(r."BillingPeriod") <= DATE '9999-12-01' AND date_part('day', lower(r."BillingPeriod")) = 1.0 AND date_part('day', upper(r."BillingPeriod")) = 1.0 THEN CAST(date_part('year', age(upper(r."BillingPeriod")::timestamp, lower(r."BillingPeriod")::timestamp)) * 12.0 + date_part('month', age(upper(r."BillingPeriod")::timestamp, lower(r."BillingPeriod")::timestamp)) AS integer)
         END
         """;
 
@@ -54,12 +66,26 @@ public sealed class NodaLengthTranslationTests
     }
 
     [TestMethod]
-    public void YearMonthRangeLength_InAFilter_DoesNotTranslate()
+    public void YearMonthRangeLength_InAProjection_IsTheMonthsBetweenMeasuredMonthAlignedBounds()
     {
         using var context = new NodaTestDbContext();
 
-        Assert.ThrowsExactly<InvalidOperationException>(
-            () => context.Reservations.Where(r => r.BillingPeriod.Length > 3).ToQueryString());
+        var query = context.Reservations.Select(r => r.BillingPeriod.Length);
+
+        Assert.AreEqual(typeof(int?), query.ElementType);
+        StringAssert.Contains(Normalize(query.ToQueryString()), Normalize($"SELECT {BillingLength}"));
+    }
+
+    [TestMethod]
+    public void YearMonthRangeLength_InAFilterAndAnOrdering_IsComparedAsAnInteger()
+    {
+        using var context = new NodaTestDbContext();
+
+        var sql = context.Reservations.Where(r => r.BillingPeriod.Length > 3 || r.BillingPeriod.Length == null).OrderBy(r => r.BillingPeriod.Length)
+                         .Select(r => r.Id).ToQueryString();
+
+        StringAssert.Contains(Normalize(sql), Normalize($"WHERE {BillingLength} > 3 OR {BillingLength} IS NULL"));
+        StringAssert.Contains(Normalize(sql), Normalize($"ORDER BY {BillingLength}"));
     }
 
     [TestMethod]

@@ -16,8 +16,7 @@ public sealed class ClientSideOnlyTranslationTests
     public static IEnumerable<object[]> Predicates =>
     [
         // Length translates on every range type this context maps (#405, #669, #684, #689); where it stays in memory, on
-        // the floats, YearMonthRange and LocalDateTimeRange, it is NodaLengthTranslationTests' and
-        // ClientSideOnlyProjectionTests' (#661).
+        // the floats and LocalDateTimeRange, it is NodaLengthTranslationTests' and ClientSideOnlyProjectionTests' (#661).
         ["Values()", (Func<TestDbContext, IQueryable<Booking>>)(db => db.Bookings.Where(b => b.Seats.Values().Contains(5)))],
         // Clamp translates on every range type (#406, #486), but not with a value whose time zone differs from the
         // range's elements: a timestamptz column against a tsrange.

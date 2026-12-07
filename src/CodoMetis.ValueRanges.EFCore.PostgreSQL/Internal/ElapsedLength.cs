@@ -1,9 +1,9 @@
 namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
 
 /// <summary>
-/// How a timestamp or date range's <c>Length</c>, the time or the days elapsed between its bounds, is measured in
-/// SQL (#684, #689): <c>upper(x) - lower(x)</c>, NULL where a bound loads as one that stands for an infinity, which
-/// memory does not measure to (#662, #664).
+/// How a timestamp or date range's <c>Length</c>, the time, the days or the months elapsed between its bounds, is
+/// measured in SQL (#684, #689, #691): <c>upper(x) - lower(x)</c>, or the months between them, NULL where a bound loads
+/// as one that stands for an infinity, which memory does not measure to (#662, #664).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -25,6 +25,11 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
 /// <see cref="DateOnly.MaxValue"/> because the maximum itself is written as <c>infinity</c> in a query.
 /// </para>
 /// <para>
+/// A month range is stored as a month-aligned <c>daterange</c> (#691), so it counts months with <see cref="InMonths"/>,
+/// and its limits are months: <see cref="LastMeasured"/> is the month whose first day is the highest exclusive upper
+/// bound measured to, 9999-12, which leaves out <c>infinity</c> and a finite 10000-01-01 alike.
+/// </para>
+/// <para>
 /// A range's upper bound is never below its lower one, so an <c>infinity</c> lower bound has an <c>infinity</c>
 /// upper one, and a lower bound below the minimum leaves nothing to load.
 /// </para>
@@ -38,4 +43,9 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
 /// The highest upper bound, as stored, a range is measured to, typed as the range's element, or
 /// <see langword="null"/> where every finite upper bound is (the timestamp types).
 /// </param>
-internal sealed record ElapsedLength(Type ResultClrType, object? FirstMeasured, object? LastMeasured = null);
+/// <param name="InMonths">
+/// The range is a month-aligned <c>daterange</c> and its <c>Length</c> counts months, not days (a
+/// <c>YearMonthRange</c>, #691); a row whose bounds are not first days of a month measures NULL, since memory refuses
+/// to load it.
+/// </param>
+internal sealed record ElapsedLength(Type ResultClrType, object? FirstMeasured, object? LastMeasured = null, bool InMonths = false);

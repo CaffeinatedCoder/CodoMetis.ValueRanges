@@ -1600,6 +1600,37 @@
     ]
   },
   {
+    "id": "E99-month-length-null-when-not-month-aligned",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "In a query its `Length` is NULL, and `Where(r => r.Length > 0)` leaves the row out.",
+    "claim": "A daterange another tool wrote into a YearMonthRange column that memory refuses to load (a bound not on the first day of a month, (-infinity, infinity), a point at either infinity, a finite 10000-01-01, a start in 4714-11 BC) measures NULL in SQL on PostgreSQL 16 and 18, never a month count or a server error, and a filter on it leaves the row out; with Npgsql's infinity conversions off too.",
+    "oracle": "differential",
+    "surfaces": [
+      "YearMonthRange.Length"
+    ],
+    "heldBy": [
+      "MonthLengthParityTests",
+      "MonthLengthInfinityDisabledTests"
+    ]
+  },
+  {
+    "id": "E99-month-length-runs-as-sql",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "**`Length` on `YearMonthRange` counts months in the database as it does in memory.** `[2024-01,2024-03]` measures 3 months. The empty range measures 0, and a range unbounded on either side `null`.",
+    "claim": "YearMonthRange.Length runs as SQL (0 for isempty, NULL unless the lower bound is finite, the exclusive upper bound is at most 9999-12-01 and both bounds are first days of a month, else the months of age() over the bounds as timestamps, as an integer) and matches memory on PostgreSQL 16 and 18 over every shape and inclusiveness, a -infinity start and a 9999-12 end, the earliest month PostgreSQL holds, a range across 1 BC, the last measured month, a NULL column and a missing outer-join child, in a filter, its negation, a null test, a compound predicate, an ordering and a final projection; and with Npgsql's infinity conversions off at the finite extremes.",
+    "oracle": "differential",
+    "surfaces": [
+      "YearMonthRange.Length",
+      "ValueRangesMemberTranslatorPlugin.Translators"
+    ],
+    "heldBy": [
+      "NodaLengthTranslationTests",
+      "MonthLengthParityTests",
+      "MonthLengthInfinityDisabledTests",
+      "TranslationSupportProbeTests"
+    ]
+  },
+  {
     "id": "E99-range-set-to-value-set-runs-as-sql",
     "source": "docs/efcore.md#list-the-values-of-a-range-set-with-toint32set",
     "quote": "`ToInt32Set()`, `ToInt64Set()` and `ToDateSet()`, and `ToLocalDateSet()` and `ToYearMonthSet()` in the NodaTime package, run in the database. You get every value the range set holds, sorted, as in memory, so the set operators and `==` work on the result.",

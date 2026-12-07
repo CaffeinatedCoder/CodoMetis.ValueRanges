@@ -573,6 +573,24 @@
     ]
   },
   {
+    "class": "MonthLengthParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "memory over the loaded rows (NullRule), for Length on YearMonthRange over every shape, an infinity or -infinity bound on either side, the earliest month PostgreSQL holds, a range across 1 BC, the last measured month, a NULL column and a missing outer-join child, in a filter, its negation, a null test, a compound predicate, an ordering and a final projection; and NULL over the rows memory refuses to load",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
+    "class": "MonthLengthInfinityDisabledTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTests",
+    "kind": "differential",
+    "against": "memory over the loaded rows, for Length on YearMonthRange at the finite extremes with Npgsql.DisableDateTimeInfinityConversions set, and NULL where a bound is no LocalDate",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
     "class": "TranslationSupportProbeTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
     "kind": "differential",

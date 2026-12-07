@@ -319,8 +319,8 @@ Good to know:
   measures `decimal.MaxValue`, and `Length` never throws. Before 11.0.0 some ranges this wide threw
   or measured `null` ([Migration](migration.md#check-decimalrangelength-next-to-decimalmaxvalue)).
 - **`Length` runs as SQL on `Int32Range`, `Int64Range`, `TimeRange`, `DecimalRange`, `DateRange`,
-  `DateTimeRange`, `DateTimeOffsetRange`, `LocalDateRange` and `InstantRange`.** On the other range
-  types it runs in memory ([What runs where](efcore.md#what-runs-where)).
+  `DateTimeRange`, `DateTimeOffsetRange`, `LocalDateRange`, `YearMonthRange` and `InstantRange`.** On
+  the floating-point ranges and `LocalDateTimeRange` it runs in memory ([What runs where](efcore.md#what-runs-where)).
 
 ### List the values of a discrete range
 

@@ -71,6 +71,14 @@ internal sealed class YearMonthRangeTypeDefinition : IRangeTypeDefinition
     /// </summary>
     public CoarseUpperBound CoarseUpperBound { get; } = new("1 month", new YearMonth(9999, 12));
 
+    /// <summary>
+    /// <c>Length</c> counts the months between the bounds (#691). <c>-infinity</c> is the only lower bound that loads as
+    /// the first ISO month, -9998-01, since PostgreSQL's dates start in 4714 BC, so every finite one is measured. An
+    /// end in 9999-12 is stored as <c>infinity</c>, or as the finite 10000-01-01, which does not load, so the last
+    /// measured exclusive upper bound is 9999-12-01, written as <c>DATE '9999-12-01'</c> through the element mapping.
+    /// </summary>
+    public ElapsedLength ElapsedLength { get; } = new(typeof(int), FirstMeasured: null, LastMeasured: new YearMonth(9999, 12), InMonths: true);
+
     public RelationalTypeMapping? ElementTypeMapping { get; } = new YearMonthTypeMapping();
 
     public RelationalTypeMapping RangeTypeMapping { get; } = new YearMonthRangeTypeMapping();

@@ -1632,8 +1632,8 @@ change.
   `Length` differ for these ranges.
 - **A query returns `null` too.** On the date and timestamp ranges, `LocalDateRange` and
   `InstantRange`, `Length` runs as SQL and is NULL for these rows, so `Where(r => r.Length > 30)` leaves
-  them out. On `YearMonthRange` and `LocalDateTimeRange` it runs in memory, so a final `Select`
-  returns `null` ([What runs where](efcore.md#what-runs-where)).
+  them out. The same goes for `YearMonthRange`. On `LocalDateTimeRange` it runs in memory, so a final
+  `Select` returns `null` ([What runs where](efcore.md#what-runs-where)).
 
 ### Check `DecimalRange.Length` next to `decimal.MaxValue`
 

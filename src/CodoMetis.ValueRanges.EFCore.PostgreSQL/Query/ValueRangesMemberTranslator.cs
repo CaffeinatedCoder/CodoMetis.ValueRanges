@@ -13,7 +13,7 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// Translates <c>Length</c> on <see cref="Int32Range"/> and <see cref="Int64Range"/>, the number of
 /// integers the range holds (#405), on <see cref="TimeRange"/> and <see cref="DecimalRange"/>, the span
 /// between the bounds (#669), on the timestamp ranges, the time elapsed between the bounds (#684), and on the date
-/// ranges, the days they cover (#689), to SQL that answers what memory answers, and <c>Count</c> on a range set, the
+/// ranges, the days they cover (#689), and on the month range, the months it covers (#691), to SQL that answers what memory answers, and <c>Count</c> on a range set, the
 /// number of ranges it holds (#484, <see cref="MultirangeCount"/>).
 /// </summary>
 /// <remarks>
@@ -42,7 +42,8 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// (<c>InstantRange</c>) <c>Length</c> is the elapsed time, NULL where a bound stands for an infinity
 /// (<see cref="TimestampLength"/>, #684); the definition says so (<see cref="IRangeTypeDefinition.ElapsedLength"/>).
 /// <see cref="DateRange"/> and a satellite's date type (<c>LocalDateRange</c>) go the same way, measured in days
-/// (#689).
+/// (#689), and a satellite's month type (<c>YearMonthRange</c>), stored as a month-aligned <c>daterange</c>, in months
+/// (#691, <see cref="ElapsedLength.InMonths"/>).
 /// </para>
 /// <para>
 /// <c>Length</c> on every other range type runs in memory (<c>docs/efcore.md#what-runs-where</c>, #661). The
@@ -223,16 +224,58 @@ internal sealed class ValueRangesMemberTranslator(
                                 ? sqlExpressionFactory.LessThanOrEqual(upper, sqlExpressionFactory.Constant(last, elementType, element))
                                 : IsFinite(upper);
 
+        var measured = sqlExpressionFactory.AndAlso(lowerMeasured, upperMeasured);
+        var elapsed  = length.InMonths
+                           ? Months(ref measured)
+                           : new SqlBinaryExpression(ExpressionType.Subtract, upper, lower, result, interval);
+
         return sqlExpressionFactory.Case(
             [
                 new CaseWhenClause(
                     sqlExpressionFactory.Function("isempty", [range], nullable: true, argumentsPropagateNullability: [true], typeof(bool)),
                     sqlExpressionFactory.Constant(Activator.CreateInstance(length.ResultClrType), result, interval)),
-                new CaseWhenClause(
-                    sqlExpressionFactory.AndAlso(lowerMeasured, upperMeasured),
-                    new SqlBinaryExpression(ExpressionType.Subtract, upper, lower, result, interval))
+                new CaseWhenClause(measured, elapsed)
             ],
             elseResult: null);
+
+        // The months of a month-aligned daterange (#691), measured only where both bounds are first days of a month:
+        //   … AND date_part('day', lower(x)) = 1 AND date_part('day', upper(x)) = 1
+        //   THEN CAST(date_part('year', age(u, l)) * 12 + date_part('month', age(u, l)) AS integer)
+        // with u and l the bounds cast to timestamp. age() counts calendar months across 1 BC, where the years
+        // date_part reads from the dates themselves skip year 0; the cast keeps it from resolving to the timestamptz
+        // overload, which would read the dates in the session's time zone.
+        SqlExpression Months(ref SqlExpression condition)
+        {
+            var timestamp = typeMappingSource.FindMapping("timestamp without time zone")!;
+            var age = sqlExpressionFactory.Function(
+                "age",
+                [sqlExpressionFactory.Convert(upper, timestamp.ClrType, timestamp), sqlExpressionFactory.Convert(lower, timestamp.ClrType, timestamp)],
+                nullable: true,
+                argumentsPropagateNullability: [true, true],
+                typeof(TimeSpan?));
+
+            condition = sqlExpressionFactory.AndAlso(
+                condition,
+                sqlExpressionFactory.AndAlso(FirstOfMonth(lower), FirstOfMonth(upper)));
+
+            return sqlExpressionFactory.Convert(
+                sqlExpressionFactory.Add(
+                    sqlExpressionFactory.Multiply(DatePart("year", age), sqlExpressionFactory.Constant(12.0)),
+                    DatePart("month", age)),
+                result,
+                interval);
+
+            SqlExpression FirstOfMonth(SqlExpression bound)
+                => sqlExpressionFactory.Equal(DatePart("day", bound), sqlExpressionFactory.Constant(1.0));
+        }
+
+        SqlExpression DatePart(string field, SqlExpression value)
+            => sqlExpressionFactory.Function(
+                "date_part",
+                [sqlExpressionFactory.Constant(field), value],
+                nullable: true,
+                argumentsPropagateNullability: [false, true],
+                typeof(double?));
 
         // As in Translate: NULL for an empty or unbounded side of a non-null range.
         SqlExpression Bound(string name)
