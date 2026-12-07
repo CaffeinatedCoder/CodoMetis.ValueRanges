@@ -6,8 +6,10 @@ namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.NodaTime.Tests;
 /// <summary>
 /// <c>Length</c> on <see cref="InstantRange"/> runs as SQL (#684): the interval between the bounds, typed as a
 /// <see cref="Duration"/>, zero for the empty range and NULL where a bound is <c>-infinity</c> or <c>infinity</c>.
+/// On <see cref="LocalDateRange"/> it runs as SQL too (#689): the days between the bounds, measured from every finite
+/// lower bound (<see cref="LocalDate.MinIsoValue"/> is below PostgreSQL's 4714 BC) and to an exclusive 9999-12-30.
 /// <see cref="LocalDateTimeRange"/>'s <c>Length</c>, a <see cref="Period"/> in calendar units, stays in memory
-/// (#661). That the server's answers are memory's is <c>TimestampLengthParityTests</c>' (integration) to show.
+/// (#661), and so does <see cref="YearMonthRange"/>'s for now. That the server's answers are memory's is <c>TimestampLengthParityTests</c>' (integration) to show.
 /// </summary>
 [TestClass]
 public sealed class NodaLengthTranslationTests
@@ -19,6 +21,46 @@ public sealed class NodaLengthTranslationTests
             WHEN isfinite(lower(r."Window")) AND isfinite(upper(r."Window")) THEN upper(r."Window") - lower(r."Window")
         END
         """;
+
+    private const string PeriodLength =
+        """
+        CASE
+            WHEN isempty(r."Period") THEN 0
+            WHEN isfinite(lower(r."Period")) AND upper(r."Period") <= DATE '9999-12-30' THEN upper(r."Period") - lower(r."Period")
+        END
+        """;
+
+    [TestMethod]
+    public void LocalDateRangeLength_InAProjection_IsTheDaysBetweenMeasuredBounds()
+    {
+        using var context = new NodaTestDbContext();
+
+        var query = context.Reservations.Select(r => r.Period.Length);
+
+        Assert.AreEqual(typeof(int?), query.ElementType);
+        StringAssert.Contains(Normalize(query.ToQueryString()), Normalize($"SELECT {PeriodLength}"));
+    }
+
+    [TestMethod]
+    public void LocalDateRangeLength_InAFilterAndAnOrdering_IsComparedAsAnInteger()
+    {
+        using var context = new NodaTestDbContext();
+
+        var sql = context.Reservations.Where(r => r.Period.Length >= 7 || r.Period.Length == null).OrderBy(r => r.Period.Length)
+                         .Select(r => r.Id).ToQueryString();
+
+        StringAssert.Contains(Normalize(sql), Normalize($"WHERE {PeriodLength} >= 7 OR {PeriodLength} IS NULL"));
+        StringAssert.Contains(Normalize(sql), Normalize($"ORDER BY {PeriodLength}"));
+    }
+
+    [TestMethod]
+    public void YearMonthRangeLength_InAFilter_DoesNotTranslate()
+    {
+        using var context = new NodaTestDbContext();
+
+        Assert.ThrowsExactly<InvalidOperationException>(
+            () => context.Reservations.Where(r => r.BillingPeriod.Length > 3).ToQueryString());
+    }
 
     [TestMethod]
     public void InstantRangeLength_InAProjection_IsTheIntervalBetweenFiniteBounds_ReadAsADuration()

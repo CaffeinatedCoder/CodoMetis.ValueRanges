@@ -61,7 +61,7 @@ internal interface IRangeTypeDefinition
     CoarseUpperBound? CoarseUpperBound => null;
 
     /// <summary>
-    /// For a timestamp type whose <c>Length</c> is the time elapsed between its bounds, how SQL measures it (#684).
+    /// For a timestamp or date type whose <c>Length</c> is the time or the days between its bounds, how SQL measures it (#684, #689).
     /// <see langword="null"/> for every other type, whose <c>Length</c> the member translator knows by itself or
     /// leaves in memory.
     /// </summary>

@@ -54,9 +54,12 @@ internal static class RangeTypeRegistry
             // microsecond and the extremes written as infinity, exactly as Npgsql sends them, so a
             // JSON document and a SQL literal carry the value a parameter would.
             // A bound reader answers an exclusive infinite bound as memory loads it, one day inside (#489).
+            // Length is upper - lower in days, measured from 0001-01-03 and to an exclusive 9999-12-30: memory reads a
+            // start on either of the first two days and a closed end on either of the last two as an infinity (#689).
             new RangeTypeDefinition<DateRange, DateOnly, DateRangeSet>(
                 "daterange", "datemultirange", "date", infinityText: StoreTemporal.InfinityText,
-                exclusiveInfinity: (DateOnly.MinValue, new DateOnly(1, 1, 2), DateOnly.MaxValue, new DateOnly(9999, 12, 30))),
+                exclusiveInfinity: (DateOnly.MinValue, new DateOnly(1, 1, 2), DateOnly.MaxValue, new DateOnly(9999, 12, 30)),
+                elapsedLength: new ElapsedLength(typeof(int), new DateOnly(1, 1, 3), new DateOnly(9999, 12, 30))),
 
             // PostgreSQL `timestamp` has no time zone: Npgsql rejects UTC-kinded values, so
             // bounds are written as wall-clock time with DateTimeKind.Unspecified.
