@@ -1,0 +1,22 @@
+Seed: Length on Float64Range and Float32Range subtracts the bounds without the overflow guard, so PostgreSQL raises where memory answers Infinity
+Oracles: FloatLengthParityTests
+Fails: every query over a row whose difference overflows ([double.MinValue, double.MaxValue], the ties at 2^970 and 2^103): server threw 22003: value out of range: overflow, on PostgreSQL 16 and 18
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
+index e8ab17f..5d1f1d0 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
+@@ -487,12 +487,7 @@ internal sealed class ValueRangesMemberTranslator(
+ 
+         return sqlExpressionFactory.Case(
+             [
+-                new CaseWhenClause(isEmpty, Number(T.Zero)),
+-                new CaseWhenClause(
+-                    sqlExpressionFactory.AndAlso(
+-                        sqlExpressionFactory.GreaterThanOrEqual(halves, Number(threshold)),
+-                        sqlExpressionFactory.LessThanOrEqual(halves, Number(T.MaxValue))),
+-                    Number(T.PositiveInfinity))
++                new CaseWhenClause(isEmpty, Number(T.Zero))
+             ],
+             sqlExpressionFactory.Subtract(upper, lower, length));
+ 

@@ -237,6 +237,43 @@ public sealed class FloatLengthParityTests
         Assert.AreEqual(4d, lengths.Parameter);
     }
 
+    /// <summary>
+    /// A row another tool wrote with a <c>NaN</c> or an infinity bound cannot be loaded, but a query that only
+    /// measures it runs in the database, and answers as PostgreSQL's own subtraction does, without an error: the
+    /// guard stops at the largest number, because <c>NaN</c> sorts above it (measured on 16 and 18, #693).
+    /// </summary>
+    [TestMethod]
+    public async Task FloatLength_OfARowNoQueryCanLoad_IsPostgresSubtraction_WithoutAnError()
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await CompositionDatabase.Create("float_length_unloadable");
+        await using var context = new LengthContext(connectionString);
+        await context.Database.EnsureCreatedAsync();
+
+        (string Literal, double Expected)[] rows =
+        [
+            ("[NaN,NaN]", double.NaN), ("[1,NaN)", double.NaN), ("[1,Infinity)", double.PositiveInfinity),
+            ("[-Infinity,1]", double.PositiveInfinity), ("[-Infinity,Infinity]", double.PositiveInfinity),
+            ("[Infinity,Infinity]", double.NaN), ("[-Infinity,-Infinity]", double.NaN)
+        ];
+        for (var i = 0; i < rows.Length; i++)
+        {
+            var (id, literal) = (i + 1, rows[i].Literal);
+            await context.Database.ExecuteSqlAsync(
+                $"""INSERT INTO "Rows" ("Id", "Score", "Ratio") VALUES ({id}, CAST({literal} AS float8range), CAST({literal} AS float4range))""");
+        }
+
+        var lengths = await context.Rows.OrderBy(r => r.Id).Select(r => new { r.Id, Score = r.Score.Length, Ratio = r.Ratio.Length }).ToListAsync();
+
+        foreach (var row in lengths)
+        {
+            var (literal, expected) = rows[row.Id - 1];
+            // NaN by IsNaN: PostgreSQL's is 7ff8…, .NET's double.NaN fff8….
+            Assert.IsTrue(double.IsNaN(expected) ? row.Score is { } s && double.IsNaN(s) : Same(row.Score, expected), $"float8range {literal}: {Show(row.Score)}, where PostgreSQL's subtraction gives {Show(expected)}");
+            Assert.IsTrue(double.IsNaN(expected) ? row.Ratio is { } q && float.IsNaN(q) : Same(row.Ratio, (float)expected), $"float4range {literal}: {Show(row.Ratio)}, where PostgreSQL's subtraction gives {Show((float)expected)}");
+        }
+    }
+
     private static IEnumerable<(string Name, LambdaExpression Lambda)> Calls()
     {
         (string, LambdaExpression) Wide(string name, Expression<Func<LengthRow, double?>> lambda) => (name, lambda);
