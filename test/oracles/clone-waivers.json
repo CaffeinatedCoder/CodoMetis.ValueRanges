@@ -1268,6 +1268,13 @@
   },
   {
     "family": "efcore range definitions",
+    "unit": "DateTimeOffsetRange + DateTimeRange + InstantRange",
+    "member": "elapsedLength",
+    "kind": "extra",
+    "reason": "only the timestamp types measure Length as the elapsed time between their bounds in SQL, with an infinity guard on the bound itself (#684); the integer, time and decimal Length members are matched by identity in the member translator, and the date, float, LocalDateTimeRange and YearMonthRange ones stay in memory (#661). Instant has no FirstMeasured because Instant.MinValue is below PostgreSQL's 4714 BC"
+  },
+  {
+    "family": "efcore range definitions",
     "unit": "DateRange + LocalDateRange",
     "member": "exclusiveInfinity",
     "kind": "extra",

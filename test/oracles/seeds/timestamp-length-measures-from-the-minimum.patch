@@ -1,0 +1,19 @@
+Seed: Length on DateTimeRange and DateTimeOffsetRange measures from a finite lower bound of 0001-01-01 00:00:00 in a query, which loads as MinValue and measures null in memory
+Oracles: TimestampLengthParityTests, TimestampLengthInfinityDisabledTests
+Fails: Local.Length and Offset.Length on the row written with [0001-01-01 00:00:00,2026-01-01 09:00:00): server 739616.09:00:00, rule (c) NULL; with the infinity conversions off, the range saved from DateTime.MinValue measures in SQL where memory answers null
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
+index 64fdc30..20b0381 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
+@@ -209,9 +209,7 @@ internal sealed class ValueRangesMemberTranslator(
+         var lower = Bound("lower");
+         var upper = Bound("upper");
+ 
+-        var lowerMeasured = length.FirstMeasured is { } first
+-                                ? sqlExpressionFactory.GreaterThanOrEqual(lower, sqlExpressionFactory.Constant(first, elementType, element))
+-                                : IsFinite(lower);
++        var lowerMeasured = IsFinite(lower);
+ 
+         return sqlExpressionFactory.Case(
+             [
