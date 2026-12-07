@@ -37,10 +37,9 @@ namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
 /// wherever the two agree.
 /// </para>
 /// <para>
-/// <b>Where memory disagrees with its own rule</b> (#670): within half a unit of <see cref="decimal.MaxValue"/>
-/// <c>Length</c> answers <see langword="null"/> for a span the subtraction has, or throws. The server follows
-/// the subtraction. The rows of the first kind are registered in <c>test/oracles/candidates.json</c>, and a
-/// row of the second kind has no reference to compare until memory answers.
+/// <b>Within half a unit of <see cref="decimal.MaxValue"/></b> the overflow depends on a rounding, and memory
+/// left its own rule there until #670: it answered <see langword="null"/> for a span the subtraction has, or
+/// threw. Those ranges have rows of their own, compared like every other.
 /// </para>
 /// </remarks>
 [TestClass]
@@ -88,15 +87,16 @@ public sealed class ContinuousLengthParityTests
     ];
 
     /// <summary>
-    /// Ranges whose <c>Length</c> is not what <see cref="decimal"/> subtraction gives (#670). They are stored in
-    /// <c>Price</c> alone, in rows of their own after the others, so a candidate names one column of one row.
+    /// Ranges whose span is within half a unit of <see cref="decimal.MaxValue"/>, where memory's
+    /// <c>Length</c> was not what <see cref="decimal"/> subtraction gives until #670. They are stored in
+    /// <c>Price</c> alone, in rows of their own after the others, so a failure names one column of one row.
     /// </summary>
-    private static readonly DecimalRange[] Disputed =
+    private static readonly DecimalRange[] AtTheBoundary =
     [
-        // null in memory, where the subtraction gives decimal.MaxValue: the server's answer.
+        // The subtraction gives decimal.MaxValue, where memory answered null.
         DecimalRange.CreateFinite(decimal.MinValue, 0.00000000000181m),
         DecimalRange.CreateFinite(decimal.MinValue, 0.09999997m),
-        // An OverflowException in memory, so no reference: the server answers NULL.
+        // The subtraction overflows, so null and NULL, where memory threw OverflowException.
         DecimalRange.CreateFinite(-1.5m, 79228162514264337593543950334m),
     ];
 
@@ -160,8 +160,8 @@ public sealed class ContinuousLengthParityTests
 
     /// <summary>
     /// The span of 2,000 generated ranges, with its scale, is what <see cref="decimal"/> subtraction gives, and
-    /// NULL where that overflows: the rule <c>DecimalRange.Length</c> documents, and its answer wherever it
-    /// follows the rule (#670 is where it does not). The empty range measures <c>0</c>, not <c>0.0</c>.
+    /// NULL where that overflows: the rule <c>DecimalRange.Length</c> documents, and its answer for every one
+    /// of them (#670). The empty range measures <c>0</c>, not <c>0.0</c>.
     /// </summary>
     [TestMethod]
     public async Task DecimalRangeLength_OverGeneratedExtremes_HasTheDigitsDecimalSubtractionGives()
@@ -204,18 +204,14 @@ public sealed class ContinuousLengthParityTests
             if (absent.Contains(row.Id) != subtraction is null)
                 failures.Add($"row {row.Id} {loaded[row.Id]}: Where(Length == null) {(absent.Contains(row.Id) ? "selects" : "skips")} it, decimal subtraction {Show(subtraction)}");
 
-            decimal? memory;
-            try { memory = loaded[row.Id].Length; }
-            catch (OverflowException) { continue; }
-
-            if (memory is null && subtraction is not null) continue;
+            var memory = loaded[row.Id].Length;
             followed++;
             if (!Same(row.Length, memory))
                 failures.Add($"row {row.Id} {loaded[row.Id]}: server {Show(row.Length)}, memory {Show(memory)}");
         }
 
         Assert.AreEqual(0, failures.Count, string.Join(Environment.NewLine, failures.Take(25)));
-        Assert.IsTrue(rounded >= 200 && overflowed >= 20 && followed >= 1900,
+        Assert.IsTrue(rounded >= 200 && overflowed >= 20 && followed == 2000,
                       $"The generator must reach the rounding and the overflow: {rounded} rounded, {overflowed} overflowed, {followed} compared with memory.");
     }
 
@@ -374,7 +370,7 @@ public sealed class ContinuousLengthParityTests
 
     /// <summary>
     /// A database of its own: one row per extreme, a NULL column every third row, a child every other row, and
-    /// then one row per <see cref="Disputed"/> range, with no other value to measure.
+    /// then one row per <see cref="AtTheBoundary"/> range, with no other value to measure.
     /// </summary>
     private static async Task<string> Seed()
     {
@@ -395,8 +391,8 @@ public sealed class ContinuousLengthParityTests
             });
         }
 
-        for (var i = 0; i < Disputed.Length; i++)
-            seed.Rows.Add(new LengthRow { Id = Agreed + 1 + i, Price = Disputed[i] });
+        for (var i = 0; i < AtTheBoundary.Length; i++)
+            seed.Rows.Add(new LengthRow { Id = Agreed + 1 + i, Price = AtTheBoundary[i] });
 
         await seed.SaveChangesAsync();
         return connectionString;

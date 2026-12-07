@@ -26,19 +26,5 @@
     "family": "(,max] needs max + 1 to canonicalize; PostgreSQL raises 22003",
     "issue": "#132",
     "method": "EveryEntryPoint_ReadsTheLiteralAsPostgresReadsIt"
-  },
-  {
-    "oracle": "ContinuousLengthParityTests",
-    "row": "(Price [-79228162514264337593543950335,0.00000000000181),",
-    "family": "DecimalRange.Length is null in memory within half a unit of decimal.MaxValue, where the subtraction gives decimal.MaxValue",
-    "issue": "#670",
-    "method": "ContinuousLength_InEveryQueryForm_AnswersWhatMemoryAnswers"
-  },
-  {
-    "oracle": "ContinuousLengthParityTests",
-    "row": "(Price [-79228162514264337593543950335,0.09999997),",
-    "family": "DecimalRange.Length is null in memory within half a unit of decimal.MaxValue, where the subtraction gives decimal.MaxValue",
-    "issue": "#670",
-    "method": "ContinuousLength_InEveryQueryForm_AnswersWhatMemoryAnswers"
   }
 ]

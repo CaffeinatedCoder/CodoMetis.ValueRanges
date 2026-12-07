@@ -1,0 +1,17 @@
+Seed: DecimalRange.Length decides the overflow by end > decimal.MaxValue + start, whose sum is rounded to 96 bits: within half a unit of decimal.MaxValue it is null for a span the subtraction has, and throws where the subtraction overflows (#670)
+Oracles: ContinuousLengthParityTests
+Fails: r.Price.Length Select, row 18 (Price [-79228162514264337593543950335,0.00000000000181)): server 79228162514264337593543950335, rule (c) NULL
+
+diff --git a/src/CodoMetis.ValueRanges/DecimalRange.cs b/src/CodoMetis.ValueRanges/DecimalRange.cs
+index 1ddbd16..4a243eb 100644
+--- a/src/CodoMetis.ValueRanges/DecimalRange.cs
++++ b/src/CodoMetis.ValueRanges/DecimalRange.cs
+@@ -283,7 +283,7 @@ public closed partial record DecimalRange
+         var fraction = (end - endWhole) + (below - belowWhole);
+         var room     = decimal.MaxValue - belowWhole - endWhole;
+ 
+-        return fraction - 0.5m >= room;
++        return end > decimal.MaxValue + start;
+     }
+ 
+     /// <inheritdoc />
