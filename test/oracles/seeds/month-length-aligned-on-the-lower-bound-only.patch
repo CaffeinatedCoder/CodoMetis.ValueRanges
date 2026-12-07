@@ -1,19 +1,18 @@
-Seed: Length on YearMonthRange counts the months of a daterange another tool wrote that is not month-aligned
+Seed: Length on YearMonthRange tests month alignment on the lower bound only, so a daterange another tool wrote that ends mid-month is counted
 Oracles: MonthLengthParityTests
-Fails: MonthLength_OverARowMemoryRefusesToLoad_IsNull: [2026-01-15,2026-02-15) and the other partial months measure a count where memory refuses to load the row
+Fails: MonthLength_OverARowMemoryRefusesToLoad_IsNull: [2026-01-01,2026-01-31) and [2026-01-01,2026-02-02) measure a count where memory refuses to load the row
 History: the alignment test #691 added for rows memory cannot load
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
-index d762234..223726d 100644
+index d762234..9d640b3 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
-@@ -254,9 +254,6 @@ internal sealed class ValueRangesMemberTranslator(
-                 argumentsPropagateNullability: [true, true],
-                 typeof(TimeSpan?));
+@@ -256,7 +256,7 @@ internal sealed class ValueRangesMemberTranslator(
  
--            condition = sqlExpressionFactory.AndAlso(
--                condition,
+             condition = sqlExpressionFactory.AndAlso(
+                 condition,
 -                sqlExpressionFactory.AndAlso(FirstOfMonth(lower), FirstOfMonth(upper)));
++                FirstOfMonth(lower));
  
              return sqlExpressionFactory.Convert(
                  sqlExpressionFactory.Add(
