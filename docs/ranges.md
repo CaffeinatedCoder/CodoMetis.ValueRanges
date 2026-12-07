@@ -293,6 +293,11 @@ way with `float`.
 
 Good to know:
 
+- **A `DecimalRange` wider than `decimal` itself measures `null`.** `Length` is `End - Start` as
+  `decimal` subtraction gives it, and `null` where that subtraction overflows. The subtraction rounds
+  a span that needs more digits than a `decimal` holds, so a span below `decimal.MaxValue + 0.5`
+  measures `decimal.MaxValue`, and `Length` never throws. Before 10.6.0 some ranges this wide threw
+  or measured `null` ([Migration](migration.md#check-decimalrangelength-next-to-decimalmaxvalue)).
 - **`Length` runs as SQL on `Int32Range` and `Int64Range`.** On the other range types it runs in
   memory ([What runs where](efcore.md#what-runs-where)).
 

@@ -1116,3 +1116,31 @@ these two types, which is rare outside generic code.
 - **Reading is unchanged.** Reading into such a property throws `NotSupportedException`, as it did
   and as it does for the other interfaces. Declare the concrete type to read
   ([Declare a range as `object`, a shape or an interface](serialization.md#declare-a-range-as-object-a-shape-or-an-interface)).
+
+## Changed answers in 10.6.0
+
+Some calls return a different value. Your code stays the same, so the compiler can't show you where.
+The section below says how to find the calls whose answer changed. 11.0.0 makes the same change.
+
+### Check `DecimalRange.Length` next to `decimal.MaxValue`
+
+`DecimalRange.Length` is `End - Start` as `decimal` subtraction gives it, and `null` where that
+subtraction overflows. Before 10.6.0, a range whose span is within half a unit of `decimal.MaxValue`
+could do neither:
+
+| Range | Before | Now |
+|---|---|---|
+| `[-1.5,79228162514264337593543950334]` | throws `OverflowException` | `null` |
+| `[decimal.MinValue,0.09999997]` | `null` | `79228162514264337593543950335` |
+| `[-0.4,decimal.MaxValue]` | `79228162514264337593543950335` | `79228162514264337593543950335` |
+| `[-0.5,decimal.MaxValue]` | `null` | `null` |
+
+The subtraction rounds a span that needs more digits than a `decimal` holds. A span below
+`decimal.MaxValue + 0.5` rounds to `decimal.MaxValue`, and from there on the subtraction overflows.
+`Length` now follows it in every case, as the last two rows always did.
+
+- **Only a very wide range is affected.** It starts below zero, ends above zero, and its span is
+  within half a unit of `decimal.MaxValue`.
+- **Remove a `catch` for `OverflowException` around `Length`.** It no longer throws.
+- **Check code that reads `null` as "too wide to measure".** For some of these ranges `Length` is now
+  `decimal.MaxValue`.

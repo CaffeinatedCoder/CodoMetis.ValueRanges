@@ -11,5 +11,18 @@
     "heldBy": [
       "JsonDefaultContractTests"
     ]
+  },
+  {
+    "id": "M24-decimal-length-next-to-the-maximum",
+    "source": "docs/migration.md#check-decimalrangelength-next-to-decimalmaxvalue",
+    "quote": "`DecimalRange.Length` is `End - Start` as `decimal` subtraction gives it, and `null` where that subtraction overflows.",
+    "claim": "From 10.6.0, [-1.5,79228162514264337593543950334] measures null where Length threw OverflowException, [decimal.MinValue,0.09999997] measures decimal.MaxValue where it measured null, and [-0.4,decimal.MaxValue] and [-0.5,decimal.MaxValue] measure decimal.MaxValue and null as before.",
+    "oracle": "claim",
+    "surfaces": [
+      "DecimalRange.Length"
+    ],
+    "heldBy": [
+      "RangeLengthTests"
+    ]
   }
 ]
