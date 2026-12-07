@@ -577,7 +577,7 @@
     "id": "R10-length-convention",
     "source": "docs/ranges.md#measure-a-range",
     "quote": "A discrete range counts its values, including both bounds. A continuous range measures the span between its bounds.",
-    "claim": "Length of a discrete Finite equals its Values().Count() (DateRange in days, int ranges as long), and of a continuous Finite equals End - Start regardless of inclusiveness; Empty.Length is 0 and Length of UnboundedStart, UnboundedEnd and Infinite is null for every type.",
+    "claim": "Length of a discrete Finite equals its Values().Count() (DateRange in days, int ranges as long), and of a continuous Finite equals End - Start regardless of inclusiveness, where no bound stands for an infinity (R55); Empty.Length is 0 and Length of UnboundedStart, UnboundedEnd and Infinite is null for every type.",
     "oracle": "metamorphic",
     "surfaces": [
       "*Range.Length",
@@ -1387,6 +1387,20 @@
     "heldBy": [
       "InterfaceTypedRangeSetQueryTranslationTests",
       "GenericRangeSetQueryTranslationTests"
+    ]
+  },
+  {
+    "id": "R55-length-null-at-a-bound-that-stands-for-infinity",
+    "source": "docs/ranges.md#measure-a-range",
+    "quote": "**A range with a bound that stands for infinity measures `null`.** On the date and timestamp ranges, `DateOnly.MaxValue`, `DateTime.MinValue` and the other extremes stand for PostgreSQL's `infinity` and `-infinity`, and nothing measures up to an infinity.",
+    "claim": "Length is null for a Finite range whose lower or upper bound stands for an infinity by the test Shift and Expand use: DateRange and LocalDateRange (a start at the minimum or maximum, a closed end at the maximum or the day before it), YearMonthRange (a start in the first month, an end in the last), DateTimeRange, DateTimeOffsetRange, LocalDateTimeRange and InstantRange (either bound at the type's minimum or maximum). One step inside either extreme it measures as before, and TimeRange and the numeric ranges measure to their extremes.",
+    "oracle": "claim",
+    "surfaces": [
+      "*Range.Length"
+    ],
+    "heldBy": [
+      "RangeLengthTests",
+      "NodaTimeLengthAndBridgeTests"
     ]
   },
   {

@@ -304,6 +304,14 @@ way with `float`.
 
 Good to know:
 
+- **A range with a bound that stands for infinity measures `null`.** On the date and timestamp ranges,
+  `DateOnly.MaxValue`, `DateTime.MinValue` and the other extremes stand for PostgreSQL's `infinity`
+  and `-infinity`, and nothing measures up to an infinity. So `[2026-01-01,9999-12-30]`, which is how a
+  column holding `[2026-01-01,infinity)` loads, has no `Length`, although it is a `Finite` range.
+  Where you limit a length, write `Length is null or > 30`. These are the bounds `Shift` and `Expand`
+  keep in place ([Move or widen a range](#move-or-widen-a-range)). A `TimeRange` and the numeric
+  ranges have no such bound. Before 11.0.0, `Length` measured to the extreme
+  ([Migration](migration.md#check-length-on-a-range-that-reaches-an-infinity)).
 - **`Length` runs as SQL on `Int32Range` and `Int64Range`.** On the other range types it runs in
   memory ([What runs where](efcore.md#what-runs-where)).
 

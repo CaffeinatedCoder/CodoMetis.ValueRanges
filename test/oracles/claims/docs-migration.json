@@ -63,5 +63,19 @@
     "heldBy": [
       "StoredStringSetOrderTests"
     ]
+  },
+  {
+    "id": "M28-length-null-at-a-bound-that-stands-for-infinity",
+    "source": "docs/migration.md#check-length-on-a-range-that-reaches-an-infinity",
+    "quote": "`Length` is `null` for a range with a bound that stands for PostgreSQL's `infinity` or `-infinity`, as it is for an unbounded range.",
+    "claim": "From 11.0.0, Length is null where it measured to the extreme: [2026-01-01,9999-12-30], a start at DateOnly.MinValue and a DateTimeRange ending at DateTime.MaxValue measure null, [2026-01-01,9999-12-29] still counts its days, and the NodaTime ranges follow at their own extremes.",
+    "oracle": "claim",
+    "surfaces": [
+      "*Range.Length"
+    ],
+    "heldBy": [
+      "RangeLengthTests",
+      "NodaTimeLengthAndBridgeTests"
+    ]
   }
 ]

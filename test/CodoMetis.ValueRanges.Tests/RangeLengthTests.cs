@@ -155,6 +155,99 @@ public class RangeLengthTests
         Assert.AreNotEqual(Int32Range.Empty.Length, Int32Range.Infinite.Length);
     }
 
+    // -------------------------------------------------------------------------
+    // A bound that stands for an infinity measures null, as an absent bound does (#662)
+    // -------------------------------------------------------------------------
+
+    /// <summary>
+    /// <see cref="DateOnly.MaxValue"/> and <see cref="DateOnly.MinValue"/> are stored as
+    /// <c>infinity</c> and <c>-infinity</c>, and <c>Shift</c> and <c>Expand</c> leave them where they
+    /// are (#224). <c>Length</c> reads them the same way: there is no number of days to an infinity.
+    /// The day before the maximum is one too as a closed end, because a column holding
+    /// <c>[x,infinity)</c> loads as <c>[x,9999-12-30]</c>.
+    /// </summary>
+    [TestMethod]
+    public void Date_BoundThatStandsForInfinity_MeasuresNull()
+    {
+        var day = new DateOnly(2026, 1, 1);
+
+        Assert.IsNull(DateRange.CreateFinite(day, DateOnly.MaxValue).Length, "[x,infinity]");
+        Assert.IsNull(DateRange.CreateFinite(day, DateOnly.MaxValue.AddDays(-1)).Length, "[x,infinity) as it loads");
+        Assert.IsNull(DateRange.CreateFinite(DateOnly.MinValue, day).Length, "[-infinity,x]");
+        Assert.IsNull(DateRange.CreateFinite(DateOnly.MinValue, DateOnly.MaxValue).Length);
+        Assert.IsNull(DateRange.CreateFinite(DateOnly.MaxValue, DateOnly.MaxValue).Length, "[infinity,infinity]");
+        Assert.IsNull(DateRange.Year(9999).Length, "a calendar range that reaches the last day");
+    }
+
+    /// <summary>The rule is exact: the last end and the first start that are dates still count. Holds with or without #662.</summary>
+    [TestMethod]
+    public void Date_BoundNextToAnInfinity_StillCounts()
+    {
+        var lastDate  = DateOnly.MaxValue.AddDays(-2);
+        var firstDate = DateOnly.MinValue.AddDays(1);
+
+        Assert.AreEqual(2, DateRange.CreateFinite(lastDate.AddDays(-1), lastDate).Length);
+        Assert.AreEqual(2, DateRange.CreateFinite(firstDate, firstDate.AddDays(1)).Length);
+        Assert.AreEqual(lastDate.DayNumber - firstDate.DayNumber + 1, DateRange.CreateFinite(firstDate, lastDate).Length);
+        Assert.AreEqual(2912441, DateRange.CreateFinite(new DateOnly(2026, 1, 1), lastDate).Length, "the number docs/migration.md shows");
+    }
+
+    [TestMethod]
+    public void DateTime_BoundThatStandsForInfinity_MeasuresNull()
+    {
+        var moment = new DateTime(2026, 1, 1, 9, 0, 0);
+
+        Assert.IsNull(DateTimeRange.CreateFinite(moment, DateTime.MaxValue).Length);
+        Assert.IsNull(DateTimeRange.CreateFinite(moment, DateTime.MaxValue, true, true).Length);
+        Assert.IsNull(DateTimeRange.CreateFinite(DateTime.MinValue, moment).Length);
+        Assert.IsNull(DateTimeRange.CreateFinite(DateTime.MinValue, moment, false, false).Length);
+        Assert.IsNull(DateTimeRange.CreateFinite(DateTime.MinValue, DateTime.MaxValue).Length);
+    }
+
+    /// <summary>One tick inside either extreme is a time, and measures. Holds with or without #662.</summary>
+    [TestMethod]
+    public void DateTime_BoundNextToAnInfinity_StillMeasures()
+    {
+        var first = DateTime.MinValue.AddTicks(1);
+        var last  = DateTime.MaxValue.AddTicks(-1);
+
+        Assert.AreEqual(last - first, DateTimeRange.CreateFinite(first, last).Length);
+    }
+
+    [TestMethod]
+    public void DateTimeOffset_BoundThatStandsForInfinity_MeasuresNull()
+    {
+        var moment = new DateTimeOffset(2026, 1, 1, 9, 0, 0, TimeSpan.FromHours(2));
+
+        Assert.IsNull(DateTimeOffsetRange.CreateFinite(moment, DateTimeOffset.MaxValue).Length);
+        Assert.IsNull(DateTimeOffsetRange.CreateFinite(moment, DateTimeOffset.MaxValue, true, true).Length);
+        Assert.IsNull(DateTimeOffsetRange.CreateFinite(DateTimeOffset.MinValue, moment).Length);
+        Assert.IsNull(DateTimeOffsetRange.CreateFinite(DateTimeOffset.MinValue, moment, false, false).Length);
+        Assert.IsNull(DateTimeOffsetRange.CreateFinite(DateTimeOffset.MinValue, DateTimeOffset.MaxValue).Length);
+    }
+
+    /// <summary>One tick inside either extreme is an instant, and measures. Holds with or without #662.</summary>
+    [TestMethod]
+    public void DateTimeOffset_BoundNextToAnInfinity_StillMeasures()
+    {
+        var first = DateTimeOffset.MinValue.AddTicks(1);
+        var last  = DateTimeOffset.MaxValue.AddTicks(-1);
+
+        Assert.AreEqual(last - first, DateTimeOffsetRange.CreateFinite(first, last).Length);
+    }
+
+    /// <summary>
+    /// The types without a value that stands for an infinity measure to their extremes as before:
+    /// <c>time</c> has no infinity, and the numeric ranges store their extremes as numbers.
+    /// Holds with or without #662.
+    /// </summary>
+    [TestMethod]
+    public void TypesWithoutAnInfinityValue_MeasureToTheirExtremes()
+    {
+        Assert.AreEqual(TimeOnly.MaxValue - TimeOnly.MinValue, TimeRange.CreateFinite(TimeOnly.MinValue, TimeOnly.MaxValue).Length);
+        Assert.AreEqual(4294967296L, Int32Range.CreateFinite(int.MinValue, int.MaxValue).Length);
+    }
+
     /// <summary>
     /// A <see cref="DecimalRange"/> straddling zero can be wider than <see cref="decimal"/> itself,
     /// and there is no wider type to measure it in — so <c>Length</c> answers

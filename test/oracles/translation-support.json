@@ -42,7 +42,7 @@
   {
     "members": "*Range.Length",
     "support": "client",
-    "reason": "docs/efcore.md#what-runs-where: not translated on the other range types. A temporal range open to infinity fails in PostgreSQL (cannot subtract infinite dates) where memory returns a finite length"
+    "reason": "docs/efcore.md#what-runs-where: not translated on the other range types (#661). upper(x) - lower(x) needs a guard per type: at a bound of infinity PostgreSQL fails (cannot subtract infinite dates) or returns an infinite interval where memory returns null (#662), and a float difference that overflows fails where memory returns infinity"
   },
   {
     "members": "*Range.Values(*",

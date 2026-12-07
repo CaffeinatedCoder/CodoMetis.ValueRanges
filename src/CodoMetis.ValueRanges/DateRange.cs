@@ -401,17 +401,25 @@ public closed partial record DateRange
     }
 
     /// <summary>
-    /// The number of days the range covers, or <see langword="null"/> when it is unbounded.
+    /// The number of days the range covers, or <see langword="null"/> when it is unbounded
+    /// or a bound stands for an infinity.
     /// The empty range measures 0.
     /// </summary>
     /// <remarks>
     /// Inclusive of both ends, because the domain is discrete and canonicalizes closed:
     /// <c>[2024-01-01, 2024-01-31]</c> measures 31, which is the answer a calendar gives.
+    /// <para>
+    /// A bound at <see cref="DateOnly.MinValue"/> or <see cref="DateOnly.MaxValue"/> stands for PostgreSQL's <c>-infinity</c> or
+    /// <c>infinity</c>, and so does a closed end the day before the maximum, which is how a column holding <c>[x,infinity)</c> loads, and a range that has one measures <see langword="null"/>, as an unbounded one does:
+    /// <see cref="Shift"/> and <see cref="Expand"/> leave such a bound where it is, and there is no length to it.
+    /// Until 11.0.0 this measured to the extreme (#662).
+    /// </para>
     /// </remarks>
     public int? Length =>
         this switch
         {
             IEmptyRange<DateOnly>    => 0,
+            IFiniteRange<DateOnly> f when IsInfinity(f.Start) || EndIsInfinity(f.End) => null,
             IFiniteRange<DateOnly> f => f.End.DayNumber - f.Start.DayNumber + 1,
             _                        => null
         };
@@ -511,7 +519,7 @@ public closed partial record DateRange
 
     /// <summary>
     /// Whether <paramref name="value"/> is an extreme that stands for PostgreSQL's <c>-infinity</c> or
-    /// <c>infinity</c>, which <see cref="Shift"/> and <see cref="Expand"/> leave where it is (#224).
+    /// <c>infinity</c>, which <see cref="Shift"/> and <see cref="Expand"/> leave where it is (#224) and <see cref="Length"/> does not measure to (#662).
     /// </summary>
     private static bool IsInfinity(DateOnly value) => value == DateOnly.MinValue || value == DateOnly.MaxValue;
 
