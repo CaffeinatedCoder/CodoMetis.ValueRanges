@@ -327,7 +327,7 @@ public abstract partial record Float32Range : IRange<float>, IRangeFactory<Float
     /// (<see cref="FloatLiteral"/>). An explicit format applies as for any number.
     /// </remarks>
     public static string FormatValue(float value, string? format, IFormatProvider? provider)
-        => format is null ? FloatLiteral.Format(value) : value.ToString(format, provider ?? CultureInfo.InvariantCulture);
+        => string.IsNullOrEmpty(format) ? FloatLiteral.Format(value) : value.ToString(format, provider ?? CultureInfo.InvariantCulture);
 
     /// <summary>
     /// Parses a PostgreSQL range literal (e.g. <c>[1.5,9.9)</c>, <c>empty</c>, <c>(,)</c>)
