@@ -1,6 +1,6 @@
 Seed: Length on YearMonthRange counts the months of every non-empty range in a query, with neither the infinity guard nor the alignment test
 Oracles: MonthLengthParityTests, MonthLengthInfinityDisabledTests
-Fails: every Month Length call over the loaded rows: PostgreSQL 16 raises 22008 timestamp out of range at -infinity, 18 fails casting the infinite age() to integer; the rows memory refuses to load measure a count
+Fails: on PostgreSQL 16 every Month Length call raises 22008 timestamp out of range at -infinity (3 of 3 tests); on 18 date_part('month') of the infinite age() is NULL, so the loaded rows agree by accident, and the refused rows fail: a point at either infinity raises 22008 interval out of range, and [2026-01-01,10000-01-01) and the partial months measure a count
 History: the revert of #691's guard, run on PostgreSQL 16 and 18
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
