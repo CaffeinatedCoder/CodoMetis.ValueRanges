@@ -234,16 +234,23 @@ public closed partial record InstantRange
 
     /// <summary>
     /// The elapsed time between the bounds, or <see langword="null"/> when the range is
-    /// unbounded. The empty range measures <see cref="Duration.Zero"/>.
+    /// unbounded or a bound stands for an infinity. The empty range measures <see cref="Duration.Zero"/>.
     /// </summary>
     /// <remarks>
     /// A <see cref="Duration"/>, not a <see cref="Period"/>: both bounds are instants on the
     /// time line, so the elapsed time is exact and calendar-independent.
+    /// <para>
+    /// A bound at <see cref="Instant.MinValue"/> or <see cref="Instant.MaxValue"/> stands for PostgreSQL's <c>-infinity</c> or
+    /// <c>infinity</c>, and a range that has one measures <see langword="null"/>, as an unbounded one does:
+    /// <see cref="Shift"/> and <see cref="Expand"/> leave such a bound where it is, and there is no length to it.
+    /// Until 11.0.0 this measured to the extreme (#662).
+    /// </para>
     /// </remarks>
     public Duration? Length =>
         this switch
         {
             IEmptyRange<Instant>    => Duration.Zero,
+            IFiniteRange<Instant> f when IsInfinity(f.Start) || IsInfinity(f.End) => null,
             IFiniteRange<Instant> f => f.End - f.Start,
             _                       => null
         };
@@ -346,7 +353,7 @@ public closed partial record InstantRange
 
     /// <summary>
     /// Whether <paramref name="value"/> is an extreme that stands for PostgreSQL's <c>-infinity</c> or
-    /// <c>infinity</c>, which <see cref="Shift"/> and <see cref="Expand"/> leave where it is (#224).
+    /// <c>infinity</c>, which <see cref="Shift"/> and <see cref="Expand"/> leave where it is (#224) and <see cref="Length"/> does not measure to (#662).
     /// </summary>
     private static bool IsInfinity(Instant value) => value == Instant.MinValue || value == Instant.MaxValue;
 

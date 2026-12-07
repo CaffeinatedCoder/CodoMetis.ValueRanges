@@ -231,16 +231,23 @@ public closed partial record DateTimeOffsetRange
 
     /// <summary>
     /// The elapsed time between the bounds, or <see langword="null"/> when the range is
-    /// unbounded. The empty range measures <see cref="TimeSpan.Zero"/>.
+    /// unbounded or a bound stands for an infinity. The empty range measures <see cref="TimeSpan.Zero"/>.
     /// </summary>
     /// <remarks>
     /// A span rather than a count: the domain is continuous. Both bounds denote instants, so the
     /// result is the real elapsed time even when the two carry different offsets.
+    /// <para>
+    /// A bound at <see cref="DateTimeOffset.MinValue"/> or <see cref="DateTimeOffset.MaxValue"/> stands for PostgreSQL's <c>-infinity</c> or
+    /// <c>infinity</c>, and a range that has one measures <see langword="null"/>, as an unbounded one does:
+    /// <see cref="Shift"/> and <see cref="Expand"/> leave such a bound where it is, and there is no length to it.
+    /// Until 11.0.0 this measured to the extreme (#662).
+    /// </para>
     /// </remarks>
     public TimeSpan? Length =>
         this switch
         {
             IEmptyRange<DateTimeOffset>    => TimeSpan.Zero,
+            IFiniteRange<DateTimeOffset> f when IsInfinity(f.Start) || IsInfinity(f.End) => null,
             IFiniteRange<DateTimeOffset> f => f.End - f.Start,
             _                              => null
         };
@@ -340,7 +347,7 @@ public closed partial record DateTimeOffsetRange
 
     /// <summary>
     /// Whether <paramref name="value"/> is an extreme that stands for PostgreSQL's <c>-infinity</c> or
-    /// <c>infinity</c>, which <see cref="Shift"/> and <see cref="Expand"/> leave where it is (#224).
+    /// <c>infinity</c>, which <see cref="Shift"/> and <see cref="Expand"/> leave where it is (#224) and <see cref="Length"/> does not measure to (#662).
     /// </summary>
     private static bool IsInfinity(DateTimeOffset value) => value == DateTimeOffset.MinValue || value == DateTimeOffset.MaxValue;
 

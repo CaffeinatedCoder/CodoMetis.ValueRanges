@@ -405,17 +405,25 @@ public closed partial record YearMonthRange
     }
 
     /// <summary>
-    /// The number of months the range covers, or <see langword="null"/> when it is unbounded.
+    /// The number of months the range covers, or <see langword="null"/> when it is unbounded
+    /// or a bound stands for an infinity.
     /// The empty range measures 0.
     /// </summary>
     /// <remarks>
     /// Inclusive of both ends, because the domain is discrete with a one-month step:
     /// <c>[2024-01, 2024-03]</c> measures 3, which is the answer a billing period gives.
+    /// <para>
+    /// A range that starts in the first month of the ISO calendar or ends in the last one, 9999-12, measures
+    /// <see langword="null"/>, as an unbounded one does: the store writes those bounds as <c>-infinity</c> and
+    /// <c>infinity</c>, <see cref="Shift"/> and <see cref="Expand"/> leave them where they are, and there is no
+    /// length to one. Until 11.0.0 this measured to the extreme (#662).
+    /// </para>
     /// </remarks>
     public int? Length =>
         this switch
         {
             IEmptyRange<YearMonth>    => 0,
+            IFiniteRange<YearMonth> f when StartIsInfinity(f.Start) || EndIsInfinity(f.End) => null,
             IFiniteRange<YearMonth> f => (f.End.Year - f.Start.Year) * 12 + (f.End.Month - f.Start.Month) + 1,
             _                         => null
         };
