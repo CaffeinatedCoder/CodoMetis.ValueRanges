@@ -1120,7 +1120,7 @@ these two types, which is rare outside generic code.
 ## Changed answers in 10.6.0
 
 Some calls return a different value. Your code stays the same, so the compiler can't show you where.
-The section below says how to find the calls whose answer changed. 11.0.0 makes the same change.
+Each section below says how to find the calls whose answer changed. 11.0.0 makes the same changes.
 
 ### Check `DecimalRange.Length` next to `decimal.MaxValue`
 
@@ -1144,3 +1144,18 @@ The subtraction rounds a span that needs more digits than a `decimal` holds. A s
 - **Remove a `catch` for `OverflowException` around `Length`.** It no longer throws.
 - **Check code that reads `null` as "too wide to measure".** For some of these ranges `Length` is now
   `decimal.MaxValue`.
+
+### Check `FormatValue` on the float ranges with an empty format
+
+`Float64Range.FormatValue` and `Float32Range.FormatValue` read an empty format string as an explicit
+one, so they formatted the number with the provider. Every other type, the float sets included,
+reads `""` as no format, as .NET does. From 10.6.0 the float ranges do too, and write the literal's
+text:
+
+| Call | Before | Now |
+|---|---|---|
+| `Float64Range.FormatValue(1.5, "", CultureInfo.GetCultureInfo("de-DE"))` | `1,5` | `1.5` |
+| `Float64Range.FormatValue(1e300, "", CultureInfo.InvariantCulture)` | `1E+300` | `1e+300` |
+
+The range literal didn't change: `ToString`, interpolation, JSON and EF Core already read `""` as no
+format before calling `FormatValue`. Only a direct call to `FormatValue` with `""` answers differently.
