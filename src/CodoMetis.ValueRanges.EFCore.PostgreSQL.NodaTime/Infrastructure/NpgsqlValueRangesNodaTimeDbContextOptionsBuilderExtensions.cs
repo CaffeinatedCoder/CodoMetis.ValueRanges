@@ -44,9 +44,13 @@ public static class NpgsqlValueRangesNodaTimeDbContextOptionsBuilderExtensions
                 "tsrange", "tsmultirange", "timestamp without time zone",
                 normalizeValue: static value => value.Calendar == CalendarSystem.Iso ? value : value.WithCalendar(CalendarSystem.Iso),
                 storeValue: NodaStoreTemporal.Truncate, infinityText: NodaStoreTemporal.InfinityText),
+            // Length is the interval between the bounds, read as a Duration, where the plugin reads an interval
+            // as a Period unless asked for a type. Instant.MinValue is below PostgreSQL's 4714 BC, so only
+            // -infinity loads as it, and every finite lower bound is measured from (#684).
             new RangeTypeDefinition<InstantRange, Instant, InstantRangeSet>(
                 "tstzrange", "tstzmultirange", "timestamp with time zone",
-                storeValue: NodaStoreTemporal.Truncate, infinityText: NodaStoreTemporal.InfinityText),
+                storeValue: NodaStoreTemporal.Truncate, infinityText: NodaStoreTemporal.InfinityText,
+                elapsedLength: new ElapsedLength(typeof(Duration), FirstMeasured: null)),
 
             // YearMonth has no PostgreSQL representation: this definition stores the range
             // as a month-aligned daterange, converting every boundary through its days.

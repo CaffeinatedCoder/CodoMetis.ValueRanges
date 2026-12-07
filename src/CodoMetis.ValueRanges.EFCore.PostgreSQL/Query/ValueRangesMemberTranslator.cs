@@ -11,8 +11,8 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 
 /// <summary>
 /// Translates <c>Length</c> on <see cref="Int32Range"/> and <see cref="Int64Range"/>, the number of
-/// integers the range holds (#405), and on <see cref="TimeRange"/> and <see cref="DecimalRange"/>, the span
-/// between the bounds (#669), to SQL that answers what memory answers, and <c>Count</c> on a range set, the
+/// integers the range holds (#405), on <see cref="TimeRange"/> and <see cref="DecimalRange"/>, the span
+/// between the bounds (#669), and on the timestamp ranges, the time elapsed between the bounds (#684), to SQL that answers what memory answers, and <c>Count</c> on a range set, the
 /// number of ranges it holds (#484, <see cref="MultirangeCount"/>).
 /// </summary>
 /// <remarks>
@@ -35,6 +35,11 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// the bounds' inclusiveness, with the same three rules for the empty range, an unbounded side and a NULL
 /// range. Neither has an infinity bound. <see cref="TimeLength"/> and <see cref="DecimalLength"/> say what
 /// each needs beyond the subtraction.
+/// </para>
+/// <para>
+/// On <see cref="DateTimeRange"/>, <see cref="DateTimeOffsetRange"/> and a satellite's timestamp type
+/// (<c>InstantRange</c>) <c>Length</c> is the elapsed time, NULL where a bound stands for an infinity
+/// (<see cref="TimestampLength"/>, #684); the definition says so (<see cref="IRangeTypeDefinition.ElapsedLength"/>).
 /// </para>
 /// <para>
 /// <c>Length</c> on every other range type runs in memory (<c>docs/efcore.md#what-runs-where</c>, #661). The
@@ -69,6 +74,8 @@ internal sealed class ValueRangesMemberTranslator(
         if (member is PropertyInfo { Name: nameof(IReadOnlyCollection<>.Count) }
          && CountedSet(instance, member.DeclaringType) is { } setDefinition)
             return RangeSetCount(instance, setDefinition);
+
+        if (ElapsedLengthOf(member) is { } elapsed) return TimestampLength(instance, elapsed.Definition, elapsed.Length);
 
         var rangeType = Lengths.FirstOrDefault(length => member.HasSameMetadataDefinitionAs(length.Member)).RangeType;
         if (rangeType is null || !RangeTypeRegistry.TryGetByClrType(rangeType, out var definition, out _)) return null;
@@ -144,6 +151,87 @@ internal sealed class ValueRangesMemberTranslator(
         return sqlExpressionFactory.Case(
             [new CaseWhenClause(isEmpty, sqlExpressionFactory.Constant(TimeSpan.Zero, typeof(TimeSpan?), interval))],
             new SqlBinaryExpression(ExpressionType.Subtract, upper, lower, typeof(TimeSpan?), interval));
+    }
+
+    /// <summary>
+    /// The definition of the timestamp range type that declares <paramref name="member"/>, when it is that type's
+    /// <c>Length</c> and the type measures it as elapsed time (<see cref="IRangeTypeDefinition.ElapsedLength"/>).
+    /// </summary>
+    /// <remarks>
+    /// Matched by identity against the <c>Length</c> the registered type declares, so a satellite's type (the
+    /// NodaTime <c>InstantRange</c>) is recognized without this package knowing it, and a <c>Length</c> on any
+    /// other type is never taken for one of these (#295).
+    /// </remarks>
+    private static (IRangeTypeDefinition Definition, ElapsedLength Length)? ElapsedLengthOf(MemberInfo member)
+        => member is PropertyInfo { Name: "Length", DeclaringType: { } declaring }
+        && RangeTypeRegistry.TryGetByClrType(declaring, out var definition, out var isSet) && !isSet
+        && definition.ElapsedLength is { } length
+        && declaring.GetProperty("Length") is { } declared && member.HasSameMetadataDefinitionAs(declared)
+               ? (definition, length)
+               : null;
+
+    /// <summary>
+    /// The time elapsed between the bounds of a <c>tsrange</c> or <c>tstzrange</c>, NULL where a bound loads as the
+    /// value standing for an infinity (#684):
+    /// </summary>
+    /// <remarks>
+    /// <code>
+    /// CASE WHEN isempty(x) THEN INTERVAL '00:00:00'
+    ///      WHEN lower(x) &gt;= TIMESTAMP '0001-01-01T00:00:00.000001' AND isfinite(upper(x)) THEN upper(x) - lower(x)
+    /// END
+    /// </code>
+    /// <para>
+    /// The second condition is <c>isfinite(lower(x))</c> on an <c>InstantRange</c>
+    /// (<see cref="ElapsedLength.FirstMeasured"/>). Memory answers <see langword="null"/> at a bound that stands for
+    /// an infinity (#662), and the SQL has to as well, on every server: at an <c>infinity</c> bound PostgreSQL 16
+    /// raises <c>cannot subtract infinite timestamps</c>, and 18 answers an infinite <c>interval</c> that Npgsql
+    /// cannot read as a <see cref="TimeSpan"/> or a <c>Duration</c> (measured, #661). <c>lower_inf</c> and
+    /// <c>upper_inf</c> are false there, so the guard tests the bounds themselves. An absent bound makes a condition
+    /// NULL and a NULL range makes every one NULL, so both measure NULL (rule (c)), and the empty range measures
+    /// zero, where <c>upper(x) - lower(x)</c> is NULL.
+    /// </para>
+    /// <para>
+    /// <c>timestamp - timestamp</c> and <c>timestamptz - timestamptz</c> give days and a time under 24 hours, and
+    /// never months; Npgsql reads a day as 24 hours, which is what subtracting two wall-clock times or two instants
+    /// gives in memory. A <c>timestamptz</c> difference is the elapsed time across a daylight-saving change in any
+    /// session time zone. The result is typed as the definition's <see cref="ElapsedLength.ResultClrType"/>, so EF
+    /// reads a <c>Duration</c> by type where the NodaTime plugin would read an untyped interval as a <c>Period</c>.
+    /// </para>
+    /// </remarks>
+    private SqlExpression TimestampLength(SqlExpression instance, IRangeTypeDefinition definition, ElapsedLength length)
+    {
+        var range    = sqlExpressionFactory.ApplyTypeMapping(Unwrap(instance), definition.RangeTypeMapping);
+        var element  = definition.ElementTypeMapping ?? typeMappingSource.FindMapping(definition.ElementClrType, definition.ElementStoreType)!;
+        var interval = typeMappingSource.FindMapping(length.ResultClrType)!;
+        var result   = typeof(Nullable<>).MakeGenericType(length.ResultClrType);
+        var elementType = typeof(Nullable<>).MakeGenericType(definition.ElementClrType);
+
+        var lower = Bound("lower");
+        var upper = Bound("upper");
+
+        var lowerMeasured = length.FirstMeasured is { } first
+                                ? sqlExpressionFactory.GreaterThanOrEqual(lower, sqlExpressionFactory.Constant(first, elementType, element))
+                                : IsFinite(lower);
+
+        return sqlExpressionFactory.Case(
+            [
+                new CaseWhenClause(
+                    sqlExpressionFactory.Function("isempty", [range], nullable: true, argumentsPropagateNullability: [true], typeof(bool)),
+                    sqlExpressionFactory.Constant(Activator.CreateInstance(length.ResultClrType), result, interval)),
+                new CaseWhenClause(
+                    sqlExpressionFactory.AndAlso(lowerMeasured, IsFinite(upper)),
+                    new SqlBinaryExpression(ExpressionType.Subtract, upper, lower, result, interval))
+            ],
+            elseResult: null);
+
+        // As in Translate: NULL for an empty or unbounded side of a non-null range.
+        SqlExpression Bound(string name)
+            => sqlExpressionFactory.Function(
+                name, [range], nullable: true, argumentsPropagateNullability: [false], elementType, element);
+
+        SqlExpression IsFinite(SqlExpression bound)
+            => sqlExpressionFactory.Function(
+                "isfinite", [bound], nullable: true, argumentsPropagateNullability: [true], typeof(bool));
     }
 
     /// <summary>
