@@ -1244,5 +1244,18 @@
     "heldBy": [
       "RangeNullPredicateContractTests"
     ]
+  },
+  {
+    "id": "R50-decimal-length-is-the-subtraction-or-null",
+    "source": "docs/ranges.md#measure-a-range",
+    "quote": "`Length` is `End - Start` as `decimal` subtraction gives it, and `null` where that subtraction overflows.",
+    "claim": "DecimalRange.Length of a Finite range is end - start as decimal computes it, with its scale, and null exactly where that subtraction throws OverflowException, which is from an exact span of decimal.MaxValue + 0.5 on: [-0.4, decimal.MaxValue] and [decimal.MinValue, 0.4999999999999999999999999999] measure decimal.MaxValue, [-0.5, decimal.MaxValue] and [-1.5, 79228162514264337593543950334] measure null, and it never throws.",
+    "oracle": "differential",
+    "surfaces": [
+      "DecimalRange.Length"
+    ],
+    "heldBy": [
+      "RangeLengthTests"
+    ]
   }
 ]

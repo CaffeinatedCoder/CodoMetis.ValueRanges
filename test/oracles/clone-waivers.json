@@ -714,6 +714,13 @@
     "reason": "the two ranges whose span can exceed their own element type compute it without overflowing and return null when it would; Int32Range counts in long, the temporal ranges measure a TimeSpan"
   },
   {
+    "family": "core ranges",
+    "unit": "DecimalRange",
+    "member": "SpanOverflows($T, $T)",
+    "kind": "extra",
+    "reason": "decimal subtraction rounds a result that needs more than 96 bits before it can overflow, so whether FiniteLength's subtraction throws is decided from the whole and the fraction parts, each step exact (#670); Int64Range's check is one comparison, which is exact for long"
+  },
+  {
     "family": "efcore range definitions",
     "unit": "InstantRange + LocalDateTimeRange",
     "member": "storeValue",
