@@ -824,6 +824,15 @@ Some calls return a different value. Your code stays the same, so the compiler c
 
 - [Check JSON for a property declared as a factory interface](#check-json-for-a-property-declared-as-a-factory-interface)
 
+## Changed answers in 10.6.0
+
+Some calls return a different value. Your code stays the same, so the compiler can't show you where.
+11.0.0 makes the same changes, so each one is described under
+[Migration from v10.x](#migration-from-v10x):
+
+- [Check `DecimalRange.Length` next to `decimal.MaxValue`](#check-decimalrangelength-next-to-decimalmaxvalue)
+- [Check `FormatValue` on the float ranges with an empty format](#check-formatvalue-on-the-float-ranges-with-an-empty-format)
+
 ## Migration from v10.x
 
 One type was renamed, and the compiler shows you every place: `RangeSet<TRange, T>` is now one set
@@ -1638,7 +1647,7 @@ change.
 ### Check `DecimalRange.Length` next to `decimal.MaxValue`
 
 `DecimalRange.Length` is `End - Start` as `decimal` subtraction gives it, and `null` where that
-subtraction overflows. Before 11.0.0, a range whose span is within half a unit of `decimal.MaxValue`
+subtraction overflows. Before 10.6.0, a range whose span is within half a unit of `decimal.MaxValue`
 could do neither:
 
 | Range | Before | Now |
