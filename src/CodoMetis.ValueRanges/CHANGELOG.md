@@ -3,9 +3,14 @@
 The changes that affect the core package. The [root changelog](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/CHANGELOG.md)
 covers all four packages, which share one version number and release together.
 
-## [10.6.0]
+## [10.6.0] — 2026-12-08
 
-No change in this package.
+Some calls answer differently: [Changed answers in 10.6.0](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#changed-answers-in-1060).
+
+### Changed answers
+
+- Ranges: `DecimalRange.Length` is `End - Start` as `decimal` subtraction gives it, and `null` exactly where that subtraction overflows. For a range whose span is within half a unit of `decimal.MaxValue` it threw `OverflowException`, as for `[-1.5,79228162514264337593543950334]`, or was `null` where the subtraction gives `decimal.MaxValue`, as for `[decimal.MinValue,0.09999997]` ([#680](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/680), [Migration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#check-decimalrangelength-next-to-decimalmaxvalue)).
+- Ranges: `Float64Range.FormatValue()` and `Float32Range.FormatValue()` read an empty format as no format and write the literal's text, as every other type does. With `""` they wrote the provider's text, such as `1,5` under `de-DE`. The range literal is unchanged ([#695](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/695), [Migration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#check-formatvalue-on-the-float-ranges-with-an-empty-format)).
 
 ## [10.5.0] — 2026-11-30
 
