@@ -911,7 +911,7 @@ Some queries return different rows, and the compiler can't show you where, so ch
   memory. A range set with an unbounded range fails with a `PostgresException` where it threw
   `NotSupportedException`
   ([details](#check-a-final-select-of-toint32set-and-its-siblings)).
-- **EF Core: `Any`, `All` and `Count` over a value set's `Values` run in the database.** A final
+- **EF Core: `Any`, `All` and `Count` over a value set's `Values` or a range set run in the database.** A final
   `Select` ran them in memory. Its lambda now runs as SQL, and a lambda that can't throws
   `InvalidOperationException` ([details](#check-questions-about-a-sets-elements-in-a-final-select)).
 
@@ -1557,7 +1557,7 @@ A `Where` doesn't change an answer: before, a filter over these failed to transl
 ### Check questions about a set's elements in a final `Select`
 
 Check EF Core queries whose final `Select` calls `Any`, `All`, `Count` or `LongCount` on a value
-set's `Values`, with or without `Where` and `Select` before it.
+set's `Values` or on a range set, with or without `Where` and `Select` before it.
 
 These now run in the database
 ([What runs where](efcore.md#what-runs-where)). Before, a final `Select` loaded the set and asked
@@ -1578,6 +1578,8 @@ db.Bookings.Select(b => b.Tags.Values.Any(t => t.StartsWith("urgent-")));
 // Loads the set and asks the question in memory, as before:
 db.Bookings.Select(b => b.Tags.Values.ToArray().Any(t => t.StartsWith("urgent-")));
 ```
+
+On a range set, call `ToArray()` on the set: `b.Blocked.ToArray().Any(r => …)`.
 
 ### Move `RangeLowerBoundComparer` out of queries
 
