@@ -1160,6 +1160,37 @@ text:
 The range literal didn't change: `ToString`, interpolation, JSON and EF Core already read `""` as no
 format before calling `FormatValue`. Only a direct call to `FormatValue` with `""` answers differently.
 
+## Changed answers in 10.7.0
+
+### Check `ExecuteUpdate` setters that can write `null` into a range inside a JSON column
+
+This applies only if you set a range or multirange inside a JSON column (`ToJson()`) with
+`ExecuteUpdate`, the property isn't nullable, and the value can be `null` on some row through a
+condition:
+
+```csharp
+db.Contracts.ExecuteUpdate(s => s.SetProperty(
+    c => c.Terms.Period,
+    c => c.Cancelled ? null! : c.Terms.Period));
+```
+
+That call now throws `InvalidOperationException`, naming the property. On Npgsql's provider 10.0.3 and
+later it wrote JSON `null` on the rows where the condition held, and those rows no longer loaded. On
+10.0.0 to 10.0.2 PostgreSQL set the whole document to `NULL`, which a required column refused (`23502`).
+
+Write a value on every branch, such as `DateRange.Empty`, or make the property nullable. A nullable
+property still takes the `null`.
+
+Rows an earlier release wrote this way hold JSON `null` in the property. Find them with a query on the
+document, such as `WHERE jsonb_typeof("Terms" -> 'Period') = 'null'`, and write a range literal back:
+
+```sql
+UPDATE "Contracts" SET "Terms" = jsonb_set("Terms", '{Period}', '"empty"')
+WHERE jsonb_typeof("Terms" -> 'Period') = 'null';
+```
+
+For a multirange, the empty value is `'"{}"'`.
+
 ## Changes in 10.7.0
 
 ### Rewrite JSON documents that hold a NodaTime date before year 1
