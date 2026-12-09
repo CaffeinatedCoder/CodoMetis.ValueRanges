@@ -1,4 +1,6 @@
+using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests;
 
@@ -23,14 +25,14 @@ public sealed class UpdateNested
     public StringSet Flags { get; set; } = StringSet.Empty;
 }
 
-public sealed class UpdateTestContext : DbContext
+public sealed class UpdateTestContext(params IInterceptor[] interceptors) : DbContext
 {
     public DbSet<UpdateRow> Rows => Set<UpdateRow>();
 
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
         => optionsBuilder.UseNpgsql(
             "Host=localhost;Database=valueranges_tests;Username=postgres",
-            npgsql => npgsql.UseValueRanges());
+            npgsql => npgsql.UseValueRanges()).AddInterceptors(interceptors);
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
         => modelBuilder.Entity<UpdateRow>().ComplexProperty(r => r.Doc, doc =>
@@ -109,6 +111,29 @@ public sealed class ExecuteUpdateGuardTests
     public void ANull_IntoARangeThatIsNotNullable_IsRefused()
         => AssertNullRefusal("'Doc.Period'", () => new UpdateTestContext().Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.Period, (DateTimeRange)null!)));
 
+    /// <summary>
+    /// A NULL behind a conditional is written on the rows where the condition holds, so it is refused as a NULL
+    /// constant is (#732): it wrote JSON null into the required property, and the row no longer loaded.
+    /// </summary>
+    [TestMethod]
+    public void ANullBranch_IntoARangeThatIsNotNullable_IsRefused()
+    {
+        AssertNullRefusal("'Doc.Period'", () => new UpdateTestContext().Rows.ExecuteUpdate(
+            s => s.SetProperty(r => r.Doc.Period, r => r.Id > 0 ? null! : r.Doc.Period)));
+        AssertNullRefusal("'Doc.Period'", () => new UpdateTestContext().Rows.ExecuteUpdate(
+            s => s.SetProperty(r => r.Doc.Period, r => r.Id > 0 ? r.Doc.Period : null!)));
+    }
+
+    /// <summary>A conditional with no NULL branch writes a value on every row, and is not refused.</summary>
+    [TestMethod]
+    public void AConditionalWithoutANullBranch_IntoARange_IsNotRefused()
+    {
+        var some = DateTimeRange.CreateFinite(new DateTime(2026, 1, 1), new DateTime(2026, 2, 1));
+        var refusal = Assert.ThrowsExactly<InvalidOperationException>(() => new UpdateTestContext(new StopBeforeTheCommand()).Rows.ExecuteUpdate(
+            s => s.SetProperty(r => r.Doc.Period, r => r.Id > 0 ? some : r.Doc.Period)));
+        StringAssert.StartsWith(refusal.Message, "UPDATE");
+    }
+
     [TestMethod]
     public void AConditionalWithANullBranch_IsRefusedForTheJsonArrayOnly()
     {
@@ -132,6 +157,13 @@ public sealed class ExecuteUpdateGuardTests
 
         StringAssert.Contains(refusal.Message, ArrayReason);
         Assert.IsFalse(refusal.Message.Contains(NullReason), refusal.Message);
+    }
+
+    /// <summary>Stops a command that got past the guards before it reaches a connection, with its SQL as the message.</summary>
+    private sealed class StopBeforeTheCommand : DbCommandInterceptor
+    {
+        public override DbCommand CommandInitialized(CommandEndEventData eventData, DbCommand result)
+            => throw new InvalidOperationException(result.CommandText);
     }
 
     private static void AssertNullRefusal(string property, Action update)
