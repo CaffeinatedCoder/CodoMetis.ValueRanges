@@ -83,6 +83,74 @@ public sealed class RangeSplitQuestionTranslationTests
     }
 
     [TestMethod]
+    public void ASpanStepReadFromTheRow_CountsItsTicksInSql_InAFilter()
+    {
+        var sql = Sql(db => db.Bookings.Where(b => b.LocalTime.Split(b.LocalTime.Length!.Value).Any()).Select(b => b.Id));
+
+        StringAssert.Contains(
+            sql,
+            "generate_series(CASE WHEN CAST(EXTRACT(epoch FROM CASE WHEN isempty(b.\"LocalTime\") THEN INTERVAL '00:00:00' ",
+            "an interval read from the row is counted in ticks in SQL, where a converter cannot bind it (#740)");
+        StringAssert.Contains(sql, "upper(b.\"LocalTime\") - lower(b.\"LocalTime\") END) * 10000000.0 AS numeric) <= 0.0 THEN");
+        Assert.DoesNotContain("END AS numeric)", sql, "the interval itself is never cast to numeric, which PostgreSQL rejects");
+    }
+
+    [TestMethod]
+    public void ASpanStepReadFromARangeSetsRange_CountsItsTicksInSql()
+    {
+        var sql = Sql(db => db.Bookings.Select(b => b.OpeningWindows.Any(w => w.Split(w.Length!.Value).Count() > 1)));
+
+        StringAssert.Contains(sql, "generate_series(CASE WHEN CAST(EXTRACT(epoch FROM ", "the outer range's length is an interval, counted in ticks (#740)");
+        StringAssert.Contains(sql, ") * 10000000.0 AS numeric) <= 0.0 THEN");
+        Assert.DoesNotContain("END AS numeric)", sql, "the interval itself is never cast to numeric, which PostgreSQL rejects");
+    }
+
+    [TestMethod]
+    public void ASpanStepColumnStoredAsAnInterval_CountsItsTicksInSql()
+    {
+        using var context = new StepColumnContext();
+        var sql = Normalize(context.Slots.Select(s => s.Window.Split(s.IntervalStep).Count()).ToQueryString());
+
+        StringAssert.Contains(sql, "EXTRACT(epoch FROM s.\"IntervalStep\") * 10000000.0", "an interval column is counted in ticks (#740)");
+    }
+
+    [TestMethod]
+    public void ASpanStepColumnStoredAsItsTicks_FailsAsUntranslated()
+    {
+        // HasConversion<long>() stores the span as bigint, which EXTRACT(epoch FROM …) does not take: PostgreSQL rejects it
+        // with 42883. The question fails before the query is sent, naming the way to ask it in memory.
+        using var context = new StepColumnContext();
+
+        var thrown = Assert.ThrowsExactly<InvalidOperationException>(
+            () => context.Slots.Select(s => s.Window.Split(s.TickStep).Count()).ToQueryString());
+
+        StringAssert.Contains(thrown.Message, "AsEnumerable()", "the untranslated question's message (#729)");
+        Assert.DoesNotContain("EXTRACT", thrown.Message);
+    }
+
+    private sealed class Slot
+    {
+        public int Id { get; set; }
+
+        public DateTimeRange Window { get; set; } = DateTimeRange.Empty;
+
+        public TimeSpan IntervalStep { get; set; }
+
+        public TimeSpan TickStep { get; set; }
+    }
+
+    private sealed class StepColumnContext : DbContext
+    {
+        public DbSet<Slot> Slots => Set<Slot>();
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+            => optionsBuilder.UseNpgsql("Host=localhost;Database=valueranges_tests;Username=postgres", npgsql => npgsql.UseValueRanges());
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+            => modelBuilder.Entity<Slot>().Property(s => s.TickStep).HasConversion<long>();
+    }
+
+    [TestMethod]
     public void ATimeRange_StepsAsATimestamp_AndIntersectsTheWindow()
     {
         var sql = Sql(db => db.Bookings.Select(b => b.OpeningHours.Split(TimeSpan.FromHours(1)).Count(p => p.Contains(new TimeOnly(12, 0)))));

@@ -321,6 +321,14 @@ public sealed class FloatLengthParityTests
         yield return Predicate("r.Ratio.Length == null || r.Ratio.IsEmpty()", r => r.Ratio.Length == null || r.Ratio.IsEmpty());
         yield return Predicate("(r.MaybeRatio.Length ?? -1) > 0", r => (r.MaybeRatio!.Length ?? -1f) > 0f);
         yield return Predicate("r.Ratio.Length < r.MaybeRatio.Length", r => r.Ratio.Length < r.MaybeRatio!.Length);
+
+        // A float length compared with a double goes through a widening conversion, whose operand is typed as the
+        // length meets it (#734).
+        yield return Predicate("r.Ratio.Length > 2.5 (widened)", r => r.Ratio.Length > 2.5);
+        yield return Predicate("r.Ratio.Length > @twoAndAHalf (widened)", r => r.Ratio.Length > twoAndAHalf);
+        yield return Predicate("r.Ratio.Length == double.PositiveInfinity (widened)", r => r.Ratio.Length == double.PositiveInfinity);
+        yield return Predicate("r.Ratio.Length < 0.2 (widened)", r => r.Ratio.Length < 0.2);
+        yield return Predicate("r.Ratio.Length + 0.0 > @twoAndAHalf (widened)", r => r.Ratio.Length + 0.0 > twoAndAHalf);
     }
 
     private static bool Same(double? left, double? right)

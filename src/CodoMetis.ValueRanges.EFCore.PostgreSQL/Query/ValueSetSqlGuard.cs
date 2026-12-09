@@ -568,9 +568,15 @@ internal static class ValueSetSqlGuard
                     return comparison.Update(Counted(comparison.Left, counted), Counted(comparison.Right, counted));
 
                 // IS NULL, IS NOT NULL: a multiset is NULL exactly when its canonical form is, and a bridged
-                // multirange exactly when its set is.
+                // multirange exactly when its set is. A bridged array is NULL exactly when its range set is too, but
+                // building it raises for an unbounded range, as memory throws, so a lone test builds it (#736).
                 case SqlUnaryExpression { OperatorType: ExpressionType.Equal or ExpressionType.NotEqual } nullTest:
-                    return nullTest.Update(Multiset(BridgedSet(nullTest.Operand) ?? nullTest.Operand));
+                    return nullTest.Update(Multiset(BridgedSet(nullTest.Operand, raising: false) ?? nullTest.Operand));
+
+                // Beside an operand that builds the same bridged array, its null test reads the range set: the
+                // other operand raises where the bridge would, so the array is built once per row (#736).
+                case SqlBinaryExpression { OperatorType: ExpressionType.AndAlso or ExpressionType.OrElse } logical:
+                    return Logical(logical, []);
 
                 case SqlFunctionExpression { Name: var name } placeholder when IsCanonical(name):
                     return Build(placeholder, canonical: true);
@@ -779,15 +785,77 @@ internal static class ValueSetSqlGuard
         /// EF Core writes such a test beside every predicate over a nullable operand
         /// (<c>x IS NOT NULL AND x @&gt; …</c>), which would otherwise aggregate each row's set twice.
         /// </summary>
-        private static SqlExpression? BridgedSet(SqlExpression expression)
+        /// <remarks>
+        /// The bridge from a range set to a value set raises for an unbounded range (<c>Cannot enumerate</c>), as
+        /// memory throws, so its null test reads the operand only when <paramref name="raising"/> says that the
+        /// bridge is built beside it (<see cref="Beside"/>); a lone <c>ToDateSet() != null</c> answered for a set
+        /// holding <c>(,)</c> where memory throws (#736). The other bridge, <c>ToRangeSet()</c>, raises only where
+        /// memory answers (<c>int.MaxValue</c>), so skipping it there is the closer answer.
+        /// </remarks>
+        private static SqlExpression? BridgedSet(SqlExpression expression, bool raising)
             => expression is CaseExpression
                {
                    Operand: null,
                    WhenClauses: [{ Test: SqlUnaryExpression { OperatorType: ExpressionType.Equal, Operand: var tested }, Result: SqlConstantExpression { Value: null } }],
-                   ElseResult: SqlFunctionExpression { Name: RangeBridge or ValueBridge, Arguments: [var bridged] }
-               } && tested.Equals(bridged)
+                   ElseResult: SqlFunctionExpression { Name: RangeBridge or ValueBridge, Arguments: [var bridged] } bridge
+               } && tested.Equals(bridged) && (bridge.Name == RangeBridge || raising)
                 ? bridged
                 : null;
+
+        /// <summary>
+        /// A chain of <c>AND</c> or of <c>OR</c> visited, where a null test of a bridged array that another operand of
+        /// the chain builds too reads the range set, when the test can't settle the chain for a set that isn't NULL:
+        /// <c>IS NOT NULL</c> under <c>AND</c> and <c>IS NULL</c> under <c>OR</c>. For such a set the test doesn't
+        /// decide the row, so that operand is evaluated and raises where the bridge would (#736). The other two,
+        /// <c>IS NULL</c> under <c>AND</c> and <c>IS NOT NULL</c> under <c>OR</c>, decide the row for every set that
+        /// isn't NULL, so they build the array. <paramref name="around"/> holds the operands of the enclosing links of
+        /// the same chain.
+        /// </summary>
+        private SqlExpression Logical(SqlBinaryExpression logical, IReadOnlyList<SqlExpression> around)
+            => logical.Update(
+                Beside(logical.Left, [.. around, logical.Right], logical.OperatorType),
+                Beside(logical.Right, [.. around, logical.Left], logical.OperatorType));
+
+        private SqlExpression Beside(SqlExpression side, IReadOnlyList<SqlExpression> others, ExpressionType chain)
+            => side switch
+            {
+                SqlBinaryExpression nested when nested.OperatorType == chain => Logical(nested, others),
+
+                SqlUnaryExpression { OperatorType: var test } nullTest
+                    when (test, chain) is (ExpressionType.NotEqual, ExpressionType.AndAlso) or (ExpressionType.Equal, ExpressionType.OrElse)
+                      && BridgedSet(nullTest.Operand, raising: true) is { } bridged
+                      && others.Any(other => BridgeUse.In(other, nullTest.Operand))
+                    => nullTest.Update(Multiset(bridged)),
+
+                _ => (SqlExpression)Visit(side)
+            };
+
+        /// <summary>Whether an expression uses a bridge other than in a null test of it.</summary>
+        private sealed class BridgeUse(SqlExpression bridge) : ExpressionVisitor
+        {
+            private bool _found;
+
+            public static bool In(SqlExpression expression, SqlExpression bridge)
+            {
+                var use = new BridgeUse(bridge);
+                use.Visit(expression);
+                return use._found;
+            }
+
+            public override Expression? Visit(Expression? node)
+            {
+                if (_found || node is null) return node;
+                if (node is SqlUnaryExpression { OperatorType: ExpressionType.Equal or ExpressionType.NotEqual } test && test.Operand.Equals(bridge))
+                    return node;
+                if (node.Equals(bridge))
+                {
+                    _found = true;
+                    return node;
+                }
+
+                return base.Visit(node);
+            }
+        }
 
         /// <summary>
         /// <c>ARRAY((SELECT vrN.x FROM unnest(ranges) AS vrM(r) CROSS JOIN generate_series(first, last) AS vrN(x)

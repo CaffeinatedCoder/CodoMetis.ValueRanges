@@ -119,16 +119,73 @@ public sealed class ValueBridgeTranslationTests
                 ELSE ARRAY((
             """.ReplaceLineEndings("\n"));
 
-    /// <summary>The bridge's own null test reads the range set, not the array built from it.</summary>
+    /// <summary>
+    /// A null test alone builds the array, so an unbounded range raises as memory throws (#736). The bridge is NULL
+    /// exactly when its range set is, but reading the range set answered for a set memory can't list.
+    /// </summary>
     [TestMethod]
-    public void ANullTest_ReadsTheRangeSet()
-        => AssertSql(
+    public void ANullTest_Alone_BuildsTheArray()
+    {
+        var sql = Sql(db => db.Bookings.Where(b => b.MaybeBlockedDays!.ToDateSet() != null).Select(b => b.Id));
+
+        StringAssert.StartsWith(
+            sql,
             """
             SELECT b."Id"
             FROM "Bookings" AS b
-            WHERE b."MaybeBlockedDays" IS NOT NULL
-            """,
-            Sql(db => db.Bookings.Where(b => b.MaybeBlockedDays!.ToDateSet() != null).Select(b => b.Id)));
+            WHERE CASE
+                WHEN b."MaybeBlockedDays" IS NULL THEN NULL::date[]
+                ELSE ARRAY((
+            """.ReplaceLineEndings("\n"));
+        StringAssert.Contains(sql, "Cannot enumerate an unbounded range");
+        StringAssert.EndsWith(sql, "END IS NOT NULL");
+    }
+
+    /// <summary>
+    /// Beside a predicate that builds the same array, the null test reads the range set: the predicate raises
+    /// wherever the bridge would, so the array is built once per row (#736).
+    /// </summary>
+    [TestMethod]
+    public void ANullTest_BesideAPredicateOverTheSameBridge_ReadsTheRangeSet()
+    {
+        var day = new DateOnly(2026, 1, 1);
+        var sql = Sql(db => db.Bookings.Where(b => b.MaybeBlockedDays!.ToDateSet() != null && b.MaybeBlockedDays!.ToDateSet().Contains(day))
+                              .Select(b => b.Id));
+
+        StringAssert.Contains(sql, "WHERE b.\"MaybeBlockedDays\" IS NOT NULL AND b.\"MaybeBlockedDays\" IS NOT NULL AND CASE\n");
+        Assert.AreEqual(1, sql.Split("FROM unnest(").Length - 1, sql);
+
+        // The same, with the test after the predicate and inside a longer chain.
+        var chained = Sql(db => db.Bookings.Where(b => b.Id > 0 && b.MaybeBlockedDays!.ToDateSet().Contains(day) && b.MaybeBlockedDays!.ToDateSet() != null)
+                                  .Select(b => b.Id));
+        Assert.AreEqual(1, chained.Split("FROM unnest(").Length - 1, chained);
+
+        // Under OR, IS NULL can't settle the row either.
+        var orNull = Sql(db => db.Bookings.Where(b => b.MaybeBlockedDays!.ToDateSet() == null || b.MaybeBlockedDays!.ToDateSet().Contains(day))
+                                 .Select(b => b.Id));
+        Assert.AreEqual(1, orNull.Split("FROM unnest(").Length - 1, orNull);
+    }
+
+    /// <summary>
+    /// A null test that settles the chain for a set that isn't NULL, <c>IS NOT NULL</c> under <c>OR</c> and
+    /// <c>IS NULL</c> under <c>AND</c>, builds the array itself: the other operand is never reached for an unbounded
+    /// set, so reading the range set answered where memory throws (#736).
+    /// </summary>
+    [TestMethod]
+    public void ANullTest_ThatSettlesItsChain_BuildsTheArray()
+    {
+        var day = new DateOnly(2026, 1, 1);
+
+        foreach (var sql in new[]
+                 {
+                     Sql(db => db.Bookings.Where(b => b.MaybeBlockedDays!.ToDateSet() != null || b.MaybeBlockedDays!.ToDateSet().Contains(day)).Select(b => b.Id)),
+                     Sql(db => db.Bookings.Where(b => b.MaybeBlockedDays!.ToDateSet() == null && b.MaybeBlockedDays!.ToDateSet().Contains(day)).Select(b => b.Id))
+                 })
+        {
+            Assert.AreEqual(2, sql.Split("FROM unnest(").Length - 1, sql);
+            StringAssert.Contains(sql, "END IS ");
+        }
+    }
 
     /// <summary>The forward bridge under the reverse one: each is built with aliases of its own.</summary>
     [TestMethod]
