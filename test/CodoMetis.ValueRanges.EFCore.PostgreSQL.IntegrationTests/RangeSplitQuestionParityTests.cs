@@ -37,6 +37,9 @@ public sealed class RangeSplitQuestionParityTests
 {
     private const int NullRow = 6;
 
+    /// <summary>A database of its own: <see cref="RangeValuesQuestionParityTests"/> writes the same rows to the same range tables.</summary>
+    private const string Database = "valueranges_split_questions";
+
     private static readonly Type[] TranslatedSteps = [typeof(int), typeof(long), typeof(decimal), typeof(TimeSpan), typeof(Duration)];
 
     /// <summary>Every discovered range type whose <c>Split</c> a question translates, with its step type.</summary>
@@ -89,7 +92,7 @@ public sealed class RangeSplitQuestionParityTests
     };
 
     [ClassInitialize]
-    public static Task CreateDatabase(TestContext _) => QuestionDbContext.EnsureDatabase();
+    public static Task CreateDatabase(TestContext _) => QuestionDbContext.EnsureDatabase(Database);
 
     [TestMethod]
     public async Task EverySplittableRangeType_AnswersAsInMemory()
@@ -123,13 +126,13 @@ public sealed class RangeSplitQuestionParityTests
 
         var range  = DateTimeOffsetRange.CreateFinite(new DateTimeOffset(2026, 3, 27, 12, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 4, 1, 12, 0, 0, TimeSpan.Zero));
         var pieces = range.Split(TimeSpan.FromDays(1)).ToArray();
-        await using (var write = new QuestionDbContext())
+        await using (var write = new QuestionDbContext(Database))
         {
             write.Add(new QuestionRow<DateTimeOffsetRange> { Id = 100, Value = range });
             await write.SaveChangesAsync();
         }
 
-        await using var db = new QuestionDbContext();
+        await using var db = new QuestionDbContext(Database);
         await db.Database.OpenConnectionAsync();
         await db.Database.ExecuteSqlRawAsync("SET TIME ZONE 'Europe/Berlin'");
 
@@ -156,7 +159,7 @@ public sealed class RangeSplitQuestionParityTests
         var name                = typeof(TRange).Name;
         var split               = typeof(TRange).GetMethod("Split", [typeof(TStep)])!;
 
-        await using (var write = new QuestionDbContext())
+        await using (var write = new QuestionDbContext(Database))
         {
             write.AddRange(
                 new QuestionRow<TRange> { Id = 1, Value = TRange.Empty },
@@ -169,7 +172,7 @@ public sealed class RangeSplitQuestionParityTests
         }
 
         List<QuestionRow<TRange>> rows;
-        await using (var read = new QuestionDbContext())
+        await using (var read = new QuestionDbContext(Database))
             rows = await read.Set<QuestionRow<TRange>>().AsNoTracking().OrderBy(r => r.Id).ToListAsync();
 
         var failures = new List<string>();
@@ -185,11 +188,11 @@ public sealed class RangeSplitQuestionParityTests
         async Task Ask(string label, LambdaExpression body, object? nullAnswer)
         {
             asked++;
-            failures.AddRange(await QuestionParity.Projected(label, rows, body, nullAnswer));
+            failures.AddRange(await QuestionParity.Projected(label, rows, body, nullAnswer, Database));
             if (body.ReturnType != typeof(bool)) return;
 
             asked++;
-            failures.AddRange(await QuestionParity.Filtered(label, rows, (Expression<Func<QuestionRow<TRange>, bool>>)body));
+            failures.AddRange(await QuestionParity.Filtered(label, rows, (Expression<Func<QuestionRow<TRange>, bool>>)body, Database));
         }
 
         foreach (var step in Steps[typeof(TStep)].Cast<TStep>())
@@ -234,7 +237,7 @@ public sealed class RangeSplitQuestionParityTests
         }
 
         // The questions run in the database, not in a projection EF Core finishes in memory.
-        await using (var db = new QuestionDbContext())
+        await using (var db = new QuestionDbContext(Database))
         {
             var sql = db.Set<QuestionRow<TRange>>().Select((Expression<Func<QuestionRow<TRange>, int?>>)Q(
                 Expression.Call(column, split, Expression.Constant(Steps[typeof(TStep)][0], typeof(TStep))), null, null, (p, _, _) => p.Count())).ToQueryString();
@@ -282,7 +285,7 @@ public sealed class RangeSplitQuestionParityTests
             if (!memoryThrows && thrown is not null)
                 failures.Add($"{name} {what}: memory throws {thrown.GetType().Name}");
 
-            await using var db = new QuestionDbContext();
+            await using var db = new QuestionDbContext(Database);
             try
             {
                 await db.Set<QuestionRow<TRange>>().Where(r => r.Id == id).Select((Expression<Func<QuestionRow<TRange>, bool>>)any).ToListAsync();

@@ -5,7 +5,7 @@ Fails: Values(1073741823) over DateRange and YearMonthRange, every question and 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/RangeSeries.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/RangeSeries.cs
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/RangeSeries.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/RangeSeries.cs
-@@ -209,10 +209,7 @@
+@@ -217,10 +217,7 @@ internal static class RangeSeries
                  // computes next would leave PostgreSQL's range (22008), where memory stops. Any step longer than
                  // the widest range does the same, so a longer one is cut to that.
                  var widest = new SqlConstantExpression(unit == "1 day" ? WidestDays : WidestMonths, step.Type, step.TypeMapping);
@@ -16,4 +16,4 @@ diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/RangeSeries.cs b/
 +                interval = new SqlBinaryExpression(ExpressionType.Multiply, step, interval, typeof(object), null);
              }
              arguments = [Timestamp(first), Timestamp(last), interval];
-         }
+             increment = interval;
