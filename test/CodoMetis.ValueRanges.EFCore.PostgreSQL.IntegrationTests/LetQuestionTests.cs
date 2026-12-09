@@ -8,7 +8,7 @@ namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
 /// the plugin's rewrite has run, so the rewrite reads it through the anonymous projection itself.
 /// </summary>
 [TestClass]
-public sealed class LetQuestionParityTests
+public sealed class LetQuestionTests
 {
     /// <summary>A database of its own: the sweeps write rows to the same question tables.</summary>
     private const string Database = "valueranges_let_questions";

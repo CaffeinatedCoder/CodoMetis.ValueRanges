@@ -1815,7 +1815,7 @@
       "RangeSplitQuestionTranslationTests",
       "NodaSplitQuestionTranslationTests",
       "Float64TranslationTests",
-      "LetQuestionParityTests"
+      "LetQuestionTests"
     ]
   },
   {
@@ -1969,7 +1969,7 @@
       "SetElementQuestionParityTests",
       "SetElementQuestionTranslationTests",
       "FirstCopyQuestionTests",
-      "LetQuestionParityTests"
+      "LetQuestionTests"
     ]
   }
 ]
