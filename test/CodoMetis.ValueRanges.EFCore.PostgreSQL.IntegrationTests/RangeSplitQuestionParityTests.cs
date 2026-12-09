@@ -91,8 +91,18 @@ public sealed class RangeSplitQuestionParityTests
         [typeof(Duration)] = Duration.FromNanoseconds(1_500)
     };
 
+    /// <summary>
+    /// The DST test's own database: the methods run in parallel, and the sweep asks every question of the whole table,
+    /// so a row the DST test adds while it runs is an answer memory doesn't have.
+    /// </summary>
+    private const string DstDatabase = "valueranges_split_questions_dst";
+
     [ClassInitialize]
-    public static Task CreateDatabase(TestContext _) => QuestionDbContext.EnsureDatabase(Database);
+    public static async Task CreateDatabase(TestContext _)
+    {
+        await QuestionDbContext.EnsureDatabase(Database);
+        await QuestionDbContext.EnsureDatabase(DstDatabase);
+    }
 
     [TestMethod]
     public async Task EverySplittableRangeType_AnswersAsInMemory()
@@ -126,13 +136,13 @@ public sealed class RangeSplitQuestionParityTests
 
         var range  = DateTimeOffsetRange.CreateFinite(new DateTimeOffset(2026, 3, 27, 12, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 4, 1, 12, 0, 0, TimeSpan.Zero));
         var pieces = range.Split(TimeSpan.FromDays(1)).ToArray();
-        await using (var write = new QuestionDbContext(Database))
+        await using (var write = new QuestionDbContext(DstDatabase))
         {
             write.Add(new QuestionRow<DateTimeOffsetRange> { Id = 100, Value = range });
             await write.SaveChangesAsync();
         }
 
-        await using var db = new QuestionDbContext(Database);
+        await using var db = new QuestionDbContext(DstDatabase);
         await db.Database.OpenConnectionAsync();
         await db.Database.ExecuteSqlRawAsync("SET TIME ZONE 'Europe/Berlin'");
 
