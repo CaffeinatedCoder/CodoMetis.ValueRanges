@@ -91,6 +91,32 @@ public sealed class NodaWrapperSetTranslationTests
             Where(db => db.Reservations.Where(r => r.WrappedMonths.Contains(EF.Constant(Month)))));
 
     /// <summary>
+    /// The first month starts on <see cref="LocalDate.MinIsoValue"/>, which Npgsql binds as
+    /// <c>-infinity</c>, so a constant writes <c>-infinity</c> too, as the closed
+    /// <see cref="YearMonthSet"/> does. It wrote the date itself, <c>9999-01-01 BC</c> (before 10.6.0
+    /// <c>-9998-01-01</c>), which PostgreSQL refuses (#701). The last month starts on 9999-12-01, a
+    /// finite day.
+    /// </summary>
+    [TestMethod]
+    public void WrapperYearMonthSet_FirstMonth_RendersMinusInfinity_AsTheClosedSetDoes()
+    {
+        var first = new YearMonth(-9998, 1);
+        var last  = new YearMonth(9999, 12);
+        var set   = YearMonthSet<BillingMonth>.From(new BillingMonth(first), new BillingMonth(last));
+        var plain = YearMonthSet.From(first, last);
+
+        Assert.AreEqual(
+            "WHERE r.\"WrappedMonths\" @> ARRAY['-infinity']::date[]",
+            Where(db => db.Reservations.Where(r => r.WrappedMonths.Contains(EF.Constant(new BillingMonth(first))))));
+        Assert.AreEqual(
+            "WHERE r.\"WrappedMonths\" = ARRAY['-infinity','9999-12-01']::date[]",
+            Where(db => db.Reservations.Where(r => r.WrappedMonths == EF.Constant(set))));
+        Assert.AreEqual(
+            "WHERE r.\"BillingMonths\" = ARRAY['-infinity','9999-12-01']::date[]",
+            Where(db => db.Reservations.Where(r => r.BillingMonths == EF.Constant(plain))));
+    }
+
+    /// <summary>
     /// NodaTime's culture text form must never reach SQL. This is the assertion that fails if a
     /// family stops pinning its ISO pattern — for a <see cref="LocalDate"/> the default is
     /// <c>Saturday, 15 June 2024</c>, and for a <see cref="LocalDateTime"/> it is the US

@@ -1,0 +1,18 @@
+Seed: a YearMonthSet<T> writes its dates as plain ISO text, so the first month, which starts on LocalDate.MinIsoValue, is a date PostgreSQL refuses where a parameter binds -infinity
+Oracles: TemporalStoreParityTests
+Fails: the extremes probe of NBillMonths: the server reading the document, and the first month inlined as a constant
+History: #701, found by the outside review of the 10.6.0 release candidate
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL.NodaTime/Infrastructure/NpgsqlValueRangesNodaTimeDbContextOptionsBuilderExtensions.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL.NodaTime/Infrastructure/NpgsqlValueRangesNodaTimeDbContextOptionsBuilderExtensions.cs
+index e72fb32..88a3f8d 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL.NodaTime/Infrastructure/NpgsqlValueRangesNodaTimeDbContextOptionsBuilderExtensions.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL.NodaTime/Infrastructure/NpgsqlValueRangesNodaTimeDbContextOptionsBuilderExtensions.cs
+@@ -151,7 +151,7 @@ public static class NpgsqlValueRangesNodaTimeDbContextOptionsBuilderExtensions
+                  "date", YearMonthPattern.Iso.PatternText,
+                  static text => YearMonthPattern.Iso.Parse(text).GetValueOrThrow().OnDayOfMonth(1),
+                  static date => YearMonthPattern.Iso.Format(YearMonthOf(date)),
+-                 NodaStoreTemporal.Literal,
++                 LocalDatePattern.Iso.Format,
+                  storeText: true,
+                  parseStoreText: static text => LocalDateSet.Parse(text, null).Values,
+                  requireRoundTrip: true))
