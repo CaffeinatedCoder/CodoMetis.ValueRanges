@@ -1,0 +1,186 @@
+using Microsoft.EntityFrameworkCore;
+
+namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests;
+
+/// <summary>
+/// A question asked of a value set's elements runs as SQL (#95): <c>Any</c>, <c>All</c> and <c>Count</c> over
+/// <c>Values</c>, after any <c>Where</c> and <c>Select</c>, become a subquery over <c>unnest</c> built after EF
+/// Core's alias pass (<c>SetElementSubquery</c>). That the server's answers are memory's is
+/// <c>SetElementQuestionParityTests</c>' (integration) to show.
+/// </summary>
+[TestClass]
+public sealed class SetElementQuestionTranslationTests
+{
+    [TestMethod]
+    public void Any_IsAnExistsOverUnnest_WithTheLambdaAsItsFilter()
+    {
+        var sql = Sql(db => db.Bookings.Where(b => b.Tags.Values.Any(t => t.StartsWith("urgent-"))).Select(b => b.Id));
+
+        StringAssert.Contains(sql, Normalize(
+            """
+            WHERE EXISTS (
+                SELECT 1
+                FROM unnest(b."Tags") AS ve0(x)
+                WHERE ve0.x IS NOT NULL AND ve0.x LIKE 'urgent-%')
+            """));
+    }
+
+    [TestMethod]
+    public void Any_WithoutAPredicate_AsksWhetherThereIsAnElement()
+    {
+        var sql = Sql(db => db.Bookings.Where(b => b.Codes.Values.Any()).Select(b => b.Id));
+
+        StringAssert.Contains(sql, Normalize(
+            """
+            WHERE EXISTS (
+                SELECT 1
+                FROM unnest(b."Codes") AS ve0(x)
+                WHERE ve0.x IS NOT NULL)
+            """));
+    }
+
+    [TestMethod]
+    public void All_IsNoCounterexample_AndFalseOverANullSet()
+    {
+        var sql = Sql(db => db.Bookings.Where(b => b.MaybeCodes!.Values.All(c => c < 100)).Select(b => b.Id));
+
+        StringAssert.Contains(sql, Normalize(
+            """
+            WHERE b."MaybeCodes" IS NOT NULL AND NOT EXISTS (
+                SELECT 1
+                FROM unnest(b."MaybeCodes") AS ve0(x)
+                WHERE ve0.x IS NOT NULL AND ve0.x >= 100)
+            """));
+    }
+
+    [TestMethod]
+    public void Any_OverANullableSet_IsFalseOverNull()
+    {
+        var sql = Sql(db => db.Bookings.Where(b => b.MaybeCodes!.Values.Any(c => c > 1)).Select(b => b.Id));
+
+        StringAssert.Contains(sql, Normalize("WHERE b.\"MaybeCodes\" IS NOT NULL AND EXISTS ("));
+    }
+
+    [TestMethod]
+    public void Count_WithAPredicate_CountsTheMatchingElements()
+    {
+        var sql = Sql(db => db.Bookings.Select(b => b.Codes.Values.Count(c => c > 0)));
+
+        StringAssert.Contains(sql, Normalize(
+            """
+            SELECT (
+                SELECT count(DISTINCT ve0.x)::int
+                FROM unnest(b."Codes") AS ve0(x)
+                WHERE ve0.x IS NOT NULL AND ve0.x > 0)
+            FROM "Bookings" AS b
+            """));
+    }
+
+    [TestMethod]
+    public void Count_OfANullableSet_IsNullWhenTheColumnIs()
+    {
+        var sql = Sql(db => db.Bookings.Select(b => b.MaybeCodes!.Values.Count(c => c > 0)));
+
+        StringAssert.Contains(sql, Normalize(
+            """
+            SELECT CASE
+                WHEN b."MaybeCodes" IS NULL THEN NULL
+                ELSE (
+                    SELECT count(DISTINCT ve0.x)::int
+                    FROM unnest(b."MaybeCodes") AS ve0(x)
+                    WHERE ve0.x IS NOT NULL AND ve0.x > 0)
+            END
+            """));
+    }
+
+    [TestMethod]
+    public void LongCount_IsTheCountWidened()
+    {
+        var sql = Sql(db => db.Bookings.Select(b => b.Codes.Values.LongCount(c => c > 0)));
+
+        StringAssert.Contains(sql, "SELECT count(DISTINCT ve0.x)::int FROM unnest(b.\"Codes\") AS ve0(x)");
+        StringAssert.Contains(sql, "::bigint");
+    }
+
+    [TestMethod]
+    public void WhereAndSelect_FoldIntoTheQuestion()
+    {
+        var sql = Sql(db => db.Bookings.Where(b => b.Tags.Values.Where(t => t != "x").Select(t => t.Length).Count(n => n > 3) == 1)
+                                       .Select(b => b.Id));
+
+        StringAssert.Contains(sql, Normalize(
+            """
+            WHERE (
+                SELECT count(DISTINCT ve0.x)::int
+                FROM unnest(b."Tags") AS ve0(x)
+                WHERE ve0.x IS NOT NULL AND ve0.x <> 'x' AND length(ve0.x)::int > 3) = 1
+            """));
+    }
+
+    [TestMethod]
+    public void AQuestionInsideAQuestion_NamesEachSetsOwnElement()
+    {
+        var sql = Sql(db => db.Bookings.Where(b => b.Tags.Values.Any(t => b.Codes.Values.Any(c => c == t.Length))).Select(b => b.Id));
+
+        StringAssert.Contains(sql, Normalize(
+            """
+            WHERE EXISTS (
+                SELECT 1
+                FROM unnest(b."Tags") AS ve0(x)
+                WHERE ve0.x IS NOT NULL AND EXISTS (
+                    SELECT 1
+                    FROM unnest(b."Codes") AS ve1(x)
+                    WHERE ve1.x IS NOT NULL AND ve1.x = length(ve0.x)::int))
+            """));
+    }
+
+    [TestMethod]
+    public void AWrapperElement_ComparesAsItsPrimitive()
+    {
+        var key = TestKey.Parse("tenant.read", null);
+        var sql = Sql(db => db.Bookings.Where(b => b.Permissions.Values.Any(p => p == key)).Select(b => b.Id));
+
+        StringAssert.Contains(sql, "FROM unnest(b.\"Permissions\") AS ve0(x) WHERE ve0.x IS NOT NULL AND ve0.x = @");
+        StringAssert.Contains(sql, "='tenant.read'");
+    }
+
+    [TestMethod]
+    public void AnElementComparedWithAColumn_IsCorrelated()
+    {
+        var sql = Sql(db => db.Bookings.Where(b => b.BlackoutDays.Values.Any(d => d == b.Day)).Select(b => b.Id));
+
+        StringAssert.Contains(sql, "WHERE ve0.x IS NOT NULL AND ve0.x = b.\"Day\")");
+    }
+
+    [TestMethod]
+    public void AnOrderDependentOperator_IsLeftToMemory()
+    {
+        using var context = new TestDbContext();
+
+        // First reads the stored order, which is canonical only for rows this library wrote: not rewritten,
+        // so a filter over it fails translation as before.
+        Assert.ThrowsExactly<InvalidOperationException>(
+            () => context.Bookings.Where(b => b.Codes.Values.First() == 1).ToQueryString());
+    }
+
+    [TestMethod]
+    public void AQuestionEFCoreCannotTranslateWhole_FailsNamingTheWayOut()
+    {
+        using var context = new TestDbContext();
+
+        var thrown = Assert.ThrowsExactly<InvalidOperationException>(
+            () => context.Bookings.Select(b => b.Tags.Values.Any(t => InMemoryOnly(t))).ToQueryString());
+
+        StringAssert.Contains(thrown.Message, "Values.ToArray()");
+    }
+
+    private static bool InMemoryOnly(string tag) => tag.GetHashCode() % 2 == 0;
+
+    private static string Sql<T>(Func<TestDbContext, IQueryable<T>> query)
+    {
+        using var context = new TestDbContext();
+        return Normalize(query(context).ToQueryString());
+    }
+
+    private static string Normalize(string sql) => string.Join(' ', sql.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+}

@@ -697,5 +697,29 @@
     "project": "CodoMetis.ValueRanges.Conventions.Tests",
     "kind": "differential",
     "against": "ToString's text, in UTF-16 and UTF-8, and a refusal of every too-small destination, for every discovered range shape, range set and value set, and FormatValue's text for TryFormatValue"
+  },
+  {
+    "class": "SetElementQuestionParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "Any, All, Count and LongCount over Values compiled and run over the loaded row, for every discovered value set type, over the empty set, single elements, every probe, a NULL column and a row stored reversed with every element twice"
+  },
+  {
+    "class": "RangeSetElementQuestionParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "Any, All, Count and LongCount over a range set's ranges compiled and run over the loaded row, for every discovered range set type, over the empty set, one finite range, the infinite range, two ranges with a gap, an unbounded range and a NULL column"
+  },
+  {
+    "class": "RangeValuesQuestionParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "Any, All, Count and LongCount over Values() and Values(step) compiled and run over the loaded row, for every discovered discrete range type, over the empty range, the probe range, one value, the ranges at the element type's ends, a NULL column, steps of 1, 2, 7, 400, int.MaxValue / 2 and a bound one; and the error memory throws for an unbounded range and a step of zero"
+  },
+  {
+    "class": "RangeSplitQuestionParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "Any, All, Count and LongCount over Split(step) compiled and run over the loaded row, for every discovered range type whose Split steps by int, long, decimal, TimeSpan or Duration, over the empty range, the probe range, one value, the ranges at the element type's ends, an open range and a NULL column, each piece compared for equality with pieces memory cut and asked whether it holds a probe bound, steps that do and don't divide the range, past its end and past the domain's, and a bound one; a day's step over a timestamptz in Europe/Berlin across the change to summer time; and the error memory throws for an unbounded range and a step of zero"
   }
 ]

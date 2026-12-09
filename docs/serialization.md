@@ -49,8 +49,8 @@ only (see [Dates and times are strict ISO 8601](#dates-and-times-are-strict-iso-
 
 **The literal never depends on a culture.** Without a format string, you get the invariant literal,
 whatever provider you pass and whatever the current culture is. That holds for `ToString()`,
-`ToString(null, provider)` and `ToString("", provider)`, for string interpolation, `string.Format`
-and logging templates. An empty format is the general format, as everywhere in .NET. A provider
+`ToString(null, provider)` and `ToString("", provider)`, for string interpolation and `string.Format`,
+and for a range or a value set in a logging template. An empty format is the general format, as everywhere in .NET. A provider
 applies only together with an explicit format, because then you are asking for display text
 rather than a literal:
 
@@ -88,6 +88,11 @@ Int32RangeSet.Infinite.ToString() // "{(,)}"
 
 Good to know:
 
+- **A logging template writes a range set as its ranges, joined by `", "`.**
+  `Microsoft.Extensions.Logging` joins any sequence it is given before it formats it, and a range set is
+  the list of its ranges. So `logger.LogInformation("Booked {Slots}", slots)` writes
+  `Booked [1,5], [7,10]`, and the empty set writes nothing at all. Pass `slots.ToString()` to log the
+  literal `{[1,5],[7,10]}`. A structured sink still receives the set itself.
 - **Before 9.0, a provider reached the element formatter even without a format.** `th-TH` wrote
   Buddhist-era years. `de-DE` wrote a decimal comma that collides with the bound separator
   (`[1,5,2)`). A null provider meant the *current* culture for `Int32Range`, `Int64Range` and
