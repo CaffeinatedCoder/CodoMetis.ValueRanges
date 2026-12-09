@@ -195,6 +195,43 @@ public sealed class SetElementQuestionTranslationTests
         StringAssert.Contains(sql, "FROM unnest(b.\"Codes\") AS ve0(x)", "equal integers read alike, so the first copy is any copy");
     }
 
+    [TestMethod]
+    public void AQuestionOverALetsValue_IsTheDirectQuestion()
+    {
+        var direct = Sql(db => db.Bookings.Where(b => b.Codes.Values.Any(c => c > 3)).Select(b => b.Id));
+        var named  = Sql(db => from b in db.Bookings
+                               let codes = b.Codes.Values
+                               where codes.Any(c => c > 3)
+                               select b.Id);
+
+        Assert.AreEqual(direct, named, "query syntax's let names the question's source, which EF Core puts back only after the rewrite (#741)");
+    }
+
+    [TestMethod]
+    public void AQuestionOverARangesSplitNamedWithLet_IsTheDirectQuestion()
+    {
+        var direct = Sql(db => db.Bookings.Where(b => b.Seats.Split(2).Count() > 1).Select(b => b.Id));
+        var named  = Sql(db => from b in db.Bookings
+                               let pieces = b.Seats.Split(2)
+                               where pieces.Count() > 1
+                               select b.Id);
+
+        Assert.AreEqual(direct, named, "a let of a range's pieces (#741)");
+    }
+
+    [TestMethod]
+    public void AQuestionAfterTwoLets_IsTheDirectQuestion()
+    {
+        var direct = Sql(db => db.Bookings.Where(b => b.Codes.Values.Where(c => c > 3).Count() > 1).Select(b => b.Id));
+        var named  = Sql(db => from b in db.Bookings
+                               let codes = b.Codes.Values
+                               let large = codes.Where(c => c > 3)
+                               where large.Count() > 1
+                               select b.Id);
+
+        Assert.AreEqual(direct, named, "a let reading an earlier let, through two projections (#741)");
+    }
+
     private static string Sql<T>(Func<TestDbContext, IQueryable<T>> query)
     {
         using var context = new TestDbContext();

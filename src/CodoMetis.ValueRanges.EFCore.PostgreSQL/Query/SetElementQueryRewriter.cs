@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Linq.Expressions;
 using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
+using Microsoft.EntityFrameworkCore.Query;
 
 namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 
@@ -34,13 +35,111 @@ internal sealed class SetElementQueryRewriter : ExpressionVisitor
 {
     private int _depth;
 
+    /// <summary>How many questions have been rewritten so far: whether naming a <c>let</c>'s value let one more through.</summary>
+    private int _questions;
+
     /// <summary><paramref name="queryExpression"/> with every question over a value set's elements rewritten.</summary>
     public static Expression Rewrite(Expression queryExpression) => new SetElementQueryRewriter().Visit(queryExpression);
 
     protected override Expression VisitMethodCall(MethodCallExpression node)
-        => node.Method.Name is "Any" or "All" or "Count" or "LongCount" && Question(node) is { } rewritten
-               ? rewritten
-               : base.VisitMethodCall(node);
+    {
+        if (node.Method.Name is "Any" or "All" or "Count" or "LongCount" && Question(node) is { } rewritten)
+        {
+            _questions++;
+            return rewritten;
+        }
+
+        return node.Method.DeclaringType == typeof(Queryable) && node.Arguments.Count >= 2 && Named(node) is { } named
+                   ? named
+                   : base.VisitMethodCall(node);
+    }
+
+    /// <summary>
+    /// <paramref name="node"/> with each of its lambdas reading a <c>let</c>'s value, or another member of an anonymous
+    /// projection before it, as the expression that member was given, where that lets a question through (#741).
+    /// </summary>
+    /// <remarks>
+    /// Query syntax writes <c>let codes = b.Codes.Values</c> as <c>Select(b =&gt; new { b, codes = b.Codes.Values })</c>,
+    /// and the next operator reads <c>t.codes</c>. EF Core puts the expression back in its place only after this rewrite
+    /// has run, so the question's source is a member of an anonymous type here. Read as <c>t.b.Codes.Values</c> it is
+    /// the source a direct question has. A lambda that asks no more questions that way is left as written.
+    /// </remarks>
+    private Expression? Named(MethodCallExpression node)
+    {
+        var source    = Visit(node.Arguments[0])!;
+        var arguments = new Expression[node.Arguments.Count];
+        arguments[0]  = source;
+        var changed   = source != node.Arguments[0];
+
+        for (var i = 1; i < node.Arguments.Count; i++)
+        {
+            var argument = node.Arguments[i];
+            if (Lambda(argument) is { Parameters: [var element] } lambda
+             && Resolved(lambda.Body, element, node.Arguments[0]) is var body && body != lambda.Body)
+            {
+                var before    = _questions;
+                var rewritten = Visit(body)!;
+                if (_questions > before)
+                {
+                    var named = Expression.Lambda(lambda.Type, rewritten, lambda.Parameters);
+                    arguments[i] = argument is UnaryExpression { NodeType: ExpressionType.Quote } ? Expression.Quote(named) : named;
+                    changed      = true;
+                    continue;
+                }
+            }
+
+            arguments[i] = Visit(argument)!;
+            changed     |= arguments[i] != argument;
+        }
+
+        return changed ? node.Update(node.Object, arguments) : node;
+    }
+
+    /// <summary>
+    /// <paramref name="body"/> with each member of <paramref name="element"/>, an element of <paramref name="source"/>,
+    /// read as the expression the anonymous projection that made <paramref name="source"/> gave it, and so on down
+    /// through the projections before it: <c>t.codes</c> as <c>t.b.Codes.Values</c>.
+    /// </summary>
+    private static Expression Resolved(Expression body, Expression element, Expression source)
+    {
+        while (Unconverted(source) is MethodCallExpression { Method.Name: "Select", Arguments: [var inner, var selector] } select
+            && (select.Method.DeclaringType == typeof(Queryable) || select.Method.DeclaringType == typeof(Enumerable))
+            && Lambda(selector) is { Parameters: [var parameter], Body: NewExpression { Members: { } members } projection }
+            && Attribute.IsDefined(projection.Type, typeof(System.Runtime.CompilerServices.CompilerGeneratedAttribute)))
+        {
+            // The member that carries the element before the projection: query syntax always writes one.
+            var carrier = projection.Arguments.IndexOf(parameter);
+            if (carrier < 0)
+                break;
+
+            var before  = Expression.MakeMemberAccess(element, Property(projection.Type, members[carrier]));
+            var initial = new Dictionary<string, Expression>(StringComparer.Ordinal);
+            for (var m = 0; m < members.Count; m++)
+                if (m != carrier)
+                    initial[Property(projection.Type, members[m]).Name] = new Replacer(parameter, before).Visit(projection.Arguments[m])!;
+
+            body    = new MemberResolver(element, initial).Visit(body)!;
+            element = before;
+            source  = inner;
+        }
+
+        return body;
+    }
+
+    /// <summary>The anonymous type's property a projection's member names: the compiler may name it by its getter.</summary>
+    private static System.Reflection.PropertyInfo Property(Type type, System.Reflection.MemberInfo member)
+        => type.GetProperty(member is System.Reflection.MethodInfo { Name: ['g', 'e', 't', '_', .. var name] } ? name : member.Name)!;
+
+    /// <summary>Reads <c>element.member</c> as the expression the projection gave the member.</summary>
+    private sealed class MemberResolver(Expression element, IReadOnlyDictionary<string, Expression> initial) : ExpressionVisitor
+    {
+        protected override Expression VisitMember(MemberExpression node)
+            => node.Expression is { } owner
+            && ExpressionEqualityComparer.Instance.Equals(owner, element)
+            && initial.TryGetValue(node.Member.Name, out var expression)
+                   ? expression
+                   : base.VisitMember(node);
+    }
 
     private Expression? Question(MethodCallExpression terminal)
     {
