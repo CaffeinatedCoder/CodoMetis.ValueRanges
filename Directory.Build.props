@@ -1,6 +1,6 @@
 <Project>
     <PropertyGroup>
-        <Version>10.6.0</Version>
+        <Version>10.7.0</Version>
         <Authors>CaffeinatedCoder</Authors>
         <PackageLicenseExpression>MIT</PackageLicenseExpression>
         <GenerateDocumentationFile>true</GenerateDocumentationFile>
@@ -62,7 +62,7 @@
     -->
     <PropertyGroup>
         <EnablePackageValidation>true</EnablePackageValidation>
-        <PackageValidationBaselineVersion>10.5.0</PackageValidationBaselineVersion>
+        <PackageValidationBaselineVersion>10.6.0</PackageValidationBaselineVersion>
     </PropertyGroup>
 
     <!--
