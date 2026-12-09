@@ -174,6 +174,31 @@ public sealed class ValueBridgeParityTests
                     $"{typeof(TRanges).Name} {literals[i]}");
                 Assert.AreEqual(sqlState, raised.SqlState, raised.MessageText);
                 StringAssert.Contains(raised.MessageText, "Cannot enumerate");
+
+                // A null test of the bridge builds it too over a nullable column, alone and where it settles a chain
+                // (#736). Over a required column EF Core folds the test to a constant before the plugin sees it, as
+                // docs/efcore.md says.
+                foreach (var (form, test) in new (string, Expression<Func<BridgeRow<TSet, TRange, T, TRanges>, bool>>)[]
+                         {
+                             ("!= null", r => Bridge<TSet, TRange, T, TRanges>(r.MaybeRanges!) != null),
+                             ("== null", r => Bridge<TSet, TRange, T, TRanges>(r.MaybeRanges!) == null),
+                             ("!= null || == Stored", r => Bridge<TSet, TRange, T, TRanges>(r.MaybeRanges!) != null
+                                                         || Same(Bridge<TSet, TRange, T, TRanges>(r.MaybeRanges!), r.Stored)),
+                             ("== null && == Stored", r => Bridge<TSet, TRange, T, TRanges>(r.MaybeRanges!) == null
+                                                         && Same(Bridge<TSet, TRange, T, TRanges>(r.MaybeRanges!), r.Stored))
+                         })
+                {
+                    var tested = await Assert.ThrowsExactlyAsync<PostgresException>(
+                        () => context.Rows.Where(r => r.Id == id).Where(harness.Rewrite(test)).Select(r => r.Id).ToListAsync(),
+                        $"{typeof(TRanges).Name} {literals[i]}: MaybeRanges {form}");
+                    Assert.AreEqual(sqlState, tested.SqlState, tested.MessageText);
+                    StringAssert.Contains(tested.MessageText, "Cannot enumerate");
+                }
+
+                var folded = await context.Rows.Where(r => r.Id == id)
+                                          .Where(harness.Rewrite<bool>(r => Bridge<TSet, TRange, T, TRanges>(r.Ranges) != null))
+                                          .Select(r => r.Id).ToListAsync();
+                CollectionAssert.AreEqual(new[] { id }, folded, $"{typeof(TRanges).Name} {literals[i]}: Ranges != null");
             }
         }
 
@@ -401,7 +426,7 @@ public sealed class ValueBridgeParityTests
             await using var connection = new NpgsqlConnection(_connectionString);
             await connection.OpenAsync();
             await using var command = new NpgsqlCommand(
-                $"""INSERT INTO value_bridge_rows ("Id", "Ranges", "Stored") SELECT {id}, '{literal}', '{"{}"}'""", connection);
+                $"""INSERT INTO value_bridge_rows ("Id", "Ranges", "MaybeRanges", "Stored") SELECT {id}, '{literal}', '{literal}', '{"{}"}'""", connection);
             Assert.AreEqual(1, await command.ExecuteNonQueryAsync(), $"row {id}");
         }
 
