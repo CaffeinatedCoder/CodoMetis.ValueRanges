@@ -37,6 +37,15 @@ public sealed class RangeSplitQuestionTranslationTests
     }
 
     [TestMethod]
+    public void LongCount_ReadsTheCountAsTheBigintItIs()
+    {
+        var sql = Sql(db => db.Bookings.Select(b => b.Tickets.Split(1L).LongCount()));
+
+        StringAssert.Contains(sql, "SELECT count(*) FROM generate_series(");
+        Assert.DoesNotContain(")::int", sql, "an integer cast overflows past 2,147,483,647 pieces (#739)");
+    }
+
+    [TestMethod]
     public void ADateRange_EndsEachPieceOnTheDayBefore_AsMemoryStoresIt()
     {
         var sql = Sql(db => db.Bookings.Select(b => b.Period.Split(7).Count(p => p.Contains(new DateOnly(2026, 6, 1)))));
