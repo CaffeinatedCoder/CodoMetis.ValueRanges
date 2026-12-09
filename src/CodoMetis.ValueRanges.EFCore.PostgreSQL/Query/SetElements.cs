@@ -26,6 +26,9 @@ internal static class SetElements
     /// <summary>How many elements of <paramref name="set"/> satisfy <paramref name="predicate"/>.</summary>
     public static int Count<TSet>(TSet set, int depth, bool predicate) => throw Untranslated();
 
+    /// <summary><see cref="Count{TSet}"/> as a <see cref="long"/>: <c>LongCount</c>, which reads <c>count(*)</c> as the <c>bigint</c> it is (#739).</summary>
+    public static long LongCount<TSet>(TSet set, int depth, bool predicate) => throw Untranslated();
+
     /// <summary>The element of the set at <paramref name="depth"/> that the enclosing question is asked of.</summary>
     public static T Element<TSet, T>(int depth) => throw Untranslated();
 
@@ -45,6 +48,7 @@ internal static class SetElements
     internal static readonly MethodInfo ExistsMethod  = typeof(SetElements).GetMethod(nameof(Exists))!;
     internal static readonly MethodInfo NoneMethod    = typeof(SetElements).GetMethod(nameof(None))!;
     internal static readonly MethodInfo CountMethod   = typeof(SetElements).GetMethod(nameof(Count))!;
+    internal static readonly MethodInfo LongCountMethod = typeof(SetElements).GetMethod(nameof(LongCount))!;
     internal static readonly MethodInfo ElementMethod = typeof(SetElements).GetMethod(nameof(Element))!;
 
     /// <summary>The marker for the element of a set of type <paramref name="setType"/> at <paramref name="depth"/>.</summary>

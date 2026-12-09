@@ -257,7 +257,7 @@ public closed partial record LocalDateRange
         LocalDate end,
         bool      startInclusive = true,
         bool      endInclusive   = true
-    ) => StrictFinite.Create<LocalDateRange, LocalDate>(start, end, startInclusive, endInclusive);
+    ) => StrictFinite.Create<LocalDateRange, LocalDate>(ToIso(start), ToIso(end), startInclusive, endInclusive);
 
     /// <inheritdoc />
     public static bool IsDiscrete => true;
