@@ -1778,5 +1778,59 @@
     "heldBy": [
       "TimestampLengthParityTests"
     ]
+  },
+  {
+    "id": "E99-value-set-element-question-untranslatable-throws",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "If part of the lambda can't run as SQL, the query throws (`InvalidOperationException`), even in a final `Select`. To run that question in memory, write `Values.ToArray()` before the operator.",
+    "claim": "A question over Values whose lambda EF Core cannot translate throws InvalidOperationException naming Values.ToArray(), also in a final projection.",
+    "oracle": "exception",
+    "surfaces": [
+      "*Set.Values"
+    ],
+    "heldBy": [
+      "SetElementQuestionTranslationTests"
+    ]
+  },
+  {
+    "id": "E99-value-set-element-questions-null-set",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "A NULL set column answers `false` to `Any` and `All`, and `null` to `Count`, as it does for `Contains`.",
+    "claim": "Over a NULL value set column, Values.Any(...) and Values.All(...) are false and Values.Count(...) is NULL, in a projection and in a filter.",
+    "oracle": "differential",
+    "surfaces": [
+      "*Set.Values"
+    ],
+    "heldBy": [
+      "SetElementQuestionParityTests",
+      "SetElementQuestionTranslationTests"
+    ]
+  },
+  {
+    "id": "E99-value-set-element-questions-other-tool-rows",
+    "source": "docs/efcore.md#rows-written-by-other-tools",
+    "quote": "so `Count(t => t != \"x\")` over `{b,a,b}` is 2 in the database as in memory.",
+    "claim": "A row another tool stored out of order with every element twice answers Values.Any, All and Count(predicate) as the set it loads as.",
+    "oracle": "differential",
+    "surfaces": [
+      "*Set.Values"
+    ],
+    "heldBy": [
+      "SetElementQuestionParityTests"
+    ]
+  },
+  {
+    "id": "E99-value-set-element-questions-run-as-sql",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "Write `b.Tags.Values.Any(t => t.StartsWith(\"urgent-\"))`, `Values.All(…)` or `Values.Count(…)` and the query asks PostgreSQL for each row.",
+    "claim": "Any, All, Count and LongCount over a value set's Values, with or without a lambda and after Where and Select, run as SQL and answer as memory does over the loaded row, for every discovered value set type, with the comparand inlined or bound, in a projection and in a filter.",
+    "oracle": "differential",
+    "surfaces": [
+      "*Set.Values"
+    ],
+    "heldBy": [
+      "SetElementQuestionParityTests",
+      "SetElementQuestionTranslationTests"
+    ]
   }
 ]

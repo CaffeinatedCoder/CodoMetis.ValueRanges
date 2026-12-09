@@ -1,0 +1,155 @@
+using System.Collections.Immutable;
+using System.Linq.Expressions;
+using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
+
+namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
+
+/// <summary>
+/// Lets a query ask a question of a value set's elements, <c>b.Tags.Values.Any(t =&gt; t.StartsWith("urgent-"))</c>,
+/// by inlining the question into a call <see cref="SetElementTranslator"/> translates (#95).
+/// </summary>
+/// <remarks>
+/// <para>
+/// A value set is mapped as a scalar, so EF Core has no table source for it: EF Core queries a collection
+/// only when it is a property mapped as a primitive collection, or a parameter. <c>Values</c> is an
+/// <see cref="ImmutableArray{T}"/>, whose <c>Any</c> and <c>All</c> bind to <see cref="ImmutableArrayExtensions"/>,
+/// which EF Core does not know either. So the question is rewritten before EF Core sees it:
+/// </para>
+/// <list type="bullet">
+///   <item><c>Any(p)</c> → <see cref="SetElements.Exists{TSet}"/> with <c>p</c>'s body;</item>
+///   <item><c>All(p)</c> → <see cref="SetElements.None{TSet}"/> with <c>!p</c>;</item>
+///   <item><c>Count(p)</c> and <c>LongCount(p)</c> → <see cref="SetElements.Count{TSet}"/>;</item>
+///   <item>any number of <c>Where</c> and <c>Select</c> before them, folded in: a <c>Where</c> adds its
+///   predicate, a <c>Select</c> replaces the element with its projection.</item>
+/// </list>
+/// <para>
+/// The lambda's parameter becomes <see cref="SetElements.Element{TSet,T}"/> at the question's depth, so a
+/// question inside another question's lambda names its own set's element. These questions do not depend
+/// on the order of the elements, which <c>unnest</c> reads as stored (canonical only for rows this library
+/// wrote), so they agree with memory for any row. <c>First</c>, <c>ElementAt</c>, <c>Min</c>, <c>Sum</c>
+/// and the rest over <c>Values</c> are left as written and run in memory in a final projection.
+/// </para>
+/// </remarks>
+internal sealed class SetElementQueryRewriter : ExpressionVisitor
+{
+    private int _depth;
+
+    /// <summary><paramref name="queryExpression"/> with every question over a value set's elements rewritten.</summary>
+    public static Expression Rewrite(Expression queryExpression) => new SetElementQueryRewriter().Visit(queryExpression);
+
+    protected override Expression VisitMethodCall(MethodCallExpression node)
+        => node.Method.Name is "Any" or "All" or "Count" or "LongCount" && Question(node) is { } rewritten
+               ? rewritten
+               : base.VisitMethodCall(node);
+
+    private Expression? Question(MethodCallExpression terminal)
+    {
+        if (!IsSequenceOperator(terminal) || terminal.Arguments.Count is not (1 or 2))
+            return null;
+
+        // Walk the source chain down to Values, remembering the Where and Select calls on the way.
+        var steps  = new Stack<MethodCallExpression>();
+        var source = Unconverted(terminal.Arguments[0]);
+        while (source is MethodCallExpression { Method.Name: "Where" or "Select", Arguments: [var inner, var lambda] } step
+            && IsSequenceOperator(step)
+            && Lambda(lambda) is { Parameters.Count: 1 })
+        {
+            steps.Push(step);
+            source = Unconverted(inner);
+        }
+
+        if (ValuesOf(source) is not var (set, definition))
+            return null;
+
+        var depth   = _depth;
+        var element = (Expression)SetElements.ElementOf(set.Type, definition.ElementClrType, depth);
+        var filters = new List<Expression>();
+
+        foreach (var step in steps)
+        {
+            var lambda = Lambda(step.Arguments[1])!;
+            var body   = Inline(lambda, element);
+            if (step.Method.Name == "Where")
+                filters.Add(body);
+            else
+                element = body;
+        }
+
+        var predicate = terminal.Arguments.Count == 2 && Lambda(terminal.Arguments[1]) is { Parameters.Count: 1 } question
+                            ? Inline(question, element)
+                            : null;
+        if (terminal.Arguments.Count == 2 && predicate is null)
+            return null;
+
+        var receiver = Visit(set);
+
+        // The lambdas may hold questions of their own, over another set: those are one level deeper.
+        _depth++;
+        try
+        {
+            Expression Where(Expression? last)
+            {
+                var all = last is null ? filters : [.. filters, last];
+                return all.Count == 0
+                           ? Expression.Constant(true)
+                           : all.Select(f => Visit(f)!).Aggregate(Expression.AndAlso);
+            }
+
+            var exists = SetElements.ExistsMethod.MakeGenericMethod(set.Type);
+            var none   = SetElements.NoneMethod.MakeGenericMethod(set.Type);
+            var count  = SetElements.CountMethod.MakeGenericMethod(set.Type);
+            var level  = Expression.Constant(depth);
+
+            return terminal.Method.Name switch
+                   {
+                       "Any"       => Expression.Call(exists, receiver, level, Where(predicate)),
+                       "All"       => Expression.Call(none, receiver, level, Where(Expression.Not(predicate!))),
+                       "Count"     => Expression.Call(count, receiver, level, Where(predicate)),
+                       "LongCount" => Expression.Convert(Expression.Call(count, receiver, level, Where(predicate)), typeof(long)),
+                       _           => null
+                   };
+        }
+        finally
+        {
+            _depth--;
+        }
+    }
+
+    /// <summary><paramref name="lambda"/>'s body with its parameter replaced by <paramref name="element"/>.</summary>
+    private static Expression Inline(LambdaExpression lambda, Expression element)
+    {
+        var body = new Replacer(lambda.Parameters[0], element).Visit(lambda.Body)!;
+        return body.Type == lambda.ReturnType ? body : Expression.Convert(body, lambda.ReturnType);
+    }
+
+    private static bool IsSequenceOperator(MethodCallExpression call)
+        => call.Method.IsStatic
+        && (call.Method.DeclaringType == typeof(Enumerable) || call.Method.DeclaringType == typeof(ImmutableArrayExtensions));
+
+    /// <summary>The value set and its definition when <paramref name="expression"/> is its <c>Values</c>.</summary>
+    private static (Expression Set, ISetTypeDefinition Definition)? ValuesOf(Expression expression)
+        => expression is MemberExpression { Member: System.Reflection.PropertyInfo { Name: "Values" } property, Expression: { } set }
+        && SetTypeRegistry.TryGetByClrType(set.Type, out var definition)
+        && property.PropertyType == typeof(ImmutableArray<>).MakeGenericType(definition.ElementClrType)
+               ? (set, definition)
+               : null;
+
+    /// <summary><paramref name="expression"/> without the conversions the compiler writes around a sequence.</summary>
+    private static Expression Unconverted(Expression expression)
+    {
+        while (expression is UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.TypeAs, Operand: var operand })
+            expression = operand;
+        return expression;
+    }
+
+    private static LambdaExpression? Lambda(Expression expression)
+        => expression is UnaryExpression { NodeType: ExpressionType.Quote, Operand: LambdaExpression quoted }
+               ? quoted
+               : expression as LambdaExpression;
+
+    private sealed class Replacer(ParameterExpression parameter, Expression replacement) : ExpressionVisitor
+    {
+        protected override Expression VisitParameter(ParameterExpression node)
+            => node == parameter ? replacement : node;
+    }
+}

@@ -697,5 +697,11 @@
     "project": "CodoMetis.ValueRanges.Conventions.Tests",
     "kind": "differential",
     "against": "ToString's text, in UTF-16 and UTF-8, and a refusal of every too-small destination, for every discovered range shape, range set and value set, and FormatValue's text for TryFormatValue"
+  },
+  {
+    "class": "SetElementQuestionParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "Any, All, Count and LongCount over Values compiled and run over the loaded row, for every discovered value set type, over the empty set, single elements, every probe, a NULL column and a row stored reversed with every element twice"
   }
 ]

@@ -80,12 +80,16 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
         // EF Core's SELECT of bare NULLs under WHERE FALSE, which PostgreSQL types as text, so the
         // NULLs are given the column type every operator on them needs before the guard judges the
         // final tree (#290).
-        // A range set's Count is built here too, after EF Core's alias pass, so it can't be skipped silently either (#484).
+        // A range set's Count is built here too, after EF Core's alias pass, so it can't be skipped silently either (#484),
+        // and so is a question asked of a value set's elements (#95).
         public override Expression Process(Expression queryExpression, ParametersCacheDecorator parametersDecorator)
-            => MultirangeCount.Expand(
-                ValueSetSqlGuard.Check(
-                    EmptyCollectionRewriter.Rewrite(inner.Process(queryExpression, parametersDecorator), Dependencies.SqlExpressionFactory),
-                    Dependencies.TypeMappingSource),
-                Dependencies.SqlExpressionFactory);
+            => SetElementSubquery.Expand(
+                MultirangeCount.Expand(
+                    ValueSetSqlGuard.Check(
+                        EmptyCollectionRewriter.Rewrite(inner.Process(queryExpression, parametersDecorator), Dependencies.SqlExpressionFactory),
+                        Dependencies.TypeMappingSource),
+                    Dependencies.SqlExpressionFactory),
+                Dependencies.SqlExpressionFactory,
+                Dependencies.TypeMappingSource);
     }
 }

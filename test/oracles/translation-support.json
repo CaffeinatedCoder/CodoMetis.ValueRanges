@@ -224,7 +224,7 @@
   {
     "members": "*.Values",
     "support": "client",
-    "reason": "docs/efcore.md#what-runs-where: a value set's Values is the loaded array itself; in a query, the set's own members (Contains, Count) run as SQL"
+    "reason": "docs/efcore.md#what-runs-where: a value set's Values on its own is the loaded array itself; Any, All, Count and LongCount over it run as SQL (#95), and order-dependent operators stay in memory"
   },
   {
     "members": "*.GetEnumerator(*",
