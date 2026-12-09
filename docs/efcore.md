@@ -1164,14 +1164,15 @@ Good to know:
   `b.Slots.Any(r => r.Overlaps(window))`, `All(…)` or `Count(…)` on a range set column and PostgreSQL
   answers it over `unnest(x)`, one range at a time, in the order memory holds them. The same rules
   hold as for a value set: the lambda runs as SQL or the query throws (`InvalidOperationException`),
-  `ToArray()` before the operator runs it in memory, and a NULL column answers `false`, or `null` to
-  `Count`.
+  and a NULL column answers `false`, or `null` to `Count`.
 - **A question about a value set's elements runs in the database, lambda and all.** Write
   `b.Tags.Values.Any(t => t.StartsWith("urgent-"))`, `Values.All(…)` or `Values.Count(…)` and the
   query asks PostgreSQL for each row. The lambda runs as SQL too, so it can use anything else that
   runs as SQL, another column or a question about another set included. If part of the lambda can't
-  run as SQL, the query throws (`InvalidOperationException`), even in a final `Select`. To run that
-  question in memory, write `Values.ToArray()` before the operator. A NULL set column answers
+  run as SQL, the query throws (`InvalidOperationException`), even in a final `Select`. To ask that
+  question in memory, select the set and ask it once the rows are loaded:
+  `db.Bookings.Select(b => b.Tags).AsEnumerable().Select(tags => tags.Values.Any(…))`. EF Core can't
+  run a lambda in memory inside a query, so `Values.ToArray().Any(…)` fails too. A NULL set column answers
   `false` to `Any` and `All`, and `null` to `Count`, as it does for `Contains`.
 - **`Length` on `Int32Range` and `Int64Range` counts in the database as it does in memory.** `[1,10]`
   measures 10, the empty range 0, and a range unbounded on either side `null`. An `Int64Range` whose

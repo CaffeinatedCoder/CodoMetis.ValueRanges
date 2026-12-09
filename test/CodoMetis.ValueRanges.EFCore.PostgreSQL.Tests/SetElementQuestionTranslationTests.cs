@@ -171,7 +171,7 @@ public sealed class SetElementQuestionTranslationTests
         var thrown = Assert.ThrowsExactly<InvalidOperationException>(
             () => context.Bookings.Select(b => b.Tags.Values.Any(t => InMemoryOnly(t))).ToQueryString());
 
-        StringAssert.Contains(thrown.Message, "Values.ToArray()");
+        StringAssert.Contains(thrown.Message, "AsEnumerable()");
     }
 
     private static bool InMemoryOnly(string tag) => tag.GetHashCode() % 2 == 0;

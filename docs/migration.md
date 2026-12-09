@@ -1570,34 +1570,36 @@ set's `Values`, on a range set, or on a range column's `Values()`, `Values(step)
 with or without `Where` and `Select` before it.
 
 These now run in the database
-([What runs where](efcore.md#what-runs-where)). Before, a final `Select` loaded the set and asked
-the question in memory. Now PostgreSQL asks it over `unnest(x)`, and the answer is the same for every
-lambda that runs as SQL. Two things change:
+([What runs where](efcore.md#what-runs-where)). PostgreSQL asks the question over `unnest(x)`, and the
+answer is the same for every lambda that runs as SQL. What changes depends on the lambda:
 
-- **A lambda that can't run as SQL throws.** The query fails with `InvalidOperationException`, where
-  it ran in memory before. A `Where` doesn't change: there, the question failed to translate before.
-- **The lambda follows SQL's rules.** It runs as any other EF Core lambda over a column does, so a
-  comparison of strings follows the database collation.
+- **Without a lambda, the question moves to the database.** `b.Tags.Values.Any()` or
+  `b.Stay.Values().Count()` loaded the set and answered in memory. The answer is the same.
+- **With a lambda, the question now runs.** `b.Tags.Values.Any(t => t.StartsWith("urgent-"))` failed
+  before (`InvalidOperationException`), since EF Core can't run a lambda in memory inside a query. Now
+  it runs as SQL, so the lambda follows SQL's rules: a comparison of strings follows the database
+  collation.
+- **A lambda that can't run as SQL still throws.** The message now names the way out.
 
-To keep the in-memory answer, call `ToArray()` on `Values` first:
+To ask a question in memory, select the set and ask it once the rows are loaded:
 
 ```csharp
 // Runs in the database now:
 db.Bookings.Select(b => b.Tags.Values.Any(t => t.StartsWith("urgent-")));
 
-// Loads the set and asks the question in memory, as before:
-db.Bookings.Select(b => b.Tags.Values.ToArray().Any(t => t.StartsWith("urgent-")));
+// Loads the set and asks the question in memory:
+db.Bookings.Select(b => b.Tags).AsEnumerable().Select(tags => tags.Values.Any(t => t.StartsWith("urgent-")));
 ```
 
-On a range set, call `ToArray()` on the set: `b.Blocked.ToArray().Any(r => …)`. On a range's values,
-call it on `Values()`: `b.Stay.Values().ToArray().Any(d => …)`. On a range's pieces, call it on
-`Split(step)`: `b.Opening.Split(slot).ToArray().Count(p => …)`.
+The same works for a range set (`Select(b => b.Blocked)`) and for a range's values or pieces
+(`Select(b => b.Stay)`, then `stay.Values().Any(…)`). `ToArray()` before the operator, as in
+`b.Tags.Values.ToArray().Any(…)`, fails: EF Core still sees the lambda inside the query.
 
 Over a range's values or pieces, an unbounded range or a step of zero or less now fails with a
 `PostgresException`. Memory threw `NotSupportedException` or `ArgumentOutOfRangeException`. Over a
 range's pieces, three cases that memory answers fail the same way: a `TimeSpan` or `Duration` step that
 isn't a whole number of microseconds, an `InstantRange` from `-infinity`, and a `DecimalRange` whose
-boundaries `decimal` would round. Write `ToArray()` before the operator for those.
+boundaries `decimal` would round. Ask those in memory, as above.
 
 ### Move `RangeLowerBoundComparer` out of queries
 
