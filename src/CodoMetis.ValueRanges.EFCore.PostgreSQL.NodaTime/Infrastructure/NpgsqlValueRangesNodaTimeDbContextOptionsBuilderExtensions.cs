@@ -1,6 +1,7 @@
 using CodoMetis.ValueRanges;
 using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
 using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.NodaTime.Internal;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using NodaTime;
 using NodaTime.Text;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Infrastructure;
@@ -53,7 +54,12 @@ public static class NpgsqlValueRangesNodaTimeDbContextOptionsBuilderExtensions
             new RangeTypeDefinition<InstantRange, Instant, InstantRangeSet>(
                 "tstzrange", "tstzmultirange", "timestamp with time zone",
                 storeValue: NodaStoreTemporal.Truncate, infinityText: NodaStoreTemporal.InfinityText,
-                elapsedLength: new ElapsedLength(typeof(Duration), FirstMeasured: null)),
+                elapsedLength: new ElapsedLength(typeof(Duration), FirstMeasured: null),
+                // Split steps by a Duration, bound as its nanoseconds: exact, as a TimeSpan's ticks are not (#652).
+                splitStep: new SplitStep(
+                    new ValueConverter<Duration, decimal>(
+                        step => (decimal)step.ToBigIntegerNanoseconds(), nanoseconds => Duration.FromNanoseconds((System.Numerics.BigInteger)nanoseconds)),
+                    1_000, FirstValueInDatabase: false)),
 
             // YearMonth has no PostgreSQL representation: this definition stores the range
             // as a month-aligned daterange, converting every boundary through its days.

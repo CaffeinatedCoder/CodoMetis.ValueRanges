@@ -1,0 +1,127 @@
+using Microsoft.EntityFrameworkCore;
+
+namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests;
+
+/// <summary>
+/// A question asked of a range's pieces runs as SQL (#652): <c>Any</c>, <c>All</c> and <c>Count</c> over
+/// <c>Split(step)</c> become a subquery over <c>generate_series</c> with one row per piece, built as for a set's
+/// elements (#95, #94) and a range's values (#651). That the server's answers are memory's is
+/// <c>RangeSplitQuestionParityTests</c>' (integration) to show.
+/// </summary>
+[TestClass]
+public sealed class RangeSplitQuestionTranslationTests
+{
+    private const string NotPositive = "CASE WHEN 4 <= 0 THEN CAST('Cannot step through the range (''' || b.\"Seats\"::text || '''): the step must be greater than zero.' AS integer) ";
+    private const string Unbounded   = "WHEN lower_inf(b.\"Seats\") OR upper_inf(b.\"Seats\") THEN CAST('Cannot enumerate an unbounded range (''' || b.\"Seats\"::text || '''): the sequence would not terminate.' AS integer) ";
+
+    [TestMethod]
+    public void Any_OverAnIntegerRangesPieces_BuildsEachPieceFromItsBoundary()
+    {
+        var sql = Sql(db => db.Bookings.Where(b => b.Seats.Split(4).Any(p => p.Contains(13))).Select(b => b.Id));
+
+        Assert.AreEqual(
+            "SELECT b.\"Id\" FROM \"Bookings\" AS b WHERE EXISTS ( SELECT 1 FROM generate_series("
+          + NotPositive + Unbounded + "ELSE lower(b.\"Seats\") END, upper(b.\"Seats\") - 1, 4) AS ve0(x) "
+          + "WHERE CASE WHEN ve0.x::bigint + 4 <= upper(b.\"Seats\") - 1 THEN int4range(ve0.x, (ve0.x + 4) - 1, '[]') "
+          + "ELSE int4range(ve0.x, upper(b.\"Seats\") - 1, '[]') END @> 13)",
+            sql,
+            "the next boundary is compared in bigint, where it cannot overflow, and the last piece ends on the range's last value");
+    }
+
+    [TestMethod]
+    public void ABigintRange_ComparesTheNextBoundaryInNumeric()
+    {
+        var sql = Sql(db => db.Bookings.Select(b => b.Tickets.Split(10L).LongCount(p => p.Contains(5L))));
+
+        StringAssert.Contains(sql, "WHERE CASE WHEN ve0.x::numeric + 10 <= upper(b.\"Tickets\") - 1 THEN int8range(");
+    }
+
+    [TestMethod]
+    public void ADateRange_EndsEachPieceOnTheDayBefore_AsMemoryStoresIt()
+    {
+        var sql = Sql(db => db.Bookings.Select(b => b.Period.Split(7).Count(p => p.Contains(new DateOnly(2026, 6, 1)))));
+
+        StringAssert.Contains(sql, "LEAST(7, 8000000) * INTERVAL '1 day') AS ve0(x) WHERE CASE WHEN ve0.x + LEAST(7, 8000000) * INTERVAL '1 day' <= CAST(");
+        StringAssert.Contains(
+            sql,
+            "THEN daterange(CASE WHEN ve0.x = DATE '0001-01-02' - 1 THEN DATE '-infinity' WHEN ve0.x = DATE '9999-12-30' + 1 THEN DATE 'infinity' ELSE ve0.x::date END, "
+          + "CASE WHEN (ve0.x + LEAST(7, 8000000) * INTERVAL '1 day') - INTERVAL '1 day' = DATE '0001-01-02' - 1 THEN DATE '-infinity'",
+            "a piece's last day is read as memory reads it: 0001-01-01 is -infinity");
+    }
+
+    [TestMethod]
+    public void ATimestampRange_StepsByHoursAndSeconds_BoundAsTicks()
+    {
+        var step = TimeSpan.FromMinutes(30);
+        var sql  = Sql(db => db.Bookings.Select(b => b.InstantTime.Split(step).Any()));
+
+        const string start = "CASE WHEN lower(b.\"InstantTime\") = TIMESTAMPTZ '-infinity' THEN TIMESTAMPTZ '0001-01-01 00:00:00+00' "
+                           + "WHEN lower(b.\"InstantTime\") = TIMESTAMPTZ 'infinity' THEN TIMESTAMPTZ '10000-01-01 00:00:00+00' ELSE lower(b.\"InstantTime\") END";
+        const string stop  = "CASE WHEN upper(b.\"InstantTime\") = TIMESTAMPTZ 'infinity' THEN TIMESTAMPTZ '10000-01-01 00:00:00+00' ELSE upper(b.\"InstantTime\") END";
+        const string raise = "CAST('Cannot split the range (''' || b.\"InstantTime\"::text || '''";
+        Assert.AreEqual(
+            "-- @step='18000000000' SELECT EXISTS ( SELECT 1 FROM generate_series("
+          + "CASE WHEN @step::numeric <= 0.0 THEN " + raise + "): the step must be greater than zero.' AS timestamp with time zone) "
+          + "WHEN @step::numeric % 10.0 <> 0.0 THEN " + raise + ") in the database: the step is not a whole number of microseconds, which PostgreSQL cannot hold.' AS timestamp with time zone) "
+          + "WHEN lower_inf(b.\"InstantTime\") OR upper_inf(b.\"InstantTime\") THEN CAST('Cannot split an unbounded range (''' || b.\"InstantTime\"::text || '''): the sequence would not terminate.' AS timestamp with time zone) "
+          + "ELSE " + start + " END, " + stop + ", "
+          + "make_interval(0, 0, 0, 0, LEAST(GREATEST(floor((@step::numeric / 10.0) / 3600000000.0), 0.0), 2000000000.0)::int, 0, CAST(((@step::numeric / 10.0) % 3600000000.0) / 1000000.0 AS double precision))) AS ve0(x) "
+          + "WHERE ve0.x < " + stop + " OR ve0.x = " + start + ") FROM \"Bookings\" AS b",
+            sql,
+            "the step is its ticks, an interval of hours and seconds, never days, and the series stops before where the range does");
+    }
+
+    [TestMethod]
+    public void ATimeRange_StepsAsATimestamp_AndIntersectsTheWindow()
+    {
+        var sql = Sql(db => db.Bookings.Select(b => b.OpeningHours.Split(TimeSpan.FromHours(1)).Count(p => p.Contains(new TimeOnly(12, 0)))));
+
+        StringAssert.Contains(sql, "ELSE DATE '2000-01-01' + lower(b.\"OpeningHours\") END, DATE '2000-01-01' + upper(b.\"OpeningHours\"), make_interval(");
+        StringAssert.Contains(sql, "AND (b.\"OpeningHours\" * timerange(CASE WHEN ve0.x = DATE '2000-01-01' + lower(b.\"OpeningHours\") THEN NULL ELSE ve0.x::time without time zone END, CASE WHEN ve0.x + make_interval(");
+        StringAssert.Contains(sql, "THEN CAST(ve0.x + make_interval(");
+    }
+
+    [TestMethod]
+    public void ADecimalRange_RaisesWhereDecimalWouldRoundABoundary()
+    {
+        var sql = Sql(db => db.Bookings.Select(b => b.Price.Split(2.5m).All(p => p.Length < 3m)));
+
+        StringAssert.Contains(
+            sql,
+            "WHEN GREATEST(min_scale(lower(b.\"Price\")), min_scale(2.5)) > 28 OR GREATEST(abs(lower(b.\"Price\")), abs(upper(b.\"Price\"))) * power(10.0, GREATEST(min_scale(lower(b.\"Price\")), min_scale(2.5))::numeric) >= 79228162514264337593543950336 THEN CAST('Cannot split the range (''' || b.\"Price\"::text || ''') in the database: decimal cannot hold its boundaries exactly, and rounds them.' AS numeric)");
+        StringAssert.Contains(sql, "ELSE lower(b.\"Price\") END, upper(b.\"Price\"), 2.5) AS ve0(x)");
+    }
+
+    [TestMethod]
+    public void BareSplit_InAFinalSelect_StaysInMemory()
+    {
+        Assert.AreEqual("SELECT b.\"Seats\" FROM \"Bookings\" AS b", Sql(db => db.Bookings.Select(b => b.Seats.Split(4))));
+    }
+
+    [TestMethod]
+    public void SplitByAPeriodFunction_StaysInMemory()
+    {
+        Func<DateOnly, DateRange> month = DateRange.Month;
+        var sql = Sql(db => db.Bookings.Select(b => b.Period.Split(month).Count()));
+
+        Assert.DoesNotContain("generate_series", sql);
+        Assert.Throws<InvalidOperationException>(() => Sql(db => db.Bookings.Where(b => b.Period.Split(DateRange.Month).Any()).Select(b => b.Id)));
+    }
+
+    [TestMethod]
+    public void SplitOfACapturedRange_RunsBeforeTheQuery()
+    {
+        var range = Int32Range.CreateFinite(1, 10);
+        var sql   = Sql(db => db.Bookings.Where(b => range.Split(4).Count() == b.Id).Select(b => b.Id));
+
+        Assert.DoesNotContain("generate_series", sql);
+    }
+
+    private static string Sql<T>(Func<TestDbContext, IQueryable<T>> query)
+    {
+        using var context = new TestDbContext();
+        return Normalize(query(context).ToQueryString());
+    }
+
+    private static string Normalize(string sql) => string.Join(' ', sql.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+}

@@ -233,9 +233,9 @@ public sealed class QuestionRow<TSet> where TSet : class
 }
 
 /// <summary>
-/// The tables of <see cref="SetElementQuestionParityTests"/>, <see cref="RangeSetElementQuestionParityTests"/> and
-/// <see cref="RangeValuesQuestionParityTests"/>, one per discovered value set, range set and discrete range type, in a
-/// database of their own.
+/// The tables of <see cref="SetElementQuestionParityTests"/>, <see cref="RangeSetElementQuestionParityTests"/>,
+/// <see cref="RangeValuesQuestionParityTests"/> and <see cref="RangeSplitQuestionParityTests"/>, one per discovered value set,
+/// range set, and discrete or splittable range type, in a database of their own.
 /// </summary>
 public sealed class QuestionDbContext : DbContext
 {
@@ -270,7 +270,9 @@ public sealed class QuestionDbContext : DbContext
     {
         foreach (var type in FuzzTypes.Sets.Select(t => t.Set)
                                       .Concat(RangeSetElementQuestionParityTests.RangeSets.Select(t => t.Set))
-                                      .Concat(RangeValuesQuestionParityTests.Discrete.Select(t => t.Range)))
+                                      .Concat(RangeValuesQuestionParityTests.Discrete.Select(t => t.Range))
+                                      .Concat(RangeSplitQuestionParityTests.Splittable.Select(t => t.Range))
+                                      .Distinct())
         {
             var row = modelBuilder.Entity(typeof(QuestionRow<>).MakeGenericType(type));
             row.ToTable(Table(type));

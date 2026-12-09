@@ -1106,6 +1106,7 @@ don't count; see
 | | `DateRange.Month`, `Quarter`, `Year` and `IsoWeek` with an argument read from a column | `daterange(first, last, '[]')`, the days from `date_trunc` or `make_date`, and an error where memory throws |
 | | `RangeAgg`, `RangeIntersectAgg`, over ranges or sets | `range_agg`, `range_intersect_agg` |
 | | `Any`, `All`, `Count` and `LongCount` over `Values()` or `Values(step)` on `Int32Range`, `Int64Range`, `DateRange`, `LocalDateRange` and `YearMonthRange`, with or without a lambda, after any `Where` and `Select` | `EXISTS (SELECT 1 FROM generate_series(…))` with your lambda as its filter, `NOT EXISTS` for `All`, and `count` for `Count`; an error for an unbounded range or a step of zero or less, and false (for `Count`, NULL) when the column is NULL |
+| | `Any`, `All`, `Count` and `LongCount` over `Split(step)` on `Int32Range`, `Int64Range`, `DecimalRange`, `DateRange`, `YearMonthRange`, `TimeRange`, `DateTimeRange`, `DateTimeOffsetRange` and `InstantRange`, with or without a lambda, after any `Where` and `Select` | the same subquery, one row per piece, each piece built as memory builds it; an error for an unbounded range or a step of zero or less, and false (for `Count`, NULL) when the column is NULL |
 | a range set (`DateRangeSet`, …) | the same operations over multirange columns, plus `Complement` and `IsContainedBy` | the multirange forms, and `'{(,)}' - x` |
 | | `Gaps()`, `Gaps(window)` | `multirange(range_merge(x)) - x`, `multirange(window) - x` |
 | | `Count` | `(SELECT count(*) FROM unnest(x))`, and NULL for a NULL multirange |
@@ -1125,7 +1126,7 @@ translation, and in the final projection EF runs them in memory instead:
 | Operation | Why it runs in memory |
 |---|---|
 | `Length` on `LocalDateTimeRange` | Not translated. A `LocalDateTimeRange` measures a `Period` in calendar units, which `upper(x) - lower(x)` doesn't give. On every other range type it runs as SQL. |
-| `Values()` and `Values(step)` on a discrete range, and `Split` on any range | Not translated on their own. Each returns a sequence, which EF Core would have to read back as an array, with one element per step, so a final `Select` lists it in memory. `Any`, `All` and `Count` over `Values()` and `Values(step)` run as SQL. `LocalDateRange.Values(Period)` and `Split` run in memory. |
+| `Values()` and `Values(step)` on a discrete range, and `Split` on any range | Not translated on their own. Each returns a sequence, which EF Core would have to read back as an array, with one element per step, so a final `Select` lists it in memory. `Any`, `All` and `Count` over `Values()`, `Values(step)` and `Split(step)` run as SQL. `LocalDateRange.Values(Period)`, `Split` by a function or a `Period` (`LocalDateRange`, `LocalDateTimeRange`), and `Split` on `Float64Range` and `Float32Range` run in memory: a `Period` of months counts from the start, while `generate_series` adds to the previous value, and PostgreSQL has no `generate_series` for floating point, whose boundaries memory rounds one by one. |
 | `Shift`, `Expand` on any range | Not translated. Rebuilding the range from `lower(x) + d` differs from memory unless each case is handled: the empty range becomes `(,)`, `time` wraps at midnight where `TimeRange` throws, and a bound moved past the last date .NET holds throws in memory where PostgreSQL returns a later date. A bound at `infinity` stays there in both. |
 | `LocalDateRange.Month`, `Quarter`, `Year` and `IsoWeek`, and `YearMonthRange.Quarter` and `Year`, with an argument read from a column | Not translated. PostgreSQL has no dates before 4714-11-24 BC, so the month and the year that hold its first day have no start, and the database would fail where memory returns a range. That holds with Npgsql's infinity conversions on or off. Built from values your code passes in, the range is computed in memory and sent as one constant, so comparing a column against a month runs as SQL. On `DateRange` these run as SQL. |
 | `Clamp(value)` on a `DateTimeRange`, with a `DateTime` stored as `timestamp with time zone` | Not translated. Npgsql stores a `DateTime` property as `timestamp with time zone` unless you map it otherwise, and a `DateTimeRange` as a `tsrange`. `GREATEST` and `LEAST` would compare the two through the session's time zone, while memory compares the clock times. Map the property with `HasColumnType("timestamp without time zone")` and `Clamp` runs as SQL. |
@@ -1144,6 +1145,16 @@ Good to know:
   set's elements hold here too. An unbounded range or a step of zero or less fails the query
   (`PostgresException`), where memory throws. Over a range your code passes in, EF Core lists the values
   in memory before the query and sends them as an array.
+- **A question about a range's pieces runs in the database.** Write
+  `b.Opening.Split(TimeSpan.FromMinutes(30)).Count(slot => slot.Overlaps(lunch))`, `Split(7).Any(…)` or
+  `Split(1m).All(…)` on a range column and PostgreSQL cuts the range with `generate_series`. Each piece
+  is the one memory cuts: the first keeps the range's start, the last keeps its end, and the boundaries
+  count from the start. The rules for a set's elements hold here too. An unbounded range or a step of
+  zero or less fails the query (`PostgresException`), where memory throws. So do two cases memory
+  answers: a `TimeSpan` or `Duration` step that isn't a whole number of microseconds, which PostgreSQL
+  can't hold, and an `InstantRange` from `-infinity`, whose first pieces are before PostgreSQL's first
+  timestamp. A `DecimalRange` whose boundaries `decimal` can't hold exactly fails too, where memory
+  rounds them. Over a range your code passes in, EF Core cuts it in memory before the query.
 - **A question about a range set's ranges runs in the database too.** Write
   `b.Slots.Any(r => r.Overlaps(window))`, `All(…)` or `Count(…)` on a range set column and PostgreSQL
   answers it over `unnest(x)`, one range at a time, in the order memory holds them. The same rules

@@ -35,6 +35,10 @@ internal static class SetElements
     /// <summary>The values of <paramref name="range"/>, <paramref name="step"/> apart: <c>range.Values(step)</c> (#651).</summary>
     public static SeriesOf<TRange, T> SteppedSeries<TRange, T, TStep>(TRange range, TStep step) => throw Untranslated();
 
+    /// <summary>The pieces of <paramref name="range"/>, <paramref name="step"/> apart: <c>range.Split(step)</c> (#652).</summary>
+    public static PiecesOf<TRange> Pieces<TRange, TStep>(TRange range, TStep step) => throw Untranslated();
+
+    internal static readonly MethodInfo PiecesMethod        = typeof(SetElements).GetMethod(nameof(Pieces))!;
     internal static readonly MethodInfo SeriesMethod        = typeof(SetElements).GetMethod(nameof(Series))!;
     internal static readonly MethodInfo SteppedSeriesMethod = typeof(SetElements).GetMethod(nameof(SteppedSeries))!;
 
@@ -50,8 +54,8 @@ internal static class SetElements
     private static InvalidOperationException Untranslated() => new(UntranslatedMessage);
 
     internal const string UntranslatedMessage =
-        "A question asked of a set's elements in a query (Any, All or Count over a value set's Values, a range set "
-             + "or a range's Values()) could not be translated to SQL. To run it in memory, load the set first, or write "
+        "A question asked of a set's elements in a query (Any, All or Count over a value set's Values, a range set, "
+             + "a range's Values() or its Split(step)) could not be translated to SQL. To run it in memory, load the set first, or write "
              + "ToArray() before the operator, Values.ToArray() on a value set.";
 }
 
@@ -62,4 +66,13 @@ internal static class SetElements
 internal sealed class SeriesOf<TRange, T>
 {
     private SeriesOf() { }
+}
+
+/// <summary>
+/// The type of a range's pieces as a question's set (#652): it names the range type, which is also the element's,
+/// and is never instantiated.
+/// </summary>
+internal sealed class PiecesOf<TRange>
+{
+    private PiecesOf() { }
 }

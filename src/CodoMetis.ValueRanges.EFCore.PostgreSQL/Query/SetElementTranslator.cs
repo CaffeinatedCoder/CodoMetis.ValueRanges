@@ -55,6 +55,26 @@ internal sealed class SetElementTranslator(ISqlExpressionFactory sqlExpressionFa
                 method.ReturnType, series.SetTypeMapping);
         }
 
+        // range.Split(step), as the set of a question (#652): the range, and the step, a number as itself, or a span bound
+        // as a whole number of its units (SplitStep), so that the database steps by what memory steps by.
+        if (method.IsGenericMethod && method.GetGenericMethodDefinition() == SetElements.PiecesMethod)
+        {
+            if (!SetElementSource.TryResolve(method.ReturnType, typeMappingSource, out var pieces) || arguments is not [var whole, var step])
+                throw MissingArm.For(method, method.ReturnType);
+
+            var stepMapping = pieces.Range!.SplitStep is { } split
+                                  ? (RelationalTypeMapping)typeMappingSource.FindMapping(split.Units.ProviderClrType)!.WithComposedConverter(split.Units)
+                                  : null;
+            SqlExpression[] operands =
+            [
+                sqlExpressionFactory.ApplyTypeMapping(whole, pieces.SetTypeMapping),
+                stepMapping is null ? sqlExpressionFactory.ApplyDefaultTypeMapping(step) : sqlExpressionFactory.ApplyTypeMapping(step, stepMapping)
+            ];
+            return new SqlFunctionExpression(
+                SetElementSubquery.PiecesPlaceholder, operands, nullable: true, argumentsPropagateNullability: [false, false],
+                method.ReturnType, pieces.SetTypeMapping);
+        }
+
         var setType = method.GetGenericArguments()[0];
         if (!SetElementSource.TryResolve(setType, typeMappingSource, out var source))
             throw MissingArm.For(method, setType);
@@ -67,13 +87,14 @@ internal sealed class SetElementTranslator(ISqlExpressionFactory sqlExpressionFa
         if (arguments is not [var set, var depth, var predicate])
             throw MissingArm.For(method);
 
-        // What the NULL test reads: the mapped set, or for a series its range, which is NULL exactly when the series is.
-        var mapped = source.Kind == SetElementKind.Series
-                         ? set is SqlFunctionExpression { Name: SetElementSubquery.SeriesPlaceholder, Arguments: [var range, ..] }
+        // What the NULL test reads: the mapped set, or for a series or pieces their range, which is NULL exactly when they are.
+        var ofRange = source.Kind is SetElementKind.Series or SetElementKind.Pieces;
+        var mapped = ofRange
+                         ? set is SqlFunctionExpression { Name: SetElementSubquery.SeriesPlaceholder or SetElementSubquery.PiecesPlaceholder, Arguments: [var range, ..] }
                                ? range
                                : throw MissingArm.For(method, set.Type)
                          : sqlExpressionFactory.ApplyTypeMapping(set, source.SetTypeMapping);
-        var operand     = source.Kind == SetElementKind.Series ? set : mapped;
+        var operand     = ofRange ? set : mapped;
         var generic     = method.GetGenericMethodDefinition();
         var placeholder = generic == SetElements.ExistsMethod || generic == SetElements.NoneMethod
                               ? SetElementSubquery.ExistsPlaceholder
