@@ -18,8 +18,9 @@ public sealed class TemporalParityRow
 
 /// <summary>
 /// One property per registered store conversion: every temporal range type, closed set and wrapper
-/// set family, except the three over <see cref="YearMonth"/> — month-aligned dates, with nothing
-/// below a day to truncate — plus two of the multiranges.
+/// set family, plus two of the multiranges. The range and range set over <see cref="YearMonth"/> are
+/// left out: month-aligned dates, with nothing below a day to truncate. The two sets over it are here
+/// for their extremes, where a month is a day Npgsql maps to <c>-infinity</c> (#701).
 /// </summary>
 /// <remarks>
 /// A multirange has no registration of its own; it takes its range type's definition, so
@@ -53,6 +54,8 @@ public sealed class TemporalParityValues
     public InstantSet<EventInstant>             NInstMarks { get; set; } = InstantSet<EventInstant>.Empty;
     public LocalTimeSet<OpeningTime>            NOpenings  { get; set; } = LocalTimeSet<OpeningTime>.Empty;
     public LocalDateSet<CalendarDay>            NCalDays   { get; set; } = LocalDateSet<CalendarDay>.Empty;
+    public YearMonthSet                         NMonthSet  { get; set; } = YearMonthSet.Empty;
+    public YearMonthSet<BillingMonth>           NBillMonths { get; set; } = YearMonthSet<BillingMonth>.Empty;
 }
 
 /// <summary>
@@ -142,7 +145,9 @@ public sealed class TemporalStoreParityTests
             NWallMarks = LocalDateTimeSet<WallClockStamp>.From(NWallMark(nwall), NWallMark(nwall.PlusNanoseconds(1))),
             NInstMarks = InstantSet<EventInstant>.From(NInstMark(noda), NInstMark(noda.PlusNanoseconds(1)), NInstMark(noda.Plus(Duration.FromHours(5)))),
             NOpenings  = LocalTimeSet<OpeningTime>.From(NOpening(ntime), NOpening(ntime.PlusNanoseconds(1))),
-            NCalDays   = LocalDateSet<CalendarDay>.From(NCalDay(LocalDate.FromDateTime(wall)))
+            NCalDays   = LocalDateSet<CalendarDay>.From(NCalDay(LocalDate.FromDateTime(wall))),
+            NMonthSet  = YearMonthSet.From(new YearMonth(wall.Year, wall.Month)),
+            NBillMonths = YearMonthSet<BillingMonth>.From(new BillingMonth(new YearMonth(wall.Year, wall.Month)))
         };
     }
 
@@ -154,6 +159,9 @@ public sealed class TemporalStoreParityTests
     private static EventInstant NInstMark(Instant value) => EventInstant.Parse(InstantPattern.ExtendedIso.Format(value), null);
     private static OpeningTime NOpening(LocalTime value) => OpeningTime.Parse(LocalTimePattern.ExtendedIso.Format(value), null);
     private static CalendarDay NCalDay(LocalDate value) => CalendarDay.Parse(LocalDatePattern.Iso.Format(value), null);
+
+    private static readonly YearMonth FirstMonth = LocalDate.MinIsoValue.ToYearMonth();
+    private static readonly YearMonth LastMonth  = LocalDate.MaxIsoValue.ToYearMonth();
 
     /// <summary>The extremes Npgsql maps to infinity, as bounds and as elements.</summary>
     private static TemporalParityValues BuildExtremes()
@@ -188,7 +196,12 @@ public sealed class TemporalStoreParityTests
             NWallMarks = LocalDateTimeSet<WallClockStamp>.From(NWallMark(LocalDateTime.MinIsoValue), NWallMark(LocalDateTime.MaxIsoValue)),
             NInstMarks = InstantSet<EventInstant>.From(NInstMark(Instant.MinValue), NInstMark(Instant.MaxValue)),
             NOpenings  = LocalTimeSet<OpeningTime>.From(NOpening(LocalTime.MinValue), NOpening(LocalTime.MaxValue)),
-            NCalDays   = LocalDateSet<CalendarDay>.From(NCalDay(LocalDate.MinIsoValue), NCalDay(LocalDate.MaxIsoValue))
+            NCalDays   = LocalDateSet<CalendarDay>.From(NCalDay(LocalDate.MinIsoValue), NCalDay(LocalDate.MaxIsoValue)),
+
+            // The first month starts on LocalDate.MinIsoValue, which Npgsql maps to -infinity; the last
+            // starts on 9999-12-01, a finite day (#701).
+            NMonthSet  = YearMonthSet.From(FirstMonth, LastMonth),
+            NBillMonths = YearMonthSet<BillingMonth>.From(new BillingMonth(FirstMonth), new BillingMonth(LastMonth))
         };
     }
 
@@ -251,6 +264,8 @@ public sealed class TemporalStoreParityTests
         yield return ("NInstMarks", "timestamptz[]", v => v.NInstMarks, v => r => r.Native.NInstMarks == v.NInstMarks, v => r => r.Doc.NInstMarks == v.NInstMarks);
         yield return ("NOpenings", "time[]", v => v.NOpenings, v => r => r.Native.NOpenings == v.NOpenings, v => r => r.Doc.NOpenings == v.NOpenings);
         yield return ("NCalDays", "date[]", v => v.NCalDays, v => r => r.Native.NCalDays == v.NCalDays, v => r => r.Doc.NCalDays == v.NCalDays);
+        yield return ("NMonthSet", "date[]", v => v.NMonthSet, v => r => r.Native.NMonthSet == v.NMonthSet, v => r => r.Doc.NMonthSet == v.NMonthSet);
+        yield return ("NBillMonths", "date[]", v => v.NBillMonths, v => r => r.Native.NBillMonths == v.NBillMonths, v => r => r.Doc.NBillMonths == v.NBillMonths);
     }
 
     private static async Task<TemporalParityRow> Insert(int id, TemporalParityValues values)
@@ -371,6 +386,8 @@ public sealed class TemporalStoreParityTests
             "NInstMarks" => [r => r.Native.NInstMarks == EF.Constant(v.NInstMarks), r => r.Doc.NInstMarks == EF.Constant(v.NInstMarks)],
             "NOpenings"  => [r => r.Native.NOpenings == EF.Constant(v.NOpenings), r => r.Doc.NOpenings == EF.Constant(v.NOpenings)],
             "NCalDays"   => [r => r.Native.NCalDays == EF.Constant(v.NCalDays), r => r.Doc.NCalDays == EF.Constant(v.NCalDays)],
+            "NMonthSet"  => [r => r.Native.NMonthSet == EF.Constant(v.NMonthSet), r => r.Doc.NMonthSet == EF.Constant(v.NMonthSet)],
+            "NBillMonths" => [r => r.Native.NBillMonths == EF.Constant(v.NBillMonths), r => r.Doc.NBillMonths == EF.Constant(v.NBillMonths)],
             _ => throw new InvalidOperationException(name)
         };
 
@@ -520,6 +537,10 @@ public sealed class TemporalStoreParityTests
         await Check("NOpenings (document)", v.NOpenings.Values, e => r => r.Doc.NOpenings.Contains(e), e => r => r.Doc.NOpenings.Contains(EF.Constant(e)));
         await Check("NCalDays", v.NCalDays.Values, e => r => r.Native.NCalDays.Contains(e), e => r => r.Native.NCalDays.Contains(EF.Constant(e)));
         await Check("NCalDays (document)", v.NCalDays.Values, e => r => r.Doc.NCalDays.Contains(e), e => r => r.Doc.NCalDays.Contains(EF.Constant(e)));
+        await Check("NMonthSet", v.NMonthSet.Values, e => r => r.Native.NMonthSet.Contains(e), e => r => r.Native.NMonthSet.Contains(EF.Constant(e)));
+        await Check("NMonthSet (document)", v.NMonthSet.Values, e => r => r.Doc.NMonthSet.Contains(e), e => r => r.Doc.NMonthSet.Contains(EF.Constant(e)));
+        await Check("NBillMonths", v.NBillMonths.Values, e => r => r.Native.NBillMonths.Contains(e), e => r => r.Native.NBillMonths.Contains(EF.Constant(e)));
+        await Check("NBillMonths (document)", v.NBillMonths.Values, e => r => r.Doc.NBillMonths.Contains(e), e => r => r.Doc.NBillMonths.Contains(EF.Constant(e)));
 
         return failures;
     }
