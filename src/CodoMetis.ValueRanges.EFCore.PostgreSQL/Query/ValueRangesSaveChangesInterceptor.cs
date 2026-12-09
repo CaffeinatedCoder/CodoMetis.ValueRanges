@@ -12,7 +12,7 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// With <c>Npgsql.DisableDateTimeInfinityConversions</c> set, the last date of a type is a plain date, and
 /// PostgreSQL canonicalizes a range ending inclusively on it, <c>[x, 9999-12-31]</c>, to
 /// <c>[x, 10000-01-01)</c>. Neither <see cref="DateOnly"/> nor NodaTime's <c>LocalDate</c> holds that date, so
-/// the row saved without an error and every later read of it threw. Each added or modified property that holds
+/// the row saved without an error and every later read of it threw. Each property an added entity holds, or a modified one writes, that holds
 /// such a range, or a range set holding one, now throws <see cref="InvalidOperationException"/> naming it. A
 /// query is not refused: the server canonicalizes both sides of a comparison alike. A property inside a JSON
 /// column is not refused either: its document keeps the literal, which loads. With the conversions on, the last
@@ -42,22 +42,28 @@ internal sealed class ValueRangesSaveChangesInterceptor : ISaveChangesIntercepto
         {
             if (entry.State is not (EntityState.Added or EntityState.Modified) || entry.Metadata.IsMappedToJson()) continue;
 
+            // A modified entry writes only its modified columns, so an untouched property is left alone, as the row
+            // already holds it (#733).
+            var modifiedOnly = entry.State == EntityState.Modified;
+
             foreach (var property in entry.Properties)
-                LastDateRefusal.Check(property.CurrentValue);
+                if (!modifiedOnly || property.IsModified)
+                    LastDateRefusal.Check(property.CurrentValue);
 
             foreach (var complex in entry.ComplexProperties)
-                Check(complex);
+                Check(complex, modifiedOnly);
         }
     }
 
-    private static void Check(ComplexPropertyEntry complex)
+    private static void Check(ComplexPropertyEntry complex, bool modifiedOnly)
     {
         if (complex.Metadata.ComplexType.IsMappedToJson()) return;
 
         foreach (var property in complex.Properties)
-            LastDateRefusal.Check(property.CurrentValue);
+            if (!modifiedOnly || property.IsModified)
+                LastDateRefusal.Check(property.CurrentValue);
 
         foreach (var nested in complex.ComplexProperties)
-            Check(nested);
+            Check(nested, modifiedOnly);
     }
 }
