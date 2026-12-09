@@ -58,11 +58,11 @@ internal sealed class SetElementQueryRewriter : ExpressionVisitor
             source = Unconverted(inner);
         }
 
-        if (ValuesOf(source) is not var (set, definition))
+        if (ElementsOf(source) is not var (set, elementType))
             return null;
 
         var depth   = _depth;
-        var element = (Expression)SetElements.ElementOf(set.Type, definition.ElementClrType, depth);
+        var element = (Expression)SetElements.ElementOf(set.Type, elementType, depth);
         var filters = new List<Expression>();
 
         foreach (var step in steps)
@@ -126,13 +126,21 @@ internal sealed class SetElementQueryRewriter : ExpressionVisitor
         => call.Method.IsStatic
         && (call.Method.DeclaringType == typeof(Enumerable) || call.Method.DeclaringType == typeof(ImmutableArrayExtensions));
 
-    /// <summary>The value set and its definition when <paramref name="expression"/> is its <c>Values</c>.</summary>
-    private static (Expression Set, ISetTypeDefinition Definition)? ValuesOf(Expression expression)
-        => expression is MemberExpression { Member: System.Reflection.PropertyInfo { Name: "Values" } property, Expression: { } set }
-        && SetTypeRegistry.TryGetByClrType(set.Type, out var definition)
-        && property.PropertyType == typeof(ImmutableArray<>).MakeGenericType(definition.ElementClrType)
-               ? (set, definition)
-               : null;
+    /// <summary>
+    /// The set and its element type when <paramref name="expression"/> is a value set's <c>Values</c> or a
+    /// range set itself, which is the list of its ranges (#94).
+    /// </summary>
+    private static (Expression Set, Type Element)? ElementsOf(Expression expression)
+    {
+        if (expression is MemberExpression { Member: System.Reflection.PropertyInfo { Name: "Values" } property, Expression: { } owner }
+         && SetTypeRegistry.TryGetByClrType(owner.Type, out var definition)
+         && property.PropertyType == typeof(ImmutableArray<>).MakeGenericType(definition.ElementClrType))
+            return (owner, definition.ElementClrType);
+
+        return RangeTypeRegistry.TryGetByClrType(expression.Type, out var range, out var isSet) && isSet
+                   ? (expression, range.RangeClrType)
+                   : null;
+    }
 
     /// <summary><paramref name="expression"/> without the conversions the compiler writes around a sequence.</summary>
     private static Expression Unconverted(Expression expression)

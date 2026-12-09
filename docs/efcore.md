@@ -1108,6 +1108,7 @@ don't count; see
 | a range set (`DateRangeSet`, …) | the same operations over multirange columns, plus `Complement` and `IsContainedBy` | the multirange forms, and `'{(,)}' - x` |
 | | `Gaps()`, `Gaps(window)` | `multirange(range_merge(x)) - x`, `multirange(window) - x` |
 | | `Count` | `(SELECT count(*) FROM unnest(x))`, and NULL for a NULL multirange |
+| | `Any`, `All`, `Count` and `LongCount` over the set's ranges, with or without a lambda, after any `Where` and `Select` | `EXISTS (SELECT 1 FROM unnest(x) …)` with your lambda as its filter, `NOT EXISTS` for `All`, and `count(*)` for `Count`; false (for `Count`, NULL) when the multirange is NULL |
 | | `ToInt32Set()`, `ToInt64Set()`, `ToDateSet()`, `ToLocalDateSet()` and `ToYearMonthSet()` | `generate_series` over each range of `unnest(x)`, sorted, an error for an unbounded range, and NULL for a NULL multirange |
 | Value sets | `Contains`, `Overlaps`, `IsSubsetOf`, `IsSupersetOf`, and the proper variants | `@>`, `&&`, `<@` |
 | | `Count`, `IsEmpty` | `cardinality` |
@@ -1136,6 +1137,12 @@ translation, and in the final projection EF runs them in memory instead:
 
 Good to know:
 
+- **A question about a range set's ranges runs in the database too.** Write
+  `b.Slots.Any(r => r.Overlaps(window))`, `All(…)` or `Count(…)` on a range set column and PostgreSQL
+  answers it over `unnest(x)`, one range at a time, in the order memory holds them. The same rules
+  hold as for a value set: the lambda runs as SQL or the query throws (`InvalidOperationException`),
+  `ToArray()` before the operator runs it in memory, and a NULL column answers `false`, or `null` to
+  `Count`.
 - **A question about a value set's elements runs in the database, lambda and all.** Write
   `b.Tags.Values.Any(t => t.StartsWith("urgent-"))`, `Values.All(…)` or `Values.Count(…)` and the
   query asks PostgreSQL for each row. The lambda runs as SQL too, so it can use anything else that

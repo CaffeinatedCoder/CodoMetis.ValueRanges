@@ -703,5 +703,11 @@
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
     "kind": "differential",
     "against": "Any, All, Count and LongCount over Values compiled and run over the loaded row, for every discovered value set type, over the empty set, single elements, every probe, a NULL column and a row stored reversed with every element twice"
+  },
+  {
+    "class": "RangeSetElementQuestionParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "Any, All, Count and LongCount over a range set's ranges compiled and run over the loaded row, for every discovered range set type, over the empty set, one finite range, the infinite range, two ranges with a gap, an unbounded range and a NULL column"
   }
 ]

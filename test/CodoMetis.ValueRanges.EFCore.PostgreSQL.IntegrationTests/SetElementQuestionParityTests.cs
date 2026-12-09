@@ -29,20 +29,7 @@ public sealed class SetElementQuestionParityTests
     private const int NullRow = 5, OtherToolRow = 6;
 
     [ClassInitialize]
-    public static async Task CreateDatabase(TestContext _)
-    {
-        if (ContainerLifecycle.ConnectionString is null) return;
-
-        await using (var connection = new NpgsqlConnection(ContainerLifecycle.ConnectionString))
-        {
-            await connection.OpenAsync();
-            await using var command = new NpgsqlCommand($"CREATE DATABASE {QuestionDbContext.DatabaseName}", connection);
-            await command.ExecuteNonQueryAsync();
-        }
-
-        await using var context = new QuestionDbContext();
-        await context.Database.EnsureCreatedAsync();
-    }
+    public static Task CreateDatabase(TestContext _) => QuestionDbContext.EnsureDatabase();
 
     [TestMethod]
     public async Task EveryValueSetType_AnswersAsInMemory()
@@ -116,11 +103,11 @@ public sealed class SetElementQuestionParityTests
                 {
                     var label = $"{name} {question} with {comparand} as a {form}";
                     asked++;
-                    failures.AddRange(await Projected(label, rows, body, nullAnswer));
+                    failures.AddRange(await QuestionParity.Projected(label, rows, body, nullAnswer));
                     if (body.ReturnType == typeof(bool))
                     {
                         asked++;
-                        failures.AddRange(await Filtered(label, rows, (Expression<Func<QuestionRow<TSet>, bool>>)body));
+                        failures.AddRange(await QuestionParity.Filtered(label, rows, (Expression<Func<QuestionRow<TSet>, bool>>)body));
                     }
                 }
             }
@@ -176,8 +163,12 @@ public sealed class SetElementQuestionParityTests
         yield return Q("Where(!=).Any()", Chain("Where", Element(NotEqual), "Any"), false);
         yield return Q("Where(!=).Count()", Expression.Convert(Chain("Where", Element(NotEqual), "Count"), typeof(int?)), null);
     }
+}
 
-    private static async Task<List<string>> Projected<TSet>(
+/// <summary>Runs one question projected and filtered, and compares the database's answers with memory's, row by row.</summary>
+internal static class QuestionParity
+{
+    internal static async Task<List<string>> Projected<TSet>(
         string label, List<QuestionRow<TSet>> rows, LambdaExpression body, object? nullAnswer)
         where TSet : class
     {
@@ -206,7 +197,7 @@ public sealed class SetElementQuestionParityTests
         }
     }
 
-    private static async Task<List<string>> Filtered<TSet>(
+    internal static async Task<List<string>> Filtered<TSet>(
         string label, List<QuestionRow<TSet>> rows, Expression<Func<QuestionRow<TSet>, bool>> predicate)
         where TSet : class
     {
@@ -241,26 +232,51 @@ public sealed class QuestionRow<TSet> where TSet : class
     public TSet? Value { get; set; }
 }
 
-/// <summary>The tables of <see cref="SetElementQuestionParityTests"/>, one per discovered value set type, in a database of their own.</summary>
+/// <summary>
+/// The tables of <see cref="SetElementQuestionParityTests"/> and <see cref="RangeSetElementQuestionParityTests"/>, one per
+/// discovered value set and range set type, in a database of their own.
+/// </summary>
 public sealed class QuestionDbContext : DbContext
 {
     internal const string DatabaseName = "valueranges_questions";
+
+    private static readonly Lazy<Task> Created = new(async () =>
+    {
+        if (ContainerLifecycle.ConnectionString is null) return;
+
+        await using (var connection = new NpgsqlConnection(ContainerLifecycle.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var command = new NpgsqlCommand($"CREATE DATABASE {DatabaseName}", connection);
+            await command.ExecuteNonQueryAsync();
+        }
+
+        await using var context = new QuestionDbContext();
+        await context.Database.EnsureCreatedAsync();
+    });
+
+    /// <summary>Creates the database once for both sweeps, which MSTest may initialize at the same time.</summary>
+    internal static Task EnsureDatabase() => Created.Value;
 
     internal static string Table(Type setType) => $"question_{FuzzTypes.Name(setType)}";
 
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
         => optionsBuilder.UseNpgsql(
             new NpgsqlConnectionStringBuilder(ContainerLifecycle.ConnectionString) { Database = DatabaseName }.ConnectionString,
-            npgsql => npgsql.UseValueRangesNodaTime());
+            npgsql => npgsql.UseValueRangesNodaTime().ConfigureDataSource(dataSource => dataSource.EnableUnmappedTypes()));
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        foreach (var type in FuzzTypes.Sets.Select(t => t.Set))
+        foreach (var type in FuzzTypes.Sets.Select(t => t.Set).Concat(RangeSetElementQuestionParityTests.RangeSets.Select(t => t.Set)))
         {
             var row = modelBuilder.Entity(typeof(QuestionRow<>).MakeGenericType(type));
             row.ToTable(Table(type));
             row.Property(nameof(QuestionRow<StringSet>.Id)).ValueGeneratedNever();
             row.Property(nameof(QuestionRow<StringSet>.Value)).IsRequired(false);
         }
+
+        modelBuilder.HasPostgresRange("timerange", "time");
+        modelBuilder.HasPostgresRange("float8range", "double precision");
+        modelBuilder.HasPostgresRange("float4range", "real");
     }
 }
