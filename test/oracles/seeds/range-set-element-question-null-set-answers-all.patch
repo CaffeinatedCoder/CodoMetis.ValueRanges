@@ -3,13 +3,14 @@ Oracles: RangeSetElementQuestionParityTests
 Fails: All(Overlaps) and All(IsContainedBy) over the NULL row, projected and filtered, for every range set type
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SetElementTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SetElementTranslator.cs
+index fa77b64..e06a0a9 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SetElementTranslator.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SetElementTranslator.cs
-@@ -63,6 +63,9 @@
+@@ -109,6 +109,9 @@ internal sealed class SetElementTranslator(ISqlExpressionFactory sqlExpressionFa
  
          // All is "no element is a counterexample", and false over a NULL set like Any: the NULL test sits
          // outside the negation, where EF Core cannot turn it into "IS NULL OR".
-+        if (source.IsRangeSet && placeholder == SetElementSubquery.ExistsPlaceholder)
++        if (source.Kind == SetElementKind.RangeSet && placeholder == SetElementSubquery.ExistsPlaceholder)
 +            return generic == SetElements.NoneMethod ? sqlExpressionFactory.Not(call) : call;
 +
          return placeholder == SetElementSubquery.ExistsPlaceholder

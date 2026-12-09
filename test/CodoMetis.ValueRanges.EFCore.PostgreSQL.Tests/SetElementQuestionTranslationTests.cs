@@ -94,12 +94,12 @@ public sealed class SetElementQuestionTranslationTests
     }
 
     [TestMethod]
-    public void LongCount_IsTheCountWidened()
+    public void LongCount_ReadsTheCountAsTheBigintItIs()
     {
         var sql = Sql(db => db.Bookings.Select(b => b.Codes.Values.LongCount(c => c > 0)));
 
-        StringAssert.Contains(sql, "SELECT count(DISTINCT ve0.x)::int FROM unnest(b.\"Codes\") AS ve0(x)");
-        StringAssert.Contains(sql, "::bigint");
+        StringAssert.Contains(sql, "SELECT count(DISTINCT ve0.x) FROM unnest(b.\"Codes\") AS ve0(x)");
+        Assert.DoesNotContain("::int", sql, "an integer cast overflows past 2,147,483,647 elements, where LongCount answers (#739)");
     }
 
     [TestMethod]
