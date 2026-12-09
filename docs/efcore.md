@@ -1162,7 +1162,9 @@ Good to know:
   answers: a `TimeSpan` or `Duration` step that isn't a whole number of microseconds, which PostgreSQL
   can't hold, and an `InstantRange` from `-infinity`, whose first pieces are before PostgreSQL's first
   timestamp. A `DecimalRange` whose boundaries `decimal` can't hold exactly fails too, where memory
-  rounds them. Over a range your code passes in, EF Core cuts it in memory before the query.
+  rounds them. A step read from the row runs as SQL when its column is an `interval` or a `time`. A
+  `TimeSpan` column stored another way, such as `HasConversion<long>()`, makes the query throw
+  (`InvalidOperationException`). Over a range your code passes in, EF Core cuts it in memory before the query.
 - **A question about a range set's ranges runs in the database too.** Write
   `b.Slots.Any(r => r.Overlaps(window))`, `All(…)` or `Count(…)` on a range set column and PostgreSQL
   answers it over `unnest(x)`, one range at a time, in the order memory holds them. The same rules

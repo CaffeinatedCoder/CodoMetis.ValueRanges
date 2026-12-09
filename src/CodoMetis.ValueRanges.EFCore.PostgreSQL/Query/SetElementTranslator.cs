@@ -1,11 +1,16 @@
 using System.Reflection;
+using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.EntityFrameworkCore.Query.SqlExpressions;
 using Microsoft.EntityFrameworkCore.Storage;
+using Npgsql.EntityFrameworkCore.PostgreSQL.Query.Expressions.Internal;
 
 namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
+
+// EXTRACT(epoch FROM x) is Npgsql's PgFunctionExpression, internal to it (EF1001), as RangeSplit's generate_series.
+#pragma warning disable EF1001
 
 /// <summary>
 /// Translates the calls <see cref="SetElementQueryRewriter"/> writes for a question asked of a set's
@@ -56,19 +61,23 @@ internal sealed class SetElementTranslator(ISqlExpressionFactory sqlExpressionFa
         }
 
         // range.Split(step), as the set of a question (#652): the range, and the step, a number as itself, or a span bound
-        // as a whole number of its units (SplitStep), so that the database steps by what memory steps by.
+        // as a whole number of its units (SplitStep), so that the database steps by what memory steps by. A span read from
+        // the row is an interval, which a converter cannot take: its units are counted in SQL instead (#740). A span stored
+        // another way (HasConversion<long>() writes bigint) has no epoch to read, so the question cannot be asked in SQL.
         if (method.IsGenericMethod && method.GetGenericMethodDefinition() == SetElements.PiecesMethod)
         {
             if (!SetElementSource.TryResolve(method.ReturnType, typeMappingSource, out var pieces) || arguments is not [var whole, var step])
                 throw MissingArm.For(method, method.ReturnType);
 
-            var stepMapping = pieces.Range!.SplitStep is { } split
-                                  ? (RelationalTypeMapping)typeMappingSource.FindMapping(split.Units.ProviderClrType)!.WithComposedConverter(split.Units)
-                                  : null;
             SqlExpression[] operands =
             [
                 sqlExpressionFactory.ApplyTypeMapping(whole, pieces.SetTypeMapping),
-                stepMapping is null ? sqlExpressionFactory.ApplyDefaultTypeMapping(step) : sqlExpressionFactory.ApplyTypeMapping(step, stepMapping)
+                pieces.Range!.SplitStep is not { } split
+                    ? sqlExpressionFactory.ApplyDefaultTypeMapping(step)
+                    : step is SqlConstantExpression or SqlParameterExpression
+                        ? sqlExpressionFactory.ApplyTypeMapping(step, (RelationalTypeMapping)typeMappingSource.FindMapping(split.Units.ProviderClrType)!.WithComposedConverter(split.Units))
+                        : Units(sqlExpressionFactory.ApplyDefaultTypeMapping(step), split)
+                          ?? throw SetElements.Untranslated()
             ];
             return new SqlFunctionExpression(
                 SetElementSubquery.PiecesPlaceholder, operands, nullable: true, argumentsPropagateNullability: [false, false],
@@ -116,5 +125,23 @@ internal sealed class SetElementTranslator(ISqlExpressionFactory sqlExpressionFa
                    : sqlExpressionFactory.Case(
                        [new CaseWhenClause(sqlExpressionFactory.IsNull(mapped), sqlExpressionFactory.Constant(null, method.ReturnType, call.TypeMapping))],
                        call);
+    }
+    /// <summary>
+    /// <paramref name="interval"/> as a whole number of <paramref name="split"/>'s units: <c>EXTRACT(epoch FROM x)</c>, which
+    /// is <c>numeric</c> and exact to the microsecond an interval holds, counts a day as 86,400 seconds, as a span does.
+    /// </summary>
+    /// <returns><see langword="null"/> when <paramref name="interval"/> is not stored as an <c>interval</c> or a <c>time</c>.</returns>
+    private SqlExpression? Units(SqlExpression interval, SplitStep split)
+    {
+        if (interval.TypeMapping?.StoreTypeNameBase is not ("interval" or "time" or "time without time zone"))
+            return null;
+
+        var numeric = typeMappingSource.FindMapping(typeof(decimal), "numeric")!;
+        var seconds = PgFunctionExpression.CreateWithArgumentSeparators(
+            "EXTRACT", [new SqlFragmentExpression("epoch", typeof(object), null), interval], ["FROM"], nullable: true,
+            argumentsPropagateNullability: [false, true], builtIn: true, typeof(decimal), numeric);
+        return new SqlBinaryExpression(
+            System.Linq.Expressions.ExpressionType.Multiply, seconds,
+            new SqlConstantExpression(1_000_000m * split.UnitsPerMicrosecond, numeric), typeof(decimal), numeric);
     }
 }

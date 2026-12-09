@@ -103,6 +103,9 @@ public sealed class RangeSplitQuestionParityTests
     /// <summary>The decimal boundary tests' own database, for the same reason as <see cref="DstDatabase"/>.</summary>
     private const string DecimalDatabase = "valueranges_split_questions_decimal";
 
+    /// <summary>The row-step test's own database, for the same reason as <see cref="DstDatabase"/>.</summary>
+    private const string RowStepDatabase = "valueranges_split_questions_row_step";
+
     [ClassInitialize]
     public static async Task CreateDatabase(TestContext _)
     {
@@ -110,6 +113,7 @@ public sealed class RangeSplitQuestionParityTests
         await QuestionDbContext.EnsureDatabase(DstDatabase);
         await QuestionDbContext.EnsureDatabase(FirstValueDatabase);
         await QuestionDbContext.EnsureDatabase(DecimalDatabase);
+        await QuestionDbContext.EnsureDatabase(RowStepDatabase);
     }
 
     /// <summary>
@@ -181,6 +185,52 @@ public sealed class RangeSplitQuestionParityTests
         // boundary before, exactly. The database answers too.
         var whole = DecimalRange.CreateFinite(decimal.MinValue, decimal.MaxValue);
         Assert.AreEqual(whole.Split(1e28m).Count(), await rows.Where(r => r.Id == 3).Select(r => r.Value!.Split(1e28m).Count()).SingleAsync());
+    }
+
+    /// <summary>
+    /// A span step read from the row, <c>r.Split(r.Length!.Value)</c> or a span of another column, answers as memory does,
+    /// in a filter and inside a range set's question (#740): it is an interval, counted as ticks in SQL.
+    /// </summary>
+    [TestMethod]
+    public async Task ASpanStepReadFromTheRow_AnswersAsInMemory()
+    {
+        ContainerLifecycle.RequireDatabase();
+
+        var times = new[]
+        {
+            DateTimeRange.CreateFinite(new DateTime(2026, 3, 1, 8, 0, 0), new DateTime(2026, 3, 1, 9, 30, 0)),
+            DateTimeRange.CreateFinite(new DateTime(2026, 3, 1, 8, 0, 0), new DateTime(2026, 3, 4, 8, 0, 0, 0, 1), endInclusive: true)
+        };
+        var windows = new[]
+        {
+            TimeRangeSet.From([TimeRange.CreateFinite(new TimeOnly(8, 0), new TimeOnly(9, 0)), TimeRange.CreateFinite(new TimeOnly(12, 0), new TimeOnly(12, 0, 0, 1), endInclusive: true)]),
+            TimeRangeSet.From([TimeRange.CreateFinite(new TimeOnly(10, 0), new TimeOnly(10, 30))])
+        };
+        await using (var write = new QuestionDbContext(RowStepDatabase))
+        {
+            write.AddRange(times.Select((t, i) => new QuestionRow<DateTimeRange> { Id = i + 1, Value = t }));
+            write.AddRange(windows.Select((w, i) => new QuestionRow<TimeRangeSet> { Id = i + 1, Value = w }));
+            await write.SaveChangesAsync();
+        }
+
+        await using var db = new QuestionDbContext(RowStepDatabase);
+        var halfHour = TimeSpan.FromMinutes(30);
+
+        var counted = await db.Set<QuestionRow<DateTimeRange>>().OrderBy(r => r.Id)
+                              .Select(r => r.Value!.Split(r.Value!.Length!.Value).Count()).ToListAsync();
+        CollectionAssert.AreEqual(times.Select(t => t.Split(t.Length!.Value).Count()).ToList(), counted, "Split(Length) in a projection");
+
+        var hour   = TimeSpan.FromHours(1);
+        var shorter = await db.Set<QuestionRow<DateTimeRange>>().OrderBy(r => r.Id)
+                              .Select(r => r.Value!.Split(r.Value!.Length!.Value - hour).Count()).ToListAsync();
+        CollectionAssert.AreEqual(times.Select(t => t.Split(t.Length!.Value - hour).Count()).ToList(), shorter, "Split(Length - 1h), which cuts more than one piece");
+
+        var filtered = await db.Set<QuestionRow<DateTimeRange>>().Where(r => r.Value!.Split(r.Value!.Length!.Value).Any(p => p == r.Value)).Select(r => r.Id).ToListAsync();
+        Assert.HasCount(times.Length, filtered, "Split(Length) of a range is the range itself, in a filter");
+
+        var nested = await db.Set<QuestionRow<TimeRangeSet>>().OrderBy(r => r.Id)
+                             .Select(r => r.Value!.Count(w => w.Split(w.Length!.Value + halfHour).Count() == 1)).ToListAsync();
+        CollectionAssert.AreEqual(windows.Select(s => s.Count(w => w.Split(w.Length!.Value + halfHour).Count() == 1)).ToList(), nested, "a step read from a range set's range");
     }
 
     [TestMethod]

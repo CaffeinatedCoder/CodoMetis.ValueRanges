@@ -1802,10 +1802,23 @@
     ]
   },
   {
+    "id": "E99-range-split-questions-row-step-store-type",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "A `TimeSpan` column stored another way, such as `HasConversion<long>()`, makes the query throw (`InvalidOperationException`).",
+    "claim": "A Split question whose TimeSpan step is a column stored as an interval counts its ticks in SQL with EXTRACT(epoch FROM …); one whose step column is converted to bigint with HasConversion<long>() throws the untranslated question's InvalidOperationException, naming AsEnumerable(), before the query is sent, where PostgreSQL would reject EXTRACT over bigint (42883).",
+    "oracle": "claim",
+    "surfaces": [
+      "*Range.Split"
+    ],
+    "heldBy": [
+      "RangeSplitQuestionTranslationTests"
+    ]
+  },
+  {
     "id": "E99-range-split-questions-run-as-sql",
     "source": "docs/efcore.md#what-runs-where",
     "quote": "Write `b.Opening.Split(TimeSpan.FromMinutes(30)).Count(slot => slot.Overlaps(lunch))`, `Split(7).Any(…)` or `Split(1m).All(…)` on a range column and PostgreSQL cuts the range with `generate_series`.",
-    "claim": "Any, All, Count and LongCount over Split(step) of a range column, with or without a lambda and after Where, run as SQL and answer as memory does over the loaded row, for every discovered range type whose Split steps by int, long, decimal, TimeSpan or Duration, over the empty range, the probe range, one value, the ranges at the element type's ends (the infinity sentinels included), an open range and a NULL column, comparing each piece for equality with pieces memory cut and asking whether it holds a probe bound, with steps that do and don't divide the range, past its end and past the domain's, and a bound step; a day's step over a timestamptz is 24 hours in a session time zone with summer time; Split by a function, a Period or on a float range stays in memory.",
+    "claim": "Any, All, Count and LongCount over Split(step) of a range column, with or without a lambda and after Where, run as SQL and answer as memory does over the loaded row, for every discovered range type whose Split steps by int, long, decimal, TimeSpan or Duration, over the empty range, the probe range, one value, the ranges at the element type's ends (the infinity sentinels included), an open range and a NULL column, comparing each piece for equality with pieces memory cut and asking whether it holds a probe bound, with steps that do and don't divide the range, past its end and past the domain's, a bound step, and a span read from the row, in a filter and inside a range set's question; a day's step over a timestamptz is 24 hours in a session time zone with summer time; Split by a function, a Period or on a float range stays in memory.",
     "oracle": "differential",
     "surfaces": [
       "*Range.Split"
