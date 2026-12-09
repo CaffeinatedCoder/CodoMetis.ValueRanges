@@ -29,6 +29,15 @@ internal static class SetElements
     /// <summary>The element of the set at <paramref name="depth"/> that the enclosing question is asked of.</summary>
     public static T Element<TSet, T>(int depth) => throw Untranslated();
 
+    /// <summary>The values of <paramref name="range"/>, <c>range.Values()</c>, as a set a question can be asked of (#651).</summary>
+    public static SeriesOf<TRange, T> Series<TRange, T>(TRange range) => throw Untranslated();
+
+    /// <summary>The values of <paramref name="range"/>, <paramref name="step"/> apart: <c>range.Values(step)</c> (#651).</summary>
+    public static SeriesOf<TRange, T> SteppedSeries<TRange, T, TStep>(TRange range, TStep step) => throw Untranslated();
+
+    internal static readonly MethodInfo SeriesMethod        = typeof(SetElements).GetMethod(nameof(Series))!;
+    internal static readonly MethodInfo SteppedSeriesMethod = typeof(SetElements).GetMethod(nameof(SteppedSeries))!;
+
     internal static readonly MethodInfo ExistsMethod  = typeof(SetElements).GetMethod(nameof(Exists))!;
     internal static readonly MethodInfo NoneMethod    = typeof(SetElements).GetMethod(nameof(None))!;
     internal static readonly MethodInfo CountMethod   = typeof(SetElements).GetMethod(nameof(Count))!;
@@ -41,7 +50,16 @@ internal static class SetElements
     private static InvalidOperationException Untranslated() => new(UntranslatedMessage);
 
     internal const string UntranslatedMessage =
-        "A question asked of a set's elements in a query (Any, All or Count over a value set's Values) "
-             + "could not be translated to SQL. To run it in memory, load the set first, or write "
-             + "Values.ToArray() before the operator.";
+        "A question asked of a set's elements in a query (Any, All or Count over a value set's Values, a range set "
+             + "or a range's Values()) could not be translated to SQL. To run it in memory, load the set first, or write "
+             + "ToArray() before the operator, Values.ToArray() on a value set.";
+}
+
+/// <summary>
+/// The type of a range's values as a question's set (#651): it names the range type, from which the element's
+/// mapping and the series are found, and is never instantiated.
+/// </summary>
+internal sealed class SeriesOf<TRange, T>
+{
+    private SeriesOf() { }
 }

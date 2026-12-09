@@ -36,6 +36,25 @@ internal sealed class SetElementTranslator(ISqlExpressionFactory sqlExpressionFa
         if (method.DeclaringType != typeof(SetElements))
             return null;
 
+        // range.Values() and range.Values(step), as the set of a question (#651): the range, mapped as its own
+        // type, and the step, which the expander hands to generate_series.
+        if (method.IsGenericMethod
+         && (method.GetGenericMethodDefinition() == SetElements.SeriesMethod || method.GetGenericMethodDefinition() == SetElements.SteppedSeriesMethod))
+        {
+            if (!SetElementSource.TryResolve(method.ReturnType, typeMappingSource, out var series))
+                throw MissingArm.For(method, method.ReturnType);
+
+            SqlExpression[] operands = arguments switch
+            {
+                [var of]           => [sqlExpressionFactory.ApplyTypeMapping(of, series.SetTypeMapping)],
+                [var of, var step] => [sqlExpressionFactory.ApplyTypeMapping(of, series.SetTypeMapping), sqlExpressionFactory.ApplyDefaultTypeMapping(step)],
+                _                  => throw MissingArm.For(method)
+            };
+            return new SqlFunctionExpression(
+                SetElementSubquery.SeriesPlaceholder, operands, nullable: true, argumentsPropagateNullability: operands.Select(_ => false).ToArray(),
+                method.ReturnType, series.SetTypeMapping);
+        }
+
         var setType = method.GetGenericArguments()[0];
         if (!SetElementSource.TryResolve(setType, typeMappingSource, out var source))
             throw MissingArm.For(method, setType);
@@ -48,7 +67,13 @@ internal sealed class SetElementTranslator(ISqlExpressionFactory sqlExpressionFa
         if (arguments is not [var set, var depth, var predicate])
             throw MissingArm.For(method);
 
-        var mapped      = sqlExpressionFactory.ApplyTypeMapping(set, source.SetTypeMapping);
+        // What the NULL test reads: the mapped set, or for a series its range, which is NULL exactly when the series is.
+        var mapped = source.Kind == SetElementKind.Series
+                         ? set is SqlFunctionExpression { Name: SetElementSubquery.SeriesPlaceholder, Arguments: [var range, ..] }
+                               ? range
+                               : throw MissingArm.For(method, set.Type)
+                         : sqlExpressionFactory.ApplyTypeMapping(set, source.SetTypeMapping);
+        var operand     = source.Kind == SetElementKind.Series ? set : mapped;
         var generic     = method.GetGenericMethodDefinition();
         var placeholder = generic == SetElements.ExistsMethod || generic == SetElements.NoneMethod
                               ? SetElementSubquery.ExistsPlaceholder
@@ -57,7 +82,7 @@ internal sealed class SetElementTranslator(ISqlExpressionFactory sqlExpressionFa
                                   : throw MissingArm.For(method);
 
         var call = new SqlFunctionExpression(
-            placeholder, [mapped, sqlExpressionFactory.ApplyDefaultTypeMapping(depth), sqlExpressionFactory.ApplyDefaultTypeMapping(predicate)], nullable: placeholder == SetElementSubquery.CountPlaceholder,
+            placeholder, [operand, sqlExpressionFactory.ApplyDefaultTypeMapping(depth), sqlExpressionFactory.ApplyDefaultTypeMapping(predicate)], nullable: placeholder == SetElementSubquery.CountPlaceholder,
             argumentsPropagateNullability: [false, false, false], method.ReturnType,
             typeMappingSource.FindMapping(method.ReturnType));
 

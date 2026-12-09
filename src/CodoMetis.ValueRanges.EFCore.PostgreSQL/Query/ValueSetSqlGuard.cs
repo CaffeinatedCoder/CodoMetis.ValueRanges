@@ -777,28 +777,10 @@ internal static class ValueSetSqlGuard
         /// <remarks>
         /// <para>
         /// PostgreSQL stores a multirange sorted, disjoint and with no adjacent ranges, so the values come out without
-        /// repeats; the <c>ORDER BY</c> makes their order a guarantee rather than the plan's. A discrete range is stored
-        /// <c>[first,last+1)</c>, so the series runs from <c>lower(r)</c> to <c>upper(r) - 1</c>. The empty range set
-        /// is <c>'{}'</c>.
-        /// </para>
-        /// <para>
-        /// <b>An unbounded range raises.</b> Memory throws <see cref="NotSupportedException"/>, and
-        /// <c>generate_series(NULL, …)</c> has no rows, so the bare series would drop the range without an error. The
-        /// first value is instead memory's message cast to the element type, which fails as <c>invalid input
-        /// syntax</c> (22P02 for a number, 22007 for a date) when a row reaches it.
-        /// </para>
-        /// <para>
-        /// <b>Dates step as timestamps</b>, by a day, or by the element's span for a type whose element spans several
-        /// dates (<see cref="CoarseUpperBound"/>: a month, from its first day to the last month's first day). With
-        /// Npgsql's infinity conversions on, an extreme is the stored sentinel (<see cref="ExclusiveInfinity"/>): an
-        /// inclusive <c>infinity]</c> is memory's last date, which the series reaches as the day after
-        /// <c>Upper</c> and writes as <c>infinity</c>, and an exclusive one ends on <c>Upper</c>, as memory loads it;
-        /// <c>-infinity</c> likewise, from the day before <c>Lower</c>. A finite last or first date another tool wrote
-        /// becomes the sentinel too, as memory reads it as the extreme and Npgsql writes it back so; the
-        /// <c>DISTINCT</c> keeps one when both are there. Where the day after the first date has no
-        /// <c>date</c> (NodaTime's, before 4713 BC) a <c>-infinity</c> lower bound raises, as saving memory's answer
-        /// would. With the conversions off, and on a coarse type, a non-finite bound raises: memory cannot load it.
-        /// Measured on PostgreSQL 16 and 18.
+        /// repeats; the <c>ORDER BY</c> makes their order a guarantee rather than the plan's. The empty range set
+        /// is <c>'{}'</c>. Each range's series, with its unbounded ranges, extremes and sentinels, is
+        /// <see cref="RangeSeries"/>'s; the <c>DISTINCT</c> keeps one value where a sentinel and the extreme another
+        /// tool wrote read as the same date.
         /// </para>
         /// </remarks>
         private SqlExpression Values(SqlFunctionExpression placeholder, SqlExpression ranges, bool canonical)
@@ -810,143 +792,25 @@ internal static class ValueSetSqlGuard
                 ? foundRange
                 : throw new InvalidOperationException($"No range set type is registered for '{ranges.Type}'.");
 
-            var rangeAlias  = "vr" + (_aliases++).ToString(CultureInfo.InvariantCulture);
-            var seriesAlias = "vr" + (_aliases++).ToString(CultureInfo.InvariantCulture);
-            var intMapping  = typeMappingSource.FindMapping(typeof(int));
-            var textMapping = typeMappingSource.FindMapping(typeof(string), "text");
-            var element     = typeof(Nullable<>).MakeGenericType(range.ElementClrType);
-            var mapping     = range.ElementTypeMapping ?? typeMappingSource.FindMapping(range.ElementClrType, range.ElementStoreType);
-            var r           = new ColumnExpression("r", rangeAlias, range.RangeClrType, range.RangeTypeMapping, nullable: false);
-
-            var lower = Function("lower", [r], element, mapping);
-            var upper = Function("upper", [r], element, mapping);
-            var unbounded = Or(Function("lower_inf", [r], typeof(bool), _boolMapping), Function("upper_inf", [r], typeof(bool), _boolMapping));
-
-            SqlExpression Raise(string before, string after) => new SqlUnaryExpression(
-                ExpressionType.Convert,
-                new SqlBinaryExpression(
-                    ExpressionType.Add,
-                    new SqlBinaryExpression(
-                        ExpressionType.Add, new SqlConstantExpression(before, textMapping),
-                        new SqlUnaryExpression(ExpressionType.Convert, r, typeof(string), textMapping), typeof(string), textMapping),
-                    new SqlConstantExpression(after, textMapping), typeof(string), textMapping),
-                element, mapping);
-
-            SqlExpression NotUnbounded() => Raise("Cannot enumerate an unbounded range ('", "'): the sequence would not terminate.");
-            SqlExpression Constant(object value) => new SqlConstantExpression(value, element, mapping);
-            SqlExpression Step(SqlExpression value, ExpressionType direction)
-                => new SqlBinaryExpression(direction, value, new SqlConstantExpression(1, intMapping), element, mapping);
-            SqlExpression Equal(SqlExpression left, SqlExpression right)
-                => new SqlBinaryExpression(ExpressionType.Equal, left, right, typeof(bool), _boolMapping);
-            SqlExpression Not(SqlExpression operand) => new SqlUnaryExpression(ExpressionType.Not, operand, typeof(bool), _boolMapping);
-            SqlExpression Finite(SqlExpression bound) => Function("isfinite", [bound], typeof(bool), _boolMapping);
-
-            SqlExpression first, last;
-            string? step = null;
-            (SqlExpression? Before, SqlExpression Min, SqlExpression After, SqlExpression Max)? sentinels = null;
-
-            if (range.ElementStoreType != "date")
-            {
-                first = new CaseExpression([new CaseWhenClause(unbounded, NotUnbounded())], lower);
-                last  = Step(upper, ExpressionType.Subtract);
-            }
-            else if (range.CoarseUpperBound is { } coarse)
-            {
-                step  = coarse.Step;
-                first = new CaseExpression(
-                    [
-                        new CaseWhenClause(unbounded, NotUnbounded()),
-                        new CaseWhenClause(Not(Finite(lower)), Raise("Cannot enumerate the range ('", "') in the database: its first months are before PostgreSQL's first date."))
-                    ],
-                    lower);
-                last = new CaseExpression(
-                    [new CaseWhenClause(Not(Finite(upper)), Constant(coarse.Last))],
-                    new SqlUnaryExpression(
-                        ExpressionType.Convert,
-                        new SqlBinaryExpression(
-                            ExpressionType.Subtract, upper, new SqlFragmentExpression($"INTERVAL '{coarse.Step}'", typeof(object), null),
-                            typeof(DateTime), typeMappingSource.FindMapping(typeof(DateTime), "timestamp without time zone")),
-                        element, mapping));
-            }
-            else if (range.ExclusiveInfinity is { Upper: { } inside } bounds)
-            {
-                step = "1 day";
-                var min   = Constant(bounds.Min);
-                var max   = Constant(bounds.Max);
-                var after = Step(Constant(inside), ExpressionType.Add);
-                var before = bounds.Lower is { } lowest ? Step(Constant(lowest), ExpressionType.Subtract) : null;
-
-                first = new CaseExpression(
-                    [
-                        new CaseWhenClause(unbounded, NotUnbounded()),
-                        new CaseWhenClause(
-                            Equal(lower, min),
-                            bounds.Lower is { } lowestValue
-                                ? new CaseExpression(
-                                    [new CaseWhenClause(Function("lower_inc", [r], typeof(bool), _boolMapping), before!)], Constant(lowestValue))
-                                : Raise("Cannot enumerate the range ('", "') in the database: its first dates are before PostgreSQL's first date.")),
-                        new CaseWhenClause(Equal(lower, max), after)
-                    ],
-                    lower);
-
-                var lastArms = new List<CaseWhenClause>
-                {
-                    new(Equal(upper, max),
-                        new CaseExpression([new CaseWhenClause(Function("upper_inc", [r], typeof(bool), _boolMapping), after)], Constant(inside)))
-                };
-                if (before is not null) lastArms.Add(new CaseWhenClause(Equal(upper, min), before));
-                last = new CaseExpression(lastArms, Step(upper, ExpressionType.Subtract));
-
-                sentinels = (before, min, after, max);
-            }
-            else
-            {
-                step  = "1 day";
-                first = new CaseExpression(
-                    [
-                        new CaseWhenClause(unbounded, NotUnbounded()),
-                        new CaseWhenClause(
-                            Or(Not(Finite(lower)), Not(Finite(upper))),
-                            Raise("Cannot enumerate the range ('", "') in the database: a bound is infinite, which no date reads as."))
-                    ],
-                    lower);
-                last = Step(upper, ExpressionType.Subtract);
-            }
-
-            // A date steps as a timestamp: generate_series has no date form, and at midnight the cast back loses nothing.
-            var timestampMapping = typeMappingSource.FindMapping(typeof(DateTime), "timestamp without time zone");
-            SqlExpression Timestamp(SqlExpression date) => new SqlUnaryExpression(ExpressionType.Convert, date, typeof(DateTime), timestampMapping);
-
-            var (seriesType, seriesMapping, arguments) = step is null
-                ? (range.ElementClrType, mapping, new Expression[] { first, last })
-                : (typeof(DateTime), timestampMapping,
-                   new Expression[] { Timestamp(first), Timestamp(last), new SqlFragmentExpression($"INTERVAL '{step}'", typeof(object), null) });
-
-            var x = new ColumnExpression("x", seriesAlias, seriesType, seriesMapping, nullable: false);
-            SqlExpression value = step is null ? x : new SqlUnaryExpression(ExpressionType.Convert, x, range.ElementClrType, mapping);
-            if (sentinels is { } extremes)
-            {
-                var arms = new List<CaseWhenClause>();
-                if (extremes.Before is { } dayBefore) arms.Add(new CaseWhenClause(Equal(x, dayBefore), extremes.Min));
-                arms.Add(new CaseWhenClause(Equal(x, extremes.After), extremes.Max));
-                value = new CaseExpression(arms, value);
-            }
+            var rangeAlias = "vr" + (_aliases++).ToString(CultureInfo.InvariantCulture);
+            var r          = new ColumnExpression("r", rangeAlias, range.RangeClrType, range.RangeTypeMapping, nullable: false);
+            var series     = RangeSeries.Build(r, range, "vr" + (_aliases++).ToString(CultureInfo.InvariantCulture), typeMappingSource);
+            var (x, value) = (series.Column, series.Value);
 
             var select = new SelectExpression(
                 alias: null,
                 tables:
                 [
                     new PgUnnestExpression(rangeAlias, Multiset(ranges), r.Name, withOrdinality: false),
-                    new CrossJoinExpression(new PgTableValuedFunctionExpression(
-                        seriesAlias, "generate_series", arguments, [new PgTableValuedFunctionExpression.ColumnInfo(x.Name)], withOrdinality: false))
+                    new CrossJoinExpression(series.Table)
                 ],
                 predicate: null,
                 groupBy: [],
                 having: null,
                 projections: [new ProjectionExpression(value, x.Name)],
                 // A finite first or last date another tool wrote reads as the extreme, beside the sentinel's own.
-                distinct: canonical && sentinels is not null,
-                orderings: canonical ? [new OrderingExpression(sentinels is null ? x : value, ascending: true)] : [],
+                distinct: canonical && series.HasSentinels,
+                orderings: canonical ? [new OrderingExpression(series.HasSentinels ? value : x, ascending: true)] : [],
                 offset: null,
                 limit: null,
                 sqlAliasManager: new SqlAliasManager());

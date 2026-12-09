@@ -3,15 +3,14 @@ Oracles: ValueBridgeParityTests
 Fails: DateRangeSet_BridgesAsMemoryDoes and LocalDateRangeSet_BridgesAsMemoryDoes, every row holding an extreme: not = the set memory computed and EF Core stored, and Contains of the extreme false; RangesAnotherToolWrote_BridgeToWhatMemoryLoads
 History: the sentinel mapping was measured before the translation shipped (#650); never shipped without it
 
-diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
-index 0236409..ca17922 100644
---- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
-+++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
-@@ -839,7 +839,6 @@ internal static class ValueSetSqlGuard
-                 if (before is not null) lastArms.Add(new CaseWhenClause(Equal(upper, min), before));
-                 last = new CaseExpression(lastArms, Step(upper, ExpressionType.Subtract));
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/RangeSeries.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/RangeSeries.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/RangeSeries.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/RangeSeries.cs
+@@ -171,7 +171,6 @@
+             if (before is not null) lastArms.Add(new CaseWhenClause(Equal(upper, min), before));
+             last = new CaseExpression(lastArms, Step(upper, ExpressionType.Subtract));
  
--                sentinels = (before, min, after, max);
-             }
-             else
-             {
+-            sentinels = (before, min, after, max);
+         }
+         else
+         {

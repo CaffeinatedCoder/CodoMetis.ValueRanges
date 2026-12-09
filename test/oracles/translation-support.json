@@ -97,7 +97,7 @@
   {
     "members": "*Range.Values(*",
     "support": "client",
-    "reason": "docs/efcore.md#what-runs-where: not translated. A sequence, which in SQL would be generate_series wrapped in ARRAY(SELECT …), with one element per step"
+    "reason": "docs/efcore.md#what-runs-where: not translated on its own, a sequence EF Core would read back as an array; Any, All, Count and LongCount over Values() and Values(step) run as SQL over generate_series (#651)"
   },
   {
     "members": "*Range.Split(*",

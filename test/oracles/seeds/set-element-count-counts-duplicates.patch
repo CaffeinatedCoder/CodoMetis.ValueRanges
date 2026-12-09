@@ -5,12 +5,12 @@ Fails: Count and Where().Count() over the row stored reversed with every element
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SetElementSubquery.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SetElementSubquery.cs
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SetElementSubquery.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SetElementSubquery.cs
-@@ -88,7 +88,7 @@
-                 ? new SqlConstantExpression(1, typeMappingSource.FindMapping(typeof(int)))
-                 : sqlExpressionFactory.Convert(
-                     sqlExpressionFactory.Function(
--                        "count", [sqlExpressionFactory.Fragment(source.IsRangeSet ? "*" : $"DISTINCT {alias}.{x.Name}")], nullable: false,
-+                        "count", [sqlExpressionFactory.Fragment("*")], nullable: false,
-                         argumentsPropagateNullability: [false], typeof(long)),
-                     typeof(int), placeholder.TypeMapping);
+@@ -136,7 +136,7 @@
+ 
+     /// <summary><c>count</c>'s argument: <c>*</c>, or the element with <c>DISTINCT</c> where two rows can read as one.</summary>
+     private static SqlExpression Counted(SqlExpression element, bool folds)
+-        => !folds                                   ? new SqlFragmentExpression("*", typeof(object), null)
++        => true                                     ? new SqlFragmentExpression("*", typeof(object), null)
+          : element is ColumnExpression { } column   ? new SqlFragmentExpression($"DISTINCT {column.TableAlias}.{column.Name}", typeof(object), null)
+          : new DistinctExpression(element);
  

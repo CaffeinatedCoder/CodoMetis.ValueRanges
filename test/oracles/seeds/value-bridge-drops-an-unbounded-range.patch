@@ -3,16 +3,15 @@ Oracles: ValueBridgeParityTests
 Fails: AnUnboundedRange_Raises_AsMemoryThrows, Int32RangeSet {[1,3],[5,)}: no exception where memory throws NotSupportedException
 History: the guard was measured before the translation shipped (#650); never shipped without it
 
-diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
-index 0236409..96958c5 100644
---- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
-+++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
-@@ -789,7 +789,7 @@ internal static class ValueSetSqlGuard
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/RangeSeries.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/RangeSeries.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/RangeSeries.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/RangeSeries.cs
+@@ -121,7 +121,7 @@
  
-             if (range.ElementStoreType != "date")
-             {
--                first = new CaseExpression([new CaseWhenClause(unbounded, NotUnbounded())], lower);
-+                first = lower;
-                 last  = Step(upper, ExpressionType.Subtract);
-             }
-             else if (range.CoarseUpperBound is { } coarse)
+         if (range.ElementStoreType != "date")
+         {
+-            first = First([NotUnbounded()], lower);
++            first = lower;
+             last  = Step(upper, ExpressionType.Subtract);
+         }
+         else if (range.CoarseUpperBound is { } coarse)
