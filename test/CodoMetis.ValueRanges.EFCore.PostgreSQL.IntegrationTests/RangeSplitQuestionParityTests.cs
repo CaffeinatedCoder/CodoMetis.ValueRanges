@@ -111,7 +111,8 @@ public sealed class RangeSplitQuestionParityTests
     /// <summary>
     /// A step that lands exactly on a decimal range's end computes the end in a value <see cref="decimal"/> holds, and
     /// memory answers with the range as one piece: the database answers too, though the end at the step's scale is past
-    /// what <see cref="decimal"/> holds (#744). A product <c>n × step</c> that <see cref="decimal"/> rounds still raises.
+    /// what <see cref="decimal"/> holds (#744). A product <c>n × step</c> that <see cref="decimal"/> rounds still raises, and one
+    /// that overflows, after which memory adds the step to the boundary before, answers.
     /// </summary>
     [TestMethod]
     public async Task ADecimalStep_ThatLandsOnTheEnd_AnswersAsInMemory_AndOneMemoryRounds_Raises()
@@ -122,11 +123,10 @@ public sealed class RangeSplitQuestionParityTests
         var rounds = DecimalRange.CreateFinite(-7000000000000000000000000000m, 7000000000000000000000000000m);
         await using (var write = new QuestionDbContext(DecimalDatabase))
         {
-            if (!await write.Set<QuestionRow<DecimalRange>>().AnyAsync(r => r.Id == 1))
-            {
-                write.AddRange(new QuestionRow<DecimalRange> { Id = 1, Value = lands }, new QuestionRow<DecimalRange> { Id = 2, Value = rounds });
-                await write.SaveChangesAsync();
-            }
+            write.AddRange(
+                new QuestionRow<DecimalRange> { Id = 1, Value = lands }, new QuestionRow<DecimalRange> { Id = 2, Value = rounds },
+                new QuestionRow<DecimalRange> { Id = 3, Value = DecimalRange.CreateFinite(decimal.MinValue, decimal.MaxValue) });
+            await write.SaveChangesAsync();
         }
 
         await using var db = new QuestionDbContext(DecimalDatabase);
@@ -144,6 +144,11 @@ public sealed class RangeSplitQuestionParityTests
         Assert.AreEqual(3500000000000000000000000002m, ((DecimalRange.Finite)rounds.Split(rounding).ElementAt(3)).Start, "memory rounds the third boundary");
         var raised = await Assert.ThrowsAsync<PostgresException>(() => rows.Where(r => r.Id == 2).Select(r => r.Value!.Split(rounding).Count()).SingleAsync());
         StringAssert.Contains(raised.MessageText, "decimal cannot hold its boundaries exactly");
+
+        // A whole-number step's products never round: one past decimal.MaxValue overflows, and memory adds the step to the
+        // boundary before, exactly. The database answers too.
+        var whole = DecimalRange.CreateFinite(decimal.MinValue, decimal.MaxValue);
+        Assert.AreEqual(whole.Split(1e28m).Count(), await rows.Where(r => r.Id == 3).Select(r => r.Value!.Split(1e28m).Count()).SingleAsync());
     }
 
     [TestMethod]
