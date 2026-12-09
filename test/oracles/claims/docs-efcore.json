@@ -1678,6 +1678,21 @@
     ]
   },
   {
+    "id": "E99-last-day-range-refused-in-json-and-case-setters",
+    "source": "docs/efcore.md#store-timestamp-ranges",
+    "quote": "It also throws for such a property inside a JSON column, where",
+    "claim": "With Npgsql.DisableDateTimeInfinityConversions set, ExecuteUpdate setting such a range or range set inside a JSON column (to_jsonb), or through a CASE, bound or inlined, throws InvalidOperationException and leaves the row unchanged; a range compared in the setter's condition is not refused.",
+    "oracle": "exception",
+    "surfaces": [
+      "DateRange.CreateFinite",
+      "LocalDateRange.CreateFinite",
+      "YearMonthRange.CreateFinite"
+    ],
+    "heldBy": [
+      "LastDateRefusalTests"
+    ]
+  },
+  {
     "id": "E99-last-day-range-refused-without-infinity",
     "source": "docs/efcore.md#store-timestamp-ranges",
     "quote": "`SaveChanges` refuses such a `DateRange`, `LocalDateRange` or `YearMonthRange` (one ending on 9999-12), and a range set holding one, with an `InvalidOperationException`.",
