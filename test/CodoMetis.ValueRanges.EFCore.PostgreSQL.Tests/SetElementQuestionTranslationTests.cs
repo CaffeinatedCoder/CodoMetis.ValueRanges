@@ -176,6 +176,25 @@ public sealed class SetElementQuestionTranslationTests
 
     private static bool InMemoryOnly(string tag) => tag.GetHashCode() % 2 == 0;
 
+    [TestMethod]
+    public void AQuestionOverADecimalSet_IsAskedOfTheFirstCopyOfEachValue()
+    {
+        var sql = Sql(db => db.Bookings.Where(b => b.Rates.Values.Any(v => v.ToString() == "1.00")).Select(b => b.Id));
+
+        StringAssert.Contains(
+            sql,
+            "FROM unnest(ARRAY(( SELECT DISTINCT ON (vd1.x) vd1.x FROM unnest(b.\"Rates\") WITH ORDINALITY AS vd1(x) WHERE vd1.x IS NOT NULL ORDER BY vd1.x, vd1.ordinality))) AS ve0(x)",
+            "{1.0,1.00} loads as {1.0}: a predicate that sees the scale must not match the second copy (#743)");
+    }
+
+    [TestMethod]
+    public void AQuestionOverAnIntegerSet_ReadsTheArrayAsStored()
+    {
+        var sql = Sql(db => db.Bookings.Where(b => b.Codes.Values.Any(c => c > 3)).Select(b => b.Id));
+
+        StringAssert.Contains(sql, "FROM unnest(b.\"Codes\") AS ve0(x)", "equal integers read alike, so the first copy is any copy");
+    }
+
     private static string Sql<T>(Func<TestDbContext, IQueryable<T>> query)
     {
         using var context = new TestDbContext();

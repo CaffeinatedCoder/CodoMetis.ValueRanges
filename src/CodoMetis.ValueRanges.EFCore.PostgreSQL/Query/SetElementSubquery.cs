@@ -30,7 +30,8 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// element once, as the set it loads as holds it once: a row another tool wrote with duplicates answers
 /// as memory does. Equality of the store type is the canonical comparer's for every family (a text family
 /// is compared under a deterministic collation, which compares bytes, #483), so <c>DISTINCT</c> folds what
-/// the canonical form folds.
+/// the canonical form folds. Where two equal values can read differently (a decimal's scale, a float's
+/// <c>-0</c>), the question is asked of the first copy of each only, which is the one the set loads (#743).
 /// </para>
 /// <para>
 /// It fails closed: without the decorated processor the placeholders reach PostgreSQL, which rejects
@@ -103,8 +104,11 @@ internal static class SetElementSubquery
                     break;
 
                 default:
-                    var x = new ColumnExpression("x", alias, source.ElementClrType, source.ElementTypeMapping, nullable: source.Kind == SetElementKind.ValueSet);
-                    (table, element, folds) = (new PgUnnestExpression(alias, (SqlExpression)Visit(set), x.Name, withOrdinality: false), x, source.Kind == SetElementKind.ValueSet);
+                    var x      = new ColumnExpression("x", alias, source.ElementClrType, source.ElementTypeMapping, nullable: source.Kind == SetElementKind.ValueSet);
+                    var array  = (SqlExpression)Visit(set);
+                    if (source.FirstCopies)
+                        array = FirstCopies(array, source);
+                    (table, element, folds) = (new PgUnnestExpression(alias, array, x.Name, withOrdinality: false), x, source.Kind == SetElementKind.ValueSet);
                     break;
             }
 
@@ -145,6 +149,39 @@ internal static class SetElementSubquery
             return placeholder.Name == ExistsPlaceholder
                        ? new ExistsExpression(select, placeholder.TypeMapping)
                        : new ScalarSubqueryExpression(select);
+        }
+
+        /// <summary>
+        /// <c>ARRAY((SELECT DISTINCT ON (vdN.x) vdN.x FROM unnest(set) WITH ORDINALITY AS vdN(x) WHERE vdN.x IS NOT NULL
+        /// ORDER BY vdN.x, vdN.ordinality))</c>: the first copy of each value, as the set loads and as
+        /// <see cref="ValueSetSqlGuard"/>'s canonical subquery keeps it. Without it a predicate that sees what equality
+        /// does not, <c>v.ToString() == "1.00"</c> over a column another tool wrote <c>{1.0,1.00}</c>, matched the
+        /// second copy, which the loaded set doesn't have (#743).
+        /// </summary>
+        private SqlExpression FirstCopies(SqlExpression array, SetElementSource source)
+        {
+            var alias = "vd" + (_aliases++).ToString(CultureInfo.InvariantCulture);
+            var x     = new ColumnExpression("x", alias, source.ElementClrType, source.ElementTypeMapping, nullable: true);
+            var test  = typeMappingSource.FindMapping(typeof(bool))!;
+            var select = new SelectExpression(
+                alias: null,
+                tables: [new PgUnnestExpression(alias, array, x.Name, withOrdinality: true)],
+                predicate: new SqlUnaryExpression(ExpressionType.NotEqual, x, typeof(bool), test),
+                groupBy: [],
+                having: null,
+                projections: [new ProjectionExpression(new SqlFragmentExpression($"DISTINCT ON ({alias}.{x.Name}) {alias}.{x.Name}", x.Type, source.ElementTypeMapping), "")],
+                distinct: false,
+                orderings:
+                [
+                    new OrderingExpression(x, ascending: true),
+                    new OrderingExpression(new ColumnExpression("ordinality", alias, typeof(long), typeMappingSource.FindMapping(typeof(long)), nullable: false), ascending: true)
+                ],
+                offset: null,
+                limit: null,
+                sqlAliasManager: new SqlAliasManager());
+            return new SqlFunctionExpression(
+                "ARRAY", [new ScalarSubqueryExpression(select)], nullable: false, argumentsPropagateNullability: [false],
+                array.Type, array.TypeMapping);
         }
     }
 
