@@ -741,6 +741,10 @@ Two members depend on every writer storing canonical form:
 `IsEmpty` isn't affected. An array is empty exactly when it has no elements, however many times
 any of them repeats.
 
+Questions you ask of the elements aren't affected either. `b.Tags.Values.Any(t => t.StartsWith("urgent-"))`,
+`All` and `Count` with a lambda read each element once, whatever order the row holds them in, so
+`Count(t => t != "x")` over `{b,a,b}` is 2 in the database as in memory.
+
 `Union`, `Add`, `Intersect` and `Except` don't depend on it either. On every set type they deduplicate and sort whatever the row holds.
 So comparing or counting their result gives the answer memory gives, even over such a row.
 
@@ -1110,6 +1114,7 @@ don't count; see
 | | `Union`, `Add`, `Intersect`, `Except` | `ARRAY(SELECT DISTINCT ON … FROM unnest(…) WITH ORDINALITY …)`, deduplicated and sorted, on text by `convert_to(x, 'UTF8')`; `array_cat` or a plain filter where order and duplicates can't change the answer |
 | | `Remove` | `array_remove` |
 | | `ToRangeSet()` on `Int32Set`, `Int64Set`, `DateSet`, `LocalDateSet` and `YearMonthSet` | `range_agg` over the one-element range of each value, and `'{}'` for the empty set |
+| | `Any`, `All`, `Count` and `LongCount` over `Values`, with or without a lambda, after any `Where` and `Select` | `EXISTS (SELECT 1 FROM unnest(x) …)` with your lambda as its filter, `NOT EXISTS` for `All`, and `count(DISTINCT …)` for `Count`; false (for `Count`, NULL) when the set column is NULL |
 | Both families | `==`/`!=` and `Equals` on a column | `=`, `<>` |
 
 **Runs in memory only.** These compute the right answer in memory. In a predicate they fail
@@ -1123,7 +1128,7 @@ translation, and in the final projection EF runs them in memory instead:
 | `LocalDateRange.Month`, `Quarter`, `Year` and `IsoWeek`, and `YearMonthRange.Quarter` and `Year`, with an argument read from a column | Not translated. PostgreSQL has no dates before 4714-11-24 BC, so the month and the year that hold its first day have no start, and the database would fail where memory returns a range. That holds with Npgsql's infinity conversions on or off. Built from values your code passes in, the range is computed in memory and sent as one constant, so comparing a column against a month runs as SQL. On `DateRange` these run as SQL. |
 | `Clamp(value)` on a `DateTimeRange`, with a `DateTime` stored as `timestamp with time zone` | Not translated. Npgsql stores a `DateTime` property as `timestamp with time zone` unless you map it otherwise, and a `DateTimeRange` as a `tsrange`. `GREATEST` and `LEAST` would compare the two through the session's time zone, while memory compares the clock times. Map the property with `HasColumnType("timestamp without time zone")` and `Clamp` runs as SQL. |
 | The value set indexer, `set[0]` | Subscripting reads the stored array, which is canonical only for rows this library wrote ([Rows written by other tools](#rows-written-by-other-tools)). PostgreSQL arrays also start at 1, and an index past the end is `NULL` where memory throws. |
-| `Values` on a value set | It is the loaded array itself. In a query, use the set's own members, such as `Contains` and `Count`. |
+| `Values` on a value set, and any other operator over it | `Values` on its own is the loaded array itself. `First`, `ElementAt`, `Skip` and `Take` would read the stored order, which is sorted only for rows this library wrote. `Sum`, `Min`, `Max` and the rest aren't translated. `Any`, `All` and `Count` over `Values` run as SQL. |
 | The indexer on a range set, `set[0]` | Not translated. It would read the ranges `unnest(x)` returns, but an index past the end is `NULL` there, where memory throws. |
 | `Compare` on `RangeLowerBoundComparer`, a set type's `LowerBoundComparer`, any other `IComparer` of ranges or sets, and any other `Compare(x, y)` over them | EF Core reads every `Compare(x, y)` as the natural order of `x` and `y`, whatever the comparer. In SQL the lower-bound comparer would compare in the range order. What counts is what you compare, not the type the comparer is declared over: an `IComparer<IRange<T>>`, a non-generic `IComparer` and a comparer of value sets run in memory too. So do a `Compare` method on a class that isn't a comparer and a static `Compare`. The query runs the method you called, so a class whose public `Compare` differs from its `IComparer<T>.Compare` gets the public one, as in memory. For the range order in SQL, call `x.CompareTo(y)`. |
 | `From` and `Parse` on any range or set | They build a value in .NET. Given values your code passes in, EF Core runs them before the query and sends the result as a parameter. |
@@ -1131,6 +1136,13 @@ translation, and in the final projection EF runs them in memory instead:
 
 Good to know:
 
+- **A question about a value set's elements runs in the database, lambda and all.** Write
+  `b.Tags.Values.Any(t => t.StartsWith("urgent-"))`, `Values.All(…)` or `Values.Count(…)` and the
+  query asks PostgreSQL for each row. The lambda runs as SQL too, so it can use anything else that
+  runs as SQL, another column or a question about another set included. If part of the lambda can't
+  run as SQL, the query throws (`InvalidOperationException`), even in a final `Select`. To run that
+  question in memory, write `Values.ToArray()` before the operator. A NULL set column answers
+  `false` to `Any` and `All`, and `null` to `Count`, as it does for `Contains`.
 - **`Length` on `Int32Range` and `Int64Range` counts in the database as it does in memory.** `[1,10]`
   measures 10, the empty range 0, and a range unbounded on either side `null`. An `Int64Range` whose
   count is larger than `long.MaxValue` measures `null` too, so you can filter and sort by `Length`.

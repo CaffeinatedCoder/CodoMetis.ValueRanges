@@ -16,7 +16,11 @@ public sealed class ValueSetsMethodCallTranslatorPlugin : IMethodCallTranslatorP
     public ValueSetsMethodCallTranslatorPlugin(
         ISqlExpressionFactory        sqlExpressionFactory,
         IRelationalTypeMappingSource typeMappingSource
-    ) => Translators = [new ValueSetsMethodCallTranslator((NpgsqlSqlExpressionFactory)sqlExpressionFactory, typeMappingSource)];
+    ) => Translators =
+       [
+           new ValueSetsMethodCallTranslator((NpgsqlSqlExpressionFactory)sqlExpressionFactory, typeMappingSource),
+           new SetElementTranslator(sqlExpressionFactory, typeMappingSource)
+       ];
 
     /// <inheritdoc />
     public IEnumerable<IMethodCallTranslator> Translators { get; }
