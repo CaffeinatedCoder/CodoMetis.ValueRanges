@@ -190,10 +190,16 @@ public sealed class LiteralCorpusProbeTests
             cells += legs.Count;
             var parse = legs[0].Answer;
             library[i] = parse;
+            Answer? eraDocument = null;
             foreach (var (leg, answer) in legs)
             {
                 if (answer.Threw)
                     failures.Add($"{head} {leg} {answer.Text}");
+                // docs/efcore.md#put-a-range-or-set-inside-a-json-column (#712): a document holds a NodaTime
+                // date of year 0 or earlier in PostgreSQL's era form, so its reader reads that form where the
+                // strict ISO grammar refuses it. Which value it reads is judged by the server below.
+                else if (leg == "EF JSON document" && answer.Accepted && !parse.Accepted && literal.Contains(" BC", StringComparison.Ordinal))
+                    eraDocument = answer;
                 else if (!answer.SameAs(parse))
                     failures.Add($"{head} {leg} {answer.Text}, Parse(string) {parse.Text}");
             }
@@ -212,6 +218,16 @@ public sealed class LiteralCorpusProbeTests
                 else if (!parse.Accepted || !Equals(parse.Value, StringOverloads.Parse<TSelf>("{}", Invariant)))
                     failures.Add($"{head} library {parse.Text}, which the documented split says reads as {{}} although PostgreSQL {version} rejects it");
                 else documented++;
+                continue;
+            }
+
+            if (eraDocument is not null)
+            {
+                // The value the document reader read, written back as a constant, must be what the server reads.
+                if (!pg.Valid) failures.Add($"{head} EF JSON document {eraDocument.Text}, PostgreSQL refuses");
+                else if (!isWrapper) writeBack.Add((i, "SQL constant of the era document's value", mapping.GenerateSqlLiteral(eraDocument.Value)));
+                library[i] = eraDocument;
+                documented++;
                 continue;
             }
 
@@ -263,9 +279,9 @@ public sealed class LiteralCorpusProbeTests
         // --- the value written back through EF Core, read by the server as the original literal ----
         if (writeBack.Count > 0)
         {
-            var constants = writeBack.Where(w => w.Leg == "SQL constant").ToList();
+            var constants = writeBack.Where(w => w.Leg.StartsWith("SQL constant", StringComparison.Ordinal)).ToList();
             var evaluated = await EvaluateOnServer(connection, [.. constants.Select(c => c.Text)]);
-            var texts     = writeBack.Select(w => w.Leg == "SQL constant" ? evaluated[constants.IndexOf(w)] : w.Text).ToArray();
+            var texts     = writeBack.Select(w => w.Leg.StartsWith("SQL constant", StringComparison.Ordinal) ? evaluated[constants.IndexOf(w)] : w.Text).ToArray();
             var verdicts  = await CompareOnServer(connection, storeType, grammar,
                                                   [.. writeBack.Select(w => corpus[w.Index].Literal)], texts);
 

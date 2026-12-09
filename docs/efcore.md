@@ -830,6 +830,7 @@ value in an API payload:
 | a `YearMonth` range or set (wrapper arity too) | `"[2026-01,2026-06]"`, `["2026-01"]` | month-aligned dates: `"[2026-01-01,2026-06-30]"`, `"{2026-01-01}"` — the cast reads dates |
 | a temporal value | every tick (BCL) or nanosecond (NodaTime) | the store's microsecond, truncated toward 2000-01-01 as Npgsql truncates a parameter |
 | `MinValue` / `MaxValue` of `DateTime`, `DateTimeOffset`, `DateOnly`, and `Instant`, `LocalDate`, `LocalDateTime` extremes | the extreme value | `-infinity` / `infinity`, as Npgsql sends them |
+| a NodaTime date or timestamp in year 0 or earlier | `"[-0005-03-01,2026-01-01]"` | PostgreSQL's era form, `"[0006-03-01 BC,2026-01-01]"` — the cast reads it, and the ISO form fails it |
 
 This text is also a **stored format**. Changing it later would mean migrating stored documents, not
 recompiling. The temporal rule keeps the three copies of a value in agreement:
