@@ -3,12 +3,13 @@ Oracles: RepeatedExecutionProbeTests
 Fails: every captured operand and list after its first execution, wherever the first value was NULL or empty and a later one is not, and the other way
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs
+index 3af96a0..4db9385 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs
-@@ -84,16 +84,18 @@
-         // and so is a question asked of a value set's elements (#95).
-         // An ExecuteUpdate that writes a date range PostgreSQL would store unreadable is refused here, as SaveChanges
+@@ -86,17 +86,19 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
          // refuses it (#627, #710).
+         // A value compared with a float length through a widening conversion is typed as the length meets it, so NaN is
+         // refused there too (#734).
 +        private readonly System.Collections.Concurrent.ConcurrentDictionary<Expression, Expression> _processed = new(ReferenceEqualityComparer.Instance);
 +
          public override Expression Process(Expression queryExpression, ParametersCacheDecorator parametersDecorator)
@@ -17,8 +18,9 @@ diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParame
                  MultirangeCount.Expand(
                      ValueSetSqlGuard.Check(
                          EmptyCollectionRewriter.Rewrite(
--                            LastDateUpdateRefusal.Check(inner.Process(queryExpression, parametersDecorator), parametersDecorator),
-+                            LastDateUpdateRefusal.Check(inner.Process(query, parametersDecorator), parametersDecorator),
+                             LastDateUpdateRefusal.Check(
+-                                FloatLengthWidening.Retype(inner.Process(queryExpression, parametersDecorator)), parametersDecorator),
++                                FloatLengthWidening.Retype(inner.Process(query, parametersDecorator)), parametersDecorator),
                              Dependencies.SqlExpressionFactory),
                          Dependencies.TypeMappingSource),
                      Dependencies.SqlExpressionFactory),
