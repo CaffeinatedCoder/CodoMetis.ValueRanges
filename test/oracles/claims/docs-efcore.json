@@ -484,8 +484,8 @@
   {
     "id": "E27-executeupdate-null-by-nullability",
     "source": "docs/efcore.md#put-a-range-or-set-inside-a-json-column",
-    "quote": "✓ where the property is nullable: it writes JSON `null`, as `SaveChanges` does. **Refused** where it isn't, since the row would no longer load",
-    "claim": "ExecuteUpdate setting a range, temporal range, range set or value set property inside a JSON document to null (a constant or a null parameter) writes JSON null where the property is nullable, and the row loads it as null; where the property is not nullable (also nested in a complex type) the SQL guard refuses it with a message naming the property and saying it is not nullable, and the row still loads its value.",
+    "quote": "✓ where the property is nullable: it writes JSON `null`, as `SaveChanges` does. **Refused** where it isn't, since the row would no longer load, also when the `null` comes through a condition, as in `r => r.Id > 0 ? null : r.Doc.Period`",
+    "claim": "ExecuteUpdate setting a range, temporal range, range set or value set property inside a JSON document to null (a constant or a null parameter) writes JSON null where the property is nullable, and the row loads it as null; where the property is not nullable (also nested in a complex type) the SQL guard refuses it with a message naming the property and saying it is not nullable, and the row still loads its value; a NULL behind a CASE (a conditional with a null branch) is refused the same way (#732).",
     "oracle": "exception",
     "surfaces": [
       "*Range.Empty",
