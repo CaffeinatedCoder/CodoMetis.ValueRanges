@@ -16,11 +16,14 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// tracker, so without this the row was written without an error and never loaded again.
 /// </para>
 /// <para>
-/// A setter whose whole value is a constant or a bound parameter is checked before the statement runs; for a
-/// parameter the value is read, so the statement is not cached and each execution checks its own value. A
-/// setter computed in SQL, such as a range built from other columns, cannot be checked before it runs, and a
-/// setter inside a JSON column is not refused, as <c>SaveChanges</c> does not refuse it: the document keeps the
-/// literal, which loads. With the conversions on nothing registers a check, and this does nothing.
+/// A constant or a bound parameter the setter writes is checked before the statement runs: the setter's whole
+/// value, a result of a <c>CASE</c> or an argument of <c>COALESCE</c>, and the value a setter of a property inside
+/// a JSON column hands to <c>to_jsonb</c> (#731). <c>to_jsonb</c> renders the range as the server canonicalized it,
+/// so the document holds <c>10000-01-01</c> as the column would; <c>SaveChanges</c> writes the library's own
+/// literal into a document and is not refused there. For a parameter the value is read, so the statement is not
+/// cached and each execution checks its own value. A value compared in a condition is not written and is not
+/// checked. A setter computed in SQL, such as a range built from other columns, cannot be checked before it runs.
+/// With the conversions on nothing registers a check, and this does nothing.
 /// </para>
 /// </remarks>
 internal static class LastDateUpdateRefusal
@@ -32,20 +35,39 @@ internal static class LastDateUpdateRefusal
             return expression;
 
         foreach (var setter in update.ColumnValueSetters)
-        {
-            switch (Unwrapped(setter.Value))
-            {
-                case SqlConstantExpression { Value: { } value }:
-                    LastDateRefusal.Check(value);
-                    break;
-
-                case SqlParameterExpression parameter when RangeTypeRegistry.TryGetByClrType(parameter.Type, out _, out _):
-                    LastDateRefusal.Check(parameters.GetAndDisableCaching().GetValueOrDefault(parameter.Name));
-                    break;
-            }
-        }
+            Written(setter.Value, parameters);
 
         return expression;
+    }
+
+    /// <summary>Checks every constant and range parameter <paramref name="value"/> writes as it is.</summary>
+    private static void Written(SqlExpression? value, ParametersCacheDecorator parameters)
+    {
+        switch (value is null ? null : Unwrapped(value))
+        {
+            case SqlConstantExpression { Value: { } constant }:
+                LastDateRefusal.Check(constant);
+                break;
+
+            case SqlParameterExpression parameter when RangeTypeRegistry.TryGetByClrType(parameter.Type, out _, out _):
+                LastDateRefusal.Check(parameters.GetAndDisableCaching().GetValueOrDefault(parameter.Name));
+                break;
+
+            case CaseExpression @case:
+                foreach (var clause in @case.WhenClauses) Written(clause.Result, parameters);
+                Written(@case.ElseResult, parameters);
+                break;
+
+            case SqlFunctionExpression { Name: "COALESCE" or "to_jsonb" or "to_json", Arguments: { } arguments }:
+                foreach (var argument in arguments) Written(argument, parameters);
+                break;
+
+            // The document, the path and the value: only the value is written as the range.
+            case SqlFunctionExpression { Name: "jsonb_set" or "jsonb_set_lax" or "json_set", Arguments: [var document, _, var serialized, ..] }:
+                Written(document, parameters);
+                Written(serialized, parameters);
+                break;
+        }
     }
 
     private static SqlExpression Unwrapped(SqlExpression value)

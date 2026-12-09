@@ -1,0 +1,28 @@
+Seed: ExecuteUpdate checks only a setter's whole value, so a last-date range inside a JSON column (to_jsonb) or behind a CASE is written, and the row never loads again
+Oracles: LastDateRefusalTests
+Fails: AnInclusiveEndOnTheLastDate_IsRefusedInsideAJsonColumn_AndBehindACase, every row: no exception
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+@@ -53,20 +53,6 @@ internal static class LastDateUpdateRefusal
+                 LastDateRefusal.Check(parameters.GetAndDisableCaching().GetValueOrDefault(parameter.Name));
+                 break;
+ 
+-            case CaseExpression @case:
+-                foreach (var clause in @case.WhenClauses) Written(clause.Result, parameters);
+-                Written(@case.ElseResult, parameters);
+-                break;
+-
+-            case SqlFunctionExpression { Name: "COALESCE" or "to_jsonb" or "to_json", Arguments: { } arguments }:
+-                foreach (var argument in arguments) Written(argument, parameters);
+-                break;
+-
+-            // The document, the path and the value: only the value is written as the range.
+-            case SqlFunctionExpression { Name: "jsonb_set" or "jsonb_set_lax" or "json_set", Arguments: [var document, _, var serialized, ..] }:
+-                Written(document, parameters);
+-                Written(serialized, parameters);
+-                break;
+         }
+     }
+ 
