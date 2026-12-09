@@ -1742,3 +1742,18 @@ await db.SaveChangesAsync();
 
 Find the affected rows first with a query on the document's text, such as
 `WHERE "Terms"::text ~ '(^|[^0-9:.])(-[0-9]{4,}|0000)-[0-9]{2}-[0-9]{2}'`.
+
+### Catch `FormatException` for a number too large in a literal
+
+Reading a literal whose number doesn't fit its element type now fails like any other bad literal.
+`Parse` and the type converters throw `LiteralFormatException`, and JSON throws `JsonException` with
+it inside. Before, they threw a bare `OverflowException`:
+
+| Call | 10.x | 11.0.0 |
+|---|---|---|
+| `Int32Range.Parse("[0,2147483648]", null)` | `OverflowException` | `LiteralFormatException` |
+| `JsonSerializer.Deserialize<Int32Range>("\"[0,2147483648]\"")` | `JsonException` | `JsonException` with the `LiteralFormatException` inside |
+| `DecimalSet.Parse("{1e30}", null)` | `OverflowException` | `LiteralFormatException` |
+
+`LiteralFormatException` is a `FormatException`, so a `catch (FormatException)` now catches these
+too. Replace a `catch (OverflowException)` around `Parse` with it.

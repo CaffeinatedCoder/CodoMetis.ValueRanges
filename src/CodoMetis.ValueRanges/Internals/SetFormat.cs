@@ -326,7 +326,8 @@ internal static class SetFormat
             // Always invariant, whatever provider the caller handed Parse: the literal is a wire format.
             return TSet.ParseValue(text, CultureInfo.InvariantCulture);
         }
-        catch (FormatException ex)
+        // An element too large for its type is a refused literal too (#737): it escaped Parse and JSON bare.
+        catch (Exception ex) when (ex is FormatException or OverflowException)
         {
             throw new FormatException(
                 $"The element '{LiteralExcerpt.Of(text)}' in the array literal '{{{LiteralExcerpt.Of(inner)}}}' "
