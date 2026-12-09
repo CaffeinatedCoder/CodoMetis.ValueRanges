@@ -39,6 +39,15 @@ public sealed class RangeSetElementQuestionTranslationTests
     }
 
     [TestMethod]
+    public void LongCount_ReadsTheCountAsTheBigintItIs()
+    {
+        var sql = Sql(db => db.Bookings.Select(b => b.SeatBlocks.LongCount(r => r.Length > 1)));
+
+        StringAssert.Contains(sql, "SELECT ( SELECT count(*) FROM unnest(b.\"SeatBlocks\") AS ve0(x) WHERE ");
+        Assert.DoesNotContain("::int", sql, "count(*) is a bigint, which LongCount reads as it is (#739)");
+    }
+
+    [TestMethod]
     public void Any_WithoutAPredicate_AsksWhetherThereIsARange()
     {
         var sql = Sql(db => db.Bookings.Where(b => b.SeatBlocks.Any()).Select(b => b.Id));

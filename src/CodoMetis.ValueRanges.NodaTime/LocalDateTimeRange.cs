@@ -275,7 +275,7 @@ public closed partial record LocalDateTimeRange
         LocalDateTime end,
         bool          startInclusive = true,
         bool          endInclusive   = false
-    ) => StrictFinite.Create<LocalDateTimeRange, LocalDateTime>(start, end, startInclusive, endInclusive);
+    ) => StrictFinite.Create<LocalDateTimeRange, LocalDateTime>(ToIso(start), ToIso(end), startInclusive, endInclusive);
 
     /// <summary>
     /// Cuts the range into consecutive pieces of <paramref name="step"/> each, from its start:

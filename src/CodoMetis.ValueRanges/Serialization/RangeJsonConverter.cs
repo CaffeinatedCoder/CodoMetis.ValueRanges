@@ -155,16 +155,20 @@ public class RangeVariantJsonConverter<TVariant, TRange, T> : JsonConverter<TVar
         }
         catch (FormatException ex)
         {
-            // The refusal is the inner exception: a LiteralFormatException holding the whole input (#44).
-            throw new JsonException($"Cannot parse '{LiteralExcerpt.Of(s)}' as {typeof(TRange).Name}.", ex);
+            // The refusal is the inner exception: a LiteralFormatException holding the whole input (#44), and
+            // naming the variant it was read as, as the variant's type converter does (#738).
+            throw new JsonException(
+                $"Cannot parse '{LiteralExcerpt.Of(s)}' as {typeof(TRange).Name}.{typeof(TVariant).Name}.",
+                LiteralFormatException.For(ex, s, typeof(TVariant)));
         }
 
-        if (parsed is not TVariant variant)
-            throw new JsonException(
-                $"Cannot read '{LiteralExcerpt.Of(s)}' as {typeof(TRange).Name}.{typeof(TVariant).Name}: "
-              + $"the literal is a {parsed!.GetType().Name}.");
+        if (parsed is TVariant variant)
+            return variant;
 
-        return variant;
+        // A literal of another shape is refused as a literal too: the inner exception holds the input (#738).
+        var message = $"Cannot read '{LiteralExcerpt.Of(s)}' as {typeof(TRange).Name}.{typeof(TVariant).Name}: "
+                    + $"the literal is a {parsed!.GetType().Name}.";
+        throw new JsonException(message, LiteralFormatException.For(new FormatException(message), s, typeof(TVariant)));
     }
 
     private static TVariant Narrow(TRange? parsed)

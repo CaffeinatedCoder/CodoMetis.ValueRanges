@@ -1,0 +1,24 @@
+- [Whole-repo audit 2026-10-17](audit-2026-10-17-whole-repo.md) — RangeSet.Overlaps continuous bug + 6 others reported; what's clean; seed harness notes
+- [10.0.0 part B 2026-10-18](audit-2026-10-18-10-0-0-part-b.md) — literals/floats/test infra: 8 findings, float parity held on 3M values, seed harness
+- [10.0.0 part A 2026-10-18](audit-2026-10-18-10.0.0-part-a.md) — range/range-set features: Split overflow, CompareTo null, survivors; harness timings
+- [10.0.0 final pass B 2026-10-19](audit-2026-10-19-10-0-0-pass-b.md) — nest StackOverflow DoS, exponential EF rewriter, NUL sibling misses; AOT dist ok
+- [10.0.0 fix review pass A 2026-10-19](audit-2026-10-19-10-0-0-fix-review-pass-a.md) — #226/#227/#230/#238 review: LDT nanosecond split, month-shift Empty, CompareTo ±1, survivors
+- [10.4.0 new checks 2026-10-26](audit-2026-10-26-10-4-0-new-checks.md) — collation check misses ci element operand (Contains/Remove/Collate on element); snapshot path sound
+- [10.4.0 guard long-method 2026-10-26](audit-2026-10-26-10-4-0-guard-long-method.md) — walker vs expander disagree on scalar subquery: raw = / cardinality over text Union
+- [10.4.0 differential 2026-10-26](audit-2026-10-26-10-4-0-differential.md) — text Union == via scalar subquery silent (Walker/Expander twin gap); coverage notes
+- [Scratch copy and commands](scratch-and-commands.md) — unique scratch subdir (shared scratchpad gets wiped), EF translation probe command, findings reported
+- [10.x scratch and findings](valueranges-10x-scratch-and-findings.md) — rescued from the removed affectionate-chatelet worktree
+- [Analysis recipes](valueranges-analysis-recipes.md) — rescued from the removed affectionate-chatelet worktree
+- [11.0.0-preview.1 delivery 2026-11-28](audit-2026-11-28-11-0-0-preview-1-delivery.md) — tag sweep clean; stale dist/ in checkout, MSB1008, NU1605 pairing, smoke ~5 min
+- [11.0.0-preview.1 differential 2026-11-28](audit-2026-11-28-11-0-0-preview-1-differential.md) — main-only EF files swept clean; probe build traps (MSTEST0017, EF1002); PG18 keys not reached
+- [11.0.0-preview.2 new checks 2026-11-29](audit-2026-11-29-11-0-0-preview-2-new-checks.md) — IRangeSet-typed set Contains throws ArgumentException in interceptor; null checks/guard removals clean
+- [11.0.0-preview.1 varying conditions 2026-11-28](audit-2026-11-28-11-0-0-preview-1-varying-conditions.md) — ar-SA culture leaks in IsoWeek translator + Shift overflow; PGTZ harness noise; run recipe
+- [11.0.0-preview.2 differential 2026-11-29](audit-2026-11-29-11-0-0-preview-2-differential.md) — 10.4.0 vs HEAD range-set grid 1.95M lines identical; template/sed harness; pairs 2-3 open
+- [11.0.0-preview.2 heuristics 2026-11-29](audit-2026-11-29-11-0-0-preview-2-heuristics.md) — interface-typed set Contains crashes interceptor; IRangeSetOperations/Factory write {} in JSON; survey loop
+- [11.0.0-preview.2 round trip 2026-11-29](audit-2026-11-29-11-0-0-preview-2-roundtrip.md) — JSON-column old-order string set == false vs guide; 10.4.0 dump reads clean; step 4 not done
+- [11.0.0 new checks 2026-12-09](audit-2026-12-09-11-0-0-new-checks.md) — #627 refusal SaveChanges-only, ExecuteUpdate writes unloadable date range (Confirmed)
+- [Round trip post-preview.3 2026-12-09](audit-2026-12-09-11-0-0-roundtrip-post-preview-3.md) — nothing confirmed; step 1 cross-version not reached; file-based probe recipe; BC JSON lead
+- [11.0.0 framework heuristics 2026-12-09](audit-2026-12-09-11-0-0-framework-heuristics.md) — #41 span paths clean in 4 cultures; ILogger logs range sets as joined elements
+- [Preview.4 differential 2026-12-09](audit-2026-12-09-preview-4-differential.md) — Length/bridge Select+Where const/param grid agreed (no findings); NRE/ArgumentNull harness traps
+- [Preview.4 long-method 2026-12-09](audit-2026-12-09-preview-4-long-method.md) — Series/Split/rewriter/ValueBridge read end to end, nothing confirmed; sentinel fold traced sound
+- [Preview.4 element questions 2026-12-09](audit-2026-12-09-preview-4-element-questions.md) — Values/Split client-eval crash (SeriesOf coercion); 47-question grid clean; CreateFinite inclusive default trap

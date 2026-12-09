@@ -58,6 +58,56 @@ public sealed class LastDateRefusalTests
     }
 
     /// <summary>
+    /// A modified entity writes only its modified columns, so a last-date range it holds in a property that isn't being
+    /// written is left alone: the row already holds it (#733). Marking that property modified is refused as before.
+    /// </summary>
+    [TestMethod]
+    [DynamicData(nameof(Refused))]
+    public async Task AnInclusiveEndOnTheLastDate_InAnUnmodifiedProperty_DoesNotStopAnUpdate(string name, Action<LastDateRow> set)
+    {
+        ContainerLifecycle.RequireDatabase();
+        await LastDateContext.EnsureTable();
+
+        var id = 65_700 + Math.Abs(name.GetHashCode(StringComparison.Ordinal) % 1000);
+        await using (var seed = new LastDateContext())
+        {
+            if (!await seed.Rows.AnyAsync(r => r.Id == id))
+            {
+                seed.Rows.Add(new LastDateRow { Id = id });
+                await seed.SaveChangesAsync();
+            }
+        }
+
+        // The refused range sits in an attached entity, as a detached copy holding one would; another column changes.
+        var written = name == "LocalDateRange" ? nameof(LastDateRow.Day) : nameof(LastDateRow.NDay);
+        var row     = new LastDateRow { Id = id };
+        set(row);
+        var refusedProperty = typeof(LastDateRow).GetProperties()
+                                                 .Single(p => p.Name != nameof(LastDateRow.Id)
+                                                           && !Equals(p.GetValue(row), p.GetValue(new LastDateRow())))
+                                                 .Name;
+        if (written == nameof(LastDateRow.Day)) row.Day = DateRange.CreateFinite(Start, Start.AddDays(6), true, true);
+        else row.NDay = LocalDateRange.CreateFinite(NodaStart, NodaStart.PlusDays(6), true, true);
+
+        await using (var write = new LastDateContext())
+        {
+            write.Rows.Attach(row);
+            write.Entry(row).Property(written).IsModified = true;
+            await write.SaveChangesAsync();
+
+            write.Entry(row).Property(refusedProperty).IsModified = true;
+            var refusal = await Assert.ThrowsAsync<InvalidOperationException>(() => write.SaveChangesAsync(), name);
+            StringAssert.Contains(refusal.Message, "ends inclusively on the last date", name);
+        }
+
+        await using var read = new LastDateContext();
+        var loaded = await read.Rows.AsNoTracking().SingleAsync(r => r.Id == id);
+        Assert.AreEqual(typeof(LastDateRow).GetProperty(written)!.GetValue(row), typeof(LastDateRow).GetProperty(written)!.GetValue(loaded), $"{name}: the update was not written");
+        Assert.AreEqual(typeof(LastDateRow).GetProperty(refusedProperty)!.GetValue(new LastDateRow()),
+                        typeof(LastDateRow).GetProperty(refusedProperty)!.GetValue(loaded), $"{name}: the refused range was written");
+    }
+
+    /// <summary>
     /// <c>ExecuteUpdate</c> never passes through the change tracker, so it wrote the row #627 refuses, without an
     /// error (#710). A setter whose value is bound or inlined is refused before the statement runs, and the row is
     /// left as it was.
