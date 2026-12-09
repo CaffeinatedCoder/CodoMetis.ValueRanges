@@ -1293,5 +1293,19 @@
     "member": "IsInfinity($T)",
     "kind": "extra",
     "reason": "Only the temporal ranges have extremes that stand for PostgreSQL ±infinity, so only they keep such a bound fixed under Shift and Expand (#224). The integer, decimal and float extremes are ordinary values and overflow."
+  },
+  {
+    "family": "nodatime ranges",
+    "unit": "InstantRange",
+    "member": "IRange<$T>.NormalizeElement($T)",
+    "kind": "missing",
+    "reason": "an Instant has no calendar, so every Instant compares with the bounds as it is; the other three read an element in another calendar as their ISO bounds are read, or refuse it (#767)"
+  },
+  {
+    "family": "nodatime ranges",
+    "unit": "YearMonthRange",
+    "member": "IRange<$T>.NormalizeElement($T)",
+    "kind": "lone body",
+    "reason": "a non-ISO year-month spans parts of two ISO months, so the element is refused with the bounds' RequireIso message, where a date or a date-time has one ISO value to read it as (#767)"
   }
 ]
