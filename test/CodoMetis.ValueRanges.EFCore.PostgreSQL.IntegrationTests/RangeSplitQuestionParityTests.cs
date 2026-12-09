@@ -97,6 +97,9 @@ public sealed class RangeSplitQuestionParityTests
     /// </summary>
     private const string DstDatabase = "valueranges_split_questions_dst";
 
+    /// <summary>The first-value test's own database, for the same reason as <see cref="DstDatabase"/>.</summary>
+    private const string FirstValueDatabase = "valueranges_split_questions_first_value";
+
     /// <summary>The decimal boundary tests' own database, for the same reason as <see cref="DstDatabase"/>.</summary>
     private const string DecimalDatabase = "valueranges_split_questions_decimal";
 
@@ -105,7 +108,36 @@ public sealed class RangeSplitQuestionParityTests
     {
         await QuestionDbContext.EnsureDatabase(Database);
         await QuestionDbContext.EnsureDatabase(DstDatabase);
+        await QuestionDbContext.EnsureDatabase(FirstValueDatabase);
         await QuestionDbContext.EnsureDatabase(DecimalDatabase);
+    }
+
+    /// <summary>
+    /// A range of the first value alone, <c>[DateTime.MinValue, DateTime.MinValue]</c>, is stored <c>[-infinity,-infinity]</c>:
+    /// both ends read as memory's first value, and memory cuts one piece, the range itself (#742).
+    /// </summary>
+    [TestMethod]
+    public async Task ARangeOfTheFirstValueAlone_IsOnePiece()
+    {
+        ContainerLifecycle.RequireDatabase();
+
+        var local  = DateTimeRange.CreateFinite(DateTime.MinValue, DateTime.MinValue, endInclusive: true);
+        var offset = DateTimeOffsetRange.CreateFinite(DateTimeOffset.MinValue, DateTimeOffset.MinValue, endInclusive: true);
+        await using (var write = new QuestionDbContext(FirstValueDatabase))
+        {
+            write.Add(new QuestionRow<DateTimeRange> { Id = 1, Value = local });
+            write.Add(new QuestionRow<DateTimeOffsetRange> { Id = 1, Value = offset });
+            await write.SaveChangesAsync();
+        }
+
+        await using var db   = new QuestionDbContext(FirstValueDatabase);
+        var hour             = TimeSpan.FromHours(1);
+        var (localPiece, offsetPiece) = (local.Split(hour).Single(), offset.Split(hour).Single());
+
+        Assert.AreEqual(1, await db.Set<QuestionRow<DateTimeRange>>().Select(r => r.Value!.Split(hour).Count()).SingleAsync(), "DateTimeRange: Count");
+        Assert.IsTrue(await db.Set<QuestionRow<DateTimeRange>>().Select(r => r.Value!.Split(hour).Any(p => p == localPiece)).SingleAsync(), "DateTimeRange: the piece");
+        Assert.AreEqual(1, await db.Set<QuestionRow<DateTimeOffsetRange>>().Select(r => r.Value!.Split(hour).Count()).SingleAsync(), "DateTimeOffsetRange: Count");
+        Assert.IsTrue(await db.Set<QuestionRow<DateTimeOffsetRange>>().Select(r => r.Value!.Split(hour).Any(p => p == offsetPiece)).SingleAsync(), "DateTimeOffsetRange: the piece");
     }
 
     /// <summary>
