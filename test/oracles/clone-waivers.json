@@ -658,6 +658,27 @@
     "reason": "the one family whose element text (2024-06) differs from its store text (2024-06-01): a JSON document holds the dates and is read back through LocalDateSet"
   },
   {
+    "family": "efcore wrapper bridges",
+    "unit": "LocalDateSet<> + YearMonthSet<>",
+    "member": "elementFormat",
+    "kind": "lone body",
+    "reason": "a date and a month have no time part, so their NodaTime pattern is Iso; ExtendedIso, which the siblings with a time part use, exists only for the types that carry sub-second digits"
+  },
+  {
+    "family": "efcore wrapper bridges",
+    "unit": "LocalDateSet<>",
+    "member": "formatPrimitive",
+    "kind": "lone body",
+    "reason": "a date has no time part, so LocalDatePattern has no ExtendedIso; Iso is its round-trip form (YearMonthSet<> formats its month with YearMonthPattern.Iso for the same reason, behind YearMonthOf)"
+  },
+  {
+    "family": "efcore wrapper bridges",
+    "unit": "LocalDateSet<>",
+    "member": "parsePrimitive",
+    "kind": "lone body",
+    "reason": "a date has no time part, so LocalDatePattern has no ExtendedIso; Iso is the strict round-trip pattern it is read with (YearMonthSet<> parses its month with YearMonthPattern.Iso for the same reason)"
+  },
+  {
     "family": "core wrapper arities",
     "unit": "StringSet<TElement>",
     "member": "RequireText($T)",
