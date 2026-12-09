@@ -37,6 +37,15 @@ public sealed class RangeSplitQuestionTranslationTests
     }
 
     [TestMethod]
+    public void LongCount_ReadsTheCountAsTheBigintItIs()
+    {
+        var sql = Sql(db => db.Bookings.Select(b => b.Tickets.Split(1L).LongCount()));
+
+        StringAssert.Contains(sql, "SELECT count(*) FROM generate_series(");
+        Assert.DoesNotContain(")::int", sql, "an integer cast overflows past 2,147,483,647 pieces (#739)");
+    }
+
+    [TestMethod]
     public void ADateRange_EndsEachPieceOnTheDayBefore_AsMemoryStoresIt()
     {
         var sql = Sql(db => db.Bookings.Select(b => b.Period.Split(7).Count(p => p.Contains(new DateOnly(2026, 6, 1)))));
@@ -86,10 +95,15 @@ public sealed class RangeSplitQuestionTranslationTests
     {
         var sql = Sql(db => db.Bookings.Select(b => b.Price.Split(2.5m).All(p => p.Length < 3m)));
 
+        const string last = "GREATEST(lower(b.\"Price\"), upper(b.\"Price\") - CASE WHEN mod(upper(b.\"Price\") - lower(b.\"Price\"), 2.5) = 0.0 THEN 2.5 ELSE mod(upper(b.\"Price\") - lower(b.\"Price\"), 2.5) END)";
         StringAssert.Contains(
             sql,
-            "WHEN GREATEST(min_scale(lower(b.\"Price\")), min_scale(2.5)) > 28 OR GREATEST(abs(lower(b.\"Price\")), abs(upper(b.\"Price\"))) * power(10.0, GREATEST(min_scale(lower(b.\"Price\")), min_scale(2.5))::numeric) >= 79228162514264337593543950336 THEN CAST('Cannot split the range (''' || b.\"Price\"::text || ''') in the database: decimal cannot hold its boundaries exactly, and rounds them.' AS numeric)");
+            "WHEN GREATEST(min_scale(lower(b.\"Price\")), min_scale(2.5)) > 28 "
+          + "OR GREATEST(abs(lower(b.\"Price\")), abs(" + last + ")) * power(10.0, GREATEST(min_scale(lower(b.\"Price\")), min_scale(2.5))::numeric) >= 79228162514264337593543950336 "
+          + "OR (min_scale(2.5) > 0 AND (upper(b.\"Price\") - lower(b.\"Price\")) * power(10.0, min_scale(2.5)::numeric) >= 79228162514264337593543950336) "
+          + "THEN CAST('Cannot split the range (''' || b.\"Price\"::text || ''') in the database: decimal cannot hold its boundaries exactly, and rounds them.' AS numeric)");
         StringAssert.Contains(sql, "ELSE lower(b.\"Price\") END, upper(b.\"Price\"), 2.5) AS ve0(x)");
+        Assert.DoesNotContain("abs(upper(", sql, "the end is not a boundary: a step that lands on it computes it in a value decimal holds (#744)");
     }
 
     [TestMethod]

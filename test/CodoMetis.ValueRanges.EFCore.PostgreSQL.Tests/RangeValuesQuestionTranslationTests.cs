@@ -49,9 +49,18 @@ public sealed class RangeValuesQuestionTranslationTests
     [TestMethod]
     public void Count_OverAnIntegerRange_CountsTheRows()
     {
-        var sql = Sql(db => db.Bookings.Select(b => b.Tickets.Values().LongCount(t => t > 3)));
+        var sql = Sql(db => db.Bookings.Select(b => b.Tickets.Values().Count(t => t > 3)));
 
         StringAssert.Contains(sql, "SELECT count(*)::int FROM generate_series(");
+    }
+
+    [TestMethod]
+    public void LongCount_OverABigintRange_ReadsTheCountAsTheBigintItIs()
+    {
+        var sql = Sql(db => db.Bookings.Select(b => b.Tickets.Values().LongCount(t => t > 3)));
+
+        StringAssert.Contains(sql, "SELECT count(*) FROM generate_series(");
+        Assert.DoesNotContain("::int", sql, "[0, 2147483647] has 2,147,483,648 values, past an integer (#739)");
     }
 
     [TestMethod]
