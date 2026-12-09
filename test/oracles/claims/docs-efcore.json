@@ -1726,6 +1726,33 @@
     ]
   },
   {
+    "id": "E99-range-values-questions-run-as-sql",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "Write `b.Stay.Values().Any(d => d.DayOfWeek == DayOfWeek.Saturday)`, `Values(7).All(…)` or `Values().Count(…)` on a discrete range column and PostgreSQL walks the range with `generate_series`.",
+    "claim": "Any, All, Count and LongCount over Values() and Values(step) of a discrete range column, with or without a lambda and after Where, run as SQL and answer as memory does over the loaded row, for every discovered discrete range type, over the empty range, the probe range, one value, the ranges at the element type's ends (the infinity sentinel for a date), and a NULL column, with steps that do and don't divide the range and steps past its end and past the calendar's.",
+    "oracle": "differential",
+    "surfaces": [
+      "*Range.Values"
+    ],
+    "heldBy": [
+      "RangeValuesQuestionParityTests",
+      "RangeValuesQuestionTranslationTests"
+    ]
+  },
+  {
+    "id": "E99-range-values-questions-unbounded-fails",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "An unbounded range or a step of zero or less fails the query (`PostgresException`), where memory throws.",
+    "claim": "A question over Values() of an unbounded range read from the column, and over Values(0), fails in PostgreSQL with an error raised by the query, for every discovered discrete range type, where memory throws NotSupportedException or ArgumentOutOfRangeException.",
+    "oracle": "exception",
+    "surfaces": [
+      "*Range.Values"
+    ],
+    "heldBy": [
+      "RangeValuesQuestionParityTests"
+    ]
+  },
+  {
     "id": "E99-time-length-compared-at-the-microsecond",
     "source": "docs/efcore.md#what-runs-where",
     "quote": "But `Length == TimeSpan.FromTicks(306000000015)` is true in the database for a length of `08:30:00.000001`, and false in memory.",

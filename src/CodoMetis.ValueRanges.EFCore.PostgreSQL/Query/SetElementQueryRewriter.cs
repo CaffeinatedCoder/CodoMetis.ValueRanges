@@ -127,8 +127,8 @@ internal sealed class SetElementQueryRewriter : ExpressionVisitor
         && (call.Method.DeclaringType == typeof(Enumerable) || call.Method.DeclaringType == typeof(ImmutableArrayExtensions));
 
     /// <summary>
-    /// The set and its element type when <paramref name="expression"/> is a value set's <c>Values</c> or a
-    /// range set itself, which is the list of its ranges (#94).
+    /// The set and its element type when <paramref name="expression"/> is a value set's <c>Values</c>, a
+    /// range set itself, which is the list of its ranges (#94), or a discrete range's <c>Values()</c> (#651).
     /// </summary>
     private static (Expression Set, Type Element)? ElementsOf(Expression expression)
     {
@@ -137,9 +137,28 @@ internal sealed class SetElementQueryRewriter : ExpressionVisitor
          && property.PropertyType == typeof(ImmutableArray<>).MakeGenericType(definition.ElementClrType))
             return (owner, definition.ElementClrType);
 
-        return RangeTypeRegistry.TryGetByClrType(expression.Type, out var range, out var isSet) && isSet
-                   ? (expression, range.RangeClrType)
-                   : null;
+        if (RangeTypeRegistry.TryGetByClrType(expression.Type, out var range, out var isSet) && isSet)
+            return (expression, range.RangeClrType);
+
+        // A discrete range's Values() or Values(step), declared on the range type itself (#651). The step is a
+        // number of the range's own unit: a number, days or months. LocalDateRange.Values(Period) stays in memory.
+        if (expression is MethodCallExpression { Method: { Name: "Values", IsStatic: false } method, Object: { } receiver } call
+         && method.DeclaringType == receiver.Type
+         && RangeTypeRegistry.TryGetByClrType(receiver.Type, out var discrete, out var receiverIsSet) && !receiverIsSet
+         && method.ReturnType == typeof(IEnumerable<>).MakeGenericType(discrete.ElementClrType))
+        {
+            Type[] types = [receiver.Type, discrete.ElementClrType];
+            return call.Arguments switch
+                   {
+                       [] => (Expression.Call(SetElements.SeriesMethod.MakeGenericMethod(types), receiver), discrete.ElementClrType),
+                       [var step] when step.Type == typeof(int) || step.Type == typeof(long)
+                           => (Expression.Call(SetElements.SteppedSeriesMethod.MakeGenericMethod([.. types, step.Type]), receiver, step),
+                               discrete.ElementClrType),
+                       _ => null
+                   };
+        }
+
+        return null;
     }
 
     /// <summary><paramref name="expression"/> without the conversions the compiler writes around a sequence.</summary>

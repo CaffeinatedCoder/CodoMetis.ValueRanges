@@ -1105,6 +1105,7 @@ don't count; see
 | | `CreateFinite`/`CreateUnboundedStart`/`CreateUnboundedEnd` | range constructor functions |
 | | `DateRange.Month`, `Quarter`, `Year` and `IsoWeek` with an argument read from a column | `daterange(first, last, '[]')`, the days from `date_trunc` or `make_date`, and an error where memory throws |
 | | `RangeAgg`, `RangeIntersectAgg`, over ranges or sets | `range_agg`, `range_intersect_agg` |
+| | `Any`, `All`, `Count` and `LongCount` over `Values()` or `Values(step)` on `Int32Range`, `Int64Range`, `DateRange`, `LocalDateRange` and `YearMonthRange`, with or without a lambda, after any `Where` and `Select` | `EXISTS (SELECT 1 FROM generate_series(…))` with your lambda as its filter, `NOT EXISTS` for `All`, and `count` for `Count`; an error for an unbounded range or a step of zero or less, and false (for `Count`, NULL) when the column is NULL |
 | a range set (`DateRangeSet`, …) | the same operations over multirange columns, plus `Complement` and `IsContainedBy` | the multirange forms, and `'{(,)}' - x` |
 | | `Gaps()`, `Gaps(window)` | `multirange(range_merge(x)) - x`, `multirange(window) - x` |
 | | `Count` | `(SELECT count(*) FROM unnest(x))`, and NULL for a NULL multirange |
@@ -1124,7 +1125,7 @@ translation, and in the final projection EF runs them in memory instead:
 | Operation | Why it runs in memory |
 |---|---|
 | `Length` on `LocalDateTimeRange` | Not translated. A `LocalDateTimeRange` measures a `Period` in calendar units, which `upper(x) - lower(x)` doesn't give. On every other range type it runs as SQL. |
-| `Values()` and `Values(step)` on a discrete range, `Split` on any range | Not translated. Each returns a sequence, which in SQL would be `generate_series` wrapped in `ARRAY(SELECT …)`. A long range produces one element per step. |
+| `Values()` and `Values(step)` on a discrete range, and `Split` on any range | Not translated on their own. Each returns a sequence, which EF Core would have to read back as an array, with one element per step, so a final `Select` lists it in memory. `Any`, `All` and `Count` over `Values()` and `Values(step)` run as SQL. `LocalDateRange.Values(Period)` and `Split` run in memory. |
 | `Shift`, `Expand` on any range | Not translated. Rebuilding the range from `lower(x) + d` differs from memory unless each case is handled: the empty range becomes `(,)`, `time` wraps at midnight where `TimeRange` throws, and a bound moved past the last date .NET holds throws in memory where PostgreSQL returns a later date. A bound at `infinity` stays there in both. |
 | `LocalDateRange.Month`, `Quarter`, `Year` and `IsoWeek`, and `YearMonthRange.Quarter` and `Year`, with an argument read from a column | Not translated. PostgreSQL has no dates before 4714-11-24 BC, so the month and the year that hold its first day have no start, and the database would fail where memory returns a range. That holds with Npgsql's infinity conversions on or off. Built from values your code passes in, the range is computed in memory and sent as one constant, so comparing a column against a month runs as SQL. On `DateRange` these run as SQL. |
 | `Clamp(value)` on a `DateTimeRange`, with a `DateTime` stored as `timestamp with time zone` | Not translated. Npgsql stores a `DateTime` property as `timestamp with time zone` unless you map it otherwise, and a `DateTimeRange` as a `tsrange`. `GREATEST` and `LEAST` would compare the two through the session's time zone, while memory compares the clock times. Map the property with `HasColumnType("timestamp without time zone")` and `Clamp` runs as SQL. |
@@ -1137,6 +1138,12 @@ translation, and in the final projection EF runs them in memory instead:
 
 Good to know:
 
+- **A question about a range's values runs in the database.** Write
+  `b.Stay.Values().Any(d => d.DayOfWeek == DayOfWeek.Saturday)`, `Values(7).All(…)` or `Values().Count(…)`
+  on a discrete range column and PostgreSQL walks the range with `generate_series`. The rules for a
+  set's elements hold here too. An unbounded range or a step of zero or less fails the query
+  (`PostgresException`), where memory throws. Over a range your code passes in, EF Core lists the values
+  in memory before the query and sends them as an array.
 - **A question about a range set's ranges runs in the database too.** Write
   `b.Slots.Any(r => r.Overlaps(window))`, `All(…)` or `Count(…)` on a range set column and PostgreSQL
   answers it over `unnest(x)`, one range at a time, in the order memory holds them. The same rules

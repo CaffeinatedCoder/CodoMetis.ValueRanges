@@ -48,6 +48,9 @@ internal static class SetElementSubquery
     /// <summary><c>Count</c> until <see cref="Expand"/> builds it.</summary>
     public const string CountPlaceholder = "valueranges_set_elements_count_without_sql_guard";
 
+    /// <summary>A range's <c>Values()</c> as a question's set (#651), until <see cref="Expand"/> builds its series.</summary>
+    public const string SeriesPlaceholder = "valueranges_range_values_without_sql_guard";
+
     /// <summary>The query, update or delete with every question built as its subquery.</summary>
     public static Expression Expand(
         Expression queryExpression, ISqlExpressionFactory sqlExpressionFactory, IRelationalTypeMappingSource typeMappingSource)
@@ -62,7 +65,7 @@ internal static class SetElementSubquery
         {
             // An element outside its question: EF Core split a question it could not translate whole, and
             // projected the element on its own to finish the rest in memory, which cannot work.
-            if (node is SqlFunctionExpression { Name: ElementPlaceholder })
+            if (node is SqlFunctionExpression { Name: ElementPlaceholder or SeriesPlaceholder })
                 throw new InvalidOperationException(SetElements.UntranslatedMessage);
 
             if (node is not SqlFunctionExpression { Name: ExistsPlaceholder or CountPlaceholder, Arguments: [var set, SqlConstantExpression { Value: int depth }, var predicate] } placeholder)
@@ -72,29 +75,49 @@ internal static class SetElementSubquery
                 throw new InvalidOperationException($"{placeholder.Name} over {set.Type} has no set definition.");
 
             var alias = "ve" + (_aliases++).ToString(CultureInfo.InvariantCulture);
-            var x     = new ColumnExpression("x", alias, source.ElementClrType, source.ElementTypeMapping, nullable: !source.IsRangeSet);
 
-            var named  = new ElementNamer(depth, x).Visit(predicate);
+            // The rows, their element as the predicate reads it, and whether a count must fold repeats.
+            TableExpressionBase table;
+            SqlExpression element;
+            var folds = false;
+            switch (source.Kind)
+            {
+                case SetElementKind.Series:
+                    if (set is not SqlFunctionExpression { Name: SeriesPlaceholder, Arguments: { Count: 1 or 2 } operands })
+                        throw new InvalidOperationException($"{placeholder.Name} over {set.Type} has no series.");
+                    var series = RangeSeries.Build(
+                        (SqlExpression)Visit(operands[0]), source.Range!, alias, typeMappingSource,
+                        operands.Count == 2 ? (SqlExpression)Visit(operands[1]) : null);
+                    (table, element, folds) = (series.Table, series.Value, series.HasSentinels);
+                    break;
+
+                default:
+                    var x = new ColumnExpression("x", alias, source.ElementClrType, source.ElementTypeMapping, nullable: source.Kind == SetElementKind.ValueSet);
+                    (table, element, folds) = (new PgUnnestExpression(alias, (SqlExpression)Visit(set), x.Name, withOrdinality: false), x, source.Kind == SetElementKind.ValueSet);
+                    break;
+            }
+
+            var named  = new ElementNamer(depth, element).Visit(predicate);
             // An array another tool wrote may hold a NULL element, which the read would refuse; a multirange
-            // holds none.
+            // and a series hold none.
             SqlExpression? filter = named is SqlConstantExpression { Value: true } ? null : (SqlExpression)named;
-            if (!source.IsRangeSet)
-                filter = filter is null ? sqlExpressionFactory.IsNotNull(x) : sqlExpressionFactory.AndAlso(sqlExpressionFactory.IsNotNull(x), filter);
+            if (source.Kind == SetElementKind.ValueSet)
+                filter = filter is null ? sqlExpressionFactory.IsNotNull(element) : sqlExpressionFactory.AndAlso(sqlExpressionFactory.IsNotNull(element), filter);
             var where = filter is null ? null : (SqlExpression)Visit(filter);
 
-            var unnested = (SqlExpression)Visit(set);
-
+            // count(DISTINCT …) where two rows can read as one element: repeats another tool wrote in an array,
+            // or a date series' sentinel beside the extreme it stands for.
             SqlExpression projection = placeholder.Name == ExistsPlaceholder
                 ? new SqlConstantExpression(1, typeMappingSource.FindMapping(typeof(int)))
                 : sqlExpressionFactory.Convert(
                     sqlExpressionFactory.Function(
-                        "count", [sqlExpressionFactory.Fragment(source.IsRangeSet ? "*" : $"DISTINCT {alias}.{x.Name}")], nullable: false,
+                        "count", [Counted(element, folds)], nullable: false,
                         argumentsPropagateNullability: [false], typeof(long)),
                     typeof(int), placeholder.TypeMapping);
 
             var select = new SelectExpression(
                 alias: null,
-                tables: [new PgUnnestExpression(alias, unnested, x.Name, withOrdinality: false)],
+                tables: [table],
                 predicate: where,
                 groupBy: [],
                 having: null,
@@ -111,8 +134,14 @@ internal static class SetElementSubquery
         }
     }
 
+    /// <summary><c>count</c>'s argument: <c>*</c>, or the element with <c>DISTINCT</c> where two rows can read as one.</summary>
+    private static SqlExpression Counted(SqlExpression element, bool folds)
+        => !folds                                   ? new SqlFragmentExpression("*", typeof(object), null)
+         : element is ColumnExpression { } column   ? new SqlFragmentExpression($"DISTINCT {column.TableAlias}.{column.Name}", typeof(object), null)
+         : new DistinctExpression(element);
+
     /// <summary>Names the element placeholders of one depth as the question's column.</summary>
-    private sealed class ElementNamer(int depth, ColumnExpression column) : ExpressionVisitor
+    private sealed class ElementNamer(int depth, SqlExpression column) : ExpressionVisitor
     {
         protected override Expression VisitExtension(Expression node)
             => node is SqlFunctionExpression { Name: ElementPlaceholder, Arguments: [SqlConstantExpression { Value: int level }] } && level == depth
