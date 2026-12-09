@@ -1,3 +1,4 @@
+#!/usr/bin/env dotnet
 #:property PublishAot=false
 #:package Testcontainers.PostgreSql@4.16.0
 #:package Npgsql@10.0.0
