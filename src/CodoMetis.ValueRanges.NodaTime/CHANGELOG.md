@@ -3,9 +3,22 @@
 The changes that affect the NodaTime package. The [root changelog](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/CHANGELOG.md)
 covers all five packages, which share one version number and release together.
 
-## [11.0.0-preview.4]
+## [11.0.0-preview.4] — 2026-12-09
 
-No change in this package.
+`NodaTimeRangeAggregateExtensions` is gone, the factory interfaces grew, and some calls answer differently: [Migration from v10.x](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#migration-from-v10x).
+
+### Breaking
+
+- Ranges: `IRangeFactory<TRange, T>`, `IRangeSetFactory<TSet, TRange, T>` and `IValueSetFactory<TSet, T>` extend `ISpanFormattable` and `IUtf8SpanFormattable`, with no default, so a range type of your own that implements `IRangeFactory` needs both `TryFormat` methods. Only the shipped types can implement the other two ([Migration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#if-you-implement-irangefactory-yourself), [#41](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/41)).
+- Ranges: `NodaTimeRangeAggregateExtensions` is gone. `RangeAgg()` and `RangeIntersectAgg()` over `LocalDateRange`, `LocalDateTimeRange`, `InstantRange` and `YearMonthRange` are the core's generic methods, so source that calls them compiles as before; recompile ([Migration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#recompile-calls-to-rangeagg-and-rangeintersectagg-over-ranges), [#549](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/549)).
+- Ranges: `Length` is `null` for a range with a bound that stands for PostgreSQL's infinity, such as `LocalDate.MaxIsoValue` or `Instant.MinValue`, as `Shift` and `Expand` read it. It measured to that value, so `Length > 30` is now `false` for such a range: write `Length is null or > 30` ([Migration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#check-length-on-a-range-that-reaches-an-infinity), [#662](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/662)).
+- Ranges: a `LocalDateRange` that starts the day after `LocalDate.MinIsoValue`, which is how a column holding `(-infinity,x)` loads, starts at PostgreSQL's `-infinity`, as one that ends on 9999-12-30 ends at `infinity`. Its `Length` is `null`, and `Shift` and `Expand` keep the start in place. All three read it as a date ([Migration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#check-length-on-a-range-that-reaches-an-infinity), [#664](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/664)).
+
+### Added
+
+- Ranges: `CreateFiniteStrict()` on `LocalDateRange`, `LocalDateTimeRange`, `InstantRange` and `YearMonthRange`: a start after the end throws `ArgumentException` naming both bounds, where `CreateFinite()` gives `Empty` ([Guide](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/ranges.md#create-a-range), [#429](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/429)).
+- Literals: every range, range set and value set is `ISpanFormattable` and `IUtf8SpanFormattable`. `TryFormat` writes exactly the text `ToString(format, provider)` returns, in UTF-16 or UTF-8, and returns `false` with nothing counted when the destination is too small. `TryFormatValue`, a `static virtual` on `IRangeFactory<TRange, T>` and `IValueSetFactory<TSet, T>`, writes one element as `FormatValue` does ([Guide](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/serialization.md#print-a-range-as-a-literal), [#41](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/41)).
+- Literals: `LiteralFormatException`, a `FormatException` thrown for every refused literal of a range, a range set or a value set, through `Parse`, the type converters and JSON (as the `JsonException`'s `InnerException`). `Input` holds the whole literal, which the message cuts to 64 characters, and `TargetType` the type it was read as. Messages are unchanged ([Guide](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/serialization.md#when-a-literal-does-not-parse), [#44](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/44)).
 
 ## [11.0.0-preview.3] — 2026-11-30
 

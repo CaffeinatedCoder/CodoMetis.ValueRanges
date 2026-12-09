@@ -3,9 +3,11 @@
 The changes that affect the SchemaKit package. The [root changelog](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/CHANGELOG.md)
 covers all five packages, which share one version number and release together.
 
-## [11.0.0-preview.4]
+## [11.0.0-preview.4] — 2026-12-09
 
-No change in this package.
+### Changed
+
+- Packaging: references `CodoMetis.EFCore.SchemaKit.PostgreSQL` 11.0.0-preview.5 exactly, the version it was compiled and tested against ([#671](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/671)).
 
 ## [11.0.0-preview.3] — 2026-11-30
 
