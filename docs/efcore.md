@@ -1147,7 +1147,11 @@ Good to know:
 - **A question about a range's values runs in the database.** Write
   `b.Stay.Values().Any(d => d.DayOfWeek == DayOfWeek.Saturday)`, `Values(7).All(…)` or `Values().Count(…)`
   on a discrete range column and PostgreSQL walks the range with `generate_series`. The rules for a
-  set's elements hold here too. An unbounded range or a step of zero or less fails the query
+  set's elements hold here too. A date range lists its first and last date as Npgsql stores them, so
+  `DateOnly.MinValue` is `-infinity` and `DateOnly.MaxValue` is `infinity`. `==` against a date gives the
+  same answer as memory, but `-infinity` and `infinity` have no `Day`, `Month`, `Year` or `DayOfWeek`:
+  `Count(d => d.Day == 31)` over a range ending on `DateOnly.MaxValue` counts one fewer in the database.
+  An unbounded range or a step of zero or less fails the query
   (`PostgresException`), where memory throws. Over a range your code passes in, EF Core lists the values
   in memory before the query and sends them as an array.
 - **A question about a range's pieces runs in the database.** Write

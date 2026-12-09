@@ -1832,6 +1832,19 @@
     ]
   },
   {
+    "id": "E99-range-values-questions-sentinel-members",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "`==` against a date gives the same answer as memory, but `-infinity` and `infinity` have no `Day`, `Month`, `Year` or `DayOfWeek`: `Count(d => d.Day == 31)` over a range ending on `DateOnly.MaxValue` counts one fewer in the database.",
+    "claim": "With Npgsql's infinity conversions on, Values() of a DateRange ending on DateOnly.MaxValue lists it as infinity: Count(d => d.Day == 31) is 1 in memory and 0 in PostgreSQL, Count(d => d.DayOfWeek == Friday) 2 and 1, and Any(d => d == DateOnly.MaxValue) is true in both.",
+    "oracle": "claim",
+    "surfaces": [
+      "*Range.Values"
+    ],
+    "heldBy": [
+      "ValuesSentinelMemberTests"
+    ]
+  },
+  {
     "id": "E99-range-values-questions-unbounded-fails",
     "source": "docs/efcore.md#what-runs-where",
     "quote": "An unbounded range or a step of zero or less fails the query (`PostgresException`), where memory throws.",
