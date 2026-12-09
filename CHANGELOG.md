@@ -13,6 +13,8 @@ has the rules.
 
 ## [11.0.0-preview.4] — 2026-12-09
 
+The factory interfaces grew, some calls answer differently or throw where they didn't, and some queries now run in the database: [Migration from v10.x](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#migration-from-v10x).
+
 ### Breaking
 
 - Value sets: `StringSet` and `StringSet<T>` refuse an element holding a lone UTF-16 surrogate, as they refuse a NUL: `From` and `Add` throw `ArgumentException` and parsing fails, where JSON wrote it as U+FFFD and the set failed when saved ([Value sets](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/value-sets.md#parse-and-print-literals), [#595](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/595)).

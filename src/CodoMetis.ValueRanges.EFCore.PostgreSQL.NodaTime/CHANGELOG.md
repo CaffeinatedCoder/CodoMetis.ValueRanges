@@ -5,6 +5,8 @@ covers all five packages, which share one version number and release together.
 
 ## [11.0.0-preview.4] — 2026-12-09
 
+Some questions in a final `Select` now run in the database, and some writes throw with infinity conversions off: [Migration from v10.x](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#migration-from-v10x).
+
 ### Breaking
 
 - EF Core: a final `Select` that calls `Any`, `All` or `Count` on a range set runs in the database. Without a lambda it loaded the set and answered in memory; with one it failed, as it still does for a lambda that can't run as SQL ([Migration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#check-questions-about-a-sets-elements-in-a-final-select), [#94](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/94)).
