@@ -1959,14 +1959,15 @@
     "id": "E99-value-set-element-questions-run-as-sql",
     "source": "docs/efcore.md#what-runs-where",
     "quote": "Write `b.Tags.Values.Any(t => t.StartsWith(\"urgent-\"))`, `Values.All(…)` or `Values.Count(…)` and the query asks PostgreSQL for each row.",
-    "claim": "Any, All, Count and LongCount over a value set's Values, with or without a lambda and after Where and Select, run as SQL and answer as memory does over the loaded row, for every discovered value set type, with the comparand inlined or bound, in a projection and in a filter.",
+    "claim": "Any, All, Count and LongCount over a value set's Values, with or without a lambda and after Where and Select, run as SQL and answer as memory does over the loaded row, for every discovered value set type, with the comparand inlined or bound, in a projection and in a filter; over a decimal or float column another tool wrote with two copies of a value ({1.0,1.00}, {-0,0}) the question sees the first copy only, as the set loads.",
     "oracle": "differential",
     "surfaces": [
       "*Set.Values"
     ],
     "heldBy": [
       "SetElementQuestionParityTests",
-      "SetElementQuestionTranslationTests"
+      "SetElementQuestionTranslationTests",
+      "FirstCopyQuestionTests"
     ]
   }
 ]
