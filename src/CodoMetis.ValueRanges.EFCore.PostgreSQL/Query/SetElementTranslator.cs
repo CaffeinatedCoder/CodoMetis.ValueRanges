@@ -98,7 +98,7 @@ internal sealed class SetElementTranslator(ISqlExpressionFactory sqlExpressionFa
         var generic     = method.GetGenericMethodDefinition();
         var placeholder = generic == SetElements.ExistsMethod || generic == SetElements.NoneMethod
                               ? SetElementSubquery.ExistsPlaceholder
-                              : generic == SetElements.CountMethod
+                              : generic == SetElements.CountMethod || generic == SetElements.LongCountMethod
                                   ? SetElementSubquery.CountPlaceholder
                                   : throw MissingArm.For(method);
 
@@ -114,7 +114,7 @@ internal sealed class SetElementTranslator(ISqlExpressionFactory sqlExpressionFa
                        sqlExpressionFactory.IsNotNull(mapped),
                        generic == SetElements.NoneMethod ? sqlExpressionFactory.Not(call) : call)
                    : sqlExpressionFactory.Case(
-                       [new CaseWhenClause(sqlExpressionFactory.IsNull(mapped), sqlExpressionFactory.Constant(null, typeof(int), call.TypeMapping))],
+                       [new CaseWhenClause(sqlExpressionFactory.IsNull(mapped), sqlExpressionFactory.Constant(null, method.ReturnType, call.TypeMapping))],
                        call);
     }
 }

@@ -94,12 +94,12 @@ public sealed class SetElementQuestionTranslationTests
     }
 
     [TestMethod]
-    public void LongCount_IsTheCountWidened()
+    public void LongCount_ReadsTheCountAsTheBigintItIs()
     {
         var sql = Sql(db => db.Bookings.Select(b => b.Codes.Values.LongCount(c => c > 0)));
 
-        StringAssert.Contains(sql, "SELECT count(DISTINCT ve0.x)::int FROM unnest(b.\"Codes\") AS ve0(x)");
-        StringAssert.Contains(sql, "::bigint");
+        StringAssert.Contains(sql, "SELECT count(DISTINCT ve0.x) FROM unnest(b.\"Codes\") AS ve0(x)");
+        Assert.DoesNotContain("::int", sql, "an integer cast overflows past 2,147,483,647 elements, where LongCount answers (#739)");
     }
 
     [TestMethod]
@@ -175,6 +175,25 @@ public sealed class SetElementQuestionTranslationTests
     }
 
     private static bool InMemoryOnly(string tag) => tag.GetHashCode() % 2 == 0;
+
+    [TestMethod]
+    public void AQuestionOverADecimalSet_IsAskedOfTheFirstCopyOfEachValue()
+    {
+        var sql = Sql(db => db.Bookings.Where(b => b.Rates.Values.Any(v => v.ToString() == "1.00")).Select(b => b.Id));
+
+        StringAssert.Contains(
+            sql,
+            "FROM unnest(ARRAY(( SELECT DISTINCT ON (vd1.x) vd1.x FROM unnest(b.\"Rates\") WITH ORDINALITY AS vd1(x) WHERE vd1.x IS NOT NULL ORDER BY vd1.x, vd1.ordinality))) AS ve0(x)",
+            "{1.0,1.00} loads as {1.0}: a predicate that sees the scale must not match the second copy (#743)");
+    }
+
+    [TestMethod]
+    public void AQuestionOverAnIntegerSet_ReadsTheArrayAsStored()
+    {
+        var sql = Sql(db => db.Bookings.Where(b => b.Codes.Values.Any(c => c > 3)).Select(b => b.Id));
+
+        StringAssert.Contains(sql, "FROM unnest(b.\"Codes\") AS ve0(x)", "equal integers read alike, so the first copy is any copy");
+    }
 
     private static string Sql<T>(Func<TestDbContext, IQueryable<T>> query)
     {
