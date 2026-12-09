@@ -703,7 +703,10 @@ Good to know:
 
 - **A range set with an unbounded range fails.** Memory throws `NotSupportedException`, because the
   list would never end. In a query, PostgreSQL raises an error (`PostgresException`) whose message
-  starts with `Cannot enumerate`. A `null` range set gives `null`, and the empty one the empty set.
+  starts with `Cannot enumerate`, also when you test the result for `null`, alone or beside other
+  conditions. A `null` range set gives `null`, and the empty one the empty set. Over a required column
+  the `null` test doesn't fail: EF Core answers `ToDateSet() != null` with `true` and
+  `ToDateSet() == null` with `false` before the query is built, so nothing is listed.
 - **One value per step, in every row.** A range over a year of days lists 365 values, and a range
   over a million integers lists a million. Filter the rows first if the ranges are long.
 - **The first and last date come back as Npgsql stores them.** A range that ends on
