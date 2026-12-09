@@ -1149,8 +1149,9 @@ Good to know:
   on a discrete range column and PostgreSQL walks the range with `generate_series`. The rules for a
   set's elements hold here too. A date range lists its first and last date as Npgsql stores them, so
   `DateOnly.MinValue` is `-infinity` and `DateOnly.MaxValue` is `infinity`. `==` against a date gives the
-  same answer as memory, but `-infinity` and `infinity` have no `Day`, `Month`, `Year` or `DayOfWeek`:
-  `Count(d => d.Day == 31)` over a range ending on `DateOnly.MaxValue` counts one fewer in the database.
+  same answer as memory. `Day`, `Month`, `DayOfWeek` and `DayOfYear` read nothing from `-infinity` and
+  `infinity`, so `Count(d => d.Month == 12)` over a range ending on `DateOnly.MaxValue` counts one fewer
+  in the database. `Year` of either makes the query fail (`PostgresException`, `22003`).
   An unbounded range or a step of zero or less fails the query
   (`PostgresException`), where memory throws. Over a range your code passes in, EF Core lists the values
   in memory before the query and sends them as an array.
