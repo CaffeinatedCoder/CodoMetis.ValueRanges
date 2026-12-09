@@ -1,0 +1,19 @@
+Seed: a question over a date or month range's stepped values hands generate_series the step as written, so a step past the end of the calendar makes the next timestamp leave PostgreSQL's range (22008) where memory stops after the first value
+Oracles: RangeValuesQuestionParityTests
+Fails: Values(1073741823) over DateRange and YearMonthRange, every question and comparand: timestamp out of range
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/RangeSeries.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/RangeSeries.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/RangeSeries.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/RangeSeries.cs
+@@ -217,10 +217,7 @@ internal static class RangeSeries
+                 // computes next would leave PostgreSQL's range (22008), where memory stops. Any step longer than
+                 // the widest range does the same, so a longer one is cut to that.
+                 var widest = new SqlConstantExpression(unit == "1 day" ? WidestDays : WidestMonths, step.Type, step.TypeMapping);
+-                interval = new SqlBinaryExpression(
+-                    ExpressionType.Multiply,
+-                    new SqlFunctionExpression("LEAST", [step, widest], nullable: true, argumentsPropagateNullability: [true, true], step.Type, step.TypeMapping),
+-                    interval, typeof(object), null);
++                interval = new SqlBinaryExpression(ExpressionType.Multiply, step, interval, typeof(object), null);
+             }
+             arguments = [Timestamp(first), Timestamp(last), interval];
+             increment = interval;

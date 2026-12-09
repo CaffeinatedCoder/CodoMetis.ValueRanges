@@ -24,7 +24,8 @@ public sealed class ClientSideOnlyTranslationTests
         ["Shift", (Func<TestDbContext, IQueryable<Booking>>)(db => db.Bookings.Where(b => b.Seats.Shift(10).Contains(15)))],
         ["Expand", (Func<TestDbContext, IQueryable<Booking>>)(db => db.Bookings.Where(b => b.Period.Expand(1).Contains(new DateOnly(2026, 6, 1))))],
         ["Values(step)", (Func<TestDbContext, IQueryable<Booking>>)(db => db.Bookings.Where(b => b.Seats.Values(2).Contains(5)))],
-        ["Split(step)", (Func<TestDbContext, IQueryable<Booking>>)(db => db.Bookings.Where(b => b.Seats.Split(2).Count() > 1))],
+        // Any, All and Count over Split(step) run as SQL (#652, RangeSplitQuestionTranslationTests); the pieces in order do not.
+        ["Split(step)", (Func<TestDbContext, IQueryable<Booking>>)(db => db.Bookings.Where(b => b.Seats.Split(2).First().Contains(1)))],
         ["Split(period)", (Func<TestDbContext, IQueryable<Booking>>)(db => db.Bookings.Where(b => b.Period.Split(DateRange.Month).Count() > 1))],
         // The calendar factories over a column translate on DateRange (#191); the NodaTime forms stay in memory
         // (NodaCalendarFactoryClientSideTests).

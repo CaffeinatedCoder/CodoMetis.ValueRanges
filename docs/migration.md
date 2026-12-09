@@ -911,6 +911,9 @@ Some queries return different rows, and the compiler can't show you where, so ch
   memory. A range set with an unbounded range fails with a `PostgresException` where it threw
   `NotSupportedException`
   ([details](#check-a-final-select-of-toint32set-and-its-siblings)).
+- **EF Core: `Any`, `All` and `Count` over a value set's `Values`, a range set, a range's `Values()` or its `Split(step)` run in the database.** A final
+  `Select` ran them in memory. Its lambda now runs as SQL, and a lambda that can't throws
+  `InvalidOperationException` ([details](#check-questions-about-a-sets-elements-in-a-final-select)).
 
 - **`Float64Range.FormatValue` and `Float32Range.FormatValue` read an empty format as no format.** They
   wrote the provider's text for `""`, such as `1,5` with a German provider
@@ -1559,6 +1562,42 @@ db.Bookings.Select(b => b.BlockedDays).AsEnumerable().Select(days => days.ToDate
 
 A `Where` doesn't change an answer: before, a filter over these failed to translate.
 
+### Check questions about a set's elements in a final `Select`
+
+Check EF Core queries whose final `Select` calls `Any`, `All`, `Count` or `LongCount` on a value
+set's `Values`, on a range set, or on a range column's `Values()`, `Values(step)` or `Split(step)`,
+with or without `Where` and `Select` before it.
+
+These now run in the database
+([What runs where](efcore.md#what-runs-where)). Before, a final `Select` loaded the set and asked
+the question in memory. Now PostgreSQL asks it over `unnest(x)`, and the answer is the same for every
+lambda that runs as SQL. Two things change:
+
+- **A lambda that can't run as SQL throws.** The query fails with `InvalidOperationException`, where
+  it ran in memory before. A `Where` doesn't change: there, the question failed to translate before.
+- **The lambda follows SQL's rules.** It runs as any other EF Core lambda over a column does, so a
+  comparison of strings follows the database collation.
+
+To keep the in-memory answer, call `ToArray()` on `Values` first:
+
+```csharp
+// Runs in the database now:
+db.Bookings.Select(b => b.Tags.Values.Any(t => t.StartsWith("urgent-")));
+
+// Loads the set and asks the question in memory, as before:
+db.Bookings.Select(b => b.Tags.Values.ToArray().Any(t => t.StartsWith("urgent-")));
+```
+
+On a range set, call `ToArray()` on the set: `b.Blocked.ToArray().Any(r => …)`. On a range's values,
+call it on `Values()`: `b.Stay.Values().ToArray().Any(d => …)`. On a range's pieces, call it on
+`Split(step)`: `b.Opening.Split(slot).ToArray().Count(p => …)`.
+
+Over a range's values or pieces, an unbounded range or a step of zero or less now fails with a
+`PostgresException`. Memory threw `NotSupportedException` or `ArgumentOutOfRangeException`. Over a
+range's pieces, three cases that memory answers fail the same way: a `TimeSpan` or `Duration` step that
+isn't a whole number of microseconds, an `InstantRange` from `-infinity`, and a `DecimalRange` whose
+boundaries `decimal` would round. Write `ToArray()` before the operator for those.
+
 ### Move `RangeLowerBoundComparer` out of queries
 
 Check EF Core queries that call `Compare` on `RangeLowerBoundComparer`, on
@@ -1676,3 +1715,30 @@ The subtraction rounds a span that needs more digits than a `decimal` holds. A s
   `decimal.MaxValue`.
 - **A query gives the same value.** `Length` on a `DecimalRange` column follows the same rule in SQL
   ([What runs where](efcore.md#what-runs-where)).
+
+### Rewrite JSON documents that hold a NodaTime date before year 1
+
+This applies only if a JSON column (`ToJson()`) holds a NodaTime range or set with a date or timestamp
+in year 0 or earlier. The document now writes that date in PostgreSQL's era form, `0006-03-01 BC`,
+where 10.x wrote the ISO text, `-0005-03-01`:
+
+```text
+10.x:   {"Period": "[-0005-03-01,2026-01-01]"}
+11.0.0: {"Period": "[0006-03-01 BC,2026-01-01]"}
+```
+
+A query that filters inside the document casts the text to the column type, and PostgreSQL reads only
+the era form. With the ISO text, one such row failed every query over the table that cast out of the
+document (`22007` or `22008`), a filter on an unrelated date included.
+
+A document 10.x wrote still loads, but your queries still fail on it until it is written again. Load
+each affected row, mark its document changed, and save it:
+
+```csharp
+foreach (var row in await db.Contracts.ToListAsync())
+    db.Entry(row).ComplexProperty(c => c.Terms).IsModified = true;
+await db.SaveChangesAsync();
+```
+
+Find the affected rows first with a query on the document's text, such as
+`WHERE "Terms"::text ~ '(^|[^0-9:.])(-[0-9]{4,}|0000)-[0-9]{2}-[0-9]{2}'`.

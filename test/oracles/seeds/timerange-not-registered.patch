@@ -3,18 +3,18 @@ Oracles: MappingParityTests
 Fails: the every-range-type-is-mapped sweep for TimeRange and its multirange
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeTypeRegistry.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeTypeRegistry.cs
-index b92ad05..79b3a02 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeTypeRegistry.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeTypeRegistry.cs
-@@ -77,11 +77,6 @@ internal static class RangeTypeRegistry
-                 StoreTemporal.Truncate, StoreTemporal.InfinityText,
-                 elapsedLength: new ElapsedLength(typeof(TimeSpan), new DateTimeOffset(1, 1, 1, 0, 0, 0, 0, 1, TimeSpan.Zero))),
+@@ -82,12 +82,6 @@ internal static class RangeTypeRegistry
+                 elapsedLength: new ElapsedLength(typeof(TimeSpan), new DateTimeOffset(1, 1, 1, 0, 0, 0, 0, 1, TimeSpan.Zero)),
+                 splitStep: SplitStep.Ticks(firstValueInDatabase: true)),
  
 -            // `timerange` is not built into PostgreSQL: the database needs
 -            // `CREATE TYPE timerange AS RANGE (subtype = time)` (e.g. via HasPostgresRange)
 -            // and the Npgsql data source needs EnableUnmappedTypes() to put it on the wire.
 -            new RangeTypeDefinition<TimeRange, TimeOnly, TimeRangeSet>(
--                "timerange", "timemultirange", "time without time zone", storeValue: StoreTemporal.Truncate)
+-                "timerange", "timemultirange", "time without time zone", storeValue: StoreTemporal.Truncate,
+-                splitStep: SplitStep.Ticks(firstValueInDatabase: true))
          ],
          [typeof(RangeAggregateExtensions)]);
  

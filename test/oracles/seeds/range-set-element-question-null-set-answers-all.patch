@@ -1,0 +1,17 @@
+Seed: a question asked of a range set's ranges drops the NULL test, so All over a NULL multirange is NOT EXISTS over no rows and answers true
+Oracles: RangeSetElementQuestionParityTests
+Fails: All(Overlaps) and All(IsContainedBy) over the NULL row, projected and filtered, for every range set type
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SetElementTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SetElementTranslator.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SetElementTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SetElementTranslator.cs
+@@ -63,6 +63,9 @@
+ 
+         // All is "no element is a counterexample", and false over a NULL set like Any: the NULL test sits
+         // outside the negation, where EF Core cannot turn it into "IS NULL OR".
++        if (source.IsRangeSet && placeholder == SetElementSubquery.ExistsPlaceholder)
++            return generic == SetElements.NoneMethod ? sqlExpressionFactory.Not(call) : call;
++
+         return placeholder == SetElementSubquery.ExistsPlaceholder
+                    ? sqlExpressionFactory.AndAlso(
+                        sqlExpressionFactory.IsNotNull(mapped),

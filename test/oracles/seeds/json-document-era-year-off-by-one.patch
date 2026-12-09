@@ -1,0 +1,16 @@
+Seed: the JSON document reader turns PostgreSQL's era form back into ISO one year off (n BC read as year -n, not 1-n), so a document loads a NodaTime date a year earlier than the server reads it
+Oracles: EraLiteralParityTests, LiteralCorpusProbeTests
+Fails: AYearBeforeOne_InsideAJsonColumn_IsReadByTheCast_AndLoads (loads as another value), and EveryEntryPoint_ReadsTheLiteralAsPostgresReadsIt for every NodaTime date and timestamp range, range set and set (the era document's value, written back, is not what PostgreSQL reads)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/PostgresEra.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/PostgresEra.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/PostgresEra.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/PostgresEra.cs
+@@ -53,7 +53,7 @@
+         => HoldsDates(storeType) && text.Contains(" BC", StringComparison.Ordinal)
+                ? EraDate.Replace(text, static match => string.Create(
+                      CultureInfo.InvariantCulture,
+-                     $"{FormatYear(1 - long.Parse(match.Groups["year"].Value, CultureInfo.InvariantCulture))}-{match.Groups["rest"].Value}"))
++                     $"{FormatYear(0 - long.Parse(match.Groups["year"].Value, CultureInfo.InvariantCulture))}-{match.Groups["rest"].Value}"))
+                : text;
+ 
+     private static string FormatYear(long year)

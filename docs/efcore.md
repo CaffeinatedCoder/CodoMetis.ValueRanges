@@ -743,6 +743,10 @@ Two members depend on every writer storing canonical form:
 `IsEmpty` isn't affected. An array is empty exactly when it has no elements, however many times
 any of them repeats.
 
+Questions you ask of the elements aren't affected either. `b.Tags.Values.Any(t => t.StartsWith("urgent-"))`,
+`All` and `Count` with a lambda read each element once, whatever order the row holds them in, so
+`Count(t => t != "x")` over `{b,a,b}` is 2 in the database as in memory.
+
 `Union`, `Add`, `Intersect` and `Except` don't depend on it either. On every set type they deduplicate and sort whatever the row holds.
 So comparing or counting their result gives the answer memory gives, even over such a row.
 
@@ -828,6 +832,7 @@ value in an API payload:
 | a `YearMonth` range or set (wrapper arity too) | `"[2026-01,2026-06]"`, `["2026-01"]` | month-aligned dates: `"[2026-01-01,2026-06-30]"`, `"{2026-01-01}"` — the cast reads dates |
 | a temporal value | every tick (BCL) or nanosecond (NodaTime) | the store's microsecond, truncated toward 2000-01-01 as Npgsql truncates a parameter |
 | `MinValue` / `MaxValue` of `DateTime`, `DateTimeOffset`, `DateOnly`, and `Instant`, `LocalDate`, `LocalDateTime` extremes | the extreme value | `-infinity` / `infinity`, as Npgsql sends them |
+| a NodaTime date or timestamp in year 0 or earlier | `"[-0005-03-01,2026-01-01]"` | PostgreSQL's era form, `"[0006-03-01 BC,2026-01-01]"` — the cast reads it, and the ISO form fails it |
 
 This text is also a **stored format**. Changing it later would mean migrating stored documents, not
 recompiling. The temporal rule keeps the three copies of a value in agreement:
@@ -1103,15 +1108,19 @@ don't count; see
 | | `CreateFinite`/`CreateUnboundedStart`/`CreateUnboundedEnd` | range constructor functions |
 | | `DateRange.Month`, `Quarter`, `Year` and `IsoWeek` with an argument read from a column | `daterange(first, last, '[]')`, the days from `date_trunc` or `make_date`, and an error where memory throws |
 | | `RangeAgg`, `RangeIntersectAgg`, over ranges or sets | `range_agg`, `range_intersect_agg` |
+| | `Any`, `All`, `Count` and `LongCount` over `Values()` or `Values(step)` on `Int32Range`, `Int64Range`, `DateRange`, `LocalDateRange` and `YearMonthRange`, with or without a lambda, after any `Where` and `Select` | `EXISTS (SELECT 1 FROM generate_series(…))` with your lambda as its filter, `NOT EXISTS` for `All`, and `count` for `Count`; an error for an unbounded range or a step of zero or less, and false (for `Count`, NULL) when the column is NULL |
+| | `Any`, `All`, `Count` and `LongCount` over `Split(step)` on `Int32Range`, `Int64Range`, `DecimalRange`, `DateRange`, `YearMonthRange`, `TimeRange`, `DateTimeRange`, `DateTimeOffsetRange` and `InstantRange`, with or without a lambda, after any `Where` and `Select` | the same subquery, one row per piece, each piece built as memory builds it; an error for an unbounded range or a step of zero or less, and false (for `Count`, NULL) when the column is NULL |
 | a range set (`DateRangeSet`, …) | the same operations over multirange columns, plus `Complement` and `IsContainedBy` | the multirange forms, and `'{(,)}' - x` |
 | | `Gaps()`, `Gaps(window)` | `multirange(range_merge(x)) - x`, `multirange(window) - x` |
 | | `Count` | `(SELECT count(*) FROM unnest(x))`, and NULL for a NULL multirange |
+| | `Any`, `All`, `Count` and `LongCount` over the set's ranges, with or without a lambda, after any `Where` and `Select` | `EXISTS (SELECT 1 FROM unnest(x) …)` with your lambda as its filter, `NOT EXISTS` for `All`, and `count(*)` for `Count`; false (for `Count`, NULL) when the multirange is NULL |
 | | `ToInt32Set()`, `ToInt64Set()`, `ToDateSet()`, `ToLocalDateSet()` and `ToYearMonthSet()` | `generate_series` over each range of `unnest(x)`, sorted, an error for an unbounded range, and NULL for a NULL multirange |
 | Value sets | `Contains`, `Overlaps`, `IsSubsetOf`, `IsSupersetOf`, and the proper variants | `@>`, `&&`, `<@` |
 | | `Count`, `IsEmpty` | `cardinality` |
 | | `Union`, `Add`, `Intersect`, `Except` | `ARRAY(SELECT DISTINCT ON … FROM unnest(…) WITH ORDINALITY …)`, deduplicated and sorted, on text by `convert_to(x, 'UTF8')`; `array_cat` or a plain filter where order and duplicates can't change the answer |
 | | `Remove` | `array_remove` |
 | | `ToRangeSet()` on `Int32Set`, `Int64Set`, `DateSet`, `LocalDateSet` and `YearMonthSet` | `range_agg` over the one-element range of each value, and `'{}'` for the empty set |
+| | `Any`, `All`, `Count` and `LongCount` over `Values`, with or without a lambda, after any `Where` and `Select` | `EXISTS (SELECT 1 FROM unnest(x) …)` with your lambda as its filter, `NOT EXISTS` for `All`, and `count(DISTINCT …)` for `Count`; false (for `Count`, NULL) when the set column is NULL |
 | Both families | `==`/`!=` and `Equals` on a column | `=`, `<>` |
 
 **Runs in memory only.** These compute the right answer in memory. In a predicate they fail
@@ -1120,12 +1129,12 @@ translation, and in the final projection EF runs them in memory instead:
 | Operation | Why it runs in memory |
 |---|---|
 | `Length` on `LocalDateTimeRange` | Not translated. A `LocalDateTimeRange` measures a `Period` in calendar units, which `upper(x) - lower(x)` doesn't give. On every other range type it runs as SQL. |
-| `Values()` and `Values(step)` on a discrete range, `Split` on any range | Not translated. Each returns a sequence, which in SQL would be `generate_series` wrapped in `ARRAY(SELECT …)`. A long range produces one element per step. |
+| `Values()` and `Values(step)` on a discrete range, and `Split` on any range | Not translated on their own. Each returns a sequence, which EF Core would have to read back as an array, with one element per step, so a final `Select` lists it in memory. `Any`, `All` and `Count` over `Values()`, `Values(step)` and `Split(step)` run as SQL. `LocalDateRange.Values(Period)`, `Split` by a function or a `Period` (`LocalDateRange`, `LocalDateTimeRange`), and `Split` on `Float64Range` and `Float32Range` run in memory: a `Period` of months counts from the start, while `generate_series` adds to the previous value, and PostgreSQL has no `generate_series` for floating point, whose boundaries memory rounds one by one. |
 | `Shift`, `Expand` on any range | Not translated. Rebuilding the range from `lower(x) + d` differs from memory unless each case is handled: the empty range becomes `(,)`, `time` wraps at midnight where `TimeRange` throws, and a bound moved past the last date .NET holds throws in memory where PostgreSQL returns a later date. A bound at `infinity` stays there in both. |
 | `LocalDateRange.Month`, `Quarter`, `Year` and `IsoWeek`, and `YearMonthRange.Quarter` and `Year`, with an argument read from a column | Not translated. PostgreSQL has no dates before 4714-11-24 BC, so the month and the year that hold its first day have no start, and the database would fail where memory returns a range. That holds with Npgsql's infinity conversions on or off. Built from values your code passes in, the range is computed in memory and sent as one constant, so comparing a column against a month runs as SQL. On `DateRange` these run as SQL. |
 | `Clamp(value)` on a `DateTimeRange`, with a `DateTime` stored as `timestamp with time zone` | Not translated. Npgsql stores a `DateTime` property as `timestamp with time zone` unless you map it otherwise, and a `DateTimeRange` as a `tsrange`. `GREATEST` and `LEAST` would compare the two through the session's time zone, while memory compares the clock times. Map the property with `HasColumnType("timestamp without time zone")` and `Clamp` runs as SQL. |
 | The value set indexer, `set[0]` | Subscripting reads the stored array, which is canonical only for rows this library wrote ([Rows written by other tools](#rows-written-by-other-tools)). PostgreSQL arrays also start at 1, and an index past the end is `NULL` where memory throws. |
-| `Values` on a value set | It is the loaded array itself. In a query, use the set's own members, such as `Contains` and `Count`. |
+| `Values` on a value set, and any other operator over it | `Values` on its own is the loaded array itself. `First`, `ElementAt`, `Skip` and `Take` would read the stored order, which is sorted only for rows this library wrote. `Sum`, `Min`, `Max` and the rest aren't translated. `Any`, `All` and `Count` over `Values` run as SQL. |
 | The indexer on a range set, `set[0]` | Not translated. It would read the ranges `unnest(x)` returns, but an index past the end is `NULL` there, where memory throws. |
 | `Compare` on `RangeLowerBoundComparer`, a set type's `LowerBoundComparer`, any other `IComparer` of ranges or sets, and any other `Compare(x, y)` over them | EF Core reads every `Compare(x, y)` as the natural order of `x` and `y`, whatever the comparer. In SQL the lower-bound comparer would compare in the range order. What counts is what you compare, not the type the comparer is declared over: an `IComparer<IRange<T>>`, a non-generic `IComparer` and a comparer of value sets run in memory too. So do a `Compare` method on a class that isn't a comparer and a static `Compare`. The query runs the method you called, so a class whose public `Compare` differs from its `IComparer<T>.Compare` gets the public one, as in memory. For the range order in SQL, call `x.CompareTo(y)`. |
 | `From` and `Parse` on any range or set | They build a value in .NET. Given values your code passes in, EF Core runs them before the query and sends the result as a parameter. |
@@ -1133,6 +1142,35 @@ translation, and in the final projection EF runs them in memory instead:
 
 Good to know:
 
+- **A question about a range's values runs in the database.** Write
+  `b.Stay.Values().Any(d => d.DayOfWeek == DayOfWeek.Saturday)`, `Values(7).All(…)` or `Values().Count(…)`
+  on a discrete range column and PostgreSQL walks the range with `generate_series`. The rules for a
+  set's elements hold here too. An unbounded range or a step of zero or less fails the query
+  (`PostgresException`), where memory throws. Over a range your code passes in, EF Core lists the values
+  in memory before the query and sends them as an array.
+- **A question about a range's pieces runs in the database.** Write
+  `b.Opening.Split(TimeSpan.FromMinutes(30)).Count(slot => slot.Overlaps(lunch))`, `Split(7).Any(…)` or
+  `Split(1m).All(…)` on a range column and PostgreSQL cuts the range with `generate_series`. Each piece
+  is the one memory cuts: the first keeps the range's start, the last keeps its end, and the boundaries
+  count from the start. The rules for a set's elements hold here too. An unbounded range or a step of
+  zero or less fails the query (`PostgresException`), where memory throws. So do two cases memory
+  answers: a `TimeSpan` or `Duration` step that isn't a whole number of microseconds, which PostgreSQL
+  can't hold, and an `InstantRange` from `-infinity`, whose first pieces are before PostgreSQL's first
+  timestamp. A `DecimalRange` whose boundaries `decimal` can't hold exactly fails too, where memory
+  rounds them. Over a range your code passes in, EF Core cuts it in memory before the query.
+- **A question about a range set's ranges runs in the database too.** Write
+  `b.Slots.Any(r => r.Overlaps(window))`, `All(…)` or `Count(…)` on a range set column and PostgreSQL
+  answers it over `unnest(x)`, one range at a time, in the order memory holds them. The same rules
+  hold as for a value set: the lambda runs as SQL or the query throws (`InvalidOperationException`),
+  `ToArray()` before the operator runs it in memory, and a NULL column answers `false`, or `null` to
+  `Count`.
+- **A question about a value set's elements runs in the database, lambda and all.** Write
+  `b.Tags.Values.Any(t => t.StartsWith("urgent-"))`, `Values.All(…)` or `Values.Count(…)` and the
+  query asks PostgreSQL for each row. The lambda runs as SQL too, so it can use anything else that
+  runs as SQL, another column or a question about another set included. If part of the lambda can't
+  run as SQL, the query throws (`InvalidOperationException`), even in a final `Select`. To run that
+  question in memory, write `Values.ToArray()` before the operator. A NULL set column answers
+  `false` to `Any` and `All`, and `null` to `Count`, as it does for `Contains`.
 - **`Length` on `Int32Range` and `Int64Range` counts in the database as it does in memory.** `[1,10]`
   measures 10, the empty range 0, and a range unbounded on either side `null`. An `Int64Range` whose
   count is larger than `long.MaxValue` measures `null` too, so you can filter and sort by `Length`.

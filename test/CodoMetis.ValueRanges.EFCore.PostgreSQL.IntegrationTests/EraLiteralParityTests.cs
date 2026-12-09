@@ -81,6 +81,110 @@ public sealed class EraLiteralParityTests
         Assert.AreEqual(0, failures.Count, $"{name}:" + Environment.NewLine + string.Join(Environment.NewLine, failures));
     }
 
+    /// <summary>
+    /// The same years inside a JSON column (#712). A query casts the document's text to the column type, so
+    /// the document holds PostgreSQL's era form, which the cast reads; with the ISO text, the cast raised
+    /// <c>22007</c> or <c>22008</c> on every row, so one old date failed every query over the table, a
+    /// filter on an unrelated date included. The row also loads back equal.
+    /// </summary>
+    [TestMethod]
+    public async Task AYearBeforeOne_InsideAJsonColumn_IsReadByTheCast_AndLoads()
+    {
+        ContainerLifecycle.RequireDatabase();
+
+        var failures = new List<string>();
+        for (var index = 0; index < Years.Length; index++)
+        {
+            var year = Years[index];
+            var id   = FirstId + 200 + index;
+            var doc  = new JsonDocument
+            {
+                NodaPeriod    = LocalDateRange.CreateFinite(Day(year), Day(year).PlusDays(20)),
+                NodaWall      = LocalDateTimeRange.CreateFinite(Clock(year), Clock(year).PlusDays(20)),
+                NodaWindow    = InstantRange.CreateFinite(Moment(year), Moment(year) + Duration.FromDays(20)),
+                Billing       = YearMonthRange.CreateFinite(Month(year), Month(year).PlusMonths(1)),
+                BillingBlocks = YearMonthRangeSet.From([YearMonthRange.CreateFinite(Month(year), Month(year).PlusMonths(1))]),
+                NodaDays      = LocalDateSet.From([Day(year), new LocalDate(2026, 1, 1)]),
+                NodaStamps    = InstantSet.From([Moment(year)]),
+                Months        = YearMonthSet.From([Month(year)]),
+                WrappedMonths = YearMonthSet<BillingMonth>.From([new BillingMonth(Month(year))]),
+            };
+
+            await using (var write = new IntegrationDbContext())
+            {
+                await write.JsonDocuments.Where(r => r.Id == id).ExecuteDeleteAsync();
+                write.JsonDocuments.Add(new JsonDocumentRow { Id = id, Doc = doc });
+                await write.SaveChangesAsync();
+            }
+
+            var day = Day(year).PlusDays(3); var clock = Clock(year).PlusHours(5); var moment = Moment(year) + Duration.FromHours(5);
+            var month = Month(year); var first = Day(year); var stamp = Moment(year); var period = doc.NodaPeriod;
+            var unrelated = new LocalDate(2025, 1, 1);
+            Expression<Func<JsonDocumentRow, bool>>[] found =
+            [
+                r => r.Doc.NodaPeriod.Contains(day), r => r.Doc.NodaPeriod == period, r => r.Doc.NodaWall.Contains(clock),
+                r => r.Doc.NodaWindow.Contains(moment), r => r.Doc.Billing.Contains(month), r => r.Doc.BillingBlocks.Contains(month),
+                r => r.Doc.NodaDays.Contains(first), r => r.Doc.NodaStamps.Contains(stamp), r => r.Doc.Months.Contains(month),
+            ];
+
+            await using var read = new IntegrationDbContext();
+            for (var check = 0; check < found.Length; check++)
+                failures.Add(await Count(read, id, found[check], 1, $"year {year}, check {check}"));
+            failures.Add(await Count(read, id, r => r.Doc.NodaPeriod.Contains(unrelated), 0, $"year {year}, an unrelated date"));
+
+            try
+            {
+                var loaded = (await read.JsonDocuments.AsNoTracking().SingleAsync(r => r.Id == id)).Doc;
+                if (loaded.NodaPeriod != doc.NodaPeriod || loaded.NodaWall != doc.NodaWall || loaded.NodaWindow != doc.NodaWindow
+                 || loaded.Billing != doc.Billing || loaded.BillingBlocks != doc.BillingBlocks || loaded.NodaDays != doc.NodaDays
+                 || loaded.NodaStamps != doc.NodaStamps || loaded.Months != doc.Months || loaded.WrappedMonths != doc.WrappedMonths)
+                    failures.Add($"year {year}: the document loads as another value");
+            }
+            catch (Exception exception)
+            {
+                failures.Add($"year {year}, load: {exception.GetType().Name}: {exception.Message.Split('\n')[0]}");
+            }
+        }
+
+        failures.RemoveAll(f => f.Length == 0);
+        Assert.AreEqual(0, failures.Count, string.Join(Environment.NewLine, failures));
+    }
+
+    /// <summary>A document written before #712 holds the ISO text, <c>-0005-03-01</c>; it still loads.</summary>
+    [TestMethod]
+    public async Task ADocumentWithTheIsoText_StillLoads()
+    {
+        ContainerLifecycle.RequireDatabase();
+
+        const int id = FirstId + 250; // 62_850, written into the UPDATE below
+        await using (var write = new IntegrationDbContext())
+        {
+            await write.JsonDocuments.Where(r => r.Id == id).ExecuteDeleteAsync();
+            write.JsonDocuments.Add(new JsonDocumentRow { Id = id });
+            await write.SaveChangesAsync();
+            await write.Database.ExecuteSqlRawAsync(
+                "UPDATE \"JsonDocuments\" SET \"Doc\" = jsonb_set(jsonb_set(\"Doc\", '{{NodaPeriod}}', '\"[-0005-03-01,2026-01-01]\"'), '{{NodaDays}}', '\"{{-0005-03-01,0000-01-01}}\"') WHERE \"Id\" = 62850");
+        }
+
+        await using var read = new IntegrationDbContext();
+        var loaded = (await read.JsonDocuments.AsNoTracking().SingleAsync(r => r.Id == id)).Doc;
+        Assert.AreEqual(LocalDateRange.CreateFinite(new LocalDate(-5, 3, 1), new LocalDate(2026, 1, 1)), loaded.NodaPeriod);
+        Assert.AreEqual(LocalDateSet.From([new LocalDate(-5, 3, 1), new LocalDate(0, 1, 1)]), loaded.NodaDays);
+    }
+
+    private static async Task<string> Count(IntegrationDbContext read, int id, Expression<Func<JsonDocumentRow, bool>> predicate, int expected, string what)
+    {
+        try
+        {
+            var count = await read.JsonDocuments.Where(r => r.Id == id).CountAsync(predicate);
+            return count == expected ? "" : $"{what}: {count} rows, expected {expected}";
+        }
+        catch (Exception exception)
+        {
+            return $"{what}: {exception.GetType().Name}: {exception.Message.Split('\n')[0]}";
+        }
+    }
+
     private static List<(string What, Expression<Func<Reservation, bool>> Predicate)> Checks(int type, int year, Reservation row)
     {
         switch (type)

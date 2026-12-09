@@ -16,9 +16,10 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
 /// converts itself, found its row.
 /// </para>
 /// <para>
-/// Only SQL literals are rewritten. A JSON document keeps the ISO text, because this library reads
-/// it back with its own strict parser. The BCL date types start at year 1, so their text never
-/// matches.
+/// SQL literals and the text inside a JSON document are both written this way, because a query
+/// casts the document's text to the column type (#712). <see cref="Iso"/> turns the era form back into
+/// ISO text before this library parses a document. The BCL date types start at year 1, so their text
+/// never matches.
 /// </para>
 /// </remarks>
 internal static class PostgresEra
@@ -43,6 +44,21 @@ internal static class PostgresEra
     internal static string Literal(string text, string storeType)
         => HoldsDates(storeType) ? IsoDate.Replace(text, static match => Era(match)) : text;
 
+    /// <summary>
+    /// <paramref name="text"/> with every date or timestamp in PostgreSQL's era form back in ISO text,
+    /// when <paramref name="storeType"/> holds dates; otherwise <paramref name="text"/>. The inverse of
+    /// <see cref="Literal"/>; ISO text passes unchanged.
+    /// </summary>
+    internal static string Iso(string text, string storeType)
+        => HoldsDates(storeType) && text.Contains(" BC", StringComparison.Ordinal)
+               ? EraDate.Replace(text, static match => string.Create(
+                     CultureInfo.InvariantCulture,
+                     $"{FormatYear(1 - long.Parse(match.Groups["year"].Value, CultureInfo.InvariantCulture))}-{match.Groups["rest"].Value}"))
+               : text;
+
+    private static string FormatYear(long year)
+        => year < 0 ? "-" + (-year).ToString("D4", CultureInfo.InvariantCulture) : year.ToString("D4", CultureInfo.InvariantCulture);
+
     private static string Era(Match match)
     {
         var year = long.Parse(match.Groups["year"].Value, CultureInfo.InvariantCulture);
@@ -56,5 +72,8 @@ internal static class PostgresEra
 
     // A year of four digits or more with its sign, then month, day, and the time and offset when
     // there are any; not part of a longer number or of a time (the lookbehind), and whole.
+    // A date or timestamp as Era writes it: an unsigned year, the rest as IsoDate matched it, then " BC".
+    private static readonly Regex EraDate = new(@"(?<![\d:.-])(?<year>\d{4,})-(?<rest>\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)?(?:Z|[+-]\d{2}(?::?\d{2}){0,2})?) BC", RegexOptions.CultureInvariant);
+
     private static readonly Regex IsoDate = new(@"(?<![\d:.])(?<sign>-?)(?<year>\d{4,})-(?<rest>\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)?(?:Z|[+-]\d{2}(?::?\d{2}){0,2})?)(?![\d:])", RegexOptions.CultureInvariant);
 }
