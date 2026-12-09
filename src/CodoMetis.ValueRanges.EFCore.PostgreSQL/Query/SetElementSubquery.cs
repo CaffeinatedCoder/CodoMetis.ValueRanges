@@ -13,7 +13,7 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// <summary>
 /// Builds a question asked of a set's elements on the final SQL tree (#95):
 /// <c>EXISTS (SELECT 1 FROM unnest(x) AS veN(x) WHERE veN.x IS NOT NULL AND predicate)</c> and
-/// <c>(SELECT count(DISTINCT veN.x)::integer FROM unnest(x) AS veN(x) WHERE …)</c>.
+/// <c>(SELECT count(DISTINCT veN.x)::integer FROM unnest(x) AS veN(x) WHERE …)</c>, without the cast for <c>LongCount</c>.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -121,13 +121,15 @@ internal static class SetElementSubquery
 
             // count(DISTINCT …) where two rows can read as one element: repeats another tool wrote in an array,
             // or a date series' sentinel beside the extreme it stands for.
+            // count is a bigint: LongCount reads it as it is, and Count as an integer (#739).
+            var counted = sqlExpressionFactory.Function(
+                "count", [Counted(element, folds)], nullable: false,
+                argumentsPropagateNullability: [false], typeof(long), placeholder.Type == typeof(long) ? placeholder.TypeMapping : null);
             SqlExpression projection = placeholder.Name == ExistsPlaceholder
                 ? new SqlConstantExpression(1, typeMappingSource.FindMapping(typeof(int)))
-                : sqlExpressionFactory.Convert(
-                    sqlExpressionFactory.Function(
-                        "count", [Counted(element, folds)], nullable: false,
-                        argumentsPropagateNullability: [false], typeof(long)),
-                    typeof(int), placeholder.TypeMapping);
+                : placeholder.Type == typeof(long)
+                    ? counted
+                    : sqlExpressionFactory.Convert(counted, typeof(int), placeholder.TypeMapping);
 
             var select = new SelectExpression(
                 alias: null,
