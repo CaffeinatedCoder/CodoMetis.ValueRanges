@@ -1,3 +1,4 @@
+#!/usr/bin/env dotnet
 #:property PublishAot=false
 // The release step for changelog fragments (#525, CONTRIBUTING.md#changelog). Never run in CI;
 // ChangelogConventionTests and ChangelogFragmentTests join the fragments in memory on every run.
