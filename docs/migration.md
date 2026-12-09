@@ -1023,7 +1023,8 @@ await db.Bookings.Where(b => b.Id == id)
     .ExecuteUpdateAsync(s => s.SetProperty(b => b.Period, period));   // 11.0.0: throws, the row is unchanged
 ```
 
-`ExecuteUpdate` checks a value you pass or inline with `EF.Constant`. A value it computes in SQL from
+`ExecuteUpdate` checks a value you pass or inline with `EF.Constant`, also for a property inside a JSON
+column and behind a condition (`r => r.Id > 0 ? period : r.Period`). A value it computes in SQL from
 other columns, such as `DateRange.CreateFinite(b.From, b.To, true, true)`, can't be checked before it
 runs, so build that one with an exclusive end.
 
