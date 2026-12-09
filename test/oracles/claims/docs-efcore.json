@@ -1386,5 +1386,23 @@
     "heldBy": [
       "CompiledModelJsonTests"
     ]
+  },
+  {
+    "id": "E99-json-document-era-form-before-year-1",
+    "source": "docs/efcore.md#put-a-range-or-set-inside-a-json-column",
+    "quote": "PostgreSQL's era form, `\"[0006-03-01 BC,2026-01-01]\"` — the cast reads it, and the ISO form fails it",
+    "claim": "A NodaTime range, range set or value set (YearMonth types and wrapper arity included) inside a JSON column with a date or timestamp in year 0, -1 or 4714 BC is written in PostgreSQL's era form: Contains and == inside the document each find the row, a filter on an unrelated date finds none instead of raising 22007/22008, the row loads equal, and a document holding the ISO text written before still loads.",
+    "oracle": "differential",
+    "surfaces": [
+      "LocalDateRange.CreateFinite",
+      "LocalDateTimeRange.CreateFinite",
+      "InstantRange.CreateFinite",
+      "LocalDateSet.From",
+      "InstantSet.From",
+      "YearMonthRange.CreateFinite"
+    ],
+    "heldBy": [
+      "EraLiteralParityTests"
+    ]
   }
 ]

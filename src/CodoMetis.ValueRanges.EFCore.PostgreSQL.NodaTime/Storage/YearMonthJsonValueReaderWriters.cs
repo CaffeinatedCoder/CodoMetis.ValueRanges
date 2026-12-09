@@ -38,11 +38,11 @@ public sealed class YearMonthRangeJsonValueReaderWriter : JsonValueReaderWriter<
 
     /// <inheritdoc />
     public override YearMonthRange FromJsonTyped(ref Utf8JsonReaderManager manager, object? existingObject = null)
-        => LocalDateRange.Parse(manager.CurrentReader.GetString()!, CultureInfo.InvariantCulture).ToYearMonthRange();
+        => StoreText<LocalDateRange>.ParseDocument(manager.CurrentReader.GetString()!).ToYearMonthRange();
 
     /// <inheritdoc />
     public override void ToJsonTyped(Utf8JsonWriter writer, YearMonthRange value)
-        => writer.WriteStringValue(StoreText<LocalDateRange>.Format(YearMonthRangeConversion.DateForm(value)));
+        => writer.WriteStringValue(StoreText<LocalDateRange>.FormatDocument(YearMonthRangeConversion.DateForm(value)));
 
     /// <inheritdoc />
     public override Expression ConstructorExpression => Expression.Property(null, InstanceProperty);
@@ -67,12 +67,12 @@ public sealed class YearMonthRangeSetJsonValueReaderWriter : JsonValueReaderWrit
     /// <inheritdoc />
     public override RangeSet<YearMonthRange, YearMonth> FromJsonTyped(ref Utf8JsonReaderManager manager, object? existingObject = null)
         => RangeSet<YearMonthRange, YearMonth>.From(
-               RangeSet<LocalDateRange, LocalDate>.Parse(manager.CurrentReader.GetString()!, CultureInfo.InvariantCulture)
+               StoreText<RangeSet<LocalDateRange, LocalDate>>.ParseDocument(manager.CurrentReader.GetString()!)
                                                   .Select(range => range.ToYearMonthRange()));
 
     /// <inheritdoc />
     public override void ToJsonTyped(Utf8JsonWriter writer, RangeSet<YearMonthRange, YearMonth> value)
-        => writer.WriteStringValue(StoreText<RangeSet<LocalDateRange, LocalDate>>.Format(YearMonthRangeConversion.DateForm(value)));
+        => writer.WriteStringValue(StoreText<RangeSet<LocalDateRange, LocalDate>>.FormatDocument(YearMonthRangeConversion.DateForm(value)));
 
     /// <inheritdoc />
     public override Expression ConstructorExpression => Expression.Property(null, InstanceProperty);
@@ -97,13 +97,13 @@ public sealed class YearMonthSetJsonValueReaderWriter : JsonValueReaderWriter<Ye
     /// <inheritdoc />
     public override YearMonthSet FromJsonTyped(ref Utf8JsonReaderManager manager, object? existingObject = null)
         => YearMonthSet.From(
-               LocalDateSet.Parse(manager.CurrentReader.GetString()!, CultureInfo.InvariantCulture)
+               StoreText<LocalDateSet>.ParseDocument(manager.CurrentReader.GetString()!)
                            .Values.Select(YearMonthSetTypeDefinition.FromPrimitive));
 
     /// <inheritdoc />
     public override void ToJsonTyped(Utf8JsonWriter writer, YearMonthSet value)
         => writer.WriteStringValue(
-               StoreText<LocalDateSet>.Format(LocalDateSet.From(value.Values.Select(YearMonthSetTypeDefinition.ToPrimitive))));
+               StoreText<LocalDateSet>.FormatDocument(LocalDateSet.From(value.Values.Select(YearMonthSetTypeDefinition.ToPrimitive))));
 
     /// <inheritdoc />
     public override Expression ConstructorExpression => Expression.Property(null, InstanceProperty);
