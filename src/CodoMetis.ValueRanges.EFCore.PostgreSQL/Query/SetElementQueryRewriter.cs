@@ -18,7 +18,7 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// <list type="bullet">
 ///   <item><c>Any(p)</c> → <see cref="SetElements.Exists{TSet}"/> with <c>p</c>'s body;</item>
 ///   <item><c>All(p)</c> → <see cref="SetElements.None{TSet}"/> with <c>!p</c>;</item>
-///   <item><c>Count(p)</c> and <c>LongCount(p)</c> → <see cref="SetElements.Count{TSet}"/>;</item>
+///   <item><c>Count(p)</c> → <see cref="SetElements.Count{TSet}"/>, and <c>LongCount(p)</c> → <see cref="SetElements.LongCount{TSet}"/>;</item>
 ///   <item>any number of <c>Where</c> and <c>Select</c> before them, folded in: a <c>Where</c> adds its
 ///   predicate, a <c>Select</c> replaces the element with its projection.</item>
 /// </list>
@@ -98,6 +98,7 @@ internal sealed class SetElementQueryRewriter : ExpressionVisitor
             var exists = SetElements.ExistsMethod.MakeGenericMethod(set.Type);
             var none   = SetElements.NoneMethod.MakeGenericMethod(set.Type);
             var count  = SetElements.CountMethod.MakeGenericMethod(set.Type);
+            var longCount = SetElements.LongCountMethod.MakeGenericMethod(set.Type);
             var level  = Expression.Constant(depth);
 
             return terminal.Method.Name switch
@@ -105,7 +106,7 @@ internal sealed class SetElementQueryRewriter : ExpressionVisitor
                        "Any"       => Expression.Call(exists, receiver, level, Where(predicate)),
                        "All"       => Expression.Call(none, receiver, level, Where(Expression.Not(predicate!))),
                        "Count"     => Expression.Call(count, receiver, level, Where(predicate)),
-                       "LongCount" => Expression.Convert(Expression.Call(count, receiver, level, Where(predicate)), typeof(long)),
+                       "LongCount" => Expression.Call(longCount, receiver, level, Where(predicate)),
                        _           => null
                    };
         }

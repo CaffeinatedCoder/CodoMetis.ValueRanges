@@ -97,11 +97,90 @@ public sealed class RangeSplitQuestionParityTests
     /// </summary>
     private const string DstDatabase = "valueranges_split_questions_dst";
 
+    /// <summary>The first-value test's own database, for the same reason as <see cref="DstDatabase"/>.</summary>
+    private const string FirstValueDatabase = "valueranges_split_questions_first_value";
+
+    /// <summary>The decimal boundary tests' own database, for the same reason as <see cref="DstDatabase"/>.</summary>
+    private const string DecimalDatabase = "valueranges_split_questions_decimal";
+
     [ClassInitialize]
     public static async Task CreateDatabase(TestContext _)
     {
         await QuestionDbContext.EnsureDatabase(Database);
         await QuestionDbContext.EnsureDatabase(DstDatabase);
+        await QuestionDbContext.EnsureDatabase(FirstValueDatabase);
+        await QuestionDbContext.EnsureDatabase(DecimalDatabase);
+    }
+
+    /// <summary>
+    /// A range of the first value alone, <c>[DateTime.MinValue, DateTime.MinValue]</c>, is stored <c>[-infinity,-infinity]</c>:
+    /// both ends read as memory's first value, and memory cuts one piece, the range itself (#742).
+    /// </summary>
+    [TestMethod]
+    public async Task ARangeOfTheFirstValueAlone_IsOnePiece()
+    {
+        ContainerLifecycle.RequireDatabase();
+
+        var local  = DateTimeRange.CreateFinite(DateTime.MinValue, DateTime.MinValue, endInclusive: true);
+        var offset = DateTimeOffsetRange.CreateFinite(DateTimeOffset.MinValue, DateTimeOffset.MinValue, endInclusive: true);
+        await using (var write = new QuestionDbContext(FirstValueDatabase))
+        {
+            write.Add(new QuestionRow<DateTimeRange> { Id = 1, Value = local });
+            write.Add(new QuestionRow<DateTimeOffsetRange> { Id = 1, Value = offset });
+            await write.SaveChangesAsync();
+        }
+
+        await using var db   = new QuestionDbContext(FirstValueDatabase);
+        var hour             = TimeSpan.FromHours(1);
+        var (localPiece, offsetPiece) = (local.Split(hour).Single(), offset.Split(hour).Single());
+
+        Assert.AreEqual(1, await db.Set<QuestionRow<DateTimeRange>>().Select(r => r.Value!.Split(hour).Count()).SingleAsync(), "DateTimeRange: Count");
+        Assert.IsTrue(await db.Set<QuestionRow<DateTimeRange>>().Select(r => r.Value!.Split(hour).Any(p => p == localPiece)).SingleAsync(), "DateTimeRange: the piece");
+        Assert.AreEqual(1, await db.Set<QuestionRow<DateTimeOffsetRange>>().Select(r => r.Value!.Split(hour).Count()).SingleAsync(), "DateTimeOffsetRange: Count");
+        Assert.IsTrue(await db.Set<QuestionRow<DateTimeOffsetRange>>().Select(r => r.Value!.Split(hour).Any(p => p == offsetPiece)).SingleAsync(), "DateTimeOffsetRange: the piece");
+    }
+
+    /// <summary>
+    /// A step that lands exactly on a decimal range's end computes the end in a value <see cref="decimal"/> holds, and
+    /// memory answers with the range as one piece: the database answers too, though the end at the step's scale is past
+    /// what <see cref="decimal"/> holds (#744). A product <c>n × step</c> that <see cref="decimal"/> rounds still raises, and one
+    /// that overflows, after which memory adds the step to the boundary before, answers.
+    /// </summary>
+    [TestMethod]
+    public async Task ADecimalStep_ThatLandsOnTheEnd_AnswersAsInMemory_AndOneMemoryRounds_Raises()
+    {
+        ContainerLifecycle.RequireDatabase();
+
+        var lands  = DecimalRange.CreateFinite(4000000000000000000000000000.5m, 8000000000000000000000000001m);
+        var rounds = DecimalRange.CreateFinite(-7000000000000000000000000000m, 7000000000000000000000000000m);
+        await using (var write = new QuestionDbContext(DecimalDatabase))
+        {
+            write.AddRange(
+                new QuestionRow<DecimalRange> { Id = 1, Value = lands }, new QuestionRow<DecimalRange> { Id = 2, Value = rounds },
+                new QuestionRow<DecimalRange> { Id = 3, Value = DecimalRange.CreateFinite(decimal.MinValue, decimal.MaxValue) });
+            await write.SaveChangesAsync();
+        }
+
+        await using var db = new QuestionDbContext(DecimalDatabase);
+        var rows = db.Set<QuestionRow<DecimalRange>>();
+
+        const decimal landing = 4000000000000000000000000000.5m;
+        var pieces = lands.Split(landing).ToArray();
+        Assert.HasCount(1, pieces, "memory cuts the range as one piece");
+        Assert.AreEqual(1, await rows.Where(r => r.Id == 1).Select(r => r.Value!.Split(landing).Count()).SingleAsync());
+        Assert.IsTrue(await rows.Where(r => r.Id == 1).Select(r => r.Value!.Split(landing).Any(p => p == pieces[0])).SingleAsync());
+
+        // 3 × step is 10500000000000000000000000001.5, which decimal rounds to …02: memory's third boundary is not the one
+        // numeric computes, so the database refuses the range.
+        const decimal rounding = 3500000000000000000000000000.5m;
+        Assert.AreEqual(3500000000000000000000000002m, ((DecimalRange.Finite)rounds.Split(rounding).ElementAt(3)).Start, "memory rounds the third boundary");
+        var raised = await Assert.ThrowsAsync<PostgresException>(() => rows.Where(r => r.Id == 2).Select(r => r.Value!.Split(rounding).Count()).SingleAsync());
+        StringAssert.Contains(raised.MessageText, "decimal cannot hold its boundaries exactly");
+
+        // A whole-number step's products never round: one past decimal.MaxValue overflows, and memory adds the step to the
+        // boundary before, exactly. The database answers too.
+        var whole = DecimalRange.CreateFinite(decimal.MinValue, decimal.MaxValue);
+        Assert.AreEqual(whole.Split(1e28m).Count(), await rows.Where(r => r.Id == 3).Select(r => r.Value!.Split(1e28m).Count()).SingleAsync());
     }
 
     [TestMethod]

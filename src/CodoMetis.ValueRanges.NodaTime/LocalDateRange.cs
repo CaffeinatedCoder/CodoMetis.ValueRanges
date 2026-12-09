@@ -53,6 +53,10 @@ public closed partial record LocalDateRange
     private static LocalDate ToIso(LocalDate value)
         => value.Calendar == CalendarSystem.Iso ? value : value.WithCalendar(CalendarSystem.Iso);
 
+    // An element is read as its ISO day, as a bound is: the bounds are ISO, and NodaTime refuses to compare values in
+    // two calendars (#767).
+    LocalDate IRange<LocalDate>.NormalizeElement(LocalDate value) => ToIso(value);
+
     /// <summary>
     /// Represents an empty <see cref="LocalDateRange"/> that contains no values.
     /// </summary>
@@ -257,7 +261,7 @@ public closed partial record LocalDateRange
         LocalDate end,
         bool      startInclusive = true,
         bool      endInclusive   = true
-    ) => StrictFinite.Create<LocalDateRange, LocalDate>(start, end, startInclusive, endInclusive);
+    ) => StrictFinite.Create<LocalDateRange, LocalDate>(ToIso(start), ToIso(end), startInclusive, endInclusive);
 
     /// <inheritdoc />
     public static bool IsDiscrete => true;

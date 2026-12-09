@@ -198,27 +198,50 @@ internal static class RangeSplit
                     Raise("Cannot split the range ('", "') in the database: its first pieces are before PostgreSQL's first timestamp.")));
 
             // Memory reads -infinity as its first value and infinity as its last, which a boundary of whole microseconds
-            // is before exactly when it is before 10000-01-01.
-            var end = Literal("10000-01-01 00:00:00");
-            start = new CaseExpression(
-                [new CaseWhenClause(Is(lower, "-infinity"), Literal("0001-01-01 00:00:00")), new CaseWhenClause(Is(lower, "infinity"), end)], lower);
-            stop = new CaseExpression([new CaseWhenClause(Is(upper, "infinity"), end)], upper);
+            // is before exactly when it is before 10000-01-01. Both bounds read so: [-infinity,-infinity] is the first value
+            // alone, one piece, where a stop left at -infinity is before the start, and the series empty (#742).
+            var (firstValue, end) = (Literal("0001-01-01 00:00:00"), Literal("10000-01-01 00:00:00"));
+            SqlExpression OnTimeline(SqlExpression bound)
+                => new CaseExpression([new CaseWhenClause(Is(bound, "-infinity"), firstValue), new CaseWhenClause(Is(bound, "infinity"), end)], bound);
+            (start, stop) = (OnTimeline(lower), OnTimeline(upper));
         }
         else if (range.SplitStep is null)
         {
-            // A decimal: numeric steps exactly, where decimal rounds a boundary it cannot hold in 96 bits at the scale of
+            // A decimal: numeric steps exactly, where decimal rounds a value it cannot hold in 96 bits at the scale of
             // the start and the step, trailing zeros aside (min_scale: EF Core writes 1m as 1.0, which decimal adds
-            // without loss). Every boundary is between the bounds, so it holds them all when it holds the larger.
-            var numeric = sql.Mapping(typeof(decimal), "numeric");
-            var scale   = sql.Function("GREATEST", [sql.Function("min_scale", [lower], typeof(int), sql.Mapping(typeof(int), "integer")), sql.Function("min_scale", [step], typeof(int), sql.Mapping(typeof(int), "integer"))], typeof(int), sql.Mapping(typeof(int), "integer"));
-            var largest = sql.Function("GREATEST", [sql.Function("abs", [lower], typeof(decimal), numeric), sql.Function("abs", [upper], typeof(decimal), numeric)], typeof(decimal), numeric);
+            // without loss). Memory computes boundary n as Start + n × step, so it holds them all when it holds the start,
+            // the last boundary that starts a piece, and each product. The end itself is not a boundary: a step that lands
+            // on it computes it in a value decimal holds (#744). A product has the step's scale and is at most the distance
+            // to the end; decimal rounds one too wide for its scale, and one too large overflows, where memory adds the step
+            // to the boundary before, exactly. So a whole-number step's products never round.
+            var numeric   = sql.Mapping(typeof(decimal), "numeric");
+            var integer   = sql.Mapping(typeof(int), "integer");
+            var stepScale = sql.Function("min_scale", [step], typeof(int), integer);
+            var scale     = sql.Function("GREATEST", [sql.Function("min_scale", [lower], typeof(int), integer), stepScale], typeof(int), integer);
+            var distance  = new SqlBinaryExpression(ExpressionType.Subtract, upper, lower, typeof(decimal), numeric);
+            var remainder = sql.Function("mod", [distance, step], typeof(decimal), numeric);
+            var last      = sql.Function(
+                "GREATEST",
+                [
+                    lower,
+                    new SqlBinaryExpression(
+                        ExpressionType.Subtract, upper,
+                        new CaseExpression([new CaseWhenClause(sql.Compare(ExpressionType.Equal, remainder, sql.Number(0m)), step)], remainder),
+                        typeof(decimal), numeric)
+                ],
+                typeof(decimal), numeric);
+            var largest = sql.Function(
+                "GREATEST", [sql.Function("abs", [lower], typeof(decimal), numeric), sql.Function("abs", [last], typeof(decimal), numeric)], typeof(decimal), numeric);
+            SqlExpression TooWide(SqlExpression value, SqlExpression atScale) => sql.Compare(
+                ExpressionType.GreaterThanOrEqual,
+                new SqlBinaryExpression(ExpressionType.Multiply, value, sql.Function("power", [sql.Number(10m), sql.Cast(atScale, typeof(decimal), "numeric")], typeof(decimal), numeric), typeof(decimal), numeric),
+                new SqlFragmentExpression(DecimalLimit, typeof(object), null));
             raises.Add(new CaseWhenClause(
                 sql.Or(
-                    sql.Compare(ExpressionType.GreaterThan, scale, new SqlConstantExpression(28, sql.Mapping(typeof(int), "integer"))),
-                    sql.Compare(
-                        ExpressionType.GreaterThanOrEqual,
-                        new SqlBinaryExpression(ExpressionType.Multiply, largest, sql.Function("power", [sql.Number(10m), sql.Cast(scale, typeof(decimal), "numeric")], typeof(decimal), numeric), typeof(decimal), numeric),
-                        new SqlFragmentExpression(DecimalLimit, typeof(object), null))),
+                    sql.Or(sql.Compare(ExpressionType.GreaterThan, scale, new SqlConstantExpression(28, integer)), TooWide(largest, scale)),
+                    new SqlBinaryExpression(
+                        ExpressionType.AndAlso, sql.Compare(ExpressionType.GreaterThan, stepScale, new SqlConstantExpression(0, integer)), TooWide(distance, stepScale),
+                        typeof(bool), sql.Bool)),
                 Raise("Cannot split the range ('", "') in the database: decimal cannot hold its boundaries exactly, and rounds them.")));
         }
 

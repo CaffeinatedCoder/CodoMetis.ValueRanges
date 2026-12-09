@@ -1,0 +1,17 @@
+Seed: a lone null test of ToDateSet() and its siblings reads the range set instead of building the array, so an unbounded range answers where memory throws (#736)
+Oracles: ValueBridgeParityTests
+Fails: AnUnboundedRange_Raises_AsMemoryThrows and ARangeFromNodaTimesFirstDateOrMonth_Raises, "<range set> <literal>: MaybeRanges != null" for every type
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+index a782467..9e0394d 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+@@ -571,7 +571,7 @@ internal static class ValueSetSqlGuard
+                 // multirange exactly when its set is. A bridged array is NULL exactly when its range set is too, but
+                 // building it raises for an unbounded range, as memory throws, so a lone test builds it (#736).
+                 case SqlUnaryExpression { OperatorType: ExpressionType.Equal or ExpressionType.NotEqual } nullTest:
+-                    return nullTest.Update(Multiset(BridgedSet(nullTest.Operand, raising: false) ?? nullTest.Operand));
++                    return nullTest.Update(Multiset(BridgedSet(nullTest.Operand, raising: true) ?? nullTest.Operand));
+ 
+                 // Beside an operand that builds the same bridged array, its null test reads the range set: the
+                 // other operand raises where the bridge would, so the array is built once per row (#736).

@@ -639,7 +639,7 @@
     "class": "ValueBridgeParityTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
     "kind": "differential",
-    "against": "memory's ToInt32Set(), ToInt64Set(), ToDateSet(), ToLocalDateSet() and ToYearMonthSet() over every subset of four ranges holding runs, single values and the values at and next to the domain's ends: the bridge projected and loaded, compared by the server with the set memory computed and EF Core stored, asked for each bound and its neighbours, over a nullable column, and stored by ExecuteUpdate; an unbounded range and a NodaTime range from -infinity raise; ranges another tool wrote bridge to what memory loads",
+    "against": "memory's ToInt32Set(), ToInt64Set(), ToDateSet(), ToLocalDateSet() and ToYearMonthSet() over every subset of four ranges holding runs, single values and the values at and next to the domain's ends: the bridge projected and loaded, compared by the server with the set memory computed and EF Core stored, asked for each bound and its neighbours, over a nullable column, and stored by ExecuteUpdate; an unbounded range and a NodaTime range from -infinity raise, also under a null test over a nullable column, alone or in an AND or OR chain; ranges another tool wrote bridge to what memory loads",
     "needs": [
       "docker"
     ]
