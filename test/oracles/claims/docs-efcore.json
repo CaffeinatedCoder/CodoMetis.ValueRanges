@@ -1691,6 +1691,20 @@
     ]
   },
   {
+    "id": "E99-range-set-element-questions-run-as-sql",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "Write `b.Slots.Any(r => r.Overlaps(window))`, `All(…)` or `Count(…)` on a range set column and PostgreSQL answers it over `unnest(x)`, one range at a time, in the order memory holds them.",
+    "claim": "Any, All, Count and LongCount over a range set's ranges, with or without a lambda and after Where, run as SQL and answer as memory does over the loaded row, for every discovered range set type, with the comparand inlined or bound, in a projection and in a filter; a NULL multirange answers false, or NULL to Count.",
+    "oracle": "differential",
+    "surfaces": [
+      "*RangeSet*.Count"
+    ],
+    "heldBy": [
+      "RangeSetElementQuestionParityTests",
+      "RangeSetElementQuestionTranslationTests"
+    ]
+  },
+  {
     "id": "E99-range-set-to-value-set-runs-as-sql",
     "source": "docs/efcore.md#list-the-values-of-a-range-set-with-toint32set",
     "quote": "`ToInt32Set()`, `ToInt64Set()` and `ToDateSet()`, and `ToLocalDateSet()` and `ToYearMonthSet()` in the NodaTime package, run in the database. You get every value the range set holds, sorted, as in memory, so the set operators and `==` work on the result.",

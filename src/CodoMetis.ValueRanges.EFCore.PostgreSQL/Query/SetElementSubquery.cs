@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Linq.Expressions;
-using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
 using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.EntityFrameworkCore.Query.SqlExpressions;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -69,32 +68,33 @@ internal static class SetElementSubquery
             if (node is not SqlFunctionExpression { Name: ExistsPlaceholder or CountPlaceholder, Arguments: [var set, SqlConstantExpression { Value: int depth }, var predicate] } placeholder)
                 return base.VisitExtension(node);
 
-            if (!SetTypeRegistry.TryGetByClrType(set.Type, out var definition))
+            if (!SetElementSource.TryResolve(set.Type, typeMappingSource, out var source))
                 throw new InvalidOperationException($"{placeholder.Name} over {set.Type} has no set definition.");
 
-            var alias          = "ve" + (_aliases++).ToString(CultureInfo.InvariantCulture);
-            var elementMapping = definition.ElementTypeMapping
-                              ?? typeMappingSource.FindMapping(definition.ElementClrType, definition.ElementStoreType);
-            var x              = new ColumnExpression("x", alias, definition.ElementClrType, elementMapping, nullable: true);
+            var alias = "ve" + (_aliases++).ToString(CultureInfo.InvariantCulture);
+            var x     = new ColumnExpression("x", alias, source.ElementClrType, source.ElementTypeMapping, nullable: !source.IsRangeSet);
 
             var named  = new ElementNamer(depth, x).Visit(predicate);
-            var where  = (SqlExpression)Visit(
-                named is SqlConstantExpression { Value: true }
-                    ? sqlExpressionFactory.IsNotNull(x)
-                    : sqlExpressionFactory.AndAlso(sqlExpressionFactory.IsNotNull(x), (SqlExpression)named));
-            var source = (SqlExpression)Visit(set);
+            // An array another tool wrote may hold a NULL element, which the read would refuse; a multirange
+            // holds none.
+            SqlExpression? filter = named is SqlConstantExpression { Value: true } ? null : (SqlExpression)named;
+            if (!source.IsRangeSet)
+                filter = filter is null ? sqlExpressionFactory.IsNotNull(x) : sqlExpressionFactory.AndAlso(sqlExpressionFactory.IsNotNull(x), filter);
+            var where = filter is null ? null : (SqlExpression)Visit(filter);
+
+            var unnested = (SqlExpression)Visit(set);
 
             SqlExpression projection = placeholder.Name == ExistsPlaceholder
                 ? new SqlConstantExpression(1, typeMappingSource.FindMapping(typeof(int)))
                 : sqlExpressionFactory.Convert(
                     sqlExpressionFactory.Function(
-                        "count", [sqlExpressionFactory.Fragment($"DISTINCT {alias}.{x.Name}")], nullable: false,
+                        "count", [sqlExpressionFactory.Fragment(source.IsRangeSet ? "*" : $"DISTINCT {alias}.{x.Name}")], nullable: false,
                         argumentsPropagateNullability: [false], typeof(long)),
                     typeof(int), placeholder.TypeMapping);
 
             var select = new SelectExpression(
                 alias: null,
-                tables: [new PgUnnestExpression(alias, source, x.Name, withOrdinality: false)],
+                tables: [new PgUnnestExpression(alias, unnested, x.Name, withOrdinality: false)],
                 predicate: where,
                 groupBy: [],
                 having: null,

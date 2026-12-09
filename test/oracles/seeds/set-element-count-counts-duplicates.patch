@@ -9,7 +9,7 @@ diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SetElementSubquer
                  ? new SqlConstantExpression(1, typeMappingSource.FindMapping(typeof(int)))
                  : sqlExpressionFactory.Convert(
                      sqlExpressionFactory.Function(
--                        "count", [sqlExpressionFactory.Fragment($"DISTINCT {alias}.{x.Name}")], nullable: false,
+-                        "count", [sqlExpressionFactory.Fragment(source.IsRangeSet ? "*" : $"DISTINCT {alias}.{x.Name}")], nullable: false,
 +                        "count", [sqlExpressionFactory.Fragment("*")], nullable: false,
                          argumentsPropagateNullability: [false], typeof(long)),
                      typeof(int), placeholder.TypeMapping);

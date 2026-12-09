@@ -1,5 +1,4 @@
 using System.Reflection;
-using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Query;
@@ -37,19 +36,19 @@ internal sealed class SetElementTranslator(ISqlExpressionFactory sqlExpressionFa
         if (method.DeclaringType != typeof(SetElements))
             return null;
 
-        var definition = method.GetGenericArguments()[0] is var setType && SetTypeRegistry.TryGetByClrType(setType, out var found)
-                             ? found
-                             : throw MissingArm.For(method, method.GetGenericArguments()[0]);
+        var setType = method.GetGenericArguments()[0];
+        if (!SetElementSource.TryResolve(setType, typeMappingSource, out var source))
+            throw MissingArm.For(method, setType);
 
         if (method.GetGenericMethodDefinition() == SetElements.ElementMethod)
             return new SqlFunctionExpression(
                 SetElementSubquery.ElementPlaceholder, [sqlExpressionFactory.ApplyDefaultTypeMapping(arguments[0])], nullable: false, argumentsPropagateNullability: [false],
-                method.ReturnType, ElementMapping(definition));
+                method.ReturnType, source.ElementTypeMapping);
 
         if (arguments is not [var set, var depth, var predicate])
             throw MissingArm.For(method);
 
-        var mapped      = sqlExpressionFactory.ApplyTypeMapping(set, definition.SetTypeMapping);
+        var mapped      = sqlExpressionFactory.ApplyTypeMapping(set, source.SetTypeMapping);
         var generic     = method.GetGenericMethodDefinition();
         var placeholder = generic == SetElements.ExistsMethod || generic == SetElements.NoneMethod
                               ? SetElementSubquery.ExistsPlaceholder
@@ -72,7 +71,4 @@ internal sealed class SetElementTranslator(ISqlExpressionFactory sqlExpressionFa
                        [new CaseWhenClause(sqlExpressionFactory.IsNull(mapped), sqlExpressionFactory.Constant(null, typeof(int), call.TypeMapping))],
                        call);
     }
-
-    private RelationalTypeMapping? ElementMapping(ISetTypeDefinition definition)
-        => definition.ElementTypeMapping ?? typeMappingSource.FindMapping(definition.ElementClrType, definition.ElementStoreType);
 }
