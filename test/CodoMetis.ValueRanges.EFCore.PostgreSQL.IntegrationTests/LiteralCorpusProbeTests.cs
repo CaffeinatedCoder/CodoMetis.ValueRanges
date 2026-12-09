@@ -338,7 +338,7 @@ public sealed class LiteralCorpusProbeTests
 
         yield return ("EF JSON document", Try(() => (TSelf)mapping.JsonValueReaderWriter!.FromJsonString(JsonSerializer.Serialize(literal))));
 
-        // A refusal is FormatException (the literal), OverflowException (an element too large),
+        // A refusal is FormatException (the literal, an element too large for its type included, #737),
         // JsonException (the converter), or what TypeDescriptor wraps them in; anything else is reported.
         static Answer Try(Func<TSelf> read)
         {
@@ -346,7 +346,7 @@ public sealed class LiteralCorpusProbeTests
             {
                 return Accepted(read());
             }
-            catch (Exception e) when (e is FormatException or OverflowException or JsonException or NotSupportedException or ArgumentException)
+            catch (Exception e) when (e is FormatException or JsonException or NotSupportedException or ArgumentException)
             {
                 return Answer.Refused(e);
             }

@@ -159,11 +159,15 @@ public sealed class DecimalPrecisionTests
         if (failure is not null) throw failure;
     }
 
-    /// <summary>A magnitude that does not fit still overflows, as before: only excess precision was folded in silently.</summary>
+    /// <summary>
+    /// A magnitude that does not fit is still refused, as before: only excess precision was folded in silently.
+    /// Since #737 the refusal is the literal's, a <see cref="LiteralFormatException"/>, where the element's
+    /// <see cref="OverflowException"/> escaped bare.
+    /// </summary>
     [TestMethod]
-    public void MagnitudeBeyondDecimal_StillOverflows()
+    public void MagnitudeBeyondDecimal_IsRefused()
     {
-        Assert.ThrowsExactly<OverflowException>(() => DecimalRange.Parse("[1e30,)", null));
-        Assert.ThrowsExactly<OverflowException>(() => DecimalSet.Parse("{79228162514264337593543950336}", null));
+        StringAssert.Contains(Assert.ThrowsExactly<LiteralFormatException>(() => DecimalRange.Parse("[1e30,)", null)).Message, "too large or too small");
+        StringAssert.Contains(Assert.ThrowsExactly<LiteralFormatException>(() => DecimalSet.Parse("{79228162514264337593543950336}", null)).Message, "too large or too small");
     }
 }
