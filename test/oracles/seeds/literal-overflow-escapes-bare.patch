@@ -1,0 +1,31 @@
+Seed: the literal parsers catch only FormatException, so an element too large for its type escapes Parse, the type converter and JSON as a bare OverflowException
+Oracles: LiteralFormatExceptionContractTests, LiteralCorpusProbeTests
+Fails: AnElementTooLargeForItsType_IsRefusedWithTheWholeInput_AtEveryEntryPoint, every Int32, Int64 and Decimal row: threw OverflowException; the literal corpus probe for the same types: an unexpected OverflowException
+History: #737, a regression of #44 for JSON
+
+diff --git b/src/CodoMetis.ValueRanges/Internals/RangeFormat.cs a/src/CodoMetis.ValueRanges/Internals/RangeFormat.cs
+--- b/src/CodoMetis.ValueRanges/Internals/RangeFormat.cs
++++ a/src/CodoMetis.ValueRanges/Internals/RangeFormat.cs
+@@ -188,8 +188,7 @@ internal static class RangeFormat
+         {
+             return TRange.ParseValue(part, CultureInfo.InvariantCulture);
+         }
+-        // An element too large for its type is a refused literal too (#737): it escaped Parse and JSON bare.
+-        catch (Exception ex) when (ex is FormatException or OverflowException)
++        catch (FormatException ex)
+         {
+             throw new FormatException(
+                 $"The bound '{LiteralExcerpt.Of(part)}' in the range literal '{LiteralExcerpt.Of(literal)}' "
+diff --git b/src/CodoMetis.ValueRanges/Internals/SetFormat.cs a/src/CodoMetis.ValueRanges/Internals/SetFormat.cs
+--- b/src/CodoMetis.ValueRanges/Internals/SetFormat.cs
++++ a/src/CodoMetis.ValueRanges/Internals/SetFormat.cs
+@@ -326,8 +326,7 @@ internal static class SetFormat
+             // Always invariant, whatever provider the caller handed Parse: the literal is a wire format.
+             return TSet.ParseValue(text, CultureInfo.InvariantCulture);
+         }
+-        // An element too large for its type is a refused literal too (#737): it escaped Parse and JSON bare.
+-        catch (Exception ex) when (ex is FormatException or OverflowException)
++        catch (FormatException ex)
+         {
+             throw new FormatException(
+                 $"The element '{LiteralExcerpt.Of(text)}' in the array literal '{{{LiteralExcerpt.Of(inner)}}}' "

@@ -1023,7 +1023,8 @@ await db.Bookings.Where(b => b.Id == id)
     .ExecuteUpdateAsync(s => s.SetProperty(b => b.Period, period));   // 11.0.0: throws, the row is unchanged
 ```
 
-`ExecuteUpdate` checks a value you pass or inline with `EF.Constant`. A value it computes in SQL from
+`ExecuteUpdate` checks a value you pass or inline with `EF.Constant`, also for a property inside a JSON
+column and behind a condition (`r => r.Id > 0 ? period : r.Period`). A value it computes in SQL from
 other columns, such as `DateRange.CreateFinite(b.From, b.To, true, true)`, can't be checked before it
 runs, so build that one with an exclusive end.
 
@@ -1742,3 +1743,18 @@ await db.SaveChangesAsync();
 
 Find the affected rows first with a query on the document's text, such as
 `WHERE "Terms"::text ~ '(^|[^0-9:.])(-[0-9]{4,}|0000)-[0-9]{2}-[0-9]{2}'`.
+
+### Catch `FormatException` for a number too large in a literal
+
+Reading a literal whose number doesn't fit its element type now fails like any other bad literal.
+`Parse` and the type converters throw `LiteralFormatException`, and JSON throws `JsonException` with
+it inside. Before, they threw a bare `OverflowException`:
+
+| Call | 10.x | 11.0.0 |
+|---|---|---|
+| `Int32Range.Parse("[0,2147483648]", null)` | `OverflowException` | `LiteralFormatException` |
+| `JsonSerializer.Deserialize<Int32Range>("\"[0,2147483648]\"")` | `JsonException` | `JsonException` with the `LiteralFormatException` inside |
+| `DecimalSet.Parse("{1e30}", null)` | `OverflowException` | `LiteralFormatException` |
+
+`LiteralFormatException` is a `FormatException`, so a `catch (FormatException)` now catches these
+too. Replace a `catch (OverflowException)` around `Parse` with it.
