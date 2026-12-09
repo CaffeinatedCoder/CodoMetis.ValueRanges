@@ -1900,14 +1900,17 @@
   {
     "id": "E99-value-set-element-question-untranslatable-throws",
     "source": "docs/efcore.md#what-runs-where",
-    "quote": "If part of the lambda can't run as SQL, the query throws (`InvalidOperationException`), even in a final `Select`. To run that question in memory, write `Values.ToArray()` before the operator.",
-    "claim": "A question over Values whose lambda EF Core cannot translate throws InvalidOperationException naming Values.ToArray(), also in a final projection.",
+    "quote": "If part of the lambda can't run as SQL, the query throws (`InvalidOperationException`), even in a final `Select`. To ask that question in memory, select the set and ask it once the rows are loaded:",
+    "claim": "A question over a value set's Values, a range set, a range's Values(), Values(step) or Split(step) whose lambda EF Core cannot translate throws the plugin's InvalidOperationException naming AsEnumerable(), also in a final projection; selecting the set and asking after AsEnumerable() answers in memory.",
     "oracle": "exception",
     "surfaces": [
-      "*Set.Values"
+      "*Set.Values",
+      "Int32Range.Values",
+      "Int32Range.Split"
     ],
     "heldBy": [
-      "SetElementQuestionTranslationTests"
+      "SetElementQuestionTranslationTests",
+      "UntranslatedQuestionTests"
     ]
   },
   {

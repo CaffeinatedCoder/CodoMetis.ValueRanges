@@ -51,12 +51,13 @@ internal static class SetElements
     public static MethodCallExpression ElementOf(Type setType, Type elementType, int depth)
         => Expression.Call(ElementMethod.MakeGenericMethod(setType, elementType), Expression.Constant(depth));
 
-    private static InvalidOperationException Untranslated() => new(UntranslatedMessage);
+    internal static InvalidOperationException Untranslated() => new(UntranslatedMessage);
 
     internal const string UntranslatedMessage =
         "A question asked of a set's elements in a query (Any, All or Count over a value set's Values, a range set, "
-             + "a range's Values() or its Split(step)) could not be translated to SQL. To run it in memory, load the set first, or write "
-             + "ToArray() before the operator, Values.ToArray() on a value set.";
+             + "a range's Values() or its Split(step)) could not be translated to SQL. To ask it in memory, select the set itself and ask "
+             + "the question once the rows are loaded, after AsEnumerable() or ToList(): EF Core cannot run a lambda in memory "
+             + "inside a query.";
 }
 
 /// <summary>
@@ -66,6 +67,12 @@ internal static class SetElements
 internal sealed class SeriesOf<TRange, T>
 {
     private SeriesOf() { }
+
+    /// <summary>
+    /// What EF Core calls when it runs an untranslated question in memory: it reads the range column and converts it
+    /// to the set's type. Without it EF Core failed to compile the query with "No coercion operator" (#729).
+    /// </summary>
+    public static explicit operator SeriesOf<TRange, T>(TRange range) => throw SetElements.Untranslated();
 }
 
 /// <summary>
@@ -75,4 +82,7 @@ internal sealed class SeriesOf<TRange, T>
 internal sealed class PiecesOf<TRange>
 {
     private PiecesOf() { }
+
+    /// <inheritdoc cref="SeriesOf{TRange, T}.op_Explicit"/>
+    public static explicit operator PiecesOf<TRange>(TRange range) => throw SetElements.Untranslated();
 }
