@@ -1,0 +1,16 @@
+Seed: a JSON document writes a NodaTime date of year 0 or earlier as ISO text, which PostgreSQL's date input does not read, so every query that casts out of the document fails with 22007 or 22008
+Oracles: EraLiteralParityTests
+Fails: AYearBeforeOne_InsideAJsonColumn_IsReadByTheCast_AndLoads: every check in year 0, -1 and 4714 BC raises 22007 or 22008
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/StoreText.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/StoreText.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/StoreText.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/StoreText.cs
+@@ -41,7 +41,7 @@
+     /// The text a JSON document holds: the store text, with a date of year 0 or earlier in PostgreSQL's
+     /// era form, so a query that casts it out of the document reads it (#712).
+     /// </summary>
+-    internal static string FormatDocument(TValue value) => PostgresEra.Literal(Format(value), StoreType);
++    internal static string FormatDocument(TValue value) => Format(value);
+ 
+     /// <summary>Reads <see cref="FormatDocument"/>'s text, and the ISO text documents held before #712.</summary>
+     internal static TValue ParseDocument(string text) => Parse(PostgresEra.Iso(text, StoreType));

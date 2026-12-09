@@ -29,7 +29,8 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Storage;
 /// truncated toward 2000-01-01, with the extremes as <c>-infinity</c> / <c>infinity</c> — so the
 /// value a query casts out of the document is the value a parameter or a native column holds. The
 /// per-type text comes from <see cref="Internal.StoreText{TValue}"/>, which is static for the reason
-/// below.
+/// below. A date of year 0 or earlier is written in PostgreSQL's era form (<c>0006-03-01 BC</c>), which
+/// is what the cast reads; the reader accepts it and the ISO text written before (#712).
 /// </para>
 /// <para>
 /// Public because the Native AOT form of a compiled model (<c>dotnet ef dbcontext optimize
@@ -55,11 +56,11 @@ public sealed class LiteralJsonValueReaderWriter<TValue> : JsonValueReaderWriter
 
     /// <inheritdoc />
     public override TValue FromJsonTyped(ref Utf8JsonReaderManager manager, object? existingObject = null)
-        => Internal.StoreText<TValue>.Parse(manager.CurrentReader.GetString()!);
+        => Internal.StoreText<TValue>.ParseDocument(manager.CurrentReader.GetString()!);
 
     /// <inheritdoc />
     public override void ToJsonTyped(Utf8JsonWriter writer, TValue value)
-        => writer.WriteStringValue(Internal.StoreText<TValue>.Format(value));
+        => writer.WriteStringValue(Internal.StoreText<TValue>.FormatDocument(value));
 
     /// <inheritdoc />
     public override Expression ConstructorExpression => Expression.Property(null, InstanceProperty);
