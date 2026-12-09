@@ -58,6 +58,88 @@ public sealed class LastDateRefusalTests
     }
 
     /// <summary>
+    /// <c>ExecuteUpdate</c> never passes through the change tracker, so it wrote the row #627 refuses, without an
+    /// error (#710). A setter whose value is bound or inlined is refused before the statement runs, and the row is
+    /// left as it was.
+    /// </summary>
+    [TestMethod]
+    [DynamicData(nameof(Refused))]
+    public async Task AnInclusiveEndOnTheLastDate_IsRefusedInExecuteUpdate_AndTheRowIsUnchanged(string name, Action<LastDateRow> set)
+    {
+        ContainerLifecycle.RequireDatabase();
+        await LastDateContext.EnsureTable();
+
+        var id = 63_700 + Math.Abs(name.GetHashCode(StringComparison.Ordinal) % 1000);
+        await using (var seed = new LastDateContext())
+        {
+            if (!await seed.Rows.AnyAsync(r => r.Id == id))
+            {
+                seed.Rows.Add(new LastDateRow { Id = id });
+                await seed.SaveChangesAsync();
+            }
+        }
+
+        var refused = new LastDateRow();
+        set(refused);
+
+        foreach (var inlined in new[] { false, true })
+        {
+            await using var write = new LastDateContext();
+            var refusal = await Assert.ThrowsAsync<InvalidOperationException>(() => Update(write.Rows.Where(r => r.Id == id), refused, inlined), $"{name}, inlined: {inlined}");
+            StringAssert.Contains(refusal.Message, "ends inclusively on the last date", name + ": " + refusal);
+        }
+
+        await using var read = new LastDateContext();
+        var loaded = await read.Rows.AsNoTracking().SingleAsync(r => r.Id == id);
+        Assert.AreEqual(new LastDateRow { Id = id }.Day, loaded.Day, $"{name}: the row changed");
+        Assert.AreEqual(DateRangeSet.Empty, loaded.Days, $"{name}: the row changed");
+    }
+
+    /// <summary>
+    /// The bound value is checked on every execution, not only on the one EF Core compiled the statement for: a
+    /// statement that ran with a readable range and is run again with a refused one is refused.
+    /// </summary>
+    [TestMethod]
+    public async Task ExecuteUpdate_ChecksTheValueOfEveryExecution()
+    {
+        ContainerLifecycle.RequireDatabase();
+        await LastDateContext.EnsureTable();
+
+        const int id = 63_699;
+        await using (var seed = new LastDateContext())
+        {
+            if (!await seed.Rows.AnyAsync(r => r.Id == id))
+            {
+                seed.Rows.Add(new LastDateRow { Id = id });
+                await seed.SaveChangesAsync();
+            }
+        }
+
+        foreach (var (end, refused) in new[] { (DateOnly.MaxValue.AddDays(-1), false), (DateOnly.MaxValue, true), (DateOnly.MaxValue.AddDays(-2), false) })
+        {
+            var day = DateRange.CreateFinite(Start, end, true, true);
+            await using var write = new LastDateContext();
+            if (refused)
+                await Assert.ThrowsAsync<InvalidOperationException>(() => write.Rows.Where(r => r.Id == id).ExecuteUpdateAsync(u => u.SetProperty(r => r.Day, day)));
+            else
+                Assert.AreEqual(1, await write.Rows.Where(r => r.Id == id).ExecuteUpdateAsync(u => u.SetProperty(r => r.Day, day)));
+        }
+
+        await using var read = new LastDateContext();
+        Assert.AreEqual(DateRange.CreateFinite(Start, DateOnly.MaxValue.AddDays(-2), true, true), (await read.Rows.AsNoTracking().SingleAsync(r => r.Id == id)).Day);
+    }
+
+    private static Task<int> Update(IQueryable<LastDateRow> rows, LastDateRow value, bool inlined)
+    {
+        if (!value.Day.IsEmpty())   return inlined ? rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Day, r => EF.Constant(value.Day)))       : rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Day, value.Day));
+        if (!value.NDay.IsEmpty())  return inlined ? rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.NDay, r => EF.Constant(value.NDay)))     : rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.NDay, value.NDay));
+        if (!value.Month.IsEmpty()) return inlined ? rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Month, r => EF.Constant(value.Month)))   : rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Month, value.Month));
+        if (value.Days.Count > 0)  return inlined ? rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Days, r => EF.Constant(value.Days)))     : rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Days, value.Days));
+        if (value.NDays.Count > 0) return inlined ? rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.NDays, r => EF.Constant(value.NDays)))   : rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.NDays, value.NDays));
+        return inlined ? rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Months, r => EF.Constant(value.Months))) : rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Months, value.Months));
+    }
+
+    /// <summary>
     /// A query is not refused: the server canonicalizes a parameter or a constant as it does the column, so
     /// a comparison with such a range runs and answers. Only a write would leave a row that can't be read.
     /// </summary>

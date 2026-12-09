@@ -258,7 +258,7 @@
     "class": "LastDateRefusalTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTests",
     "kind": "exception",
-    "against": "SaveChanges of every date range type and its range set ending inclusively on the last date, with the infinity conversions off",
+    "against": "SaveChanges and ExecuteUpdate (bound, inlined, and a statement run again with another value) of every date range type and its range set ending inclusively on the last date, with the infinity conversions off",
     "needs": [
       "docker"
     ]
