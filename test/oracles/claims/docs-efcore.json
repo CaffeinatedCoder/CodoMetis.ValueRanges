@@ -1846,6 +1846,19 @@
     ]
   },
   {
+    "id": "E99-range-values-questions-sentinel-members",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "`Day`, `Month`, `DayOfWeek` and `DayOfYear` read nothing from `-infinity` and `infinity`, so `Count(d => d.Month == 12)` over a range ending on `DateOnly.MaxValue` counts one fewer in the database. `Year` of either makes the query fail (`PostgresException`, `22003`).",
+    "claim": "With Npgsql's infinity conversions on, Values() of a DateRange ending on DateOnly.MaxValue lists it as infinity: Count(d => d.Day == 31) is 1 in memory and 0 in PostgreSQL, Count(d => d.Month == 12) 12 and 11, Count(d => d.DayOfWeek == Friday) 2 and 1, Count(d => d.DayOfYear == 365) 1 and 0, Any(d => d == DateOnly.MaxValue) is true in both, and Count(d => d.Year == 9999) fails with PostgresException 22003 (date_part over infinity cast to integer) where memory answers 12.",
+    "oracle": "claim",
+    "surfaces": [
+      "*Range.Values"
+    ],
+    "heldBy": [
+      "ValuesSentinelMemberTests"
+    ]
+  },
+  {
     "id": "E99-range-values-questions-unbounded-fails",
     "source": "docs/efcore.md#what-runs-where",
     "quote": "An unbounded range or a step of zero or less fails the query (`PostgresException`), where memory throws.",
