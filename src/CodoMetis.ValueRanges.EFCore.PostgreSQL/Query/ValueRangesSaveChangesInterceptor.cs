@@ -16,7 +16,8 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// such a range, or a range set holding one, now throws <see cref="InvalidOperationException"/> naming it. A
 /// query is not refused: the server canonicalizes both sides of a comparison alike. A property inside a JSON
 /// column is not refused either: its document keeps the literal, which loads. With the conversions on, the last
-/// date is <c>infinity</c> and nothing registers a check, so the interceptor does nothing.
+/// date is <c>infinity</c> and nothing registers a check, so the interceptor does nothing. <c>ExecuteUpdate</c>
+/// bypasses the change tracker; <see cref="LastDateUpdateRefusal"/> checks its setters (#710).
 /// </remarks>
 internal sealed class ValueRangesSaveChangesInterceptor : ISaveChangesInterceptor
 {

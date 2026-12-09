@@ -1007,14 +1007,22 @@ Good to know:
 
 ### End date ranges before the last day when infinity conversions are off
 
-This applies only if you set `Npgsql.DisableDateTimeInfinityConversions`. `SaveChanges` now refuses a
-`DateRange`, `LocalDateRange` or `YearMonthRange` whose inclusive end is the last day its type holds,
-and a range set holding one, with an `InvalidOperationException`:
+This applies only if you set `Npgsql.DisableDateTimeInfinityConversions`. `SaveChanges` and
+`ExecuteUpdate` now throw `InvalidOperationException` when you write a `DateRange`, `LocalDateRange` or
+`YearMonthRange` whose inclusive end is the last day its type holds, or a range set holding one:
 
 ```csharp
 db.Add(new Booking { Period = DateRange.CreateFinite(start, DateOnly.MaxValue, true, true) });
 await db.SaveChangesAsync();   // 10.x: saved, and the row never loaded again; 11.0.0: throws
+
+var period = DateRange.CreateFinite(start, DateOnly.MaxValue, true, true);
+await db.Bookings.Where(b => b.Id == id)
+    .ExecuteUpdateAsync(s => s.SetProperty(b => b.Period, period));   // 11.0.0: throws, the row is unchanged
 ```
+
+`ExecuteUpdate` checks a value you pass or inline with `EF.Constant`. A value it computes in SQL from
+other columns, such as `DateRange.CreateFinite(b.From, b.To, true, true)`, can't be checked before it
+runs, so build that one with an exclusive end.
 
 PostgreSQL stores that range as ending before 10000-01-01, a date no .NET date type holds, so the row
 was saved and every read of it threw. End the range exclusively on the last day,

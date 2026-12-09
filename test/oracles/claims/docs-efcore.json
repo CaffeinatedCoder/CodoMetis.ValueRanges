@@ -1645,6 +1645,21 @@
     ]
   },
   {
+    "id": "E99-last-day-range-refused-in-execute-update",
+    "source": "docs/efcore.md#store-timestamp-ranges",
+    "quote": "`ExecuteUpdate` throws the same exception when you set a column to such a value, and the row stays as it was.",
+    "claim": "With Npgsql.DisableDateTimeInfinityConversions set, ExecuteUpdate setting a DateRange, LocalDateRange or YearMonthRange column, or its range set column, to a bound or EF.Constant value ending inclusively on the type's last day throws InvalidOperationException before the statement runs and leaves the row unchanged; a cached statement checks the value of every execution.",
+    "oracle": "exception",
+    "surfaces": [
+      "DateRange.CreateFinite",
+      "LocalDateRange.CreateFinite",
+      "YearMonthRange.CreateFinite"
+    ],
+    "heldBy": [
+      "LastDateRefusalTests"
+    ]
+  },
+  {
     "id": "E99-last-day-range-refused-without-infinity",
     "source": "docs/efcore.md#store-timestamp-ranges",
     "quote": "`SaveChanges` refuses such a `DateRange`, `LocalDateRange` or `YearMonthRange` (one ending on 9999-12), and a range set holding one, with an `InvalidOperationException`.",
