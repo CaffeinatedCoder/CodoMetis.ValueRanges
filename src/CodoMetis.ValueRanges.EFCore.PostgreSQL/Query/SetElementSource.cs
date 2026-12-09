@@ -33,10 +33,18 @@ internal enum SetElementKind
 /// <param name="ElementTypeMapping">The mapping an element is read with.</param>
 /// <param name="Kind">Where the elements come from.</param>
 /// <param name="Range">The range type of a series or of pieces, which builds them.</param>
+/// <param name="FirstCopies">
+/// Whether two equal elements of a value set can read differently (<c>1.0</c> and <c>1.00</c>, <c>-0</c> and <c>0</c>), so
+/// that a question must see only the first copy of each, as the set loads (#743).
+/// </param>
 internal sealed record SetElementSource(
     Type ElementClrType, RelationalTypeMapping SetTypeMapping, RelationalTypeMapping? ElementTypeMapping, SetElementKind Kind,
-    IRangeTypeDefinition? Range = null)
+    IRangeTypeDefinition? Range = null, bool FirstCopies = false)
 {
+    /// <summary>Store types whose equal values can differ: a <c>numeric</c>'s scale, a float's <c>-0</c>.</summary>
+    private static bool EqualValuesDiffer(string storeType)
+        => storeType.StartsWith("numeric", StringComparison.Ordinal) || storeType is "double precision" or "real";
+
     /// <summary>
     /// The source for a set of type <paramref name="setType"/>: a registered value set or range set, or the
     /// <see cref="SeriesOf{TRange,T}"/> of a registered range.
@@ -49,7 +57,7 @@ internal sealed record SetElementSource(
             source = new SetElementSource(
                 set.ElementClrType, set.SetTypeMapping,
                 set.ElementTypeMapping ?? typeMappingSource.FindMapping(set.ElementClrType, set.ElementStoreType),
-                SetElementKind.ValueSet);
+                SetElementKind.ValueSet, FirstCopies: EqualValuesDiffer(set.ElementStoreType));
             return true;
         }
 
