@@ -106,6 +106,51 @@ public sealed class RangeSplitQuestionTranslationTests
     }
 
     [TestMethod]
+    public void ASpanStepColumnStoredAsAnInterval_CountsItsTicksInSql()
+    {
+        using var context = new StepColumnContext();
+        var sql = Normalize(context.Slots.Select(s => s.Window.Split(s.IntervalStep).Count()).ToQueryString());
+
+        StringAssert.Contains(sql, "EXTRACT(epoch FROM s.\"IntervalStep\") * 10000000.0", "an interval column is counted in ticks (#740)");
+    }
+
+    [TestMethod]
+    public void ASpanStepColumnStoredAsItsTicks_FailsAsUntranslated()
+    {
+        // HasConversion<long>() stores the span as bigint, which EXTRACT(epoch FROM …) does not take: PostgreSQL rejects it
+        // with 42883. The question fails before the query is sent, naming the way to ask it in memory.
+        using var context = new StepColumnContext();
+
+        var thrown = Assert.ThrowsExactly<InvalidOperationException>(
+            () => context.Slots.Select(s => s.Window.Split(s.TickStep).Count()).ToQueryString());
+
+        StringAssert.Contains(thrown.Message, "AsEnumerable()", "the untranslated question's message (#729)");
+        Assert.DoesNotContain("EXTRACT", thrown.Message);
+    }
+
+    private sealed class Slot
+    {
+        public int Id { get; set; }
+
+        public DateTimeRange Window { get; set; } = DateTimeRange.Empty;
+
+        public TimeSpan IntervalStep { get; set; }
+
+        public TimeSpan TickStep { get; set; }
+    }
+
+    private sealed class StepColumnContext : DbContext
+    {
+        public DbSet<Slot> Slots => Set<Slot>();
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+            => optionsBuilder.UseNpgsql("Host=localhost;Database=valueranges_tests;Username=postgres", npgsql => npgsql.UseValueRanges());
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+            => modelBuilder.Entity<Slot>().Property(s => s.TickStep).HasConversion<long>();
+    }
+
+    [TestMethod]
     public void ATimeRange_StepsAsATimestamp_AndIntersectsTheWindow()
     {
         var sql = Sql(db => db.Bookings.Select(b => b.OpeningHours.Split(TimeSpan.FromHours(1)).Count(p => p.Contains(new TimeOnly(12, 0)))));

@@ -62,7 +62,8 @@ internal sealed class SetElementTranslator(ISqlExpressionFactory sqlExpressionFa
 
         // range.Split(step), as the set of a question (#652): the range, and the step, a number as itself, or a span bound
         // as a whole number of its units (SplitStep), so that the database steps by what memory steps by. A span read from
-        // the row is an interval, which a converter cannot take: its units are counted in SQL instead (#740).
+        // the row is an interval, which a converter cannot take: its units are counted in SQL instead (#740). A span stored
+        // another way (HasConversion<long>() writes bigint) has no epoch to read, so the question cannot be asked in SQL.
         if (method.IsGenericMethod && method.GetGenericMethodDefinition() == SetElements.PiecesMethod)
         {
             if (!SetElementSource.TryResolve(method.ReturnType, typeMappingSource, out var pieces) || arguments is not [var whole, var step])
@@ -76,6 +77,7 @@ internal sealed class SetElementTranslator(ISqlExpressionFactory sqlExpressionFa
                     : step is SqlConstantExpression or SqlParameterExpression
                         ? sqlExpressionFactory.ApplyTypeMapping(step, (RelationalTypeMapping)typeMappingSource.FindMapping(split.Units.ProviderClrType)!.WithComposedConverter(split.Units))
                         : Units(sqlExpressionFactory.ApplyDefaultTypeMapping(step), split)
+                          ?? throw SetElements.Untranslated()
             ];
             return new SqlFunctionExpression(
                 SetElementSubquery.PiecesPlaceholder, operands, nullable: true, argumentsPropagateNullability: [false, false],
@@ -128,8 +130,12 @@ internal sealed class SetElementTranslator(ISqlExpressionFactory sqlExpressionFa
     /// <paramref name="interval"/> as a whole number of <paramref name="split"/>'s units: <c>EXTRACT(epoch FROM x)</c>, which
     /// is <c>numeric</c> and exact to the microsecond an interval holds, counts a day as 86,400 seconds, as a span does.
     /// </summary>
-    private SqlExpression Units(SqlExpression interval, SplitStep split)
+    /// <returns><see langword="null"/> when <paramref name="interval"/> is not stored as an <c>interval</c> or a <c>time</c>.</returns>
+    private SqlExpression? Units(SqlExpression interval, SplitStep split)
     {
+        if (interval.TypeMapping?.StoreTypeNameBase is not ("interval" or "time" or "time without time zone"))
+            return null;
+
         var numeric = typeMappingSource.FindMapping(typeof(decimal), "numeric")!;
         var seconds = PgFunctionExpression.CreateWithArgumentSeparators(
             "EXTRACT", [new SqlFragmentExpression("epoch", typeof(object), null), interval], ["FROM"], nullable: true,

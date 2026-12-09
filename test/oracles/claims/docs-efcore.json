@@ -1802,6 +1802,19 @@
     ]
   },
   {
+    "id": "E99-range-split-questions-row-step-store-type",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "A `TimeSpan` column stored another way, such as `HasConversion<long>()`, makes the query throw (`InvalidOperationException`).",
+    "claim": "A Split question whose TimeSpan step is a column stored as an interval counts its ticks in SQL with EXTRACT(epoch FROM …); one whose step column is converted to bigint with HasConversion<long>() throws the untranslated question's InvalidOperationException, naming AsEnumerable(), before the query is sent, where PostgreSQL would reject EXTRACT over bigint (42883).",
+    "oracle": "claim",
+    "surfaces": [
+      "*Range.Split"
+    ],
+    "heldBy": [
+      "RangeSplitQuestionTranslationTests"
+    ]
+  },
+  {
     "id": "E99-range-split-questions-run-as-sql",
     "source": "docs/efcore.md#what-runs-where",
     "quote": "Write `b.Opening.Split(TimeSpan.FromMinutes(30)).Count(slot => slot.Overlaps(lunch))`, `Split(7).Any(…)` or `Split(1m).All(…)` on a range column and PostgreSQL cuts the range with `generate_series`.",
