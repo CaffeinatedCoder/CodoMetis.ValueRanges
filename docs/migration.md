@@ -911,6 +911,9 @@ Some queries return different rows, and the compiler can't show you where, so ch
   memory. A range set with an unbounded range fails with a `PostgresException` where it threw
   `NotSupportedException`
   ([details](#check-a-final-select-of-toint32set-and-its-siblings)).
+- **EF Core: `Any`, `All` and `Count` over a value set's `Values` run in the database.** A final
+  `Select` ran them in memory. Its lambda now runs as SQL, and a lambda that can't throws
+  `InvalidOperationException` ([details](#check-questions-about-a-sets-elements-in-a-final-select)).
 
 - **`Float64Range.FormatValue` and `Float32Range.FormatValue` read an empty format as no format.** They
   wrote the provider's text for `""`, such as `1,5` with a German provider
@@ -1550,6 +1553,31 @@ db.Bookings.Select(b => b.BlockedDays).AsEnumerable().Select(days => days.ToDate
 ```
 
 A `Where` doesn't change an answer: before, a filter over these failed to translate.
+
+### Check questions about a set's elements in a final `Select`
+
+Check EF Core queries whose final `Select` calls `Any`, `All`, `Count` or `LongCount` on a value
+set's `Values`, with or without `Where` and `Select` before it.
+
+These now run in the database
+([What runs where](efcore.md#what-runs-where)). Before, a final `Select` loaded the set and asked
+the question in memory. Now PostgreSQL asks it over `unnest(x)`, and the answer is the same for every
+lambda that runs as SQL. Two things change:
+
+- **A lambda that can't run as SQL throws.** The query fails with `InvalidOperationException`, where
+  it ran in memory before. A `Where` doesn't change: there, the question failed to translate before.
+- **The lambda follows SQL's rules.** It runs as any other EF Core lambda over a column does, so a
+  comparison of strings follows the database collation.
+
+To keep the in-memory answer, call `ToArray()` on `Values` first:
+
+```csharp
+// Runs in the database now:
+db.Bookings.Select(b => b.Tags.Values.Any(t => t.StartsWith("urgent-")));
+
+// Loads the set and asks the question in memory, as before:
+db.Bookings.Select(b => b.Tags.Values.ToArray().Any(t => t.StartsWith("urgent-")));
+```
 
 ### Move `RangeLowerBoundComparer` out of queries
 
