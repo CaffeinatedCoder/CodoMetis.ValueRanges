@@ -37,6 +37,17 @@ internal static class StoreText<TValue>
 
     internal static TValue Parse(string text) => Mapping.ParseStoreText(text);
 
+    /// <summary>
+    /// The text a JSON document holds: the store text, with a date of year 0 or earlier in PostgreSQL's
+    /// era form, so a query that casts it out of the document reads it (#712).
+    /// </summary>
+    internal static string FormatDocument(TValue value) => PostgresEra.Literal(Format(value), StoreType);
+
+    /// <summary>Reads <see cref="FormatDocument"/>'s text, and the ISO text documents held before #712.</summary>
+    internal static TValue ParseDocument(string text) => Parse(PostgresEra.Iso(text, StoreType));
+
+    private static string StoreType => ((Microsoft.EntityFrameworkCore.Storage.RelationalTypeMapping)(object)Mapping).StoreType;
+
     private static IStoreTextMapping<TValue> Mapping => _mapping ??= Resolve();
 
     private static IStoreTextMapping<TValue> Resolve()

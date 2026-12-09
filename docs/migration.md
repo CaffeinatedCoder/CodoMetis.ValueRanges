@@ -1668,3 +1668,30 @@ The subtraction rounds a span that needs more digits than a `decimal` holds. A s
   `decimal.MaxValue`.
 - **A query gives the same value.** `Length` on a `DecimalRange` column follows the same rule in SQL
   ([What runs where](efcore.md#what-runs-where)).
+
+### Rewrite JSON documents that hold a NodaTime date before year 1
+
+This applies only if a JSON column (`ToJson()`) holds a NodaTime range or set with a date or timestamp
+in year 0 or earlier. The document now writes that date in PostgreSQL's era form, `0006-03-01 BC`,
+where 10.x wrote the ISO text, `-0005-03-01`:
+
+```text
+10.x:   {"Period": "[-0005-03-01,2026-01-01]"}
+11.0.0: {"Period": "[0006-03-01 BC,2026-01-01]"}
+```
+
+A query that filters inside the document casts the text to the column type, and PostgreSQL reads only
+the era form. With the ISO text, one such row failed every query over the table that cast out of the
+document (`22007` or `22008`), a filter on an unrelated date included.
+
+A document 10.x wrote still loads, but your queries still fail on it until it is written again. Load
+each affected row, mark its document changed, and save it:
+
+```csharp
+foreach (var row in await db.Contracts.ToListAsync())
+    db.Entry(row).ComplexProperty(c => c.Terms).IsModified = true;
+await db.SaveChangesAsync();
+```
+
+Find the affected rows first with a query on the document's text, such as
+`WHERE "Terms"::text ~ '(^|[^0-9:.])(-[0-9]{4,}|0000)-[0-9]{2}-[0-9]{2}'`.
