@@ -1,0 +1,36 @@
+Seed: JSON into a sealed range variant refuses a malformed literal as the union and a literal of another shape with no LiteralFormatException (#738)
+Oracles: LiteralFormatExceptionContractTests
+Fails: EveryRangeAndRangeSet_RefusesWithTheWholeInput_AtEveryEntryPoint, "<variant> malformed JSON: TargetType is <union>" and "<variant> other shape JSON: threw JsonException with inner none" for every range type
+
+diff --git a/src/CodoMetis.ValueRanges/Serialization/RangeJsonConverter.cs b/src/CodoMetis.ValueRanges/Serialization/RangeJsonConverter.cs
+index be6717a..e932ab6 100644
+--- a/src/CodoMetis.ValueRanges/Serialization/RangeJsonConverter.cs
++++ b/src/CodoMetis.ValueRanges/Serialization/RangeJsonConverter.cs
+@@ -155,20 +155,16 @@ public class RangeVariantJsonConverter<TVariant, TRange, T> : JsonConverter<TVar
+         }
+         catch (FormatException ex)
+         {
+-            // The refusal is the inner exception: a LiteralFormatException holding the whole input (#44), and
+-            // naming the variant it was read as, as the variant's type converter does (#738).
+-            throw new JsonException(
+-                $"Cannot parse '{LiteralExcerpt.Of(s)}' as {typeof(TRange).Name}.{typeof(TVariant).Name}.",
+-                LiteralFormatException.For(ex, s, typeof(TVariant)));
++            // The refusal is the inner exception: a LiteralFormatException holding the whole input (#44).
++            throw new JsonException($"Cannot parse '{LiteralExcerpt.Of(s)}' as {typeof(TRange).Name}.", ex);
+         }
+ 
+-        if (parsed is TVariant variant)
+-            return variant;
++        if (parsed is not TVariant variant)
++            throw new JsonException(
++                $"Cannot read '{LiteralExcerpt.Of(s)}' as {typeof(TRange).Name}.{typeof(TVariant).Name}: "
++              + $"the literal is a {parsed!.GetType().Name}.");
+ 
+-        // A literal of another shape is refused as a literal too: the inner exception holds the input (#738).
+-        var message = $"Cannot read '{LiteralExcerpt.Of(s)}' as {typeof(TRange).Name}.{typeof(TVariant).Name}: "
+-                    + $"the literal is a {parsed!.GetType().Name}.";
+-        throw new JsonException(message, LiteralFormatException.For(new FormatException(message), s, typeof(TVariant)));
++        return variant;
+     }
+ 
+     private static TVariant Narrow(TRange? parsed)

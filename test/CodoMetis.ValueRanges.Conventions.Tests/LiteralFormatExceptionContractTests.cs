@@ -135,10 +135,22 @@ public sealed class LiteralFormatExceptionContractTests
                () => TypeDescriptor.GetConverter(typeof(TRange)).ConvertFromInvariantString(range));
         Expect(failures, "JSON", range, typeof(TRange), () => JsonSerializer.Deserialize<TRange>(JsonSerializer.Serialize(range)), json: true);
 
-        // A literal of another shape, read as one variant: the variant is the type it was read as.
-        var finite = typeof(TRange).GetNestedType("Finite")!;
-        Expect(failures, "variant TypeConverter", "empty", finite,
-               () => TypeDescriptor.GetConverter(finite).ConvertFromInvariantString("empty"));
+        // Read as one variant, a malformed literal and a literal of another shape: the variant is the type it
+        // was read as, through the type converter and JSON alike (#738).
+        var variants = typeof(TRange).GetNestedTypes().Where(nested => nested.IsSubclassOf(typeof(TRange))).ToList();
+        if (variants.Count != 5) failures.Add($"{typeof(TRange).Name}: discovered {variants.Count} variants, not five");
+
+        foreach (var variant in variants)
+        {
+            var otherShape = variant.Name is "Finite" or "EmptyRange" ? "(,)" : "empty";
+            foreach (var (kind, input) in new[] { ("malformed", range), ("other shape", otherShape) })
+            {
+                Expect(failures, $"{variant.Name} {kind} TypeConverter", input, variant,
+                       () => TypeDescriptor.GetConverter(variant).ConvertFromInvariantString(input));
+                Expect(failures, $"{variant.Name} {kind} JSON", input, variant,
+                       () => JsonSerializer.Deserialize(JsonSerializer.Serialize(input), variant), json: true);
+            }
+        }
 
         Expect(failures, "set Parse(string)", set, typeof(TSet), () => StringOverloads.Parse<TSet>(set, CultureInfo.InvariantCulture));
         Expect(failures, "set Parse(span)", set, typeof(TSet), () => TSet.Parse(set.AsSpan(), CultureInfo.InvariantCulture));
