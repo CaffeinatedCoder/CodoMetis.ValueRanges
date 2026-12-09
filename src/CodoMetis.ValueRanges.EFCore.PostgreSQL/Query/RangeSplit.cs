@@ -206,12 +206,29 @@ internal static class RangeSplit
         }
         else if (range.SplitStep is null)
         {
-            // A decimal: numeric steps exactly, where decimal rounds a boundary it cannot hold in 96 bits at the scale of
+            // A decimal: numeric steps exactly, where decimal rounds a value it cannot hold in 96 bits at the scale of
             // the start and the step, trailing zeros aside (min_scale: EF Core writes 1m as 1.0, which decimal adds
-            // without loss). Every boundary is between the bounds, so it holds them all when it holds the larger.
-            var numeric = sql.Mapping(typeof(decimal), "numeric");
-            var scale   = sql.Function("GREATEST", [sql.Function("min_scale", [lower], typeof(int), sql.Mapping(typeof(int), "integer")), sql.Function("min_scale", [step], typeof(int), sql.Mapping(typeof(int), "integer"))], typeof(int), sql.Mapping(typeof(int), "integer"));
-            var largest = sql.Function("GREATEST", [sql.Function("abs", [lower], typeof(decimal), numeric), sql.Function("abs", [upper], typeof(decimal), numeric)], typeof(decimal), numeric);
+            // without loss). Memory computes boundary n as Start + n × step, so it holds them all when it holds the
+            // start, the last boundary that starts a piece, and the distance to the end, which no product it compares
+            // passes. The end itself is not a boundary: a step that lands on it computes it in a value decimal holds (#744).
+            var numeric   = sql.Mapping(typeof(decimal), "numeric");
+            var scale     = sql.Function("GREATEST", [sql.Function("min_scale", [lower], typeof(int), sql.Mapping(typeof(int), "integer")), sql.Function("min_scale", [step], typeof(int), sql.Mapping(typeof(int), "integer"))], typeof(int), sql.Mapping(typeof(int), "integer"));
+            var distance  = new SqlBinaryExpression(ExpressionType.Subtract, upper, lower, typeof(decimal), numeric);
+            var remainder = sql.Function("mod", [distance, step], typeof(decimal), numeric);
+            var last      = sql.Function(
+                "GREATEST",
+                [
+                    lower,
+                    new SqlBinaryExpression(
+                        ExpressionType.Subtract, upper,
+                        new CaseExpression([new CaseWhenClause(sql.Compare(ExpressionType.Equal, remainder, sql.Number(0m)), step)], remainder),
+                        typeof(decimal), numeric)
+                ],
+                typeof(decimal), numeric);
+            var largest = sql.Function(
+                "GREATEST",
+                [sql.Function("abs", [lower], typeof(decimal), numeric), sql.Function("abs", [last], typeof(decimal), numeric), distance],
+                typeof(decimal), numeric);
             raises.Add(new CaseWhenClause(
                 sql.Or(
                     sql.Compare(ExpressionType.GreaterThan, scale, new SqlConstantExpression(28, sql.Mapping(typeof(int), "integer"))),

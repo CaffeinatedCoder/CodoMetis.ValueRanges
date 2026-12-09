@@ -88,8 +88,11 @@ public sealed class RangeSplitQuestionTranslationTests
 
         StringAssert.Contains(
             sql,
-            "WHEN GREATEST(min_scale(lower(b.\"Price\")), min_scale(2.5)) > 28 OR GREATEST(abs(lower(b.\"Price\")), abs(upper(b.\"Price\"))) * power(10.0, GREATEST(min_scale(lower(b.\"Price\")), min_scale(2.5))::numeric) >= 79228162514264337593543950336 THEN CAST('Cannot split the range (''' || b.\"Price\"::text || ''') in the database: decimal cannot hold its boundaries exactly, and rounds them.' AS numeric)");
+            "WHEN GREATEST(min_scale(lower(b.\"Price\")), min_scale(2.5)) > 28 OR GREATEST(abs(lower(b.\"Price\")), "
+          + "abs(GREATEST(lower(b.\"Price\"), upper(b.\"Price\") - CASE WHEN mod(upper(b.\"Price\") - lower(b.\"Price\"), 2.5) = 0.0 THEN 2.5 ELSE mod(upper(b.\"Price\") - lower(b.\"Price\"), 2.5) END)), "
+          + "upper(b.\"Price\") - lower(b.\"Price\")) * power(10.0, GREATEST(min_scale(lower(b.\"Price\")), min_scale(2.5))::numeric) >= 79228162514264337593543950336 THEN CAST('Cannot split the range (''' || b.\"Price\"::text || ''') in the database: decimal cannot hold its boundaries exactly, and rounds them.' AS numeric)");
         StringAssert.Contains(sql, "ELSE lower(b.\"Price\") END, upper(b.\"Price\"), 2.5) AS ve0(x)");
+        Assert.DoesNotContain("abs(upper(", sql, "the end is not a boundary: a step that lands on it computes it in a value decimal holds (#744)");
     }
 
     [TestMethod]
