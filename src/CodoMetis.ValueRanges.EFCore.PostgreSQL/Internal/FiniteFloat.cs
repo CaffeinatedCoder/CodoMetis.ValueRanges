@@ -36,10 +36,17 @@ internal static class FiniteFloat
     /// for every row.
     /// </summary>
     internal static T RequireNumber<T>(T value) where T : System.Numerics.IFloatingPointIeee754<T>
+        => RequireNumber(value, typeof(T) == typeof(float) ? "Float32Range" : "Float64Range");
+
+    /// <summary>
+    /// <see cref="RequireNumber{T}(T)"/> for a value of one float type compared with the length of the other range type,
+    /// through a widening conversion (#734): the message names the range whose length it is.
+    /// </summary>
+    internal static T RequireNumber<T>(T value, string rangeType) where T : System.Numerics.IFloatingPointIeee754<T>
         => !T.IsNaN(value)
                ? value
                : throw new ArgumentException(
-                     $"A {(typeof(T) == typeof(float) ? "Float32Range" : "Float64Range")}.Length is compared with a number or an infinity only; got NaN. "
+                     $"A {rangeType}.Length is compared with a number or an infinity only; got NaN. "
                    + "PostgreSQL sorts NaN above every number, where .NET answers false for every comparison with it.",
                      nameof(value));
 }
