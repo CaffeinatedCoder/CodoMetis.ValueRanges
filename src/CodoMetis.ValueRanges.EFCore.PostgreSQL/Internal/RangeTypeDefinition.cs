@@ -38,6 +38,9 @@ internal sealed class RangeTypeDefinition<TRange, T, TSet> : IRangeTypeDefinitio
     /// loads for an exclusive bound at each (<see cref="IRangeTypeDefinition.ExclusiveInfinity"/>). It applies only while
     /// <paramref name="infinityText"/> maps them, so not with <c>Npgsql.DisableDateTimeInfinityConversions</c> set.
     /// </param>
+    /// <param name="splitStep">
+    /// For a time or timestamp type, how a question asked of its <c>Split</c> binds the step (<see cref="IRangeTypeDefinition.SplitStep"/>, #652).
+    /// </param>
     /// <param name="elapsedLength">
     /// For a timestamp or date type, how SQL measures its <c>Length</c> (<see cref="IRangeTypeDefinition.ElapsedLength"/>, #684, #689).
     /// </param>
@@ -49,9 +52,11 @@ internal sealed class RangeTypeDefinition<TRange, T, TSet> : IRangeTypeDefinitio
         Func<T, T>?                    storeValue        = null,
         Func<T, string?>?              infinityText      = null,
         (T Min, T? Lower, T Max, T? Upper)? exclusiveInfinity = null,
-        ElapsedLength?                 elapsedLength     = null)
+        ElapsedLength?                 elapsedLength     = null,
+        SplitStep?                     splitStep         = null)
     {
         ElapsedLength = elapsedLength;
+        SplitStep     = splitStep;
 
         RangeStoreType      = rangeStoreType;
         MultirangeStoreType = multirangeStoreType;
@@ -109,6 +114,8 @@ internal sealed class RangeTypeDefinition<TRange, T, TSet> : IRangeTypeDefinitio
     public ExclusiveInfinity? ExclusiveInfinity { get; }
 
     public ElapsedLength? ElapsedLength { get; }
+
+    public SplitStep? SplitStep { get; }
 
     public RelationalTypeMapping RangeTypeMapping { get; }
 

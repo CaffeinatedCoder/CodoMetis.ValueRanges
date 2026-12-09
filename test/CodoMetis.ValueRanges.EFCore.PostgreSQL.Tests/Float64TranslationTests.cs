@@ -139,6 +139,20 @@ public sealed class Float64TranslationTests
         return query(context).ToQueryString();
     }
 
+    /// <summary>
+    /// A question asked of a float range's pieces stays in memory (#652): there is no float generate_series, memory
+    /// rounds each boundary from the start by its index, and float arithmetic raises on overflow where memory steps
+    /// from the previous boundary.
+    /// </summary>
+    [TestMethod]
+    public void QuestionsOverSplit_StayInMemory()
+    {
+        using var db = new ScoreContext();
+
+        Assert.DoesNotContain("generate_series", db.Scorecards.Select(s => s.Score.Split(0.5).Count()).ToQueryString());
+        Assert.Throws<InvalidOperationException>(() => db.Scorecards.Where(s => s.Score.Split(0.5).Any()).ToQueryString());
+    }
+
     private static IServiceProvider DesignTimeServices(DbContext context)
     {
         var assembly = Assembly.GetExecutingAssembly();
