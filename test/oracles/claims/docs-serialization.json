@@ -95,7 +95,7 @@
   {
     "id": "J04-literal-never-depends-on-culture",
     "source": "docs/serialization.md#print-a-range-as-a-literal",
-    "quote": "Without a format string, you get the invariant literal, whatever provider you pass and whatever the current culture is. That holds for `ToString()`, `ToString(null, provider)` and `ToString(\"\", provider)`, for string interpolation, `string.Format` and logging templates.",
+    "quote": "Without a format string, you get the invariant literal, whatever provider you pass and whatever the current culture is. That holds for `ToString()`, `ToString(null, provider)` and `ToString(\"\", provider)`, for string interpolation and `string.Format`, and for a range or a value set in a logging template.",
     "claim": "For every range shape, RangeSet and set type, ToString(), ToString(null, p), ToString(\"\", p), interpolation and string.Format produce the identical invariant literal under th-TH, de-DE and any other current or passed culture.",
     "oracle": "metamorphic",
     "surfaces": [
@@ -737,6 +737,19 @@
     ],
     "heldBy": [
       "HostCultureProbeTests"
+    ]
+  },
+  {
+    "id": "J45-logging-template-joins-a-range-sets-ranges",
+    "source": "docs/serialization.md#print-a-range-as-a-literal",
+    "quote": "So `logger.LogInformation(\"Booked {Slots}\", slots)` writes `Booked [1,5], [7,10]`, and the empty set writes nothing at all. Pass `slots.ToString()` to log the literal `{[1,5],[7,10]}`.",
+    "claim": "Through Microsoft.Extensions.Logging, a template argument that is a range set renders as its ranges' literals joined by \", \" (nothing for the empty set), the same argument as set.ToString() renders the multirange literal, and a range or a value set renders as its literal, for every discovered range type and its range set type and every value set type.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeSet.ToString"
+    ],
+    "heldBy": [
+      "LoggingTemplateTests"
     ]
   }
 ]
