@@ -57,7 +57,8 @@ public sealed class RangeSplitQuestionTranslationTests
 
         const string start = "CASE WHEN lower(b.\"InstantTime\") = TIMESTAMPTZ '-infinity' THEN TIMESTAMPTZ '0001-01-01 00:00:00+00' "
                            + "WHEN lower(b.\"InstantTime\") = TIMESTAMPTZ 'infinity' THEN TIMESTAMPTZ '10000-01-01 00:00:00+00' ELSE lower(b.\"InstantTime\") END";
-        const string stop  = "CASE WHEN upper(b.\"InstantTime\") = TIMESTAMPTZ 'infinity' THEN TIMESTAMPTZ '10000-01-01 00:00:00+00' ELSE upper(b.\"InstantTime\") END";
+        const string stop  = "CASE WHEN upper(b.\"InstantTime\") = TIMESTAMPTZ '-infinity' THEN TIMESTAMPTZ '0001-01-01 00:00:00+00' "
+                           + "WHEN upper(b.\"InstantTime\") = TIMESTAMPTZ 'infinity' THEN TIMESTAMPTZ '10000-01-01 00:00:00+00' ELSE upper(b.\"InstantTime\") END";
         const string raise = "CAST('Cannot split the range (''' || b.\"InstantTime\"::text || '''";
         Assert.AreEqual(
             "-- @step='18000000000' SELECT EXISTS ( SELECT 1 FROM generate_series("
@@ -68,7 +69,8 @@ public sealed class RangeSplitQuestionTranslationTests
           + "make_interval(0, 0, 0, 0, LEAST(GREATEST(floor((@step::numeric / 10.0) / 3600000000.0), 0.0), 2000000000.0)::int, 0, CAST(((@step::numeric / 10.0) % 3600000000.0) / 1000000.0 AS double precision))) AS ve0(x) "
           + "WHERE ve0.x < " + stop + " OR ve0.x = " + start + ") FROM \"Bookings\" AS b",
             sql,
-            "the step is its ticks, an interval of hours and seconds, never days, and the series stops before where the range does");
+            "the step is its ticks, an interval of hours and seconds, never days, and the series stops before where the range does; "
+          + "both bounds read -infinity as the first value, so [-infinity,-infinity] is one piece (#742)");
     }
 
     [TestMethod]

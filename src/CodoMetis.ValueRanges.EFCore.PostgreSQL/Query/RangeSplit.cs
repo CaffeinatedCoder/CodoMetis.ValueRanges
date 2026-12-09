@@ -198,11 +198,12 @@ internal static class RangeSplit
                     Raise("Cannot split the range ('", "') in the database: its first pieces are before PostgreSQL's first timestamp.")));
 
             // Memory reads -infinity as its first value and infinity as its last, which a boundary of whole microseconds
-            // is before exactly when it is before 10000-01-01.
-            var end = Literal("10000-01-01 00:00:00");
-            start = new CaseExpression(
-                [new CaseWhenClause(Is(lower, "-infinity"), Literal("0001-01-01 00:00:00")), new CaseWhenClause(Is(lower, "infinity"), end)], lower);
-            stop = new CaseExpression([new CaseWhenClause(Is(upper, "infinity"), end)], upper);
+            // is before exactly when it is before 10000-01-01. Both bounds read so: [-infinity,-infinity] is the first value
+            // alone, one piece, where a stop left at -infinity is before the start, and the series empty (#742).
+            var (firstValue, end) = (Literal("0001-01-01 00:00:00"), Literal("10000-01-01 00:00:00"));
+            SqlExpression OnTimeline(SqlExpression bound)
+                => new CaseExpression([new CaseWhenClause(Is(bound, "-infinity"), firstValue), new CaseWhenClause(Is(bound, "infinity"), end)], bound);
+            (start, stop) = (OnTimeline(lower), OnTimeline(upper));
         }
         else if (range.SplitStep is null)
         {
