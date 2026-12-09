@@ -102,6 +102,51 @@ public sealed class FloatLengthTranslationTests
     }
 
     [TestMethod]
+    public void FloatLength_ComparedWithNaN_ThroughAWideningConversion_IsRefused()
+    {
+        // A float length compared with a double, or a double length with a float, is compared through a Convert EF Core
+        // types as a plain double precision, so the length's mapping never reached the NaN (#734). The refusal names the
+        // range type whose length it is, not the other operand's.
+        using var context = new BandContext();
+        var (nan, nanf, zero) = (double.NaN, float.NaN, 0.0);
+
+        foreach (var (range, query) in new (string, IQueryable<int>)[]
+                 {
+                     ("Float32Range", context.Bands.Where(b => b.Ratio.Length < nan).Select(b => b.Id)),
+                     ("Float32Range", context.Bands.Where(b => b.Ratio.Length < double.NaN).Select(b => b.Id)),
+                     ("Float32Range", context.Bands.Where(b => nan >= b.Ratio.Length).Select(b => b.Id)),
+                     ("Float32Range", context.Bands.Where(b => b.Ratio.Length == double.NaN).Select(b => b.Id)),
+                     ("Float32Range", context.Bands.Where(b => (double?)b.Ratio.Length + 0.0 < nan).Select(b => b.Id)),
+                     ("Float32Range", context.Bands.Where(b => -(b.Ratio.Length * 2.0) < nan).Select(b => b.Id)),
+                     ("Float32Range", context.Bands.Where(b => b.Ratio.Length + nan < 1.0).Select(b => b.Id)),
+                     ("Float32Range", context.Bands.Where(b => b.Ratio.Length + zero < nan).Select(b => b.Id)),
+                     ("Float64Range", context.Bands.Where(b => b.Score.Length < nanf).Select(b => b.Id)),
+                     ("Float64Range", context.Bands.Where(b => b.Score.Length + 0.0 < nan).Select(b => b.Id))
+                 })
+        {
+            var error = Assert.Throws<Exception>(() => query.ToQueryString(), query.Expression.ToString());
+            Assert.IsTrue(Chain(error).Any(ex => ex is ArgumentException
+                                              && ex.Message.Contains($"A {range}.Length is compared with a number or an infinity only; got NaN.")),
+                          $"{query.Expression}: {error}");
+        }
+    }
+
+    [TestMethod]
+    public void FloatLength_ComparedThroughAWideningConversion_WithANumber_StillTranslates()
+    {
+        using var context = new BandContext();
+        var (wide, narrow) = (2.5, 2.5f);
+
+        var sql = context.Bands.Where(b => b.Ratio.Length < wide || b.Ratio.Length > 0.1 || b.Score.Length < narrow).Select(b => b.Id).ToQueryString();
+
+        // The widened comparison's operand is typed as the length meets it: a parameter, and a constant with the text
+        // float8out prints, as for a double length (#693).
+        StringAssert.Contains(Normalize(sql), "AS double precision) < @wide OR");
+        StringAssert.Contains(Normalize(sql), "AS double precision) > '0.1'::double precision OR");
+        StringAssert.Contains(Normalize(sql), "END < @p");
+    }
+
+    [TestMethod]
     public void FloatLength_InANullTest_AndAnOrdering_IsTheSpan()
     {
         using var context = new BandContext();

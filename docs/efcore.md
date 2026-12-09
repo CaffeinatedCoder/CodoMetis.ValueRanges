@@ -703,7 +703,10 @@ Good to know:
 
 - **A range set with an unbounded range fails.** Memory throws `NotSupportedException`, because the
   list would never end. In a query, PostgreSQL raises an error (`PostgresException`) whose message
-  starts with `Cannot enumerate`. A `null` range set gives `null`, and the empty one the empty set.
+  starts with `Cannot enumerate`, also when you test the result for `null`, alone or beside other
+  conditions. A `null` range set gives `null`, and the empty one the empty set. Over a required column
+  the `null` test doesn't fail: EF Core answers `ToDateSet() != null` with `true` and
+  `ToDateSet() == null` with `false` before the query is built, so nothing is listed.
 - **One value per step, in every row.** A range over a year of days lists 365 values, and a range
   over a million integers lists a million. Filter the rows first if the ranges are long.
 - **The first and last date come back as Npgsql stores them.** A range that ends on
@@ -1164,7 +1167,9 @@ Good to know:
   answers: a `TimeSpan` or `Duration` step that isn't a whole number of microseconds, which PostgreSQL
   can't hold, and an `InstantRange` from `-infinity`, whose first pieces are before PostgreSQL's first
   timestamp. A `DecimalRange` whose boundaries `decimal` can't hold exactly fails too, where memory
-  rounds them. Over a range your code passes in, EF Core cuts it in memory before the query.
+  rounds them. A step read from the row runs as SQL when its column is an `interval` or a `time`. A
+  `TimeSpan` column stored another way, such as `HasConversion<long>()`, makes the query throw
+  (`InvalidOperationException`). Over a range your code passes in, EF Core cuts it in memory before the query.
 - **A question about a range set's ranges runs in the database too.** Write
   `b.Slots.Any(r => r.Overlaps(window))`, `All(…)` or `Count(…)` on a range set column and PostgreSQL
   answers it over `unnest(x)`, one range at a time, in the order memory holds them. The same rules

@@ -915,6 +915,11 @@ Some queries return different rows, and the compiler can't show you where, so ch
   `Select` ran them in memory. Its lambda now runs as SQL, and a lambda that can't throws
   `InvalidOperationException` ([details](#check-questions-about-a-sets-elements-in-a-final-select)).
 
+- **EF Core: a `Float32Range.Length` compared with a `double` `NaN` throws `ArgumentException`.** The
+  comparison went through a conversion to `double` and ran in the database, where `NaN` sorts above
+  every number, so `Length < double.NaN` matched every row
+  ([details](#check-float32rangelength-compared-with-a-double-nan)).
+
 - **`Float64Range.FormatValue` and `Float32Range.FormatValue` read an empty format as no format.** They
   wrote the provider's text for `""`, such as `1,5` with a German provider
   ([details](#check-formatvalue-on-the-float-ranges-with-an-empty-format)).
@@ -1648,6 +1653,22 @@ reads `""` as no format, as .NET does. Now the float ranges do too, and write th
 
 The range literal didn't change: `ToString`, interpolation, JSON and EF Core already read `""` as no
 format before calling `FormatValue`. Only a direct call to `FormatValue` with `""` answers differently.
+
+### Check `Float32Range.Length` compared with a `double` `NaN`
+
+A query that compares a float length with `NaN` throws `ArgumentException`, because PostgreSQL sorts
+`NaN` above every number, where .NET returns `false` for every comparison with it. A `Float32Range`
+length compared with a `double` slipped past that: C# converts the length to `double` first, and the
+query ran in the database.
+
+| Query | Before | Now |
+|---|---|---|
+| `Where(r => r.Ratio.Length < double.NaN)` | every row | throws `ArgumentException` |
+| `Where(r => r.Ratio.Length < nan)`, with `double nan = double.NaN` | every row | throws `ArgumentException` |
+| `Where(r => r.Ratio.Length + 0.0 < nan)` | every row | throws `ArgumentException` |
+
+A `NaN` in such a query is almost always a value computed by mistake. Check it before the query, or
+compare with `float.NaN`, which threw already.
 
 ### Check `Length` on a range that reaches an infinity
 

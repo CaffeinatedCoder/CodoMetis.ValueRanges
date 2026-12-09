@@ -108,6 +108,48 @@ public sealed class LastDateRefusalTests
     }
 
     /// <summary>
+    /// The same rule inside a complex property mapped to columns of the row (#768): a modified entity writes only the
+    /// nested properties marked modified, so an untouched last-date range there is left alone, and marking it modified
+    /// is refused.
+    /// </summary>
+    [TestMethod]
+    public async Task AnInclusiveEndOnTheLastDate_InAnUnmodifiedComplexProperty_DoesNotStopAnUpdate()
+    {
+        ContainerLifecycle.RequireDatabase();
+        await LastDateComplexContext.EnsureTable();
+
+        const int id = 65_699;
+        await using (var seed = new LastDateComplexContext())
+        {
+            if (!await seed.Rows.AnyAsync(r => r.Id == id))
+            {
+                seed.Rows.Add(new LastDateComplexRow { Id = id });
+                await seed.SaveChangesAsync();
+            }
+        }
+
+        var lastDay = DateRange.CreateFinite(Start, DateOnly.MaxValue, true, true);
+        var week    = DateRange.CreateFinite(Start, Start.AddDays(6), true, true);
+        var row     = new LastDateComplexRow { Id = id, Day = week, Window = new LastDateWindow { Period = lastDay } };
+
+        await using (var write = new LastDateComplexContext())
+        {
+            write.Rows.Attach(row);
+            write.Entry(row).Property(r => r.Day).IsModified = true;
+            await write.SaveChangesAsync();
+
+            write.Entry(row).ComplexProperty(r => r.Window).Property(w => w.Period).IsModified = true;
+            var refusal = await Assert.ThrowsAsync<InvalidOperationException>(() => write.SaveChangesAsync());
+            StringAssert.Contains(refusal.Message, "ends inclusively on the last date");
+        }
+
+        await using var read = new LastDateComplexContext();
+        var loaded = await read.Rows.AsNoTracking().SingleAsync(r => r.Id == id);
+        Assert.AreEqual(week, loaded.Day, "the update was not written");
+        Assert.AreEqual(DateRange.Empty, loaded.Window.Period, "the refused range was written");
+    }
+
+    /// <summary>
     /// <c>ExecuteUpdate</c> never passes through the change tracker, so it wrote the row #627 refuses, without an
     /// error (#710). A setter whose value is bound or inlined is refused before the statement runs, and the row is
     /// left as it was.
@@ -380,6 +422,46 @@ public sealed class LastDateRefusalTests
                 row.ToTable("last_date_json");
                 row.Property(r => r.Id).ValueGeneratedNever();
                 row.ComplexProperty(r => r.Doc, doc => doc.ToJson());
+            });
+    }
+
+    public sealed class LastDateComplexRow
+    {
+        public int Id { get; set; }
+        public DateRange Day { get; set; } = DateRange.Empty;
+        public LastDateWindow Window { get; set; } = new();
+    }
+
+    public sealed class LastDateWindow
+    {
+        public DateRange Period { get; set; } = DateRange.Empty;
+    }
+
+    /// <summary>A complex property mapped to columns of the row, not to JSON.</summary>
+    private sealed class LastDateComplexContext : DbContext
+    {
+        public DbSet<LastDateComplexRow> Rows => Set<LastDateComplexRow>();
+
+        private static readonly Lazy<Task> s_table = new(CreateTable);
+
+        public static Task EnsureTable() => s_table.Value;
+
+        private static async Task CreateTable()
+        {
+            await using var context = new LastDateComplexContext();
+            await context.Database.ExecuteSqlRawAsync(
+                "CREATE TABLE IF NOT EXISTS last_date_complex (\"Id\" integer PRIMARY KEY, \"Day\" daterange NOT NULL, \"Window_Period\" daterange NOT NULL)");
+        }
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+            => optionsBuilder.UseNpgsql(ContainerLifecycle.ConnectionString!, npgsql => npgsql.UseValueRangesNodaTime());
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+            => modelBuilder.Entity<LastDateComplexRow>(row =>
+            {
+                row.ToTable("last_date_complex");
+                row.Property(r => r.Id).ValueGeneratedNever();
+                row.ComplexProperty(r => r.Window);
             });
     }
 

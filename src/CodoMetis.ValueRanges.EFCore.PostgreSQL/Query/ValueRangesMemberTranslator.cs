@@ -78,7 +78,7 @@ internal sealed class ValueRangesMemberTranslator(
     /// The mapping of a float range's length and of every constant and value it meets (#693): a typed literal with
     /// the text <c>float8out</c> prints (Npgsql writes <c>0.1</c>, which PostgreSQL reads as a <c>numeric</c> and
     /// compares with a <c>real</c> in <c>float8</c>, so <c>'0.1'::real = 0.1</c> is false), <c>'Infinity'</c> for the
-    /// infinity memory answers on overflow, and <c>NaN</c> refused (<see cref="FiniteFloat.RequireNumber{T}"/>).
+    /// infinity memory answers on overflow, and <c>NaN</c> refused (<see cref="FiniteFloat.RequireNumber{T}(T)"/>).
     /// </summary>
     private static readonly RelationalTypeMapping Float64Length =
         new RangeElementTypeMapping<Float64Range, double>("double precision", FiniteFloat.RequireNumber, Infinity);
@@ -89,6 +89,39 @@ internal sealed class ValueRangesMemberTranslator(
 
     private static string? Infinity<T>(T value) where T : IFloatingPointIeee754<T>
         => T.IsPositiveInfinity(value) ? "Infinity" : T.IsNegativeInfinity(value) ? "-Infinity" : null;
+
+    /// <summary>
+    /// The mapping of a <c>double</c> compared with a <see cref="Float32Range"/> length through a widening conversion
+    /// (<see cref="FloatLengthWidening"/>, #734): written as a <c>double precision</c>, and its <c>NaN</c> refused
+    /// naming <see cref="Float32Range"/>.
+    /// </summary>
+    private static readonly RelationalTypeMapping Float32LengthAsDouble =
+        new RangeElementTypeMapping<Float64Range, double>("double precision", value => FiniteFloat.RequireNumber(value, nameof(Float32Range)), Infinity);
+
+    /// <summary>The same for a <c>float</c> compared with a <see cref="Float64Range"/> length.</summary>
+    private static readonly RelationalTypeMapping Float64LengthAsFloat =
+        new RangeElementTypeMapping<Float32Range, float>("real", value => FiniteFloat.RequireNumber(value, nameof(Float64Range)), Infinity);
+
+    /// <summary>
+    /// Whether <paramref name="mapping"/> is a float range length's, which refuses <c>NaN</c>: a value compared with one through a
+    /// widening conversion is given the refusing mapping too (<see cref="FloatLengthWidening"/>, #734).
+    /// </summary>
+    internal static bool IsFloatLength(RelationalTypeMapping? mapping)
+        => ReferenceEquals(mapping, Float64Length) || ReferenceEquals(mapping, Float32Length);
+
+    /// <summary>
+    /// The refusing mapping for a value of <paramref name="type"/>, <c>double</c> or <c>float</c>, nullable or not, met by
+    /// the length whose mapping is <paramref name="length"/>: its <c>NaN</c> is refused naming that length's range type.
+    /// </summary>
+    internal static RelationalTypeMapping? FloatLengthMapping(RelationalTypeMapping length, Type type)
+        => (ReferenceEquals(length, Float32Length), Nullable.GetUnderlyingType(type) ?? type) switch
+        {
+            (false, var t) when t == typeof(double) => Float64Length,
+            (false, var t) when t == typeof(float)  => Float64LengthAsFloat,
+            (true, var t) when t == typeof(double)  => Float32LengthAsDouble,
+            (true, var t) when t == typeof(float)   => Float32Length,
+            _                                       => null
+        };
 
     /// <inheritdoc />
     public SqlExpression? Translate(

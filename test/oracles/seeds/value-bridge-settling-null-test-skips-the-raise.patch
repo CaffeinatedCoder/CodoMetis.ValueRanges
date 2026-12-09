@@ -1,0 +1,17 @@
+Seed: a null test of ToDateSet() and its siblings in an AND or OR chain reads the range set even where it settles the chain (IS NULL under AND, IS NOT NULL under OR), so an unbounded range answers where memory throws (#736)
+Oracles: ValueBridgeParityTests
+Fails: AnUnboundedRange_Raises_AsMemoryThrows and ARangeFromNodaTimesFirstDateOrMonth_Raises, "<range set> <literal>: MaybeRanges != null || == Stored" for every type
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+index fe63c8d..1c8afd9 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+@@ -822,7 +822,7 @@ internal static class ValueSetSqlGuard
+                 SqlBinaryExpression nested when nested.OperatorType == chain => Logical(nested, others),
+ 
+                 SqlUnaryExpression { OperatorType: var test } nullTest
+-                    when (test, chain) is (ExpressionType.NotEqual, ExpressionType.AndAlso) or (ExpressionType.Equal, ExpressionType.OrElse)
++                    when test is ExpressionType.Equal or ExpressionType.NotEqual
+                       && BridgedSet(nullTest.Operand, raising: true) is { } bridged
+                       && others.Any(other => BridgeUse.In(other, nullTest.Operand))
+                     => nullTest.Update(Multiset(bridged)),
