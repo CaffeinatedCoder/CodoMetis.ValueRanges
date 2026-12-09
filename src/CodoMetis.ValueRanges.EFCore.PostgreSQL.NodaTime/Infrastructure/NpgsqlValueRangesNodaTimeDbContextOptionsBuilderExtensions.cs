@@ -143,11 +143,15 @@ public static class NpgsqlValueRangesNodaTimeDbContextOptionsBuilderExtensions
             //
             // In a JSON document it is written as those dates too (storeText) — its own literal says
             // {2024-06}, which a query cannot cast to date[] — and read back through LocalDateSet.
+            //
+            // The dates are written as LocalDateSet<> writes them: the first month starts on
+            // LocalDate.MinIsoValue, which Npgsql binds as -infinity, so a constant and a document say
+            // -infinity too. The plain ISO date there was a date PostgreSQL refuses (#701).
             (typeof(YearMonthSet<>), SetTypeRegistry.Bridged<LocalDate>(
                  "date", YearMonthPattern.Iso.PatternText,
                  static text => YearMonthPattern.Iso.Parse(text).GetValueOrThrow().OnDayOfMonth(1),
                  static date => YearMonthPattern.Iso.Format(YearMonthOf(date)),
-                 LocalDatePattern.Iso.Format,
+                 NodaStoreTemporal.Literal,
                  storeText: true,
                  parseStoreText: static text => LocalDateSet.Parse(text, null).Values,
                  requireRoundTrip: true))
