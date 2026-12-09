@@ -188,7 +188,8 @@ internal static class RangeFormat
         {
             return TRange.ParseValue(part, CultureInfo.InvariantCulture);
         }
-        catch (FormatException ex)
+        // An element too large for its type is a refused literal too (#737): it escaped Parse and JSON bare.
+        catch (Exception ex) when (ex is FormatException or OverflowException)
         {
             throw new FormatException(
                 $"The bound '{LiteralExcerpt.Of(part)}' in the range literal '{LiteralExcerpt.Of(literal)}' "
