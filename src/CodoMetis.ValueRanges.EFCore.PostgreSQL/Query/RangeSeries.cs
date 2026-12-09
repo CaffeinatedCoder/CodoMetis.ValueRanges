@@ -59,7 +59,13 @@ internal static class RangeSeries
     /// <param name="HasSentinels">
     /// The value maps an extreme, so two rows can read as one value, and a count or a list must fold them.
     /// </param>
-    public readonly record struct Series(TableExpressionBase Table, ColumnExpression Column, SqlExpression Value, bool HasSentinels);
+    /// <param name="Last">The series' last argument: memory's last value, as the series' own type.</param>
+    /// <param name="Step">What the series adds from one row to the next, as the series' own type.</param>
+    /// <param name="Read">A value of the series' type as memory reads it, extremes mapped, as <paramref name="Value"/> reads the column.</param>
+    /// <param name="Cast">A value of the series' type as the element, extremes not mapped: a bound one step past a value.</param>
+    public readonly record struct Series(
+        TableExpressionBase Table, ColumnExpression Column, SqlExpression Value, bool HasSentinels,
+        SqlExpression Last, SqlExpression Step, Func<SqlExpression, SqlExpression> Read, Func<SqlExpression, SqlExpression> Cast);
 
     /// <summary>
     /// The series of <paramref name="r"/>, a range of type <paramref name="range"/>, one value apart, or
@@ -194,10 +200,12 @@ internal static class RangeSeries
         Expression[] arguments;
         Type seriesType;
         RelationalTypeMapping? seriesMapping;
+        SqlExpression increment;
         if (unit is null)
         {
             (seriesType, seriesMapping) = (range.ElementClrType, mapping);
             arguments = step is null ? [first, last] : [first, last, step];
+            increment = step ?? new SqlConstantExpression(1, intMapping);
         }
         else
         {
@@ -215,21 +223,24 @@ internal static class RangeSeries
                     interval, typeof(object), null);
             }
             arguments = [Timestamp(first), Timestamp(last), interval];
+            increment = interval;
+        }
+
+        SqlExpression Cast(SqlExpression of) => unit is null ? of : new SqlUnaryExpression(ExpressionType.Convert, of, range.ElementClrType, mapping);
+        SqlExpression Read(SqlExpression of)
+        {
+            if (sentinels is not { } extremes) return Cast(of);
+
+            var arms = new List<CaseWhenClause>();
+            if (extremes.Before is { } dayBefore) arms.Add(new CaseWhenClause(Equal(of, dayBefore), extremes.Min));
+            arms.Add(new CaseWhenClause(Equal(of, extremes.After), extremes.Max));
+            return new CaseExpression(arms, Cast(of));
         }
 
         var x = new ColumnExpression("x", alias, seriesType, seriesMapping, nullable: false);
-        SqlExpression value = unit is null ? x : new SqlUnaryExpression(ExpressionType.Convert, x, range.ElementClrType, mapping);
-        if (sentinels is { } extremes)
-        {
-            var arms = new List<CaseWhenClause>();
-            if (extremes.Before is { } dayBefore) arms.Add(new CaseWhenClause(Equal(x, dayBefore), extremes.Min));
-            arms.Add(new CaseWhenClause(Equal(x, extremes.After), extremes.Max));
-            value = new CaseExpression(arms, value);
-        }
-
         var table = new PgTableValuedFunctionExpression(
             alias, "generate_series", arguments, [new PgTableValuedFunctionExpression.ColumnInfo(x.Name)], withOrdinality: false);
 
-        return new Series(table, x, value, sentinels is not null);
+        return new Series(table, x, Read(x), sentinels is not null, (SqlExpression)arguments[1], increment, Read, Cast);
     }
 }

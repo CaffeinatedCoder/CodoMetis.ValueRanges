@@ -169,7 +169,7 @@ public sealed class SetElementQuestionParityTests
 internal static class QuestionParity
 {
     internal static async Task<List<string>> Projected<TSet>(
-        string label, List<QuestionRow<TSet>> rows, LambdaExpression body, object? nullAnswer)
+        string label, List<QuestionRow<TSet>> rows, LambdaExpression body, object? nullAnswer, string databaseName = QuestionDbContext.DatabaseName)
         where TSet : class
     {
         var boxed = Expression.Lambda<Func<QuestionRow<TSet>, object?>>(Expression.Convert(body.Body, typeof(object)), body.Parameters);
@@ -177,7 +177,7 @@ internal static class QuestionParity
 
         try
         {
-            await using var db = new QuestionDbContext();
+            await using var db = new QuestionDbContext(databaseName);
             var database = await db.Set<QuestionRow<TSet>>().AsNoTracking().OrderBy(r => r.Id).Select(boxed).ToListAsync();
 
             var lines = new List<string>();
@@ -198,13 +198,13 @@ internal static class QuestionParity
     }
 
     internal static async Task<List<string>> Filtered<TSet>(
-        string label, List<QuestionRow<TSet>> rows, Expression<Func<QuestionRow<TSet>, bool>> predicate)
+        string label, List<QuestionRow<TSet>> rows, Expression<Func<QuestionRow<TSet>, bool>> predicate, string databaseName = QuestionDbContext.DatabaseName)
         where TSet : class
     {
         var memory = predicate.Compile();
         try
         {
-            await using var db = new QuestionDbContext();
+            await using var db = new QuestionDbContext(databaseName);
             var database = await db.Set<QuestionRow<TSet>>().AsNoTracking().Where(predicate).Select(r => r.Id).OrderBy(id => id).ToListAsync();
             var expected = rows.Where(r => r.Value is not null && memory(r)).Select(r => r.Id)
                                .Concat(rows.Where(r => r.Value is null && NullMatches(predicate)).Select(r => r.Id))
@@ -233,44 +233,50 @@ public sealed class QuestionRow<TSet> where TSet : class
 }
 
 /// <summary>
-/// The tables of <see cref="SetElementQuestionParityTests"/>, <see cref="RangeSetElementQuestionParityTests"/> and
-/// <see cref="RangeValuesQuestionParityTests"/>, one per discovered value set, range set and discrete range type, in a
-/// database of their own.
+/// The tables of <see cref="SetElementQuestionParityTests"/>, <see cref="RangeSetElementQuestionParityTests"/>,
+/// <see cref="RangeValuesQuestionParityTests"/> and <see cref="RangeSplitQuestionParityTests"/>, one per discovered value set,
+/// range set, and discrete or splittable range type, in a database of their own.
 /// </summary>
-public sealed class QuestionDbContext : DbContext
+public sealed class QuestionDbContext(string database = QuestionDbContext.DatabaseName) : DbContext
 {
     internal const string DatabaseName = "valueranges_questions";
 
-    private static readonly Lazy<Task> Created = new(async () =>
+    private static readonly ConcurrentDictionary<string, Lazy<Task>> Created = new();
+
+    /// <summary>
+    /// Creates <paramref name="database"/> once for the sweeps, which MSTest may initialize at the same time. A sweep
+    /// that writes rows another sweep writes to the same table (the range types of <see cref="RangeSplitQuestionParityTests"/>
+    /// and <see cref="RangeValuesQuestionParityTests"/>) uses a database of its own.
+    /// </summary>
+    internal static Task EnsureDatabase(string database = DatabaseName) => Created.GetOrAdd(database, name => new Lazy<Task>(async () =>
     {
         if (ContainerLifecycle.ConnectionString is null) return;
 
         await using (var connection = new NpgsqlConnection(ContainerLifecycle.ConnectionString))
         {
             await connection.OpenAsync();
-            await using var command = new NpgsqlCommand($"CREATE DATABASE {DatabaseName}", connection);
+            await using var command = new NpgsqlCommand($"CREATE DATABASE {name}", connection);
             await command.ExecuteNonQueryAsync();
         }
 
-        await using var context = new QuestionDbContext();
+        await using var context = new QuestionDbContext(name);
         await context.Database.EnsureCreatedAsync();
-    });
-
-    /// <summary>Creates the database once for both sweeps, which MSTest may initialize at the same time.</summary>
-    internal static Task EnsureDatabase() => Created.Value;
+    })).Value;
 
     internal static string Table(Type setType) => $"question_{FuzzTypes.Name(setType)}";
 
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
         => optionsBuilder.UseNpgsql(
-            new NpgsqlConnectionStringBuilder(ContainerLifecycle.ConnectionString) { Database = DatabaseName }.ConnectionString,
+            new NpgsqlConnectionStringBuilder(ContainerLifecycle.ConnectionString) { Database = database }.ConnectionString,
             npgsql => npgsql.UseValueRangesNodaTime().ConfigureDataSource(dataSource => dataSource.EnableUnmappedTypes()));
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         foreach (var type in FuzzTypes.Sets.Select(t => t.Set)
                                       .Concat(RangeSetElementQuestionParityTests.RangeSets.Select(t => t.Set))
-                                      .Concat(RangeValuesQuestionParityTests.Discrete.Select(t => t.Range)))
+                                      .Concat(RangeValuesQuestionParityTests.Discrete.Select(t => t.Range))
+                                      .Concat(RangeSplitQuestionParityTests.Splittable.Select(t => t.Range))
+                                      .Distinct())
         {
             var row = modelBuilder.Entity(typeof(QuestionRow<>).MakeGenericType(type));
             row.ToTable(Table(type));

@@ -70,7 +70,8 @@ internal static class RangeTypeRegistry
                 "tsrange", "tsmultirange", "timestamp without time zone",
                 value => DateTime.SpecifyKind(value, DateTimeKind.Unspecified),
                 StoreTemporal.Truncate, StoreTemporal.InfinityText,
-                elapsedLength: new ElapsedLength(typeof(TimeSpan), new DateTime(1, 1, 1, 0, 0, 0, 0, 1))),
+                elapsedLength: new ElapsedLength(typeof(TimeSpan), new DateTime(1, 1, 1, 0, 0, 0, 0, 1)),
+                splitStep: SplitStep.Ticks(firstValueInDatabase: true)),
 
             // PostgreSQL `timestamptz` stores an instant: Npgsql requires offset zero, so bounds
             // are normalized to UTC. This preserves the instant (DateTimeOffset compares by UTC ticks).
@@ -78,13 +79,15 @@ internal static class RangeTypeRegistry
                 "tstzrange", "tstzmultirange", "timestamp with time zone",
                 value => value.ToUniversalTime(),
                 StoreTemporal.Truncate, StoreTemporal.InfinityText,
-                elapsedLength: new ElapsedLength(typeof(TimeSpan), new DateTimeOffset(1, 1, 1, 0, 0, 0, 0, 1, TimeSpan.Zero))),
+                elapsedLength: new ElapsedLength(typeof(TimeSpan), new DateTimeOffset(1, 1, 1, 0, 0, 0, 0, 1, TimeSpan.Zero)),
+                splitStep: SplitStep.Ticks(firstValueInDatabase: true)),
 
             // `timerange` is not built into PostgreSQL: the database needs
             // `CREATE TYPE timerange AS RANGE (subtype = time)` (e.g. via HasPostgresRange)
             // and the Npgsql data source needs EnableUnmappedTypes() to put it on the wire.
             new RangeTypeDefinition<TimeRange, TimeOnly, TimeRangeSet>(
-                "timerange", "timemultirange", "time without time zone", storeValue: StoreTemporal.Truncate)
+                "timerange", "timemultirange", "time without time zone", storeValue: StoreTemporal.Truncate,
+                splitStep: SplitStep.Ticks(firstValueInDatabase: true))
         ],
         [typeof(RangeAggregateExtensions)]);
 

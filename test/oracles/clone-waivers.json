@@ -1296,6 +1296,13 @@
   },
   {
     "family": "efcore range definitions",
+    "unit": "DateTimeOffsetRange + DateTimeRange + InstantRange + TimeRange",
+    "member": "splitStep",
+    "kind": "extra",
+    "reason": "only the time and timestamp types split by a span (TimeSpan, Duration), which a question over Split(step) binds as a whole number of its units so that a sub-microsecond part is not dropped (#652); the number, date and month types split by a number bound as it is, LocalDateRange and LocalDateTimeRange split by a Period, and the float types split in memory only. InstantRange binds a Duration as nanoseconds and its -infinity is before PostgreSQL's first timestamp, so its SplitStep differs from the TimeSpan ones"
+  },
+  {
+    "family": "efcore range definitions",
     "unit": "DateRange + LocalDateRange",
     "member": "exclusiveInfinity",
     "kind": "extra",

@@ -128,7 +128,8 @@ internal sealed class SetElementQueryRewriter : ExpressionVisitor
 
     /// <summary>
     /// The set and its element type when <paramref name="expression"/> is a value set's <c>Values</c>, a
-    /// range set itself, which is the list of its ranges (#94), or a discrete range's <c>Values()</c> (#651).
+    /// range set itself, which is the list of its ranges (#94), a discrete range's <c>Values()</c> (#651), or a
+    /// range's <c>Split(step)</c>, the list of its pieces (#652).
     /// </summary>
     private static (Expression Set, Type Element)? ElementsOf(Expression expression)
     {
@@ -158,7 +159,38 @@ internal sealed class SetElementQueryRewriter : ExpressionVisitor
                    };
         }
 
+        // A range's Split(step), declared on the range type itself (#652): a number of the range's own unit, or the
+        // span a time or timestamp steps by (IRangeTypeDefinition.SplitStep). A float range's and a Period stay in
+        // memory, as does Split(Func<…>). A span is bound through a converter of its own, which a column cannot take, so
+        // a span that reads the row is left as written.
+        if (expression is MethodCallExpression { Method: { Name: "Split", IsStatic: false } split, Object: { } whole, Arguments: [var splitStep] }
+         && split.DeclaringType == whole.Type
+         && split.ReturnType == typeof(IEnumerable<>).MakeGenericType(whole.Type)
+         && RangeTypeRegistry.TryGetByClrType(whole.Type, out var cut, out var cutIsSet) && !cutIsSet
+         && (splitStep.Type == typeof(int) || splitStep.Type == typeof(long) || splitStep.Type == typeof(decimal)
+          || cut.SplitStep is { } span && span.Units.ModelClrType == splitStep.Type && !ReadsTheRow.In(splitStep)))
+            return (Expression.Call(SetElements.PiecesMethod.MakeGenericMethod(whole.Type, splitStep.Type), whole, splitStep), whole.Type);
+
         return null;
+    }
+
+    /// <summary>Finds a lambda's parameter: an expression that has one cannot be evaluated before the query.</summary>
+    private sealed class ReadsTheRow : ExpressionVisitor
+    {
+        private bool _found;
+
+        public static bool In(Expression expression)
+        {
+            var finder = new ReadsTheRow();
+            finder.Visit(expression);
+            return finder._found;
+        }
+
+        protected override Expression VisitParameter(ParameterExpression node)
+        {
+            _found = true;
+            return node;
+        }
     }
 
     /// <summary><paramref name="expression"/> without the conversions the compiler writes around a sequence.</summary>

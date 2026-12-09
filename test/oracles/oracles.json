@@ -715,5 +715,11 @@
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
     "kind": "differential",
     "against": "Any, All, Count and LongCount over Values() and Values(step) compiled and run over the loaded row, for every discovered discrete range type, over the empty range, the probe range, one value, the ranges at the element type's ends, a NULL column, steps of 1, 2, 7, 400, int.MaxValue / 2 and a bound one; and the error memory throws for an unbounded range and a step of zero"
+  },
+  {
+    "class": "RangeSplitQuestionParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "Any, All, Count and LongCount over Split(step) compiled and run over the loaded row, for every discovered range type whose Split steps by int, long, decimal, TimeSpan or Duration, over the empty range, the probe range, one value, the ranges at the element type's ends, an open range and a NULL column, each piece compared for equality with pieces memory cut and asked whether it holds a probe bound, steps that do and don't divide the range, past its end and past the domain's, and a bound one; a day's step over a timestamptz in Europe/Berlin across the change to summer time; and the error memory throws for an unbounded range and a step of zero"
   }
 ]

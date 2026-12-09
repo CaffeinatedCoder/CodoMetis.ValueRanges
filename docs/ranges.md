@@ -392,8 +392,10 @@ Good to know:
   so the error doesn't build up from piece to piece. Near the top of the domain, where `n × step`
   alone is too large for the type, a boundary is the one before it plus the step. A step too small to move the start at its
   magnitude, such as `1.0` near `1e17`, throws `ArgumentOutOfRangeException`.
-- **`Split` and `Values(step)` run in memory only.** An EF Core query doesn't translate them. In
-  SQL, each would be `generate_series` collected into an array ([What runs where](efcore.md#what-runs-where)).
+- **A question about the pieces runs in the database.** In an EF Core query, `Any`, `All` and `Count`
+  over `Split(step)` or `Values(step)` of a range column run as SQL. A final `Select` of the pieces or
+  the values themselves lists them in memory, and so does `Split` by a function, by a `Period`, or on a
+  float range ([What runs where](efcore.md#what-runs-where)).
 
 ### Clamp a value into a range
 

@@ -17,19 +17,22 @@ internal enum SetElementKind
     RangeSet,
 
     /// <summary>A discrete range's values, read with <c>generate_series</c> (<see cref="RangeSeries"/>, #651).</summary>
-    Series
+    Series,
+
+    /// <summary>A range's pieces, <c>Split(step)</c>, one row per boundary (<see cref="RangeSplit"/>, #652).</summary>
+    Pieces
 }
 
 /// <summary>
-/// A set a question can be asked of (#95, #94, #651): a value set, whose elements are its values, a range set,
-/// whose elements are its ranges, or a discrete range's <c>Values()</c>. What the translator and the expander
+/// A set a question can be asked of (#95, #94, #651, #652): a value set, whose elements are its values, a range set,
+/// whose elements are its ranges, a discrete range's <c>Values()</c>, or a range's <c>Split(step)</c>. What the translator and the expander
 /// need to know of it.
 /// </summary>
-/// <param name="ElementClrType">The type of an element: the value set's element, the range type, or the range's element.</param>
-/// <param name="SetTypeMapping">The column's mapping: the set's, or for a series the range's.</param>
+/// <param name="ElementClrType">The type of an element: the value set's element, the range type (of a range set or of pieces), or the range's element.</param>
+/// <param name="SetTypeMapping">The column's mapping: the set's, or for a series or pieces the range's.</param>
 /// <param name="ElementTypeMapping">The mapping an element is read with.</param>
 /// <param name="Kind">Where the elements come from.</param>
-/// <param name="Range">The range type of a series, which builds it.</param>
+/// <param name="Range">The range type of a series or of pieces, which builds them.</param>
 internal sealed record SetElementSource(
     Type ElementClrType, RelationalTypeMapping SetTypeMapping, RelationalTypeMapping? ElementTypeMapping, SetElementKind Kind,
     IRangeTypeDefinition? Range = null)
@@ -63,6 +66,13 @@ internal sealed record SetElementSource(
                 discrete.ElementClrType, discrete.RangeTypeMapping,
                 discrete.ElementTypeMapping ?? typeMappingSource.FindMapping(discrete.ElementClrType, discrete.ElementStoreType),
                 SetElementKind.Series, discrete);
+            return true;
+        }
+
+        if (setType.IsGenericType && setType.GetGenericTypeDefinition() == typeof(PiecesOf<>)
+         && RangeTypeRegistry.TryGetByClrType(setType.GetGenericArguments()[0], out var split, out var splitIsSet) && !splitIsSet)
+        {
+            source = new SetElementSource(split.RangeClrType, split.RangeTypeMapping, split.RangeTypeMapping, SetElementKind.Pieces, split);
             return true;
         }
 

@@ -1,0 +1,24 @@
+Seed: every piece but the last ends where the next starts, exclusive, so a date piece that memory closes on its first day keeps 0001-01-01 where memory stores [-infinity,-infinity]
+Oracles: RangeSplitQuestionParityTests
+Fails: DateRange Split(1) with [0001-01-01,0001-01-01], Any(==), All(!=) and Count(==) on the range from -infinity
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/RangeSplit.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/RangeSplit.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/RangeSplit.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/RangeSplit.cs
+@@ -100,15 +100,7 @@ internal static class RangeSplit
+         // Every other piece ends where the next starts. Memory builds it closed, to the value before, and an extreme
+         // there is its sentinel ([0001-01-01,0001-01-01] is stored [-infinity,-infinity]); a month range's ends at the
+         // first day of the next month, as it is stored.
+-        var middle = range.CoarseUpperBound is not null
+-                         ? sql.Range(range, series.Value, series.Cast(next), "[)")
+-                         : sql.Range(
+-                             range, series.Value,
+-                             series.Read(new SqlBinaryExpression(
+-                                 ExpressionType.Subtract, next,
+-                                 range.ElementStoreType == "date" ? new SqlFragmentExpression("INTERVAL '1 day'", typeof(object), null) : new SqlConstantExpression(1, sql.Mapping(typeof(int), "integer")),
+-                                 x.Type, x.TypeMapping)),
+-                             "[]");
++        var middle = sql.Range(range, series.Value, series.Cast(next), "[)");
+         var piece = new CaseExpression([new CaseWhenClause(more, middle)], last);
+         return new Pieces(series.Table, piece, null);
+     }

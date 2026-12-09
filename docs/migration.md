@@ -911,7 +911,7 @@ Some queries return different rows, and the compiler can't show you where, so ch
   memory. A range set with an unbounded range fails with a `PostgresException` where it threw
   `NotSupportedException`
   ([details](#check-a-final-select-of-toint32set-and-its-siblings)).
-- **EF Core: `Any`, `All` and `Count` over a value set's `Values`, a range set or a range's `Values()` run in the database.** A final
+- **EF Core: `Any`, `All` and `Count` over a value set's `Values`, a range set, a range's `Values()` or its `Split(step)` run in the database.** A final
   `Select` ran them in memory. Its lambda now runs as SQL, and a lambda that can't throws
   `InvalidOperationException` ([details](#check-questions-about-a-sets-elements-in-a-final-select)).
 
@@ -1557,8 +1557,8 @@ A `Where` doesn't change an answer: before, a filter over these failed to transl
 ### Check questions about a set's elements in a final `Select`
 
 Check EF Core queries whose final `Select` calls `Any`, `All`, `Count` or `LongCount` on a value
-set's `Values`, on a range set, or on a range column's `Values()` or `Values(step)`, with or without
-`Where` and `Select` before it.
+set's `Values`, on a range set, or on a range column's `Values()`, `Values(step)` or `Split(step)`,
+with or without `Where` and `Select` before it.
 
 These now run in the database
 ([What runs where](efcore.md#what-runs-where)). Before, a final `Select` loaded the set and asked
@@ -1581,10 +1581,14 @@ db.Bookings.Select(b => b.Tags.Values.ToArray().Any(t => t.StartsWith("urgent-")
 ```
 
 On a range set, call `ToArray()` on the set: `b.Blocked.ToArray().Any(r => …)`. On a range's values,
-call it on `Values()`: `b.Stay.Values().ToArray().Any(d => …)`.
+call it on `Values()`: `b.Stay.Values().ToArray().Any(d => …)`. On a range's pieces, call it on
+`Split(step)`: `b.Opening.Split(slot).ToArray().Count(p => …)`.
 
-Over a range's values, an unbounded range or a step of zero or less now fails with a `PostgresException`.
-Memory threw `NotSupportedException` or `ArgumentOutOfRangeException`.
+Over a range's values or pieces, an unbounded range or a step of zero or less now fails with a
+`PostgresException`. Memory threw `NotSupportedException` or `ArgumentOutOfRangeException`. Over a
+range's pieces, three cases that memory answers fail the same way: a `TimeSpan` or `Duration` step that
+isn't a whole number of microseconds, an `InstantRange` from `-infinity`, and a `DecimalRange` whose
+boundaries `decimal` would round. Write `ToArray()` before the operator for those.
 
 ### Move `RangeLowerBoundComparer` out of queries
 

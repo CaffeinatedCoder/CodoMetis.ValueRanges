@@ -1,0 +1,16 @@
+Seed: a time or timestamp step is normalized to days, which a timestamptz adds in the session's time zone: a day across the change to summer time is 23 hours where memory adds 24
+Oracles: RangeSplitQuestionParityTests
+Fails: ADayStep_AcrossTheChangeToSummerTime_IsTwentyFourHours, no piece in the database
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/RangeSplit.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/RangeSplit.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/RangeSplit.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/RangeSplit.cs
+@@ -168,7 +168,7 @@ internal static class RangeSplit
+                 ExpressionType.Divide,
+                 new SqlBinaryExpression(ExpressionType.Modulo, micros, sql.Number(MicrosecondsPerHour), typeof(decimal), numeric),
+                 sql.Number(1_000_000m), typeof(decimal), numeric);
+-            interval = sql.MakeInterval(sql.Cast(hours, typeof(int), "integer"), sql.Cast(seconds, typeof(double), "double precision"));
++            interval = sql.Function("justify_hours", [sql.MakeInterval(sql.Cast(hours, typeof(int), "integer"), sql.Cast(seconds, typeof(double), "double precision"))], typeof(TimeSpan), sql.Mapping(typeof(TimeSpan), "interval"));
+         }
+         else
+         {

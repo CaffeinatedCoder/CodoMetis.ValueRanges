@@ -51,6 +51,9 @@ internal static class SetElementSubquery
     /// <summary>A range's <c>Values()</c> as a question's set (#651), until <see cref="Expand"/> builds its series.</summary>
     public const string SeriesPlaceholder = "valueranges_range_values_without_sql_guard";
 
+    /// <summary>A range's <c>Split(step)</c> as a question's set (#652), until <see cref="Expand"/> builds its pieces.</summary>
+    public const string PiecesPlaceholder = "valueranges_range_split_without_sql_guard";
+
     /// <summary>The query, update or delete with every question built as its subquery.</summary>
     public static Expression Expand(
         Expression queryExpression, ISqlExpressionFactory sqlExpressionFactory, IRelationalTypeMappingSource typeMappingSource)
@@ -65,7 +68,7 @@ internal static class SetElementSubquery
         {
             // An element outside its question: EF Core split a question it could not translate whole, and
             // projected the element on its own to finish the rest in memory, which cannot work.
-            if (node is SqlFunctionExpression { Name: ElementPlaceholder or SeriesPlaceholder })
+            if (node is SqlFunctionExpression { Name: ElementPlaceholder or SeriesPlaceholder or PiecesPlaceholder })
                 throw new InvalidOperationException(SetElements.UntranslatedMessage);
 
             if (node is not SqlFunctionExpression { Name: ExistsPlaceholder or CountPlaceholder, Arguments: [var set, SqlConstantExpression { Value: int depth }, var predicate] } placeholder)
@@ -80,8 +83,16 @@ internal static class SetElementSubquery
             TableExpressionBase table;
             SqlExpression element;
             var folds = false;
+            SqlExpression? rows = null;
             switch (source.Kind)
             {
+                case SetElementKind.Pieces:
+                    if (set is not SqlFunctionExpression { Name: PiecesPlaceholder, Arguments: [var whole, var step] })
+                        throw new InvalidOperationException($"{placeholder.Name} over {set.Type} has no pieces.");
+                    var pieces = RangeSplit.Build((SqlExpression)Visit(whole), source.Range!, alias, typeMappingSource, (SqlExpression)Visit(step));
+                    (table, element, rows) = (pieces.Table, pieces.Piece, pieces.Rows);
+                    break;
+
                 case SetElementKind.Series:
                     if (set is not SqlFunctionExpression { Name: SeriesPlaceholder, Arguments: { Count: 1 or 2 } operands })
                         throw new InvalidOperationException($"{placeholder.Name} over {set.Type} has no series.");
@@ -101,6 +112,9 @@ internal static class SetElementSubquery
             // An array another tool wrote may hold a NULL element, which the read would refuse; a multirange
             // and a series hold none.
             SqlExpression? filter = named is SqlConstantExpression { Value: true } ? null : (SqlExpression)named;
+            // A continuous range's series runs to where it stops, and only the boundaries before it start a piece.
+            if (rows is not null)
+                filter = filter is null ? rows : sqlExpressionFactory.AndAlso(rows, filter);
             if (source.Kind == SetElementKind.ValueSet)
                 filter = filter is null ? sqlExpressionFactory.IsNotNull(element) : sqlExpressionFactory.AndAlso(sqlExpressionFactory.IsNotNull(element), filter);
             var where = filter is null ? null : (SqlExpression)Visit(filter);
