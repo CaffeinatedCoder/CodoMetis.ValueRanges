@@ -96,6 +96,89 @@ public sealed class LastDateRefusalTests
     }
 
     /// <summary>
+    /// A setter of a property inside a JSON column hands the range to <c>to_jsonb</c>, which renders it as the server
+    /// canonicalized it, so the document held <c>10000-01-01</c> and the row no longer loaded (#731). A value written
+    /// through a <c>CASE</c> is refused too, bound or inlined, and the row is left as it was.
+    /// </summary>
+    [TestMethod]
+    [DynamicData(nameof(Refused))]
+    public async Task AnInclusiveEndOnTheLastDate_IsRefusedInsideAJsonColumn_AndBehindACase(string name, Action<LastDateRow> set)
+    {
+        ContainerLifecycle.RequireDatabase();
+        await LastDateJsonContext.EnsureTable();
+
+        var id = 64_700 + Math.Abs(name.GetHashCode(StringComparison.Ordinal) % 1000);
+        await using (var seed = new LastDateJsonContext())
+        {
+            if (!await seed.Rows.AnyAsync(r => r.Id == id))
+            {
+                seed.Rows.Add(new LastDateJsonRow { Id = id });
+                await seed.SaveChangesAsync();
+            }
+        }
+
+        var refused = new LastDateRow();
+        set(refused);
+
+        foreach (var way in new[] { "json", "json inlined", "case", "case inlined" })
+        {
+            await using var write = new LastDateJsonContext();
+            var refusal = await Assert.ThrowsAsync<InvalidOperationException>(() => UpdateJson(write.Rows.Where(r => r.Id == id), refused, way), $"{name}, {way}");
+            StringAssert.Contains(refusal.Message, "ends inclusively on the last date", $"{name}, {way}: {refusal}");
+        }
+
+        await using var read = new LastDateJsonContext();
+        var loaded = await read.Rows.AsNoTracking().SingleAsync(r => r.Id == id);
+        Assert.AreEqual(DateRange.Empty, loaded.Doc.Day, $"{name}: the row changed");
+        Assert.AreEqual(DateRange.Empty, loaded.Day, $"{name}: the row changed");
+        Assert.AreEqual(DateRangeSet.Empty, loaded.Doc.Days, $"{name}: the row changed");
+    }
+
+    private static Task<int> UpdateJson(IQueryable<LastDateJsonRow> rows, LastDateRow v, string way) => way switch
+    {
+        "json" when !v.Day.IsEmpty()           => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Doc.Day, v.Day)),
+        "json" when !v.NDay.IsEmpty()          => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Doc.NDay, v.NDay)),
+        "json" when !v.Month.IsEmpty()         => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Doc.Month, v.Month)),
+        "json" when v.Days.Count > 0           => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Doc.Days, v.Days)),
+        "json" when v.NDays.Count > 0          => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Doc.NDays, v.NDays)),
+        "json"                                 => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Doc.Months, v.Months)),
+        "json inlined" when !v.Day.IsEmpty()   => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Doc.Day, r => EF.Constant(v.Day))),
+        "json inlined" when !v.NDay.IsEmpty()  => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Doc.NDay, r => EF.Constant(v.NDay))),
+        "json inlined" when !v.Month.IsEmpty() => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Doc.Month, r => EF.Constant(v.Month))),
+        "json inlined" when v.Days.Count > 0   => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Doc.Days, r => EF.Constant(v.Days))),
+        "json inlined" when v.NDays.Count > 0  => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Doc.NDays, r => EF.Constant(v.NDays))),
+        "json inlined"                         => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Doc.Months, r => EF.Constant(v.Months))),
+        "case" when !v.Day.IsEmpty()           => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Day, r => r.Id > 0 ? v.Day : r.Day)),
+        "case" when !v.NDay.IsEmpty()          => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.NDay, r => r.Id > 0 ? v.NDay : r.NDay)),
+        "case" when !v.Month.IsEmpty()         => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Month, r => r.Id > 0 ? v.Month : r.Month)),
+        "case" when v.Days.Count > 0           => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Days, r => r.Id > 0 ? v.Days : r.Days)),
+        "case" when v.NDays.Count > 0          => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.NDays, r => r.Id > 0 ? v.NDays : r.NDays)),
+        "case"                                 => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Months, r => r.Id > 0 ? v.Months : r.Months)),
+        _ when !v.Day.IsEmpty()                => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Day, r => r.Id > 0 ? EF.Constant(v.Day) : r.Day)),
+        _ when !v.NDay.IsEmpty()               => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.NDay, r => r.Id > 0 ? EF.Constant(v.NDay) : r.NDay)),
+        _ when !v.Month.IsEmpty()              => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Month, r => r.Id > 0 ? EF.Constant(v.Month) : r.Month)),
+        _ when v.Days.Count > 0                => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Days, r => r.Id > 0 ? EF.Constant(v.Days) : r.Days)),
+        _ when v.NDays.Count > 0               => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.NDays, r => r.Id > 0 ? EF.Constant(v.NDays) : r.NDays)),
+        _                                      => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Months, r => r.Id > 0 ? EF.Constant(v.Months) : r.Months)),
+    };
+
+    /// <summary>
+    /// A range compared in a setter's condition is not written, so it is not refused: only the value the setter
+    /// writes is checked.
+    /// </summary>
+    [TestMethod]
+    public async Task AnInclusiveEndOnTheLastDate_InASettersCondition_IsNotRefused()
+    {
+        ContainerLifecycle.RequireDatabase();
+        await LastDateJsonContext.EnsureTable();
+
+        var last = DateRange.CreateFinite(Start, DateOnly.MaxValue, true, true);
+        var day  = DateRange.CreateFinite(Start, Start.AddDays(1), true, true);
+        await using var write = new LastDateJsonContext();
+        Assert.AreEqual(0, await write.Rows.Where(r => r.Id == 64_699).ExecuteUpdateAsync(u => u.SetProperty(r => r.Day, r => r.Day == last ? day : r.Day)));
+    }
+
+    /// <summary>
     /// The bound value is checked on every execution, not only on the one EF Core compiled the statement for: a
     /// statement that ran with a readable range and is run again with a refused one is refused.
     /// </summary>
@@ -197,6 +280,57 @@ public sealed class LastDateRefusalTests
         public DateRangeSet Days { get; set; } = DateRangeSet.Empty;
         public LocalDateRangeSet NDays { get; set; } = LocalDateRangeSet.Empty;
         public YearMonthRangeSet Months { get; set; } = YearMonthRangeSet.Empty;
+    }
+
+    public sealed class LastDateJsonRow
+    {
+        public int Id { get; set; }
+        public DateRange Day { get; set; } = DateRange.Empty;
+        public LocalDateRange NDay { get; set; } = LocalDateRange.Empty;
+        public YearMonthRange Month { get; set; } = YearMonthRange.Empty;
+        public DateRangeSet Days { get; set; } = DateRangeSet.Empty;
+        public LocalDateRangeSet NDays { get; set; } = LocalDateRangeSet.Empty;
+        public YearMonthRangeSet Months { get; set; } = YearMonthRangeSet.Empty;
+        public LastDateDocument Doc { get; set; } = new();
+    }
+
+    public sealed class LastDateDocument
+    {
+        public DateRange Day { get; set; } = DateRange.Empty;
+        public LocalDateRange NDay { get; set; } = LocalDateRange.Empty;
+        public YearMonthRange Month { get; set; } = YearMonthRange.Empty;
+        public DateRangeSet Days { get; set; } = DateRangeSet.Empty;
+        public LocalDateRangeSet NDays { get; set; } = LocalDateRangeSet.Empty;
+        public YearMonthRangeSet Months { get; set; } = YearMonthRangeSet.Empty;
+    }
+
+    private sealed class LastDateJsonContext : DbContext
+    {
+        public DbSet<LastDateJsonRow> Rows => Set<LastDateJsonRow>();
+
+        private static readonly Lazy<Task> s_table = new(CreateTable);
+
+        public static Task EnsureTable() => s_table.Value;
+
+        private static async Task CreateTable()
+        {
+            await using var context = new LastDateJsonContext();
+            await context.Database.ExecuteSqlRawAsync(
+                "CREATE TABLE IF NOT EXISTS last_date_json (\"Id\" integer PRIMARY KEY, \"Day\" daterange NOT NULL, \"NDay\" daterange NOT NULL, "
+              + "\"Month\" daterange NOT NULL, \"Days\" datemultirange NOT NULL, \"NDays\" datemultirange NOT NULL, \"Months\" datemultirange NOT NULL, "
+              + "\"Doc\" jsonb NOT NULL)");
+        }
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+            => optionsBuilder.UseNpgsql(ContainerLifecycle.ConnectionString!, npgsql => npgsql.UseValueRangesNodaTime());
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+            => modelBuilder.Entity<LastDateJsonRow>(row =>
+            {
+                row.ToTable("last_date_json");
+                row.Property(r => r.Id).ValueGeneratedNever();
+                row.ComplexProperty(r => r.Doc, doc => doc.ToJson());
+            });
     }
 
     private sealed class LastDateContext : DbContext

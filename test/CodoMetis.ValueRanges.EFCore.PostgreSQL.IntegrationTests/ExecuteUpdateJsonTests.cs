@@ -250,6 +250,12 @@ public sealed class ExecuteUpdateJsonTests
         await Attempt(9633, "range set, not nullable",     "refused",   s => s.SetProperty(r => r.Doc.Blocks, (DateRangeSet)null!), doc => doc.Blocks.Equals(Blocks));
         await Attempt(9636, "range, not nullable",         "refused",   s => s.SetProperty(r => r.Doc.Seats, (Int32Range)null!), doc => doc.Seats.Equals(Seats));
         await Attempt(9637, "NodaTime range, not nullable", "refused",  s => s.SetProperty(r => r.Doc.Billing, (YearMonthRange)null!), doc => doc.Billing.Equals(Billing));
+        // Behind a conditional, the NULL is written on the rows where the condition holds (#732).
+        var other = Int32Range.CreateFinite(2, 6);
+        await Attempt(9651, "range, null branch, not nullable",     "refused",   s => s.SetProperty(r => r.Doc.Seats, r => r.Id > 0 ? null! : r.Doc.Seats), doc => doc.Seats.Equals(Seats));
+        await Attempt(9652, "range set, null branch, not nullable", "refused",   s => s.SetProperty(r => r.Doc.Blocks, r => r.Id > 0 ? r.Doc.Blocks : null!), doc => doc.Blocks.Equals(Blocks));
+        await Attempt(9653, "nullable range, null branch",          "succeeded", s => s.SetProperty(r => r.Doc.MaybeSeats, r => r.Id > 0 ? null : r.Doc.MaybeSeats), doc => doc.MaybeSeats is null);
+        await Attempt(9654, "range, conditional without null",      "succeeded", s => s.SetProperty(r => r.Doc.Seats, r => r.Id > 0 ? other : r.Doc.Seats), doc => doc.Seats.Equals(other));
         await Attempt(9634, "nullable value set",          "succeeded", s => s.SetProperty(r => r.Doc.MaybeTags, (StringSet?)null), doc => doc.MaybeTags is null);
         await Attempt(9638, "value set, not nullable",     "refused",   s => s.SetProperty(r => r.Doc.Tags, (StringSet)null!), doc => doc.Tags.Equals(Tags));
 

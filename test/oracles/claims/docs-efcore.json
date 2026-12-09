@@ -484,8 +484,8 @@
   {
     "id": "E27-executeupdate-null-by-nullability",
     "source": "docs/efcore.md#put-a-range-or-set-inside-a-json-column",
-    "quote": "✓ where the property is nullable: it writes JSON `null`, as `SaveChanges` does. **Refused** where it isn't, since the row would no longer load",
-    "claim": "ExecuteUpdate setting a range, temporal range, range set or value set property inside a JSON document to null (a constant or a null parameter) writes JSON null where the property is nullable, and the row loads it as null; where the property is not nullable (also nested in a complex type) the SQL guard refuses it with a message naming the property and saying it is not nullable, and the row still loads its value.",
+    "quote": "✓ where the property is nullable: it writes JSON `null`, as `SaveChanges` does. **Refused** where it isn't, since the row would no longer load, also when the `null` comes through a condition, as in `r => r.Id > 0 ? null : r.Doc.Period`",
+    "claim": "ExecuteUpdate setting a range, temporal range, range set or value set property inside a JSON document to null (a constant or a null parameter) writes JSON null where the property is nullable, and the row loads it as null; where the property is not nullable (also nested in a complex type) the SQL guard refuses it with a message naming the property and saying it is not nullable, and the row still loads its value; a NULL behind a CASE (a conditional with a null branch) is refused the same way (#732).",
     "oracle": "exception",
     "surfaces": [
       "*Range.Empty",
@@ -1667,6 +1667,21 @@
     "source": "docs/efcore.md#store-timestamp-ranges",
     "quote": "`ExecuteUpdate` throws the same exception when you set a column to such a value, and the row stays as it was.",
     "claim": "With Npgsql.DisableDateTimeInfinityConversions set, ExecuteUpdate setting a DateRange, LocalDateRange or YearMonthRange column, or its range set column, to a bound or EF.Constant value ending inclusively on the type's last day throws InvalidOperationException before the statement runs and leaves the row unchanged; a cached statement checks the value of every execution.",
+    "oracle": "exception",
+    "surfaces": [
+      "DateRange.CreateFinite",
+      "LocalDateRange.CreateFinite",
+      "YearMonthRange.CreateFinite"
+    ],
+    "heldBy": [
+      "LastDateRefusalTests"
+    ]
+  },
+  {
+    "id": "E99-last-day-range-refused-in-json-and-case-setters",
+    "source": "docs/efcore.md#store-timestamp-ranges",
+    "quote": "It also throws for such a property inside a JSON column, where",
+    "claim": "With Npgsql.DisableDateTimeInfinityConversions set, ExecuteUpdate setting such a range or range set inside a JSON column (to_jsonb), or through a CASE, bound or inlined, throws InvalidOperationException and leaves the row unchanged; a range compared in the setter's condition is not refused.",
     "oracle": "exception",
     "surfaces": [
       "DateRange.CreateFinite",

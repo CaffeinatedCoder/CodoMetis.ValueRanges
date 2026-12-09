@@ -423,6 +423,14 @@ internal static class ValueSetSqlGuard
                     if (TargetIsNullable(column, segments) is not true) throw Refusal.NullIntoRequired(column.Name, path);
                     break;
 
+                // A range or range set behind a CASE or COALESCE that can give NULL, as in r => r.Id > 0 ? null : r.Doc.Period,
+                // writes JSON null on the rows where it does (#732). A value set is refused below in any case.
+                case SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var serialized] }
+                    when Unwrap(serialized) is var maybe and not SqlConstantExpression
+                      && !IsSet(maybe) && RangeTypeRegistry.TryGetByClrType(maybe.Type, out _, out _) && MayBeNull(maybe):
+                    if (TargetIsNullable(column, segments) is not true) throw Refusal.NullIntoRequired(column.Name, path);
+                    break;
+
                 // Any other value set is the JSON array the document can't hold.
                 case SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var serialized] } when IsSet(Unwrap(serialized)):
                     throw Refusal.JsonSetter(column.Name, path);
@@ -480,6 +488,18 @@ internal static class ValueSetSqlGuard
 
         private static (ITypeBase Type, bool Nullable, string JsonName)? Nested(ITypeBase type, string jsonName)
             => Children(type).Where(child => child.JsonName == jsonName).Select(child => ((ITypeBase, bool, string)?)child).FirstOrDefault();
+
+        /// <summary>
+        /// Whether <paramref name="value"/> gives NULL on some row because the query wrote a NULL into it: a NULL
+        /// constant, a <c>CASE</c> with such a result or no <c>ELSE</c>, or a <c>COALESCE</c> whose every argument can.
+        /// </summary>
+        private static bool MayBeNull(SqlExpression value) => Unwrap(value) switch
+        {
+            SqlConstantExpression { Value: null } => true,
+            CaseExpression @case => @case.ElseResult is null || MayBeNull(@case.ElseResult) || @case.WhenClauses.Any(clause => MayBeNull(clause.Result)),
+            SqlFunctionExpression { Name: "COALESCE", Arguments: { Count: > 0 } arguments } => arguments.All(MayBeNull),
+            _ => false,
+        };
 
         private static SqlExpression Unwrap(SqlExpression expression)
             => expression is SqlUnaryExpression { OperatorType: ExpressionType.Convert } convert ? Unwrap(convert.Operand) : expression;

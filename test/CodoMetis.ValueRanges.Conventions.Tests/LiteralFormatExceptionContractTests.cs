@@ -43,6 +43,83 @@ public sealed class LiteralFormatExceptionContractTests
         Assert.IsEmpty(failures, string.Join(Environment.NewLine, failures));
     }
 
+    /// <summary>Text no value of the element type holds, by element type and by value set family.</summary>
+    private static readonly Dictionary<Type, string> TooLarge = new()
+    {
+        [typeof(int)]     = "2147483648",
+        [typeof(long)]    = "9223372036854775808",
+        [typeof(decimal)] = "1e30",
+        [typeof(double)]  = "1e309",
+        [typeof(float)]   = "1e39",
+    };
+
+    private static readonly Dictionary<string, Type> FamilyElement = new(StringComparer.Ordinal)
+    {
+        ["Int32Set"] = typeof(int), ["Int64Set"] = typeof(long), ["DecimalSet"] = typeof(decimal),
+        ["Float64Set"] = typeof(double), ["Float32Set"] = typeof(float),
+    };
+
+    /// <summary>
+    /// An element too large for its type is a refused literal like any other (#737). The element parsers throw
+    /// <see cref="OverflowException"/> for it, which escaped <c>Parse</c> and the type converter bare, and since #44
+    /// also System.Text.Json, which an ASP.NET Core host answers with a 500 rather than a 400.
+    /// </summary>
+    [TestMethod]
+    public void AnElementTooLargeForItsType_IsRefusedWithTheWholeInput_AtEveryEntryPoint()
+    {
+        var failures = new List<string>();
+        var checks   = 0;
+
+        foreach (var (rangeType, elementType) in RangeProbes.AllRangeTypes())
+        {
+            if (!TooLarge.TryGetValue(elementType, out var text)) continue;
+            var definition = typeof(LiteralFormatExceptionContractTests).GetMethod(nameof(CheckRangeOverflow), BindingFlags.NonPublic | BindingFlags.Static)!;
+            RangeProbes.Close(definition, rangeType, elementType).Invoke(null, [failures, text]);
+            checks += 2;
+        }
+
+        foreach (var (setType, elementType) in SetProbes.AllSetTypes())
+        {
+            if (!FamilyElement.TryGetValue(setType.Name.Split('`')[0], out var primitive)) continue;
+            var literal = $"{{{TooLarge[primitive]}}}";
+            failures.AddRange((List<string>)typeof(LiteralFormatExceptionContractTests).GetMethod(nameof(CheckSetLiteral), BindingFlags.NonPublic | BindingFlags.Static)!
+                                                .MakeGenericMethod(setType, elementType).Invoke(null, [literal])!);
+            checks++;
+        }
+
+        // Int32, Int64, Decimal, Float64 and Float32: five ranges, their five range sets, and their value sets.
+        Assert.IsGreaterThanOrEqualTo(20, checks, $"Only {checks} types were checked: the discovery is broken.");
+        Assert.IsEmpty(failures, string.Join(Environment.NewLine, failures));
+    }
+
+    private static void CheckRangeOverflow<TRange, T, TSet>(List<string> failures, string text)
+        where TRange : class, IRangeFactory<TRange, T>, IRange<T>
+        where T : struct, IComparable<T>, IEquatable<T>
+        where TSet : IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
+    {
+        var range = $"(,{text}]";
+        var set   = $"{{[0,{text}]}}";
+
+        Expect(failures, "overflow Parse(string)", range, typeof(TRange), () => StringOverloads.Parse<TRange>(range, CultureInfo.InvariantCulture));
+        Expect(failures, "overflow Parse(span)", range, typeof(TRange), () => TRange.Parse(range.AsSpan(), CultureInfo.InvariantCulture));
+        Expect(failures, "overflow TypeConverter", range, typeof(TRange), () => TypeDescriptor.GetConverter(typeof(TRange)).ConvertFromInvariantString(range));
+        Expect(failures, "overflow JSON", range, typeof(TRange), () => JsonSerializer.Deserialize<TRange>(JsonSerializer.Serialize(range)), json: true);
+        Expect(failures, "overflow set Parse(string)", set, typeof(TSet), () => StringOverloads.Parse<TSet>(set, CultureInfo.InvariantCulture));
+        Expect(failures, "overflow set TypeConverter", set, typeof(TSet), () => TypeDescriptor.GetConverter(typeof(TSet)).ConvertFromInvariantString(set));
+        Expect(failures, "overflow set JSON", set, typeof(TSet), () => JsonSerializer.Deserialize<TSet>(JsonSerializer.Serialize(set)), json: true);
+    }
+
+    private static List<string> CheckSetLiteral<TSet, T>(string literal)
+        where TSet : IValueSetFactory<TSet, T>, IValueSet<T>
+        where T : IEquatable<T>
+    {
+        var failures = new List<string>();
+        Expect(failures, "overflow Parse(string)", literal, typeof(TSet), () => StringOverloads.Parse<TSet>(literal, CultureInfo.InvariantCulture));
+        Expect(failures, "overflow Parse(span)", literal, typeof(TSet), () => TSet.Parse(literal.AsSpan(), CultureInfo.InvariantCulture));
+        Expect(failures, "overflow TypeConverter", literal, typeof(TSet), () => TypeDescriptor.GetConverter(typeof(TSet)).ConvertFromInvariantString(literal));
+        return failures;
+    }
+
     private static List<string> CheckRange<TRange, T, TSet>()
         where TRange : class, IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
