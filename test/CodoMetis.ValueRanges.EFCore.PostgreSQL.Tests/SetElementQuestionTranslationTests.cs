@@ -232,6 +232,69 @@ public sealed class SetElementQuestionTranslationTests
         Assert.AreEqual(direct, named, "a let reading an earlier let, through two projections (#741)");
     }
 
+    [TestMethod]
+    public void AQuestionOverALetAfterAnotherWhere_IsTheDirectQuestion()
+    {
+        var direct = Sql(db => db.Bookings.Where(b => b.Id > 0).Where(b => b.Codes.Values.Any(c => c > 3)).Select(b => b.Id));
+        var named  = Sql(db => from b in db.Bookings
+                               let codes = b.Codes.Values
+                               where b.Id > 0
+                               where codes.Any(c => c > 3)
+                               select b.Id);
+
+        Assert.AreEqual(direct, named, "a where between the let and the question hands on each element unchanged (#741)");
+    }
+
+    [TestMethod]
+    public void AQuestionOverALetAfterAnOrderBy_IsTheDirectQuestion()
+    {
+        var direct = Sql(db => db.Bookings.OrderBy(b => b.Id).Where(b => b.Codes.Values.Any(c => c > 3)).Select(b => b.Id));
+        var named  = Sql(db => from b in db.Bookings
+                               let codes = b.Codes.Values
+                               orderby b.Id
+                               where codes.Any(c => c > 3)
+                               select b.Id);
+
+        Assert.AreEqual(direct, named, "an orderby between the let and the question (#741)");
+    }
+
+    [TestMethod]
+    public void AQuestionOverALetOfARangesValuesAfterAnotherWhere_IsTheDirectQuestion()
+    {
+        var direct = Sql(db => db.Bookings.Where(b => b.Id > 0).Where(b => b.Seats.Values().All(x => x > 0)).Select(b => b.Id));
+        var named  = Sql(db => from b in db.Bookings
+                               let v = b.Seats.Values()
+                               where b.Id > 0
+                               where v.All(x => x > 0)
+                               select b.Id);
+
+        Assert.AreEqual(direct, named, "a let of a range's values, read after another where (#741)");
+    }
+
+    [TestMethod]
+    public void AQuestionOverAProjectedMemberAfterTake_IsTheDirectQuestion()
+    {
+        var direct = Sql(db => db.Bookings.Take(5).Where(b => b.Codes.Values.Any(c => c > 3)).Select(b => b.Id));
+        var named  = Sql(db => db.Bookings.Select(b => new { b, codes = b.Codes.Values })
+                                 .Take(5)
+                                 .Where(t => t.codes.Any(c => c > 3))
+                                 .Select(t => t.b.Id));
+
+        Assert.AreEqual(direct, named, "method syntax's projection, read after a Take (#741)");
+    }
+
+    [TestMethod]
+    public void ACountOverALetInTheSelect_IsTheDirectQuestion()
+    {
+        var direct = Sql(db => db.Bookings.Where(b => b.Id > 0).Select(b => b.Codes.Values.Count(c => c > 3)));
+        var named  = Sql(db => from b in db.Bookings
+                               let codes = b.Codes.Values
+                               where b.Id > 0
+                               select codes.Count(c => c > 3));
+
+        Assert.AreEqual(direct, named, "a let read in the final select after a where (#741)");
+    }
+
     private static string Sql<T>(Func<TestDbContext, IQueryable<T>> query)
     {
         using var context = new TestDbContext();

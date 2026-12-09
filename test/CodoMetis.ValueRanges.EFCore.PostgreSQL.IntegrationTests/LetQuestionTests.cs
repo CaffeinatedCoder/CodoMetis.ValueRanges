@@ -60,4 +60,22 @@ public sealed class LetQuestionTests
         CollectionAssert.AreEqual(
             Seats.Select((s, i) => (s, i)).Where(t => t.s.Split(2).Count(p => p.Length == 2) > 1).Select(t => t.i + 1).ToList(), answered);
     }
+
+    [TestMethod]
+    public async Task ALetReadAfterAnotherWhereAndInTheSelect_AnswersAsInMemory()
+    {
+        ContainerLifecycle.RequireDatabase();
+        await using var db = new QuestionDbContext(Database);
+
+        var answered = await (from r in db.Set<QuestionRow<Int32Set>>()
+                              let codes = r.Value!.Values
+                              where r.Id > 1
+                              orderby r.Id
+                              where codes.All(c => c > 1)
+                              select codes.Count(c => c > 3)).ToListAsync();
+
+        CollectionAssert.AreEqual(
+            Codes.Select((c, i) => (c, i)).Where(t => t.i + 1 > 1 && t.c.Values.All(c => c > 1)).Select(t => t.c.Values.Count(c => c > 3)).ToList(),
+            answered, "a where and an orderby between the let and the question hand on each row unchanged (#741)");
+    }
 }

@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Linq.Expressions;
 using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Query;
 
 namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
@@ -102,7 +103,7 @@ internal sealed class SetElementQueryRewriter : ExpressionVisitor
     /// </summary>
     private static Expression Resolved(Expression body, Expression element, Expression source)
     {
-        while (Unconverted(source) is MethodCallExpression { Method.Name: "Select", Arguments: [var inner, var selector] } select
+        while (PassedThrough(source) is MethodCallExpression { Method.Name: "Select", Arguments: [var inner, var selector] } select
             && (select.Method.DeclaringType == typeof(Queryable) || select.Method.DeclaringType == typeof(Enumerable))
             && Lambda(selector) is { Parameters: [var parameter], Body: NewExpression { Members: { } members } projection }
             && Attribute.IsDefined(projection.Type, typeof(System.Runtime.CompilerServices.CompilerGeneratedAttribute)))
@@ -125,6 +126,42 @@ internal sealed class SetElementQueryRewriter : ExpressionVisitor
 
         return body;
     }
+
+    /// <summary>
+    /// <paramref name="source"/> without the operators that hand on each element unchanged, <c>Where</c>,
+    /// <c>OrderBy</c>, <c>Skip</c>, <c>Take</c>, <c>Distinct</c> and the like: an element after them is an element
+    /// the projection before them made (#741).
+    /// </summary>
+    /// <remarks>
+    /// The operators are named rather than recognized by their types. <c>Select</c> can return the same anonymous type
+    /// with other expressions in its members, <c>Concat</c> and <c>Union</c> take elements from a second sequence, and
+    /// <c>Append</c> and <c>DefaultIfEmpty</c> add one: after any of them, a member need not be what the projection gave it.
+    /// </remarks>
+    private static Expression PassedThrough(Expression source)
+    {
+        source = Unconverted(source);
+        while (source is MethodCallExpression { Method: var method, Arguments: [var inner, ..] } call
+            && (method.DeclaringType == typeof(Queryable) || method.DeclaringType == typeof(EntityFrameworkQueryableExtensions))
+            && PassingThrough.Contains(method.Name)
+            && call.Type.IsGenericType && inner.Type.IsGenericType
+            && call.Type.GetGenericArguments()[0] == inner.Type.GetGenericArguments()[0])
+            source = Unconverted(inner);
+
+        return source;
+    }
+
+    /// <summary>The query operators whose every element is an element of their source, unchanged.</summary>
+    private static readonly HashSet<string> PassingThrough = new(StringComparer.Ordinal)
+    {
+        nameof(Queryable.Where), nameof(Queryable.OrderBy), nameof(Queryable.OrderByDescending), nameof(Queryable.ThenBy),
+        nameof(Queryable.ThenByDescending), nameof(Queryable.Order), nameof(Queryable.OrderDescending), nameof(Queryable.Skip),
+        nameof(Queryable.Take), nameof(Queryable.SkipWhile), nameof(Queryable.TakeWhile), nameof(Queryable.SkipLast),
+        nameof(Queryable.TakeLast), nameof(Queryable.Distinct), nameof(Queryable.DistinctBy), nameof(Queryable.Reverse),
+        nameof(EntityFrameworkQueryableExtensions.AsNoTracking), nameof(EntityFrameworkQueryableExtensions.AsTracking),
+        nameof(EntityFrameworkQueryableExtensions.AsNoTrackingWithIdentityResolution),
+        nameof(EntityFrameworkQueryableExtensions.IgnoreQueryFilters), nameof(EntityFrameworkQueryableExtensions.IgnoreAutoIncludes),
+        nameof(EntityFrameworkQueryableExtensions.TagWith), nameof(EntityFrameworkQueryableExtensions.TagWithCallSite),
+    };
 
     /// <summary>The anonymous type's property a projection's member names: the compiler may name it by its getter.</summary>
     private static System.Reflection.PropertyInfo Property(Type type, System.Reflection.MemberInfo member)
