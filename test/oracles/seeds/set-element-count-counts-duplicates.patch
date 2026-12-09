@@ -1,0 +1,16 @@
+Seed: a question asked of a value set's elements counts each element as often as the stored array holds it, so a row another tool wrote with duplicates counts more than the set it loads as
+Oracles: SetElementQuestionParityTests
+Fails: Count and Where().Count() over the row stored reversed with every element twice, for every value set type with more than one probe
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SetElementSubquery.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SetElementSubquery.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SetElementSubquery.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SetElementSubquery.cs
+@@ -136,7 +136,7 @@
+ 
+     /// <summary><c>count</c>'s argument: <c>*</c>, or the element with <c>DISTINCT</c> where two rows can read as one.</summary>
+     private static SqlExpression Counted(SqlExpression element, bool folds)
+-        => !folds                                   ? new SqlFragmentExpression("*", typeof(object), null)
++        => true                                     ? new SqlFragmentExpression("*", typeof(object), null)
+          : element is ColumnExpression { } column   ? new SqlFragmentExpression($"DISTINCT {column.TableAlias}.{column.Name}", typeof(object), null)
+          : new DistinctExpression(element);
+ 

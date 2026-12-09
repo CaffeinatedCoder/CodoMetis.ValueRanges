@@ -68,6 +68,13 @@ internal interface IRangeTypeDefinition
     ElapsedLength? ElapsedLength => null;
 
     /// <summary>
+    /// For a time or timestamp type whose <c>Split</c> steps by a span, how a question asked of its pieces binds the
+    /// step (#652). <see langword="null"/> for every other type: a number, date or month range steps by a number, and a
+    /// type that steps by a NodaTime <c>Period</c> splits in memory only.
+    /// </summary>
+    SplitStep? SplitStep => null;
+
+    /// <summary>
     /// The type mapping for elements of the range, or <see langword="null"/> to resolve it
     /// from the type mapping source via <see cref="ElementClrType"/>/<see cref="ElementStoreType"/>.
     /// A definition whose element CLR type is unknown to the provider (e.g. NodaTime
