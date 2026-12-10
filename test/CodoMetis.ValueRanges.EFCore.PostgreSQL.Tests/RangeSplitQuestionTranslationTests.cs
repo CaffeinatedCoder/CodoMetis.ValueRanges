@@ -96,6 +96,26 @@ public sealed class RangeSplitQuestionTranslationTests
     }
 
     [TestMethod]
+    public void ALengthScaledByANumber_Throws_AsNpgsqlMapsTheNumberAsAnInterval()
+    {
+        // docs/efcore.md says so (#771). When npgsql/efcore.pg#4189 is fixed this fails: drop the doc's bullet and this test.
+        var asStep   = Assert.Throws<InvalidCastException>(() => Sql(db => db.Bookings.Where(b => b.OpeningHours.Split(b.OpeningHours.Length!.Value / 2).Any()).Select(b => b.Id)));
+        var inFilter = Assert.Throws<InvalidCastException>(() => Sql(db => db.Bookings.Where(b => b.LocalTime.Length!.Value * 0.5 > TimeSpan.FromHours(1)).Select(b => b.Id)));
+
+        StringAssert.Contains(asStep.Message, "'System.Double' to type 'System.TimeSpan'");
+        StringAssert.Contains(inFilter.Message, "'System.Double' to type 'System.TimeSpan'");
+    }
+
+    [TestMethod]
+    public void ALengthPlusASpan_AsAStep_RunsAsSql()
+    {
+        var sql = Sql(db => db.Bookings.Where(b => b.LocalTime.Split(b.LocalTime.Length!.Value + TimeSpan.FromHours(1)).Any()).Select(b => b.Id));
+
+        StringAssert.Contains(sql, "generate_series(CASE WHEN CAST(EXTRACT(epoch FROM ", "the step is an interval read from the row, counted in ticks");
+        StringAssert.Contains(sql, "+ INTERVAL '01:00:00'", "the span added to the length is an interval literal");
+    }
+
+    [TestMethod]
     public void ASpanStepReadFromARangeSetsRange_CountsItsTicksInSql()
     {
         var sql = Sql(db => db.Bookings.Select(b => b.OpeningWindows.Any(w => w.Split(w.Length!.Value).Count() > 1)));

@@ -1872,6 +1872,21 @@
     ]
   },
   {
+    "id": "E99-scaled-timespan-length-throws",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "`Length!.Value / 2` and `Length!.Value * 0.5` throw (`InvalidCastException`) when the query is turned into SQL",
+    "claim": "A TimeSpan Length multiplied or divided by a number in a query throws InvalidCastException while the SQL is generated, in a filter and as a Split step, because Npgsql maps the number as an interval (npgsql/efcore.pg#4189); a Length plus a TimeSpan as a Split step runs as SQL.",
+    "oracle": "exception",
+    "surfaces": [
+      "TimeRange.Length",
+      "DateTimeRange.Length",
+      "DateTimeOffsetRange.Length"
+    ],
+    "heldBy": [
+      "RangeSplitQuestionTranslationTests"
+    ]
+  },
+  {
     "id": "E99-time-length-compared-at-the-microsecond",
     "source": "docs/efcore.md#what-runs-where",
     "quote": "But `Length == TimeSpan.FromTicks(306000000015)` is true in the database for a length of `08:30:00.000001`, and false in memory.",
