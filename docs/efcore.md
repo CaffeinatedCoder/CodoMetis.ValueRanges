@@ -1253,6 +1253,14 @@ Good to know:
   microseconds, so the length itself is exact. But
   `Length == TimeSpan.FromTicks(306000000015)` is true in the database for a length of
   `08:30:00.000001`, and false in memory.
+- **Scale a `TimeSpan` length by a number in memory, not in a query.** `Length!.Value / 2` and
+  `Length!.Value * 0.5` throw (`InvalidCastException`) when the query is turned into SQL, as part of a
+  filter, a `Select` or a `Split` step such as `b.Opening.Split(b.Opening.Length!.Value / 2)`. Npgsql
+  gives the number the `interval` mapping, which happens with any `TimeSpan` column, not only a length
+  ([npgsql/efcore.pg#4189](https://github.com/npgsql/efcore.pg/issues/4189)). In a filter, move the
+  number to the other side: `Length > TimeSpan.FromHours(2)` instead of `Length / 2 > TimeSpan.FromHours(1)`.
+  Adding or subtracting a `TimeSpan`, as in `Split(b.Opening.Length!.Value + TimeSpan.FromHours(1))`,
+  runs as SQL.
 - **`Clamp` clamps in the database as it does in memory, on every range type.** A value inside the
   range comes back as it is, and one outside comes back as the bound it passes, even an exclusive
   one. The empty range gives `null`, and so does a `null` range or value.
