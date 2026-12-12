@@ -287,6 +287,66 @@ public sealed class ExecuteUpdateJsonTests
     }
 
     /// <summary>
+    /// A value the model does not prove non-null is NULL on some rows: a nullable column, and a nullable property of the
+    /// same document, which is copied as it is stored (the port of #787). On Npgsql EF 10.0.3 and later each wrote JSON
+    /// <c>null</c> into the required property, and the row no longer loaded. Each is refused, the row keeps its value, and
+    /// what the model proves non-null still runs.
+    /// </summary>
+    [TestMethod]
+    public async Task AValueThatMayBeNull_IntoAPropertyThatIsNotNullable_IsRefused_AndTheRowStillLoads()
+    {
+        ContainerLifecycle.RequireDatabase();
+
+        var seats  = Int32Range.CreateFinite(1, 5);
+        var other  = Int32Range.CreateFinite(2, 6);
+        var blocks = RangeSet<DateRange, DateOnly>.From(DateRange.CreateFinite(new DateOnly(2026, 3, 1), new DateOnly(2026, 3, 31)));
+        var tags   = StringSet.From("a");
+        var outcomes = new List<string>();
+
+        await Attempt(9661, "range from a nullable column",           true,  s => s.SetProperty(r => r.Doc.Seats, r => r.MaybeSeatsColumn!), doc => doc.Seats.Equals(seats));
+        await Attempt(9662, "multirange from a nullable column",      true,  s => s.SetProperty(r => r.Doc.Blocks, r => r.MaybeBlocksColumn!), doc => doc.Blocks.Equals(blocks));
+        await Attempt(9663, "range from a nullable sibling",          true,  s => s.SetProperty(r => r.Doc.Seats, r => r.Doc.MaybeSeats!), doc => doc.Seats.Equals(seats));
+        await Attempt(9665, "value set from a nullable sibling",      true,  s => s.SetProperty(r => r.Doc.Tags, r => r.Doc.MaybeTags!), doc => doc.Tags.Equals(tags));
+        await Attempt(9668, "range from a nullable column behind ??", false, s => s.SetProperty(r => r.Doc.Seats, r => r.MaybeSeatsColumn ?? other), doc => doc.Seats.Equals(other));
+        await Attempt(9669, "range from a nullable sibling behind ??", false, s => s.SetProperty(r => r.Doc.Seats, r => r.Doc.MaybeSeats ?? other), doc => doc.Seats.Equals(other));
+
+        Assert.AreEqual(0, outcomes.Count, "Unexpected outcomes:\n" + string.Join("\n", outcomes));
+
+        async Task Attempt(
+            int                                                                              id,
+            string                                                                           name,
+            bool                                                                             refused,
+            Action<Microsoft.EntityFrameworkCore.Query.UpdateSettersBuilder<JsonDocumentRow>> setter,
+            Func<JsonDocument, bool>                                                         afterwards)
+        {
+            await using (var write = new IntegrationDbContext())
+            {
+                write.JsonDocuments.Add(new JsonDocumentRow { Id = id, Doc = new JsonDocument { Seats = seats, Blocks = blocks, Tags = tags } });
+                await write.SaveChangesAsync();
+            }
+
+            string actual;
+            await using (var update = new IntegrationDbContext())
+            {
+                try
+                {
+                    await update.JsonDocuments.Where(r => r.Id == id).ExecuteUpdateAsync(setter);
+                    actual = "ran";
+                }
+                catch (InvalidOperationException e) when (e.Message.Contains("is not nullable")) { actual = "refused"; }
+                catch (Exception e) { actual = $"{e.GetType().Name}: {e.Message.Split('\n')[0]}"; }
+            }
+
+            if (actual != (refused ? "refused" : "ran")) outcomes.Add($"  {name}: {actual}");
+            try
+            {
+                if (!afterwards(await Reload(id))) outcomes.Add($"  {name}: the row loads, but not with the value expected");
+            }
+            catch (Exception e) { outcomes.Add($"  {name}: the row no longer loads: {e.GetType().Name}"); }
+        }
+    }
+
+    /// <summary>
     /// A <c>null</c> behind a condition into a range or multirange that is not nullable is refused, and the row
     /// still loads (#774, the port of #732). Npgsql EF 10.0.3 and later wrote JSON <c>null</c> for it, after which
     /// the row no longer loaded; on 10.0.0 to 10.0.2 <c>jsonb_set</c> gave NULL for the whole document.

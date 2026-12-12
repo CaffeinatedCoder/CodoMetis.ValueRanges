@@ -509,18 +509,27 @@ internal static class ValueSetSqlGuard
                 case SqlFunctionExpression { Name: "jsonb_set" or "jsonb_set_lax" or "json_set", Arguments: [var document, SqlConstantExpression { Value: var written }, var serialized, ..] }:
                     JsonSetter(column, document, path, segments);
                     var named = written as IReadOnlyList<PathSegment> ?? (written as IEnumerable<PathSegment>)?.ToList();
+
+                    // A property of a document is copied as it is stored, r."Doc" -> 'MaybeSeats', with no to_jsonb: the
+                    // JSON null of a nullable property, or the NULL of a missing one, is what the target then holds (#787).
+                    if (Written(serialized) is JsonScalarExpression copied
+                     && (IsSet(copied) || RangeTypeRegistry.TryGetByClrType(copied.Type, out _, out _))
+                     && MayBeNull(copied, []) && TargetIsNullable(column, named ?? segments) is not true)
+                        throw Refusal.MayBeNullIntoRequired(column.Name, named is null ? path : string.Join('.', named));
+
                     JsonSetter(column, serialized, named is null ? path : string.Join('.', named), named ?? segments);
                     break;
 
-                // A range or range set behind a CASE or COALESCE that can give NULL, as in r => r.Id > 0 ? null : r.Doc.Period,
-                // writes JSON null on the rows where it does (#774, the port of #732): Npgsql EF 10.0.3 and later store
-                // it through jsonb_set_lax or a COALESCE to 'null'::jsonb. On a nullable property that is the update
-                // asked for; on one that is not nullable the row would no longer load. A NULL constant never gets
-                // that far (42804), and a value set is refused below in any case.
+                // A range or range set that is NULL on some row writes JSON null there: behind a CASE that can give NULL, as
+                // in r => r.Id > 0 ? null : r.Doc.Period (#774, the port of #732), or read from a nullable column or a
+                // subquery that may find no row (#787). Npgsql EF 10.0.3 and later store it through jsonb_set_lax or a
+                // COALESCE to 'null'::jsonb. On a nullable property that is the update asked for; on one that is not
+                // nullable the row would no longer load. A NULL constant never gets that far (42804), and a value set is
+                // refused below in any case.
                 case SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var serialized] }
                     when Unwrap(serialized) is var maybe and not SqlConstantExpression
-                      && !IsSet(maybe) && RangeTypeRegistry.TryGetByClrType(maybe.Type, out _, out _) && MayBeNull(maybe):
-                    if (TargetIsNullable(column, segments) is not true) throw Refusal.NullIntoRequired(column.Name, path);
+                      && !IsSet(maybe) && RangeTypeRegistry.TryGetByClrType(maybe.Type, out _, out _) && MayBeNull(maybe, []):
+                    if (TargetIsNullable(column, segments) is not true) throw Refusal.MayBeNullIntoRequired(column.Name, path);
                     break;
 
                 // A null value set — a constant or a null parameter, which the provider's processing has
@@ -536,6 +545,17 @@ internal static class ValueSetSqlGuard
                     break;
             }
         }
+
+        /// <summary>
+        /// The value a setter writes, without the <c>COALESCE(…, 'null'::jsonb)</c> Npgsql EF 10.0.3 and later put around
+        /// one that may be null where they do not write <c>jsonb_set_lax</c>: on a context with no PostgreSQL version set,
+        /// or one below 16. A <c>??</c> in the query stands inside <c>to_jsonb</c> and is not this one.
+        /// </summary>
+        private static SqlExpression Written(SqlExpression serialized)
+            => Unwrap(serialized) is SqlFunctionExpression { Name: "COALESCE", Arguments: [var value, var nothing] }
+            && Unwrap(nothing) is SqlConstantExpression { Value: "null" }
+                   ? Unwrap(value)
+                   : Unwrap(serialized);
 
         /// <summary>
         /// Whether the property a JSON path names inside <paramref name="column"/> is nullable: the path is followed
@@ -585,16 +605,72 @@ internal static class ValueSetSqlGuard
             => Children(type).Where(child => child.JsonName == jsonName).Select(child => ((ITypeBase, bool, string)?)child).FirstOrDefault();
 
         /// <summary>
-        /// Whether <paramref name="value"/> gives NULL on some row because the query wrote a NULL into it: a NULL
-        /// constant, a <c>CASE</c> with such a result or no <c>ELSE</c>, or a <c>COALESCE</c> whose every argument can.
+        /// Whether <paramref name="value"/> may be NULL on some row: anything the model and the expression do not prove
+        /// non-null (#787). <paramref name="known"/> holds the operands an enclosing <c>CASE</c> has tested with
+        /// <c>IS NULL</c> or <c>IS NOT NULL</c> on the way to this value, which are not NULL here.
         /// </summary>
-        private static bool MayBeNull(SqlExpression value) => Unwrap(value) switch
+        /// <remarks>
+        /// <para>
+        /// Until #787 only a NULL the query itself wrote counted, a NULL constant behind a <c>CASE</c> or a
+        /// <c>COALESCE</c> (#732), and everything else was taken as a value: a nullable column, a nullable property of a
+        /// document and a subquery over no row wrote JSON null into a required property, and the row no longer loaded.
+        /// </para>
+        /// <para>
+        /// It runs after EF Core's nullability processing, so a NULL parameter is a NULL constant by now and a null
+        /// test of a column that is not nullable is gone. A property of a document is nullable as the model declares
+        /// the property the path names; a <c>COALESCE</c> is NULL only where every argument is; a function declared
+        /// never NULL is believed; and any other operator or function is NULL where an operand is.
+        /// </para>
+        /// </remarks>
+        private static bool MayBeNull(SqlExpression value, IReadOnlyList<SqlExpression> known)
         {
-            SqlConstantExpression { Value: null } => true,
-            CaseExpression @case => @case.ElseResult is null || MayBeNull(@case.ElseResult) || @case.WhenClauses.Any(clause => MayBeNull(clause.Result)),
-            SqlFunctionExpression { Name: "COALESCE", Arguments: { Count: > 0 } arguments } => arguments.All(MayBeNull),
-            _ => false,
-        };
+            value = Unwrap(value);
+            if (known.Any(tested => tested.Equals(value))) return false;
+
+            switch (value)
+            {
+                case SqlConstantExpression { Value: var constant }:
+                    return constant is null;
+                case SqlParameterExpression:
+                    return false;
+                case ColumnExpression column:
+                    return column.IsNullable;
+                case JsonScalarExpression { Json: ColumnExpression document, Path: var path } scalar:
+                    return TargetIsNullable(document, path) ?? scalar.IsNullable;
+                case JsonScalarExpression scalar:
+                    return scalar.IsNullable;
+                case ScalarSubqueryExpression:
+                    return true;
+                case SqlFunctionExpression { Name: "COALESCE", Arguments: { Count: > 0 } arguments }:
+                    return arguments.All(argument => MayBeNull(argument, known));
+                case SqlFunctionExpression { IsNullable: false }:
+                    return false;
+
+                case CaseExpression { Operand: null } conditional:
+                {
+                    // WHEN x IS NULL THEN … leaves x a value in every later branch, and WHEN x IS NOT NULL THEN … in its own.
+                    var narrowed = known.ToList();
+                    foreach (var clause in conditional.WhenClauses)
+                    {
+                        var tested = clause.Test is SqlUnaryExpression { OperatorType: ExpressionType.Equal or ExpressionType.NotEqual, Operand: var operand } test
+                            ? (Operand: Unwrap(operand), IsNull: test.OperatorType == ExpressionType.Equal)
+                            : ((SqlExpression Operand, bool IsNull)?)null;
+
+                        if (MayBeNull(clause.Result, tested is { IsNull: false } ? [.. narrowed, tested.Value.Operand] : narrowed)) return true;
+                        if (tested is { IsNull: true }) narrowed.Add(tested.Value.Operand);
+                    }
+
+                    return conditional.ElseResult is null || MayBeNull(conditional.ElseResult, narrowed);
+                }
+
+                case CaseExpression conditional:
+                    return conditional.ElseResult is null || MayBeNull(conditional.ElseResult, known)
+                        || conditional.WhenClauses.Any(clause => MayBeNull(clause.Result, known));
+
+                default:
+                    return ChildCollector.Of(value).OfType<SqlExpression>().Any(operand => MayBeNull(operand, known));
+            }
+        }
 
         private static SqlExpression Unwrap(SqlExpression expression)
             => expression is SqlUnaryExpression { OperatorType: ExpressionType.Convert } convert ? Unwrap(convert.Operand) : expression;
@@ -987,5 +1063,12 @@ internal static class ValueSetSqlGuard
           + "Load the entity, set the property to null and save it with SaveChanges, which writes JSON null, or set "
           + $"the whole JSON property (SetProperty(e => e.{column}, …)) or a whole complex property that contains the "
           + "set to a value holding null.");
+
+        public static InvalidOperationException MayBeNullIntoRequired(string column, string? path) => new(
+            $"'ExecuteUpdate' cannot set '{column}{(path is null ? "" : "." + path)}' inside a JSON column to null: the "
+          + "value written may be null on some rows, as a nullable column or property, a null branch or a subquery that "
+          + "finds no row is, and the property is not nullable, so the document would hold JSON null where the row reads "
+          + "a value, and the row would no longer load. Give the value a fallback with ??, such as the empty range or "
+          + "set, or make the property nullable.");
     }
 }

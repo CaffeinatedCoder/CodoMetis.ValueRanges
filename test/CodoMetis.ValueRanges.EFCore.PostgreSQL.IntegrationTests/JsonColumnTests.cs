@@ -10,6 +10,10 @@ public sealed class JsonDocumentRow
 {
     public int Id { get; set; }
     public JsonDocument Doc { get; set; } = new();
+
+    // Nullable columns beside the document, NULL unless a test fills them: what ExecuteUpdate copies into it (#787).
+    public Int32Range? MaybeSeatsColumn { get; set; }
+    public RangeSet<DateRange, DateOnly>? MaybeBlocksColumn { get; set; }
 }
 
 /// <summary>One property per range type, a multirange per family shape, and a set per family.</summary>
