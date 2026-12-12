@@ -60,6 +60,9 @@ public abstract partial record YearMonthRange : IRange<YearMonth>, IRangeFactory
                      $"YearMonthRange bounds must be in the ISO calendar; got {NodaPatterns.YearMonth.Format(value)} ({value.Calendar.Id}). "
                    + "A non-ISO year-month spans parts of two ISO months and has no lossless ISO equivalent.");
 
+    // An element is refused as a bound is, with this message rather than NodaTime's comparison error (#767).
+    YearMonth IRange<YearMonth>.NormalizeElement(YearMonth value) => RequireIso(value);
+
     /// <summary>
     /// Represents an empty <see cref="YearMonthRange"/> that contains no values.
     /// </summary>

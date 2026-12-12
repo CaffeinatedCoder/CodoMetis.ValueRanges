@@ -52,6 +52,10 @@ public abstract partial record LocalDateRange : IRange<LocalDate>, IRangeFactory
     private static LocalDate ToIso(LocalDate value)
         => value.Calendar == CalendarSystem.Iso ? value : value.WithCalendar(CalendarSystem.Iso);
 
+    // An element is read as its ISO day, as a bound is: the bounds are ISO, and NodaTime refuses to compare values in
+    // two calendars (#767).
+    LocalDate IRange<LocalDate>.NormalizeElement(LocalDate value) => ToIso(value);
+
     /// <summary>
     /// Represents an empty <see cref="LocalDateRange"/> that contains no values.
     /// </summary>
