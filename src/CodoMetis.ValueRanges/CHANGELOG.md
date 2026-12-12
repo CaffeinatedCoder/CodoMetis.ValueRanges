@@ -3,9 +3,11 @@
 The changes that affect the core package. The [root changelog](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/CHANGELOG.md)
 covers all five packages, which share one version number and release together.
 
-## [11.0.0-preview.5]
+## [11.0.0-preview.5] — 2026-12-12
 
-No change in this package.
+### Fixed
+
+- JSON: reading into a sealed variant (`Int32Range.Finite`) refuses a malformed literal, or one of another shape such as `"empty"`, with a `LiteralFormatException` naming the variant as its `TargetType`, as the variant's type converter does. A malformed literal named the union, and one of another shape had no inner exception ([#738](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/738)).
 
 ## [11.0.0-preview.4] — 2026-12-09
 

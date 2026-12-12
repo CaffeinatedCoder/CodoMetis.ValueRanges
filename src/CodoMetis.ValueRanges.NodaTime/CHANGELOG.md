@@ -3,9 +3,12 @@
 The changes that affect the NodaTime package. The [root changelog](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/CHANGELOG.md)
 covers all five packages, which share one version number and release together.
 
-## [11.0.0-preview.5]
+## [11.0.0-preview.5] — 2026-12-12
 
-No change in this package.
+### Fixed
+
+- NodaTime: `LocalDateRange.CreateFiniteStrict()` and `LocalDateTimeRange.CreateFiniteStrict()` read each bound as its ISO day before comparing them, as `CreateFinite()` does. Ordered bounds in two calendars, a Julian start and a later ISO end, threw NodaTime's `ArgumentException` ([#735](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/735)).
+- NodaTime: `LocalDateRange` and `LocalDateTimeRange`, and their range sets, read an element in another calendar as its ISO value in `Contains` and the other element questions, as `LocalDateSet` does. They threw NodaTime's "same calendar system" `ArgumentException`. `YearMonthRange` refuses a non-ISO element, and `CreateFiniteStrict` a non-ISO bound, with the message `CreateFinite` gives ([#767](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/767)).
 
 ## [11.0.0-preview.4] — 2026-12-09
 
