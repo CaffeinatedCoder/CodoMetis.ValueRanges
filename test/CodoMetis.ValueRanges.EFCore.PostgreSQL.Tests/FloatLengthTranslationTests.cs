@@ -121,7 +121,15 @@ public sealed class FloatLengthTranslationTests
                      ("Float32Range", context.Bands.Where(b => b.Ratio.Length + nan < 1.0).Select(b => b.Id)),
                      ("Float32Range", context.Bands.Where(b => b.Ratio.Length + zero < nan).Select(b => b.Id)),
                      ("Float64Range", context.Bands.Where(b => b.Score.Length < nanf).Select(b => b.Id)),
-                     ("Float64Range", context.Bands.Where(b => b.Score.Length + 0.0 < nan).Select(b => b.Id))
+                     ("Float64Range", context.Bands.Where(b => b.Score.Length + 0.0 < nan).Select(b => b.Id)),
+                     // A NaN chosen per row sits in a CASE or a COALESCE, on either side of the comparison (#788).
+                     ("Float32Range", context.Bands.Where(b => b.Ratio.Length < (b.Id > 0 ? nan : 1.0)).Select(b => b.Id)),
+                     ("Float32Range", context.Bands.Where(b => b.Ratio.Length < (b.Id > 0 ? double.NaN : 1.0)).Select(b => b.Id)),
+                     ("Float32Range", context.Bands.Where(b => b.Ratio.Length < (b.Id > 0 ? 1.0 : b.Id > -5 ? 2.0 : nan)).Select(b => b.Id)),
+                     ("Float32Range", context.Bands.Where(b => b.Ratio.Length < (b.Weight ?? nan)).Select(b => b.Id)),
+                     ("Float32Range", context.Bands.Where(b => ((double?)b.Ratio.Length ?? nan) > 1.0).Select(b => b.Id)),
+                     ("Float32Range", context.Bands.Where(b => (b.Id > 0 ? (double?)b.Ratio.Length : nan) > 1.0).Select(b => b.Id)),
+                     ("Float64Range", context.Bands.Where(b => b.Score.Length < (b.Id > 0 ? nanf : 1f)).Select(b => b.Id))
                  })
         {
             var error = Assert.Throws<Exception>(() => query.ToQueryString(), query.Expression.ToString());
@@ -144,6 +152,19 @@ public sealed class FloatLengthTranslationTests
         StringAssert.Contains(Normalize(sql), "AS double precision) < @wide OR");
         StringAssert.Contains(Normalize(sql), "AS double precision) > '0.1'::double precision OR");
         StringAssert.Contains(Normalize(sql), "END < @p");
+    }
+
+    [TestMethod]
+    public void FloatLength_ComparedThroughAWideningConversion_WithANumberChosenPerRow_StillTranslates()
+    {
+        using var context = new BandContext();
+        var wide = 2.5;
+
+        var sql = context.Bands.Where(b => b.Ratio.Length < (b.Id > 0 ? wide : 1.0) || b.Ratio.Length > (b.Weight ?? 0.1)).Select(b => b.Id).ToQueryString();
+
+        // Each value the CASE or the COALESCE may return is typed as the length meets it, and a column stays as it is (#788).
+        StringAssert.Contains(Normalize(sql), """AS double precision) < CASE WHEN b."Id" > 0 THEN @wide ELSE '1'::double precision END OR""");
+        StringAssert.Contains(Normalize(sql), """AS double precision) > COALESCE(b."Weight", '0.1'::double precision)""");
     }
 
     [TestMethod]
@@ -172,6 +193,8 @@ public sealed class FloatLengthTranslationTests
         public Float64Range Score { get; set; } = Float64Range.Empty;
 
         public Float32Range Ratio { get; set; } = Float32Range.Empty;
+
+        public double? Weight { get; set; }
     }
 
     private sealed class BandContext : DbContext
