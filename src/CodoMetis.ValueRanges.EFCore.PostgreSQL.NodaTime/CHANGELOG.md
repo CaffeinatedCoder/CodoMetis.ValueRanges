@@ -3,9 +3,15 @@
 The changes that affect the NodaTime EF Core package. The [root changelog](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/CHANGELOG.md)
 covers all five packages, which share one version number and release together.
 
-## [11.0.0-preview.5]
+## [11.0.0-preview.5] — 2026-12-12
 
-No change in this package.
+### Fixed
+
+- EF Core: with `Npgsql.DisableDateTimeInfinityConversions` set, `SaveChanges` checks only the properties a modified entity writes for a date range ending on the last day. An attached entity holding one in a property that wasn't modified threw, though EF Core doesn't write that column ([#733](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/733)).
+- EF Core: a `null` test of `ToDateSet()` and its siblings over a nullable column builds the list, alone or beside other conditions, so a range set with an unbounded range fails with `Cannot enumerate`, as memory throws. The test read only the column and answered. Over a required column EF Core still answers it with a constant ([Guide](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/efcore.md#list-the-values-of-a-range-set-with-toint32set), [#736](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/736)).
+- EF Core: `LongCount` over a value set's `Values`, a range set, a range's `Values()` or its `Split(step)` reads `count(*)` as the `bigint` it is, where it cast the count to `integer` and raised past 2,147,483,647 elements ([#739](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/739)).
+- EF Core: a question over `Split(step)` whose `TimeSpan` or `Duration` step is an `interval` or `time` read from the row, `b.Opening.Split(b.Opening.Length!.Value).Any()`, runs as SQL. In a filter it didn't translate, and inside a range set's question PostgreSQL refused it. A step column stored another way throws `InvalidOperationException` ([Guide](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/efcore.md#what-runs-where), [#740](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/740)).
+- EF Core: a question over a value set's `Values`, a range set, a range's `Values()` or its `Split(step)` named with query syntax's `let` (`let codes = b.Codes.Values where codes.Any(…)`) runs as SQL, as the direct question does, where it didn't translate ([#741](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/741)).
 
 ## [11.0.0-preview.4] — 2026-12-09
 
