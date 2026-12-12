@@ -1714,13 +1714,16 @@ format before calling `FormatValue`. Only a direct call to `FormatValue` with `"
 A query that compares a float length with `NaN` throws `ArgumentException`, because PostgreSQL sorts
 `NaN` above every number, where .NET returns `false` for every comparison with it. A `Float32Range`
 length compared with a `double` slipped past that: C# converts the length to `double` first, and the
-query ran in the database.
+query ran in the database. So did a `NaN` chosen per row with `? :` or `??`, when either side of the
+comparison was converted.
 
 | Query | Before | Now |
 |---|---|---|
 | `Where(r => r.Ratio.Length < double.NaN)` | every row | throws `ArgumentException` |
 | `Where(r => r.Ratio.Length < nan)`, with `double nan = double.NaN` | every row | throws `ArgumentException` |
 | `Where(r => r.Ratio.Length + 0.0 < nan)` | every row | throws `ArgumentException` |
+| `Where(r => r.Ratio.Length < (r.Id > 0 ? nan : 1.0))` | every row with `Id > 0` | throws `ArgumentException` |
+| `Where(r => r.Score.Length < (r.Id > 0 ? nanf : 1f))`, with `float nanf = float.NaN` | every row with `Id > 0` | throws `ArgumentException` |
 
 A `NaN` in such a query is almost always a value computed by mistake. Check it before the query, or
 compare with `float.NaN`, which threw already.

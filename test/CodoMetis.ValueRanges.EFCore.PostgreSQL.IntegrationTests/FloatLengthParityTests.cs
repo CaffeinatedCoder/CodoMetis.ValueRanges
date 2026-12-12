@@ -238,6 +238,50 @@ public sealed class FloatLengthParityTests
     }
 
     /// <summary>
+    /// A <c>NaN</c> chosen per row, <c>r.Id &gt; 0 ? nan : 1.0</c>, is refused when the query runs, as one compared
+    /// directly is (#788). The comparison it would have run is true on every row with a length, because PostgreSQL
+    /// sorts <c>NaN</c> above every number, where memory answers false on every row.
+    /// </summary>
+    [TestMethod]
+    public async Task FloatLength_ComparedWithANaNChosenPerRow_IsRefused_WherePostgresMatchesEveryRow()
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await Seed();
+
+        await using var context = new LengthContext(connectionString);
+        var (nan, nanf) = (double.NaN, float.NaN);
+        var loaded = await context.Rows.AsNoTracking().ToListAsync();
+
+        Assert.AreEqual(0, loaded.Count(r => r.Ratio.Length < (r.Id > 0 ? nan : 1.0)), "memory");
+        // The comparison as the query would have sent it, over the rows a plain subtraction can measure (an empty
+        // range has no bounds to subtract).
+        var measurable = loaded.Where(r => !r.Ratio.IsEmpty() && r.Ratio.Length is { } length && float.IsFinite(length)).Select(r => r.Id).ToArray();
+        var server = await context.Database
+                                  .SqlQuery<int>($"""SELECT count(*)::int AS "Value" FROM "Rows" r WHERE CASE WHEN r."Id" = ANY({measurable}) THEN CAST(upper(r."Ratio") - lower(r."Ratio") AS double precision) < CASE WHEN r."Id" > 0 THEN 'NaN'::double precision ELSE 1.0 END ELSE false END""")
+                                  .SingleAsync();
+        Assert.AreEqual(measurable.Length, server, "PostgreSQL answers true for every number compared with NaN.");
+        Assert.IsTrue(server > 0);
+
+        foreach (var (name, query) in new (string, IQueryable<LengthRow>)[]
+                 {
+                     ("Ratio.Length < (Id > 0 ? @nan : 1.0)", context.Rows.Where(r => r.Ratio.Length < (r.Id > 0 ? nan : 1.0))),
+                     ("Ratio.Length < (Id > 0 ? NaN : 1.0)", context.Rows.Where(r => r.Ratio.Length < (r.Id > 0 ? double.NaN : 1.0))),
+                     ("((double?)MaybeRatio.Length ?? @nan) > 1.0", context.Rows.Where(r => ((double?)r.MaybeRatio!.Length ?? nan) > 1.0)),
+                     ("Score.Length < (Id > 0 ? @nanf : 1f)", context.Rows.Where(r => r.Score.Length < (r.Id > 0 ? nanf : 1f)))
+                 })
+        {
+            Exception? error = null;
+            try { await query.AsNoTracking().ToListAsync(); }
+            catch (Exception thrown) { error = thrown; }
+
+            for (var inner = error; inner is not null && error is not ArgumentException; inner = inner.InnerException)
+                if (inner is ArgumentException) error = inner;
+            Assert.IsInstanceOfType<ArgumentException>(error, $"{name}: {error?.ToString() ?? "ran"}");
+            StringAssert.Contains(error.Message, "Length is compared with a number or an infinity only; got NaN.", name);
+        }
+    }
+
+    /// <summary>
     /// A row another tool wrote with a <c>NaN</c> or an infinity bound cannot be loaded, but a query that only
     /// measures it runs in the database, and answers as PostgreSQL's own subtraction does, without an error: the
     /// guard stops at the largest number, because <c>NaN</c> sorts above it (measured on 16 and 18, #693).
@@ -329,6 +373,11 @@ public sealed class FloatLengthParityTests
         yield return Predicate("r.Ratio.Length == double.PositiveInfinity (widened)", r => r.Ratio.Length == double.PositiveInfinity);
         yield return Predicate("r.Ratio.Length < 0.2 (widened)", r => r.Ratio.Length < 0.2);
         yield return Predicate("r.Ratio.Length + 0.0 > @twoAndAHalf (widened)", r => r.Ratio.Length + 0.0 > twoAndAHalf);
+
+        // A number chosen per row sits in a CASE or a COALESCE, each of whose values is typed the same way (#788).
+        yield return Predicate("r.Ratio.Length > (r.Id > 3 ? @twoAndAHalf : 0.2) (widened)", r => r.Ratio.Length > (r.Id > 3 ? twoAndAHalf : 0.2));
+        yield return Predicate("((double?)r.MaybeRatio.Length ?? @twoAndAHalf) > 0.2 (widened)", r => ((double?)r.MaybeRatio!.Length ?? twoAndAHalf) > 0.2);
+        yield return Predicate("r.Score.Length > (r.Id > 3 ? @twoAndAHalfF : 0.25f) (widened)", r => r.Score.Length > (r.Id > 3 ? twoAndAHalfF : 0.25f));
     }
 
     private static bool Same(double? left, double? right)

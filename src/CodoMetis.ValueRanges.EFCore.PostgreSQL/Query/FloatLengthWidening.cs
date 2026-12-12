@@ -36,13 +36,23 @@ internal static class FloatLengthWidening
             var visited = base.VisitExtension(node);
             if (visited is not SqlBinaryExpression { OperatorType: var op } binary || !IsComparison(op)) return visited;
 
-            if (Widened(binary.Left, widened: false) is { } left)
+            if (Length(binary.Left) is { } left)
                 return binary.Update(left.Side, Retyped(binary.Right, left.Length) ?? binary.Right);
-            if (Widened(binary.Right, widened: false) is { } right)
+            if (Length(binary.Right) is { } right)
                 return binary.Update(Retyped(binary.Left, right.Length) ?? binary.Left, right.Side);
 
             return visited;
         }
+
+        /// <summary>
+        /// <paramref name="side"/> where it computes a float length: through a widening conversion
+        /// (<see cref="Widened"/>), or as it is. An unwidened length has given its mapping to a value it is compared
+        /// with directly, but not to one under a conversion of a <c>CASE</c> or a <c>COALESCE</c>, as in
+        /// <c>r.Score.Length &lt; (r.Id &gt; 0 ? nanf : 1f)</c>, where C# converts the whole conditional (#788).
+        /// </summary>
+        private static (SqlExpression Side, RelationalTypeMapping Length)? Length(SqlExpression side)
+            => Widened(side, widened: false)
+            ?? (ValueRangesMemberTranslator.IsFloatLength(side.TypeMapping) ? (side, side.TypeMapping!) : null);
 
         private static bool IsComparison(ExpressionType op)
             => op is ExpressionType.LessThan or ExpressionType.LessThanOrEqual or ExpressionType.GreaterThan
@@ -82,6 +92,25 @@ internal static class FloatLengthWidening
                             length);
                 }
 
+                // A length one branch of a CASE or one argument of a COALESCE gives: the other branches are values the
+                // comparison meets in the length's place, as in ((double?)r.Ratio.Length ?? nan) > 1.0 (#788).
+                case CaseExpression conditional:
+                {
+                    var results = Results(conditional);
+                    var sides   = results.Select(result => Widened(result, widened)).ToList();
+                    if (sides.FirstOrDefault(found => found is not null) is not { Length: var length }) return null;
+
+                    return (WithResults(conditional, [.. results.Select((result, i) => sides[i]?.Side ?? Retyped(result, length) ?? result)]), length);
+                }
+
+                case SqlFunctionExpression { Name: "COALESCE", Arguments: { } arguments } coalesce:
+                {
+                    var sides = arguments.Select(argument => Widened(argument, widened)).ToList();
+                    if (sides.FirstOrDefault(found => found is not null) is not { Length: var length }) return null;
+
+                    return (coalesce.Update(coalesce.Instance, [.. arguments.Select((argument, i) => sides[i]?.Side ?? Retyped(argument, length) ?? argument)]), length);
+                }
+
                 case { TypeMapping: var mapping } when widened && ValueRangesMemberTranslator.IsFloatLength(mapping):
                     return (side, mapping!);
 
@@ -92,7 +121,9 @@ internal static class FloatLengthWidening
 
         /// <summary>
         /// The parameter or constant under any conversions, given the refusing mapping of its type for the length whose
-        /// mapping is <paramref name="length"/>; <see langword="null"/> for anything else.
+        /// mapping is <paramref name="length"/>; <see langword="null"/> for anything else. A <c>CASE</c> and a
+        /// <c>COALESCE</c> pass it on to every value they may return, so a <c>NaN</c> chosen per row,
+        /// <c>r.Id &gt; 0 ? nan : 1.0</c>, is refused as one compared directly is (#788).
         /// </summary>
         private static SqlExpression? Retyped(SqlExpression expression, RelationalTypeMapping length)
         {
@@ -110,9 +141,37 @@ internal static class FloatLengthWidening
                         SqlConstantExpression constant   => constant.ApplyTypeMapping(mapping),
                         _                                => null
                     };
+                case CaseExpression conditional:
+                {
+                    var results = Results(conditional);
+                    var retyped = results.Select(result => Retyped(result, length)).ToList();
+                    return retyped.Any(result => result is not null)
+                        ? WithResults(conditional, [.. results.Select((result, i) => retyped[i] ?? result)])
+                        : null;
+                }
+                case SqlFunctionExpression { Name: "COALESCE", Arguments: { } arguments } coalesce:
+                {
+                    var retyped = arguments.Select(argument => Retyped(argument, length)).ToList();
+                    return retyped.Any(argument => argument is not null)
+                        ? coalesce.Update(coalesce.Instance, [.. arguments.Select((argument, i) => retyped[i] ?? argument)])
+                        : null;
+                }
                 default:
                     return null;
             }
         }
+
+        /// <summary>Every value <paramref name="conditional"/> may return: its <c>WHEN</c> results, then its <c>ELSE</c>.</summary>
+        private static List<SqlExpression> Results(CaseExpression conditional)
+            => conditional.ElseResult is { } otherwise
+                ? [.. conditional.WhenClauses.Select(clause => clause.Result), otherwise]
+                : [.. conditional.WhenClauses.Select(clause => clause.Result)];
+
+        /// <summary><paramref name="conditional"/> returning <paramref name="results"/>, in <see cref="Results"/>' order.</summary>
+        private static CaseExpression WithResults(CaseExpression conditional, List<SqlExpression> results)
+            => conditional.Update(
+                conditional.Operand,
+                [.. conditional.WhenClauses.Select((clause, i) => new CaseWhenClause(clause.Test, results[i]))],
+                conditional.ElseResult is null ? null : results[^1]);
     }
 }

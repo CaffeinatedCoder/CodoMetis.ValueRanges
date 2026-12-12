@@ -1,0 +1,23 @@
+Seed: a value compared with a widened float length is not retyped inside a CASE, so a NaN chosen per row reaches SQL
+Oracles: FloatLengthParityTests
+Fails: FloatLength_ComparedWithANaNChosenPerRow_IsRefused_WherePostgresMatchesEveryRow: Ratio.Length < (Id > 0 ? @nan : 1.0): ran
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
+index 183f2a2..095df8e 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
+@@ -141,14 +141,6 @@ internal static class FloatLengthWidening
+                         SqlConstantExpression constant   => constant.ApplyTypeMapping(mapping),
+                         _                                => null
+                     };
+-                case CaseExpression conditional:
+-                {
+-                    var results = Results(conditional);
+-                    var retyped = results.Select(result => Retyped(result, length)).ToList();
+-                    return retyped.Any(result => result is not null)
+-                        ? WithResults(conditional, [.. results.Select((result, i) => retyped[i] ?? result)])
+-                        : null;
+-                }
+                 case SqlFunctionExpression { Name: "COALESCE", Arguments: { } arguments } coalesce:
+                 {
+                     var retyped = arguments.Select(argument => Retyped(argument, length)).ToList();
