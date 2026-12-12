@@ -266,13 +266,22 @@ public sealed class PackagingConventionTests
     [TestMethod]
     public void EveryPackage_ShipsItsVersionsChangelogSectionAsReleaseNotes()
     {
-        foreach (var project in RepoLayout.PackableProjects)
+        // At a stable Version a project that references a prerelease is not packed (#540), so pack
+        // writes no nuspec for it. AStableVersion_PacksNoProject_ThatReferencesAPrerelease… holds
+        // that nothing else is held back; the floor below keeps this loop from holding over nothing.
+        var packed = RepoLayout.PackableProjects.Where(project => Evaluate(project, RepoLayout.ShippedVersion).IsPackable).ToList();
+
+        Assert.IsGreaterThanOrEqualTo(4, packed.Count, $"Only {string.Join(", ", packed.Select(project => project.PackageId))} pack at Version {RepoLayout.ShippedVersion}.");
+
+        foreach (var project in packed)
         {
             var (exit, output, nuspec) = GenerateNuspec(project);
 
             Assert.AreEqual(0, exit, $"Packing {project.PackageId}'s nuspec failed:\n{output}");
 
-            var notes = nuspec!.Descendants().SingleOrDefault(element => element.Name.LocalName == "releaseNotes")?.Value;
+            Assert.IsNotNull(nuspec, $"Packing {project.PackageId} wrote no nuspec:\n{output}");
+
+            var notes = nuspec.Descendants().SingleOrDefault(element => element.Name.LocalName == "releaseNotes")?.Value;
 
             Assert.IsNotNull(notes, $"{project.PackageId}'s nuspec has no release notes; nothing set PackageReleaseNotes before it was written.");
             Assert.AreEqual(
