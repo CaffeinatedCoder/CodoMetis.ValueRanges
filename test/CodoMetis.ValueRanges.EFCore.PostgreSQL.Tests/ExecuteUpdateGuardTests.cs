@@ -1,4 +1,6 @@
+using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests;
 
@@ -15,6 +17,7 @@ public sealed class UpdateDoc
     public StringSet Tags { get; set; } = StringSet.Empty;
     public StringSet? MaybeTags { get; set; }
     public DateTimeRange Period { get; set; } = DateTimeRange.Empty;
+    public DateTimeRange? MaybePeriod { get; set; }
     public UpdateNested Nested { get; set; } = new();
 }
 
@@ -24,7 +27,8 @@ public sealed class UpdateNested
 }
 
 /// <param name="postgresMajor">The PostgreSQL version Npgsql is told it targets; unset when omitted.</param>
-public sealed class UpdateTestContext(int? postgresMajor = null) : DbContext
+/// <param name="interceptors">Interceptors for a test that reads the command a setter got past the guard with.</param>
+public sealed class UpdateTestContext(int? postgresMajor = null, params IInterceptor[] interceptors) : DbContext
 {
     public DbSet<UpdateRow> Rows => Set<UpdateRow>();
 
@@ -35,7 +39,7 @@ public sealed class UpdateTestContext(int? postgresMajor = null) : DbContext
             {
                 npgsql.UseValueRanges();
                 if (postgresMajor is { } major) npgsql.SetPostgresVersion(major, 0);
-            });
+            }).AddInterceptors(interceptors);
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
         => modelBuilder.Entity<UpdateRow>().ComplexProperty(r => r.Doc, doc =>
@@ -150,6 +154,64 @@ public sealed class ExecuteUpdateGuardTests
 
         StringAssert.Contains(refusal.Message, ArrayReason);
         Assert.IsFalse(refusal.Message.Contains(NullReason), refusal.Message);
+    }
+
+    // -- A range that is not nullable: a NULL behind a condition is refused (#774, the port of #732) --
+    //
+    // A NULL constant into a range fails in Npgsql (42804). Behind a conditional the NULL is typed, so Npgsql EF
+    // 10.0.3 and later write JSON null on the rows where the condition holds, into a property the row then reads
+    // a value from.
+
+    [TestMethod]
+    [DataRow(null)]
+    [DataRow(16)]
+    public void ANullBranch_IntoARangeThatIsNotNullable_IsRefused(int? postgresMajor)
+    {
+        AssertNullIntoRequired(() => new UpdateTestContext(postgresMajor).Rows.ExecuteUpdate(
+            s => s.SetProperty(r => r.Doc.Period, r => r.Id > 0 ? null! : r.Doc.Period)));
+        AssertNullIntoRequired(() => new UpdateTestContext(postgresMajor).Rows.ExecuteUpdate(
+            s => s.SetProperty(r => r.Doc.Period, r => r.Id > 0 ? r.Doc.Period : null!)));
+    }
+
+    /// <summary>A conditional with no NULL branch writes a value on every row, and is not refused.</summary>
+    [TestMethod]
+    [DataRow(null)]
+    [DataRow(16)]
+    public void AConditionalWithoutANullBranch_IntoARange_IsNotRefused(int? postgresMajor)
+    {
+        var some = DateTimeRange.CreateFinite(new DateTime(2026, 1, 1), new DateTime(2026, 2, 1));
+        AssertReachesTheCommand(postgresMajor, s => s.SetProperty(r => r.Doc.Period, r => r.Id > 0 ? some : r.Doc.Period));
+    }
+
+    /// <summary>A nullable range takes the NULL: JSON null is what the property holds for it.</summary>
+    [TestMethod]
+    [DataRow(null)]
+    [DataRow(16)]
+    public void ANullBranch_IntoARangeThatIsNullable_IsNotRefused(int? postgresMajor)
+        => AssertReachesTheCommand(postgresMajor, s => s.SetProperty(r => r.Doc.MaybePeriod, r => r.Id > 0 ? null : r.Doc.MaybePeriod));
+
+    private static void AssertNullIntoRequired(Action update)
+    {
+        var refusal = Assert.ThrowsExactly<InvalidOperationException>(update);
+
+        StringAssert.Contains(refusal.Message, "'Doc.Period' inside a JSON column to null");
+        StringAssert.Contains(refusal.Message, "is not nullable");
+    }
+
+    private static void AssertReachesTheCommand(
+        int? postgresMajor, Action<Microsoft.EntityFrameworkCore.Query.UpdateSettersBuilder<UpdateRow>> setters)
+    {
+        using var context = new UpdateTestContext(postgresMajor, new StopBeforeTheCommand());
+
+        var stopped = Assert.ThrowsExactly<InvalidOperationException>(() => context.Rows.ExecuteUpdate(setters));
+        StringAssert.StartsWith(stopped.Message, "UPDATE");
+    }
+
+    /// <summary>Stops a command that got past the guards before it reaches a connection, with its SQL as the message.</summary>
+    private sealed class StopBeforeTheCommand : DbCommandInterceptor
+    {
+        public override DbCommand CommandInitialized(CommandEndEventData eventData, DbCommand result)
+            => throw new InvalidOperationException(result.CommandText);
     }
 
     private static void AssertNullRefusal(Action update)

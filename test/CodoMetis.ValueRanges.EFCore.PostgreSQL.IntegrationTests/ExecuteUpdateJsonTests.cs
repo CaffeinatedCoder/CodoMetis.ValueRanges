@@ -286,6 +286,53 @@ public sealed class ExecuteUpdateJsonTests
         }
     }
 
+    /// <summary>
+    /// A <c>null</c> behind a condition into a range or multirange that is not nullable is refused, and the row
+    /// still loads (#774, the port of #732). Npgsql EF 10.0.3 and later wrote JSON <c>null</c> for it, after which
+    /// the row no longer loaded; on 10.0.0 to 10.0.2 <c>jsonb_set</c> gave NULL for the whole document.
+    /// </summary>
+    [TestMethod]
+    public async Task ANullBehindACondition_IntoARangeThatIsNotNullable_IsRefused_AndTheRowStillLoads()
+    {
+        ContainerLifecycle.RequireDatabase();
+
+        var seats  = Int32Range.CreateFinite(1, 5);
+        var blocks = RangeSet<DateRange, DateOnly>.From(DateRange.CreateFinite(new DateOnly(2026, 3, 1), new DateOnly(2026, 3, 31)));
+        var other  = Int32Range.CreateFinite(2, 6);
+
+        await Refused(9651, s => s.SetProperty(r => r.Doc.Seats, r => r.Id > 0 ? null! : r.Doc.Seats), "'Doc.Seats'");
+        await Refused(9652, s => s.SetProperty(r => r.Doc.Blocks, r => r.Id > 0 ? r.Doc.Blocks : null!), "'Doc.Blocks'");
+
+        // A conditional with no null branch writes a value on every row.
+        await SeedWith(9653);
+        await using (var update = new IntegrationDbContext())
+            await update.JsonDocuments.Where(r => r.Id == 9653).ExecuteUpdateAsync(s => s.SetProperty(r => r.Doc.Seats, r => r.Id > 0 ? other : r.Doc.Seats));
+        Assert.AreEqual(other, (await Reload(9653)).Seats);
+
+        async Task SeedWith(int id)
+        {
+            await using var write = new IntegrationDbContext();
+            write.JsonDocuments.Add(new JsonDocumentRow { Id = id, Doc = new JsonDocument { Seats = seats, Blocks = blocks } });
+            await write.SaveChangesAsync();
+        }
+
+        async Task Refused(int id, Action<Microsoft.EntityFrameworkCore.Query.UpdateSettersBuilder<JsonDocumentRow>> setter, string property)
+        {
+            await SeedWith(id);
+            await using (var update = new IntegrationDbContext())
+            {
+                var refusal = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+                    () => update.JsonDocuments.Where(r => r.Id == id).ExecuteUpdateAsync(setter));
+                StringAssert.Contains(refusal.Message, property);
+                StringAssert.Contains(refusal.Message, "is not nullable");
+            }
+
+            var doc = await Reload(id);
+            Assert.AreEqual(seats, doc.Seats);
+            Assert.AreEqual(blocks, doc.Blocks);
+        }
+    }
+
     // -- The refusal keys off what the UPDATE writes, not off how the setter names the property --
     //
     // Until 9.0.0 the refusal matched the setter lambda: a parameter of an entity type followed by a
