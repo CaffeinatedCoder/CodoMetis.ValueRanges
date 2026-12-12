@@ -62,7 +62,7 @@
     -->
     <PropertyGroup>
         <EnablePackageValidation>true</EnablePackageValidation>
-        <PackageValidationBaselineVersion>10.6.0</PackageValidationBaselineVersion>
+        <PackageValidationBaselineVersion>10.7.0</PackageValidationBaselineVersion>
     </PropertyGroup>
 
     <!--

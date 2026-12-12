@@ -116,6 +116,18 @@ The first preview of the 11 line: the same public API as 10.4.0, on .NET 11, EF 
 - Docs: an ordering by `LowerBound()` or `UpperBound()` puts the empty rows and those without that bound where PostgreSQL puts NULLs, last ascending and first descending, also on a required column. A `!= null` key in front sorts them as memory does ([EF Core](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/efcore.md#read-bounds-merge-ranges-and-aggregate)).
 - EF Core: an empty captured list of ranges or sets keeps EF Core's ordering column (`_ord`, behind `FirstOrDefault` over the list) an integer, as it is when the list has elements. It was cast to the range or set type. No answer changed, but comparing that column with an integer would have failed for the empty list ([Captured lists](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/efcore.md#match-a-column-against-a-list-of-sets)).
 
+## [10.7.0] — 2026-12-12
+
+Some calls answer differently: [Changed answers in 10.7.0](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#changed-answers-in-1070).
+
+### Changed answers
+
+- EF Core: `ExecuteUpdate` refuses a `null` written through a condition (`r => r.Id > 0 ? null : r.Doc.Period`) into a range or multirange inside a JSON column that isn't nullable. On Npgsql's provider 10.0.3 and later it wrote JSON `null`, and the row no longer loaded ([#774](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/774), [Migration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#changed-answers-in-1070)).
+
+### Fixed
+
+- EF Core: a NodaTime date or timestamp in year 0 or earlier inside a JSON column is written in PostgreSQL's era form, `0006-03-01 BC`. With the ISO text, every query casting out of the document failed with `22007` or `22008`, on every row. Documents written before still load; rewrite them for queries ([Migration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#rewrite-json-documents-that-hold-a-nodatime-date-before-year-1), [#722](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/722)).
+
 ## [10.6.0] — 2026-12-08
 
 ### Fixed
