@@ -9,6 +9,10 @@ public sealed class UpdateRow
     public int Id { get; set; }
     public StringSet Codes { get; set; } = StringSet.Empty;
     public StringSet? MaybeCodes { get; set; }
+    public DateTimeRange Window { get; set; } = DateTimeRange.Empty;
+    public DateTimeRange? MaybeWindow { get; set; }
+    public DateRangeSet Closed { get; set; } = DateRangeSet.Empty;
+    public DateRangeSet? MaybeClosed { get; set; }
     public UpdateDoc Doc { get; set; } = new();
 }
 
@@ -17,6 +21,10 @@ public sealed class UpdateDoc
     public StringSet Tags { get; set; } = StringSet.Empty;
     public StringSet? MaybeTags { get; set; }
     public DateTimeRange Period { get; set; } = DateTimeRange.Empty;
+    public DateTimeRange Other { get; set; } = DateTimeRange.Empty;
+    public DateTimeRange? MaybePeriod { get; set; }
+    public DateRangeSet Blocks { get; set; } = DateRangeSet.Empty;
+    public DateRangeSet? MaybeBlocks { get; set; }
     public UpdateNested Nested { get; set; } = new();
 }
 
@@ -132,6 +140,76 @@ public sealed class ExecuteUpdateGuardTests
         var refusal = Assert.ThrowsExactly<InvalidOperationException>(() => new UpdateTestContext(new StopBeforeTheCommand()).Rows.ExecuteUpdate(
             s => s.SetProperty(r => r.Doc.Period, r => r.Id > 0 ? some : r.Doc.Period)));
         StringAssert.StartsWith(refusal.Message, "UPDATE");
+    }
+
+    /// <summary>
+    /// A value the model does not prove non-null, a nullable column, a nullable property of the document or a subquery
+    /// that may find no row, is NULL on some rows, where it writes JSON null into the required property (#787). The
+    /// update succeeded and the row no longer loaded.
+    /// </summary>
+    [TestMethod]
+    public void AValueThatMayBeNull_IntoARangeOrRangeSetThatIsNotNullable_IsRefused()
+    {
+        var some = DateTimeRange.CreateFinite(new DateTime(2026, 1, 1), new DateTime(2026, 2, 1));
+        var updates = new (string Name, string Property, Action<UpdateTestContext> Update)[]
+        {
+            ("nullable column", "'Doc.Period'", c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.Period, r => r.MaybeWindow!))),
+            ("nullable column, range set", "'Doc.Blocks'", c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.Blocks, r => r.MaybeClosed!))),
+            ("nullable property of the document", "'Doc.Period'", c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.Period, r => r.Doc.MaybePeriod!))),
+            ("nullable property of the document, range set", "'Doc.Blocks'", c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.Blocks, r => r.Doc.MaybeBlocks!))),
+            ("subquery", "'Doc.Period'", c => c.Rows.ExecuteUpdate(
+                s => s.SetProperty(r => r.Doc.Period, r => c.Rows.Where(o => o.Id == r.Id + 1).Select(o => o.Window).FirstOrDefault()!))),
+            ("nullable column in a branch", "'Doc.Period'", c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.Period, r => r.Id > 0 ? r.MaybeWindow! : r.Window))),
+            ("operator over a nullable column", "'Doc.Period'", c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.Period, r => r.Window.Intersect(r.MaybeWindow!)))),
+            ("COALESCE of two nullable values", "'Doc.Period'", c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.Period, r => (r.MaybeWindow ?? r.Doc.MaybePeriod)!))),
+            ("null test of another value", "'Doc.Period'", c => c.Rows.ExecuteUpdate(
+                s => s.SetProperty(r => r.Doc.Period, r => r.Doc.MaybePeriod == null ? some : r.MaybeWindow!)))
+        };
+
+        var failures = new List<string>();
+        foreach (var (name, property, update) in updates)
+        {
+            using var context = new UpdateTestContext(new StopBeforeTheCommand());
+            var refusal = Assert.ThrowsExactly<InvalidOperationException>(() => update(context), name);
+
+            if (!refusal.Message.Contains(property + " inside a JSON column to null") || !refusal.Message.Contains(NullReason) || !refusal.Message.Contains("??"))
+                failures.Add($"{name}: {refusal.Message}");
+        }
+
+        Assert.AreEqual(0, failures.Count, string.Join(Environment.NewLine, failures));
+    }
+
+    /// <summary>
+    /// What the model proves non-null still runs: a required column or property, a value behind <c>??</c> or a null
+    /// test of itself, and any of the refused values written into a nullable property.
+    /// </summary>
+    [TestMethod]
+    public void AValueTheModelProvesNonNull_OrANullablePropertyAsTheTarget_IsNotRefused()
+    {
+        var some = DateTimeRange.CreateFinite(new DateTime(2026, 1, 1), new DateTime(2026, 2, 1));
+        var updates = new (string Name, Action<UpdateTestContext> Update)[]
+        {
+            ("required column", c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.Period, r => r.Window))),
+            ("required column, range set", c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.Blocks, r => r.Closed))),
+            ("required property of the document", c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.Period, r => r.Doc.Other))),
+            ("operator over required values", c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.Period, r => r.Window.Intersect(r.Doc.Other).Intersect(some)))),
+            ("nullable column behind ??", c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.Period, r => r.MaybeWindow ?? DateTimeRange.Empty))),
+            ("nullable property behind ?? a column", c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.Period, r => r.Doc.MaybePeriod ?? r.Window))),
+            ("nullable column behind its own null test", c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.Period, r => r.MaybeWindow == null ? some : r.MaybeWindow))),
+            ("nullable column behind its own not-null test", c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.Period, r => r.MaybeWindow != null ? r.MaybeWindow : some))),
+            ("nullable column into a nullable property", c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.MaybePeriod, r => r.MaybeWindow))),
+            ("nullable property into a nullable property, range set", c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.MaybeBlocks, r => r.MaybeClosed)))
+        };
+
+        var failures = new List<string>();
+        foreach (var (name, update) in updates)
+        {
+            using var context = new UpdateTestContext(new StopBeforeTheCommand());
+            var stopped = Assert.ThrowsExactly<InvalidOperationException>(() => update(context), name);
+            if (!stopped.Message.StartsWith("UPDATE", StringComparison.Ordinal)) failures.Add($"{name}: {stopped.Message}");
+        }
+
+        Assert.AreEqual(0, failures.Count, string.Join(Environment.NewLine, failures));
     }
 
     [TestMethod]
