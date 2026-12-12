@@ -833,6 +833,14 @@ Some calls return a different value. Your code stays the same, so the compiler c
 - [Check `DecimalRange.Length` next to `decimal.MaxValue`](#check-decimalrangelength-next-to-decimalmaxvalue)
 - [Check `FormatValue` on the float ranges with an empty format](#check-formatvalue-on-the-float-ranges-with-an-empty-format)
 
+## Changed answers in 10.7.0
+
+One call answers differently. Your code stays the same, so the compiler can't show you where.
+11.0.0 makes the same change, so it is described under
+[Migration from v10.x](#migration-from-v10x):
+
+- [Check `ExecuteUpdate` setters that can write `null` into a range inside a JSON column](#check-executeupdate-setters-that-can-write-null-into-a-range-inside-a-json-column)
+
 ## Migration from v10.x
 
 One type was renamed, and the compiler shows you every place: `RangeSet<TRange, T>` is now one set
@@ -854,6 +862,9 @@ Some queries return different rows, and the compiler can't show you where, so ch
   on the last day.** The row was saved and never loaded again
   ([details](#end-date-ranges-before-the-last-day-when-infinity-conversions-are-off)).
 
+- **EF Core: `ExecuteUpdate` refuses a `null` behind a condition for a required range inside a JSON
+  column.** It wrote JSON `null`, and the row no longer loaded
+  ([details](#check-executeupdate-setters-that-can-write-null-into-a-range-inside-a-json-column)).
 - **EF Core: a bound tested for `null` in a query selects the rows memory selects.**
   `LowerBound() == null` selected no rows of a required column, and `?? fallback` lost its fallback
   ([details](#check-bound-comparisons-with-null-in-queries)).
@@ -1038,6 +1049,35 @@ was saved and every read of it threw. End the range exclusively on the last day,
 `DateRange.CreateFinite(start, DateOnly.MaxValue)`, or leave its end open,
 `DateRange.CreateUnboundedEnd(start)`. A row already stored that way still doesn't load. Find it with
 `SELECT … WHERE upper("Period") = '10000-01-01'` and rewrite it with an open end.
+
+### Check `ExecuteUpdate` setters that can write `null` into a range inside a JSON column
+
+This applies only if you set a range or range set inside a JSON column (`ToJson()`) with
+`ExecuteUpdate`, the property isn't nullable, and the value can be `null` on some row through a
+condition:
+
+```csharp
+db.Contracts.ExecuteUpdate(s => s.SetProperty(
+    c => c.Terms.Period,
+    c => c.Cancelled ? null! : c.Terms.Period));
+```
+
+That call now throws `InvalidOperationException`, naming the property. On Npgsql's provider 10.0.3 and
+later it wrote JSON `null` on the rows where the condition held, and those rows no longer loaded. On
+10.0.0 to 10.0.2 PostgreSQL set the whole document to `NULL`, which a required column refused (`23502`).
+
+Write a value on every branch, such as `DateRange.Empty`, or make the property nullable. A nullable
+property still takes the `null`.
+
+Rows an earlier release wrote this way hold JSON `null` in the property. Find them with a query on the
+document, such as `WHERE jsonb_typeof("Terms" -> 'Period') = 'null'`, and write a range literal back:
+
+```sql
+UPDATE "Contracts" SET "Terms" = jsonb_set("Terms", '{Period}', '"empty"')
+WHERE jsonb_typeof("Terms" -> 'Period') = 'null';
+```
+
+For a range set, the empty value is `'"{}"'`.
 
 ### Recompile calls to `RangeAgg` and `RangeIntersectAgg` over ranges
 
