@@ -11,7 +11,20 @@ A version's section is the GitHub release's notes. Each line is one change: what
 to do about it, and a link to the guide with the detail. [CONTRIBUTING.md](CONTRIBUTING.md#changelog)
 has the rules.
 
-## [10.7.0]
+## [10.7.0] — 2026-12-12
+
+Some calls answer differently: [Changed answers in 10.7.0](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#changed-answers-in-1070).
+
+### Changed answers
+
+- EF Core: `ExecuteUpdate` refuses a `null` written through a condition (`r => r.Id > 0 ? null : r.Doc.Period`) into a range or multirange inside a JSON column that isn't nullable. On Npgsql's provider 10.0.3 and later it wrote JSON `null`, and the row no longer loaded ([#774](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/774), [Migration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#changed-answers-in-1070)).
+
+### Fixed
+
+- EF Core: a `YearMonthSet<T>` holding -9998-01, NodaTime's first month, writes it as `-infinity` in a SQL constant and a JSON document, as `YearMonthSet` and a parameter do. PostgreSQL refused the date it wrote with `22008` or `22009`. A JSON document written before keeps that date until it is written again ([#708](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/708)).
+- EF Core: a NodaTime date or timestamp in year 0 or earlier inside a JSON column is written in PostgreSQL's era form, `0006-03-01 BC`. With the ISO text, every query casting out of the document failed with `22007` or `22008`, on every row. Documents written before still load; rewrite them for queries ([Migration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#rewrite-json-documents-that-hold-a-nodatime-date-before-year-1), [#722](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/722)).
+- NodaTime: `LocalDateRange` and `LocalDateTimeRange`, and their range sets, read an element in another calendar as its ISO value in `Contains` and the other element questions, as `LocalDateSet` does. They threw NodaTime's "same calendar system" `ArgumentException`. `YearMonthRange` refuses a non-ISO element with the message `CreateFinite` gives ([#773](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/773)).
+- Docs: a logging template writes a range set as its ranges joined by `", "`, and the empty set as nothing, because `Microsoft.Extensions.Logging` joins any sequence. The guide said it wrote the literal; pass `set.ToString()` for that ([Print a range as a literal](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/serialization.md#print-a-range-as-a-literal), [#721](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/721)).
 
 ## [10.6.0] — 2026-12-08
 

@@ -3,9 +3,11 @@
 The changes that affect the NodaTime package. The [root changelog](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/CHANGELOG.md)
 covers all four packages, which share one version number and release together.
 
-## [10.7.0]
+## [10.7.0] — 2026-12-12
 
-No change in this package.
+### Fixed
+
+- NodaTime: `LocalDateRange` and `LocalDateTimeRange`, and their range sets, read an element in another calendar as its ISO value in `Contains` and the other element questions, as `LocalDateSet` does. They threw NodaTime's "same calendar system" `ArgumentException`. `YearMonthRange` refuses a non-ISO element with the message `CreateFinite` gives ([#773](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/773)).
 
 ## [10.6.0] — 2026-12-08
 

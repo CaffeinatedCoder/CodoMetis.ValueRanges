@@ -3,9 +3,11 @@
 The changes that affect the core package. The [root changelog](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/CHANGELOG.md)
 covers all four packages, which share one version number and release together.
 
-## [10.7.0]
+## [10.7.0] — 2026-12-12
 
-No change in this package.
+### Fixed
+
+- Docs: a logging template writes a range set as its ranges joined by `", "`, and the empty set as nothing, because `Microsoft.Extensions.Logging` joins any sequence. The guide said it wrote the literal; pass `set.ToString()` for that ([Print a range as a literal](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/serialization.md#print-a-range-as-a-literal), [#721](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/721)).
 
 ## [10.6.0] — 2026-12-08
 
