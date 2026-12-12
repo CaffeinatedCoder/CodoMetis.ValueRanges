@@ -862,8 +862,9 @@ Some queries return different rows, and the compiler can't show you where, so ch
   on the last day.** The row was saved and never loaded again
   ([details](#end-date-ranges-before-the-last-day-when-infinity-conversions-are-off)).
 
-- **EF Core: `ExecuteUpdate` refuses a `null` behind a condition for a required range inside a JSON
-  column.** It wrote JSON `null`, and the row no longer loaded
+- **EF Core: `ExecuteUpdate` refuses a value that can be `null` for a required range inside a JSON
+  column.** A `null` behind a condition, a nullable column or a nullable property of the document wrote
+  JSON `null`, and the row no longer loaded
   ([details](#check-executeupdate-setters-that-can-write-null-into-a-range-inside-a-json-column)).
 - **EF Core: a bound tested for `null` in a query selects the rows memory selects.**
   `LowerBound() == null` selected no rows of a required column, and `?? fallback` lost its fallback
@@ -1053,21 +1054,35 @@ was saved and every read of it threw. End the range exclusively on the last day,
 ### Check `ExecuteUpdate` setters that can write `null` into a range inside a JSON column
 
 This applies only if you set a range or range set inside a JSON column (`ToJson()`) with
-`ExecuteUpdate`, the property isn't nullable, and the value can be `null` on some row through a
-condition:
+`ExecuteUpdate`, the property isn't nullable, and the value can be `null` on some row. That is a
+`null` behind a condition, a nullable column, a nullable property of a document, or a subquery that
+may find no row:
 
 ```csharp
 db.Contracts.ExecuteUpdate(s => s.SetProperty(
     c => c.Terms.Period,
     c => c.Cancelled ? null! : c.Terms.Period));
+
+db.Contracts.ExecuteUpdate(s => s.SetProperty(
+    c => c.Terms.Period,
+    c => c.RenewedPeriod!));          // RenewedPeriod is a nullable column
 ```
 
-That call now throws `InvalidOperationException`, naming the property. On Npgsql's provider 10.0.3 and
-later it wrote JSON `null` on the rows where the condition held, and those rows no longer loaded. On
+Both calls now throw `InvalidOperationException`, naming the property. On Npgsql's provider 10.0.3 and
+later they wrote JSON `null` on the rows where the value was `null`, and those rows no longer loaded. On
 10.0.0 to 10.0.2 PostgreSQL set the whole document to `NULL`, which a required column refused (`23502`).
 
-Write a value on every branch, such as `DateRange.Empty`, or make the property nullable. A nullable
-property still takes the `null`.
+Write a value on every row, or make the property nullable. A nullable property still takes the
+`null`.
+
+| The value | Write instead |
+|---|---|
+| `c.Cancelled ? null! : c.Terms.Period` | a value on every branch, such as `DateRange.Empty` |
+| `c.RenewedPeriod!`, a nullable column or property | `c.RenewedPeriod ?? DateRange.Empty` |
+| a subquery ending in `FirstOrDefault()` | the subquery, then `?? DateRange.Empty` |
+
+The check reads the model, not the rows, so a nullable column is refused even where every row holds a
+value. A value set copied from a nullable property of a document is refused the same way.
 
 Rows an earlier release wrote this way hold JSON `null` in the property. Find them with a query on the
 document, such as `WHERE jsonb_typeof("Terms" -> 'Period') = 'null'`, and write a range literal back:

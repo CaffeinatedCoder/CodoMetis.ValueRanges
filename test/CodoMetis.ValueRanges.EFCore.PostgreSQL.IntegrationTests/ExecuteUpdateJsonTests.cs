@@ -256,6 +256,18 @@ public sealed class ExecuteUpdateJsonTests
         await Attempt(9652, "range set, null branch, not nullable", "refused",   s => s.SetProperty(r => r.Doc.Blocks, r => r.Id > 0 ? r.Doc.Blocks : null!), doc => doc.Blocks.Equals(Blocks));
         await Attempt(9653, "nullable range, null branch",          "succeeded", s => s.SetProperty(r => r.Doc.MaybeSeats, r => r.Id > 0 ? null : r.Doc.MaybeSeats), doc => doc.MaybeSeats is null);
         await Attempt(9654, "range, conditional without null",      "succeeded", s => s.SetProperty(r => r.Doc.Seats, r => r.Id > 0 ? other : r.Doc.Seats), doc => doc.Seats.Equals(other));
+        // A value the model does not prove non-null is NULL on this row: a nullable column, and a nullable property of
+        // the same document, which is copied as it is stored (#787). Each wrote JSON null and the row no longer loaded.
+        await Attempt(9661, "range, nullable column, not nullable",       "refused",   s => s.SetProperty(r => r.Doc.Seats, r => r.MaybeSeatsColumn!), doc => doc.Seats.Equals(Seats));
+        await Attempt(9662, "range set, nullable column, not nullable",   "refused",   s => s.SetProperty(r => r.Doc.Blocks, r => r.MaybeBlocksColumn!), doc => doc.Blocks.Equals(Blocks));
+        await Attempt(9663, "range, nullable sibling, not nullable",      "refused",   s => s.SetProperty(r => r.Doc.Seats, r => r.Doc.MaybeSeats!), doc => doc.Seats.Equals(Seats), doc => doc.MaybeSeats = null);
+        await Attempt(9664, "range set, nullable sibling, not nullable",  "refused",   s => s.SetProperty(r => r.Doc.Blocks, r => r.Doc.MaybeBlocks!), doc => doc.Blocks.Equals(Blocks), doc => doc.MaybeBlocks = null);
+        await Attempt(9665, "value set, nullable sibling, not nullable",  "refused",   s => s.SetProperty(r => r.Doc.Tags, r => r.Doc.MaybeTags!), doc => doc.Tags.Equals(Tags), doc => doc.MaybeTags = null);
+        await Attempt(9666, "nullable range, nullable column",            "succeeded", s => s.SetProperty(r => r.Doc.MaybeSeats, r => r.MaybeSeatsColumn), doc => doc.MaybeSeats is null);
+        await Attempt(9667, "nullable range set, nullable column",        "succeeded", s => s.SetProperty(r => r.Doc.MaybeBlocks, r => r.MaybeBlocksColumn), doc => doc.MaybeBlocks is null);
+        await Attempt(9668, "range, nullable column behind ??",           "succeeded", s => s.SetProperty(r => r.Doc.Seats, r => r.MaybeSeatsColumn ?? other), doc => doc.Seats.Equals(other));
+        await Attempt(9669, "range, nullable sibling behind ??",          "succeeded", s => s.SetProperty(r => r.Doc.Seats, r => r.Doc.MaybeSeats ?? other), doc => doc.Seats.Equals(other), doc => doc.MaybeSeats = null);
+        await Attempt(9670, "range, nullable sibling holding a value",    "refused",   s => s.SetProperty(r => r.Doc.Seats, r => r.Doc.MaybeSeats!), doc => doc.Seats.Equals(Seats), doc => doc.MaybeSeats = other);
         await Attempt(9634, "nullable value set",          "succeeded", s => s.SetProperty(r => r.Doc.MaybeTags, (StringSet?)null), doc => doc.MaybeTags is null);
         await Attempt(9638, "value set, not nullable",     "refused",   s => s.SetProperty(r => r.Doc.Tags, (StringSet)null!), doc => doc.Tags.Equals(Tags));
 
@@ -266,7 +278,8 @@ public sealed class ExecuteUpdateJsonTests
             string family,
             string expected,
             Action<Microsoft.EntityFrameworkCore.Query.UpdateSettersBuilder<JsonDocumentRow>> setter,
-            Func<JsonDocument, bool> afterwards)
+            Func<JsonDocument, bool> afterwards,
+            Action<JsonDocument>? arrange = null)
         {
             await Seed(id);
             await using (var fill = new IntegrationDbContext())
@@ -278,6 +291,7 @@ public sealed class ExecuteUpdateJsonTests
                     MaybeSeats = Seats, MaybeWindow = Window, MaybeBlocks = Blocks, MaybeTags = Tags,
                     Seats      = Seats, Blocks      = Blocks, Billing     = Billing, Tags     = Tags
                 };
+                arrange?.Invoke(row.Doc);
                 await fill.SaveChangesAsync();
             }
 
@@ -304,7 +318,7 @@ public sealed class ExecuteUpdateJsonTests
             {
                 if (!afterwards(await Reload(id))) outcomes.Add($"  {family}: the row loads, but not with the value expected after '{actual}'");
             }
-            catch (Exception e) when (e is FormatException or InvalidOperationException or System.Text.Json.JsonException)
+            catch (Exception e) when (e is FormatException or InvalidOperationException or System.Text.Json.JsonException or NullReferenceException)
             {
                 outcomes.Add($"  {family}: the row no longer loads after '{actual}': {e.GetType().Name}");
             }
