@@ -3,9 +3,17 @@
 The changes that affect the EF Core (Npgsql) package. The [root changelog](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/CHANGELOG.md)
 covers all four packages, which share one version number and release together.
 
-## [10.7.0]
+## [10.7.0] — 2026-12-12
 
-No change in this package.
+Some calls answer differently: [Changed answers in 10.7.0](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#changed-answers-in-1070).
+
+### Changed answers
+
+- EF Core: `ExecuteUpdate` refuses a `null` written through a condition (`r => r.Id > 0 ? null : r.Doc.Period`) into a range or multirange inside a JSON column that isn't nullable. On Npgsql's provider 10.0.3 and later it wrote JSON `null`, and the row no longer loaded ([#774](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/774), [Migration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#changed-answers-in-1070)).
+
+### Fixed
+
+- EF Core: a NodaTime date or timestamp in year 0 or earlier inside a JSON column is written in PostgreSQL's era form, `0006-03-01 BC`. With the ISO text, every query casting out of the document failed with `22007` or `22008`, on every row. Documents written before still load; rewrite them for queries ([Migration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#rewrite-json-documents-that-hold-a-nodatime-date-before-year-1), [#722](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/722)).
 
 ## [10.6.0] — 2026-12-08
 
