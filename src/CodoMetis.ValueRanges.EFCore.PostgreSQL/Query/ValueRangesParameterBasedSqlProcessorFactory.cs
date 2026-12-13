@@ -92,7 +92,7 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
                     ValueSetSqlGuard.Check(
                         EmptyCollectionRewriter.Rewrite(
                             LastDateUpdateRefusal.Check(
-                                FloatLengthWidening.Retype(inner.Process(queryExpression, parametersDecorator)), parametersDecorator),
+                                FloatLengthWidening.Retype(inner.Process(queryExpression, parametersDecorator), Dependencies.TypeMappingSource), parametersDecorator),
                             Dependencies.SqlExpressionFactory),
                         Dependencies.TypeMappingSource),
                     Dependencies.SqlExpressionFactory),

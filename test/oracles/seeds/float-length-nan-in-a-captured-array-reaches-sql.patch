@@ -1,0 +1,17 @@
+Seed: a captured collection compared with a float length is mapped without the refusing element, so a NaN read from it by index reaches SQL
+Oracles: FloatLengthParityTests
+Fails: FloatLength_ComparedWithANaNChosenPerRow_IsRefused_WherePostgresMatchesEveryRow: Score.Length < @values[Id % 4]: ran
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
+index e59c172..e82fd82 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
+@@ -118,7 +118,7 @@ internal static class FloatLengthWidening
+              || ValueRangesMemberTranslator.IsRefusingFloat(value.TypeMapping?.ElementTypeMapping as RelationalTypeMapping))
+                 return null;
+ 
+-            return typeMappingSource.FindMapping(value.Type, NoModel, element) as RelationalTypeMapping;
++            return typeMappingSource.FindMapping(value.Type, NoModel) as RelationalTypeMapping;
+         }
+ 
+         private static Type? ElementType(Type type)
