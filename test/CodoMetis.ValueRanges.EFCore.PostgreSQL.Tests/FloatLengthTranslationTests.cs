@@ -109,6 +109,7 @@ public sealed class FloatLengthTranslationTests
         // range type whose length it is, not the other operand's.
         using var context = new BandContext();
         var (nan, nanf, zero) = (double.NaN, float.NaN, 0.0);
+        var values = new[] { double.NaN, 1.0 };
 
         foreach (var (range, query) in new (string, IQueryable<int>)[]
                  {
@@ -139,7 +140,21 @@ public sealed class FloatLengthTranslationTests
                      ("Float32Range", context.Bands.Where(b => Math.Max(b.Ratio.Length!.Value, nan) > 1.0).Select(b => b.Id)),
                      ("Float32Range", context.Bands.Where(b => b.Ratio.Length < Math.Min((double)b.Id, nan)).Select(b => b.Id)),
                      ("Float64Range", context.Bands.Where(b => Math.Max(b.Score.Length!.Value, nan) > 1.0).Select(b => b.Id)),
-                     ("Float64Range", context.Bands.Where(b => b.Score.Length < Math.Max((double)b.Id, nan)).Select(b => b.Id))
+                     ("Float64Range", context.Bands.Where(b => b.Score.Length < Math.Max((double)b.Id, nan)).Select(b => b.Id)),
+                     // A NaN behind any other function, or in a subquery, reaches the comparison too: the nodes it
+                     // may sit under are not listed any more (#799).
+                     ("Float32Range", context.Bands.Where(b => b.Ratio.Length < Math.Abs(nan * b.Id)).Select(b => b.Id)),
+                     ("Float32Range", context.Bands.Where(b => b.Ratio.Length < Math.Floor(nan + b.Id)).Select(b => b.Id)),
+                     ("Float32Range", context.Bands.Where(b => b.Ratio.Length < Math.Round(nan + b.Id)).Select(b => b.Id)),
+                     ("Float32Range", context.Bands.Where(b => b.Ratio.Length < Math.Sqrt(nan + b.Id)).Select(b => b.Id)),
+                     ("Float32Range", context.Bands.Where(b => b.Ratio.Length < Math.Pow(nan, b.Id)).Select(b => b.Id)),
+                     ("Float64Range", context.Bands.Where(b => b.Score.Length < Math.Abs(nan * b.Id)).Select(b => b.Id)),
+                     ("Float64Range", context.Bands.Where(b => b.Score.Length < Math.Pow(b.Id, nan)).Select(b => b.Id)),
+                     ("Float64Range", context.Bands.Where(b => b.Score.Length < context.Bands.Max(o => nan + o.Id)).Select(b => b.Id)),
+                     ("Float32Range", context.Bands.Where(b => Math.Abs((double)b.Ratio.Length!.Value) < nan).Select(b => b.Id)),
+                     ("Float64Range", context.Bands.Where(b => Math.Floor(b.Score.Length!.Value) < nan).Select(b => b.Id)),
+                     ("Float64Range", context.Bands.Where(b => b.Score.Length < values[b.Id % 4]).Select(b => b.Id)),
+                     ("Float64Range", context.Bands.Where(b => b.Score.Length < values.Where(v => v > b.Id).Max()).Select(b => b.Id))
                  })
         {
             var error = Assert.Throws<Exception>(() => query.ToQueryString(), query.Expression.ToString());

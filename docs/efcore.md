@@ -1241,7 +1241,9 @@ Good to know:
 - **Compare a float length with a number or an infinity, not with `NaN`.**
   `Where(r => r.Score.Length == double.PositiveInfinity)` finds the ranges too wide to measure. A query
   that compares a length with `NaN` throws (`ArgumentException`). PostgreSQL sorts `NaN` above every
-  number, where .NET returns `false` for every comparison with it. A `NaN` that PostgreSQL computes on
+  number, where .NET returns `false` for every comparison with it. The `NaN` is found wherever your code
+  hands it to the comparison: behind arithmetic, a function such as `Math.Abs`, an element of a captured
+  array, or a subquery. A `NaN` that PostgreSQL computes on
   the way, such as `r.Score.Length * 0` for a length of `Infinity`, isn't seen and compares in
   PostgreSQL's order.
 - **A float row your code can't load still measures in a query.** A row another tool wrote with a `NaN`

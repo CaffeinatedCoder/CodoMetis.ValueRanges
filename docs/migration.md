@@ -1716,7 +1716,8 @@ A query that compares a float length with `NaN` throws `ArgumentException`, beca
 `NaN` above every number, where .NET returns `false` for every comparison with it. A `Float32Range`
 length compared with a `double` slipped past that: C# converts the length to `double` first, and the
 query ran in the database. So did a `NaN` chosen per row with `? :` or `??`, when either side of the
-comparison was converted, and a `NaN` behind arithmetic or `Math.Max` on the other side.
+comparison was converted, and a `NaN` behind arithmetic, behind a function such as `Math.Max` or
+`Math.Abs`, in a captured array or in a subquery.
 
 | Query | Before | Now |
 |---|---|---|
@@ -1727,6 +1728,8 @@ comparison was converted, and a `NaN` behind arithmetic or `Math.Max` on the oth
 | `Where(r => r.Score.Length < (r.Id > 0 ? nanf : 1f))`, with `float nanf = float.NaN` | every row with `Id > 0` | throws `ArgumentException` |
 | `Where(r => r.Ratio.Length < nan + r.Id)` | every row | throws `ArgumentException` |
 | `Where(r => r.Score.Length < Math.Max(r.Limit, nan))` | every row | throws `ArgumentException` |
+| `Where(r => r.Score.Length < Math.Abs(nan * r.Id))` | every row | throws `ArgumentException` |
+| `Where(r => r.Score.Length < values[r.Id % 4])`, with a `NaN` in `values` | every row that reads the `NaN` | throws `ArgumentException` |
 
 A `NaN` in such a query is almost always a value computed by mistake. Check it before the query, or
 compare with `float.NaN`, which threw already.
