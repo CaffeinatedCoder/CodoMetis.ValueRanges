@@ -167,6 +167,30 @@ public sealed class ValueBridgeTranslationTests
     }
 
     /// <summary>
+    /// Where the other use of the bridge can be skipped, behind a condition of the other operator or in a branch, the
+    /// null test builds the array itself: it read the range set, the condition settled the row, and the query
+    /// answered for an unbounded range where memory throws (#794).
+    /// </summary>
+    [TestMethod]
+    public void ANullTest_BesideAUseThatCanBeSkipped_BuildsTheArray()
+    {
+        var day = new DateOnly(2026, 1, 1);
+
+        foreach (var sql in new[]
+                 {
+                     Sql(db => db.Bookings.Where(b => b.MaybeBlockedDays!.ToDateSet() != null && (b.Id > 0 || b.MaybeBlockedDays!.ToDateSet().Contains(day))).Select(b => b.Id)),
+                     Sql(db => db.Bookings.Where(b => b.MaybeBlockedDays!.ToDateSet() == null || (b.Id < 0 && b.MaybeBlockedDays!.ToDateSet().Contains(day))).Select(b => b.Id)),
+                     Sql(db => db.Bookings.Where(b => (b.Id > 0 || b.MaybeBlockedDays!.ToDateSet().Contains(day)) && b.MaybeBlockedDays!.ToDateSet() != null).Select(b => b.Id)),
+                     Sql(db => db.Bookings.Where(b => b.MaybeBlockedDays!.ToDateSet() != null && b.Id > 0 && b.MaybeBlockedDays!.ToDateSet().Contains(day)).Select(b => b.Id)),
+                     Sql(db => db.Bookings.Where(b => b.MaybeBlockedDays!.ToDateSet() != null && (b.Id > 0 ? b.MaybeBlockedDays!.ToDateSet().Contains(day) : true)).Select(b => b.Id))
+                 })
+        {
+            Assert.AreEqual(2, sql.Split("FROM unnest(").Length - 1, sql);
+            StringAssert.Contains(sql, "END IS ");
+        }
+    }
+
+    /// <summary>
     /// A null test that settles the chain for a set that isn't NULL, <c>IS NOT NULL</c> under <c>OR</c> and
     /// <c>IS NULL</c> under <c>AND</c>, builds the array itself: the other operand is never reached for an unbounded
     /// set, so reading the range set answered where memory throws (#736).

@@ -3,15 +3,15 @@ Oracles: ValueBridgeParityTests
 Fails: AnUnboundedRange_Raises_AsMemoryThrows and ARangeFromNodaTimesFirstDateOrMonth_Raises, "<range set> <literal>: MaybeRanges != null || == Stored" for every type
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
-index fe63c8d..1c8afd9 100644
+index 8f6aa0f..8dc358b 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
-@@ -822,7 +822,7 @@ internal static class ValueSetSqlGuard
-                 SqlBinaryExpression nested when nested.OperatorType == chain => Logical(nested, others),
+@@ -897,7 +897,7 @@ internal static class ValueSetSqlGuard
+                     : Link(next++);
  
-                 SqlUnaryExpression { OperatorType: var test } nullTest
--                    when (test, chain) is (ExpressionType.NotEqual, ExpressionType.AndAlso) or (ExpressionType.Equal, ExpressionType.OrElse)
-+                    when test is ExpressionType.Equal or ExpressionType.NotEqual
-                       && BridgedSet(nullTest.Operand, raising: true) is { } bridged
-                       && others.Any(other => BridgeUse.In(other, nullTest.Operand))
-                     => nullTest.Update(Multiset(bridged)),
+             SqlExpression Link(int at)
+-                => links[at] is SqlUnaryExpression nullTest && Unsettling(nullTest, chain)
++                => links[at] is SqlUnaryExpression { OperatorType: ExpressionType.Equal or ExpressionType.NotEqual } nullTest
+                 && BridgedSet(nullTest.Operand, raising: true) is { } bridged
+                 && (links.Take(at).Any(link => Builds(link, nullTest.Operand, bridged))
+                  || Builds(Next(links.Skip(at + 1), chain, nullTest.Operand, bridged), nullTest.Operand, bridged))
