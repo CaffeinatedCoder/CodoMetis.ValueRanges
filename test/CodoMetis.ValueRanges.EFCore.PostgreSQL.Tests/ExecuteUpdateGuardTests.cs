@@ -145,6 +145,35 @@ public sealed class ExecuteUpdateGuardTests
             s => s.SetProperty(r => r.Doc.Period, r => r.Id > 0 ? r.Doc.Period : null!)));
     }
 
+    /// <summary>
+    /// A null into a nullable property is sent as <c>'null'::jsonb</c>, not as the typed <c>NULL</c> the mapping writes:
+    /// PostgreSQL's <c>jsonb_set_lax</c> fails on a constant <c>NULL</c> from the second row on (#800,
+    /// <c>ExecuteUpdateJsonTests</c> runs it over several rows).
+    /// </summary>
+    [TestMethod]
+    public void ANull_IntoANullableProperty_IsWrittenAsTheJsonNullLiteral()
+    {
+        StringSet?     noTags   = null;
+        DateTimeRange? noPeriod = null;
+
+        foreach (var update in new Action<UpdateTestContext>[]
+                 {
+                     c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.MaybeTags, (StringSet?)null)),
+                     c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.MaybeTags, noTags)),
+                     c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.MaybePeriod, (DateTimeRange?)null)),
+                     c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.MaybePeriod, noPeriod)),
+                     c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.MaybeBlocks, (DateRangeSet?)null))
+                 })
+        {
+            using var context = new UpdateTestContext(new StopBeforeTheCommand());
+            var sql = Assert.ThrowsExactly<InvalidOperationException>(() => update(context)).Message;
+
+            StringAssert.StartsWith(sql, "UPDATE");
+            StringAssert.Contains(sql, "'null'::jsonb)");
+            Assert.IsFalse(sql.Contains("to_jsonb(NULL"), sql);
+        }
+    }
+
     /// <summary>A conditional with no NULL branch writes a value on every row, and is not refused.</summary>
     [TestMethod]
     public void AConditionalWithoutANullBranch_IntoARange_IsNotRefused()
