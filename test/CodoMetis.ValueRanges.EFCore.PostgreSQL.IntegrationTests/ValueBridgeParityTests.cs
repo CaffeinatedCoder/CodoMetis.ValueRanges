@@ -192,7 +192,14 @@ public sealed class ValueBridgeParityTests
                              ("!= null && (Id > 0 || == Stored)", r => Bridge<TSet, TRange, T, TRanges>(r.MaybeRanges!) != null
                                                          && (r.Id > 0 || Same(Bridge<TSet, TRange, T, TRanges>(r.MaybeRanges!), r.Stored))),
                              ("== null || (Id < 0 && == Stored)", r => Bridge<TSet, TRange, T, TRanges>(r.MaybeRanges!) == null
-                                                         || (r.Id < 0 && Same(Bridge<TSet, TRange, T, TRanges>(r.MaybeRanges!), r.Stored)))
+                                                         || (r.Id < 0 && Same(Bridge<TSet, TRange, T, TRanges>(r.MaybeRanges!), r.Stored))),
+                             // The other use sits in a subquery that returns no rows, so it is never reached (#798).
+                             ("!= null && Skip(100).Any(== Stored)", r => Bridge<TSet, TRange, T, TRanges>(r.MaybeRanges!) != null
+                                                         && context.Rows.OrderBy(o => o.Id).Skip(100).Any(o => Same(Bridge<TSet, TRange, T, TRanges>(r.MaybeRanges!), o.Stored))),
+                             ("== null || Skip(100).Any(== Stored)", r => Bridge<TSet, TRange, T, TRanges>(r.MaybeRanges!) == null
+                                                         || context.Rows.OrderBy(o => o.Id).Skip(100).Any(o => Same(Bridge<TSet, TRange, T, TRanges>(r.MaybeRanges!), o.Stored))),
+                             ("!= null && Where(Id < 0).Select(== Stored).Contains(true)", r => Bridge<TSet, TRange, T, TRanges>(r.MaybeRanges!) != null
+                                                         && context.Rows.Where(o => o.Id < 0).Select(o => Same(Bridge<TSet, TRange, T, TRanges>(r.MaybeRanges!), o.Stored)).Contains(true))
                          })
                 {
                     var tested = await Assert.ThrowsExactlyAsync<PostgresException>(

@@ -3,10 +3,10 @@ Oracles: ValueBridgeParityTests
 Fails: AnUnboundedRange_Raises_AsMemoryThrows and ARangeFromNodaTimesFirstDateOrMonth_Raises, "<range set> <literal>: MaybeRanges != null && (Id > 0 || == Stored)" for every type
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
-index 8f6aa0f..6dd186c 100644
+index 2e40196..8852422 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
-@@ -918,8 +918,6 @@ internal static class ValueSetSqlGuard
+@@ -931,8 +931,6 @@ internal static class ValueSetSqlGuard
              => link switch
              {
                  null => false,
@@ -15,16 +15,15 @@ index 8f6aa0f..6dd186c 100644
                  _ => BridgeUse.In(link, bridge)
              };
  
-@@ -961,11 +959,7 @@ internal static class ValueSetSqlGuard
+@@ -978,10 +976,7 @@ internal static class ValueSetSqlGuard
+ 
+                 // Only a scalar expression evaluates its operands once for the row. Anything else the walk reaches is
+                 // a query of its own: the SELECT under an EXISTS, an IN or a scalar subquery.
+-                if (node is not SqlExpression
+-                         or SqlBinaryExpression { OperatorType: ExpressionType.AndAlso or ExpressionType.OrElse }
+-                         or CaseExpression
+-                         or SqlFunctionExpression { Name: "COALESCE" })
++                if (node is not SqlExpression)
                      return node;
-                 }
  
--                return node is SqlBinaryExpression { OperatorType: ExpressionType.AndAlso or ExpressionType.OrElse }
--                            or CaseExpression
--                            or SqlFunctionExpression { Name: "COALESCE" }
--                    ? node
--                    : base.Visit(node);
-+                return base.Visit(node);
-             }
-         }
- 
+                 if (node is InExpression { Item: var item })

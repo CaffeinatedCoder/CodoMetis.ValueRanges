@@ -109,6 +109,10 @@ internal sealed class ValueRangesMemberTranslator(
     internal static bool IsFloatLength(RelationalTypeMapping? mapping)
         => ReferenceEquals(mapping, Float64Length) || ReferenceEquals(mapping, Float32Length);
 
+    /// <summary>Whether <paramref name="mapping"/> is one of the four that refuse <c>NaN</c> for a float length.</summary>
+    internal static bool IsRefusingFloat(RelationalTypeMapping? mapping)
+        => IsFloatLength(mapping) || ReferenceEquals(mapping, Float32LengthAsDouble) || ReferenceEquals(mapping, Float64LengthAsFloat);
+
     /// <summary>
     /// The refusing mapping for a value of <paramref name="type"/>, <c>double</c> or <c>float</c>, nullable or not, met by
     /// the length whose mapping is <paramref name="length"/>: its <c>NaN</c> is refused naming that length's range type.

@@ -987,6 +987,8 @@ internal static class ValueSetSqlGuard
         /// <summary>
         /// Whether an expression uses a bridge other than in a null test of it, and wherever it is evaluated: a use
         /// inside an <c>AND</c>, an <c>OR</c>, a <c>CASE</c> or a <c>COALESCE</c> may be skipped, so it doesn't count.
+        /// Neither does one in a subquery, which may return no rows and never reach it (#798), nor one among the
+        /// values of an <c>IN</c> list, which stops at the first match.
         /// </summary>
         private sealed class BridgeUse(SqlExpression bridge) : ExpressionVisitor
         {
@@ -1010,11 +1012,21 @@ internal static class ValueSetSqlGuard
                     return node;
                 }
 
-                return node is SqlBinaryExpression { OperatorType: ExpressionType.AndAlso or ExpressionType.OrElse }
-                            or CaseExpression
-                            or SqlFunctionExpression { Name: "COALESCE" }
-                    ? node
-                    : base.Visit(node);
+                // Only a scalar expression evaluates its operands once for the row. Anything else the walk reaches is
+                // a query of its own: the SELECT under an EXISTS, an IN or a scalar subquery.
+                if (node is not SqlExpression
+                         or SqlBinaryExpression { OperatorType: ExpressionType.AndAlso or ExpressionType.OrElse }
+                         or CaseExpression
+                         or SqlFunctionExpression { Name: "COALESCE" })
+                    return node;
+
+                if (node is InExpression { Item: var item })
+                {
+                    Visit(item);
+                    return node;
+                }
+
+                return base.Visit(node);
             }
         }
 
