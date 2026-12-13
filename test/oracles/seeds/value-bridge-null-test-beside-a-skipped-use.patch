@@ -1,0 +1,30 @@
+Seed: a null test of ToDateSet() and its siblings reads the range set when the other use of the bridge sits anywhere in the chain, also behind a condition of the other operator that settles first, so an unbounded range answers where memory throws (#794)
+Oracles: ValueBridgeParityTests
+Fails: AnUnboundedRange_Raises_AsMemoryThrows and ARangeFromNodaTimesFirstDateOrMonth_Raises, "<range set> <literal>: MaybeRanges != null && (Id > 0 || == Stored)" for every type
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+index 8f6aa0f..6dd186c 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+@@ -918,8 +918,6 @@ internal static class ValueSetSqlGuard
+             => link switch
+             {
+                 null => false,
+-                SqlBinaryExpression { OperatorType: (ExpressionType.AndAlso or ExpressionType.OrElse) and var chain } nested
+-                    => Builds(Next(Links(nested, chain), chain, bridge, bridged), bridge, bridged),
+                 _ => BridgeUse.In(link, bridge)
+             };
+ 
+@@ -961,11 +959,7 @@ internal static class ValueSetSqlGuard
+                     return node;
+                 }
+ 
+-                return node is SqlBinaryExpression { OperatorType: ExpressionType.AndAlso or ExpressionType.OrElse }
+-                            or CaseExpression
+-                            or SqlFunctionExpression { Name: "COALESCE" }
+-                    ? node
+-                    : base.Visit(node);
++                return base.Visit(node);
+             }
+         }
+ 

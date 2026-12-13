@@ -185,7 +185,14 @@ public sealed class ValueBridgeParityTests
                              ("!= null || == Stored", r => Bridge<TSet, TRange, T, TRanges>(r.MaybeRanges!) != null
                                                          || Same(Bridge<TSet, TRange, T, TRanges>(r.MaybeRanges!), r.Stored)),
                              ("== null && == Stored", r => Bridge<TSet, TRange, T, TRanges>(r.MaybeRanges!) == null
-                                                         && Same(Bridge<TSet, TRange, T, TRanges>(r.MaybeRanges!), r.Stored))
+                                                         && Same(Bridge<TSet, TRange, T, TRanges>(r.MaybeRanges!), r.Stored)),
+                             // The other use sits where it can be skipped, so the test builds the list itself (#794).
+                             // A cheaper condition of the same chain that settles the row is another matter: PostgreSQL
+                             // runs it first and never reaches the test, r.Id < 0 && set != null.
+                             ("!= null && (Id > 0 || == Stored)", r => Bridge<TSet, TRange, T, TRanges>(r.MaybeRanges!) != null
+                                                         && (r.Id > 0 || Same(Bridge<TSet, TRange, T, TRanges>(r.MaybeRanges!), r.Stored))),
+                             ("== null || (Id < 0 && == Stored)", r => Bridge<TSet, TRange, T, TRanges>(r.MaybeRanges!) == null
+                                                         || (r.Id < 0 && Same(Bridge<TSet, TRange, T, TRanges>(r.MaybeRanges!), r.Stored)))
                          })
                 {
                     var tested = await Assert.ThrowsExactlyAsync<PostgresException>(

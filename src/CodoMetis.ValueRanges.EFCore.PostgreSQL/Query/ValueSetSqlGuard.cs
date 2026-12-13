@@ -641,7 +641,7 @@ internal static class ValueSetSqlGuard
                 // Beside an operand that builds the same bridged array, its null test reads the range set: the
                 // other operand raises where the bridge would, so the array is built once per row (#736).
                 case SqlBinaryExpression { OperatorType: ExpressionType.AndAlso or ExpressionType.OrElse } logical:
-                    return Logical(logical, []);
+                    return Logical(logical);
 
                 case SqlFunctionExpression { Name: var name } placeholder when IsCanonical(name):
                     return Build(placeholder, canonical: true);
@@ -853,7 +853,7 @@ internal static class ValueSetSqlGuard
         /// <remarks>
         /// The bridge from a range set to a value set raises for an unbounded range (<c>Cannot enumerate</c>), as
         /// memory throws, so its null test reads the operand only when <paramref name="raising"/> says that the
-        /// bridge is built beside it (<see cref="Beside"/>); a lone <c>ToDateSet() != null</c> answered for a set
+        /// bridge is built beside it (<see cref="Logical"/>); a lone <c>ToDateSet() != null</c> answered for a set
         /// holding <c>(,)</c> where memory throws (#736). The other bridge, <c>ToRangeSet()</c>, raises only where
         /// memory answers (<c>int.MaxValue</c>), so skipping it there is the closer answer.
         /// </remarks>
@@ -868,34 +868,77 @@ internal static class ValueSetSqlGuard
                 : null;
 
         /// <summary>
-        /// A chain of <c>AND</c> or of <c>OR</c> visited, where a null test of a bridged array that another operand of
-        /// the chain builds too reads the range set, when the test can't settle the chain for a set that isn't NULL:
-        /// <c>IS NOT NULL</c> under <c>AND</c> and <c>IS NULL</c> under <c>OR</c>. For such a set the test doesn't
-        /// decide the row, so that operand is evaluated and raises where the bridge would (#736). The other two,
-        /// <c>IS NULL</c> under <c>AND</c> and <c>IS NOT NULL</c> under <c>OR</c>, decide the row for every set that
-        /// isn't NULL, so they build the array. <paramref name="around"/> holds the operands of the enclosing links of
-        /// the same chain.
+        /// An <c>AND</c> or an <c>OR</c> visited, where a null test of a bridged array reads the range set when the
+        /// other operand builds the array on every row the test doesn't settle: <c>IS NOT NULL</c> under <c>AND</c>
+        /// and <c>IS NULL</c> under <c>OR</c>, which don't decide the row for a set that isn't NULL, so the other
+        /// operand is evaluated and raises where the bridge would (#736). The other two, <c>IS NULL</c> under
+        /// <c>AND</c> and <c>IS NOT NULL</c> under <c>OR</c>, decide the row for every set that isn't NULL, so they
+        /// build the array.
         /// </summary>
-        private SqlExpression Logical(SqlBinaryExpression logical, IReadOnlyList<SqlExpression> around)
-            => logical.Update(
-                Beside(logical.Left, [.. around, logical.Right], logical.OperatorType),
-                Beside(logical.Right, [.. around, logical.Left], logical.OperatorType));
+        /// <remarks>
+        /// Another link of the chain must build it wherever memory would have run the test (#794). Before the test
+        /// that is any link, since memory ran them all on its way to the test. After it, it is the next link only,
+        /// which memory runs next; a null test of the same set in between doesn't settle the row either, and EF Core
+        /// writes one before every predicate over a nullable operand. And the use must not sit where it can be
+        /// skipped: inside a chain of the other operator, <c>r.Id &gt; 0 || set == r.Stored</c>, a <c>CASE</c> or a
+        /// <c>COALESCE</c>. There the test read the range set, the other operand settled without the array, and the
+        /// query answered for an unbounded range where memory throws.
+        /// </remarks>
+        private SqlExpression Logical(SqlBinaryExpression logical)
+        {
+            var chain = logical.OperatorType;
+            var links = Links(logical, chain).ToList();
+            var next  = 0;
+            return Rebuilt(logical);
 
-        private SqlExpression Beside(SqlExpression side, IReadOnlyList<SqlExpression> others, ExpressionType chain)
-            => side switch
+            SqlExpression Rebuilt(SqlExpression expression)
+                => expression is SqlBinaryExpression nested && nested.OperatorType == chain
+                    ? nested.Update(Rebuilt(nested.Left), Rebuilt(nested.Right))
+                    : Link(next++);
+
+            SqlExpression Link(int at)
+                => links[at] is SqlUnaryExpression nullTest && Unsettling(nullTest, chain)
+                && BridgedSet(nullTest.Operand, raising: true) is { } bridged
+                && (links.Take(at).Any(link => Builds(link, nullTest.Operand, bridged))
+                 || Builds(Next(links.Skip(at + 1), chain, nullTest.Operand, bridged), nullTest.Operand, bridged))
+                    ? nullTest.Update(Multiset(bridged))
+                    : (SqlExpression)Visit(links[at]);
+        }
+
+        /// <summary>A null test that can't settle a chain for an operand that isn't NULL: <c>IS NOT NULL</c> under <c>AND</c>, <c>IS NULL</c> under <c>OR</c>.</summary>
+        private static bool Unsettling(SqlUnaryExpression test, ExpressionType chain)
+            => (test.OperatorType, chain) is (ExpressionType.NotEqual, ExpressionType.AndAlso) or (ExpressionType.Equal, ExpressionType.OrElse);
+
+        /// <summary>
+        /// Whether <paramref name="link"/> builds <paramref name="bridge"/> whenever it is evaluated, for a set that
+        /// isn't NULL: it uses the bridge outside a <c>CASE</c> or a <c>COALESCE</c>, or it is itself a chain whose
+        /// first link does, as in the <c>set IS NOT NULL AND set @&gt; …</c> EF Core writes for a nullable operand.
+        /// </summary>
+        private static bool Builds(SqlExpression? link, SqlExpression bridge, SqlExpression bridged)
+            => link switch
             {
-                SqlBinaryExpression nested when nested.OperatorType == chain => Logical(nested, others),
-
-                SqlUnaryExpression { OperatorType: var test } nullTest
-                    when (test, chain) is (ExpressionType.NotEqual, ExpressionType.AndAlso) or (ExpressionType.Equal, ExpressionType.OrElse)
-                      && BridgedSet(nullTest.Operand, raising: true) is { } bridged
-                      && others.Any(other => BridgeUse.In(other, nullTest.Operand))
-                    => nullTest.Update(Multiset(bridged)),
-
-                _ => (SqlExpression)Visit(side)
+                null => false,
+                SqlBinaryExpression { OperatorType: (ExpressionType.AndAlso or ExpressionType.OrElse) and var chain } nested
+                    => Builds(Next(Links(nested, chain), chain, bridge, bridged), bridge, bridged),
+                _ => BridgeUse.In(link, bridge)
             };
 
-        /// <summary>Whether an expression uses a bridge other than in a null test of it.</summary>
+        /// <summary>The first of <paramref name="links"/> that isn't a null test of the set which leaves the chain open.</summary>
+        private static SqlExpression? Next(IEnumerable<SqlExpression> links, ExpressionType chain, SqlExpression bridge, SqlExpression bridged)
+            => links.SkipWhile(link => link is SqlUnaryExpression between && Unsettling(between, chain)
+                                    && (between.Operand.Equals(bridged) || between.Operand.Equals(bridge)))
+                    .FirstOrDefault();
+
+        /// <summary>The links of <paramref name="expression"/> as a chain of <paramref name="chain"/>, in the order written.</summary>
+        private static IEnumerable<SqlExpression> Links(SqlExpression expression, ExpressionType chain)
+            => expression is SqlBinaryExpression nested && nested.OperatorType == chain
+                ? Links(nested.Left, chain).Concat(Links(nested.Right, chain))
+                : [expression];
+
+        /// <summary>
+        /// Whether an expression uses a bridge other than in a null test of it, and wherever it is evaluated: a use
+        /// inside an <c>AND</c>, an <c>OR</c>, a <c>CASE</c> or a <c>COALESCE</c> may be skipped, so it doesn't count.
+        /// </summary>
         private sealed class BridgeUse(SqlExpression bridge) : ExpressionVisitor
         {
             private bool _found;
@@ -918,7 +961,11 @@ internal static class ValueSetSqlGuard
                     return node;
                 }
 
-                return base.Visit(node);
+                return node is SqlBinaryExpression { OperatorType: ExpressionType.AndAlso or ExpressionType.OrElse }
+                            or CaseExpression
+                            or SqlFunctionExpression { Name: "COALESCE" }
+                    ? node
+                    : base.Visit(node);
             }
         }
 
