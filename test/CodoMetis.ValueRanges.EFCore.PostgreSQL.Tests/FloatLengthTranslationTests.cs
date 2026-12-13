@@ -129,7 +129,17 @@ public sealed class FloatLengthTranslationTests
                      ("Float32Range", context.Bands.Where(b => b.Ratio.Length < (b.Weight ?? nan)).Select(b => b.Id)),
                      ("Float32Range", context.Bands.Where(b => ((double?)b.Ratio.Length ?? nan) > 1.0).Select(b => b.Id)),
                      ("Float32Range", context.Bands.Where(b => (b.Id > 0 ? (double?)b.Ratio.Length : nan) > 1.0).Select(b => b.Id)),
-                     ("Float64Range", context.Bands.Where(b => b.Score.Length < (b.Id > 0 ? nanf : 1f)).Select(b => b.Id))
+                     ("Float64Range", context.Bands.Where(b => b.Score.Length < (b.Id > 0 ? nanf : 1f)).Select(b => b.Id)),
+                     // A NaN behind arithmetic on the other side, or an argument of Math.Max or Math.Min, is the value
+                     // PostgreSQL then compares with (#793).
+                     ("Float32Range", context.Bands.Where(b => b.Ratio.Length < nan + b.Id).Select(b => b.Id)),
+                     ("Float32Range", context.Bands.Where(b => b.Ratio.Length < -(b.Id * nan)).Select(b => b.Id)),
+                     ("Float32Range", context.Bands.Where(b => b.Ratio.Length < (b.Id > 0 ? nan + b.Id : 1.0)).Select(b => b.Id)),
+                     ("Float64Range", context.Bands.Where(b => b.Score.Length < nanf + b.Id).Select(b => b.Id)),
+                     ("Float32Range", context.Bands.Where(b => Math.Max(b.Ratio.Length!.Value, nan) > 1.0).Select(b => b.Id)),
+                     ("Float32Range", context.Bands.Where(b => b.Ratio.Length < Math.Min((double)b.Id, nan)).Select(b => b.Id)),
+                     ("Float64Range", context.Bands.Where(b => Math.Max(b.Score.Length!.Value, nan) > 1.0).Select(b => b.Id)),
+                     ("Float64Range", context.Bands.Where(b => b.Score.Length < Math.Max((double)b.Id, nan)).Select(b => b.Id))
                  })
         {
             var error = Assert.Throws<Exception>(() => query.ToQueryString(), query.Expression.ToString());
@@ -165,6 +175,21 @@ public sealed class FloatLengthTranslationTests
         // Each value the CASE or the COALESCE may return is typed as the length meets it, and a column stays as it is (#788).
         StringAssert.Contains(Normalize(sql), """AS double precision) < CASE WHEN b."Id" > 0 THEN @wide ELSE '1'::double precision END OR""");
         StringAssert.Contains(Normalize(sql), """AS double precision) > COALESCE(b."Weight", '0.1'::double precision)""");
+    }
+
+    [TestMethod]
+    public void FloatLength_ComparedThroughAWideningConversion_WithANumberComputedPerRow_StillTranslates()
+    {
+        using var context = new BandContext();
+        var wide = 2.5;
+
+        var sql = context.Bands.Where(b => b.Ratio.Length < wide + b.Id || b.Ratio.Length > Math.Max((double)b.Id, 0.5) || Math.Min(b.Score.Length!.Value, wide) > 1.0)
+                         .Select(b => b.Id).ToQueryString();
+
+        // Each number the arithmetic or the function meets is typed as the length meets it, and a column stays as it is (#793).
+        StringAssert.Contains(Normalize(sql), """AS double precision) < @wide + b."Id"::double precision OR""");
+        StringAssert.Contains(Normalize(sql), """AS double precision) > GREATEST(b."Id"::double precision, '0.5'::double precision) OR""");
+        StringAssert.Contains(Normalize(sql), """END, @wide) > '1'::double precision""");
     }
 
     [TestMethod]
