@@ -484,8 +484,8 @@
   {
     "id": "E27-executeupdate-maybe-null-is-refused",
     "source": "docs/efcore.md#put-a-range-or-set-inside-a-json-column",
-    "quote": "A value that can be `null` on some row is refused the same way: a nullable column, a nullable property of a document, or a subquery that may find no row. Give it a fallback, as in `r => r.MaybePeriod ?? DateRange.Empty`",
-    "claim": "ExecuteUpdate copying a nullable column, a nullable property of the same document (a range, range set or value set) or a scalar subquery into a property of a JSON document that is not nullable is refused with the message naming the property, and the row still loads its value (#787); the same sources written into a nullable property write JSON null; behind ?? with a value, or behind a null test of the value itself, the update runs and writes the fallback.",
+    "quote": "A value that can be `null` on some row is refused the same way: a nullable column, a nullable property of a document, a property inside a nullable part of one, or a subquery that may find no row. Give it a fallback, as in `r => r.MaybePeriod ?? DateRange.Empty`",
+    "claim": "ExecuteUpdate copying a nullable column, a nullable property of the same document (a range, range set or value set) a required property read through a nullable complex type or out of a nullable JSON column (#792), or a scalar subquery into a property of a JSON document that is not nullable is refused with the message naming the property, and the row still loads its value (#787); the same sources written into a nullable property write JSON null; behind ?? with a value, or behind a null test of the value itself, the update runs and writes the fallback.",
     "oracle": "exception",
     "surfaces": [
       "*Range.Empty",
