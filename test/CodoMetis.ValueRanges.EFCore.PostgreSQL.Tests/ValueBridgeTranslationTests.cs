@@ -182,7 +182,11 @@ public sealed class ValueBridgeTranslationTests
                      Sql(db => db.Bookings.Where(b => b.MaybeBlockedDays!.ToDateSet() == null || (b.Id < 0 && b.MaybeBlockedDays!.ToDateSet().Contains(day))).Select(b => b.Id)),
                      Sql(db => db.Bookings.Where(b => (b.Id > 0 || b.MaybeBlockedDays!.ToDateSet().Contains(day)) && b.MaybeBlockedDays!.ToDateSet() != null).Select(b => b.Id)),
                      Sql(db => db.Bookings.Where(b => b.MaybeBlockedDays!.ToDateSet() != null && b.Id > 0 && b.MaybeBlockedDays!.ToDateSet().Contains(day)).Select(b => b.Id)),
-                     Sql(db => db.Bookings.Where(b => b.MaybeBlockedDays!.ToDateSet() != null && (b.Id > 0 ? b.MaybeBlockedDays!.ToDateSet().Contains(day) : true)).Select(b => b.Id))
+                     Sql(db => db.Bookings.Where(b => b.MaybeBlockedDays!.ToDateSet() != null && (b.Id > 0 ? b.MaybeBlockedDays!.ToDateSet().Contains(day) : true)).Select(b => b.Id)),
+                     // A subquery may return no rows and never reach the use (#798).
+                     Sql(db => db.Bookings.Where(b => b.MaybeBlockedDays!.ToDateSet() != null && db.Bookings.Any(o => o.Id < 0 && b.MaybeBlockedDays!.ToDateSet().Contains(day))).Select(b => b.Id)),
+                     Sql(db => db.Bookings.Where(b => b.MaybeBlockedDays!.ToDateSet() == null || db.Bookings.Where(o => o.Id < 0).Select(o => b.MaybeBlockedDays!.ToDateSet().Contains(day)).Contains(true)).Select(b => b.Id)),
+                     Sql(db => db.Bookings.Where(b => b.MaybeBlockedDays!.ToDateSet() != null && db.Bookings.Count(o => b.MaybeBlockedDays!.ToDateSet().Contains(day)) > 0).Select(b => b.Id))
                  })
         {
             Assert.AreEqual(2, sql.Split("FROM unnest(").Length - 1, sql);
