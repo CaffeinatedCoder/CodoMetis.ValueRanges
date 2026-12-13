@@ -14,6 +14,7 @@ public sealed class UpdateRow
     public RangeSet<DateRange, DateOnly> Closed { get; set; } = RangeSet<DateRange, DateOnly>.Empty;
     public RangeSet<DateRange, DateOnly>? MaybeClosed { get; set; }
     public UpdateDoc Doc { get; set; } = new();
+    public UpdateDoc? MaybeDoc { get; set; }
 }
 
 public sealed class UpdateDoc
@@ -26,11 +27,14 @@ public sealed class UpdateDoc
     public RangeSet<DateRange, DateOnly> Blocks { get; set; } = RangeSet<DateRange, DateOnly>.Empty;
     public RangeSet<DateRange, DateOnly>? MaybeBlocks { get; set; }
     public UpdateNested Nested { get; set; } = new();
+    public UpdateNested? MaybeNested { get; set; }
 }
 
 public sealed class UpdateNested
 {
     public StringSet Flags { get; set; } = StringSet.Empty;
+    public DateTimeRange Span { get; set; } = DateTimeRange.Empty;
+    public RangeSet<DateRange, DateOnly> Days { get; set; } = RangeSet<DateRange, DateOnly>.Empty;
 }
 
 /// <param name="postgresMajor">The PostgreSQL version Npgsql is told it targets; unset when omitted.</param>
@@ -49,11 +53,20 @@ public sealed class UpdateTestContext(int? postgresMajor = null, params IInterce
             }).AddInterceptors(interceptors);
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
-        => modelBuilder.Entity<UpdateRow>().ComplexProperty(r => r.Doc, doc =>
+    {
+        modelBuilder.Entity<UpdateRow>().ComplexProperty(r => r.Doc, doc =>
         {
             doc.ToJson();
             doc.ComplexProperty(d => d.Nested);
+            doc.ComplexProperty(d => d.MaybeNested);
         });
+        modelBuilder.Entity<UpdateRow>().ComplexProperty(r => r.MaybeDoc, doc =>
+        {
+            doc.ToJson();
+            doc.ComplexProperty(d => d.Nested);
+            doc.ComplexProperty(d => d.MaybeNested);
+        });
+    }
 }
 
 /// <summary>
@@ -155,7 +168,15 @@ public sealed class ExecuteUpdateGuardTests
             ("operator over a nullable column", "'Doc.Period'", c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.Period, r => r.Window.Intersect(r.MaybeWindow!)))),
             ("COALESCE of two nullable values", "'Doc.Period'", c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.Period, r => (r.MaybeWindow ?? r.Doc.MaybePeriod)!))),
             ("null test of another value", "'Doc.Period'", c => c.Rows.ExecuteUpdate(
-                s => s.SetProperty(r => r.Doc.Period, r => r.Doc.MaybePeriod == null ? some : r.MaybeWindow!)))
+                s => s.SetProperty(r => r.Doc.Period, r => r.Doc.MaybePeriod == null ? some : r.MaybeWindow!))),
+            // A required property read through a nullable complex type or out of a nullable JSON column leads nowhere
+            // on the rows where that is null (#792).
+            ("required property of a nullable complex type", "'Doc.Period'", c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.Period, r => r.Doc.MaybeNested!.Span))),
+            ("required property of a nullable complex type, range set", "'Doc.Blocks'", c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.Blocks, r => r.Doc.MaybeNested!.Days))),
+            ("required property of a nullable JSON column", "'Doc.Period'", c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.Period, r => r.MaybeDoc!.Period))),
+            ("required property of a nullable JSON column, range set", "'Doc.Blocks'", c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.Blocks, r => r.MaybeDoc!.Blocks))),
+            ("nested property of a nullable JSON column", "'Doc.Nested.Span'", c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.Nested.Span, r => r.MaybeDoc!.Nested.Span))),
+            ("nullable complex type of a nullable JSON column", "'Doc.Period'", c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.Period, r => r.MaybeDoc!.MaybeNested!.Span)))
         };
 
         var failures = new List<string>();
@@ -192,7 +213,12 @@ public sealed class ExecuteUpdateGuardTests
             ("nullable column behind its own null test", c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.Period, r => r.MaybeWindow == null ? some : r.MaybeWindow))),
             ("nullable column behind its own not-null test", c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.Period, r => r.MaybeWindow != null ? r.MaybeWindow : some))),
             ("nullable column into a nullable property", c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.MaybePeriod, r => r.MaybeWindow))),
-            ("nullable property into a nullable property, range set", c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.MaybeBlocks, r => r.MaybeClosed)))
+            ("nullable property into a nullable property, range set", c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.MaybeBlocks, r => r.MaybeClosed))),
+            ("required property of a required complex type", c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.Period, r => r.Doc.Nested.Span))),
+            ("required property of a nullable complex type behind ??", c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.Period, r => r.Doc.MaybeNested!.Span ?? some))),
+            ("required property of a nullable JSON column behind ??", c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.Period, r => r.MaybeDoc!.Period ?? some))),
+            ("required property of a nullable complex type into a nullable property", c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.MaybePeriod, r => r.Doc.MaybeNested!.Span))),
+            ("a property of a nullable JSON column set from a required one", c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.MaybeDoc!.Period, r => r.Doc.Period)))
         };
 
         var failures = new List<string>();

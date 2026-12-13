@@ -310,6 +310,11 @@ public sealed class ExecuteUpdateJsonTests
         await Attempt(9668, "range from a nullable column behind ??", false, s => s.SetProperty(r => r.Doc.Seats, r => r.MaybeSeatsColumn ?? other), doc => doc.Seats.Equals(other));
         await Attempt(9669, "range from a nullable sibling behind ??", false, s => s.SetProperty(r => r.Doc.Seats, r => r.Doc.MaybeSeats ?? other), doc => doc.Seats.Equals(other));
 
+        // A required property of a nullable complex type leads nowhere where that is null (the port of #792).
+        await Attempt(9671, "range out of a null complex type",           true,  s => s.SetProperty(r => r.Doc.Seats, r => r.Doc.MaybePart!.Seats), doc => doc.Seats.Equals(seats));
+        await Attempt(9672, "multirange out of a null complex type",      true,  s => s.SetProperty(r => r.Doc.Blocks, r => r.Doc.MaybePart!.Blocks), doc => doc.Blocks.Equals(blocks));
+        await Attempt(9674, "range out of a null complex type behind ??", false, s => s.SetProperty(r => r.Doc.Seats, r => r.Doc.MaybePart!.Seats ?? other), doc => doc.Seats.Equals(other));
+
         Assert.AreEqual(0, outcomes.Count, "Unexpected outcomes:\n" + string.Join("\n", outcomes));
 
         async Task Attempt(
