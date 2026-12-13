@@ -18,7 +18,8 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// answers false.
 /// </para>
 /// <para>
-/// Here a parameter or constant compared with a length behind a conversion, or met by arithmetic over one, is given
+/// Here a parameter or constant compared with a length behind a conversion, or met by arithmetic over one or on the
+/// other side of the comparison (#793), is given
 /// the refusing mapping of its own type, naming the length's range type: binding <c>NaN</c> throws, and a finite
 /// constant is written as a typed literal, as for an unwidened length. It runs from <see cref="ValueRangesParameterBasedSqlProcessorFactory"/>, after the translation has
 /// inferred the operands' mappings, and depends on no parameter's value, so the processed tree stays cacheable.
@@ -50,8 +51,8 @@ internal static class FloatLengthWidening
         /// with directly, but not to one under a conversion of a <c>CASE</c> or a <c>COALESCE</c>, as in
         /// <c>r.Score.Length &lt; (r.Id &gt; 0 ? nanf : 1f)</c>, where C# converts the whole conditional (#788).
         /// </summary>
-        private static (SqlExpression Side, RelationalTypeMapping Length)? Length(SqlExpression side)
-            => Widened(side, widened: false)
+        private static (SqlExpression Side, RelationalTypeMapping Length)? Length(SqlExpression side, bool widened = false)
+            => Widened(side, widened)
             ?? (ValueRangesMemberTranslator.IsFloatLength(side.TypeMapping) ? (side, side.TypeMapping!) : null);
 
         private static bool IsComparison(ExpressionType op)
@@ -111,6 +112,17 @@ internal static class FloatLengthWidening
                     return (coalesce.Update(coalesce.Instance, [.. arguments.Select((argument, i) => sides[i]?.Side ?? Retyped(argument, length) ?? argument)]), length);
                 }
 
+                // Math.Max and Math.Min over a length: GREATEST and LEAST return the NaN an argument holds, since it
+                // sorts above every number, where .NET returns it too and then answers false. An unwidened length
+                // counts here as well, as the provider types each argument on its own (#793).
+                case SqlFunctionExpression { Name: "GREATEST" or "LEAST", Arguments: { } arguments } extreme:
+                {
+                    var sides = arguments.Select(argument => Length(argument, widened)).ToList();
+                    if (sides.FirstOrDefault(found => found is not null) is not { Length: var length }) return null;
+
+                    return (extreme.Update(extreme.Instance, [.. arguments.Select((argument, i) => sides[i]?.Side ?? Retyped(argument, length) ?? argument)]), length);
+                }
+
                 case { TypeMapping: var mapping } when widened && ValueRangesMemberTranslator.IsFloatLength(mapping):
                     return (side, mapping!);
 
@@ -123,7 +135,9 @@ internal static class FloatLengthWidening
         /// The parameter or constant under any conversions, given the refusing mapping of its type for the length whose
         /// mapping is <paramref name="length"/>; <see langword="null"/> for anything else. A <c>CASE</c> and a
         /// <c>COALESCE</c> pass it on to every value they may return, so a <c>NaN</c> chosen per row,
-        /// <c>r.Id &gt; 0 ? nan : 1.0</c>, is refused as one compared directly is (#788).
+        /// <c>r.Id &gt; 0 ? nan : 1.0</c>, is refused as one compared directly is (#788). Arithmetic, <c>GREATEST</c>
+        /// and <c>LEAST</c> pass it on to every operand, since each returns the <c>NaN</c> an operand holds:
+        /// <c>r.Ratio.Length &lt; nan + r.Id</c> (#793).
         /// </summary>
         private static SqlExpression? Retyped(SqlExpression expression, RelationalTypeMapping length)
         {
@@ -141,6 +155,18 @@ internal static class FloatLengthWidening
                         SqlConstantExpression constant   => constant.ApplyTypeMapping(mapping),
                         _                                => null
                     };
+                case SqlUnaryExpression { OperatorType: ExpressionType.Negate } negate
+                    when Retyped(negate.Operand, length) is { } operand:
+                    return negate.Update(operand);
+                case SqlBinaryExpression
+                    {
+                        OperatorType: ExpressionType.Add or ExpressionType.Subtract or ExpressionType.Multiply
+                                   or ExpressionType.Divide or ExpressionType.Modulo
+                    } arithmetic:
+                {
+                    var (left, right) = (Retyped(arithmetic.Left, length), Retyped(arithmetic.Right, length));
+                    return left is null && right is null ? null : arithmetic.Update(left ?? arithmetic.Left, right ?? arithmetic.Right);
+                }
                 case CaseExpression conditional:
                 {
                     var results = Results(conditional);
@@ -149,11 +175,11 @@ internal static class FloatLengthWidening
                         ? WithResults(conditional, [.. results.Select((result, i) => retyped[i] ?? result)])
                         : null;
                 }
-                case SqlFunctionExpression { Name: "COALESCE", Arguments: { } arguments } coalesce:
+                case SqlFunctionExpression { Name: "COALESCE" or "GREATEST" or "LEAST", Arguments: { } arguments } function:
                 {
                     var retyped = arguments.Select(argument => Retyped(argument, length)).ToList();
                     return retyped.Any(argument => argument is not null)
-                        ? coalesce.Update(coalesce.Instance, [.. arguments.Select((argument, i) => retyped[i] ?? argument)])
+                        ? function.Update(function.Instance, [.. arguments.Select((argument, i) => retyped[i] ?? argument)])
                         : null;
                 }
                 default:

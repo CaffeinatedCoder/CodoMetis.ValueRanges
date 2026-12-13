@@ -858,7 +858,7 @@ the row it was saved from. `TemporalStoreParityTests` checks the rule against a 
 | `ExecuteUpdate` of the whole JSON property, a JSON-to-JSON copy, a range or multirange | ✓ — a range is then stored in PostgreSQL's own text form, which reads back |
 | `ExecuteUpdate` of a value set | **refused** — EF Core would write it with `to_jsonb`, a JSON array the document cannot hold, and the row would no longer load. Recognized in the translated `UPDATE`, so it holds however the setter reaches the property (a join, `EF.Property`, a nested complex type) |
 | `ExecuteUpdate` of a whole complex property that contains a value set | ✓ — EF serializes the complex value through the plugin's writer |
-| `ExecuteUpdate` setting a property to `null` | ✓ where the property is nullable: it writes JSON `null`, as `SaveChanges` does. **Refused** where it isn't, since the row would no longer load, also when the `null` comes through a condition, as in `r => r.Id > 0 ? null : r.Doc.Period`. A value that can be `null` on some row is refused the same way: a nullable column, a nullable property of a document, or a subquery that may find no row. Give it a fallback, as in `r => r.MaybePeriod ?? DateRange.Empty` |
+| `ExecuteUpdate` setting a property to `null` | ✓ where the property is nullable: it writes JSON `null`, as `SaveChanges` does. **Refused** where it isn't, since the row would no longer load, also when the `null` comes through a condition, as in `r => r.Id > 0 ? null : r.Doc.Period`. A value that can be `null` on some row is refused the same way: a nullable column, a nullable property of a document, a property inside a nullable part of one, or a subquery that may find no row. Give it a fallback, as in `r => r.MaybePeriod ?? DateRange.Empty` |
 | `ExecuteUpdate` on an owned JSON type | refused by EF Core |
 
 Good to know:
@@ -1241,7 +1241,9 @@ Good to know:
 - **Compare a float length with a number or an infinity, not with `NaN`.**
   `Where(r => r.Score.Length == double.PositiveInfinity)` finds the ranges too wide to measure. A query
   that compares a length with `NaN` throws (`ArgumentException`). PostgreSQL sorts `NaN` above every
-  number, where .NET returns `false` for every comparison with it.
+  number, where .NET returns `false` for every comparison with it. A `NaN` that PostgreSQL computes on
+  the way, such as `r.Score.Length * 0` for a length of `Infinity`, isn't seen and compares in
+  PostgreSQL's order.
 - **A float row your code can't load still measures in a query.** A row another tool wrote with a `NaN`
   or an infinity bound throws when you load it
   ([Keep NaN and infinity out of a float column](#keep-nan-and-infinity-out-of-a-float-column)). A query

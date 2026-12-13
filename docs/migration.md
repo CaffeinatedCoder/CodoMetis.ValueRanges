@@ -1055,8 +1055,8 @@ was saved and every read of it threw. End the range exclusively on the last day,
 
 This applies only if you set a range or range set inside a JSON column (`ToJson()`) with
 `ExecuteUpdate`, the property isn't nullable, and the value can be `null` on some row. That is a
-`null` behind a condition, a nullable column, a nullable property of a document, or a subquery that
-may find no row:
+`null` behind a condition, a nullable column, a nullable property of a document, a property inside a
+nullable part of a document or inside a nullable JSON column, or a subquery that may find no row:
 
 ```csharp
 db.Contracts.ExecuteUpdate(s => s.SetProperty(
@@ -1079,6 +1079,7 @@ Write a value on every row, or make the property nullable. A nullable property s
 |---|---|
 | `c.Cancelled ? null! : c.Terms.Period` | a value on every branch, such as `DateRange.Empty` |
 | `c.RenewedPeriod!`, a nullable column or property | `c.RenewedPeriod ?? DateRange.Empty` |
+| `c.Renewal!.Period`, where `Renewal` is a nullable part of the document | `c.Renewal!.Period ?? DateRange.Empty` |
 | a subquery ending in `FirstOrDefault()` | the subquery, then `?? DateRange.Empty` |
 
 The check reads the model, not the rows, so a nullable column is refused even where every row holds a
@@ -1715,7 +1716,7 @@ A query that compares a float length with `NaN` throws `ArgumentException`, beca
 `NaN` above every number, where .NET returns `false` for every comparison with it. A `Float32Range`
 length compared with a `double` slipped past that: C# converts the length to `double` first, and the
 query ran in the database. So did a `NaN` chosen per row with `? :` or `??`, when either side of the
-comparison was converted.
+comparison was converted, and a `NaN` behind arithmetic or `Math.Max` on the other side.
 
 | Query | Before | Now |
 |---|---|---|
@@ -1724,9 +1725,14 @@ comparison was converted.
 | `Where(r => r.Ratio.Length + 0.0 < nan)` | every row | throws `ArgumentException` |
 | `Where(r => r.Ratio.Length < (r.Id > 0 ? nan : 1.0))` | every row with `Id > 0` | throws `ArgumentException` |
 | `Where(r => r.Score.Length < (r.Id > 0 ? nanf : 1f))`, with `float nanf = float.NaN` | every row with `Id > 0` | throws `ArgumentException` |
+| `Where(r => r.Ratio.Length < nan + r.Id)` | every row | throws `ArgumentException` |
+| `Where(r => r.Score.Length < Math.Max(r.Limit, nan))` | every row | throws `ArgumentException` |
 
 A `NaN` in such a query is almost always a value computed by mistake. Check it before the query, or
 compare with `float.NaN`, which threw already.
+
+The check sees a `NaN` your code hands the query. One that PostgreSQL computes on the way, such as
+`r.Score.Length * 0` for a length of `Infinity`, still compares in PostgreSQL's order.
 
 ### Check `Length` on a range that reaches an infinity
 

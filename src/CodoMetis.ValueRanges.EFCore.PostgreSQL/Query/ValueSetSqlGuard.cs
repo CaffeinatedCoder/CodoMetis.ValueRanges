@@ -457,6 +457,17 @@ internal static class ValueSetSqlGuard
         /// the model doesn't say, which the caller treats as not nullable.
         /// </summary>
         private static bool? TargetIsNullable(ColumnExpression column, IReadOnlyList<PathSegment>? segments)
+            => PathIsNullable(column, segments, containers: false);
+
+        /// <summary>
+        /// Whether reading the property a JSON path names inside <paramref name="column"/> may give NULL: the property
+        /// is nullable, or the column or a complex type on the way to it is, where the path then leads nowhere (#792).
+        /// <see langword="null"/> where the model doesn't say.
+        /// </summary>
+        private static bool? SourceMayBeNull(ColumnExpression column, IReadOnlyList<PathSegment>? segments)
+            => PathIsNullable(column, segments, containers: true);
+
+        private static bool? PathIsNullable(ColumnExpression column, IReadOnlyList<PathSegment>? segments, bool containers)
         {
             if (column.Column?.Table is not { } table || segments is not { Count: > 0 }
              || segments.Any(segment => segment.PropertyName is null)) return null;
@@ -465,11 +476,13 @@ internal static class ValueSetSqlGuard
             foreach (var container in Containers(root))
             {
                 if (container.Type.GetContainerColumnName() != column.Name) continue;
+                if (containers && (container.Nullable || column.IsNullable)) return true;
 
                 ITypeBase current = container.Type;
                 for (var i = 0; i < segments.Count - 1; i++)
                 {
                     if (Nested(current, segments[i].PropertyName!) is not { } next) return null;
+                    if (containers && next.Nullable) return true;
                     current = next.Type;
                 }
 
@@ -512,7 +525,7 @@ internal static class ValueSetSqlGuard
         /// <para>
         /// It runs after EF Core's nullability processing, so a NULL parameter is a NULL constant by now and a null
         /// test of a column that is not nullable is gone. A property of a document is nullable as the model declares
-        /// the property the path names; a <c>COALESCE</c> is NULL only where every argument is; a function declared
+        /// the property the path names, and where the column or a complex type above it is nullable (#792); a <c>COALESCE</c> is NULL only where every argument is; a function declared
         /// never NULL is believed; and any other operator or function is NULL where an operand is.
         /// </para>
         /// </remarks>
@@ -530,7 +543,7 @@ internal static class ValueSetSqlGuard
                 case ColumnExpression column:
                     return column.IsNullable;
                 case JsonScalarExpression { Json: ColumnExpression document, Path: var path } scalar:
-                    return TargetIsNullable(document, path) ?? scalar.IsNullable;
+                    return SourceMayBeNull(document, path) ?? scalar.IsNullable;
                 case JsonScalarExpression scalar:
                     return scalar.IsNullable;
                 case ScalarSubqueryExpression:

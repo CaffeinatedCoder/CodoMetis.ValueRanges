@@ -267,7 +267,12 @@ public sealed class FloatLengthParityTests
                      ("Ratio.Length < (Id > 0 ? @nan : 1.0)", context.Rows.Where(r => r.Ratio.Length < (r.Id > 0 ? nan : 1.0))),
                      ("Ratio.Length < (Id > 0 ? NaN : 1.0)", context.Rows.Where(r => r.Ratio.Length < (r.Id > 0 ? double.NaN : 1.0))),
                      ("((double?)MaybeRatio.Length ?? @nan) > 1.0", context.Rows.Where(r => ((double?)r.MaybeRatio!.Length ?? nan) > 1.0)),
-                     ("Score.Length < (Id > 0 ? @nanf : 1f)", context.Rows.Where(r => r.Score.Length < (r.Id > 0 ? nanf : 1f)))
+                     ("Score.Length < (Id > 0 ? @nanf : 1f)", context.Rows.Where(r => r.Score.Length < (r.Id > 0 ? nanf : 1f))),
+                     // Behind arithmetic on the other side, and as an argument of GREATEST (#793).
+                     ("Ratio.Length < @nan + Id", context.Rows.Where(r => r.Ratio.Length < nan + r.Id)),
+                     ("Score.Length < @nanf + Id", context.Rows.Where(r => r.Score.Length < nanf + r.Id)),
+                     ("Math.Max(Score.Length, @nan) > 1.0", context.Rows.Where(r => r.Score.IsEmpty() == false && Math.Max(r.Score.Length ?? 0, nan) > 1.0)),
+                     ("Ratio.Length < Math.Max(Id, @nan)", context.Rows.Where(r => r.Ratio.Length < Math.Max((double)r.Id, nan)))
                  })
         {
             Exception? error = null;
@@ -378,6 +383,10 @@ public sealed class FloatLengthParityTests
         yield return Predicate("r.Ratio.Length > (r.Id > 3 ? @twoAndAHalf : 0.2) (widened)", r => r.Ratio.Length > (r.Id > 3 ? twoAndAHalf : 0.2));
         yield return Predicate("((double?)r.MaybeRatio.Length ?? @twoAndAHalf) > 0.2 (widened)", r => ((double?)r.MaybeRatio!.Length ?? twoAndAHalf) > 0.2);
         yield return Predicate("r.Score.Length > (r.Id > 3 ? @twoAndAHalfF : 0.25f) (widened)", r => r.Score.Length > (r.Id > 3 ? twoAndAHalfF : 0.25f));
+
+        // A number computed per row, or the larger of two, is typed the same way and still runs (#793).
+        yield return Predicate("r.Ratio.Length > @twoAndAHalf - r.Id (widened)", r => r.Ratio.Length > twoAndAHalf - r.Id);
+        yield return Predicate("r.Ratio.Length > Math.Max(r.Id - 5.0, 0.2) (widened)", r => r.Ratio.Length > Math.Max(r.Id - 5.0, 0.2));
     }
 
     private static bool Same(double? left, double? right)

@@ -3,13 +3,13 @@ Oracles: FloatLengthParityTests
 Fails: FloatLength_ComparedWithANaNChosenPerRow_IsRefused_WherePostgresMatchesEveryRow: Ratio.Length < (Id > 0 ? @nan : 1.0): ran
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
-index 183f2a2..095df8e 100644
+index 8781f5d..b793f35 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
-@@ -141,14 +141,6 @@ internal static class FloatLengthWidening
-                         SqlConstantExpression constant   => constant.ApplyTypeMapping(mapping),
-                         _                                => null
-                     };
+@@ -167,14 +167,6 @@ internal static class FloatLengthWidening
+                     var (left, right) = (Retyped(arithmetic.Left, length), Retyped(arithmetic.Right, length));
+                     return left is null && right is null ? null : arithmetic.Update(left ?? arithmetic.Left, right ?? arithmetic.Right);
+                 }
 -                case CaseExpression conditional:
 -                {
 -                    var results = Results(conditional);
@@ -18,6 +18,6 @@ index 183f2a2..095df8e 100644
 -                        ? WithResults(conditional, [.. results.Select((result, i) => retyped[i] ?? result)])
 -                        : null;
 -                }
-                 case SqlFunctionExpression { Name: "COALESCE", Arguments: { } arguments } coalesce:
+                 case SqlFunctionExpression { Name: "COALESCE" or "GREATEST" or "LEAST", Arguments: { } arguments } function:
                  {
                      var retyped = arguments.Select(argument => Retyped(argument, length)).ToList();
