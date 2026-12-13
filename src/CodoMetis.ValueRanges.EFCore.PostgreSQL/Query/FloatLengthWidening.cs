@@ -1,12 +1,15 @@
 using System.Linq.Expressions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Metadata.Conventions;
 using Microsoft.EntityFrameworkCore.Query.SqlExpressions;
 using Microsoft.EntityFrameworkCore.Storage;
 
 namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 
 /// <summary>
-/// Types the value a widened float range length is compared with as the length meets it, so a <c>NaN</c> is refused
-/// there too (#734).
+/// Types every value a float range length is compared with as the length meets it, so a <c>NaN</c> is refused
+/// wherever the comparison holds it (#734, #799).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -18,186 +21,113 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// answers false.
 /// </para>
 /// <para>
-/// Here a parameter or constant compared with a length behind a conversion, or met by arithmetic over one or on the
-/// other side of the comparison (#793), is given
-/// the refusing mapping of its own type, naming the length's range type: binding <c>NaN</c> throws, and a finite
-/// constant is written as a typed literal, as for an unwidened length. It runs from <see cref="ValueRangesParameterBasedSqlProcessorFactory"/>, after the translation has
-/// inferred the operands' mappings, and depends on no parameter's value, so the processed tree stays cacheable.
+/// Here every <c>double</c> or <c>float</c> parameter and constant in a comparison that holds a float length, and
+/// every captured collection of them, is given the refusing mapping of its type, naming the length's range type:
+/// binding <c>NaN</c> throws, and a finite constant is written as a typed literal, as for an unwidened length. Where
+/// the value sits is not asked (#799). It runs from <see cref="ValueRangesParameterBasedSqlProcessorFactory"/>, after
+/// the translation has inferred the operands' mappings, and depends on no parameter's value, so the processed tree
+/// stays cacheable.
 /// </para>
 /// </remarks>
 internal static class FloatLengthWidening
 {
     /// <summary>Retypes every operand compared with a widened float length in <paramref name="queryExpression"/>.</summary>
-    public static Expression Retype(Expression queryExpression) => new Visitor().Visit(queryExpression);
+    public static Expression Retype(Expression queryExpression, IRelationalTypeMappingSource typeMappingSource)
+        => new Visitor(typeMappingSource).Visit(queryExpression);
 
-    private sealed class Visitor : ExpressionVisitor
+    /// <summary>
+    /// A model with nothing in it: the type mapping source asks one for a type's configured mapping before it builds a
+    /// collection's mapping from its element's, and the processor has no model to hand it.
+    /// </summary>
+    private static readonly IModel NoModel = new ModelBuilder(new ConventionSet()).FinalizeModel();
+
+    private sealed class Visitor(IRelationalTypeMappingSource typeMappingSource) : ExpressionVisitor
     {
         protected override Expression VisitExtension(Expression node)
         {
             var visited = base.VisitExtension(node);
             if (visited is not SqlBinaryExpression { OperatorType: var op } binary || !IsComparison(op)) return visited;
 
-            if (Length(binary.Left) is { } left)
-                return binary.Update(left.Side, Retyped(binary.Right, left.Length) ?? binary.Right);
-            if (Length(binary.Right) is { } right)
-                return binary.Update(Retyped(binary.Left, right.Length) ?? binary.Left, right.Side);
-
-            return visited;
+            return LengthFinder.Find(binary) is { } length ? new Retyper(length, typeMappingSource).Visit(binary) : visited;
         }
-
-        /// <summary>
-        /// <paramref name="side"/> where it computes a float length: through a widening conversion
-        /// (<see cref="Widened"/>), or as it is. An unwidened length has given its mapping to a value it is compared
-        /// with directly, but not to one under a conversion of a <c>CASE</c> or a <c>COALESCE</c>, as in
-        /// <c>r.Score.Length &lt; (r.Id &gt; 0 ? nanf : 1f)</c>, where C# converts the whole conditional (#788).
-        /// </summary>
-        private static (SqlExpression Side, RelationalTypeMapping Length)? Length(SqlExpression side, bool widened = false)
-            => Widened(side, widened)
-            ?? (ValueRangesMemberTranslator.IsFloatLength(side.TypeMapping) ? (side, side.TypeMapping!) : null);
 
         private static bool IsComparison(ExpressionType op)
             => op is ExpressionType.LessThan or ExpressionType.LessThanOrEqual or ExpressionType.GreaterThan
                   or ExpressionType.GreaterThanOrEqual or ExpressionType.Equal or ExpressionType.NotEqual;
+    }
 
-        /// <summary>
-        /// The length's mapping, where <paramref name="side"/> computes a float length through a widening conversion,
-        /// directly or under arithmetic (<c>(double?)r.Ratio.Length + 0.0</c>), with each parameter or constant the
-        /// arithmetic meets retyped as the length meets it; <see langword="null"/> for anything else. Without a
-        /// conversion EF Core has already given the arithmetic and its operands the length's mapping.
-        /// </summary>
-        private static (SqlExpression Side, RelationalTypeMapping Length)? Widened(SqlExpression side, bool widened)
+    /// <summary>
+    /// The mapping of the first float length anywhere in a comparison: the length itself, under a conversion, a
+    /// function or arithmetic, or inside a subquery. Where it sits is not asked (#799): three fixes named the nodes a
+    /// length may sit under, and each left one out.
+    /// </summary>
+    private sealed class LengthFinder : ExpressionVisitor
+    {
+        private RelationalTypeMapping? _length;
+
+        public static RelationalTypeMapping? Find(Expression comparison)
         {
-            switch (side)
-            {
-                case SqlUnaryExpression { OperatorType: ExpressionType.Convert } convert
-                    when Widened(convert.Operand, widened: true) is { } operand:
-                    return (convert.Update(operand.Side), operand.Length);
-
-                case SqlUnaryExpression { OperatorType: ExpressionType.Negate } negate
-                    when Widened(negate.Operand, widened) is { } operand:
-                    return (negate.Update(operand.Side), operand.Length);
-
-                case SqlBinaryExpression
-                    {
-                        OperatorType: ExpressionType.Add or ExpressionType.Subtract or ExpressionType.Multiply
-                                   or ExpressionType.Divide or ExpressionType.Modulo
-                    } arithmetic:
-                {
-                    var left  = Widened(arithmetic.Left, widened);
-                    var right = Widened(arithmetic.Right, widened);
-                    if ((left ?? right) is not { Length: var length }) return null;
-
-                    return (arithmetic.Update(
-                                left?.Side ?? Retyped(arithmetic.Left, length) ?? arithmetic.Left,
-                                right?.Side ?? Retyped(arithmetic.Right, length) ?? arithmetic.Right),
-                            length);
-                }
-
-                // A length one branch of a CASE or one argument of a COALESCE gives: the other branches are values the
-                // comparison meets in the length's place, as in ((double?)r.Ratio.Length ?? nan) > 1.0 (#788).
-                case CaseExpression conditional:
-                {
-                    var results = Results(conditional);
-                    var sides   = results.Select(result => Widened(result, widened)).ToList();
-                    if (sides.FirstOrDefault(found => found is not null) is not { Length: var length }) return null;
-
-                    return (WithResults(conditional, [.. results.Select((result, i) => sides[i]?.Side ?? Retyped(result, length) ?? result)]), length);
-                }
-
-                case SqlFunctionExpression { Name: "COALESCE", Arguments: { } arguments } coalesce:
-                {
-                    var sides = arguments.Select(argument => Widened(argument, widened)).ToList();
-                    if (sides.FirstOrDefault(found => found is not null) is not { Length: var length }) return null;
-
-                    return (coalesce.Update(coalesce.Instance, [.. arguments.Select((argument, i) => sides[i]?.Side ?? Retyped(argument, length) ?? argument)]), length);
-                }
-
-                // Math.Max and Math.Min over a length: GREATEST and LEAST return the NaN an argument holds, since it
-                // sorts above every number, where .NET returns it too and then answers false. An unwidened length
-                // counts here as well, as the provider types each argument on its own (#793).
-                case SqlFunctionExpression { Name: "GREATEST" or "LEAST", Arguments: { } arguments } extreme:
-                {
-                    var sides = arguments.Select(argument => Length(argument, widened)).ToList();
-                    if (sides.FirstOrDefault(found => found is not null) is not { Length: var length }) return null;
-
-                    return (extreme.Update(extreme.Instance, [.. arguments.Select((argument, i) => sides[i]?.Side ?? Retyped(argument, length) ?? argument)]), length);
-                }
-
-                case { TypeMapping: var mapping } when widened && ValueRangesMemberTranslator.IsFloatLength(mapping):
-                    return (side, mapping!);
-
-                default:
-                    return null;
-            }
+            var finder = new LengthFinder();
+            finder.Visit(comparison);
+            return finder._length;
         }
 
-        /// <summary>
-        /// The parameter or constant under any conversions, given the refusing mapping of its type for the length whose
-        /// mapping is <paramref name="length"/>; <see langword="null"/> for anything else. A <c>CASE</c> and a
-        /// <c>COALESCE</c> pass it on to every value they may return, so a <c>NaN</c> chosen per row,
-        /// <c>r.Id &gt; 0 ? nan : 1.0</c>, is refused as one compared directly is (#788). Arithmetic, <c>GREATEST</c>
-        /// and <c>LEAST</c> pass it on to every operand, since each returns the <c>NaN</c> an operand holds:
-        /// <c>r.Ratio.Length &lt; nan + r.Id</c> (#793).
-        /// </summary>
-        private static SqlExpression? Retyped(SqlExpression expression, RelationalTypeMapping length)
+        public override Expression? Visit(Expression? node)
         {
-            switch (expression)
+            if (_length is not null || node is null) return node;
+            if (node is SqlExpression { TypeMapping: var mapping }
+             && !(node is SqlParameterExpression or SqlConstantExpression)
+             && ValueRangesMemberTranslator.IsFloatLength(mapping))
             {
-                case SqlUnaryExpression { OperatorType: ExpressionType.Convert } convert
-                    when Retyped(convert.Operand, length) is { } operand:
-                    return convert.Update(operand);
-                case SqlParameterExpression or SqlConstantExpression
-                    when ValueRangesMemberTranslator.FloatLengthMapping(length, expression.Type) is { } mapping
-                      && !ReferenceEquals(expression.TypeMapping, mapping):
-                    return expression switch
-                    {
-                        SqlParameterExpression parameter => parameter.ApplyTypeMapping(mapping),
-                        SqlConstantExpression constant   => constant.ApplyTypeMapping(mapping),
-                        _                                => null
-                    };
-                case SqlUnaryExpression { OperatorType: ExpressionType.Negate } negate
-                    when Retyped(negate.Operand, length) is { } operand:
-                    return negate.Update(operand);
-                case SqlBinaryExpression
-                    {
-                        OperatorType: ExpressionType.Add or ExpressionType.Subtract or ExpressionType.Multiply
-                                   or ExpressionType.Divide or ExpressionType.Modulo
-                    } arithmetic:
-                {
-                    var (left, right) = (Retyped(arithmetic.Left, length), Retyped(arithmetic.Right, length));
-                    return left is null && right is null ? null : arithmetic.Update(left ?? arithmetic.Left, right ?? arithmetic.Right);
-                }
-                case CaseExpression conditional:
-                {
-                    var results = Results(conditional);
-                    var retyped = results.Select(result => Retyped(result, length)).ToList();
-                    return retyped.Any(result => result is not null)
-                        ? WithResults(conditional, [.. results.Select((result, i) => retyped[i] ?? result)])
-                        : null;
-                }
-                case SqlFunctionExpression { Name: "COALESCE" or "GREATEST" or "LEAST", Arguments: { } arguments } function:
-                {
-                    var retyped = arguments.Select(argument => Retyped(argument, length)).ToList();
-                    return retyped.Any(argument => argument is not null)
-                        ? function.Update(function.Instance, [.. arguments.Select((argument, i) => retyped[i] ?? argument)])
-                        : null;
-                }
-                default:
-                    return null;
+                _length = mapping;
+                return node;
             }
+
+            return base.Visit(node);
+        }
+    }
+
+    /// <summary>
+    /// Gives every <c>double</c> or <c>float</c> parameter and constant in a comparison with a float length the
+    /// refusing mapping of its type, naming the length's range type, wherever it sits: under a conversion, arithmetic,
+    /// a <c>CASE</c>, a function such as <c>abs</c> or <c>power</c>, or in a subquery (#788, #793, #799). Any of them
+    /// can carry a <c>NaN</c> to the comparison, and a list of the ones that can was incomplete three times.
+    /// </summary>
+    private sealed class Retyper(RelationalTypeMapping length, IRelationalTypeMappingSource typeMappingSource) : ExpressionVisitor
+    {
+        protected override Expression VisitExtension(Expression node)
+            => node switch
+            {
+                SqlParameterExpression parameter when Refusing(parameter) is { } mapping => parameter.ApplyTypeMapping(mapping),
+                SqlConstantExpression constant when Refusing(constant) is { } mapping   => constant.ApplyTypeMapping(mapping),
+                _                                                                       => base.VisitExtension(node)
+            };
+
+        /// <summary>
+        /// The refusing mapping for <paramref name="value"/>: its own for a <c>double</c> or a <c>float</c>, and for a
+        /// collection of them, <c>values[r.Id % 4]</c> or <c>values.Where(…).Max()</c>, the collection's mapping over
+        /// the refusing element, so a <c>NaN</c> anywhere in it is refused when it is bound.
+        /// </summary>
+        private RelationalTypeMapping? Refusing(SqlExpression value)
+        {
+            if (ValueRangesMemberTranslator.FloatLengthMapping(length, value.Type) is { } own)
+                return ValueRangesMemberTranslator.IsRefusingFloat(value.TypeMapping) ? null : own;
+
+            if (ElementType(value.Type) is not { } elementType
+             || ValueRangesMemberTranslator.FloatLengthMapping(length, elementType) is not { } element
+             || ValueRangesMemberTranslator.IsRefusingFloat(value.TypeMapping?.ElementTypeMapping as RelationalTypeMapping))
+                return null;
+
+            return typeMappingSource.FindMapping(value.Type, NoModel, element) as RelationalTypeMapping;
         }
 
-        /// <summary>Every value <paramref name="conditional"/> may return: its <c>WHEN</c> results, then its <c>ELSE</c>.</summary>
-        private static List<SqlExpression> Results(CaseExpression conditional)
-            => conditional.ElseResult is { } otherwise
-                ? [.. conditional.WhenClauses.Select(clause => clause.Result), otherwise]
-                : [.. conditional.WhenClauses.Select(clause => clause.Result)];
-
-        /// <summary><paramref name="conditional"/> returning <paramref name="results"/>, in <see cref="Results"/>' order.</summary>
-        private static CaseExpression WithResults(CaseExpression conditional, List<SqlExpression> results)
-            => conditional.Update(
-                conditional.Operand,
-                [.. conditional.WhenClauses.Select((clause, i) => new CaseWhenClause(clause.Test, results[i]))],
-                conditional.ElseResult is null ? null : results[^1]);
+        private static Type? ElementType(Type type)
+            => type == typeof(string)
+                ? null
+                : type.IsArray
+                    ? type.GetElementType()
+                    : type.GetInterfaces().Append(type)
+                          .FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEnumerable<>))
+                         ?.GetGenericArguments()[0];
     }
 }

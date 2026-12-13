@@ -1,23 +1,16 @@
-Seed: a value compared with a widened float length is not retyped inside a CASE, so a NaN chosen per row reaches SQL
+Seed: a value compared with a float length is not retyped inside a CASE, so a NaN chosen per row reaches SQL
 Oracles: FloatLengthParityTests
 Fails: FloatLength_ComparedWithANaNChosenPerRow_IsRefused_WherePostgresMatchesEveryRow: Ratio.Length < (Id > 0 ? @nan : 1.0): ran
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
-index 8781f5d..b793f35 100644
+index e59c172..cc72ab0 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
-@@ -167,14 +167,6 @@ internal static class FloatLengthWidening
-                     var (left, right) = (Retyped(arithmetic.Left, length), Retyped(arithmetic.Right, length));
-                     return left is null && right is null ? null : arithmetic.Update(left ?? arithmetic.Left, right ?? arithmetic.Right);
-                 }
--                case CaseExpression conditional:
--                {
--                    var results = Results(conditional);
--                    var retyped = results.Select(result => Retyped(result, length)).ToList();
--                    return retyped.Any(result => result is not null)
--                        ? WithResults(conditional, [.. results.Select((result, i) => retyped[i] ?? result)])
--                        : null;
--                }
-                 case SqlFunctionExpression { Name: "COALESCE" or "GREATEST" or "LEAST", Arguments: { } arguments } function:
-                 {
-                     var retyped = arguments.Select(argument => Retyped(argument, length)).ToList();
+@@ -100,6 +100,7 @@ internal static class FloatLengthWidening
+             {
+                 SqlParameterExpression parameter when Refusing(parameter) is { } mapping => parameter.ApplyTypeMapping(mapping),
+                 SqlConstantExpression constant when Refusing(constant) is { } mapping   => constant.ApplyTypeMapping(mapping),
++                CaseExpression                                                          => node,
+                 _                                                                       => base.VisitExtension(node)
+             };
+ 

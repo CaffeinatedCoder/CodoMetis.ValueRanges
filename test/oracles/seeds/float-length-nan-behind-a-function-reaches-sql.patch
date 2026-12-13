@@ -1,0 +1,16 @@
+Seed: a value compared with a float length is retyped under COALESCE, GREATEST and LEAST only, so a NaN behind abs, floor or power reaches SQL
+Oracles: FloatLengthParityTests
+Fails: FloatLength_ComparedWithANaNChosenPerRow_IsRefused_WherePostgresMatchesEveryRow: Score.Length < Math.Abs(@nan * Id): ran
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
+index e59c172..8abc53e 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
+@@ -100,6 +100,7 @@ internal static class FloatLengthWidening
+             {
+                 SqlParameterExpression parameter when Refusing(parameter) is { } mapping => parameter.ApplyTypeMapping(mapping),
+                 SqlConstantExpression constant when Refusing(constant) is { } mapping   => constant.ApplyTypeMapping(mapping),
++                SqlFunctionExpression { Name: not ("COALESCE" or "GREATEST" or "LEAST") } => node,
+                 _                                                                       => base.VisitExtension(node)
+             };
+ 

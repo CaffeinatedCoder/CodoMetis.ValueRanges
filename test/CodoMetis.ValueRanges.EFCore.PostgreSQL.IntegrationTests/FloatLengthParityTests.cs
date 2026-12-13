@@ -250,6 +250,7 @@ public sealed class FloatLengthParityTests
 
         await using var context = new LengthContext(connectionString);
         var (nan, nanf) = (double.NaN, float.NaN);
+        var values = new[] { 1.0, double.NaN, 2.0, double.NaN };
         var loaded = await context.Rows.AsNoTracking().ToListAsync();
 
         Assert.AreEqual(0, loaded.Count(r => r.Ratio.Length < (r.Id > 0 ? nan : 1.0)), "memory");
@@ -272,7 +273,15 @@ public sealed class FloatLengthParityTests
                      ("Ratio.Length < @nan + Id", context.Rows.Where(r => r.Ratio.Length < nan + r.Id)),
                      ("Score.Length < @nanf + Id", context.Rows.Where(r => r.Score.Length < nanf + r.Id)),
                      ("Math.Max(Score.Length, @nan) > 1.0", context.Rows.Where(r => r.Score.IsEmpty() == false && Math.Max(r.Score.Length ?? 0, nan) > 1.0)),
-                     ("Ratio.Length < Math.Max(Id, @nan)", context.Rows.Where(r => r.Ratio.Length < Math.Max((double)r.Id, nan)))
+                     ("Ratio.Length < Math.Max(Id, @nan)", context.Rows.Where(r => r.Ratio.Length < Math.Max((double)r.Id, nan))),
+                     // Behind any other function, an index into a captured array, or a subquery (#799).
+                     ("Score.Length < Math.Abs(@nan * Id)", context.Rows.Where(r => r.Score.Length < Math.Abs(nan * r.Id))),
+                     ("Score.Length < Math.Floor(@nan + Id)", context.Rows.Where(r => r.Score.Length < Math.Floor(nan + r.Id))),
+                     ("Score.Length < Math.Pow(@nan, Id)", context.Rows.Where(r => r.Score.Length < Math.Pow(nan, r.Id))),
+                     ("Ratio.Length < Math.Abs(@nan * Id)", context.Rows.Where(r => r.Ratio.Length < Math.Abs(nan * r.Id))),
+                     ("Score.Length < @values[Id % 4]", context.Rows.Where(r => r.Score.Length < values[r.Id % 4])),
+                     ("Score.Length < @values.Where(v > Id).Max()", context.Rows.Where(r => r.Score.Length < values.Where(v => v > r.Id).Max())),
+                     ("Score.Length < Rows.Max(@nan + Id)", context.Rows.Where(r => r.Score.Length < context.Rows.Max(o => nan + o.Id)))
                  })
         {
             Exception? error = null;
@@ -387,6 +396,13 @@ public sealed class FloatLengthParityTests
         // A number computed per row, or the larger of two, is typed the same way and still runs (#793).
         yield return Predicate("r.Ratio.Length > @twoAndAHalf - r.Id (widened)", r => r.Ratio.Length > twoAndAHalf - r.Id);
         yield return Predicate("r.Ratio.Length > Math.Max(r.Id - 5.0, 0.2) (widened)", r => r.Ratio.Length > Math.Max(r.Id - 5.0, 0.2));
+
+        // A number behind any other function, or read from a captured array, still runs (#799).
+        var numbers = new[] { 0.2, 2.5, 100.0, double.PositiveInfinity };
+        yield return Predicate("r.Score.Length > Math.Abs(@twoAndAHalf - r.Id)", r => r.Score.Length > Math.Abs(twoAndAHalf - r.Id));
+        yield return Predicate("r.Ratio.Length > Math.Floor(@twoAndAHalf) (widened)", r => r.Ratio.Length > Math.Floor(twoAndAHalf));
+        yield return Predicate("r.Score.Length < @numbers[r.Id % 4]", r => r.Score.Length < numbers[r.Id % 4]);
+        yield return Predicate("r.Ratio.Length < @numbers[r.Id % 4] (widened)", r => r.Ratio.Length < numbers[r.Id % 4]);
     }
 
     private static bool Same(double? left, double? right)
