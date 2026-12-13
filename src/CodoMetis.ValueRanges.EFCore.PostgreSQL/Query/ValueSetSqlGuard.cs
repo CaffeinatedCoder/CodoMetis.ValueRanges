@@ -132,7 +132,43 @@ internal static class ValueSetSqlGuard
     public static Expression Check(Expression queryExpression, IRelationalTypeMappingSource typeMappingSource)
     {
         new Walker().Root(queryExpression);
-        return new CanonicalExpander(typeMappingSource).Root(queryExpression);
+        return new JsonNull().Visit(new CanonicalExpander(typeMappingSource).Root(queryExpression));
+    }
+
+    /// <summary>
+    /// Writes the null of a value set, range or range set into a JSON document as <c>'null'::jsonb</c>, where the
+    /// provider hands <c>jsonb_set_lax</c> the typed <c>NULL</c> of #327, <c>to_jsonb(NULL::int4range)</c> (#800).
+    /// </summary>
+    /// <remarks>
+    /// Both store JSON null. But PostgreSQL's <c>jsonb_set_lax</c> fails on a constant <c>NULL</c> value from the
+    /// second row of a statement on: <c>UPDATE t SET d = jsonb_set_lax(d, '{a}', NULL::jsonb)</c> over several rows
+    /// raises <c>XX000: unknown type of jsonb container</c> or ends the backend with a segmentation fault (measured in
+    /// psql on 16.15 and 18.1), and the same statement with <c>'null'::jsonb</c> runs. A NULL computed per row is not
+    /// affected. Runs after <see cref="Walker"/>, which refuses the null by the typed <c>NULL</c> where the property
+    /// is not nullable.
+    /// </remarks>
+    private sealed class JsonNull : ExpressionVisitor
+    {
+        protected override Expression VisitExtension(Expression node)
+        {
+            var visited = base.VisitExtension(node);
+            if (visited is not SqlFunctionExpression { Name: "jsonb_set_lax", Arguments: { Count: >= 3 } arguments } setter
+             || arguments[2] is not SqlFunctionExpression { Name: "to_jsonb", Arguments: [var serialized] } written
+             || Constant(serialized) is not { Value: null } nothing
+             || !(IsSet(nothing) || RangeTypeRegistry.TryGetByClrType(nothing.Type, out _, out _)))
+                return visited;
+
+            var jsonNull = new SqlFragmentExpression("'null'::jsonb", written.Type, written.TypeMapping);
+            return setter.Update(setter.Instance, [.. arguments.Select((argument, i) => i == 2 ? jsonNull : argument)]);
+        }
+
+        private static SqlConstantExpression? Constant(SqlExpression expression)
+            => expression switch
+            {
+                SqlUnaryExpression { OperatorType: ExpressionType.Convert } convert => Constant(convert.Operand),
+                SqlConstantExpression constant                                      => constant,
+                _                                                                   => null
+            };
     }
 
     private static bool IsSet(SqlExpression expression) => SetTypeRegistry.TryGetByClrType(expression.Type, out _);

@@ -137,6 +137,59 @@ public sealed class ExecuteUpdateJsonTests
         }
     }
 
+    /// <summary>
+    /// The same null over several rows: PostgreSQL's <c>jsonb_set_lax</c> fails on a constant <c>NULL</c> value from
+    /// the second row on (XX000 on 18, and a segmentation fault was seen on 16), so the null is written as
+    /// <c>'null'::jsonb</c> (#800). One row, as above, never showed it.
+    /// </summary>
+    [TestMethod]
+    public async Task ANullInsideTheDocument_IsWrittenAsJsonNull_OverSeveralRows()
+    {
+        ContainerLifecycle.RequireDatabase();
+
+        const int first = 9900, count = 40;
+        await using (var write = new IntegrationDbContext())
+        {
+            for (var id = first; id < first + count; id++)
+                write.JsonDocuments.Add(new JsonDocumentRow
+                {
+                    Id = id,
+                    Doc = new JsonDocument
+                    {
+                        MaybeTags   = StringSet.From(Enumerable.Range(0, id - first + 1).Select(i => $"tag-{i}")),
+                        MaybeSeats  = Int32Range.CreateFinite(1, id),
+                        MaybeBlocks = DateRangeSet.From([DateRange.CreateFinite(new DateOnly(2026, 1, 1), new DateOnly(2026, 1, 1).AddDays(id - first))]),
+                        Tags        = StringSet.From("kept")
+                    }
+                });
+            await write.SaveChangesAsync();
+        }
+
+        StringSet?    noTags   = null;
+        Int32Range?   noSeats  = null;
+        DateRangeSet? noBlocks = null;
+
+        await using (var update = new IntegrationDbContext())
+        {
+            var rows = update.JsonDocuments.Where(r => r.Id >= first && r.Id < first + count);
+            Assert.AreEqual(count, await rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Doc.MaybeTags, noTags)));
+            Assert.AreEqual(count, await rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Doc.MaybeSeats, (Int32Range?)null)));
+            Assert.AreEqual(count, await rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Doc.MaybeBlocks, noBlocks)));
+            Assert.AreEqual(count, await rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Doc.MaybeSeats, noSeats).SetProperty(r => r.Doc.MaybeTags, (StringSet?)null)));
+        }
+
+        await using var read = new IntegrationDbContext();
+        var loaded = await read.JsonDocuments.AsNoTracking().Where(r => r.Id >= first && r.Id < first + count).ToListAsync();
+        Assert.AreEqual(count, loaded.Count);
+        foreach (var row in loaded)
+        {
+            Assert.IsNull(row.Doc.MaybeTags, $"{row.Id}");
+            Assert.IsNull(row.Doc.MaybeSeats, $"{row.Id}");
+            Assert.IsNull(row.Doc.MaybeBlocks, $"{row.Id}");
+            Assert.AreEqual(StringSet.From("kept"), row.Doc.Tags, $"{row.Id}");
+        }
+    }
+
     [TestMethod]
     public async Task AValueSetThatMayBeNull_IsRefusedForTheJsonArray_AndTheRowStillLoads()
     {
