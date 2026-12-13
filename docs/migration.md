@@ -1055,8 +1055,8 @@ was saved and every read of it threw. End the range exclusively on the last day,
 
 This applies only if you set a range or range set inside a JSON column (`ToJson()`) with
 `ExecuteUpdate`, the property isn't nullable, and the value can be `null` on some row. That is a
-`null` behind a condition, a nullable column, a nullable property of a document, or a subquery that
-may find no row:
+`null` behind a condition, a nullable column, a nullable property of a document, a property inside a
+nullable part of a document or inside a nullable JSON column, or a subquery that may find no row:
 
 ```csharp
 db.Contracts.ExecuteUpdate(s => s.SetProperty(
@@ -1079,6 +1079,7 @@ Write a value on every row, or make the property nullable. A nullable property s
 |---|---|
 | `c.Cancelled ? null! : c.Terms.Period` | a value on every branch, such as `DateRange.Empty` |
 | `c.RenewedPeriod!`, a nullable column or property | `c.RenewedPeriod ?? DateRange.Empty` |
+| `c.Renewal!.Period`, where `Renewal` is a nullable part of the document | `c.Renewal!.Period ?? DateRange.Empty` |
 | a subquery ending in `FirstOrDefault()` | the subquery, then `?? DateRange.Empty` |
 
 The check reads the model, not the rows, so a nullable column is refused even where every row holds a

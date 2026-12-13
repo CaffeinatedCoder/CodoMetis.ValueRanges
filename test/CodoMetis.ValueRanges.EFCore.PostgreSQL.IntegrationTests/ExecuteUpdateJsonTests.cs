@@ -268,6 +268,14 @@ public sealed class ExecuteUpdateJsonTests
         await Attempt(9668, "range, nullable column behind ??",           "succeeded", s => s.SetProperty(r => r.Doc.Seats, r => r.MaybeSeatsColumn ?? other), doc => doc.Seats.Equals(other));
         await Attempt(9669, "range, nullable sibling behind ??",          "succeeded", s => s.SetProperty(r => r.Doc.Seats, r => r.Doc.MaybeSeats ?? other), doc => doc.Seats.Equals(other), doc => doc.MaybeSeats = null);
         await Attempt(9670, "range, nullable sibling holding a value",    "refused",   s => s.SetProperty(r => r.Doc.Seats, r => r.Doc.MaybeSeats!), doc => doc.Seats.Equals(Seats), doc => doc.MaybeSeats = other);
+        // A required property of a nullable complex type leads nowhere where that is null, and the copy wrote JSON
+        // null (#792). Where the complex type holds a value the update is refused all the same: the check reads the model.
+        await Attempt(9671, "range, required property of a null complex type",     "refused",   s => s.SetProperty(r => r.Doc.Seats, r => r.Doc.MaybePart!.Seats), doc => doc.Seats.Equals(Seats));
+        await Attempt(9672, "range set, required property of a null complex type", "refused",   s => s.SetProperty(r => r.Doc.Blocks, r => r.Doc.MaybePart!.Blocks), doc => doc.Blocks.Equals(Blocks));
+        await Attempt(9673, "range, required property of a complex type holding a value", "refused", s => s.SetProperty(r => r.Doc.Seats, r => r.Doc.MaybePart!.Seats), doc => doc.Seats.Equals(Seats),
+                      doc => doc.MaybePart = new JsonDocumentPart { Seats = other });
+        await Attempt(9674, "range, required property of a null complex type behind ??", "succeeded", s => s.SetProperty(r => r.Doc.Seats, r => r.Doc.MaybePart!.Seats ?? other), doc => doc.Seats.Equals(other));
+        await Attempt(9675, "nullable range, required property of a null complex type",  "succeeded", s => s.SetProperty(r => r.Doc.MaybeSeats, r => r.Doc.MaybePart!.Seats), doc => doc.MaybeSeats is null);
         await Attempt(9634, "nullable value set",          "succeeded", s => s.SetProperty(r => r.Doc.MaybeTags, (StringSet?)null), doc => doc.MaybeTags is null);
         await Attempt(9638, "value set, not nullable",     "refused",   s => s.SetProperty(r => r.Doc.Tags, (StringSet)null!), doc => doc.Tags.Equals(Tags));
 

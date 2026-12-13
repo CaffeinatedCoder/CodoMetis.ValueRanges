@@ -50,6 +50,15 @@ public sealed class JsonDocument
     public YearMonthSet       Months    { get; set; } = YearMonthSet.Empty;
     public StringSet<TextKey> Keys      { get; set; } = StringSet<TextKey>.Empty;
     public YearMonthSet<BillingMonth> WrappedMonths { get; set; } = YearMonthSet<BillingMonth>.Empty;
+
+    // A nullable complex type, null unless a test fills it: its required properties lead nowhere on such a row (#792).
+    public JsonDocumentPart? MaybePart { get; set; }
+}
+
+public sealed class JsonDocumentPart
+{
+    public Int32Range   Seats  { get; set; } = Int32Range.Empty;
+    public DateRangeSet Blocks { get; set; } = DateRangeSet.Empty;
 }
 
 public sealed class OwnedJsonRow
