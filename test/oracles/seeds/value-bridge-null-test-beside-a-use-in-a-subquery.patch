@@ -1,0 +1,18 @@
+Seed: a null test of ToDateSet() and its siblings reads the range set when the other use of the bridge sits in a subquery, which may return no rows, so an unbounded range answers where memory throws (#798)
+Oracles: ValueBridgeParityTests
+Fails: AnUnboundedRange_Raises_AsMemoryThrows and ARangeFromNodaTimesFirstDateOrMonth_Raises, "<range set> <literal>: MaybeRanges != null && Skip(100).Any(== Stored)" for every type
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+index 2e40196..6b7b14a 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+@@ -978,8 +978,7 @@ internal static class ValueSetSqlGuard
+ 
+                 // Only a scalar expression evaluates its operands once for the row. Anything else the walk reaches is
+                 // a query of its own: the SELECT under an EXISTS, an IN or a scalar subquery.
+-                if (node is not SqlExpression
+-                         or SqlBinaryExpression { OperatorType: ExpressionType.AndAlso or ExpressionType.OrElse }
++                if (node is SqlBinaryExpression { OperatorType: ExpressionType.AndAlso or ExpressionType.OrElse }
+                          or CaseExpression
+                          or SqlFunctionExpression { Name: "COALESCE" })
+                     return node;
