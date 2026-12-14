@@ -273,7 +273,8 @@ column:
   is written as it is, as in `r => r.Id > 0 ? range : r.Period` or `r => r.Blocked.Union(range)`. As an
   operand of `Intersect`, as what `Except` takes away, or inside a number such as `Count`, the range
   isn't written, so `r => r.Blocked.Except(range)` and `r => r.Blocked.Union(range).Count` run and
-  store what memory has. A range the statement builds
+  store what memory has. A range that a value converter stores as text isn't a date range in the
+  database, so `ExecuteUpdate` writes it as it is, and the row loads. A range the statement builds
   from other columns is tested when it runs. If it ends on the last day, the statement fails
   (`PostgresException`, `22P02`) and the row stays as it was, also for a property inside a JSON
   column. So does one that starts after the last day, as in `DateRange.CreateUnboundedEnd(r.Last, false)`
