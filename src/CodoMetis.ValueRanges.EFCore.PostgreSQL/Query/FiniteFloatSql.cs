@@ -23,9 +23,12 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// END</c>. <c>NaN</c> sorts above <c>Infinity</c>, so the one comparison finds all three values, and NULL passes.
 /// The message holds <c>x</c>: PostgreSQL folds a constant cast while planning and would raise for every query. The
 /// cast fails as <c>invalid input syntax</c> (<c>22P02</c>) and carries the message. Where the value came from is
-/// not asked, so a list, a subquery's column and a function are covered alike, and nothing is recognized in the
-/// tree. A bare parameter or constant keeps its refusal before the query runs. A bare column is left as it is in a
-/// query: a row another tool wrote answers in PostgreSQL's order, as documented (#232).
+/// not asked, and nothing is recognized in the tree. A bare parameter or constant keeps its refusal before the
+/// query runs. The one operand left as it is in a query is a column of a mapped table: a row another tool wrote
+/// answers in PostgreSQL's order, as documented (#232). A column of anything else is a computed value under
+/// another name, the element of a list (<c>unnest(@values)</c>, <c>VALUES (@p), (r."Plain")</c>), a grouping key or
+/// a derived table's <c>x."Plain" + @p</c>, and is wrapped; EF Core gives a column that only passes a mapped
+/// table's column on the same <see cref="ColumnExpression.Column"/>, so that one is still read as stored.
 /// </para>
 /// <para>
 /// A value <c>ExecuteUpdate</c> writes into a float range, range set or set column is tested as a whole as well,
@@ -51,7 +54,7 @@ internal static class FiniteFloatSql
     {
         if (Plain(elementStoreType, typeMappingSource) is not { } plain
          || (Nullable.GetUnderlyingType(operand.Type) ?? operand.Type) != plain.ClrType
-         || Bare(operand) is SqlParameterExpression or SqlConstantExpression or ColumnExpression)
+         || Bare(operand) is SqlParameterExpression or SqlConstantExpression or ColumnExpression { Column: not null })
             return operand;
 
         return sql.Case(

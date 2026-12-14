@@ -103,6 +103,90 @@ public sealed class FiniteFloatOperandParityTests
         }
     }
 
+    /// <summary>
+    /// A value that arrives as a column is still a computed value when the column is not a mapped table's: the
+    /// element of a list, a grouping key, a derived table's <c>Plain + @p</c>. The first cut of #827 left every
+    /// column alone, so these ran.
+    /// </summary>
+    [TestMethod]
+    public async Task AValueThatArrivesAsAColumnOfAListOrASubquery_Fails_WhereItIsNotFinite()
+    {
+        ContainerLifecycle.RequireServer();
+        await using var context = new FiniteContext(await Seed("finite_float_sources"));
+        var loaded = await context.Rows.AsNoTracking().OrderBy(r => r.Id).ToListAsync();
+
+        foreach (var value in NotFinite.Append(1.5).Append(-2.5))
+        {
+            var (p, pf) = (value, (float)value);
+            double[] values = [p, 0.5];
+            float[] floats = [pf, 0.5f];
+
+            foreach (var (name, server, memory) in new (string, IQueryable<int>, Func<IEnumerable<int>>)[]
+                     {
+                         ("floats.Any(v => Score.Contains(v))",
+                          context.Rows.Where(r => floats.Any(v => r.Score.Contains(v))).Select(r => r.Id),
+                          () => loaded.Where(r => floats.Any(v => r.Score.Contains(v))).Select(r => r.Id)),
+                         ("values.Any(v => Ratio.Contains((float)v))",
+                          context.Rows.Where(r => values.Any(v => r.Ratio.Contains((float)v))).Select(r => r.Id),
+                          () => loaded.Where(r => values.Any(v => r.Ratio.Contains((float)v))).Select(r => r.Id)),
+                         ("new[] { @p, Plain }.Any(v => Score.Contains(v))",
+                          context.Rows.Where(r => new[] { p, r.Plain }.Any(v => r.Score.Contains(v))).Select(r => r.Id),
+                          () => loaded.Where(r => new[] { p, r.Plain }.Any(v => r.Score.Contains(v))).Select(r => r.Id)),
+                         ("new[] { @p, Plain }.Any(v => Bands.Contains(v))",
+                          context.Rows.Where(r => new[] { p, r.Plain }.Any(v => r.Bands.Contains(v))).Select(r => r.Id),
+                          () => loaded.Where(r => new[] { p, r.Plain }.Any(v => r.Bands.Contains(v))).Select(r => r.Id)),
+                         ("new[] { @p, Plain }.Any(v => Weights.Contains(v))",
+                          context.Rows.Where(r => new[] { p, r.Plain }.Any(v => r.Weights.Contains(v))).Select(r => r.Id),
+                          () => loaded.Where(r => new[] { p, r.Plain }.Any(v => r.Weights.Contains(v))).Select(r => r.Id)),
+                         ("Rows.Join(values, on a constant).Where(Score.Contains(v))",
+                          context.Rows.Join(values, r => 1, v => 1, (r, v) => new { r.Id, r.Score, v }).Where(x => x.Score.Contains(x.v)).Select(x => x.Id),
+                          () => loaded.Join(values, r => 1, v => 1, (r, v) => new { r.Id, r.Score, v }).Where(x => x.Score.Contains(x.v)).Select(x => x.Id)),
+                         ("from r, from k in Select(Plain + @p).Distinct() where Score.Contains(k)",
+                          context.Rows.SelectMany(r => context.Rows.Select(x => x.Plain + p).Distinct(), (r, k) => new { r.Id, r.Score, k })
+                                 .Where(x => x.Score.Contains(x.k)).Select(x => x.Id),
+                          () => loaded.SelectMany(r => loaded.Select(x => x.Plain + p).Distinct(), (r, k) => new { r.Id, r.Score, k })
+                                      .Where(x => x.Score.Contains(x.k)).Select(x => x.Id)),
+                         ("from r, from k in GroupBy(Plain + @p).Key where Bands.Contains(k)",
+                          context.Rows.SelectMany(r => context.Rows.GroupBy(x => x.Plain + p).Select(g => g.Key), (r, k) => new { r.Id, r.Bands, k })
+                                 .Where(x => x.Bands.Contains(x.k)).Select(x => x.Id),
+                          () => loaded.SelectMany(r => loaded.GroupBy(x => x.Plain + p).Select(g => g.Key), (r, k) => new { r.Id, r.Bands, k })
+                                      .Where(x => x.Bands.Contains(x.k)).Select(x => x.Id)),
+                         ("from r, from t in Select(Plain + @p).Distinct() where Score.Overlaps(CreateUnboundedEnd(t))",
+                          context.Rows.SelectMany(r => context.Rows.Select(x => x.Plain + p).Distinct(), (r, t) => new { r.Id, r.Score, t })
+                                 .Where(x => x.Score.Overlaps(Float64Range.CreateUnboundedEnd(x.t))).Select(x => x.Id),
+                          () => loaded.SelectMany(r => loaded.Select(x => x.Plain + p).Distinct(), (r, t) => new { r.Id, r.Score, t })
+                                      .Where(x => x.Score.Overlaps(Float64Range.CreateUnboundedEnd(x.t))).Select(x => x.Id)),
+                         // A mapped table's column that only passes through a derived table is still read as stored.
+                         ("from r, from k in Select(Plain).Distinct() where Score.Contains(k)",
+                          context.Rows.SelectMany(r => context.Rows.Select(x => x.Plain).Distinct(), (r, k) => new { r.Id, r.Score, k })
+                                 .Where(x => x.Score.Contains(x.k)).Select(x => x.Id),
+                          () => loaded.SelectMany(r => loaded.Select(x => x.Plain).Distinct(), (r, k) => new { r.Id, r.Score, k })
+                                      .Where(x => x.Score.Contains(x.k)).Select(x => x.Id))
+                     })
+            {
+                string expected;
+                try { expected = string.Join(",", memory().Order()); }
+                catch (ArgumentException) { expected = "throws"; }
+
+                Exception? error = null;
+                var answered = "";
+                try { answered = string.Join(",", (await server.ToListAsync()).Order()); }
+                catch (Exception thrown) { error = thrown; }
+
+                var what = $"{name}, value {value}";
+                if (expected != "throws")
+                {
+                    Assert.IsNull(error, $"{what}: {error}");
+                    Assert.AreEqual(expected, answered, what);
+                    continue;
+                }
+
+                Assert.IsNotNull(error, $"{what}: ran and answered [{answered}]");
+                StringAssert.Contains(Root(error).Message, "finite numbers only", what);
+            }
+        }
+    }
+
     [TestMethod]
     public async Task ExecuteUpdate_ThatWouldStoreAValueThatIsNotFinite_Fails_AndEveryRowStillLoads()
     {
