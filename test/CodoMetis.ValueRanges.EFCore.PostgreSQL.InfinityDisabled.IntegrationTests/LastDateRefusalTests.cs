@@ -726,6 +726,136 @@ public sealed class LastDateRefusalTests
             });
     }
 
+    /// <summary>
+    /// A setter that copies a date range or range set from one JSON property into another is written by EF Core as the
+    /// other document's element. No range reached the test, so one past the last day that another tool stored in a
+    /// document was copied, and the row no longer loaded (#880). Every case ends with a row that loads.
+    /// </summary>
+    [TestMethod]
+    public async Task ExecuteUpdate_ThatCopiesAJsonPropertyPastTheLastDay_Fails_AndTheRowStillLoads()
+    {
+        ContainerLifecycle.RequireDatabase();
+        await LastDateJsonContext.EnsureTable();
+        const int id = 65_707, other = 65_708;
+        var week  = DateRange.CreateFinite(Start, Start.AddDays(6), true, true);
+        var weeks = RangeSet<DateRange, DateOnly>.From([week]);
+        var later = DateRange.CreateFinite(Start.AddDays(10), Start.AddDays(12), true, true);
+
+        await using (var seed = new LastDateJsonContext())
+        {
+            await seed.Rows.Where(r => r.Id == id || r.Id == other).ExecuteDeleteAsync();
+            seed.Rows.Add(new LastDateJsonRow { Id = id, Day = week, Days = weeks, Doc = new LastDateDocument { Day = week, Days = weeks } });
+            seed.Rows.Add(new LastDateJsonRow { Id = other, Day = week, Days = weeks, Doc = new LastDateDocument { Day = later, Days = RangeSet<DateRange, DateOnly>.From([later]) } });
+            await seed.SaveChangesAsync();
+        }
+
+        await using var c = new LastDateJsonContext();
+        var pairs = c.Rows.Where(r => r.Id == id).Join(c.Rows.Where(o => o.Id == other), r => 1, o => 1, (r, o) => new LastDateJsonPair { R = r, O = o });
+
+        // A copy that loads is written.
+        Assert.AreEqual(1, await pairs.ExecuteUpdateAsync(u => u.SetProperty(x => x.R.Doc.Day, x => x.O.Doc.Day).SetProperty(x => x.R.Doc.Days, x => x.O.Doc.Days)));
+        await using (var read = new LastDateJsonContext())
+        {
+            var written = await read.Rows.AsNoTracking().SingleAsync(r => r.Id == id);
+            Assert.AreEqual(later, written.Doc.Day);
+            Assert.AreEqual(RangeSet<DateRange, DateOnly>.From([later]), written.Doc.Days);
+        }
+
+        // Another tool stored a range past the last day in the other row's document: copying it raises.
+        await c.Database.ExecuteSqlAsync(
+            $$"""UPDATE last_date_json SET "Doc" = jsonb_set(jsonb_set("Doc", '{Day}', to_jsonb('[2026-01-01,10000-01-01)'::text)), '{Days}', to_jsonb('{[2026-01-01,10000-01-01)}'::text)) WHERE "Id" = {{other}}""");
+        foreach (var (name, update) in new (string, Func<Task<int>>)[]
+                 {
+                     ("Doc.Day = other.Doc.Day", () => pairs.ExecuteUpdateAsync(u => u.SetProperty(x => x.R.Doc.Day, x => x.O.Doc.Day))),
+                     ("Doc.Days = other.Doc.Days", () => pairs.ExecuteUpdateAsync(u => u.SetProperty(x => x.R.Doc.Days, x => x.O.Doc.Days)))
+                 })
+        {
+            var raised = await Assert.ThrowsAsync<PostgresException>(update, $"{name}: ran");
+            Assert.AreEqual(PostgresErrorCodes.InvalidTextRepresentation, raised.SqlState, name);
+            StringAssert.Contains(raised.MessageText, "cannot reach past the last day", name);
+        }
+
+        await using var reread = new LastDateJsonContext();
+        var row = await reread.Rows.AsNoTracking().SingleAsync(r => r.Id == id);
+        Assert.AreEqual(later, row.Doc.Day, "the row changed");
+        Assert.AreEqual(RangeSet<DateRange, DateOnly>.From([later]), row.Doc.Days, "the row changed");
+    }
+
+    /// <summary>
+    /// A document the library wrote, which loads, is copied byte for byte. The first cut of #880 cast the element's text
+    /// to a <c>daterange</c> and refused an inclusive <c>9999-12-31]</c>, which the cast reads as <c>10000-01-01)</c>,
+    /// and <c>infinity</c>, and failed every copy of a <c>LocalDateRange</c> from <c>LocalDate.MinIsoValue</c> with
+    /// <c>22008</c>: the text is looked at before anything is cast (#876).
+    /// </summary>
+    [TestMethod]
+    public async Task ExecuteUpdate_ThatCopiesALoadableJsonPropertyEndingOnTheLastDay_WritesItByteForByte()
+    {
+        ContainerLifecycle.RequireDatabase();
+        await LastDateJsonContext.EnsureTable();
+        const int id = 65_697, other = 65_698; // 65_710 on is RowId(65_700, …) on this line
+        var week = DateRange.CreateFinite(Start, Start.AddDays(6), true, true);
+        var last = DateRange.CreateFinite(Start, DateOnly.MaxValue, true, true);
+
+        await using (var seed = new LastDateJsonContext())
+        {
+            await seed.Rows.Where(r => r.Id == id || r.Id == other).ExecuteDeleteAsync();
+            seed.Rows.Add(new LastDateJsonRow { Id = id, Day = week, Doc = new LastDateDocument { Day = week } });
+            seed.Rows.Add(new LastDateJsonRow
+            {
+                Id  = other,
+                Day = week,
+                Doc = new LastDateDocument
+                {
+                    Day    = last,
+                    Days   = RangeSet<DateRange, DateOnly>.From([last]),
+                    Month  = YearMonthRange.CreateFinite(MonthStart, new YearMonth(9999, 12)),
+                    Months = RangeSet<YearMonthRange, YearMonth>.From([YearMonthRange.CreateFinite(MonthStart, new YearMonth(9999, 12))]),
+                    NDay   = LocalDateRange.CreateFinite(LocalDate.MinIsoValue, NodaStart.PlusDays(6), true, true)
+                }
+            });
+            await seed.SaveChangesAsync();
+        }
+
+        await using var c = new LastDateJsonContext();
+        var pairs = c.Rows.Where(r => r.Id == id).Join(c.Rows.Where(o => o.Id == other), r => 1, o => 1, (r, o) => new LastDateJsonPair { R = r, O = o });
+        var differences = new List<string>();
+
+        foreach (var (property, copy) in new (string, Func<Task<int>>)[]
+                 {
+                     ("Day", () => pairs.ExecuteUpdateAsync(u => u.SetProperty(x => x.R.Doc.Day, x => x.O.Doc.Day))),
+                     ("Days", () => pairs.ExecuteUpdateAsync(u => u.SetProperty(x => x.R.Doc.Days, x => x.O.Doc.Days))),
+                     ("Month", () => pairs.ExecuteUpdateAsync(u => u.SetProperty(x => x.R.Doc.Month, x => x.O.Doc.Month))),
+                     ("Months", () => pairs.ExecuteUpdateAsync(u => u.SetProperty(x => x.R.Doc.Months, x => x.O.Doc.Months))),
+                     ("NDay", () => pairs.ExecuteUpdateAsync(u => u.SetProperty(x => x.R.Doc.NDay, x => x.O.Doc.NDay))),
+                     ("Day, [2026-01-01,infinity] written by another tool", async () =>
+                     {
+                         await c.Database.ExecuteSqlAsync($$"""UPDATE last_date_json SET "Doc" = jsonb_set("Doc", '{Day}', '"[2026-01-01,infinity]"') WHERE "Id" = {{other}}""");
+                         return await pairs.ExecuteUpdateAsync(u => u.SetProperty(x => x.R.Doc.Day, x => x.O.Doc.Day));
+                     })
+                 })
+        {
+            var name = property.Split(',')[0];
+            try { await copy(); }
+            catch (Exception error) { differences.Add($"{property}: {error.GetBaseException().Message.Split('\n')[0]}"); continue; }
+
+            var texts = await c.Database.SqlQuery<string>(
+                $"SELECT \"Doc\" ->> {name} AS \"Value\" FROM last_date_json WHERE \"Id\" IN ({id}, {other}) ORDER BY \"Id\"").ToListAsync();
+            if (texts[0] != texts[1]) differences.Add($"{property}: copied as {texts[0]} from {texts[1]}");
+
+            await using var read = new LastDateJsonContext();
+            try { await read.Rows.AsNoTracking().SingleAsync(r => r.Id == id); }
+            catch (Exception error) { differences.Add($"{property}: the row no longer loads: {error.GetBaseException().Message.Split('\n')[0]}"); }
+        }
+
+        Assert.IsEmpty(differences, string.Join(Environment.NewLine, differences));
+    }
+
+    public sealed class LastDateJsonPair
+    {
+        public LastDateJsonRow R { get; set; } = null!;
+        public LastDateJsonRow O { get; set; } = null!;
+    }
+
     private static async Task<LastDateRow> SeedBuilt(int id)
     {
         var row = new LastDateRow

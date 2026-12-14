@@ -1,0 +1,15 @@
+Seed: a JSON element ExecuteUpdate copies from one document into another is not tested, so a NaN another tool stored in a document's float range, range set or set is copied into a row that no longer loads
+Oracles: FiniteFloatOperandParityTests
+Fails: ExecuteUpdate_ThatCopiesAJsonPropertyHoldingANaN_Fails_AndEveryRowStillLoads: Doc.Range = other.Doc.Range, [0,NaN]: the statement ran
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+@@ -290,7 +290,6 @@ internal static class FiniteFloatSql
+                 SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var value] } function
+                     when Written(value, sql, typeMappingSource) is var tested && !ReferenceEquals(tested, value)
+                     => function.Update(function.Instance, [tested]),
+-                JsonScalarExpression element when Copied(element, sql, typeMappingSource) is { } tested => tested,
+                 _ => base.VisitExtension(node)
+             };
+     }
