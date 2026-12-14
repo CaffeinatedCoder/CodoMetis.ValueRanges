@@ -1,15 +1,26 @@
-Seed: the float Length constants take the provider's untyped literals, so a float4range's guard resolves real * 0.5 to double precision and compares with 1.7014118e+38 read as a numeric, which is below 2^127
+Seed: the float Length constants take the provider's untyped literals, and the pass over its comparisons types a NaN only (either alone is repaired by the other, #815), so a float4range's guard resolves real * 0.5 to double precision and compares with 1.7014118e+38 read as a numeric, which is below 2^127
 Oracles: FloatLengthParityTests
 Fails: the float4 tie [-2^103, float.MaxValue] passes below the threshold and the subtraction raises 22003: value out of range: overflow
 
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
+@@ -145,7 +145,7 @@ internal static class FloatLengthWidening
+                 case SqlParameterExpression parameter:
+                     reaching.TryAdd(parameter.Name, length);
+                     return parameter;
+-                case SqlConstantExpression constant when guard.Refusing(constant, length) is { } mapping:
++                case SqlConstantExpression { Value: double.NaN or float.NaN } constant when guard.Refusing(constant, length) is { } mapping:
+                     return constant.ApplyTypeMapping(mapping);
+                 default:
+                     return base.VisitExtension(node);
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
-index e8ab17f..c0b2058 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
-@@ -496,7 +496,7 @@ internal sealed class ValueRangesMemberTranslator(
-             ],
-             sqlExpressionFactory.Subtract(upper, lower, length));
+@@ -539,7 +539,7 @@ internal sealed class ValueRangesMemberTranslator(
  
+         // Typed as the length, so a float4range is measured in real. FloatLengthWidening types the constants of a
+         // comparison too, the two in the overflow guard among them: the guard is wrong only without both (#815).
 -        SqlExpression Number(T value) => sqlExpressionFactory.Constant(value, type, length);
 +        SqlExpression Number(T value) => sqlExpressionFactory.Constant(value, type, lower.TypeMapping);
  
