@@ -166,14 +166,14 @@ public sealed class StringSetCollationIntegrationTests
     }
 
     /// <summary>
-    /// A table-valued function passes its argument's collation on to its column only when it returns one value per
-    /// row. One that returns several columns gives each its type's default, so a value read from it compares bytes
-    /// and the question answers as memory does; the guard refused it for its argument's collation (#854, a
-    /// regression of #829). <c>unnest</c> and a function with one column do pass the collation on, and stay refused.
-    /// Each case asserts the collation PostgreSQL gives the column beside it.
+    /// A column of a table-valued function takes its arguments' collation when the function returns a scalar, and
+    /// its type's default when it returns a row (#854). Which one a function mapped with <c>HasDbFunction</c> returns
+    /// is not in the model, whose columns are what the entity maps, so a string set compared with any such column is
+    /// refused when an argument is collated, and <c>EF.Functions.Collate(column, "C")</c> runs it as memory does.
+    /// Each case asserts beside it the collation PostgreSQL gives the column.
     /// </summary>
     [TestMethod]
-    public async Task AValueReadFromATableValuedFunction_IsRejected_OnlyWhereTheFunctionPassesItsArgumentsCollationOn()
+    public async Task AValueReadFromATableValuedFunction_IsRejected_WhenAnArgumentIsCollated_AndRunsUnderC()
     {
         ContainerLifecycle.RequireServer();
         var connectionString = await CompositionDatabase.Create("collation_function");
@@ -196,25 +196,29 @@ public sealed class StringSetCollationIntegrationTests
             // The collation PostgreSQL gives the function's column, for the row seeded above.
             async Task<string> CollationOf(FormattableString query) => await context.Database.SqlQuery<string>(query).SingleAsync();
 
-            // RETURNS TABLE with two columns: the default collation, whatever the argument's.
-            Assert.AreEqual("\"default\"", await CollationOf($"""SELECT pg_collation_for(f."Name")::text AS "Value" FROM "Rows" r, names_of(r."Owner") f"""), "names_of's column");
-            Assert.AreEqual(new[] { "a" }.Count(stored.Contains),
-                            await context.Rows.CountAsync(r => context.NamesOf(r.Owner).Any(n => r.Members.Contains(n.Name))),
-                            "NamesOf(Owner).Any(Contains)");
-            Assert.AreEqual(stored.Contains("a"),
-                            await context.Rows.AnyAsync(r => r.Members.Contains(context.NamesOf(r.Owner).Select(n => n.Name).First())),
-                            "Contains(NamesOf(Owner).First())");
-
             async Task Rejected(Func<Task> query, string what)
             {
                 var e = await Assert.ThrowsExactlyAsync<InvalidOperationException>(query, what);
                 StringAssert.Contains(e.Message, "'case_insensitive'", what);
             }
 
-            // One value per row: the argument's collation, which compares "a" with "A" as equal.
+            // RETURNS TABLE with two columns: the server gives "Name" the default collation, but the model cannot
+            // say so, so the comparison is refused; collated "C" it answers as memory does.
+            Assert.AreEqual("\"default\"", await CollationOf($"""SELECT pg_collation_for(f."Name")::text AS "Value" FROM "Rows" r, names_of(r."Owner") f"""), "names_of's column");
+            await Rejected(() => context.Rows.CountAsync(r => context.NamesOf(r.Owner).Any(n => r.Members.Contains(n.Name))), "NamesOf(Owner).Any(Contains)");
+            Assert.AreEqual(new[] { "a" }.Count(stored.Contains),
+                            await context.Rows.CountAsync(r => context.NamesOf(r.Owner).Any(n => r.Members.Contains(EF.Functions.Collate(n.Name, "C")))),
+                            "NamesOf(Owner).Any(Contains(Collate(Name, \"C\")))");
+
+            // RETURNS TABLE with one column, mapped to an entity with a second property the function lacks: the
+            // server gives "Name" the argument's collation, which compares "a" with "A" as equal.
             Assert.AreEqual("case_insensitive", await CollationOf($"""SELECT pg_collation_for(f."Name")::text AS "Value" FROM "Rows" r, name_of(r."Owner") f"""), "name_of's column");
             await Rejected(() => context.Rows.CountAsync(r => context.NameOf(r.Owner).Any(n => r.Members.Contains(n.Name))), "NameOf(Owner).Any(Contains)");
+            Assert.AreEqual(new[] { "a" }.Count(stored.Contains),
+                            await context.Rows.CountAsync(r => context.NameOf(r.Owner).Any(n => r.Members.Contains(EF.Functions.Collate(n.Name, "C")))),
+                            "NameOf(Owner).Any(Contains(Collate(Name, \"C\")))");
 
+            // PostgreSQL's own unnest over a collated array: its column takes the argument's collation.
             Assert.AreEqual("case_insensitive", await CollationOf($"""SELECT pg_collation_for(u)::text AS "Value" FROM "Rows" r, unnest(r."OwnerNames") u"""), "unnest's column");
             await Rejected(() => context.Rows.CountAsync(r => context.Unnest(r.OwnerNames).Any(n => r.Members.Contains(n.Value))),
                            "Unnest(OwnerNames).Any(Contains)");
@@ -298,10 +302,12 @@ public sealed class StringSetCollationIntegrationTests
         public int Position { get; set; }
     }
 
-    /// <summary>A row of <c>name_of</c>, which returns one column.</summary>
+    /// <summary>A row of <c>name_of</c>, which returns one column: <see cref="Extra"/> is a column it lacks, which no query reads.</summary>
     public sealed class SingleName
     {
         public string Name { get; set; } = "";
+
+        public string? Extra { get; set; }
     }
 
     /// <summary>

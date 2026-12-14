@@ -108,5 +108,19 @@
     "heldBy": [
       "RangeLengthTests"
     ]
+  },
+  {
+    "id": "M30-string-set-compared-with-a-table-function-column",
+    "source": "docs/migration.md#check-string-set-columns-with-a-collation",
+    "quote": "From 11.0.0 it throws `InvalidOperationException` and names the collation.",
+    "claim": "From 11.0.0, a StringSet compared with a column of a table-valued function mapped with HasDbFunction, whose argument is collated case_insensitive, throws InvalidOperationException naming the collation, for a function returning a scalar (whose column PostgreSQL collates case_insensitive) and one returning a row (whose column PostgreSQL collates \"default\"); EF.Functions.Collate(column, \"C\") runs and answers as memory does.",
+    "oracle": "exception",
+    "surfaces": [
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "StringSetCollationTests",
+      "StringSetCollationIntegrationTests"
+    ]
   }
 ]

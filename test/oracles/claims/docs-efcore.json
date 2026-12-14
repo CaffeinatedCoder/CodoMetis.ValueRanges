@@ -1386,6 +1386,20 @@
     ]
   },
   {
+    "id": "E89-string-set-compared-with-a-table-function-column",
+    "source": "docs/efcore.md#store-a-value-set-in-an-array-column",
+    "quote": "When you compare a string set with a column of a function you map to an entity with `HasDbFunction`, the query throws if an argument's collation may not compare bytes, whatever the function returns.",
+    "claim": "A query comparing a StringSet with a column of a table-valued function mapped to an entity with HasDbFunction throws InvalidOperationException naming the argument's collation when an argument is collated case_insensitive, whether the function returns a scalar (RETURNS TABLE with one column, an entity mapping a second property the function lacks; pg_collation_for gives the argument's collation) or a row (RETURNS TABLE with two columns; pg_collation_for gives \"default\"), and PostgreSQL's own unnest mapped the same way throws too; EF.Functions.Collate(column, \"C\") on the function's column translates and answers as memory does.",
+    "oracle": "exception",
+    "surfaces": [
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "StringSetCollationTests",
+      "StringSetCollationIntegrationTests"
+    ]
+  },
+  {
     "id": "E90-set-to-range-set-runs-as-sql",
     "source": "docs/efcore.md#ask-a-range-question-of-a-set-with-torangeset",
     "quote": "`ToRangeSet()` runs in the database. You get the range set that holds exactly the set's values, with each run of consecutive values merged into one range, as in memory.",

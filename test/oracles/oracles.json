@@ -657,7 +657,7 @@
     "class": "StringSetCollationTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests",
     "kind": "exception",
-    "against": "the documented rejections of a collation that may not compare bytes on a string set comparison: on the set column when the model is built, EF.Functions.Collate over the set, and a value compared with the set under its column's collation or EF.Functions.Collate, directly, through a derived table's or a set operation's column, a list's column, unnest or a table-valued function that returns one value, a concatenation or a CASE result, on the runtime model; a table-valued function that returns several columns, which PostgreSQL gives the default collation, a byte-order collation, an explicit \"C\" and a CASE that only tests the column translate"
+    "against": "the documented rejections of a collation that may not compare bytes on a string set comparison: on the set column when the model is built, EF.Functions.Collate over the set, and a value compared with the set under its column's collation or EF.Functions.Collate, directly, through a derived table's or a set operation's column, a list's column, unnest or a column of a table-valued function mapped to an entity, whatever it returns, a concatenation or a CASE result, on the runtime model; a function's column given \"C\", a byte-order collation, an explicit \"C\" and a CASE that only tests the column translate"
   },
   {
     "class": "MessageCultureTests",

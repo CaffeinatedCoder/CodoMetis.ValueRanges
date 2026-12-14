@@ -166,11 +166,12 @@ public sealed class StringSetCollationTests
     }
 
     [TestMethod]
-    public void AValueReadFromATableValuedFunction_TakesItsArgumentsCollation_OnlyWhereTheFunctionReturnsOneValue()
+    public void AValueReadFromATableValuedFunction_TakesItsArgumentsCollation()
     {
-        // PostgreSQL gives a function's result its arguments' collation only when it returns one value per row:
-        // unnest and RETURNS TABLE with one column do, RETURNS TABLE with several columns gives each its type's
-        // default (#854, measured in StringSetCollationIntegrationTests).
+        // PostgreSQL gives a function's column its arguments' collation when it returns a scalar, and its type's
+        // default when it returns a row. The model holds neither, only the columns the entity maps, so a mapped
+        // function's column takes its arguments' collation whatever it returns (#854, measured in
+        // StringSetCollationIntegrationTests).
         using var context = new CollationContext(model =>
         {
             model.Entity<Post>().Property(p => p.Owner).UseCollation("case_insensitive");
@@ -185,7 +186,8 @@ public sealed class StringSetCollationTests
 
         foreach (var (what, query) in new (string, Func<IQueryable<Post>>)[]
                  {
-                     ("one column", () => context.Posts.Where(p => context.NameOf(p.Owner).Any(n => p.Tags.Contains(n.Name)))),
+                     ("two columns", () => context.Posts.Where(p => context.NamesOf(p.Owner).Any(n => p.Tags.Contains(n.Name)))),
+                     ("one column, two mapped", () => context.Posts.Where(p => context.NameOf(p.Owner).Any(n => p.Tags.Contains(n.Name)))),
                      ("unnest", () => context.Posts.Where(p => context.Unnest(p.OwnerNames).Any(n => p.Tags.Contains(n.Value))))
                  })
         {
@@ -195,8 +197,8 @@ public sealed class StringSetCollationTests
 
         static string Sql(IQueryable<Post> query) => string.Join(' ', query.ToQueryString().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
-        StringAssert.Contains(Sql(context.Posts.Where(p => context.NamesOf(p.Owner).Any(n => p.Tags.Contains(n.Name)))),
-                              """FROM names_of(p."Owner") AS n WHERE p."Tags" @> ARRAY[n."Name"]::text[]""");
+        StringAssert.Contains(Sql(context.Posts.Where(p => context.NamesOf(p.Owner).Any(n => p.Tags.Contains(EF.Functions.Collate(n.Name, "C"))))),
+                              """FROM names_of(p."Owner") AS n WHERE p."Tags" @> ARRAY[n."Name" COLLATE "C"]::text[]""");
     }
 
     public sealed class OwnerName
@@ -209,6 +211,8 @@ public sealed class StringSetCollationTests
     public sealed class SingleName
     {
         public string Name { get; set; } = "";
+
+        public string? Extra { get; set; }
     }
 
     public sealed class UnnestedName

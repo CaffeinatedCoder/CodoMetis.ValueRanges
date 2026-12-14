@@ -1,17 +1,17 @@
-Seed: a table-valued function's columns take no collation from its arguments, so a string set compared with a value from unnest or a one-column function runs under that collation
+Seed: a table-valued function's columns take no collation from its arguments, so a string set compared with a value from unnest or a function mapped to an entity runs under that collation
 Oracles: StringSetCollationTests
-Fails: AValueReadFromATableValuedFunction_TakesItsArgumentsCollation_OnlyWhereTheFunctionReturnsOneValue: one column: no exception
+Fails: AValueReadFromATableValuedFunction_TakesItsArgumentsCollation: two columns: no exception
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
-index cd54c611..8f6d32c1 100644
+index e3e064b2..1d859d5b 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
-@@ -282,7 +282,7 @@ internal static class ValueSetSqlGuard
-                     // per row passes it on: a composite result gives each column its type's default (#854).
+@@ -285,7 +285,7 @@ internal static class ValueSetSqlGuard
+                     // might compare under it is refused, and EF.Functions.Collate(column, "C") is the way through.
                      var inputs = ChildCollector.Of(table).ToList();
                      foreach (var child in inputs) Visit(child);
--                    if (table.Alias is { } source && ReturnsOneValue(table)
-+                    if (table.Alias is { } source && ReturnsOneValue(table) && false
-                      && Collation(inputs.OfType<SqlExpression>().Where(Collatable)) is { } taken)
+-                    if (table.Alias is { } source && Collation(inputs.OfType<SqlExpression>().Where(Collatable)) is { } taken)
++                    if (table.Alias is { } source && false && Collation(inputs.OfType<SqlExpression>().Where(Collatable)) is { } taken)
                          _collatedSources[source] = taken;
                      break;
+             }

@@ -278,34 +278,18 @@ internal static class ValueSetSqlGuard
                 default:
                     // Table-valued functions and provider-specific sources: their text columns take the collation
                     // of their text inputs, unnest(array) and string_to_table(g."Owner", ','), and the default where
-                    // they have none, jsonb_array_elements_text(document). Only a function that returns one value
-                    // per row passes it on: a composite result gives each column its type's default (#854).
+                    // they have none, jsonb_array_elements_text(document). PostgreSQL passes the collation on only
+                    // when a function returns a scalar; a composite result gives each column its type's own (#854).
+                    // Which one a function mapped with HasDbFunction returns is not in the model, whose columns are
+                    // what the entity maps, so every such column takes its arguments' collation: a comparison that
+                    // might compare under it is refused, and EF.Functions.Collate(column, "C") is the way through.
                     var inputs = ChildCollector.Of(table).ToList();
                     foreach (var child in inputs) Visit(child);
-                    if (table.Alias is { } source && ReturnsOneValue(table)
-                     && Collation(inputs.OfType<SqlExpression>().Where(Collatable)) is { } taken)
+                    if (table.Alias is { } source && Collation(inputs.OfType<SqlExpression>().Where(Collatable)) is { } taken)
                         _collatedSources[source] = taken;
                     break;
             }
         }
-
-        /// <summary>
-        /// Whether a row source's text columns may carry the collation of its arguments. PostgreSQL gives a
-        /// function's result the collation of its arguments only when the function returns a single value per
-        /// row: <c>unnest</c>, <c>string_to_table</c>, <c>RETURNS SETOF text</c> and <c>RETURNS TABLE</c> with one
-        /// column. A function that returns a row (<c>RETURNS TABLE</c> with several columns, <c>SETOF</c> a
-        /// composite type, <c>OUT</c> parameters, a typed column definition list as in <c>json_to_recordset</c>)
-        /// gives each column its type's default collation, measured on PostgreSQL 16 and 18 (#854). Where the
-        /// shape is not known the answer is yes, which can refuse a query but never lets one through.
-        /// </summary>
-        private static bool ReturnsOneValue(TableExpressionBase table)
-            => table switch
-               {
-                   PgUnnestExpression                                               => true,
-                   PgTableValuedFunctionExpression { ColumnInfos: { } columns }      => !columns.Any(column => column.TypeMapping is not null),
-                   TableValuedFunctionExpression { StoreFunction: { } function }    => function.Columns.Count() <= 1,
-                   _                                                                => true
-               };
 
         private void RegisterCollations(string? alias, SelectExpression first, SelectExpression second)
         {
