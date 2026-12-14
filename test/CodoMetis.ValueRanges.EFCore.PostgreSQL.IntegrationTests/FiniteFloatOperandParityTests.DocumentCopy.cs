@@ -34,6 +34,8 @@ public sealed partial class FiniteFloatOperandParityTests
                       row => Assert.AreEqual(one.Doc.Inner.R, row.Doc.Inner.R)),
                      ("Doc.Items = other.Doc.Items", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Items, x => x.O.Doc.Items)), null,
                       row => CollectionAssert.AreEqual(one.Doc.Items.Select(i => i.Range).ToList(), row.Doc.Items.Select(i => i.Range).ToList())),
+                     ("Doc.Items = other.Maybe.Items, a part that may be null", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Items, x => x.O.Maybe!.Items)), null,
+                      row => CollectionAssert.AreEqual(one.Maybe!.Items.Select(i => i.Range).ToList(), row.Doc.Items.Select(i => i.Range).ToList())),
                      ("Doc.Range, then Doc.Items", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Range, x => x.O.Doc.Range).SetProperty(x => x.R.Doc.Items, x => x.O.Doc.Items)), null,
                       row => { Assert.AreEqual(one.Doc.Range, row.Doc.Range); Assert.AreEqual(one.Doc.Items[2].Range, row.Doc.Items[2].Range); })
                  })
@@ -74,6 +76,7 @@ public sealed partial class FiniteFloatOperandParityTests
         Func<Task<int>> outer = () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Outer.Inner));
         Func<Task<int>> items = () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Items, x => x.O.Doc.Items));
         Func<Task<int>> inner = () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Inner, x => x.O.Doc.Inner));
+        Func<Task<int>> maybe = () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Items, x => x.O.Maybe!.Items));
         Func<Task<int>> two   = () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Range, x => x.O.Doc.Range).SetProperty(x => x.R.Doc.Items, x => x.O.Doc.Items));
 
         foreach (var (name, column, keys, element, type, update) in new (string, string, string[], string, string, Func<Task<int>>)[]
@@ -88,7 +91,8 @@ public sealed partial class FiniteFloatOperandParityTests
                      ("Doc = other.Outer.Inner, its third item", "Outer", ["Inner", "Items", "2", "Range"], "[0,NaN]", "Float64Range", outer),
                      ("Doc.Items = other.Doc.Items, the third item", "Doc", ["Items", "2", "Range"], "[0,NaN]", "Float64Range", items),
                      ("Doc.Inner = other.Doc.Inner, its renamed r", "Doc", ["in", "r"], "[0,NaN]", "Float64Range", inner),
-                     ("Doc.Range, then Doc.Items, the third item", "Doc", ["Items", "2", "Range"], "[0,NaN]", "Float64Range", two)
+                     ("Doc.Range, then Doc.Items, the third item", "Doc", ["Items", "2", "Range"], "[0,NaN]", "Float64Range", two),
+                     ("Doc.Items = other.Maybe.Items, a part that may be null, the third item", "Maybe", ["Items", "2", "Range"], "[0,NaN]", "Float64Range", maybe)
                  })
         {
             await fixture.Restore();
@@ -132,7 +136,7 @@ public sealed partial class FiniteFloatOperandParityTests
             }
 
             fixture._saved = await fixture._context.Database
-                                           .SqlQueryRaw<string>("""SELECT format('UPDATE "CopyRows" SET "Doc" = %L, "JDoc" = %L, "Outer" = %L WHERE "Id" = %s', "Doc", "JDoc", "Outer", "Id") AS "Value" FROM "CopyRows" """)
+                                           .SqlQueryRaw<string>("""SELECT format('UPDATE "CopyRows" SET "Doc" = %L, "JDoc" = %L, "Outer" = %L, "Maybe" = %L WHERE "Id" = %s', "Doc", "JDoc", "Outer", "Maybe", "Id") AS "Value" FROM "CopyRows" """)
                                            .ToListAsync();
             return fixture;
         }
@@ -173,7 +177,8 @@ public sealed partial class FiniteFloatOperandParityTests
         Id    = id,
         Doc   = Body(id),
         JDoc  = Body(id),
-        Outer = new CopyOuter { Inner = Body(id + 10) }
+        Outer = new CopyOuter { Inner = Body(id + 10) },
+        Maybe = Body(id + 20)
     };
 
     private static CopyBody Body(int id) => new()
@@ -197,6 +202,9 @@ public sealed partial class FiniteFloatOperandParityTests
         public CopyBody Doc { get; set; } = new();
         public CopyBody JDoc { get; set; } = new();
         public CopyOuter Outer { get; set; } = new();
+
+        /// <summary>A JSON column that may be null: Npgsql writes a part copied from it with <c>jsonb_set_lax</c>.</summary>
+        public CopyBody? Maybe { get; set; }
     }
 
     public sealed class CopyOuter
@@ -250,6 +258,7 @@ public sealed partial class FiniteFloatOperandParityTests
             rows.ComplexProperty(r => r.Doc, doc => { doc.ToJson(); Body(doc); });
             rows.ComplexProperty(r => r.JDoc, doc => { doc.ToJson().HasColumnType("json"); Body(doc); });
             rows.ComplexProperty(r => r.Outer, outer => { outer.ToJson(); outer.ComplexProperty(o => o.Inner, Body); });
+            rows.ComplexProperty(r => r.Maybe, maybe => { maybe.ToJson(); Body(maybe); });
 
             // The nested complex property and its range are renamed in JSON, so a path made from the CLR names misses them.
             static void Body(Microsoft.EntityFrameworkCore.Metadata.Builders.ComplexPropertyBuilder<CopyBody> body)
