@@ -866,7 +866,8 @@ takes a last `_` arm
 Some queries return different rows, and the compiler can't show you where, so check these:
 
 - **With `Npgsql.DisableDateTimeInfinityConversions` set, `SaveChanges` refuses a date range that ends
-  on the last day.** The row was saved and never loaded again
+  on the last day, and `ExecuteUpdate` one that ends on it or starts after it.** The row was saved and
+  never loaded again
   ([details](#end-date-ranges-before-the-last-day-when-infinity-conversions-are-off)).
 
 - **EF Core: `ExecuteUpdate` refuses a value that can be `null` for a required range inside a JSON
@@ -967,7 +968,8 @@ release already made:
   [`RangeAgg` and `RangeIntersectAgg`](#recompile-calls-to-rangeagg-and-rangeintersectagg-over-ranges),
   [`IRangeFactory`](#if-you-implement-irangefactory-yourself) and
   [a switch that also handles `null`](#remove-the-last-arm-of-a-switch-that-also-handles-null).
-- **A date range that ends on the last day,** when infinity conversions are off
+- **A date range that ends on the last day or starts after it,** when infinity conversions are off,
+  and the statements that rewrite rows 10.x stored that way
   ([details](#end-date-ranges-before-the-last-day-when-infinity-conversions-are-off)).
 - **Partly new: a nullable column or property that `ExecuteUpdate` copies into a range inside a JSON
   column.** 10.7.0 rejects only a `null` behind a condition
@@ -1102,13 +1104,79 @@ await db.Bookings.Where(b => b.Id == id)
 column and anywhere else in the setter, such as behind a condition (`r => r.Id > 0 ? period : r.Period`)
 or in `r => r.Blocked.Union(period)`. A value it computes in SQL from other columns, such as
 `DateRange.CreateFinite(b.From, b.To, true, true)`, is tested when the statement runs. If it ends on
-the last day, the statement fails (`PostgresException`, `22P02`) and the row stays as it was.
+the last day, the statement fails (`PostgresException`, `22P02`) and the row stays as it was. So does a
+range it computes that starts after the last day. With `b.Last` holding 9999-12-31, both of these
+store `[10000-01-01,)` in 10.x and in the 11.0.0 previews, and fail in 11.0.0:
 
-PostgreSQL stores that range as ending before 10000-01-01, a date no .NET date type holds, so the row
+```csharp
+await db.Bookings.ExecuteUpdateAsync(s => s.SetProperty(b => b.Period, b => DateRange.CreateUnboundedEnd(b.Last, false)));
+await db.Bookings.ExecuteUpdateAsync(s => s.SetProperty(b => b.Blocked, b => b.Blocked.Except(DateRange.CreateFinite(start, b.Last, true, true))));
+```
+
+In memory, the first is empty, and the second is what `Blocked` holds before `start`.
+
+PostgreSQL stores such a range past 9999-12-31, and no .NET date type holds a later date, so the row
 was saved and every read of it threw. End the range exclusively on the last day,
 `DateRange.CreateFinite(start, DateOnly.MaxValue, endInclusive: false)`, or leave its end open,
-`DateRange.CreateUnboundedEnd(start)`. A row already stored that way still doesn't load. Find it with
-`SELECT … WHERE upper("Period") = '10000-01-01'` and rewrite it with an open end.
+`DateRange.CreateUnboundedEnd(start)`.
+
+A row already stored that way still doesn't load. This statement rewrites a `daterange` column. It keeps
+what lies before the last day, gives a range that holds the last day an open end, and drops what lies
+after it:
+
+```sql
+UPDATE bookings
+SET period = period * '(,9999-12-31)'::daterange
+    + CASE WHEN period @> '9999-12-31'::date THEN '[9999-12-31,)'::daterange ELSE 'empty' END
+WHERE upper(period) > '9999-12-31' OR (period && '(9999-12-31,)'::daterange AND NOT period @> '9999-12-31'::date);
+```
+
+- **Run it for every `daterange` column that holds a `DateRange`, `LocalDateRange` or
+  `YearMonthRange`.** Replace `bookings` and `period` with your table and column.
+- **Check first whether you have such rows.** Run the statement's `WHERE` clause in a
+  `SELECT count(*)`. It is the test `ExecuteUpdate` now makes, so it finds every row that holds a
+  date past the last day. It also finds a range bounded at `infinity`, such as
+  `[2026-01-01,infinity)`, which doesn't load either while the conversions are off. The statement
+  rewrites that one the same way, to `[2026-01-01,)`.
+- **What you get is what memory had, or the open end.** `[10000-01-01,)` becomes `empty`, and
+  `[2026-01-01,10000-01-01)`, stored for `[2026-01-01,9999-12-31]`, becomes `[2026-01-01,)`.
+
+A range set column takes the same statement with multirange literals:
+
+```sql
+UPDATE bookings
+SET blocked = blocked * '{(,9999-12-31)}'::datemultirange
+    + CASE WHEN blocked @> '9999-12-31'::date THEN '{[9999-12-31,)}'::datemultirange ELSE '{}' END
+WHERE upper(blocked) > '9999-12-31' OR (blocked && '(9999-12-31,)'::daterange AND NOT blocked @> '9999-12-31'::date);
+```
+
+`{[2026-01-01,2026-01-08),[10000-01-01,)}` becomes `{[2026-01-01,2026-01-08)}`, which is what memory had.
+
+A range or range set inside a JSON column was stored the same way. These rewrite the property
+`Period` and the property `Blocked` of the JSON column `doc`:
+
+```sql
+UPDATE bookings
+SET doc = jsonb_set(doc, '{Period}', to_jsonb(((doc #>> '{Period}')::daterange * '(,9999-12-31)'::daterange
+    + CASE WHEN (doc #>> '{Period}')::daterange @> '9999-12-31'::date THEN '[9999-12-31,)'::daterange ELSE 'empty' END)::text))
+WHERE upper((doc #>> '{Period}')::daterange) > '9999-12-31'
+   OR ((doc #>> '{Period}')::daterange && '(9999-12-31,)'::daterange AND NOT (doc #>> '{Period}')::daterange @> '9999-12-31'::date);
+```
+
+```sql
+UPDATE bookings
+SET doc = jsonb_set(doc, '{Blocked}', to_jsonb(((doc #>> '{Blocked}')::datemultirange * '{(,9999-12-31)}'::datemultirange
+    + CASE WHEN (doc #>> '{Blocked}')::datemultirange @> '9999-12-31'::date THEN '{[9999-12-31,)}'::datemultirange ELSE '{}' END)::text))
+WHERE upper((doc #>> '{Blocked}')::datemultirange) > '9999-12-31'
+   OR ((doc #>> '{Blocked}')::datemultirange && '(9999-12-31,)'::daterange AND NOT (doc #>> '{Blocked}')::datemultirange @> '9999-12-31'::date);
+```
+
+- **Run them for every `DateRange`, `LocalDateRange`, `DateRangeSet` and `LocalDateRangeSet` property
+  of every JSON column.** A `YearMonthRange` inside a document is written as months, such as
+  `[2026-01,2026-03]`, which isn't a `daterange`, and no write puts one past the last day. Replace `bookings`,
+  `doc`, `Period` and `Blocked` with your table, column and property. For a nested property, write
+  its path, such as `'{Stay,Period}'`, in every place.
+- **A document without the property, or with `null` there, is left alone.**
 
 ### Check `ExecuteUpdate` setters that can write `null` into a range inside a JSON column
 
