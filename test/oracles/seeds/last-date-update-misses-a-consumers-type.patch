@@ -3,11 +3,11 @@ Oracles: LastDateRefusalTests
 Fails: AConsumersTypeStoredAsADateRange_IsTestedWhereExecuteUpdateWritesIt: Copy = the other row's Span: ran
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-index 44bd9263..31fca2bb 100644
+index 81ea8425..084248ad 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-@@ -217,7 +217,7 @@ internal static class LastDateUpdateRefusal
-     /// </summary>
+@@ -299,7 +299,7 @@ internal static class LastDateUpdateRefusal
+     /// </remarks>
      private static Type? HeldDateElement(SqlExpression value)
      {
 -        var held = value.TypeMapping is { } mapping ? mapping.Converter?.ProviderClrType ?? mapping.ClrType : value.Type;

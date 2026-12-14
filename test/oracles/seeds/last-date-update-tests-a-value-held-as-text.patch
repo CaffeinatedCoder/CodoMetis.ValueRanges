@@ -3,16 +3,16 @@ Oracles: LastDateRefusalTests
 Fails: ARangeHeldAsText_IsWrittenAsItIs_AndOneHeldAsADateRangeThroughAConverterIsTested: 42883: operator does not exist: text > date
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-index 44bd9263..616392de 100644
+index 81ea8425..a9dc8ee6 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-@@ -225,7 +225,8 @@ internal static class LastDateUpdateRefusal
+@@ -304,7 +304,8 @@ internal static class LastDateUpdateRefusal
+ 
+         if (RangeTypeRegistry.TryGetByClrType(held, out var definition, out _)) return definition.ElementClrType;
+         if (NpgsqlRangeElement(held) is { } single) return single;
+-        if (value.TypeMapping is not (NpgsqlMultirangeTypeMapping or INpgsqlRangeTypeMapping)) return null;
++        if (value.TypeMapping is not (NpgsqlMultirangeTypeMapping or INpgsqlRangeTypeMapping))
++            return RangeTypeRegistry.TryGetByClrType(value.Type, out var own, out _) ? own.ElementClrType : null;
  
          var listed = held.IsArray ? held.GetElementType()
                     : held.GetInterfaces().Append(held).FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEnumerable<>))?.GetGenericArguments()[0];
--        return listed is null ? null : NpgsqlRangeElement(listed);
-+        return listed is not null && NpgsqlRangeElement(listed) is { } element ? element
-+             : RangeTypeRegistry.TryGetByClrType(value.Type, out var own, out _) ? own.ElementClrType : null;
- 
-         static Type? NpgsqlRangeElement(Type type)
-             => type.IsGenericType && type.GetGenericTypeDefinition() == typeof(NpgsqlTypes.NpgsqlRange<>) ? type.GetGenericArguments()[0] : null;
