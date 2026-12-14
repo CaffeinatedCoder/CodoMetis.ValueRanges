@@ -175,13 +175,17 @@ first), so a silent fix has no major to wait for on the LTS line. After 10.0.0 i
 on every supported line, never a patch, and that minor says so:
 
 - **Its changelog entry opens with `### Changed answers`**, one row per changed answer, each
-  linking its issue and its section of [docs/migration.md](docs/migration.md).
+  linking its issue and its section of [docs/migration.md](docs/migration.md) on this line:
+  `blob/release/10.x/docs/migration.md#…` in the fragment, which the release step pins to
+  `blob/vX.Y.Z/…` when it dates the version (#878). `main`'s guide describes 11.0.0, so a 10.x row
+  never links it; a fragment cherry-picked from `main` changes that link on the port. 10.1.0 to
+  10.7.0 linked `blob/main/` and shipped that way.
 - **docs/migration.md** gets a `## Changed answers in x.y.0` section for that minor, saying how to
   find the calls whose answer changed.
 
 10.0.0 is the last release under the old rule, and `main` keeps it until its tag: a silent fix is
 listed under Breaking in the major, and no 9.x minor carries one. `ChangelogConventionTests` holds the form: `Changed answers`
-appears only in a minor, each row links an issue and an existing migration heading, and after
+appears only in a minor, each row links an issue and an existing heading of this line's migration guide, and after
 10.0.0 a change that says it used to produce a value ("where it returned …") must sit there. That
 test reads the wording, not the label. The label half is `.github/scripts/pr-hygiene.sh`: a PR
 labelled `silent` into a minor fails until its closing issue has a row there, a fragment with
@@ -202,7 +206,9 @@ labelled `silent` into a minor fails until its closing issue has a row there, a 
   `dotnet run tools/changelog.cs release yyyy-mm-dd` with the tag's date. It joins every fragment in
   `changes/` into the `Version` section of the root changelog and of each package it names, writes
   the introduction a minor's changed answers need and "No change in this package." for a package
-  with nothing, dates the five headings and deletes the fragments. Read the result, write a major's
+  with nothing, dates the five headings, pins every `blob/release/10.x/` link of the version to
+  `blob/vX.Y.Z/` (the tag is cut from this commit, so the link names the text it shipped with) and
+  deletes the fragments. Read the result, write a major's
   introduction line by hand if it needs one, and commit. `dotnet run tools/changelog.cs preview`
   prints the joined sections without writing them. `ChangelogFragmentTests` fails when a dated
   version still has fragments.
