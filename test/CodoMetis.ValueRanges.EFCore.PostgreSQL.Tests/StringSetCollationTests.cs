@@ -116,6 +116,55 @@ public sealed class StringSetCollationTests
         StringAssert.Contains(context.Posts.Where(p => p.Tags.Contains(p.Plain)).ToQueryString(), "@> ARRAY[p.\"Plain\"]");
     }
 
+    [TestMethod]
+    public void AnElementReadFromAList_TakesItsCollationWithIt()
+    {
+        // A list written in the query is a VALUES source. The guard read the collation of a derived table's columns
+        // only, so the list's values compared under their own collation without a word (#829). (EF Core does not
+        // translate a question over an array column that has a collation, so that source cannot be shown here.)
+        using var context = new CollationContext(model =>
+        {
+            model.Entity<Post>().Property(p => p.Owner).UseCollation("case_insensitive");
+            model.Entity<Post>().Property(p => p.OwnerNames).UseCollation("case_insensitive");
+        });
+
+        foreach (var (what, query) in new (string, Func<IQueryable<Post>>)[]
+                 {
+                     ("a list of one", () => context.Posts.Where(p => new[] { p.Owner }.Any(n => p.Tags.Contains(n)))),
+                     ("a list of two", () => context.Posts.Where(p => new[] { p.Plain, p.Owner }.Any(n => p.Tags.Contains(n)))),
+                     ("a computed row", () => context.Posts.Where(p => new[] { p.Plain, p.Owner + "x" }.Any(n => p.Tags.Contains(n)))),
+                     ("All", () => context.Posts.Where(p => new[] { p.Owner, "q" }.All(n => !p.Tags.Contains(n)))),
+                     ("Count", () => context.Posts.Where(p => new[] { p.Owner, "q" }.Count(n => p.Tags.Contains(n)) > 0)),
+                     ("Remove", () => context.Posts.Where(p => new[] { p.Owner, "q" }.Any(n => p.Tags.Remove(n).Count == 1))),
+                     // One value picked from the list by a subquery: the comparison is judged before its operands
+                     // are walked, so the list has to be read first.
+                     ("First of an ordered list", () => context.Posts.Where(p => p.Tags.Contains(new[] { p.Owner, "q" }.OrderBy(n => n).First()))),
+                     ("Max of a list", () => context.Posts.Where(p => p.Tags.Contains(new[] { p.Owner, "q" }.Max()!))),
+                     // An element of a collated array column.
+                     ("an element of a collated array", () => context.Posts.Where(p => p.Tags.Contains(p.OwnerNames[0]))),
+                     ("an element of a collated array, computed index", () => context.Posts.Where(p => p.Tags.Contains(p.OwnerNames[p.Id % 2])))
+                 })
+        {
+            var e = Assert.ThrowsExactly<InvalidOperationException>(() => query().ToQueryString(), what);
+            StringAssert.Contains(e.Message, "'case_insensitive'", what);
+        }
+
+        // Sources whose values compare bytes run as before: uncollated columns and constants, an uncollated array
+        // column, the elements of a JSON array, and a collated value given "C" in the list.
+        static string Sql(IQueryable<Post> query) => string.Join(' ', query.ToQueryString().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
+        StringAssert.Contains(Sql(context.Posts.Where(p => new[] { p.Plain, "q" }.Any(n => p.Tags.Contains(n)))),
+                              """FROM (VALUES (p."Plain"), ('q')) AS v("Value") WHERE p."Tags" @> ARRAY[v."Value"]::text[]""");
+        StringAssert.Contains(Sql(context.Posts.Where(p => p.Aliases.Any(n => p.Tags.Contains(n)))),
+                              """FROM unnest(p."Aliases") AS a(value) WHERE p."Tags" @> ARRAY[a.value]::text[]""");
+        StringAssert.Contains(Sql(context.Posts.Where(p => p.Doc.Names.Any(n => p.Tags.Contains(n)))),
+                              """FROM jsonb_array_elements_text(p."Doc" -> 'Names') WITH ORDINALITY AS n(element) WHERE p."Tags" @> ARRAY[n.element]::text[]""");
+        StringAssert.Contains(Sql(context.Posts.Where(p => p.Tags.Contains(new[] { p.Plain, "q" }.OrderBy(n => n).First()))), "FROM (VALUES (p.\"Plain\"), ('q')) AS v(\"Value\")");
+        StringAssert.Contains(Sql(context.Posts.Where(p => p.Tags.Contains(p.Aliases[0]))), "p.\"Tags\" @> ARRAY[p.\"Aliases\"[1]]::text[]");
+        StringAssert.Contains(Sql(context.Posts.Where(p => new[] { EF.Functions.Collate(p.Owner, "C") }.Any(n => p.Tags.Contains(n)))),
+                              """FROM (VALUES (p."Owner" COLLATE "C")) AS v("Value")""");
+    }
+
     public sealed class Post
     {
         public int Id { get; set; }
@@ -129,11 +178,17 @@ public sealed class StringSetCollationTests
         public StringSet<TestKey> Keys { get; set; } = StringSet<TestKey>.Empty;
 
         public PostDoc Doc { get; set; } = new();
+
+        public string[] Aliases { get; set; } = [];
+
+        public string[] OwnerNames { get; set; } = [];
     }
 
     public sealed class PostDoc
     {
         public StringSet Labels { get; set; } = StringSet.Empty;
+
+        public List<string> Names { get; set; } = [];
     }
 
     private sealed class CollationContext(Action<ModelBuilder> configure) : DbContext

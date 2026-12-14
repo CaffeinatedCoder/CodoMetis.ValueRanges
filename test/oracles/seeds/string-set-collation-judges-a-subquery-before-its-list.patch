@@ -1,0 +1,18 @@
+Seed: a scalar subquery over a list is asked for its column's collation before the list's columns are read, so a string set compared with a collated value picked from a list by First or Max runs under that collation
+Oracles: StringSetCollationTests
+Fails: AnElementReadFromAList_TakesItsCollationWithIt: First of an ordered list: no exception
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+index 4a657ab4..3b4436f1 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+@@ -443,8 +443,7 @@ internal static class ValueSetSqlGuard
+         /// </summary>
+         private (string Name, bool Explicit)? Collation(SelectExpression subquery, SqlExpression projected)
+         {
+-            if (_read.Add(subquery))
+-                foreach (var table in subquery.Tables) Table(table);
++            _read.Add(subquery);
+             return Collation(projected);
+         }
+ 

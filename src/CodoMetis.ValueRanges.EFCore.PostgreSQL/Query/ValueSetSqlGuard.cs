@@ -190,6 +190,12 @@ internal static class ValueSetSqlGuard
         /// <summary>Subquery and set-operation columns that project a collated string, by table alias and column name.</summary>
         private readonly Dictionary<(string Table, string Column), (string Name, bool Explicit)> _collatedColumns = [];
 
+        /// <summary>
+        /// The collation every text column of a row source takes from the source's own text inputs, by alias: a
+        /// table-valued function's result is collated as its arguments are, as a scalar function's is (#829).
+        /// </summary>
+        private readonly Dictionary<string, (string Name, bool Explicit)> _collatedSources = [];
+
         public void Root(Expression expression)
         {
             switch (expression)
@@ -258,9 +264,25 @@ internal static class ValueSetSqlGuard
                 case TableExpression or FromSqlExpression:
                     break;
 
-                default:
-                    // Table-valued functions (unnest, …), VALUES and provider-specific sources.
+                // A list written in the query, new[] { g.Owner, g.Login }: each column takes its collation from the
+                // rows' expressions, as a derived table's does from its projection (#829). A list sent as one
+                // parameter has no rows to read, and a parameter has the default collation.
+                case ValuesExpression values:
                     foreach (var child in ChildCollector.Of(table)) Visit(child);
+                    if (values is { Alias: { } alias, RowValues: { } rows })
+                        for (var i = 0; i < values.ColumnNames.Count; i++)
+                            if (Collation(rows.Where(row => i < row.Values.Count).Select(row => row.Values[i])) is { } collation)
+                                _collatedColumns[(alias, values.ColumnNames[i])] = collation;
+                    break;
+
+                default:
+                    // Table-valued functions and provider-specific sources: their text columns take the collation
+                    // of their text inputs, unnest(array) and string_to_table(g."Owner", ','), and the default where
+                    // they have none, jsonb_array_elements_text(document).
+                    var inputs = ChildCollector.Of(table).ToList();
+                    foreach (var child in inputs) Visit(child);
+                    if (table.Alias is { } source && Collation(inputs.OfType<SqlExpression>().Where(Collatable)) is { } taken)
+                        _collatedSources[source] = taken;
                     break;
             }
         }
@@ -402,14 +424,32 @@ internal static class ValueSetSqlGuard
             CollateExpression collate  => (collate.Collation, true),
             ColumnExpression column    => ColumnCollation(column),
             CaseExpression conditional => Collation([.. conditional.WhenClauses.Select(clause => clause.Result), conditional.ElseResult]),
-            ScalarSubqueryExpression { Subquery.Projection: [var only] } => Collation(only.Expression),
+            ScalarSubqueryExpression { Subquery: { Projection: [var only] } subquery } => Collation(subquery, only.Expression),
             PgNewArrayExpression array => Collation(array.Expressions),
             _ when !Collatable(expression) => null,
             SqlFunctionExpression { Arguments: { } arguments } => Collation(arguments.Where(Collatable)),
             SqlBinaryExpression binary => Collation(new[] { binary.Left, binary.Right }.Where(Collatable)),
             SqlUnaryExpression { OperatorType: ExpressionType.Convert } convert when Collatable(convert.Operand) => Collation(convert.Operand),
-            _ => null
+            // Any other text node, an array's element or slice among them: what its text inputs carry, as for a
+            // function. A node kind without an arm here was taken for uncollated (#829).
+            _ => Collation(ChildCollector.Of(expression).OfType<SqlExpression>().Where(Collatable))
         };
+
+        /// <summary>
+        /// The collation of <paramref name="projected"/>, a column of <paramref name="subquery"/>, after the subquery's
+        /// row sources have been read. A comparison is judged before its operands are walked, so a scalar subquery
+        /// over a list, <c>(SELECT v."Value" FROM (VALUES …) AS v ORDER BY … LIMIT 1)</c>, was asked for its column's
+        /// collation before the list's columns were known (#829).
+        /// </summary>
+        private (string Name, bool Explicit)? Collation(SelectExpression subquery, SqlExpression projected)
+        {
+            if (_read.Add(subquery))
+                foreach (var table in subquery.Tables) Table(table);
+            return Collation(projected);
+        }
+
+        /// <summary>The subqueries whose row sources were read ahead of the walk, by reference.</summary>
+        private readonly HashSet<SelectExpression> _read = new(ReferenceEqualityComparer.Instance);
 
         private (string Name, bool Explicit)? ColumnCollation(ColumnExpression column)
         {
@@ -420,6 +460,7 @@ internal static class ValueSetSqlGuard
 
             return mapped is not null ? (mapped, false)
                  : _collatedColumns.TryGetValue((column.TableAlias, column.Name), out var derived) ? derived
+                 : Collatable(column) && _collatedSources.TryGetValue(column.TableAlias, out var source) ? source
                  : null;
         }
 
