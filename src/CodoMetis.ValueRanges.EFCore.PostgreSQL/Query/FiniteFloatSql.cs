@@ -185,10 +185,47 @@ internal static class FiniteFloatSql
     /// The test around a computed operand. An element of a wrapper arity (<c>Float64Set&lt;T&gt;</c>) keeps its own
     /// type and mapping in the branch that raises, so both branches of the <c>CASE</c> are one type.
     /// </summary>
+    /// <remarks>
+    /// The test reads the value as a number, so it goes by what the operand's mapping holds, not by its CLR type: a
+    /// <c>double</c> property with a value converter to text holds a string, and <c>abs</c> does not take
+    /// <c>character varying</c> (#850). A string is cast to the float type first, and the cast value is the operand,
+    /// as the operator would cast it; a number is tested as it is; anything else is left as it is. Not by the store
+    /// type's name: Npgsql keeps the name a column declares, so a <c>double</c> stored as <c>float</c>,
+    /// <c>float(53)</c> or a domain over <c>double precision</c> holds a number under a name no list foresees.
+    /// </remarks>
     private static SqlExpression Tested(SqlExpression operand, RelationalTypeMapping plain, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
-        => sql.Case(
+    {
+        switch (Holds(operand.TypeMapping))
+        {
+            case Kind.Text:  operand = sql.Convert(operand, plain.ClrType, plain); break;
+            case Kind.Other: return operand;
+        }
+
+        return sql.Case(
             [new CaseWhenClause(NotFinite(operand, plain, sql), Raise(FiniteFloat.OperandsAre(plain.ClrType), operand, plain, sql, typeMappingSource))],
             operand);
+    }
+
+    private enum Kind { Number, Text, Other }
+
+    /// <summary>
+    /// What a mapping holds in the database, by the CLR type its converter writes or its own: an operand without a
+    /// mapping is taken for a number.
+    /// </summary>
+    private static Kind Holds(RelationalTypeMapping? mapping)
+    {
+        if (mapping is null) return Kind.Number;
+        var held = mapping.Converter?.ProviderClrType ?? mapping.ClrType;
+        held = Nullable.GetUnderlyingType(held) ?? held;
+        if (held == typeof(string)) return Kind.Text;
+        return Numbers.Contains(held) ? Kind.Number : Kind.Other;
+    }
+
+    private static readonly HashSet<Type> Numbers =
+    [
+        typeof(double), typeof(float), typeof(decimal), typeof(long), typeof(int), typeof(short),
+        typeof(sbyte), typeof(byte), typeof(ulong), typeof(uint), typeof(ushort)
+    ];
 
     /// <summary>
     /// <paramref name="expression"/> with every value an <c>UPDATE</c> writes into a float range, range set or set
@@ -230,8 +267,12 @@ internal static class FiniteFloatSql
         var text = typeMappingSource.FindMapping(typeof(string), "text")!;
         SqlExpression Text(SqlExpression of) => sql.Convert(of, typeof(string), text);
 
+        // Only a value held as the family's own range, multirange or array type is a float range, range set or set in
+        // SQL. A property with a value converter to text holds text there, which lower, upper and && do not take (#850).
         SqlExpression? holdsOne = null;
-        if (RangeTypeRegistry.TryGetByClrType(value.Type, out var ranges, out var isSet) && Plain(ranges.ElementStoreType, typeMappingSource) is { } bound)
+        if (RangeTypeRegistry.TryGetByClrType(value.Type, out var ranges, out var isSet)
+         && HeldAs(value, isSet ? ranges.MultirangeStoreType : ranges.RangeStoreType)
+         && Plain(ranges.ElementStoreType, typeMappingSource) is { } bound)
         {
             // A range: both bounds; lower and upper are NULL for an absent side and for the empty range. A range
             // set: its text, because lower and upper are its outer bounds only, and a finite float never prints
@@ -247,7 +288,9 @@ internal static class FiniteFloatSql
             SqlExpression Bound(string of)
                 => sql.Function(of, [value], nullable: true, argumentsPropagateNullability: [true], bound.ClrType, bound);
         }
-        else if (SetTypeRegistry.TryGetByClrType(value.Type, out var sets) && Plain(sets.ElementStoreType, typeMappingSource) is not null)
+        else if (SetTypeRegistry.TryGetByClrType(value.Type, out var sets)
+              && HeldAs(value, sets.ArrayStoreType)
+              && Plain(sets.ElementStoreType, typeMappingSource) is not null)
         {
             // An array: no element in common with the three values.
             holdsOne = sql.Function(
@@ -262,6 +305,10 @@ internal static class FiniteFloatSql
             sql.Constant($"{value.Type.Name} holds finite numbers only; ExecuteUpdate would store ", text), Text(value), text);
         return sql.Case([new CaseWhenClause(holdsOne, sql.Convert(message, value.Type, value.TypeMapping))], value);
     }
+
+    /// <summary>Whether <paramref name="value"/> is held as <paramref name="storeType"/>; one without a mapping is taken to be.</summary>
+    internal static bool HeldAs(SqlExpression value, string storeType)
+        => value.TypeMapping?.StoreType is not { } held || string.Equals(held, storeType, StringComparison.OrdinalIgnoreCase);
 
     /// <summary><c>abs(x) &gt;= 'Infinity'</c>: true for both infinities and for <c>NaN</c>, which sorts above them.</summary>
     private static SqlExpression NotFinite(SqlExpression value, RelationalTypeMapping plain, ISqlExpressionFactory sql)

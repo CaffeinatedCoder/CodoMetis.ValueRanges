@@ -1475,6 +1475,21 @@
     ]
   },
   {
+    "id": "E99-float-value-stored-through-a-converter-is-tested-by-its-store-type",
+    "source": "docs/efcore.md#float64range-and-the-custom-float8range-type",
+    "quote": "A range or set that a value converter stores as text isn't a float range in the database, so it is written as it is.",
+    "claim": "ExecuteUpdate copying a Float64Range or Float64Set held as text through a value converter, and a conditional of a parameter and such a column, runs and writes what memory writes; a Float64Range held as float8range through a converter of its own is tested and raises 22P02 'finite numbers only' on a stored NaN; a double element held as text or as numeric through a converter, chosen by a conditional, answers as memory over finite data and raises 22P02 on a stored NaN, the text one cast to double precision first; a double declared float, float(53) or as a domain over double precision, alone behind arithmetic or as the first branch of a conditional, raises 22P02 on a stored NaN as SELECT and ExecuteDelete.",
+    "oracle": "claim",
+    "surfaces": [
+      "Float64Range.CreateFinite",
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "FiniteFloatOperandParityTests",
+      "StatementGuardParityTests"
+    ]
+  },
+  {
     "id": "E99-json-document-era-form-before-year-1",
     "source": "docs/efcore.md#put-a-range-or-set-inside-a-json-column",
     "quote": "PostgreSQL's era form, `\"[0006-03-01 BC,2026-01-01]\"` — the cast reads it, and the ISO form fails it",
