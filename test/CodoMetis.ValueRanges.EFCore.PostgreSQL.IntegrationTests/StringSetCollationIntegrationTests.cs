@@ -136,6 +136,9 @@ public sealed class StringSetCollationIntegrationTests
             await Rejected(() => context.Groups.AnyAsync(g => new[] { g.Owner, "q" }.Count(n => g.Members.Contains(n)) > 0), "Count(Contains)");
             await Rejected(() => context.Groups.AnyAsync(g => new[] { g.Owner, "q" }.Any(n => g.Members.Remove(n).Count == 1)), "Any(Remove.Count)");
             await Rejected(() => context.Groups.AnyAsync(g => new[] { g.Owner, "q" }.Any(n => g.Members.Add(n).Count == 2)), "Any(Add.Count)");
+            // One value picked from the list by a scalar subquery.
+            await Rejected(() => context.Groups.AnyAsync(g => g.Members.Contains(new[] { g.Owner, "q" }.OrderBy(n => n).First())), "Contains(First of an ordered list)");
+            await Rejected(() => context.Groups.AnyAsync(g => g.Members.Contains(new[] { g.Owner, "q" }.Max()!)), "Contains(Max of a list)");
 
             // The same lists of values that compare bytes answer as memory does: a column collated "C", a constant,
             // a captured list, and a collated value given "C" in the list.
@@ -150,6 +153,9 @@ public sealed class StringSetCollationIntegrationTests
             Assert.AreEqual(new[] { "a" }.Any(stored.Contains),
                             await context.Groups.AnyAsync(g => new[] { EF.Functions.Collate(g.Owner, "C") }.Any(n => g.Members.Contains(n))),
                             "Owner collated C in the list");
+            Assert.AreEqual(stored.Contains(new[] { "a", "q" }.Order(StringComparer.Ordinal).First()),
+                            await context.Groups.AnyAsync(g => g.Members.Contains(new[] { g.Login, "q" }.OrderBy(n => n).First())),
+                            "Contains(First of an ordered list of byte-order values)");
             // A captured list compared with the collated column itself, and then with the set: the list's value
             // has the default collation, and the comparison with Owner is not the set's.
             Assert.IsFalse(await context.Groups.AnyAsync(g => names.Any(n => n == g.Login && g.Members.Contains(n))), "a captured value that equals Login");

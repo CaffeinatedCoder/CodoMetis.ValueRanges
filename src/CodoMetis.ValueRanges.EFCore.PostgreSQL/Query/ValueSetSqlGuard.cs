@@ -424,14 +424,32 @@ internal static class ValueSetSqlGuard
             CollateExpression collate  => (collate.Collation, true),
             ColumnExpression column    => ColumnCollation(column),
             CaseExpression conditional => Collation([.. conditional.WhenClauses.Select(clause => clause.Result), conditional.ElseResult]),
-            ScalarSubqueryExpression { Subquery.Projection: [var only] } => Collation(only.Expression),
+            ScalarSubqueryExpression { Subquery: { Projection: [var only] } subquery } => Collation(subquery, only.Expression),
             PgNewArrayExpression array => Collation(array.Expressions),
             _ when !Collatable(expression) => null,
             SqlFunctionExpression { Arguments: { } arguments } => Collation(arguments.Where(Collatable)),
             SqlBinaryExpression binary => Collation(new[] { binary.Left, binary.Right }.Where(Collatable)),
             SqlUnaryExpression { OperatorType: ExpressionType.Convert } convert when Collatable(convert.Operand) => Collation(convert.Operand),
-            _ => null
+            // Any other text node, an array's element or slice among them: what its text inputs carry, as for a
+            // function. A node kind without an arm here was taken for uncollated (#829).
+            _ => Collation(ChildCollector.Of(expression).OfType<SqlExpression>().Where(Collatable))
         };
+
+        /// <summary>
+        /// The collation of <paramref name="projected"/>, a column of <paramref name="subquery"/>, after the subquery's
+        /// row sources have been read. A comparison is judged before its operands are walked, so a scalar subquery
+        /// over a list, <c>(SELECT v."Value" FROM (VALUES …) AS v ORDER BY … LIMIT 1)</c>, was asked for its column's
+        /// collation before the list's columns were known (#829).
+        /// </summary>
+        private (string Name, bool Explicit)? Collation(SelectExpression subquery, SqlExpression projected)
+        {
+            if (_read.Add(subquery))
+                foreach (var table in subquery.Tables) Table(table);
+            return Collation(projected);
+        }
+
+        /// <summary>The subqueries whose row sources were read ahead of the walk, by reference.</summary>
+        private readonly HashSet<SelectExpression> _read = new(ReferenceEqualityComparer.Instance);
 
         private (string Name, bool Explicit)? ColumnCollation(ColumnExpression column)
         {
