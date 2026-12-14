@@ -16,58 +16,114 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// tracker, so without this the row was written without an error and never loaded again.
 /// </para>
 /// <para>
-/// A constant or a bound parameter the setter writes is checked before the statement runs: the setter's whole
-/// value, a result of a <c>CASE</c> or an argument of <c>COALESCE</c>, and the value a setter of a property inside
-/// a JSON column hands to <c>to_jsonb</c> (#731). <c>to_jsonb</c> renders the range as the server canonicalized it,
-/// so the document holds <c>10000-01-01</c> as the column would; <c>SaveChanges</c> writes the library's own
-/// literal into a document and is not refused there. For a parameter the value is read, so the statement is not
-/// cached and each execution checks its own value. A value compared in a condition is not written and is not
-/// checked. A setter computed in SQL, such as a range built from other columns, cannot be checked before it runs.
+/// <b>Before the statement runs</b>, every range constant and range parameter in a setter's value is checked,
+/// wherever it stands: the setter's whole value, a result of a <c>CASE</c>, an argument of a function or an
+/// operator (<c>r.Days.Union(range)</c>), a subquery's projection, and the value a setter of a property inside a JSON
+/// column hands to <c>to_jsonb</c> (#731). The setter is visited as a whole (#828): it was a list of the node kinds
+/// such a value may sit under, and a kind that was not on it was let through unread. Only a predicate is left out,
+/// a <c>CASE</c> condition or a subquery's <c>WHERE</c>: what leaves it is a boolean, so a range compared there is
+/// not written. For a parameter the value is read, so the statement is not cached and each execution checks its
+/// own value.
+/// </para>
+/// <para>
+/// <b>When the statement runs</b>, the value written into a date range or range set column is tested once more,
+/// <c>CASE WHEN upper(v) &gt; '9999-12-31' THEN (message || v)::daterange ELSE v END</c>: a range built in SQL
+/// from other columns holds no constant to read, and PostgreSQL has canonicalized it by then, so an inclusive
+/// last day shows as an upper bound past it. The cast fails (<c>22P02</c>) and carries the message. The same test
+/// goes around the range a setter of a property inside a JSON column hands to <c>to_jsonb</c>, which would render
+/// <c>10000-01-01</c> into the document.
+/// </para>
+/// <para>
+/// <c>to_jsonb</c> renders the range as the server canonicalized it, so the document holds <c>10000-01-01</c> as
+/// the column would; <c>SaveChanges</c> writes the library's own literal into a document and is not refused there.
 /// With the conversions on nothing registers a check, and this does nothing.
 /// </para>
 /// </remarks>
 internal static class LastDateUpdateRefusal
 {
-    /// <summary><paramref name="expression"/> as it is, after refusing a setter that writes an unreadable range.</summary>
+    /// <summary>
+    /// <paramref name="expression"/> after refusing a setter that holds an unreadable range, with every value it
+    /// writes into a date range or range set column raising where it would end past the last day.
+    /// </summary>
     public static Expression Check(Expression expression, ParametersCacheDecorator parameters)
     {
         if (!LastDateRefusal.Any || expression is not UpdateExpression update)
             return expression;
 
+        var written = new Written(parameters);
         foreach (var setter in update.ColumnValueSetters)
-            Written(setter.Value, parameters);
+            written.Visit(setter.Value);
 
-        return expression;
+        var serialized = new Serialized();
+        var setters = update.ColumnValueSetters
+                            .Select(setter => setter.Value is { } value ? setter with { Value = Tested((SqlExpression)serialized.Visit(value)) } : setter)
+                            .ToList();
+        return setters.SequenceEqual(update.ColumnValueSetters) ? update : update.Update(update.SelectExpression, setters);
     }
 
-    /// <summary>Checks every constant and range parameter <paramref name="value"/> writes as it is.</summary>
-    private static void Written(SqlExpression? value, ParametersCacheDecorator parameters)
+    /// <summary>Checks every range constant and range parameter a setter's value holds, outside a predicate.</summary>
+    private sealed class Written(ParametersCacheDecorator parameters) : ExpressionVisitor
     {
-        switch (value is null ? null : Unwrapped(value))
+        public override Expression? Visit(Expression? node)
+            => node is SqlExpression { Type: var type } && (Nullable.GetUnderlyingType(type) ?? type) == typeof(bool)
+                ? node
+                : base.Visit(node);
+
+        protected override Expression VisitExtension(Expression node)
         {
-            case SqlConstantExpression { Value: { } constant }:
-                LastDateRefusal.Check(constant);
-                break;
+            switch (node)
+            {
+                case SqlConstantExpression { Value: { } constant }:
+                    LastDateRefusal.Check(constant);
+                    return node;
 
-            case SqlParameterExpression parameter when RangeTypeRegistry.TryGetByClrType(parameter.Type, out _, out _):
-                LastDateRefusal.Check(parameters.GetAndDisableCaching().GetValueOrDefault(parameter.Name));
-                break;
+                case SqlParameterExpression parameter when RangeTypeRegistry.TryGetByClrType(parameter.Type, out _, out _):
+                    LastDateRefusal.Check(parameters.GetAndDisableCaching().GetValueOrDefault(parameter.Name));
+                    return node;
 
-            case CaseExpression @case:
-                foreach (var clause in @case.WhenClauses) Written(clause.Result, parameters);
-                Written(@case.ElseResult, parameters);
-                break;
-
-            case SqlFunctionExpression { Name: "COALESCE" or "to_jsonb" or "to_json", Arguments: { } arguments }:
-                foreach (var argument in arguments) Written(argument, parameters);
-                break;
-
-            // The document, the path and the value: only the value is written as the range.
-            case SqlFunctionExpression { Name: "jsonb_set" or "jsonb_set_lax" or "json_set", Arguments: [var document, _, var serialized, ..] }:
-                Written(document, parameters);
-                Written(serialized, parameters);
-                break;
+                default:
+                    return base.VisitExtension(node);
+            }
         }
+    }
+
+    /// <summary>Tests the range a setter serializes into a JSON document, <c>to_jsonb(range)</c>, as one written to a column.</summary>
+    private sealed class Serialized : ExpressionVisitor
+    {
+        protected override Expression VisitExtension(Expression node)
+            => node is SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var range] } function && Tested(range) is var tested && !ReferenceEquals(tested, range)
+                ? function.Update(function.Instance, [tested])
+                : base.VisitExtension(node);
+    }
+
+    /// <summary>
+    /// <paramref name="value"/>, raising where it is a date range or range set of a refused element type that ends
+    /// past the last day. A bare constant or parameter was read already and is left as it is.
+    /// </summary>
+    private static SqlExpression Tested(SqlExpression value)
+    {
+        if (Unwrapped(value) is SqlConstantExpression or SqlParameterExpression
+         || !RangeTypeRegistry.TryGetByClrType(value.Type, out var definition, out _)
+         || definition.ElementStoreType != "date"
+         || !LastDateRefusal.Covers(definition.ElementClrType))
+            return value;
+
+        // Built without the SQL expression factory: no node here needs a mapping the value does not carry. upper()
+        // of a range set is the upper bound of its last range, and NULL for an open end and for the empty range.
+        var pastTheLastDay = new SqlBinaryExpression(
+            ExpressionType.GreaterThan,
+            new SqlFunctionExpression("upper", [value], nullable: true, argumentsPropagateNullability: [true], typeof(DateOnly), null),
+            new SqlFragmentExpression("'9999-12-31'::date"),
+            typeof(bool),
+            null);
+        var message = new SqlFunctionExpression(
+            "concat",
+            [new SqlFragmentExpression($"'{value.Type.Name} cannot end on the last day with Npgsql.DisableDateTimeInfinityConversions set; ExecuteUpdate would store '"), value],
+            nullable: false, argumentsPropagateNullability: [false, false], typeof(string), null);
+
+        return new CaseExpression(
+            [new CaseWhenClause(pastTheLastDay, new SqlUnaryExpression(ExpressionType.Convert, message, value.Type, value.TypeMapping))],
+            value);
     }
 
     private static SqlExpression Unwrapped(SqlExpression value)

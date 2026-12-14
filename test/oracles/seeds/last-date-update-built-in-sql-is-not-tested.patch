@@ -1,0 +1,17 @@
+Seed: a date range ExecuteUpdate builds in SQL is not tested where it is written, so with Npgsql.DisableDateTimeInfinityConversions set a range built from a column and the last day is stored as [x,10000-01-01) and the row never loads again
+Oracles: LastDateRefusalTests
+Fails: ARangeBuiltInSql_ThatEndsOnTheLastDate_FailsWhenTheStatementRuns_AndTheRowIsUnchanged: no exception
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+index bb35f7b6..9e70b481 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+@@ -56,7 +56,7 @@ internal static class LastDateUpdateRefusal
+ 
+         var serialized = new Serialized();
+         var setters = update.ColumnValueSetters
+-                            .Select(setter => setter.Value is { } value ? setter with { Value = Tested((SqlExpression)serialized.Visit(value)) } : setter)
++                            .Select(setter => setter.Value is { } value ? setter with { Value = (SqlExpression)serialized.Visit(value) } : setter)
+                             .ToList();
+         return setters.SequenceEqual(update.ColumnValueSetters) ? update : update.Update(update.SelectExpression, setters);
+     }
