@@ -75,10 +75,11 @@ internal sealed class ValueRangesSaveChangesInterceptor : ISaveChangesIntercepto
 
     /// <summary>What the property writes into its column: its value, or what its own converter makes of it.</summary>
     /// <remarks>
-    /// A converter runs here only where it writes one of the library's range or range set types, which is the one
-    /// value the check reads: an unrelated converter is not run a second time, and one that throws still throws where
-    /// EF Core runs it, inside <c>DbUpdateException</c>. A range a converter stores as something else, such as text,
-    /// is not checked: its column holds the converter's form, which loads.
+    /// A converter runs here only where it writes a value the check reads: one of the library's range or range set
+    /// types, or Npgsql's own <c>NpgsqlRange&lt;T&gt;</c> over a refused date type (#891). An unrelated converter is
+    /// not run a second time. One that throws here is left to throw where EF Core runs it, inside
+    /// <c>DbUpdateException</c>, as it did before this check ran it. A range a converter stores as something else, such
+    /// as text, is not checked: its column holds the converter's form, which loads.
     /// </remarks>
     private static void Check(PropertyEntry property)
     {
@@ -88,8 +89,19 @@ internal sealed class ValueRangesSaveChangesInterceptor : ISaveChangesIntercepto
             return;
         }
 
-        var provider = Nullable.GetUnderlyingType(converter.ProviderClrType) ?? converter.ProviderClrType;
-        if (property.CurrentValue is { } value && RangeTypeRegistry.TryGetByClrType(provider, out _, out _))
-            LastDateRefusal.Check(converter.ConvertToProvider(value));
+        if (property.CurrentValue is not { } value || !LastDateRefusal.Reads(converter.ProviderClrType)) return;
+
+        object? written;
+        try
+        {
+            written = converter.ConvertToProvider(value);
+        }
+        catch (Exception)
+        {
+            // EF Core runs the converter again when it writes the row, and reports what it throws there.
+            return;
+        }
+
+        LastDateRefusal.Check(written);
     }
 }
