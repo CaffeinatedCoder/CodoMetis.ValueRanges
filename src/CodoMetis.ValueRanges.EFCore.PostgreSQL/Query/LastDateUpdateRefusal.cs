@@ -29,8 +29,9 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// <b>When the statement runs</b>, the value written into a date range or range set column is tested once more,
 /// <c>CASE WHEN upper(v) &gt; '9999-12-31' THEN (message || v)::daterange ELSE v END</c>: a range built in SQL
 /// from other columns holds no constant to read, and PostgreSQL has canonicalized it by then, so an inclusive
-/// last day shows as an upper bound past it. The cast fails (<c>22P02</c>) and carries the message. A range
-/// inside a JSON document is not tested this way: what is written there is the document.
+/// last day shows as an upper bound past it. The cast fails (<c>22P02</c>) and carries the message. The same test
+/// goes around the range a setter of a property inside a JSON column hands to <c>to_jsonb</c>, which would render
+/// <c>10000-01-01</c> into the document.
 /// </para>
 /// <para>
 /// <c>to_jsonb</c> renders the range as the server canonicalized it, so the document holds <c>10000-01-01</c> as
@@ -53,7 +54,10 @@ internal static class LastDateUpdateRefusal
         foreach (var setter in update.ColumnValueSetters)
             written.Visit(setter.Value);
 
-        var setters = update.ColumnValueSetters.Select(setter => setter.Value is { } value ? setter with { Value = Tested(value) } : setter).ToList();
+        var serialized = new Serialized();
+        var setters = update.ColumnValueSetters
+                            .Select(setter => setter.Value is { } value ? setter with { Value = Tested((SqlExpression)serialized.Visit(value)) } : setter)
+                            .ToList();
         return setters.SequenceEqual(update.ColumnValueSetters) ? update : update.Update(update.SelectExpression, setters);
     }
 
@@ -81,6 +85,15 @@ internal static class LastDateUpdateRefusal
                     return base.VisitExtension(node);
             }
         }
+    }
+
+    /// <summary>Tests the range a setter serializes into a JSON document, <c>to_jsonb(range)</c>, as one written to a column.</summary>
+    private sealed class Serialized : ExpressionVisitor
+    {
+        protected override Expression VisitExtension(Expression node)
+            => node is SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var range] } function && Tested(range) is var tested && !ReferenceEquals(tested, range)
+                ? function.Update(function.Instance, [tested])
+                : base.VisitExtension(node);
     }
 
     /// <summary>

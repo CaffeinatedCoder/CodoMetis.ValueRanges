@@ -3,15 +3,15 @@ Oracles: LastDateRefusalTests
 Fails: ARangeBuiltInSql_ThatEndsOnTheLastDate_FailsWhenTheStatementRuns_AndTheRowIsUnchanged: no exception
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-index bce7009c..e1406d3a 100644
+index bb35f7b6..9e70b481 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-@@ -53,7 +53,7 @@ internal static class LastDateUpdateRefusal
-         foreach (var setter in update.ColumnValueSetters)
-             written.Visit(setter.Value);
+@@ -56,7 +56,7 @@ internal static class LastDateUpdateRefusal
  
--        var setters = update.ColumnValueSetters.Select(setter => setter.Value is { } value ? setter with { Value = Tested(value) } : setter).ToList();
-+        var setters = update.ColumnValueSetters.Select(setter => setter.Value is { } value ? setter with { Value = value } : setter).ToList();
+         var serialized = new Serialized();
+         var setters = update.ColumnValueSetters
+-                            .Select(setter => setter.Value is { } value ? setter with { Value = Tested((SqlExpression)serialized.Visit(value)) } : setter)
++                            .Select(setter => setter.Value is { } value ? setter with { Value = (SqlExpression)serialized.Visit(value) } : setter)
+                             .ToList();
          return setters.SequenceEqual(update.ColumnValueSetters) ? update : update.Update(update.SelectExpression, setters);
      }
- 
