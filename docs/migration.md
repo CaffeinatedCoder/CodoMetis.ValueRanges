@@ -1054,16 +1054,66 @@ await db.Bookings.ExecuteUpdateAsync(s => s.SetProperty(b => b.Period, b => Date
 await db.Bookings.ExecuteUpdateAsync(s => s.SetProperty(b => b.Blocked, b => b.Blocked.Except(DateRange.CreateFinite(start, b.Last, true, true))));
 ```
 
-In memory, both give an empty range or set.
+In memory, the first is empty, and the second is what `Blocked` holds before `start`.
 
-PostgreSQL stores that range as ending before 10000-01-01, a date no .NET date type holds, so the row
+PostgreSQL stores such a range past 9999-12-31, and no .NET date type holds a later date, so the row
 was saved and every read of it threw. End the range exclusively on the last day,
 `DateRange.CreateFinite(start, DateOnly.MaxValue, endInclusive: false)`, or leave its end open,
-`DateRange.CreateUnboundedEnd(start)`. A row already stored that way still doesn't load. Find it with
-`SELECT … WHERE upper("Period") = '10000-01-01'` and rewrite it with an open end. Find one that starts
-after the last day with
-`SELECT … WHERE "Period" && '(9999-12-31,)'::daterange AND NOT "Period" @> '9999-12-31'::date`, which
-works for a range set column too, and rewrite it as the empty range or set memory has.
+`DateRange.CreateUnboundedEnd(start)`.
+
+A row already stored that way still doesn't load. This statement rewrites a `daterange` column. It keeps
+what lies before the last day, gives a range that holds the last day an open end, and drops what lies
+after it:
+
+```sql
+UPDATE bookings
+SET period = period * '(,9999-12-31)'::daterange
+    + CASE WHEN period @> '9999-12-31'::date THEN '[9999-12-31,)'::daterange ELSE 'empty' END
+WHERE upper(period) > '9999-12-31' OR (period && '(9999-12-31,)'::daterange AND NOT period @> '9999-12-31'::date);
+```
+
+- **Run it for every `daterange` column that holds a `DateRange`, `LocalDateRange` or
+  `YearMonthRange`.** Replace `bookings` and `period` with your table and column.
+- **Check first whether you have such rows.** Run the statement's `WHERE` clause in a
+  `SELECT count(*)`. It is the test `ExecuteUpdate` now makes, so it finds every row that doesn't
+  load for this reason and no other.
+- **What you get is what memory had, or the open end.** `[10000-01-01,)` becomes `empty`, and
+  `[2026-01-01,10000-01-01)`, stored for `[2026-01-01,9999-12-31]`, becomes `[2026-01-01,)`.
+
+A range set column takes the same statement with multirange literals:
+
+```sql
+UPDATE bookings
+SET blocked = blocked * '{(,9999-12-31)}'::datemultirange
+    + CASE WHEN blocked @> '9999-12-31'::date THEN '{[9999-12-31,)}'::datemultirange ELSE '{}' END
+WHERE upper(blocked) > '9999-12-31' OR (blocked && '(9999-12-31,)'::daterange AND NOT blocked @> '9999-12-31'::date);
+```
+
+`{[2026-01-01,2026-01-08),[10000-01-01,)}` becomes `{[2026-01-01,2026-01-08)}`, which is what memory had.
+
+A range or range set inside a JSON column was stored the same way. These rewrite the property
+`Period` and the property `Blocked` of the JSON column `doc`:
+
+```sql
+UPDATE bookings
+SET doc = jsonb_set(doc, '{Period}', to_jsonb(((doc #>> '{Period}')::daterange * '(,9999-12-31)'::daterange
+    + CASE WHEN (doc #>> '{Period}')::daterange @> '9999-12-31'::date THEN '[9999-12-31,)'::daterange ELSE 'empty' END)::text))
+WHERE upper((doc #>> '{Period}')::daterange) > '9999-12-31'
+   OR ((doc #>> '{Period}')::daterange && '(9999-12-31,)'::daterange AND NOT (doc #>> '{Period}')::daterange @> '9999-12-31'::date);
+```
+
+```sql
+UPDATE bookings
+SET doc = jsonb_set(doc, '{Blocked}', to_jsonb(((doc #>> '{Blocked}')::datemultirange * '{(,9999-12-31)}'::datemultirange
+    + CASE WHEN (doc #>> '{Blocked}')::datemultirange @> '9999-12-31'::date THEN '{[9999-12-31,)}'::datemultirange ELSE '{}' END)::text))
+WHERE upper((doc #>> '{Blocked}')::datemultirange) > '9999-12-31'
+   OR ((doc #>> '{Blocked}')::datemultirange && '(9999-12-31,)'::daterange AND NOT (doc #>> '{Blocked}')::datemultirange @> '9999-12-31'::date);
+```
+
+- **Run them for every date range and range set property of every JSON column.** Replace `bookings`,
+  `doc`, `Period` and `Blocked` with your table, column and property. For a nested property, write
+  its path, such as `'{Stay,Period}'`, in every place.
+- **A document without the property, or with `null` there, is left alone.**
 
 ### Check `ExecuteUpdate` setters that can write `null` into a range inside a JSON column
 
