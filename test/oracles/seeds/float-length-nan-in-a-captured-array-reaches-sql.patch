@@ -3,11 +3,11 @@ Oracles: FloatLengthParityTests
 Fails: FloatLength_ComparedWithANaNChosenPerRow_IsRefused_WherePostgresMatchesEveryRow: Score.Length < @values[Id % 4]: ran
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
-index fcc1f60..ac1393a 100644
+index f88062a..8391a81 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
-@@ -144,7 +144,7 @@ internal static class FloatLengthWidening
-              || Guarded(value.TypeMapping?.ElementTypeMapping as RelationalTypeMapping, refusing, elementType) is not { } element)
+@@ -186,7 +186,7 @@ internal static class FloatLengthWidening
+              || Guarded(value.TypeMapping?.ElementTypeMapping as RelationalTypeMapping, refusing, elementType, length) is not { } element)
                  return null;
  
 -            return typeMappingSource.FindMapping(value.Type, NoModel, element) as RelationalTypeMapping;

@@ -1,4 +1,8 @@
+using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests;
 
@@ -232,6 +236,50 @@ public sealed class FloatLengthTranslationTests
         StringAssert.Contains(Normalize(result), """WHEN b."Id" > 0 THEN b."Scaled" ELSE 1500.0 END OR""");
         StringAssert.Contains(Normalize(result), """WHEN b."Id" > 0 THEN b."Scaled" ELSE @wide END""");
         StringAssert.Contains(result, "@wide='1500'");
+    }
+
+    [TestMethod]
+    public void FloatLength_ComparedWithAValueWhoseMappingCannotBeChecked_IsRefused_NeverLeftAlone()
+    {
+        // No query is known to give a double the mapping of a property of another type, and the guard must not depend
+        // on that: it left a double? property's mapping alone, and the NaN ran (#812).
+        using var context = new BandContext();
+        var source = context.GetService<IRelationalTypeMappingSource>();
+        var number = source.FindMapping(typeof(double))!;
+        var length = ValueRangesMemberTranslator.FloatLengthMapping(number, typeof(double))!;
+        var guard  = new FloatLengthWidening.NaNGuard(source);
+
+        var foreign = (RelationalTypeMapping)number.WithComposedConverter(new ValueConverter<decimal, double>(v => (double)v, v => (decimal)v));
+        var error   = Assert.ThrowsExactly<InvalidOperationException>(() => guard.Guarded(foreign, length, typeof(double), length));
+        StringAssert.Contains(error.Message, "A Float64Range.Length is compared with a value that took the type mapping of a Decimal property");
+
+        // Every model type a float column can have is checked, and a number or a null still goes through the converter.
+        foreach (var converter in new ValueConverter[]
+                 {
+                     new ValueConverter<double, double>(v => v * 1000, v => v / 1000),
+                     new ValueConverter<double?, double?>(v => v * 1000, v => v / 1000),
+                     new ValueConverter<float, double>(v => v * 1000, v => (float)(v / 1000)),
+                     new ValueConverter<float?, double?>(v => v * 1000, v => (float?)(v / 1000))
+                 })
+        {
+            var guarded = guard.Guarded((RelationalTypeMapping)number.WithComposedConverter(converter), length, converter.ModelClrType, length)!;
+            Assert.AreEqual(1500d, guarded.Converter!.ConvertToProvider(1.5), converter.ModelClrType.ToString());
+            Assert.IsNull(guarded.Converter!.ConvertToProvider(null), converter.ModelClrType.ToString());
+            Assert.Throws<ArgumentException>(() => guarded.Converter!.ConvertToProvider(double.NaN), converter.ModelClrType.ToString());
+        }
+    }
+
+    [TestMethod]
+    public void FloatLength_ComparedWithAParameterUsedTwice_BindsItOnce()
+    {
+        using var context = new BandContext();
+        var wide = 1.5;
+
+        // The check is on every occurrence of the name, so the SQL still has one parameter per mapping (#813).
+        var sql = context.Bands.Where(b => b.Scaled < wide && b.Score.Length < b.Scaled + wide).Select(b => b.Id).ToQueryString();
+
+        Assert.AreEqual(1, sql.Split("-- @").Length - 1, sql);
+        StringAssert.Contains(sql, "@wide='1500'");
     }
 
     [TestMethod]

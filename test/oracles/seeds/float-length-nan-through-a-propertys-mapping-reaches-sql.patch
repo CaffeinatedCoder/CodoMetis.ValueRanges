@@ -3,15 +3,15 @@ Oracles: FloatLengthParityTests
 Fails: FloatLength_ComparedWithANaNThatTookAPropertysMapping_IsRefused: Score.Length < Scaled + @nan: ran
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
-index fcc1f60..084a236 100644
+index f88062a..fac041d 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
-@@ -163,7 +163,7 @@ internal static class FloatLengthWidening
-         private RelationalTypeMapping? Guarded(RelationalTypeMapping? mapping, RelationalTypeMapping refusing, Type type)
+@@ -205,7 +205,7 @@ internal static class FloatLengthWidening
+         internal RelationalTypeMapping? Guarded(RelationalTypeMapping? mapping, RelationalTypeMapping refusing, Type type, RelationalTypeMapping length)
          {
              if (mapping is null) return refusing;
 -            if (ValueRangesMemberTranslator.IsRefusingFloat(mapping)) return null;
 +            if (ValueRangesMemberTranslator.IsRefusingFloat(mapping) || mapping.Converter is not null) return null;
+             if (mapping.Converter is null && typeMappingSource.FindMapping(Nullable.GetUnderlyingType(type) ?? type)?.GetType() == mapping.GetType()) return refusing;
  
-             var clrType = Nullable.GetUnderlyingType(type) ?? type;
-             if (mapping.Converter is null && typeMappingSource.FindMapping(clrType)?.GetType() == mapping.GetType()) return refusing;
+             // No comparison sits below another one's values (a comparison is a predicate), and a parameter is retyped

@@ -38,12 +38,26 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// property, <c>r.Scaled + p</c>, keeps it, because the refusing mapping would bind it unconverted; the <c>NaN</c>
 /// check is put in front of that mapping instead (#806).
 /// </para>
+/// <para>
+/// A constant is checked where it stands, a parameter by its name. A command binds each name once, with the mapping of
+/// its first occurrence in the SQL, and EF Core has given the occurrences of one variable one name wherever their
+/// mappings agreed, before this runs. So <c>r.Plain &lt; p &amp;&amp; r.Score.Length &lt; r.Plain + p</c> bound
+/// <c>@p</c> through the first comparison, unchecked (#813). The comparisons only say which names reach a length;
+/// every occurrence of such a name then gets the check, wherever it stands, an inner predicate included: the value is
+/// one value, and it is compared with a length.
+/// </para>
 /// </remarks>
 internal static class FloatLengthWidening
 {
     /// <summary>Retypes every operand compared with a widened float length in <paramref name="queryExpression"/>.</summary>
     public static Expression Retype(Expression queryExpression, IRelationalTypeMappingSource typeMappingSource)
-        => new Visitor(typeMappingSource).Visit(queryExpression);
+    {
+        var guard    = new NaNGuard(typeMappingSource);
+        var reaching = new Dictionary<string, RelationalTypeMapping>(StringComparer.Ordinal);
+        var visited  = new Visitor(guard, reaching).Visit(queryExpression);
+
+        return reaching.Count == 0 ? visited : new ParameterRetyper(guard, reaching).Visit(visited);
+    }
 
     /// <summary>
     /// A model with nothing in it: the type mapping source asks one for a type's configured mapping before it builds a
@@ -51,14 +65,14 @@ internal static class FloatLengthWidening
     /// </summary>
     private static readonly IModel NoModel = new ModelBuilder(new ConventionSet()).FinalizeModel();
 
-    private sealed class Visitor(IRelationalTypeMappingSource typeMappingSource) : ExpressionVisitor
+    private sealed class Visitor(NaNGuard guard, Dictionary<string, RelationalTypeMapping> reaching) : ExpressionVisitor
     {
         protected override Expression VisitExtension(Expression node)
         {
             var visited = base.VisitExtension(node);
             if (visited is not SqlBinaryExpression { OperatorType: var op } binary || !IsComparison(op)) return visited;
 
-            return LengthFinder.Find(binary) is { } length ? new Retyper(binary, length, typeMappingSource).Visit(binary)! : visited;
+            return LengthFinder.Find(binary) is { } length ? new Retyper(binary, length, guard, reaching).Visit(binary)! : visited;
         }
 
         private static bool IsComparison(ExpressionType op)
@@ -109,39 +123,67 @@ internal static class FloatLengthWidening
     }
 
     /// <summary>
-    /// Gives every <c>double</c> or <c>float</c> parameter and constant that can reach the float length of a
-    /// comparison the refusing mapping of its type, naming the length's range type, whichever node it sits under: a
-    /// conversion, arithmetic, a <c>CASE</c> result, a function such as <c>abs</c> or <c>power</c>, or a subquery's
-    /// projection (#788, #793, #799). Any of them can carry a <c>NaN</c> to the comparison, and a list of the ones that
-    /// can was incomplete three times. An inner predicate cannot (#804), and a property's own mapping is kept and checked (#806).
+    /// Finds every <c>double</c> or <c>float</c> parameter and constant that can reach the float length of a
+    /// comparison, whichever node it sits under: a conversion, arithmetic, a <c>CASE</c> result, a function such as
+    /// <c>abs</c> or <c>power</c>, or a subquery's projection (#788, #793, #799). Any of them can carry a <c>NaN</c> to
+    /// the comparison, and a list of the ones that can was incomplete three times. An inner predicate cannot (#804). A
+    /// constant gets its check here; a parameter's name is noted for <see cref="ParameterRetyper"/> (#813).
     /// </summary>
-    private sealed class Retyper(SqlBinaryExpression comparison, RelationalTypeMapping length, IRelationalTypeMappingSource typeMappingSource)
-        : ExpressionVisitor
+    private sealed class Retyper(
+        SqlBinaryExpression                       comparison,
+        RelationalTypeMapping                     length,
+        NaNGuard                                  guard,
+        Dictionary<string, RelationalTypeMapping> reaching) : ExpressionVisitor
     {
         public override Expression? Visit(Expression? node)
             => node is null || IsInnerPredicate(node, comparison) ? node : base.Visit(node);
 
         protected override Expression VisitExtension(Expression node)
-            => node switch
+        {
+            switch (node)
             {
-                SqlParameterExpression parameter when Refusing(parameter) is { } mapping => parameter.ApplyTypeMapping(mapping),
-                SqlConstantExpression constant when Refusing(constant) is { } mapping   => constant.ApplyTypeMapping(mapping),
-                _                                                                       => base.VisitExtension(node)
-            };
+                case SqlParameterExpression parameter:
+                    reaching.TryAdd(parameter.Name, length);
+                    return parameter;
+                case SqlConstantExpression constant when guard.Refusing(constant, length) is { } mapping:
+                    return constant.ApplyTypeMapping(mapping);
+                default:
+                    return base.VisitExtension(node);
+            }
+        }
+    }
 
+    /// <summary>
+    /// Gives every occurrence of a parameter whose value reaches a float length the mapping that refuses <c>NaN</c>, so
+    /// the check does not depend on which of them the command binds (#813).
+    /// </summary>
+    private sealed class ParameterRetyper(NaNGuard guard, Dictionary<string, RelationalTypeMapping> reaching) : ExpressionVisitor
+    {
+        protected override Expression VisitExtension(Expression node)
+            => node is SqlParameterExpression parameter
+                ? reaching.TryGetValue(parameter.Name, out var length) && guard.Refusing(parameter, length) is { } mapping
+                    ? parameter.ApplyTypeMapping(mapping)
+                    : parameter
+                : base.VisitExtension(node);
+    }
+
+    /// <summary>Chooses the mapping that refuses <c>NaN</c> for a value that reaches a float length.</summary>
+    internal sealed class NaNGuard(IRelationalTypeMappingSource typeMappingSource)
+    {
         /// <summary>
         /// The refusing mapping for <paramref name="value"/>: its own for a <c>double</c> or a <c>float</c>, and for a
         /// collection of them, <c>values[r.Id % 4]</c> or <c>values.Where(…).Max()</c>, the collection's mapping over
-        /// the refusing element, so a <c>NaN</c> anywhere in it is refused when it is bound.
+        /// the refusing element, so a <c>NaN</c> anywhere in it is refused when it is bound. <see langword="null"/> for
+        /// a value of another type, which cannot hold a <c>NaN</c>, and for one that has a refusing mapping already.
         /// </summary>
-        private RelationalTypeMapping? Refusing(SqlExpression value)
+        public RelationalTypeMapping? Refusing(SqlExpression value, RelationalTypeMapping length)
         {
             if (ValueRangesMemberTranslator.FloatLengthMapping(length, value.Type) is { } own)
-                return Guarded(value.TypeMapping, own, value.Type);
+                return Guarded(value.TypeMapping, own, value.Type, length);
 
             if (ElementType(value.Type) is not { } elementType
              || ValueRangesMemberTranslator.FloatLengthMapping(length, elementType) is not { } refusing
-             || Guarded(value.TypeMapping?.ElementTypeMapping as RelationalTypeMapping, refusing, elementType) is not { } element)
+             || Guarded(value.TypeMapping?.ElementTypeMapping as RelationalTypeMapping, refusing, elementType, length) is not { } element)
                 return null;
 
             return typeMappingSource.FindMapping(value.Type, NoModel, element) as RelationalTypeMapping;
@@ -149,7 +191,7 @@ internal static class FloatLengthWidening
 
         /// <summary>
         /// The mapping that refuses <c>NaN</c> for a value that has <paramref name="mapping"/>, or
-        /// <see langword="null"/> where it refuses already.
+        /// <see langword="null"/> where it is one of the refusing mappings already.
         /// </summary>
         /// <remarks>
         /// A value with no mapping, or with the provider's own for its type, takes <paramref name="refusing"/>, which
@@ -160,39 +202,45 @@ internal static class FloatLengthWidening
         /// two a mapping is, is read from its class, not from its store type's spelling: a column declared
         /// <c>float8</c> has the provider's own.
         /// </remarks>
-        private RelationalTypeMapping? Guarded(RelationalTypeMapping? mapping, RelationalTypeMapping refusing, Type type)
+        internal RelationalTypeMapping? Guarded(RelationalTypeMapping? mapping, RelationalTypeMapping refusing, Type type, RelationalTypeMapping length)
         {
             if (mapping is null) return refusing;
             if (ValueRangesMemberTranslator.IsRefusingFloat(mapping)) return null;
+            if (mapping.Converter is null && typeMappingSource.FindMapping(Nullable.GetUnderlyingType(type) ?? type)?.GetType() == mapping.GetType()) return refusing;
 
-            var clrType = Nullable.GetUnderlyingType(type) ?? type;
-            if (mapping.Converter is null && typeMappingSource.FindMapping(clrType)?.GetType() == mapping.GetType()) return refusing;
-            if ((mapping.Converter?.ModelClrType ?? mapping.ClrType) != clrType) return null;
-
-            // No comparison sits below another one's values (a comparison is a predicate), so a mapping is composed once.
-            return (RelationalTypeMapping)mapping.WithComposedConverter(NaNCheck(clrType, ValueRangesMemberTranslator.FloatLengthRange(length)));
+            // No comparison sits below another one's values (a comparison is a predicate), and a parameter is retyped
+            // in one pass of its own, so a mapping is composed once.
+            return (RelationalTypeMapping)mapping.WithComposedConverter(
+                NaNCheck(mapping.Converter?.ModelClrType ?? mapping.ClrType, ValueRangesMemberTranslator.FloatLengthRange(length)));
         }
 
-        private static ValueConverter NaNCheck(Type clrType, string rangeType)
-            => (clrType == typeof(float), rangeType) switch
-            {
-                (false, nameof(Float64Range)) => DoubleBesideFloat64,
-                (false, _)                    => DoubleBesideFloat32,
-                (true, nameof(Float64Range))  => FloatBesideFloat64,
-                (true, _)                     => FloatBesideFloat32
-            };
+        /// <summary>
+        /// The check for a value that a mapping takes as <paramref name="modelType"/>: the type of the mapping's own
+        /// converter, which for a nullable property is a <c>double?</c> or a <c>float?</c> (#812), since a converter is
+        /// composed only with one that takes exactly what it returns. Where there is no check for the type, the query
+        /// is refused: leaving the value alone, as was done for a nullable one, runs its <c>NaN</c> without a word.
+        /// </summary>
+        private static ValueConverter NaNCheck(Type modelType, string rangeType)
+            => Checks.TryGetValue((modelType, rangeType), out var check)
+                ? check
+                : throw new InvalidOperationException(
+                    $"A {rangeType}.Length is compared with a value that took the type mapping of a {modelType.Name} property, "
+                  + "and a NaN can't be refused there. Compare the length with a value of its own type, "
+                  + "or convert the property first, as in '(double)x.Property'.");
 
-        private static readonly ValueConverter DoubleBesideFloat64 =
-            new ValueConverter<double, double>(value => FiniteFloat.RequireNumber(value, nameof(Float64Range)), value => value);
+        private static readonly Dictionary<(Type ModelType, string RangeType), ValueConverter> Checks =
+            new[] { nameof(Float64Range), nameof(Float32Range) }.SelectMany(ChecksFor).ToDictionary(check => (check.ModelClrType, check.RangeType), check => check.Check);
 
-        private static readonly ValueConverter DoubleBesideFloat32 =
-            new ValueConverter<double, double>(value => FiniteFloat.RequireNumber(value, nameof(Float32Range)), value => value);
-
-        private static readonly ValueConverter FloatBesideFloat64 =
-            new ValueConverter<float, float>(value => FiniteFloat.RequireNumber(value, nameof(Float64Range)), value => value);
-
-        private static readonly ValueConverter FloatBesideFloat32 =
-            new ValueConverter<float, float>(value => FiniteFloat.RequireNumber(value, nameof(Float32Range)), value => value);
+        private static IEnumerable<(Type ModelClrType, string RangeType, ValueConverter Check)> ChecksFor(string rangeType)
+            =>
+            [
+                (typeof(double), rangeType, new ValueConverter<double, double>(value => FiniteFloat.RequireNumber(value, rangeType), value => value)),
+                (typeof(float), rangeType, new ValueConverter<float, float>(value => FiniteFloat.RequireNumber(value, rangeType), value => value)),
+                (typeof(double?), rangeType,
+                 new ValueConverter<double?, double?>(value => value.HasValue ? FiniteFloat.RequireNumber(value.Value, rangeType) : null, value => value)),
+                (typeof(float?), rangeType,
+                 new ValueConverter<float?, float?>(value => value.HasValue ? FiniteFloat.RequireNumber(value.Value, rangeType) : null, value => value))
+            ];
 
         private static Type? ElementType(Type type)
             => type == typeof(string)
