@@ -858,9 +858,9 @@ Good to know:
 - **A value the query computes is checked in the database.** When you pass a computed value, as in
   `r.Score.Contains(r.Reading + offset)`, the SQL tests the result where it is used. A `NaN` or an
   infinity fails the query (`PostgresException`, `22P02`), and the message says
-  `operands are finite numbers only`. The same goes for a value that comes from a list or a subquery, as
-  in `limits.Any(v => r.Score.Contains(v))`, and for an element of your own wrapper type, as in a
-  `Float64Set<Score>`. So does a `float` that a compiled query, `EF.Parameter` or `EF.Constant` hands to a
+  `operands are finite numbers only`. The same goes for a value from a list that the query builds or a
+  subquery computes, as in `limits.Any(v => r.Score.Contains(v))`, and for an element of your own
+  wrapper type, as in a `Float64Set<Score>`. So does a `float` that a compiled query, `EF.Parameter` or `EF.Constant` hands to a
   `double` range or set, which the query converts in SQL. The SQL holds the expression twice, so a volatile function in it
   runs twice. In a `Where`, PostgreSQL may check another condition first. A row that condition already
   excludes doesn't fail the query.
@@ -889,6 +889,13 @@ in PostgreSQL's order, where `NaN` sorts above every number, and only loading th
 | `Score = '[0,NaN)'` | `Where(r => r.Score.Contains(1e308))` | the row matches |
 | `Ratio = 'NaN'` in a `double` column | `Where(r => r.Score.Contains(r.Ratio))` on `[0,)` | the row matches |
 | `Weights = '{1,NaN}'` | `Select(r => r.Weights.Count)` | 2 |
+
+A value read from a table answers this way as a column, as an element of an array column, as in
+`r.Limits.Any(v => r.Score.Contains(v))` or `r.Score.Contains(r.Limits[0])`, and as a property that
+only one type of a TPC hierarchy has. A slice of an array column, as in `r.Limits.Skip(1)`, and a
+value that a subquery picks are checked like a value the query computes. The columns of an entity
+that you map to a table-valued function with `HasDbFunction` are taken for stored values, so a
+function that computes a `NaN` answers in PostgreSQL's order too.
 
 `ExecuteDelete` deletes the rows that the same query selects. `ExecuteUpdate` is the one place where
 such a row doesn't pass: copying its value into a float range, range set or set column fails, because

@@ -798,6 +798,150 @@ public sealed class FiniteFloatOperandParityTests
         }
     }
 
+    /// <summary>
+    /// What a mapped table stores answers in PostgreSQL's order wherever it reaches the operator from (#853): a
+    /// property only one type of a TPC hierarchy has, whose union EF Core fills with <c>NULL AS "Weight"</c> for the
+    /// others; a set operation with a NULL or finite constant arm; an element of a <c>double precision[]</c> column;
+    /// and a column of an entity mapped to a table-valued function. A list the query builds, and an arm that adds a
+    /// <c>NaN</c>, stay tested.
+    /// </summary>
+    [TestMethod]
+    public async Task AStoredValueFromAnyMappedSource_Answers_AndAListTheQueryBuildsIsTested()
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await CompositionDatabase.Create("finite_float_stored_sources");
+        await using var context = new StoredContext(connectionString);
+        await context.Database.EnsureCreatedAsync();
+        context.AddRange(
+            new Dog { Id = 1, Score = Float64Range.CreateUnboundedEnd(0), Weight = 1 },
+            new Dog { Id = 2, Score = Float64Range.CreateFinite(0, 10), Weight = 5 },
+            new Dog { Id = 3, Score = Float64Range.CreateFinite(0, 10), Weight = 2 },
+            new Cat { Id = 4, Score = Float64Range.CreateUnboundedEnd(0), Lives = 9 });
+        context.Readings.AddRange(
+            new StoredReading { Id = 1, Score = Float64Range.CreateUnboundedEnd(0), Plain = 1, Values = [1, 2] },
+            new StoredReading { Id = 2, Score = Float64Range.CreateFinite(0, 10), Plain = 5, Values = [5, 1] },
+            new StoredReading { Id = 3, Score = Float64Range.CreateFinite(0, 10), Plain = 2, Values = [20] });
+        await context.SaveChangesAsync();
+        // Another tool stored a NaN: in a dog's weight, in two plain columns and in two arrays.
+        await context.Database.ExecuteSqlRawAsync(
+            """
+            UPDATE "Dogs" SET "Weight" = 'NaN' WHERE "Id" IN (1, 3);
+            UPDATE "Readings" SET "Plain" = 'NaN' WHERE "Id" IN (1, 3);
+            UPDATE "Readings" SET "Values" = ARRAY['NaN', 1]::double precision[] WHERE "Id" = 1;
+            UPDATE "Readings" SET "Values" = ARRAY[5, 'NaN']::double precision[] WHERE "Id" = 2;
+            CREATE FUNCTION readings_from(first integer) RETURNS SETOF "Readings" LANGUAGE sql STABLE AS $$ SELECT * FROM "Readings" WHERE "Id" >= first $$;
+            CREATE FUNCTION readings_times_nan() RETURNS TABLE ("Id" integer, "Plain" double precision, "Score" float8range, "Values" double precision[])
+                LANGUAGE sql STABLE AS $$ SELECT r."Id", r."Plain" * 'NaN'::float8, r."Score", r."Values" FROM "Readings" AS r $$;
+            """);
+
+        var (animals, readings, nan) = (context.Animals, context.Readings, double.NaN);
+        double[] values = [nan, 1];
+        // [0,) holds NaN in PostgreSQL's order and [0,10] does not.
+        foreach (var (name, query, expected) in new (string, IQueryable<int>, string)[]
+                 {
+                     ("a property only Dog has", animals.Where(a => a is Dog && a.Score.Contains(((Dog)a).Weight)).Select(a => a.Id), "1,2"),
+                     ("a property only Dog has, through OfType", animals.OfType<Dog>().Where(d => d.Score.Contains(d.Weight)).Select(d => d.Id), "1,2"),
+                     ("Concat with a NULL arm",
+                      animals.Where(a => context.Dogs.Select(d => (double?)d.Weight).Concat(context.Cats.Select(c => (double?)null))
+                                                .Count(w => a.Score.Contains(w!.Value)) == 1).Select(a => a.Id), "2,3"),
+                     ("Concat with a finite constant arm",
+                      animals.Where(a => context.Dogs.Select(d => d.Weight).Concat(context.Cats.Select(c => 20.0))
+                                                .Count(w => a.Score.Contains(w)) > 0).Select(a => a.Id), "1,2,3,4"),
+                     ("Score.Contains(Values[0])", readings.Where(r => r.Score.Contains(r.Values[0])).Select(r => r.Id), "1,2"),
+                     ("Values.Any(v => Score.Contains(v))", readings.Where(r => r.Values.Any(v => r.Score.Contains(v))).Select(r => r.Id), "1,2"),
+                     ("Values.Count(v => Score.Contains(v)) == 2", readings.Where(r => r.Values.Count(v => r.Score.Contains(v)) == 2).Select(r => r.Id), "1"),
+                     ("a table-valued function", context.ReadingsFrom(1).Where(r => r.Score.Contains(r.Plain)).Select(r => r.Id), "1,2"),
+                     ("a table-valued function, an array element", context.ReadingsFrom(1).Where(r => r.Score.Contains(r.Values[0])).Select(r => r.Id), "1,2"),
+                     // Its columns are taken for stored values: one it computes answers in PostgreSQL's order too.
+                     ("a table-valued function that computes the NaN", context.ReadingsTimesNan().Where(r => r.Score.Contains(r.Plain)).Select(r => r.Id), "1")
+                 })
+        {
+            Assert.IsFalse(query.ToQueryString().Contains("finite numbers only", StringComparison.Ordinal), $"{name}: {query.ToQueryString()}");
+            Assert.AreEqual(expected, string.Join(",", (await query.ToListAsync()).Order()), name);
+        }
+
+        foreach (var (name, query) in new (string, IQueryable<int>)[]
+                 {
+                     ("new[] { Plain }.Any(v => Score.Contains(v))", readings.Where(r => new[] { r.Plain }.Any(v => r.Score.Contains(v))).Select(r => r.Id)),
+                     ("@values.Any(v => Score.Contains(v))", readings.Where(r => values.Any(v => r.Score.Contains(v))).Select(r => r.Id)),
+                     ("Score.Contains(@values[Id % 2])", readings.Where(r => r.Score.Contains(values[r.Id % 2])).Select(r => r.Id)),
+                     ("Score.Contains(Values[0] + 0)", readings.Where(r => r.Score.Contains(r.Values[0] + 0)).Select(r => r.Id)),
+                     ("Values.Skip(0).Any(v => Score.Contains(v)), a slice", readings.Where(r => r.Values.Skip(0).Any(v => r.Score.Contains(v))).Select(r => r.Id)),
+                     ("Score.Contains(a value a subquery picks)",
+                      readings.Where(r => r.Score.Contains(readings.OrderBy(o => o.Id).Select(o => o.Values[0]).First())).Select(r => r.Id)),
+                     ("Concat with a NaN arm",
+                      animals.Where(a => context.Dogs.Select(d => d.Weight).Concat(context.Cats.Select(c => double.NaN))
+                                                .Count(w => a.Score.Contains(w)) > 0).Select(a => a.Id)),
+                     ("Concat with an arm computed from a Dog property",
+                      animals.Where(a => context.Dogs.Select(d => d.Weight).Concat(context.Dogs.Select(d => d.Weight + nan))
+                                                .Count(w => a.Score.Contains(w)) > 0).Select(a => a.Id))
+                 })
+        {
+            // In SQL where the list is built in the query; a captured list is refused when it is bound.
+            var error = await Assert.ThrowsAsync<Exception>(() => query.ToListAsync(), $"{name}: ran");
+            StringAssert.Contains(Root(error).Message, "operands are finite numbers only; got", name);
+        }
+    }
+
+    public abstract class Animal
+    {
+        public int Id { get; set; }
+
+        public Float64Range Score { get; set; } = Float64Range.Empty;
+    }
+
+    public sealed class Dog : Animal
+    {
+        public double Weight { get; set; }
+    }
+
+    public sealed class Cat : Animal
+    {
+        public int Lives { get; set; }
+    }
+
+    public sealed class StoredReading
+    {
+        public int Id { get; set; }
+
+        public Float64Range Score { get; set; } = Float64Range.Empty;
+
+        public double Plain { get; set; }
+
+        public double[] Values { get; set; } = [];
+    }
+
+    private sealed class StoredContext(string connectionString) : DbContext
+    {
+        public DbSet<Animal> Animals => Set<Animal>();
+
+        public IQueryable<Dog> Dogs => Set<Dog>();
+
+        public IQueryable<Cat> Cats => Set<Cat>();
+
+        public DbSet<StoredReading> Readings => Set<StoredReading>();
+
+        public IQueryable<StoredReading> ReadingsFrom(int first) => FromExpression(() => ReadingsFrom(first));
+
+        public IQueryable<StoredReading> ReadingsTimesNan() => FromExpression(() => ReadingsTimesNan());
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+            => optionsBuilder.UseNpgsql(
+                connectionString,
+                npgsql => npgsql.UseValueRanges().ConfigureDataSource(dataSource => dataSource.EnableUnmappedTypes()));
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.HasPostgresRange("float8range", "double precision");
+            modelBuilder.Entity<Animal>().UseTpcMappingStrategy().Property(a => a.Id).ValueGeneratedNever();
+            modelBuilder.Entity<Dog>().ToTable("Dogs");
+            modelBuilder.Entity<Cat>().ToTable("Cats");
+            modelBuilder.Entity<StoredReading>().ToTable("Readings").Property(r => r.Id).ValueGeneratedNever();
+            modelBuilder.HasDbFunction(typeof(StoredContext).GetMethod(nameof(ReadingsFrom))!).HasName("readings_from");
+            modelBuilder.HasDbFunction(typeof(StoredContext).GetMethod(nameof(ReadingsTimesNan))!).HasName("readings_times_nan");
+        }
+    }
+
     /// <summary>A wrapper over a float that does not check its value, as a consumer's may not.</summary>
     public readonly record struct Measure<T>(T Value) : IComparable<Measure<T>>, ISpanParsable<Measure<T>>, ISpanFormattable
         where T : struct, System.Numerics.IFloatingPointIeee754<T>
