@@ -841,6 +841,13 @@ One call answers differently. Your code stays the same, so the compiler can't sh
 
 - [Check `ExecuteUpdate` setters that can write `null` into a range inside a JSON column](#check-executeupdate-setters-that-can-write-null-into-a-range-inside-a-json-column)
 
+## Changes in 10.7.0
+
+One kind of JSON document changes, and a query over it stops failing. 11.0.0 makes the same change,
+so it is described under [Migration from v10.x](#migration-from-v10x):
+
+- [Rewrite JSON documents that hold a NodaTime date before year 1](#rewrite-json-documents-that-hold-a-nodatime-date-before-year-1)
+
 ## Migration from v10.x
 
 One type was renamed, and the compiler shows you every place: `RangeSet<TRange, T>` is now one set
@@ -927,20 +934,65 @@ Some queries return different rows, and the compiler can't show you where, so ch
   `Select` ran them in memory. Its lambda now runs as SQL, and a lambda that can't throws
   `InvalidOperationException` ([details](#check-questions-about-a-sets-elements-in-a-final-select)).
 
-- **EF Core: a `Float32Range.Length` compared with a `double` `NaN` throws `ArgumentException`.** The
-  comparison went through a conversion to `double` and ran in the database, where `NaN` sorts above
-  every number, so `Length < double.NaN` matched every row
+- **EF Core: a `Float32Range.Length` compared with a `double` `NaN` throws `ArgumentException`.** On
+  10.x the query threw `InvalidOperationException`, because EF Core couldn't translate it. In the
+  11.0.0 previews the comparison went through a conversion to `double` and ran in the database, where
+  `NaN` sorts above every number, so `Length < double.NaN` matched every row
   ([details](#check-float32rangelength-compared-with-a-double-nan)).
-
+- **EF Core: a `NaN` or an infinity that a query computes for a float range or set fails the query.**
+  It ran in SQL and matched rows, and `ExecuteUpdate` stored it in rows that never loaded again
+  ([details](#check-float-values-a-query-computes)).
 - **`Float64Range.FormatValue` and `Float32Range.FormatValue` read an empty format as no format.** They
   wrote the provider's text for `""`, such as `1,5` with a German provider
   ([details](#check-formatvalue-on-the-float-ranges-with-an-empty-format)).
+- **A property declared as `IRangeFactory<TRange, T>` or `IValueSetFactory<TSet, T>` is written as
+  the literal in JSON.** It was written as `{}`, so the value was lost
+  ([details](#check-json-for-a-property-declared-as-a-factory-interface)).
+- **EF Core: a NodaTime date before year 1 inside a JSON column is written in PostgreSQL's era form.**
+  With the ISO text, every query that cast out of the document failed
+  ([details](#rewrite-json-documents-that-hold-a-nodatime-date-before-year-1)).
+- **A number too large for its element type in a literal throws `LiteralFormatException`.** It threw
+  a bare `OverflowException` ([details](#catch-formatexception-for-a-number-too-large-in-a-literal)).
 
-All but two of these also shipped in a 10.x minor: the first four in 10.2.0, the value set `Union`
-and the `RangeLowerBoundComparer` change in 10.3.0, and the next four in 10.4.0. If you upgrade from
-10.4.0 or later, only the `null` range in the combining methods, the order of a string set and the
-final `Select` of `ToRangeSet()` and of `ToInt32Set()`, the float `FormatValue` and `DecimalRange.Length`
-next to `decimal.MaxValue`, are new.
+Most of these also shipped in a 10.x minor. The sections "Changed answers in 10.2.0" to "Changed
+answers in 10.7.0" above list them by release, and "Changes in 10.7.0" lists one more. If you
+upgrade from 10.7.0, these are new to you. A change marked "partly new" extends one that a 10.x
+release already made:
+
+- **The four changes the compiler shows you.** [The range set types](#rename-rangesettrange-t-to-the-ranges-own-set-type),
+  [`RangeAgg` and `RangeIntersectAgg`](#recompile-calls-to-rangeagg-and-rangeintersectagg-over-ranges),
+  [`IRangeFactory`](#if-you-implement-irangefactory-yourself) and
+  [a switch that also handles `null`](#remove-the-last-arm-of-a-switch-that-also-handles-null).
+- **A date range that ends on the last day,** when infinity conversions are off
+  ([details](#end-date-ranges-before-the-last-day-when-infinity-conversions-are-off)).
+- **Partly new: a nullable column or property that `ExecuteUpdate` copies into a range inside a JSON
+  column.** 10.7.0 rejects only a `null` behind a condition
+  ([details](#check-executeupdate-setters-that-can-write-null-into-a-range-inside-a-json-column)).
+- **A `null` range in `Intersect`, `Gap`, `Merge`, `Union` and `Except`.** They throw
+  `ArgumentNullException`, where some calls returned a range
+  ([details](#guard-the-combining-methods-against-a-null-range)).
+- **`Length` on a range that reaches an infinity.** `Length > 30` is now `false` for it
+  ([details](#check-length-on-a-range-that-reaches-an-infinity)).
+- **The order of a string set, and a lone surrogate in one**
+  ([order](#rewrite-stored-string-sets-that-are-in-the-old-order),
+  [lone surrogate](value-sets.md#parse-and-print-literals)).
+- **A final `Select` that runs in the database.** [`ToRangeSet()`](#check-a-final-select-of-torangeset-at-the-ends-of-a-domain),
+  [`ToInt32Set()` and its siblings](#check-a-final-select-of-toint32set-and-its-siblings), and
+  [`Any`, `All` and `Count` over a set's elements](#check-questions-about-a-sets-elements-in-a-final-select).
+- **A float value that a query computes.** A `NaN` or an infinity fails the query
+  ([details](#check-float-values-a-query-computes)).
+- **Partly new: a string set compared with a value from a list the query builds, or from a table-valued
+  function, under a collation.** 10.7.0 rejects a value from a collated column, but not one read from
+  `new[] { g.Owner }` or from a column of a function mapped with `HasDbFunction` over a collated
+  argument ([details](#check-string-set-columns-with-a-collation)).
+- **A `Float32Range.Length` compared with a `double` `NaN`.** On 10.x the query threw
+  `InvalidOperationException`, so only the exception changes
+  ([details](#check-float32rangelength-compared-with-a-double-nan)).
+- **A number too large in a literal.** It throws `LiteralFormatException`, a `FormatException`
+  ([details](#catch-formatexception-for-a-number-too-large-in-a-literal)).
+
+If you upgrade from an earlier 10.x, also read the "Changed answers" sections of the releases after
+yours.
 
 ### If you implement `IRangeFactory` yourself
 
@@ -1371,7 +1423,23 @@ What changes for a set that holds such a pair:
   row is rewritten, and so is `==` against the result of a `Union`, `Add`, `Intersect` or `Except`
   in a query, which is now sorted.
 
-Rewrite the rows once, after you deploy 11.0.0. This statement touches only the rows whose order
+If a string set is a column default or seed data, add a migration first. A `StringSet` in
+`HasDefaultValue` or `HasData` went into your migrations in the old order. Without a new migration,
+every row that takes the column default is in the old order again after the `UPDATE` below, and `==`
+is `false` for it, without an error. After you upgrade the packages, run:
+
+```bash
+dotnet ef migrations add StringSetCodePointOrder
+```
+
+Apply it before you run the `UPDATE`. It holds an `AlterColumn` that writes the default in the new
+order, and an `UpdateData` for each seed row that holds such a pair. A row inserted with the default
+before the migration is applied keeps the old order, and the `UPDATE` rewrites it.
+
+`Migrate()` doesn't warn you that the migration is missing. `HasPendingModelChanges()` returns `true`,
+so a test that calls it finds the change.
+
+Then rewrite the rows once, after you deploy 11.0.0. This statement touches only the rows whose order
 changes:
 
 ```sql
@@ -1489,13 +1557,21 @@ are allowed on the value's column.
   then can't use a GIN index on it for that comparison.
 - **Or load the value first.** A value your code passes in has no collation.
 
+A value read from a list the query builds counts the same way. Up to 10.7.0 it wasn't checked, so
+this query matched the row where memory finds no match. Since 11.0.0 it throws
+`InvalidOperationException` too:
+
+| Query | Memory | 10.7.0 | 11.0.0 |
+|---|---|---|---|
+| `Where(g => new[] { g.Owner }.Any(n => g.Members.Contains(n)))` | no match | matched | throws |
+
 A column of a table-valued function you map to an entity with `HasDbFunction` counts too. With
 `Owner` under a case-insensitive collation, `NamesOf(g.Owner).Any(n => g.Members.Contains(n.Name))`
 ran in 10.7.0 and 11.0.0-preview.5. From 11.0.0 it throws `InvalidOperationException` and names the
 collation. PostgreSQL gives the function's column the argument's collation when the function returns
 a single value, and then `{A}` matched `"a"`. When the function returns a row, each column has its
-type's own collation, usually the default, and then the answer matched memory. Your model doesn't record which kind your function
-is, so every such comparison throws.
+type's own collation, usually the default, and then the answer matched memory. Your model doesn't
+record which kind your function is, so every such comparison throws.
 
 - **Collate the function's column.** `g.Members.Contains(EF.Functions.Collate(n.Name, "C"))`
   compares bytes, as memory does. Unless the set column is collated `"C"` too, PostgreSQL then can't
@@ -1758,7 +1834,12 @@ query ran in the database. So did a `NaN` chosen per row with `? :` or `??`, whe
 comparison was converted, and a `NaN` behind arithmetic, behind a function such as `Math.Max` or
 `Math.Abs`, in a captured array or in a subquery.
 
-| Query | Before | Now |
+On 10.x, `Length` on a float range ran in memory only, so each of these queries threw
+(`InvalidOperationException`, `The LINQ expression … could not be translated`). If you upgrade from
+10.x, only the exception changes. The 11.0.0 previews ran them in the database, and the "Previews"
+column shows what they matched:
+
+| Query | Previews | Now |
 |---|---|---|
 | `Where(r => r.Ratio.Length < double.NaN)` | every row | throws `ArgumentException` |
 | `Where(r => r.Ratio.Length < nan)`, with `double nan = double.NaN` | every row | throws `ArgumentException` |
@@ -1858,19 +1939,19 @@ The subtraction rounds a span that needs more digits than a `decimal` holds. A s
 
 This applies only if a JSON column (`ToJson()`) holds a NodaTime range or set with a date or timestamp
 in year 0 or earlier. The document now writes that date in PostgreSQL's era form, `0006-03-01 BC`,
-where 10.x wrote the ISO text, `-0005-03-01`:
+where 10.6.0 and earlier wrote the ISO text, `-0005-03-01`. 10.7.0 made the same change:
 
 ```text
-10.x:   {"Period": "[-0005-03-01,2026-01-01]"}
-11.0.0: {"Period": "[0006-03-01 BC,2026-01-01]"}
+10.6.0:          {"Period": "[-0005-03-01,2026-01-01]"}
+10.7.0, 11.0.0:  {"Period": "[0006-03-01 BC,2026-01-01]"}
 ```
 
 A query that filters inside the document casts the text to the column type, and PostgreSQL reads only
 the era form. With the ISO text, one such row failed every query over the table that cast out of the
 document (`22007` or `22008`), a filter on an unrelated date included.
 
-A document 10.x wrote still loads, but your queries still fail on it until it is written again. Load
-each affected row, mark its document changed, and save it:
+A document 10.6.0 or earlier wrote still loads, but your queries still fail on it until it is written
+again. Load each affected row, mark its document changed, and save it:
 
 ```csharp
 foreach (var row in await db.Contracts.ToListAsync())
