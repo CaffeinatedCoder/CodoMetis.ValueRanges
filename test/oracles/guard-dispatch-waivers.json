@@ -46,8 +46,9 @@
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs",
     "member": "ValueSetSqlGuard.Walker.Collation",
     "arm": "_ when !Collatable(expression) => null",
-    "verdict": "complete",
-    "reason": "An operand that is not text (by CLR type, or by a text, character or varchar store type) carries no collation into the comparison. citext and a domain over text are not comparable with a text[] string set: PostgreSQL 16 raises 42883 (operator does not exist: text[] @> citext[]), measured 2026-12-14."
+    "verdict": "hole",
+    "reason": "An operand that is not text by CLR type or by a text, character or varchar store type is taken to carry no collation. citext, and a domain over text compared without a cast, are not comparable with a text[] string set (42883, measured 2026-12-14). But Npgsql writes ARRAY[x]::text[], and a domain over text with a nondeterministic collation keeps it through that cast: a string set compared with such a column, a JSON element or a function column answers under it (#914, measured in the review of PR #909). The column arm above (ColumnCollation) misses it the same way. Phase 2: refuse a string-typed value whose store type is not a built-in text type unless it is collated explicitly.",
+    "issue": 914
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs",
@@ -263,10 +264,10 @@
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs",
     "member": "LastDateUpdateRefusal.Tested",
-    "arm": "if (Unwrapped(value) is SqlConstantExpression or SqlParameterExpression && type == value.Type || !RangeTypeRegistry.TryGetByClrType(type, out var definition, out var isSet) || !FiniteFloatSql.HeldAs(value, isSet ? definition.MultirangeStoreType : definition.RangeStoreType) || definition.ElementStoreType != \"date\" || !LastDateRefusal.Covers(definition.ElementClrType)) return value;",
+    "arm": "if (Unwrapped(value) is SqlConstantExpression or SqlParameterExpression && RangeTypeRegistry.TryGetByClrType(value.Type, out _, out _) || !(RangeTypeRegistry.TryGetByClrType(type, out var definition, out var isSet) || value.TypeMapping?.StoreType is { } held && RangeTypeRegistry.TryGetByStoreType(held, out definition, out isSet)) || !FiniteFloatSql.HeldAs(value, isSet ? definition.MultirangeStoreType : definition.RangeStoreType) || definition.ElementStoreType != \"date\" || !LastDateRefusal.Covers(definition.ElementClrType)) return value;",
     "verdict": "hole",
-    "issue": 871,
-    "reason": "Decided by RegisteredType and by the store type's name (HeldAs): a date range held as another store type than its own is written untested. Text holds the library's literal, which loads; anything else should be refused by name. Not reproduced. PR #911 (#891) changes this method to look up by store type too, and #896 is in the same file, so it waits for both (the owner's sequencing)."
+    "issue": 919,
+    "reason": "Finds the definition by the value's CLR type, the type the library's mapping is for (#867), or the value's store type (#891), and tests only a value held as that range's own store type. Text holds the library's literal, which loads (#896), so it is right to leave it. A store type no definition names passes untested: a domain over daterange, where ExecuteUpdate stores a last-day range and the row no longer loads (#919). Fix with #919: resolve a domain's base type, or refuse a value held as a store type the guard does not know."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs",
@@ -283,13 +284,5 @@
     "verdict": "hole",
     "issue": 880,
     "reason": "Finds the value a setter writes into a JSON property by the function name to_jsonb or to_json, and only descends into anything else. A JSON-to-JSON copy writes the other document's element (r0.\"Doc\" -> 'Range') with no to_jsonb, so a date range past the last day is copied untested and the row no longer loads (#880, found by the grid of #870). Phase 2 (or #880's fix): decide by the JSON property the path names, whatever node supplies its value."
-  },
-  {
-    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesSaveChangesInterceptor.cs",
-    "member": "ValueRangesSaveChangesInterceptor.Check",
-    "arm": "no else: if (property.CurrentValue is { } value && RangeTypeRegistry.TryGetByClrType(provider, out _, out _))",
-    "verdict": "hole",
-    "issue": 891,
-    "reason": "A converted property is checked only where its converter writes one of the library's range types (PR #886). A converter that writes Npgsql's NpgsqlRange<DateOnly> into the same daterange column falls through unchecked, and the row no longer loads (#891, reproduced on PostgreSQL 16). PR #911 decides by LastDateRefusal.Reads, which reads that type too; this waiver follows it when it merges."
   }
 ]
