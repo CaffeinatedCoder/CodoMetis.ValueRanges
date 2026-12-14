@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using NodaTime;
+using Npgsql;
 
 namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTests;
 
@@ -361,6 +362,194 @@ public sealed class LastDateRefusalTests
         Assert.AreEqual(row.NDay, loaded.NDay);
         Assert.AreEqual(row.Month, loaded.Month);
         Assert.AreEqual(row.Days, loaded.Days);
+    }
+
+    /// <summary>
+    /// The refusal read a list of the places a value may stand in a setter, and let every other place through
+    /// (#828): a range read through a subquery, or handed to <c>Union</c>, was written as <c>[x,10000-01-01)</c> and
+    /// the row never loaded again. The setter is visited as a whole now, so each of these is refused before the
+    /// statement runs, bound and inlined.
+    /// </summary>
+    [TestMethod]
+    public async Task AnInclusiveEndOnTheLastDate_AnywhereInASetter_IsRefused_AndTheRowIsUnchanged()
+    {
+        ContainerLifecycle.RequireDatabase();
+        await LastDateContext.EnsureTable();
+        const int id = 65_701;
+        var before = await SeedBuilt(id);
+
+        var day    = DateRange.CreateFinite(Start, DateOnly.MaxValue, true, true);
+        var nday   = LocalDateRange.CreateFinite(NodaStart, LocalDate.MaxIsoValue, true, true);
+        var month  = YearMonthRange.CreateFinite(MonthStart, new YearMonth(9999, 12));
+        var days   = DateRangeSet.From([day]);
+        var ndays  = LocalDateRangeSet.From([nday]);
+        var months = YearMonthRangeSet.From([month]);
+
+        await using var c = new LastDateContext();
+        var rows = c.Rows.Where(r => r.Id == id);
+
+        foreach (var (name, update) in new (string, Func<Task<int>>)[]
+                 {
+                     // Read through a scalar subquery.
+                     ("Day = subquery of @day", () => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Day, r => c.Rows.Where(x => x.Id == r.Id).Select(x => day).First()))),
+                     ("Day = subquery of the constant", () => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Day, r => c.Rows.Where(x => x.Id == r.Id).Select(x => EF.Constant(day)).First()))),
+                     ("NDay = subquery of @nday", () => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.NDay, r => c.Rows.Where(x => x.Id == r.Id).Select(x => nday).First()))),
+                     ("Month = subquery of @month", () => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Month, r => c.Rows.Where(x => x.Id == r.Id).Select(x => month).First()))),
+                     ("Days = subquery of @days", () => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Days, r => c.Rows.Where(x => x.Id == r.Id).Select(x => days).First()))),
+                     ("NDays = subquery of @ndays", () => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.NDays, r => c.Rows.Where(x => x.Id == r.Id).Select(x => ndays).First()))),
+                     ("Months = subquery of @months", () => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Months, r => c.Rows.Where(x => x.Id == r.Id).Select(x => months).First()))),
+                     // An operand of a set operation or a range operation over the column.
+                     ("Days = Days.Union(@day)", () => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Days, r => r.Days.Union(day)))),
+                     ("Days = Days.Union(the constant)", () => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Days, r => r.Days.Union(EF.Constant(day))))),
+                     ("Days = Days.Union(@days)", () => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Days, r => r.Days.Union(days)))),
+                     ("NDays = NDays.Union(@nday)", () => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.NDays, r => r.NDays.Union(nday)))),
+                     ("Months = Months.Union(@month)", () => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Months, r => r.Months.Union(month)))),
+                     ("Day = Day.Merge(@day)", () => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Day, r => r.Day.Merge(day))))
+                 })
+        {
+            var refusal = await Assert.ThrowsAsync<InvalidOperationException>(update, name);
+            StringAssert.Contains(refusal.Message, "ends inclusively on the last date", $"{name}: {refusal}");
+        }
+
+        await AssertUnchanged(id, before);
+    }
+
+    /// <summary>
+    /// A range the setter builds in SQL holds no constant to read before the statement runs, so the value is tested
+    /// where it is written (#828): an inclusive end on the last day fails the statement (<c>22P02</c>) and the row
+    /// stays as it was. An exclusive end on that day, an earlier end and an open end are written and load.
+    /// </summary>
+    [TestMethod]
+    public async Task ARangeBuiltInSql_ThatEndsOnTheLastDate_FailsWhenTheStatementRuns_AndTheRowIsUnchanged()
+    {
+        ContainerLifecycle.RequireDatabase();
+        await LastDateContext.EnsureTable();
+        const int id = 65_702;
+        var before = await SeedBuilt(id);
+        var last = DateOnly.MaxValue;
+
+        await using var c = new LastDateContext();
+        var rows = c.Rows.Where(r => r.Id == id);
+
+        foreach (var (name, update) in new (string, Func<Task<int>>)[]
+                 {
+                     ("Day = CreateFinite(lower(Day), @last, inclusive)",
+                      () => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Day, r => DateRange.CreateFinite(r.Day.LowerBound()!.Value, last, true, true)))),
+                     ("Day = Id > 0 ? CreateFinite(lower(Day), @last, inclusive) : Day",
+                      () => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Day, r => r.Id > 0 ? DateRange.CreateFinite(r.Day.LowerBound()!.Value, last, true, true) : r.Day))),
+                     ("Days = Days.Union(CreateFinite(lower(Day), @last, inclusive))",
+                      () => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Days, r => r.Days.Union(DateRange.CreateFinite(r.Day.LowerBound()!.Value, last, true, true)))))
+                 })
+        {
+            var raised = await Assert.ThrowsAsync<PostgresException>(update, name);
+            Assert.AreEqual(PostgresErrorCodes.InvalidTextRepresentation, raised.SqlState, name);
+            StringAssert.Contains(raised.MessageText, "cannot end on the last day", name);
+        }
+
+        await AssertUnchanged(id, before);
+
+        // What loads is written: an exclusive end on the last day, an earlier end, an open end.
+        Assert.AreEqual(1, await rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Day, r => DateRange.CreateFinite(r.Day.LowerBound()!.Value, last, true, false))));
+        Assert.AreEqual(1, await rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Days, r => r.Days.Union(DateRange.CreateFinite(r.Day.LowerBound()!.Value, new DateOnly(2030, 1, 1), true, true)))));
+        Assert.AreEqual(1, await rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.NDay, r => r.NDay).SetProperty(r => r.Month, r => r.Month).SetProperty(r => r.Months, r => r.Months)));
+
+        await using var read = new LastDateContext();
+        var loaded = await read.Rows.AsNoTracking().SingleAsync(r => r.Id == id);
+        Assert.AreEqual(DateRange.CreateFinite(Start, last, true, false), loaded.Day);
+        Assert.AreEqual(before.Days.Union(DateRange.CreateFinite(Start, new DateOnly(2030, 1, 1), true, true)), loaded.Days);
+
+        Assert.AreEqual(1, await rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Day, r => DateRange.CreateUnboundedEnd(r.Day.LowerBound()!.Value))));
+        await using var reread = new LastDateContext();
+        Assert.AreEqual(DateRange.CreateUnboundedEnd(Start), (await reread.Rows.AsNoTracking().SingleAsync(r => r.Id == id)).Day);
+    }
+
+    /// <summary>
+    /// The same range built in SQL and written into a JSON document: <c>to_jsonb</c> would render
+    /// <c>10000-01-01</c> into it, and the row would never load. The range is tested before it is serialized.
+    /// </summary>
+    [TestMethod]
+    public async Task ARangeBuiltInSql_ThatEndsOnTheLastDate_FailsInsideAJsonColumnToo_AndTheRowIsUnchanged()
+    {
+        ContainerLifecycle.RequireDatabase();
+        await LastDateJsonContext.EnsureTable();
+        const int id = 65_703;
+        var day  = DateRange.CreateFinite(Start, Start.AddDays(6), true, true);
+        var days = DateRangeSet.From([DateRange.CreateFinite(new DateOnly(2025, 1, 1), new DateOnly(2025, 1, 3), true, true)]);
+        var last = DateOnly.MaxValue;
+        // The lower bound has a fallback: a bound that may be NULL into a required property is refused before this.
+
+        await using (var seed = new LastDateJsonContext())
+        {
+            await seed.Rows.Where(r => r.Id == id).ExecuteDeleteAsync();
+            seed.Rows.Add(new LastDateJsonRow { Id = id, Day = day, Days = days, Doc = new LastDateDocument { Day = day, Days = days } });
+            await seed.SaveChangesAsync();
+        }
+
+        await using var c = new LastDateJsonContext();
+        var rows = c.Rows.Where(r => r.Id == id);
+
+        foreach (var (name, update) in new (string, Func<Task<int>>)[]
+                 {
+                     ("Doc.Day = CreateFinite(lower(Day) ?? @start, @last, inclusive)",
+                      () => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Doc.Day, r => DateRange.CreateFinite((r.Day.LowerBound() ?? Start), last, true, true)))),
+                     ("Doc.Day = Id > 0 ? CreateFinite(lower(Day) ?? @start, @last, inclusive) : Day",
+                      () => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Doc.Day, r => r.Id > 0 ? DateRange.CreateFinite((r.Day.LowerBound() ?? Start), last, true, true) : r.Day))),
+                     ("Doc.Days = Days.Union(CreateFinite(lower(Day) ?? @start, @last, inclusive))",
+                      () => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Doc.Days, r => r.Days.Union(DateRange.CreateFinite((r.Day.LowerBound() ?? Start), last, true, true)))))
+                 })
+        {
+            var raised = await Assert.ThrowsAsync<PostgresException>(update, name);
+            Assert.AreEqual(PostgresErrorCodes.InvalidTextRepresentation, raised.SqlState, name);
+            StringAssert.Contains(raised.MessageText, "cannot end on the last day", name);
+        }
+
+        await using (var read = new LastDateJsonContext())
+        {
+            var loaded = await read.Rows.AsNoTracking().SingleAsync(r => r.Id == id);
+            Assert.AreEqual(day, loaded.Doc.Day, "the document changed");
+            Assert.AreEqual(days, loaded.Doc.Days, "the document changed");
+        }
+
+        // An exclusive end on the last day and an earlier end are written into the document and load.
+        Assert.AreEqual(1, await rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Doc.Day, r => DateRange.CreateFinite((r.Day.LowerBound() ?? Start), last, true, false))));
+        Assert.AreEqual(1, await rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Doc.Days, r => r.Days.Union(DateRange.CreateFinite((r.Day.LowerBound() ?? Start), new DateOnly(2030, 1, 1), true, true)))));
+
+        await using var reread = new LastDateJsonContext();
+        var written = await reread.Rows.AsNoTracking().SingleAsync(r => r.Id == id);
+        Assert.AreEqual(DateRange.CreateFinite(Start, last, true, false), written.Doc.Day);
+        Assert.AreEqual(days.Union(DateRange.CreateFinite(Start, new DateOnly(2030, 1, 1), true, true)), written.Doc.Days);
+    }
+
+    private static async Task<LastDateRow> SeedBuilt(int id)
+    {
+        var row = new LastDateRow
+        {
+            Id     = id,
+            Day    = DateRange.CreateFinite(Start, Start.AddDays(6), true, true),
+            NDay   = LocalDateRange.CreateFinite(NodaStart, NodaStart.PlusDays(6), true, true),
+            Month  = YearMonthRange.CreateFinite(MonthStart, new YearMonth(2026, 3)),
+            Days   = DateRangeSet.From([DateRange.CreateFinite(new DateOnly(2025, 1, 1), new DateOnly(2025, 1, 3), true, true)]),
+            NDays  = LocalDateRangeSet.From([LocalDateRange.CreateFinite(NodaStart, NodaStart.PlusDays(2), true, true)]),
+            Months = YearMonthRangeSet.From([YearMonthRange.CreateFinite(MonthStart, new YearMonth(2026, 2))])
+        };
+
+        await using var seed = new LastDateContext();
+        await seed.Rows.Where(r => r.Id == id).ExecuteDeleteAsync();
+        seed.Rows.Add(row);
+        await seed.SaveChangesAsync();
+        return row;
+    }
+
+    private static async Task AssertUnchanged(int id, LastDateRow before)
+    {
+        await using var read = new LastDateContext();
+        var loaded = await read.Rows.AsNoTracking().SingleAsync(r => r.Id == id);
+        Assert.AreEqual(before.Day, loaded.Day, "the row changed");
+        Assert.AreEqual(before.NDay, loaded.NDay, "the row changed");
+        Assert.AreEqual(before.Month, loaded.Month, "the row changed");
+        Assert.AreEqual(before.Days, loaded.Days, "the row changed");
+        Assert.AreEqual(before.NDays, loaded.NDays, "the row changed");
+        Assert.AreEqual(before.Months, loaded.Months, "the row changed");
     }
 
     public sealed class LastDateRow
