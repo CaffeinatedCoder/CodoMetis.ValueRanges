@@ -68,9 +68,10 @@ internal static class LastDateUpdateRefusal
         foreach (var setter in update.ColumnValueSetters)
             written.Visit(setter.Value);
 
-        var serialized = new Serialized();
         var setters = update.ColumnValueSetters
-                            .Select(setter => setter.Value is { } value ? setter with { Value = Tested((SqlExpression)serialized.Visit(value)) } : setter)
+                            .Select(setter => setter.Value is { } value && (SqlExpression)new Serialized(setter.Column).Visit(value) is var visited
+                                                  ? setter with { Value = JsonDocumentCopy.Whole(setter.Column, visited, document => Documented(setter.Column, [], document)) ?? Tested(visited) }
+                                                  : setter)
                             .ToList();
         return setters.SequenceEqual(update.ColumnValueSetters) ? update : update.Update(update.SelectExpression, setters);
     }
@@ -142,7 +143,7 @@ internal static class LastDateUpdateRefusal
     }
 
     /// <summary>Tests the range a setter serializes into a JSON document, <c>to_jsonb(range)</c>, as one written to a column.</summary>
-    private sealed class Serialized : ExpressionVisitor
+    private sealed class Serialized(ColumnExpression target) : ExpressionVisitor
     {
         protected override Expression VisitExtension(Expression node)
             => node switch
@@ -150,9 +151,42 @@ internal static class LastDateUpdateRefusal
                 SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var range] } function when Tested(range) is var tested && !ReferenceEquals(tested, range)
                     => function.Update(function.Instance, [tested]),
                 JsonScalarExpression element when Copied(element) is { } tested => tested,
-                _ => base.VisitExtension(node)
+                _ => Part(base.VisitExtension(node))
             };
+
+        /// <summary>
+        /// A complex property or collection a <c>jsonb_set</c> writes, tested where it holds a date range (#920). The
+        /// setter's target decides the paths, whatever document the chain starts from.
+        /// </summary>
+        private Expression Part(Expression node)
+            => node is SqlFunctionExpression { Arguments: [_, _, var value, ..] } function
+            && JsonDocumentCopy.Into(function) is var (_, path)
+            && Documented(target, path, value) is { } tested
+                ? function.Update(function.Instance, [.. function.Arguments.Select((argument, index) => index == 2 ? tested : argument)])
+                : node;
     }
+
+    /// <summary>
+    /// A JSON document, or a complex property or collection inside one, that a setter copies whole (#920): every date
+    /// range and range set of a refused element type it holds is looked at by its JSON path with the text test of
+    /// <see cref="Copied"/>, a five-digit year and for a month type an exclusive <c>infinity)</c>, which only
+    /// PostgreSQL's <c>to_jsonb</c> writes and which no such type loads. The value is written as it is when it passes.
+    /// The message names the property's type and quotes the element, as that copy's does.
+    /// </summary>
+    private static SqlExpression? Documented(ColumnExpression target, IReadOnlyList<string> keys, SqlExpression value)
+        => JsonDocumentCopy.Refused(
+            target, keys, value,
+            Pattern,
+            "cannot reach past the last day with Npgsql.DisableDateTimeInfinityConversions set; ExecuteUpdate would store ",
+            message => new SqlUnaryExpression(ExpressionType.Convert, message, typeof(DateRange), new StringTypeMapping("daterange", null)));
+
+    /// <summary>The text test for a date range or range set type of a refused element type; <see langword="null"/> for any other type.</summary>
+    private static string? Pattern(Type type)
+        => RangeTypeRegistry.TryGetByClrType(type, out var definition, out _)
+        && definition.ElementStoreType == "date"
+        && LastDateRefusal.Covers(definition.ElementClrType)
+            ? definition.CoarseUpperBound is null ? "[0-9]{5}" : @"[0-9]{5}|infinity\)"
+            : null;
 
     /// <summary>
     /// A date range or range set a setter copies from a JSON document into another, <c>o."Doc" -&gt; 'Range'</c>: EF Core

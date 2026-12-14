@@ -1,0 +1,17 @@
+Seed: a whole JSON column filled from a part of another, r.Doc = o.Outer.Inner, is not tested, so a NaN, or with infinity conversions off a date range past the last day, is copied into a row that no longer loads
+Oracles: FiniteFloatOperandParityTests, LastDateRefusalTests
+Fails: ExecuteUpdate_ThatCopiesADocumentOrPartWithOneElementNotFinite_Fails_NamingItsTypeAndQuotingIt: Doc = other.Outer.Inner, its third item: the statement ran; ExecuteUpdate_ThatCopiesADocumentOrPartWithOneRangePastTheLastDay_Fails_NamingItsTypeAndQuotingIt: the same
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
+@@ -91,7 +91,8 @@ internal static class JsonDocumentCopy
+                 => @base is ColumnExpression column && column.Name == target.Name && column.TableAlias == target.TableAlias
+                        ? null
+                        : Whole(target, @base, documented) is { } tested ? function.Update(function.Instance, [tested, .. function.Arguments!.Skip(1)]) : null,
+-            _ => documented(value)
++            ColumnExpression => documented(value),
++            _ => null
+         };
+ 
+     private static void Collect(IComplexType type, string prefix, Func<Type, bool> wanted, List<(string, IProperty)> found)

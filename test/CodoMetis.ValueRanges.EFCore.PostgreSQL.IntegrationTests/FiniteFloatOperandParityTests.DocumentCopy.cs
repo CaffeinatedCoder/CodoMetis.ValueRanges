@@ -1,0 +1,278 @@
+using CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests.Composition;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+
+namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
+
+// An ExecuteUpdate that copies a whole JSON document, or a complex property or collection inside one, tests every
+// float range, range set and set the target's model puts there (#920), wherever it sits and whatever shape EF Core
+// gives the copied value.
+//
+// Row 3 copies from row 1 over a join. Each case either runs and leaves a row that loads, or fails with 22P02 naming
+// the property's type and quoting the one element that holds a NaN or an infinity, and leaves row 3 as it was. The
+// cases are the ones a review's seeds left unseen: a Float64Set alone holding the NaN, an item after valid ones, a
+// nested complex property renamed in JSON, a part copied through two setters of one column, a column declared json,
+// and a whole column filled from a part of another.
+public sealed partial class FiniteFloatOperandParityTests
+{
+    [TestMethod]
+    public async Task ExecuteUpdate_ThatCopiesAFiniteDocumentOrPart_Runs_AndTheRowLoadsAsTheCopiedOne()
+    {
+        await using var fixture = await Fixture.Create("float_document_copy_runs");
+        var third = fixture.Third;
+
+        var one = CopySource(1);
+        foreach (var (name, update, whole, check) in new (string, Func<Task<int>>, string?, Action<CopyRow>)[]
+                 {
+                     ("Doc = other.Doc", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Doc)), "\"Doc\"",
+                      row => Same(one.Doc, row.Doc)),
+                     ("JDoc = other.JDoc, a json column", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.JDoc, x => x.O.JDoc)), "\"JDoc\"",
+                      row => Same(one.JDoc, row.JDoc)),
+                     ("Doc = other.Outer.Inner", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Outer.Inner)), "\"Outer\" -> 'Inner'",
+                      row => Same(one.Outer.Inner, row.Doc)),
+                     ("Doc.Inner = other.Doc.Inner", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Inner, x => x.O.Doc.Inner)), null,
+                      row => Assert.AreEqual(one.Doc.Inner.R, row.Doc.Inner.R)),
+                     ("Doc.Items = other.Doc.Items", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Items, x => x.O.Doc.Items)), null,
+                      row => CollectionAssert.AreEqual(one.Doc.Items.Select(i => i.Range).ToList(), row.Doc.Items.Select(i => i.Range).ToList())),
+                     ("Doc = other.Doc, then Doc.Range = other.Doc.Range, merged into one jsonb_set", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Doc).SetProperty(x => x.R.Doc.Range, x => x.O.Doc.Range)), "\"Doc\"",
+                      row => Same(one.Doc, row.Doc)),
+                     ("Doc = other.Outer.Inner, then Doc.Items = other.Doc.Items", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Outer.Inner).SetProperty(x => x.R.Doc.Items, x => x.O.Doc.Items)), null,
+                      row => { Assert.AreEqual(one.Outer.Inner.Inner.R, row.Doc.Inner.R); CollectionAssert.AreEqual(one.Doc.Items.Select(i => i.Range).ToList(), row.Doc.Items.Select(i => i.Range).ToList()); }),
+                     ("Doc.Items = other.Maybe.Items, a part that may be null", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Items, x => x.O.Maybe!.Items)), null,
+                      row => CollectionAssert.AreEqual(one.Maybe!.Items.Select(i => i.Range).ToList(), row.Doc.Items.Select(i => i.Range).ToList())),
+                     ("Doc.Range, then Doc.Items", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Range, x => x.O.Doc.Range).SetProperty(x => x.R.Doc.Items, x => x.O.Doc.Items)), null,
+                      row => { Assert.AreEqual(one.Doc.Range, row.Doc.Range); Assert.AreEqual(one.Doc.Items[2].Range, row.Doc.Items[2].Range); })
+                 })
+        {
+            await fixture.Restore();
+            Assert.AreEqual(1, await update(), name);
+
+            // A whole copy is the other row's text as it is, byte for byte, json included.
+            if (whole is not null)
+                Assert.AreEqual(await fixture.Text(1, whole), await fixture.Text(3, name.StartsWith("JDoc", StringComparison.Ordinal) ? "\"JDoc\"" : "\"Doc\""), $"{name}: not copied byte for byte");
+
+            await using var read = fixture.Context();
+            check(await read.Rows.AsNoTracking().SingleAsync(r => r.Id == 3));
+        }
+
+        static void Same(CopyBody expected, CopyBody actual)
+        {
+            Assert.AreEqual(expected.Range, actual.Range);
+            Assert.AreEqual(expected.Bands, actual.Bands);
+            Assert.AreEqual(expected.Set, actual.Set);
+            CollectionAssert.AreEqual(expected.Items.Select(i => i.Range).ToList(), actual.Items.Select(i => i.Range).ToList());
+            Assert.AreEqual(expected.Inner.R, actual.Inner.R);
+            Assert.AreEqual(expected.Note, actual.Note);
+        }
+    }
+
+    /// <summary>
+    /// One element holds a <c>NaN</c> or an infinity; everything else in the copied document is finite. The message
+    /// names that element's type and quotes it alone.
+    /// </summary>
+    [TestMethod]
+    public async Task ExecuteUpdate_ThatCopiesADocumentOrPartWithOneElementNotFinite_Fails_NamingItsTypeAndQuotingIt()
+    {
+        await using var fixture = await Fixture.Create("float_document_copy_refused");
+        var third = fixture.Third;
+        Func<Task<int>> whole = () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Doc));
+        Func<Task<int>> json  = () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.JDoc, x => x.O.JDoc));
+        Func<Task<int>> outer = () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Outer.Inner));
+        Func<Task<int>> items = () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Items, x => x.O.Doc.Items));
+        Func<Task<int>> inner = () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Inner, x => x.O.Doc.Inner));
+        Func<Task<int>> maybe = () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Items, x => x.O.Maybe!.Items));
+        Func<Task<int>> merged      = () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Doc).SetProperty(x => x.R.Doc.Range, x => x.O.Doc.Range));
+        Func<Task<int>> mergedOuter = () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Outer.Inner).SetProperty(x => x.R.Doc.Range, x => x.O.Doc.Range));
+        Func<Task<int>> outerItems  = () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Outer.Inner).SetProperty(x => x.R.Doc.Items, x => x.O.Doc.Items));
+        Func<Task<int>> two   = () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Range, x => x.O.Doc.Range).SetProperty(x => x.R.Doc.Items, x => x.O.Doc.Items));
+
+        foreach (var (name, column, keys, element, type, update) in new (string, string, string[], string, string, Func<Task<int>>)[]
+                 {
+                     ("Doc, the Range", "Doc", ["Range"], "[0,NaN]", "Float64Range", whole),
+                     ("Doc, the Bands", "Doc", ["Bands"], "{[0,1],[2,Infinity]}", "Float64RangeSet", whole),
+                     ("Doc, the Set alone", "Doc", ["Set"], "{1,NaN}", "Float64Set", whole),
+                     ("Doc, the third item", "Doc", ["Items", "2", "Range"], "[-Infinity,0]", "Float64Range", whole),
+                     ("Doc, the nested in.r", "Doc", ["in", "r"], "[0,NaN]", "Float64Range", whole),
+                     ("JDoc (json), the third item", "JDoc", ["Items", "2", "Range"], "[0,NaN]", "Float64Range", json),
+                     ("JDoc (json), the Set alone", "JDoc", ["Set"], "{1,Infinity}", "Float64Set", json),
+                     ("Doc = other.Outer.Inner, its third item", "Outer", ["Inner", "Items", "2", "Range"], "[0,NaN]", "Float64Range", outer),
+                     ("Doc.Items = other.Doc.Items, the third item", "Doc", ["Items", "2", "Range"], "[0,NaN]", "Float64Range", items),
+                     ("Doc.Inner = other.Doc.Inner, its renamed r", "Doc", ["in", "r"], "[0,NaN]", "Float64Range", inner),
+                     ("Doc.Range, then Doc.Items, the third item", "Doc", ["Items", "2", "Range"], "[0,NaN]", "Float64Range", two),
+                     ("Doc = other.Doc, then Doc.Range, the base's third item", "Doc", ["Items", "2", "Range"], "[0,NaN]", "Float64Range", merged),
+                     ("Doc = other.Outer.Inner, then Doc.Range, the base's third item", "Outer", ["Inner", "Items", "2", "Range"], "[0,NaN]", "Float64Range", mergedOuter),
+                     ("Doc = other.Outer.Inner, then Doc.Items, the copied part's third item", "Doc", ["Items", "2", "Range"], "[0,NaN]", "Float64Range", outerItems),
+                     ("Doc.Items = other.Maybe.Items, a part that may be null, the third item", "Maybe", ["Items", "2", "Range"], "[0,NaN]", "Float64Range", maybe)
+                 })
+        {
+            await fixture.Restore();
+            await fixture.Poison(column, keys, element);
+            var before = await fixture.Text(3, "\"Doc\"::text || \"JDoc\"::text");
+
+            var raised = await Assert.ThrowsAsync<PostgresException>(update, $"{name}: the statement ran");
+            Assert.AreEqual(PostgresErrorCodes.InvalidTextRepresentation, raised.SqlState, name);
+            Assert.AreEqual(
+                $"invalid input syntax for type double precision: \"{type} holds finite numbers only; ExecuteUpdate would store {element}\"",
+                raised.MessageText,
+                name);
+
+            Assert.AreEqual(before, await fixture.Text(3, "\"Doc\"::text || \"JDoc\"::text"), $"{name}: row 3 changed");
+            await using var read = fixture.Context();
+            await read.Rows.AsNoTracking().SingleAsync(r => r.Id == 3);
+        }
+    }
+
+    private sealed class Fixture : IAsyncDisposable
+    {
+        private readonly string _connectionString;
+        private readonly CopyContext _context;
+        private List<string> _saved = [];
+
+        private Fixture(string connectionString)
+        {
+            _connectionString = connectionString;
+            _context = new CopyContext(connectionString);
+        }
+
+        public static async Task<Fixture> Create(string prefix)
+        {
+            ContainerLifecycle.RequireServer();
+            var fixture = new Fixture(await CompositionDatabase.Create(prefix));
+            await using (var seed = fixture.Context())
+            {
+                await seed.Database.EnsureCreatedAsync();
+                for (var id = 1; id <= 3; id++) seed.Rows.Add(CopySource(id));
+                await seed.SaveChangesAsync();
+            }
+
+            fixture._saved = await fixture._context.Database
+                                           .SqlQueryRaw<string>("""SELECT format('UPDATE "CopyRows" SET "Doc" = %L, "JDoc" = %L, "Outer" = %L, "Maybe" = %L WHERE "Id" = %s', "Doc", "JDoc", "Outer", "Maybe", "Id") AS "Value" FROM "CopyRows" """)
+                                           .ToListAsync();
+            return fixture;
+        }
+
+        public CopyContext Context() => new(_connectionString);
+
+        /// <summary>Row 3, which copies from row 1.</summary>
+        public IQueryable<CopyPair> Third
+            => _context.Rows.Join(_context.Rows, r => r.Id % 3 + 1, o => o.Id, (r, o) => new CopyPair { R = r, O = o }).Where(x => x.R.Id == 3);
+
+        public async Task Restore()
+        {
+            foreach (var statement in _saved)
+                await _context.Database.ExecuteSqlRawAsync(statement.Replace("{", "{{", StringComparison.Ordinal).Replace("}", "}}", StringComparison.Ordinal));
+        }
+
+        /// <summary>Another tool writes <paramref name="text"/> at <paramref name="keys"/> of row 1's column.</summary>
+        public Task Poison(string column, string[] keys, string text)
+        {
+            // The column name is one of the model's own; the keys and the text are parameters.
+            var statement = string.Concat(
+                "UPDATE \"CopyRows\" SET \"", column, "\" = CAST(jsonb_set(CAST(\"", column, "\" AS jsonb), {0}, to_jsonb(CAST({1} AS text))) AS ",
+                column == "JDoc" ? "json" : "jsonb", ") WHERE \"Id\" = 1");
+            return _context.Database.ExecuteSqlRawAsync(statement, keys, text);
+        }
+
+        public Task<string> Text(int id, string expression)
+        {
+            var query = string.Concat("SELECT (", expression, ")::text AS \"Value\" FROM \"CopyRows\" WHERE \"Id\" = ", id.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            return _context.Database.SqlQueryRaw<string>(query).SingleAsync();
+        }
+
+        public ValueTask DisposeAsync() => _context.DisposeAsync();
+    }
+
+    private static CopyRow CopySource(int id) => new()
+    {
+        Id    = id,
+        Doc   = Body(id),
+        JDoc  = Body(id),
+        Outer = new CopyOuter { Inner = Body(id + 10) },
+        Maybe = Body(id + 20)
+    };
+
+    private static CopyBody Body(int id) => new()
+    {
+        Range = Float64Range.CreateFinite(id, id + 1, true, true),
+        Bands = Float64RangeSet.From([Float64Range.CreateFinite(id, id + 1)]),
+        Set   = Float64Set.From([id, 7.0]),
+        Items =
+        [
+            new CopyItem { Range = Float64Range.CreateFinite(id, id + 1, true, true) },
+            new CopyItem { Range = Float64Range.CreateFinite(0, 1) },
+            new CopyItem { Range = Float64Range.CreateFinite(1, 2) }
+        ],
+        Inner = new CopyInner { R = Float64Range.CreateFinite(-id, id) },
+        Note  = $"NaN and Infinity are words in {id}"
+    };
+
+    public sealed class CopyRow
+    {
+        public int Id { get; set; }
+        public CopyBody Doc { get; set; } = new();
+        public CopyBody JDoc { get; set; } = new();
+        public CopyOuter Outer { get; set; } = new();
+
+        /// <summary>A JSON column that may be null: Npgsql writes a part copied from it with <c>jsonb_set_lax</c>.</summary>
+        public CopyBody? Maybe { get; set; }
+    }
+
+    public sealed class CopyOuter
+    {
+        public CopyBody Inner { get; set; } = new();
+    }
+
+    public sealed class CopyBody
+    {
+        public Float64Range Range { get; set; } = Float64Range.Empty;
+        public Float64RangeSet Bands { get; set; } = Float64RangeSet.Empty;
+        public Float64Set Set { get; set; } = Float64Set.Empty;
+        public List<CopyItem> Items { get; set; } = [];
+        public CopyInner Inner { get; set; } = new();
+
+        /// <summary>A string, which may spell NaN or Infinity and is no float.</summary>
+        public string Note { get; set; } = "";
+    }
+
+    public sealed class CopyInner
+    {
+        public Float64Range R { get; set; } = Float64Range.Empty;
+    }
+
+    public sealed class CopyItem
+    {
+        public Float64Range Range { get; set; } = Float64Range.Empty;
+    }
+
+    public sealed class CopyPair
+    {
+        public CopyRow R { get; set; } = null!;
+        public CopyRow O { get; set; } = null!;
+    }
+
+    private sealed class CopyContext(string connectionString) : DbContext
+    {
+        public DbSet<CopyRow> Rows => Set<CopyRow>();
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+            => optionsBuilder.UseNpgsql(
+                connectionString,
+                npgsql => npgsql.UseValueRanges().ConfigureDataSource(dataSource => dataSource.EnableUnmappedTypes()));
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.HasPostgresRange("float8range", "double precision");
+            var rows = modelBuilder.Entity<CopyRow>();
+            rows.ToTable("CopyRows");
+            rows.Property(r => r.Id).ValueGeneratedNever();
+            rows.ComplexProperty(r => r.Doc, doc => { doc.ToJson(); Body(doc); });
+            rows.ComplexProperty(r => r.JDoc, doc => { doc.ToJson().HasColumnType("json"); Body(doc); });
+            rows.ComplexProperty(r => r.Outer, outer => { outer.ToJson(); outer.ComplexProperty(o => o.Inner, Body); });
+            rows.ComplexProperty(r => r.Maybe, maybe => { maybe.ToJson(); Body(maybe); });
+
+            // The nested complex property and its range are renamed in JSON, so a path made from the CLR names misses them.
+            static void Body(Microsoft.EntityFrameworkCore.Metadata.Builders.ComplexPropertyBuilder<CopyBody> body)
+                => body.ComplexProperty(b => b.Inner, inner => { inner.HasJsonPropertyName("in"); inner.Property(i => i.R).HasJsonPropertyName("r"); });
+        }
+    }
+}

@@ -1,0 +1,16 @@
+Seed: a complex property or collection a setter copies through jsonb_set is not looked into, so with infinity conversions off a date range past the last day in an item is copied into a row that no longer loads
+Oracles: LastDateRefusalTests
+Fails: ExecuteUpdate_ThatCopiesADocumentOrPartWithOneRangePastTheLastDay_Fails_NamingItsTypeAndQuotingIt: Doc.Items = other.Doc.Items, the third item: the statement ran
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+@@ -151,7 +151,7 @@ internal static class LastDateUpdateRefusal
+                 SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var range] } function when Tested(range) is var tested && !ReferenceEquals(tested, range)
+                     => function.Update(function.Instance, [tested]),
+                 JsonScalarExpression element when Copied(element) is { } tested => tested,
+-                _ => Part(base.VisitExtension(node))
++                _ => base.VisitExtension(node)
+             };
+ 
+         /// <summary>
