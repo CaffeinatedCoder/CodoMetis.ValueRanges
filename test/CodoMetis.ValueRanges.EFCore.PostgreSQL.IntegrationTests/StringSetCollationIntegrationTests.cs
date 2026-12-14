@@ -102,6 +102,100 @@ public sealed class StringSetCollationIntegrationTests
     }
 
     /// <summary>
+    /// A property of a JSON column whose column type declares a collation is read through a column definition list that
+    /// declares it, and PostgreSQL compares under it: <c>{alice} @&gt; {ALICE}</c> was true, where memory answers false
+    /// (#905). Refused now, in a query, an <c>ExecuteUpdate</c> and a joined <c>ExecuteDelete</c>; collated "C" it
+    /// answers as memory does, and so does a column of the list whose type declares no collation.
+    /// </summary>
+    [TestMethod]
+    public async Task AJsonElementWhoseColumnTypeDeclaresACollation_IsRejected_AndRunsUnderC()
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await CompositionDatabase.Create("collation_json_list");
+        var allowed = StringSet.From("alice");
+
+        await using (var seed = new JsonMembersContext(connectionString))
+        {
+            await seed.Database.EnsureCreatedAsync();
+            seed.Groups.Add(new JsonGroup { Id = 1, Allowed = allowed, Members = [new JsonMember { Typed = "ALICE", Plain = "ALICE" }] });
+            seed.Groups.Add(new JsonGroup { Id = 2, Allowed = allowed, Members = [new JsonMember { Typed = "alice", Plain = "alice" }] });
+            await seed.SaveChangesAsync();
+        }
+
+        await using (var context = new JsonMembersContext(connectionString))
+        {
+            async Task Rejected(Func<Task> statement, string what)
+            {
+                var e = await Assert.ThrowsExactlyAsync<InvalidOperationException>(statement, what);
+                StringAssert.Contains(e.Message, "'case_insensitive'", what);
+            }
+
+            // What PostgreSQL does with the list Npgsql writes: the column takes the declared collation and folds case.
+            Assert.AreEqual(
+                "case_insensitive",
+                await context.Database.SqlQuery<string>(
+                    $"""SELECT pg_collation_for(m."Typed")::text AS "Value" FROM "Groups" g, ROWS FROM (jsonb_to_recordset(g."Members") AS ("Typed" text COLLATE "case_insensitive")) AS m WHERE g."Id" = 1""").SingleAsync());
+            Assert.IsTrue(await context.Database.SqlQuery<bool>(
+                              $"""SELECT g."Allowed" @> ARRAY[m."Typed"]::text[] AS "Value" FROM "Groups" g, ROWS FROM (jsonb_to_recordset(g."Members") AS ("Typed" text COLLATE "case_insensitive")) AS m WHERE g."Id" = 1""").SingleAsync(),
+                          "the comparison folds case under the declared collation");
+
+            var matching = context.Groups.Where(g => g.Members.Any(m => g.Allowed.Contains(m.Typed)));
+            await Rejected(() => matching.Select(g => g.Id).ToListAsync(), "Members.Any(Allowed.Contains(Typed))");
+            await Rejected(() => matching.ExecuteUpdateAsync(s => s.SetProperty(g => g.Allowed, StringSet.Empty)), "ExecuteUpdate");
+            await Rejected(() => context.Groups.Join(matching, g => g.Id, h => h.Id, (g, h) => g).ExecuteDeleteAsync(), "a joined ExecuteDelete");
+
+            int[] expected = [2];
+            CollectionAssert.AreEqual(expected,
+                await context.Groups.Where(g => g.Members.Any(m => g.Allowed.Contains(EF.Functions.Collate(m.Typed, "C")))).OrderBy(g => g.Id).Select(g => g.Id).ToListAsync(),
+                "Collate(Typed, \"C\")");
+            CollectionAssert.AreEqual(expected,
+                await context.Groups.Where(g => g.Members.Any(m => g.Allowed.Contains(m.Plain))).OrderBy(g => g.Id).Select(g => g.Id).ToListAsync(),
+                "a column of the list with no collation");
+        }
+
+        await using (var reread = new JsonMembersContext(connectionString))
+            Assert.AreEqual(2, await reread.Groups.CountAsync(g => g.Allowed.Count == 1), "each statement was rejected, so both rows are there and unchanged");
+
+        await using var connection = new NpgsqlConnection(connectionString);
+        NpgsqlConnection.ClearPool(connection);
+    }
+
+    public sealed class JsonGroup
+    {
+        public int Id { get; set; }
+
+        public StringSet Allowed { get; set; } = StringSet.Empty;
+
+        public List<JsonMember> Members { get; set; } = [];
+    }
+
+    public sealed class JsonMember
+    {
+        /// <summary>HasColumnType("text COLLATE \"case_insensitive\"").</summary>
+        public string Typed { get; set; } = "";
+
+        public string Plain { get; set; } = "";
+    }
+
+    private sealed class JsonMembersContext(string connectionString) : DbContext
+    {
+        public DbSet<JsonGroup> Groups => Set<JsonGroup>();
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) => CompositionDatabase.Configure(optionsBuilder, connectionString);
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.HasCollation("case_insensitive", locale: "und-u-ks-level2", provider: "icu", deterministic: false);
+            modelBuilder.Entity<JsonGroup>().Property(g => g.Id).ValueGeneratedNever();
+            modelBuilder.Entity<JsonGroup>().OwnsMany(g => g.Members, members =>
+            {
+                members.ToJson();
+                members.Property(m => m.Typed).HasColumnType("text COLLATE \"case_insensitive\"");
+            });
+        }
+    }
+
+    /// <summary>
     /// The read-optimized model a query runs on keeps no collation, so the convention names a collated column's on its
     /// property; a compiled model carries that annotation too, or the guard would see no collation at all.
     /// </summary>

@@ -504,7 +504,9 @@ Good to know:
   whose collation may not compare bytes, or with `EF.Functions.Collate(value, …)` under one, and the
   message names the collation. That covers `Contains`, `Add`, `Remove`, `==` and the subset operators,
   in `ExecuteUpdate` too. To compare such a value as memory does, write
-  `g.Members.Contains(EF.Functions.Collate(g.Owner, "C"))`.
+  `g.Members.Contains(EF.Functions.Collate(g.Owner, "C"))`. A collation the column type declares,
+  `HasColumnType("text COLLATE \"ci\"")`, counts as the column's, also for a property inside a JSON
+  column, which PostgreSQL reads under it.
 - **Plain arrays keep their own mapping.** `T[]` and `List<T>` properties keep their native Npgsql
   mapping, and both can sit next to value sets in one model. Scaffolding a database gives you plain
   arrays, because choosing a set type is a decision you make in your model.

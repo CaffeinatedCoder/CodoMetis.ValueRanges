@@ -1461,3 +1461,31 @@ WHERE CASE WHEN doc #>> '{Months}' ~ '[0-9]{5}|infinity\)'
 - **A document without the property, or with `null` there, is left alone,** and so is one that holds
   a year before 1, such as `[9999-01-01 BC,2026-01-01]` for `LocalDate.MinIsoValue`, which PostgreSQL
   can't read as a date.
+
+### Check string sets compared with a column type that declares a collation
+
+This applies only if you declare a collation in a column type, as in
+`HasColumnType("text COLLATE \"ci\"")`, on a string property that you compare with a string set.
+The check that refuses such a comparison under `UseCollation` didn't read a collation written into
+the column type. PostgreSQL compares under it all the same, also for a property inside a JSON column,
+which it reads through a column list that carries the collation:
+
+```csharp
+groups.Where(g => g.Members.Any(m => g.Allowed.Contains(m.Typed)))   // Typed: text COLLATE "ci"
+```
+
+| `Allowed = {alice}` | Before | Now |
+|---|---|---|
+| `g.Allowed.Contains(g.Owner)`, with `Owner` declared `text COLLATE "ci"` and holding `ALICE` | the row matches | throws `InvalidOperationException` |
+| `g.Members.Any(m => g.Allowed.Contains(m.Typed))`, with `Typed` in a JSON column declared the same way | the row matches | throws `InvalidOperationException` |
+| either, with `EF.Functions.Collate(…, "C")` around the value | no match, as in memory | the same |
+
+Memory compares a string set's elements ordinally, so `{alice}` doesn't contain `ALICE`. Under a
+case-insensitive collation PostgreSQL said it did.
+
+To compare as memory does, collate the value `"C"`: `g.Allowed.Contains(EF.Functions.Collate(g.Owner,
+"C"))`. To find the queries, look for string properties whose `HasColumnType` says `COLLATE` and that
+appear inside `Contains`, `Remove`, `==` or the subset operators of a string set.
+
+A string set column declared `text[] COLLATE …` is not refused when the model is built on this line.
+No release had such a column working, and 11.0.0 rejects it.
