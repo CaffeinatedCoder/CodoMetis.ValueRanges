@@ -1732,6 +1732,20 @@
     ]
   },
   {
+    "id": "E99-float-of-the-other-type-is-checked-in-sql",
+    "source": "docs/efcore.md#float64range-and-the-custom-float8range-type",
+    "quote": "So does a `float` that a compiled query, `EF.Parameter` or `EF.Constant` hands to a `double` range or set, which the query converts in SQL.",
+    "claim": "A NaN, Infinity or -Infinity float handed to Float64Range, Float64RangeSet or Float64Set, and a double cast to float for Float32Range or Float32Set, as a compiled query's parameter, EF.Parameter or EF.Constant, fails the query with PostgresException 22P02 naming 'finite numbers only' where memory throws ArgumentException; a captured float is converted before the query and refused with ArgumentException; a number answers what memory answers.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Contains",
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "FiniteFloatOperandParityTests"
+    ]
+  },
+  {
     "id": "E99-immutable-array-any-all-ranges",
     "source": "docs/efcore.md#match-a-column-against-a-list-of-ranges",
     "quote": "**On an `ImmutableArray<T>`, write `wanted.AsEnumerable().Any(…)`.** `ImmutableArray<T>` has its own `Any` and `All`, which EF Core doesn't translate for any element type. Calling them with a condition throws (`InvalidOperationException`, \"could not be translated\"). With `AsEnumerable()` the query runs as SQL. `Contains` and `Count` need nothing.",

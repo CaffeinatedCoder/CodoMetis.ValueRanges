@@ -19,11 +19,12 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// <c>ExecuteUpdate</c> stored it, after which no row of the table loaded.
 /// </para>
 /// <para>
-/// So a computed operand is wrapped, <c>CASE WHEN abs(x) &gt;= 'Infinity' THEN (message || x::text)::float8 ELSE x
+/// So a computed operand is wrapped, <c>CASE WHEN abs(x) &gt;= 'Infinity' THEN concat(message, x)::float8 ELSE x
 /// END</c>. <c>NaN</c> sorts above <c>Infinity</c>, so the one comparison finds all three values, and NULL passes.
 /// The message holds <c>x</c>: PostgreSQL folds a constant cast while planning and would raise for every query. The
 /// cast fails as <c>invalid input syntax</c> (<c>22P02</c>) and carries the message. Where the value came from is
-/// not asked. A bare parameter or constant keeps its refusal before the query runs.
+/// not asked. A bare parameter or constant keeps its refusal before the query runs; one behind a conversion, a
+/// <c>float</c> passed where a <c>double</c> is taken, is tested as a computed value (#851).
 /// </para>
 /// <para>
 /// The one operand left as it is in a query is a column that holds what a mapped table stores: a row another tool
@@ -60,8 +61,11 @@ internal static class FiniteFloatSql
         ISqlExpressionFactory        sql,
         IRelationalTypeMappingSource typeMappingSource)
     {
+        // Only a parameter or constant that is the operand itself carries the element mapping, whose converter refuses
+        // the value. One of the other float type reaches it behind a conversion, @p::double precision, where that
+        // mapping sits on the conversion and the parameter keeps the plain one (#851).
         if (Plain(elementStoreType, typeMappingSource) is not { } plain
-         || Bare(operand) is SqlParameterExpression or SqlConstantExpression
+         || operand is SqlParameterExpression or SqlConstantExpression
          || IsDecided(operand))
             return operand;
 
@@ -263,12 +267,19 @@ internal static class FiniteFloatSql
             new SqlFragmentExpression($"'Infinity'::{plain.StoreType}", plain.ClrType, plain));
 
     /// <summary>The message and the value, cast to the value's type: the cast fails and carries both.</summary>
+    /// <remarks>
+    /// <c>concat</c> rather than <c>message || x::text</c>: Npgsql writes a negative constant behind a conversion as
+    /// <c>-2.5::double precision</c>, and a further <c>::text</c> would bind to the <c>2.5</c> alone, which fails as
+    /// <c>operator does not exist: - text</c> (#851).
+    /// </remarks>
     private static SqlExpression Raise(
         string message, SqlExpression value, RelationalTypeMapping plain, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
     {
         var text = typeMappingSource.FindMapping(typeof(string), "text")!;
         var (type, mapping) = (Nullable.GetUnderlyingType(value.Type) ?? value.Type) == plain.ClrType ? (plain.ClrType, plain) : (value.Type, value.TypeMapping ?? plain);
-        return sql.Convert(sql.Add(sql.Constant(message, text), sql.Convert(value, typeof(string), text), text), type, mapping);
+        var both = sql.Function(
+            "concat", [sql.Constant(message, text), value], nullable: false, argumentsPropagateNullability: [false, false], typeof(string), text);
+        return sql.Convert(both, type, mapping);
     }
 
     /// <summary>The provider's own mapping for a float element store type, and none for any other.</summary>
