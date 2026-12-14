@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
 using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.EntityFrameworkCore.Query.SqlExpressions;
+using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Query.Expressions;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Query.Expressions.Internal;
 
@@ -144,9 +145,47 @@ internal static class LastDateUpdateRefusal
     private sealed class Serialized : ExpressionVisitor
     {
         protected override Expression VisitExtension(Expression node)
-            => node is SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var range] } function && Tested(range) is var tested && !ReferenceEquals(tested, range)
-                ? function.Update(function.Instance, [tested])
-                : base.VisitExtension(node);
+            => node switch
+            {
+                SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var range] } function when Tested(range) is var tested && !ReferenceEquals(tested, range)
+                    => function.Update(function.Instance, [tested]),
+                JsonScalarExpression element when Copied(element) is { } tested => tested,
+                _ => base.VisitExtension(node)
+            };
+    }
+
+    /// <summary>
+    /// A date range or range set a setter copies from a JSON document into another, <c>o."Doc" -&gt; 'Range'</c>: EF Core
+    /// writes the element as it is, so no range reached <see cref="Tested"/>, and one past the last day was copied into
+    /// a row that no longer loads (#880). The element is written as it is when it passes.
+    /// </summary>
+    /// <remarks>
+    /// The text is looked at before it is cast, as the guide's repair statements do (#876). A cast changes it: an
+    /// inclusive <c>9999-12-31]</c> the library wrote reads as <c>10000-01-01)</c>, <c>infinity</c> as past the last
+    /// day, and <c>LocalDate.MinIsoValue</c>'s <c>9999-01-01 BC</c> does not read at all, so every such document,
+    /// which loads, was refused. Only PostgreSQL's <c>to_jsonb</c> writes a five-digit year into a document, and for a
+    /// month type an exclusive <c>infinity)</c>; only text that holds one is cast and tested as a column.
+    /// </remarks>
+    private static SqlExpression? Copied(JsonScalarExpression element)
+    {
+        if (element.TypeMapping?.StoreType is not ("jsonb" or "json")
+         || !RangeTypeRegistry.TryGetByClrType(element.Type, out var definition, out var isSet))
+            return null;
+
+        var mapping = isSet ? definition.RangeSetTypeMapping : definition.RangeTypeMapping;
+        var text    = new JsonScalarExpression(element.Json, element.Path, typeof(string), new StringTypeMapping("text", System.Data.DbType.String), element.IsNullable);
+        var range   = new SqlUnaryExpression(ExpressionType.Convert, text, element.Type, mapping);
+        if (Tested(range) is not CaseExpression { WhenClauses: [var clause] }) return null;
+
+        var pattern = definition.CoarseUpperBound is null ? "[0-9]{5}" : @"[0-9]{5}|infinity\)";
+        var holdsOne = new SqlFunctionExpression(
+            "regexp_like", [text, new SqlFragmentExpression($"'{pattern}'", typeof(string), null)],
+            nullable: true, argumentsPropagateNullability: [true, false], typeof(bool), null);
+        var pastTheLastDay = new CaseExpression([new CaseWhenClause(holdsOne, clause.Test)], new SqlFragmentExpression("FALSE", typeof(bool), null));
+
+        var raise = new SqlFunctionExpression(
+            "to_jsonb", [clause.Result], nullable: true, argumentsPropagateNullability: [true], element.Type, element.TypeMapping);
+        return new CaseExpression([new CaseWhenClause(pastTheLastDay, raise)], element);
     }
 
     /// <summary>

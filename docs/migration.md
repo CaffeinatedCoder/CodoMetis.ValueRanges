@@ -1254,6 +1254,26 @@ column](efcore.md#keep-nan-and-infinity-out-of-a-float-column)).
 
 A `NaN` in such a query is almost always a value computed by mistake, so check it before the query.
 
+`ExecuteUpdate` also tests a float range, range set or set that it copies from a property inside a JSON
+column into another, as in `SetProperty(x => x.R.Doc.Range, x => x.Other.Doc.Range)`. 10.7.0 wrote a
+`NaN`, an infinity or a number out of range that another tool stored there, and the row no longer
+loaded. Now the statement fails (`PostgresException`, `22P02`, or `22003` for a number out of range)
+and no row changes.
+
+### Check float values computed with a constant
+
+Npgsql writes a `float` constant such as `0.1f` as a bare `0.1`, which PostgreSQL types as `numeric`.
+So `r.Small + 0.1f` was computed in `double precision` and rounded once to `real`, where .NET adds
+in `float`. For some values the two are one ulp apart, and a value at the bound answered the other way.
+Now the constant is typed `real` (`CAST(0.1 AS float4)`), and PostgreSQL computes as .NET does:
+
+| Query, with `Small = 0.14932491f` and `Lights = {0.24932492}` | Before | Now |
+|---|---|---|
+| `Where(r => r.Lights.Contains(r.Small + 0.1f))` | no row | the row, as memory answers |
+| `Where(r => r.Ratio.Contains(r.Small + 0.1f))`, on a `Float32Range` | fails with `42883` | answers as memory does |
+
+A parameter in the same place, `r.Small + offset`, was already sent as `real`.
+
 ### Check a float of the other type in a float query
 
 A `NaN` or infinite parameter throws before the query runs. A value of the other float type slipped
@@ -1370,6 +1390,12 @@ await db.Bookings.ExecuteUpdateAsync(s => s.SetProperty(b => b.Blocked, b => b.B
 ```
 
 In memory, the first is empty, and the second is what `Blocked` holds before `start`.
+
+`ExecuteUpdate` also tests a date range or range set that it copies from a property inside a JSON
+column into another, as in `SetProperty(x => x.R.Doc.Period, x => x.Other.Doc.Period)`. 10.7.0 copied
+a range past the last day that another tool stored there, and the row no longer loaded. Now the
+statement fails (`PostgresException`, `22P02`). A document this library wrote, such as one ending on
+`9999-12-31]`, at `infinity]` or holding a year before 1, is copied as it is.
 
 A type of your own that a value converter writes into a date range or range set column is checked the
 same way, whether the converter writes a `DateRange`, a range set, or Npgsql's `NpgsqlRange<DateOnly>`
