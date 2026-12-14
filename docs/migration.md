@@ -1103,7 +1103,9 @@ Good to know:
 
 This applies only if you set `Npgsql.DisableDateTimeInfinityConversions`. `SaveChanges` and
 `ExecuteUpdate` now throw `InvalidOperationException` when you write a `DateRange`, `LocalDateRange` or
-`YearMonthRange` whose inclusive end is the last day its type holds, or a range set holding one:
+`YearMonthRange` whose inclusive end is the last day its type holds, or a range set holding one. A type
+of your own that a value converter stores as one of them, or as Npgsql's `NpgsqlRange<DateOnly>`, is
+refused as well:
 
 ```csharp
 db.Add(new Booking { Period = DateRange.CreateFinite(start, DateOnly.MaxValue, true, true) });
@@ -1937,7 +1939,9 @@ from a property inside a JSON column that it copies into another, as in
 `SetProperty(x => x.R.Doc.Range, x => x.Other.Doc.Range)`, or inside a whole document or collection
 that it copies, as in `SetProperty(x => x.R.Doc, x => x.Other.Doc)` or
 `SetProperty(x => x.R.Doc, x => x.Other.Outer.Inner)`, a column declared `json` included. 10.x and the
-11.0.0 previews wrote that copy, and the row no longer loaded. A query over such a column still runs, in PostgreSQL's order (see
+11.0.0 previews wrote that copy, and the row no longer loaded. A column of a type of your own that a
+value converter stores as a float range or set is tested in the same way. A query over such a column
+still runs, in PostgreSQL's order (see
 [Keep NaN and infinity out of a float column](efcore.md#keep-nan-and-infinity-out-of-a-float-column)).
 
 A `NaN` in such a query is almost always a value computed by mistake, so check it before the query.
