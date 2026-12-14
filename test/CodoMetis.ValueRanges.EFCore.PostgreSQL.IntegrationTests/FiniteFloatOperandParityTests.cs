@@ -1181,7 +1181,8 @@ public sealed class FiniteFloatOperandParityTests
         }
 
         // Another tool stored a NaN, then an infinity, in row 1's document; row 3 copies from row 1.
-        foreach (var (range, bands, set) in new[] { ("[0,NaN]", "{[0,1],[2,NaN]}", "{1,NaN}"), ("[-Infinity,0]", "{(,0],[1,Infinity]}", "{1,Infinity}") })
+        // Text that overflows, 1E+400, does not load either; it fails as the column's own cast does.
+        foreach (var (range, bands, set) in new[] { ("[0,NaN]", "{[0,1],[2,NaN]}", "{1,NaN}"), ("[-Infinity,0]", "{(,0],[1,Infinity]}", "{1,Infinity}"), ("[0,1E+400]", "{[0,1],[2,1E+400]}", "{1,1E+400}") })
         {
             await context.Database.ExecuteSqlAsync(
                 $$"""UPDATE "JsonCopyRows" SET "Doc" = jsonb_set(jsonb_set(jsonb_set("Doc", '{Range}', to_jsonb({{range}}::text)), '{Bands}', to_jsonb({{bands}}::text)), '{Set}', to_jsonb({{set}}::text)) WHERE "Id" = 1""");
@@ -1196,6 +1197,12 @@ public sealed class FiniteFloatOperandParityTests
             {
                 var what = $"{name}, {range}";
                 var raised = await Assert.ThrowsAsync<PostgresException>(update, $"{what}: the statement ran");
+                if (range.Contains("E+400", StringComparison.Ordinal))
+                {
+                    Assert.AreEqual(PostgresErrorCodes.NumericValueOutOfRange, raised.SqlState, what);
+                    continue;
+                }
+
                 Assert.AreEqual(PostgresErrorCodes.InvalidTextRepresentation, raised.SqlState, what);
                 StringAssert.Contains(raised.MessageText, "finite numbers only", what);
             }
