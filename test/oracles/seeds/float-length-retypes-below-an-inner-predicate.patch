@@ -3,15 +3,14 @@ Oracles: FloatLengthParityTests
 Fails: FloatLength_BesideAValueItIsNotComparedWith_LeavesThatValueAsItIs: Score.Length > (double.IsNaN(Plain) ? -1.0 : 3.0): ArgumentException
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
-index f88062a..7648a82 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
-@@ -136,7 +136,7 @@ internal static class FloatLengthWidening
-         Dictionary<string, RelationalTypeMapping> reaching) : ExpressionVisitor
-     {
-         public override Expression? Visit(Expression? node)
--            => node is null || IsInnerPredicate(node, comparison) ? node : base.Visit(node);
-+            => node is null || (IsInnerPredicate(node, comparison) && node is SqlConstantExpression) ? node : base.Visit(node);
+@@ -214,7 +214,7 @@ internal static class FloatLengthWidening
  
-         protected override Expression VisitExtension(Expression node)
+         public override Expression? Visit(Expression? node)
          {
+-            if (node is SqlExpression { Type: var type } && (Nullable.GetUnderlyingType(type) ?? type) == typeof(bool)) return node;
++            if (node is SqlExpression { Type: var type } && (Nullable.GetUnderlyingType(type) ?? type) == typeof(bool) && node is SqlConstantExpression) return node;
+ 
+             // A value that took a length's mapping is no length.
+             if (node is SqlExpression { TypeMapping: var mapping } and not (SqlParameterExpression or SqlConstantExpression)

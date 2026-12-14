@@ -1730,13 +1730,15 @@ comparison was converted, and a `NaN` behind arithmetic, behind a function such 
 | `Where(r => r.Score.Length < Math.Max(r.Limit, nan))` | every row | throws `ArgumentException` |
 | `Where(r => r.Score.Length < Math.Abs(nan * r.Id))` | every row | throws `ArgumentException` |
 | `Where(r => r.Score.Length < values[r.Id % 4])`, with a `NaN` in `values` | every row that reads the `NaN` | throws `ArgumentException` |
+| `Where(r => values.Any(v => r.Ratio.Length < v))`, with a `NaN` in `values` | every row | throws `ArgumentException` |
 | `Where(r => r.Weight < nan && r.Score.Length < r.Weight + nan)` | every row with a `Weight` | throws `ArgumentException` |
 
 A `NaN` in such a query is almost always a value computed by mistake. Check it before the query, or
 compare with `float.NaN`, which threw already.
 
 The check sees a `NaN` your code hands the query. One that PostgreSQL computes on the way, such as
-`r.Score.Length * 0` for a length of `Infinity`, still compares in PostgreSQL's order.
+`r.Score.Length * 0` for a length of `Infinity`, still compares in PostgreSQL's order, and so does one
+you pass into raw SQL, as in `SqlQuery<double>($"SELECT {nan}")`.
 
 Only a value the length is compared with is checked. A `NaN` compared with something else in the
 same query runs as before: `double.IsNaN(r.Weight)` beside the length, or a value compared with a
