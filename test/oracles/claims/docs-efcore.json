@@ -1896,8 +1896,8 @@
   {
     "id": "E99-last-day-range-refused-without-infinity",
     "source": "docs/efcore.md#store-timestamp-ranges",
-    "quote": "`SaveChanges` refuses such a `DateRange`, `LocalDateRange` or `YearMonthRange` (one ending on 9999-12), and a range set holding one, with an `InvalidOperationException`.",
-    "claim": "With Npgsql.DisableDateTimeInfinityConversions set, SaveChanges of a DateRange, LocalDateRange or YearMonthRange ending inclusively on the type's last day, or a range set holding one, throws InvalidOperationException and writes no row; an exclusive end on that day or an open end saves and loads.",
+    "quote": "`SaveChanges` refuses such a `DateRange`, `LocalDateRange` or `YearMonthRange` (one ending on 9999-12), a range set holding one, and a type of your own that a value converter stores as one, with an `InvalidOperationException`.",
+    "claim": "With Npgsql.DisableDateTimeInfinityConversions set, SaveChanges of a DateRange, LocalDateRange or YearMonthRange ending inclusively on the type's last day, or a range set holding one, or a type of the consumer's own a value converter stores as one, throws InvalidOperationException and writes no row; an exclusive end on that day or an open end saves and loads.",
     "oracle": "exception",
     "surfaces": [
       "DateRange.CreateFinite",
