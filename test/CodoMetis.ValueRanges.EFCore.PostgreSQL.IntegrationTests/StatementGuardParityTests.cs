@@ -40,8 +40,9 @@ namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
 /// <c>DELETE</c>, an <c>UPDATE</c> or a <c>SELECT</c>, or for a joined <c>UPDATE</c>, fails this class for every step
 /// (measured for #849; <c>delete-hides-its-tables-from-the-sql-steps</c> and
 /// <c>empty-list-rewrite-skips-a-delete</c> are its seeds). Turning one off everywhere fails no row here, since the
-/// <c>SELECT</c> loses it too: what each step answers is held by its own parity tests. The empty-list rewrite changes
-/// no answer (#319), so its question asks the SQL every statement sends.
+/// <c>SELECT</c> loses it too: what each step answers is held by its own parity tests. On EF Core 10.0.2 and later
+/// one change of the empty-list rewrite shows in no answer (#319), so its question also asks the SQL every statement
+/// sends.
 /// </para>
 /// </remarks>
 [TestClass]
@@ -84,8 +85,9 @@ public sealed class StatementGuardParityTests
         yield return new("FiniteFloatSql.Columns", "Weights.Contains(Plain * @p)", p => r => r.Weights.Contains(r.Plain * p));
         yield return new("EmptyCollectionRewriter.Rewrite", "@none.Any(x => x.Overlaps(Score))", _ => r => none.Any(x => x.Overlaps(r.Score)));
         yield return new("EmptyCollectionRewriter.Rewrite", "@some.Any(x => x.Overlaps(Score))", _ => r => some.Any(x => x.Overlaps(r.Score)));
-        // The step's one change is latent (#319): an ordering column typed as the range sorts the no rows of an empty list
-        // as well as an integer does, so no answer shows it, and the SQL each statement sends is asked instead.
+        // From EF Core 10.0.2 on, the step's one change is latent (#319): an ordering column left NULL sorts the no rows of an
+        // empty list as well as an integer does, so no answer shows it, and the SQL each statement sends is asked instead. On
+        // 10.0.0 and 10.0.1 EF Core writes no _ord column, and without the step it refuses the empty VALUES, which the answer shows.
         yield return new("EmptyCollectionRewriter.Rewrite", "@none.Where(x => x.Overlaps(Score)).FirstOrDefault() == null",
                          _ => r => none.Where(x => x.Overlaps(r.Score)).FirstOrDefault() == null, OrderedAsAnInteger);
         yield return new("ValueSetSqlGuard.Check", "Weights.Union(@more).Count == 3", _ => r => r.Weights.Union(More).Count == 3);
@@ -97,11 +99,12 @@ public sealed class StatementGuardParityTests
         yield return new("MultirangeCount.Expand", "Bands.Count == 2", _ => r => r.Bands.Count == 2);
     }
 
-    /// <summary>The ordering column of an empty list, <c>_ord</c>, is written as the integer it is for a list with elements.</summary>
+    /// <summary>
+    /// The ordering column of an empty list, <c>_ord</c>, is written as the integer it is for a list with elements, where EF Core
+    /// writes one: EF Core 10.0.2 and later leave it <c>NULL</c>, which Npgsql 10 writes without its type.
+    /// </summary>
     private static string? OrderedAsAnInteger(string sql)
-        => !sql.Contains("AS _ord", StringComparison.Ordinal) ? "no _ord column"
-         : Regex.Match(sql, @"NULL::[^,]+ AS _ord") is { Success: true } typed ? $"writes {typed.Value}"
-         : null;
+        => Regex.Match(sql, @"NULL(::[^,\s]+)? AS _ord") is { Success: true } typed ? $"writes {typed.Value}" : null;
 
     private sealed record Setter(string Step, string Name, Func<double, Action<UpdateSettersBuilder<GuardRow>>> Plain, Func<double, Action<UpdateSettersBuilder<Pair>>> Joined);
 
