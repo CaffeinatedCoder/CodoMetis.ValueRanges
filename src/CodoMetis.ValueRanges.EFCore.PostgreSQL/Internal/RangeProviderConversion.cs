@@ -71,6 +71,33 @@ internal static class RangeProviderConversion
     }
 
     /// <summary>
+    /// <see cref="RequireLoadable{T}(IRange{T})"/> for Npgsql's own range type, which a consumer's value converter may
+    /// write into the same <c>daterange</c> column (#891): <see cref="DateOnly"/> can't hold the day after the last one
+    /// either, so the row would not load through that converter as it would not through the library's.
+    /// </summary>
+    public static void RequireLoadable<T>(NpgsqlRange<T> range)
+        where T : struct, IComparable<T>, IEquatable<T>
+    {
+        if (InclusiveLastValue<T>.Refused is not { } last
+         || range.IsEmpty || range.UpperBoundInfinite || !range.UpperBoundIsInclusive || !range.UpperBound.Equals(last))
+            return;
+
+        throw new InvalidOperationException(
+            "The range " + Text(range)
+          + " ends inclusively on the last date its type holds. With Npgsql.DisableDateTimeInfinityConversions set, "
+          + "PostgreSQL stores that end as the day after it, which no .NET date type can read, so the row would save "
+          + "and never load again. End the range exclusively on that date, or leave its end unbounded.");
+
+        // NpgsqlRange<T>.ToString formats its bounds with the current culture.
+        static string Text(NpgsqlRange<T> range)
+            => (range.LowerBoundIsInclusive ? "[" : "(")
+             + (range.LowerBoundInfinite ? "" : Bound(range.LowerBound)) + "," + Bound(range.UpperBound)
+             + (range.UpperBoundIsInclusive ? "]" : ")");
+
+        static string Bound(T value) => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{value}");
+    }
+
+    /// <summary>
     /// Converts an <see cref="NpgsqlRange{T}"/> read from the database back to the range type.
     /// Discrete types re-canonicalize to their closed form at construction.
     /// </summary>
@@ -158,8 +185,32 @@ internal static class LastDateRefusal
                 case IEnumerable<IRange<T>> set:
                     foreach (var range in set) RangeProviderConversion.RequireLoadable(range);
                     break;
+                // What a consumer's value converter writes into the same column (#891).
+                case NpgsqlRange<T> npgsql:
+                    RangeProviderConversion.RequireLoadable(npgsql);
+                    break;
+                case IEnumerable<NpgsqlRange<T>> npgsqls:
+                    foreach (var npgsql in npgsqls) RangeProviderConversion.RequireLoadable(npgsql);
+                    break;
             }
         });
+    }
+
+    /// <summary>
+    /// Whether a value of <paramref name="type"/> is one <see cref="Check"/> reads: a range or range set of the library,
+    /// or Npgsql's own range, or a list of it, over an element type it refuses (#872, #891).
+    /// </summary>
+    internal static bool Reads(Type type)
+    {
+        type = Nullable.GetUnderlyingType(type) ?? type;
+        if (RangeTypeRegistry.TryGetByClrType(type, out _, out _)) return true;
+
+        var element = type.IsArray ? type.GetElementType()
+                    : type.GetInterfaces().Append(type).FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEnumerable<>))?.GetGenericArguments()[0];
+        var range = element is { IsGenericType: true } && element.GetGenericTypeDefinition() == typeof(NpgsqlRange<>) ? element
+                  : type.IsGenericType && type.GetGenericTypeDefinition() == typeof(NpgsqlRange<>) ? type
+                  : null;
+        return range is not null && Covers(range.GetGenericArguments()[0]);
     }
 
     /// <summary>Throws for a property value that is a range, or a set of ranges, this would store unreadable.</summary>
