@@ -1636,5 +1636,20 @@
     "heldBy": [
       "LastDateOpenEndRefusalTests"
     ]
+  },
+  {
+    "id": "E99-string-set-column-type-collation-counts",
+    "source": "docs/efcore.md#store-a-value-set-in-an-array-column",
+    "quote": "A collation the column type declares, `HasColumnType(\"text COLLATE \\\"ci\\\"\")`, counts as the column's, also for a property inside a JSON column, which PostgreSQL reads under it.",
+    "claim": "A string set compared with a value from a column whose column type declares a collation that may not compare bytes, a table column or a property of a JSON column read through a column definition list, throws InvalidOperationException naming the collation; EF.Functions.Collate(value, \"C\") answers as memory does.",
+    "oracle": "exception",
+    "surfaces": [
+      "ValueSetExtensions.Contains",
+      "ValueSetExtensions.Remove"
+    ],
+    "heldBy": [
+      "StringSetCollationTests",
+      "StringSetCollationIntegrationTests"
+    ]
   }
 ]

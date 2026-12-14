@@ -1,0 +1,32 @@
+Seed: the string set collation guard reads a column's collation from the model's UseCollation only, not from a COLLATE its column type declares, so a string set compared with a JSON element read through jsonb_to_recordset(…) AS (… "Typed" text COLLATE "ci") or with a column declared text COLLATE "ci" runs under that collation (#905, ported as #912)
+Oracles: StringSetCollationTests
+Fails: AnElementReadFromAJsonColumnList_TakesTheCollationItsColumnTypeDeclares and AColumnTypeThatDeclaresACollation_CountsAsTheColumnsCollation (no exception)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+index 745ea24e..ac7f280c 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+@@ -257,13 +257,6 @@ internal static class ValueSetSqlGuard
+                     // derived may flow into them.
+                     foreach (var child in ChildCollector.Of(table)) Consume(child);
+ 
+-                    // A column definition list gives a column the collation its type declares: jsonb_to_recordset(
+-                    // g."Members") AS ("Name" text COLLATE "ci"), which Npgsql writes for a property of a JSON column
+-                    // whose column type says COLLATE (#905, ported as #912).
+-                    if (table is PgTableValuedFunctionExpression { Alias: { } listed, ColumnInfos: { } columns })
+-                        foreach (var column in columns)
+-                            if (StringSetCollation.OfStoreType(column.TypeMapping?.StoreType) is { } declared)
+-                                _collatedColumns[(listed, column.Name)] = (declared, false);
+                     break;
+             }
+         }
+@@ -488,9 +481,6 @@ internal static class ValueSetSqlGuard
+             var mapped = column.Column?.PropertyMappings.Select(mapping => StringSetCollation.OfElement(mapping.Property))
+                                        .FirstOrDefault(name => name is not null);
+ 
+-            // A column type that declares its collation, HasColumnType("text COLLATE \"ci\""), where nothing annotated it
+-            // (#905, ported as #912).
+-            mapped ??= StringSetCollation.OfStoreType(column.TypeMapping?.StoreType);
+ 
+             return mapped is not null ? (mapped, false)
+                  : _collatedColumns.TryGetValue((column.TableAlias, column.Name), out var derived) ? derived

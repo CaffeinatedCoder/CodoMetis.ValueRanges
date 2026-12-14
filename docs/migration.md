@@ -1240,6 +1240,12 @@ Now the SQL tests a computed value where it is used, and the query fails (`Postg
 | `Where(r => r.Weights.Add(r.Reading + offset).Count == 3)` | rows | fails with `22P02` |
 | `ExecuteUpdate(s => s.SetProperty(r => r.Score, r => Float64Range.CreateFinite(r.Reading, r.Reading + offset)))` | every row written, none loads again | fails with `22P02`, no row changes |
 
+This includes a value computed from a `double` that a value converter stores as text
+(`HasConversion<string>()`). `r.Weights.Contains(r.Id < 2 ? r.Level : r.Fallback)` matched rows in
+10.7.0 when `Level` held a `NaN` another tool stored, and now fails with `22P02`. The same query on a
+`Float64Range`, `r.Score.Contains(r.Id < 2 ? r.Level : r.Fallback)`, failed in 10.7.0 with `42883`
+(`float8range @> text`), and now answers as memory does.
+
 `ExecuteUpdate` also fails when the `NaN` or infinity comes from a column that another tool wrote, and
 when it writes a type of your own that a value converter stores as a `Float64Range` or a `Float64Set`.
 10.7.0 wrote such a value, and the row no longer loaded. A
@@ -1467,3 +1473,35 @@ WHERE CASE WHEN doc #>> '{Months}' ~ '[0-9]{5}|infinity\)'
 - **A document without the property, or with `null` there, is left alone,** and so is one that holds
   a year before 1, such as `[9999-01-01 BC,2026-01-01]` for `LocalDate.MinIsoValue`, which PostgreSQL
   can't read as a date.
+
+### Check string sets compared with a column type that declares a collation
+
+This applies only if you declare a collation in a column type, as in
+`HasColumnType("text COLLATE \"ci\"")`, on a string property that you compare with a string set.
+The check that refuses such a comparison under `UseCollation` didn't read a collation written into
+the column type. PostgreSQL compares under it all the same, also for a property inside a JSON column,
+which it reads through a column list that carries the collation:
+
+```csharp
+groups.Where(g => g.Members.Any(m => g.Allowed.Contains(m.Typed)))   // Typed: text COLLATE "ci"
+```
+
+| `Allowed = {alice}` | Before | Now |
+|---|---|---|
+| `g.Allowed.Contains(g.Owner)`, with `Owner` declared `text COLLATE "ci"` and holding `ALICE` | the row matches | throws `InvalidOperationException` |
+| `g.Members.Any(m => g.Allowed.Contains(m.Typed))`, with `Typed` in a JSON column declared the same way | the row matches | throws `InvalidOperationException` |
+| either, with `EF.Functions.Collate(…, "C")` around the value | no match, as in memory | the same |
+
+Memory compares a string set's elements ordinally, so `{alice}` doesn't contain `ALICE`. Under a
+case-insensitive collation PostgreSQL said it did.
+
+To compare as memory does, collate the value `"C"`: `g.Allowed.Contains(EF.Functions.Collate(g.Owner,
+"C"))`. To find the queries, look for string properties whose `HasColumnType` says `COLLATE` and that
+appear inside `Contains`, `Remove`, `==` or the subset operators of a string set.
+
+A collation that compares bytes, such as `"C"` or `"default"`, answers as before. Any other is
+refused, also a deterministic one: this line already refuses those under `UseCollation`. Collate the
+value `"C"` to compare as memory does.
+
+A string set column declared `text[] COLLATE …` fails when the model is built, because Npgsql can't
+map it, as it did in 10.7.0. 11.0.0 says why.
