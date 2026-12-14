@@ -36,6 +36,10 @@ public sealed partial class LastDateRefusalTests
                       row => Assert.AreEqual(one.Doc.Inner.Day, row.Doc.Inner.Day)),
                      ("Doc.Items = other.Doc.Items", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Items, x => x.O.Doc.Items)), null,
                       row => CollectionAssert.AreEqual(one.Doc.Items.Select(i => i.Day).ToList(), row.Doc.Items.Select(i => i.Day).ToList())),
+                     ("Doc = other.Doc, then Doc.Day = other.Doc.Day, merged into one jsonb_set", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Doc).SetProperty(x => x.R.Doc.Day, x => x.O.Doc.Day)), "\"Doc\"",
+                      row => Same(one.Doc, row.Doc)),
+                     ("Doc = other.Outer.Inner, then Doc.Items = other.Doc.Items", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Outer.Inner).SetProperty(x => x.R.Doc.Items, x => x.O.Doc.Items)), null,
+                      row => { Assert.AreEqual(one.Outer.Inner.Inner.Day, row.Doc.Inner.Day); CollectionAssert.AreEqual(one.Doc.Items.Select(i => i.Day).ToList(), row.Doc.Items.Select(i => i.Day).ToList()); }),
                      ("Doc.Items = other.Maybe.Items, a part that may be null", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Items, x => x.O.Maybe!.Items)), null,
                       row => CollectionAssert.AreEqual(one.Maybe!.Items.Select(i => i.Day).ToList(), row.Doc.Items.Select(i => i.Day).ToList()))
                  })
@@ -71,6 +75,9 @@ public sealed partial class LastDateRefusalTests
         Func<Task<int>> items = () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Items, x => x.O.Doc.Items));
         Func<Task<int>> inner = () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Inner, x => x.O.Doc.Inner));
         Func<Task<int>> maybe = () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Items, x => x.O.Maybe!.Items));
+        Func<Task<int>> merged      = () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Doc).SetProperty(x => x.R.Doc.Day, x => x.O.Doc.Day));
+        Func<Task<int>> mergedOuter = () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Outer.Inner).SetProperty(x => x.R.Doc.Day, x => x.O.Doc.Day));
+        Func<Task<int>> outerItems  = () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Outer.Inner).SetProperty(x => x.R.Doc.Items, x => x.O.Doc.Items));
         Func<Task<int>> two   = () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Day, x => x.O.Doc.Day).SetProperty(x => x.R.Doc.Items, x => x.O.Doc.Items));
 
         const string past = "[2026-01-01,10000-01-01)";
@@ -86,6 +93,9 @@ public sealed partial class LastDateRefusalTests
                      ("Doc.Items = other.Doc.Items, the third item", "Doc", ["Items", "2", "Day"], past, "DateRange", items),
                      ("Doc.Inner = other.Doc.Inner, its renamed d", "Doc", ["in", "d"], past, "DateRange", inner),
                      ("Doc.Day, then Doc.Items, the third item", "Doc", ["Items", "2", "Day"], past, "DateRange", two),
+                     ("Doc = other.Doc, then Doc.Day, the base's third item", "Doc", ["Items", "2", "Day"], past, "DateRange", merged),
+                     ("Doc = other.Outer.Inner, then Doc.Day, the base's third item", "Outer", ["Inner", "Items", "2", "Day"], past, "DateRange", mergedOuter),
+                     ("Doc = other.Outer.Inner, then Doc.Items, the copied part's third item", "Doc", ["Items", "2", "Day"], past, "DateRange", outerItems),
                      ("Doc.Items = other.Maybe.Items, a part that may be null, the third item", "Maybe", ["Items", "2", "Day"], past, "DateRange", maybe)
                  })
         {
