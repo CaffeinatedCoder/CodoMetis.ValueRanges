@@ -19,7 +19,11 @@ public sealed class PrHygieneSilentRuleTests
 {
     private const string Issue = "4242";
 
-    private const string Link = $"[#{Issue}](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/{Issue})";
+    private const string Base = "release/10.x";
+
+    private const string Link =
+        $"[#{Issue}](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/{Issue}), "
+      + $"[Migration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/{Base}/docs/migration.md#changed-answers-in-1090)";
 
     [TestMethod]
     public void ASilentFixIntoAMinor_PassesWithItsChangedAnswersFragment()
@@ -56,6 +60,28 @@ public sealed class PrHygieneSilentRuleTests
         Assert.AreEqual(0, code, output);
     }
 
+    /// <summary>
+    /// The row links the migration guide of the line the PR goes into, never the other line's (#878):
+    /// main's guide describes 11.0.0, and holds a 10.x section only after the carry.
+    /// </summary>
+    [TestMethod]
+    public void ASilentFixIntoAMinor_FailsWhenItsRowLinksTheOtherLinesGuide()
+    {
+        var (code, output) = Run(fragment: $"---\nsection: Changed answers\npackages: core\n---\n- Ranges: x ({Link.Replace($"blob/{Base}/", "blob/main/", StringComparison.Ordinal)}).\n");
+
+        Assert.AreEqual(1, code, output);
+        StringAssert.Contains(output, $"migration guide of {Base}");
+    }
+
+    /// <summary>After the release step dated the version, the row links the version's tag, and that counts too.</summary>
+    [TestMethod]
+    public void ASilentFixIntoAMinor_PassesWithItsRowPinnedToTheTag()
+    {
+        var (code, output) = Run(fragment: null, changedAnswersRow: $"- Ranges: x ({Link.Replace($"blob/{Base}/", "blob/v10.9.0/", StringComparison.Ordinal)}).");
+
+        Assert.AreEqual(0, code, output);
+    }
+
     private static (int Code, string Output) Run(string? fragment, string? changedAnswersRow = null)
     {
         var scratch = Directory.CreateTempSubdirectory("pr-hygiene-");
@@ -78,6 +104,7 @@ public sealed class PrHygieneSilentRuleTests
                 pull_request = new
                 {
                     user   = new { login = "someone" },
+                    @base  = new { @ref = Base },
                     labels = new[] { new { name = "bug" }, new { name = "severity/medium" }, new { name = "silent" } },
                     body   = $"Closes #{Issue}"
                 }
