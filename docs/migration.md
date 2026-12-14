@@ -1254,6 +1254,12 @@ column](efcore.md#keep-nan-and-infinity-out-of-a-float-column)).
 
 A `NaN` in such a query is almost always a value computed by mistake, so check it before the query.
 
+`ExecuteUpdate` also tests a float range, range set or set that it copies from a property inside a JSON
+column into another, as in `SetProperty(x => x.R.Doc.Range, x => x.Other.Doc.Range)`. 10.7.0 wrote a
+`NaN`, an infinity or a number out of range that another tool stored there, and the row no longer
+loaded. Now the statement fails (`PostgresException`, `22P02`, or `22003` for a number out of range)
+and no row changes.
+
 ### Check a float of the other type in a float query
 
 A `NaN` or infinite parameter throws before the query runs. A value of the other float type slipped
@@ -1370,6 +1376,12 @@ await db.Bookings.ExecuteUpdateAsync(s => s.SetProperty(b => b.Blocked, b => b.B
 ```
 
 In memory, the first is empty, and the second is what `Blocked` holds before `start`.
+
+`ExecuteUpdate` also tests a date range or range set that it copies from a property inside a JSON
+column into another, as in `SetProperty(x => x.R.Doc.Period, x => x.Other.Doc.Period)`. 10.7.0 copied
+a range past the last day that another tool stored there, and the row no longer loaded. Now the
+statement fails (`PostgresException`, `22P02`). A document this library wrote, such as one ending on
+`9999-12-31]`, at `infinity]` or holding a year before 1, is copied as it is.
 
 A type of your own that a value converter writes into a date range or range set column is checked the
 same way, whether the converter writes a `DateRange`, a range set, or Npgsql's `NpgsqlRange<DateOnly>`

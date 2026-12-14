@@ -1475,6 +1475,19 @@
     ]
   },
   {
+    "id": "E99-float-json-copy-is-tested-in-execute-update",
+    "source": "docs/efcore.md#float64range-and-the-custom-float8range-type",
+    "quote": "A float range, range set or set copied from one property of a JSON column into another is tested the same way.",
+    "claim": "ExecuteUpdate over a join that copies a Float64Range, RangeSet<Float64Range, double> or Float64Set from one row's JSON document into another's writes the value memory has for finite documents, and fails with PostgresException 22P02 naming 'finite numbers only' when the copied element another tool stored holds NaN, Infinity or -Infinity, leaving the row loadable; so does copying such an element into a plain float range column.",
+    "oracle": "claim",
+    "surfaces": [
+      "Float64Range.CreateFinite"
+    ],
+    "heldBy": [
+      "FiniteFloatOperandParityTests"
+    ]
+  },
+  {
     "id": "E99-float-of-the-other-type-is-checked-in-sql",
     "source": "docs/efcore.md#float64range-and-the-custom-float8range-type",
     "quote": "So does a `float` that a compiled query, `EF.Parameter` or `EF.Constant` hands to a `double` range or set, which the query converts in SQL.",
@@ -1533,6 +1546,19 @@
     ],
     "heldBy": [
       "EraLiteralParityTests"
+    ]
+  },
+  {
+    "id": "E99-last-day-json-copy-is-tested-in-execute-update",
+    "source": "docs/efcore.md#store-timestamp-ranges",
+    "quote": "A range copied from one property inside a JSON column into another is tested the same way.",
+    "claim": "With Npgsql.DisableDateTimeInfinityConversions set, ExecuteUpdate over a join that copies a DateRange or DateRangeSet from one row's JSON document into another's writes a copy that loads, and fails with PostgresException 22P02 'cannot reach past the last day' when the copied element another tool stored reaches past 9999-12-31, leaving the row loadable.",
+    "oracle": "claim",
+    "surfaces": [
+      "DateRange.CreateFinite"
+    ],
+    "heldBy": [
+      "LastDateRefusalTests"
     ]
   },
   {
