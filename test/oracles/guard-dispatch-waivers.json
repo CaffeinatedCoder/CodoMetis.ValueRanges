@@ -30,10 +30,9 @@
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs",
     "member": "ValueSetSqlGuard.Walker.Table",
-    "arm": "default: var inputs = ChildCollector.Of(table).ToList(); foreach (var child in inputs) Visit(child); if (table.Alias is { } source && Collation(inputs.OfType<SqlExpression>().Where(Collatable)) is { } taken) _collatedSources[source] = taken; break;",
-    "verdict": "hole",
-    "reason": "A table-valued function or provider source takes the collation of its text arguments, as a scalar function's result does, also for a function mapped to an entity (#829, owner's decision on #854): that part is decided. But a column definition list can declare its own: Npgsql writes jsonb_to_recordset(…) AS (\"Typed\" text COLLATE \"ci\") for an owned JSON property with that column type, and the arm does not read it, so a string set compared with it answers under that collation (#905, measured on PostgreSQL 16).",
-    "issue": 905
+    "arm": "default: var inputs = ChildCollector.Of(table).ToList(); foreach (var child in inputs) Visit(child); if (table.Alias is { } source && Collation(inputs.OfType<SqlExpression>().Where(Collatable)) is { } taken) _collatedSources[source] = taken; if (table is PgTableValuedFunctionExpression { Alias: { } listed, ColumnInfos: { } columns }) foreach (var column in columns) if (StringSetCollation.OfStoreType(column.TypeMapping?.StoreType) is { } declared) _collatedColumns[(listed, column.Name)] = (declared, false); break;",
+    "verdict": "decided",
+    "reason": "A table-valued function or provider source takes the collation of its text arguments, as a scalar function's result does, also for a function mapped to an entity (#829, the owner's decision on #854). A column definition list's own COLLATE is read too, jsonb_to_recordset(…) AS (\"Typed\" text COLLATE \"ci\") (#905), and a column whose type is not a text type of PostgreSQL's own is refused as of unknown collation (#914)."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs",
@@ -46,9 +45,8 @@
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs",
     "member": "ValueSetSqlGuard.Walker.Collation",
     "arm": "_ when !Collatable(expression) => null",
-    "verdict": "hole",
-    "reason": "An operand that is not text by CLR type or by a text, character or varchar store type is taken to carry no collation. citext, and a domain over text compared without a cast, are not comparable with a text[] string set (42883, measured 2026-12-14). But Npgsql writes ARRAY[x]::text[], and a domain over text with a nondeterministic collation keeps it through that cast: a string set compared with such a column, a JSON element or a function column answers under it (#914, measured in the review of PR #909). The column arm above (ColumnCollation) misses it the same way. Phase 2: refuse a string-typed value whose store type is not a built-in text type unless it is collated explicitly.",
-    "issue": 914
+    "verdict": "complete",
+    "reason": "An operand that is not text by CLR type or by a text, character or varchar store type carries no collation into the comparison. A string-typed column whose type is not one of PostgreSQL's own text types, a domain over text, does carry one, and is refused by ColumnCollation as of unknown collation (#914); citext without a cast is not comparable with text[] (42883)."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs",
