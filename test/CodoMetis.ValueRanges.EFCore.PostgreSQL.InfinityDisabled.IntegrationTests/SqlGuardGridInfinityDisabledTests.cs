@@ -41,7 +41,15 @@ public sealed class SqlGuardGridInfinityDisabledTests
 
     private const string Control = "(control: no guard)";
 
-    private const string Refused = "refused";
+    /// <summary>The statement failed when it ran, on the test the SQL holds (<c>22P02</c>): a value built in SQL.</summary>
+    private const string Refused = "refused by the server";
+
+    /// <summary>
+    /// The statement was refused before it ran (<c>InvalidOperationException</c>): a range the code passes in, read
+    /// wherever it stands in the setter ("ExecuteUpdate throws the same exception … for a value anywhere else in the
+    /// setter, as in r =&gt; r.Id &gt; 0 ? range : r.Period").
+    /// </summary>
+    private const string RefusedBefore = "refused before it runs";
 
     private const string MaybeNull = "refused: may be NULL";
 
@@ -83,6 +91,12 @@ public sealed class SqlGuardGridInfinityDisabledTests
     internal sealed record Setter(string Step, string Name, Type ValueType, LambdaExpression? Target, LambdaExpression Value)
     {
         public Delegate Memory { get; } = Value.Compile();
+
+        /// <summary>
+        /// Whether the range built from <c>v</c> also reads a column of the row (<c>CreateFinite(r.From, v)</c>), so that
+        /// it is built in SQL whatever <c>v</c> is; one over <c>v</c> alone is built in memory from a parameter.
+        /// </summary>
+        public bool FactoryReadsTheRow { get; } = Value.Body.ToString().Contains("CreateFinite(r.", StringComparison.Ordinal);
     }
 
     private static Setter Write<T, TProperty>(string name, Expression<Func<DayRow, TProperty>> target, Expression<Func<DayRow, T, TProperty>> value, string step = Step)
@@ -289,7 +303,7 @@ public sealed class SqlGuardGridInfinityDisabledTests
             // The range the code passes in, in every row: refused where it ends on the last day, whatever column takes it
             // ("ExecuteUpdate throws the same exception when you set a column to such a value").
             var range = Handed(data, setter.ValueType);
-            return data == Data.LastDay ? Refused : Shown(rows.Select(row => (row.Id, range)));
+            return data == Data.LastDay ? RefusedBefore : Shown(rows.Select(row => (row.Id, range)));
         }
 
         if (setter.Target is null)
@@ -311,9 +325,9 @@ public sealed class SqlGuardGridInfinityDisabledTests
         // A parameter makes the whole value one EF Core computes in memory and sends: refused where memory's
         // range ends on the last day, and written as memory built it otherwise, [10000-01-01,) as the empty range. A column
         // or EF.Constant is built in SQL: a range that ends on the last day, or starts after it, fails the statement.
-        var builtInSql = cell.Source.Mapped || cell.Source.Name.StartsWith("a constant", StringComparison.Ordinal);
-        var refused = builtInSql ? written.Any(w => IsLastDay(w.Value)) : written.Any(w => EndsOnTheLastDay(w.Written));
-        return refused ? Refused : Shown(written.Select(w => (w.Id, w.Written)));
+        var builtInSql = cell.Source.Mapped || setter.FactoryReadsTheRow || cell.Source.Name.StartsWith("a constant", StringComparison.Ordinal);
+        if (builtInSql) return written.Any(w => IsLastDay(w.Value)) ? Refused : Shown(written.Select(w => (w.Id, w.Written)));
+        return written.Any(w => EndsOnTheLastDay(w.Written)) ? RefusedBefore : Shown(written.Select(w => (w.Id, w.Written)));
     }
 
     /// <summary>Whether a range, or a range of a range set, ends inclusively on the last day its type holds.</summary>
@@ -383,12 +397,21 @@ public sealed class SqlGuardGridInfinityDisabledTests
         }
         catch (Exception error)
         {
-            return SqlGuardGrid.IsRefusal(error) ? Refused : SqlGuardGrid.IsMaybeNullRefusal(error) ? MaybeNull : SqlGuardGrid.Describe(error);
+            return SqlGuardGrid.IsRefusal(error) ? (Server(error) ? Refused : RefusedBefore)
+                 : SqlGuardGrid.IsMaybeNullRefusal(error) ? MaybeNull
+                 : SqlGuardGrid.Describe(error);
         }
         finally
         {
             await transaction.RollbackAsync();
         }
+    }
+
+    private static bool Server(Exception error)
+    {
+        for (var inner = error; inner is not null; inner = inner.InnerException)
+            if (inner is PostgresException) return true;
+        return false;
     }
 
     private static LambdaExpression PathOf(string path)
