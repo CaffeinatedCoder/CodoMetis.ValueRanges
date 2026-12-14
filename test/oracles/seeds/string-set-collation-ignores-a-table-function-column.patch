@@ -3,7 +3,7 @@ Oracles: StringSetCollationTests
 Fails: AValueReadFromATableValuedFunction_TakesItsArgumentsCollation: two columns: no exception
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
-index e3e064b2..1d859d5b 100644
+index 2f55829c..219e6163 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
 @@ -285,7 +285,7 @@ internal static class ValueSetSqlGuard
@@ -13,5 +13,5 @@ index e3e064b2..1d859d5b 100644
 -                    if (table.Alias is { } source && Collation(inputs.OfType<SqlExpression>().Where(Collatable)) is { } taken)
 +                    if (table.Alias is { } source && false && Collation(inputs.OfType<SqlExpression>().Where(Collatable)) is { } taken)
                          _collatedSources[source] = taken;
-                     break;
-             }
+ 
+                     // A column definition list gives a column the collation its type declares, whatever the arguments
