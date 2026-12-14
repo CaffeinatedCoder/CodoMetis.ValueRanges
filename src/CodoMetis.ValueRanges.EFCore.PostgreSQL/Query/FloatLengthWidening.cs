@@ -1,9 +1,11 @@
 using System.Linq.Expressions;
+using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Metadata.Conventions;
 using Microsoft.EntityFrameworkCore.Query.SqlExpressions;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 
@@ -33,8 +35,8 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// (#804). A predicate answers true or false, so nothing below one is compared with the length:
 /// <c>(r.Score.Length &gt; 1) == double.IsNaN(r.Plain)</c> holds the <c>NaN</c> Npgsql writes for <c>IsNaN</c>, and a
 /// subquery's <c>WHERE</c> holds whatever its own columns are compared with. And a value whose mapping came from a
-/// property, one with a value converter or another store type than <c>double precision</c> or <c>real</c>, is that
-/// property's: giving it the refusing mapping would bind it unconverted.
+/// property, <c>r.Scaled + p</c>, keeps it, because the refusing mapping would bind it unconverted; the <c>NaN</c>
+/// check is put in front of that mapping instead (#806).
 /// </para>
 /// </remarks>
 internal static class FloatLengthWidening
@@ -111,7 +113,7 @@ internal static class FloatLengthWidening
     /// comparison the refusing mapping of its type, naming the length's range type, whichever node it sits under: a
     /// conversion, arithmetic, a <c>CASE</c> result, a function such as <c>abs</c> or <c>power</c>, or a subquery's
     /// projection (#788, #793, #799). Any of them can carry a <c>NaN</c> to the comparison, and a list of the ones that
-    /// can was incomplete three times. An inner predicate cannot, and a property's own mapping stays (#804).
+    /// can was incomplete three times. An inner predicate cannot (#804), and a property's own mapping is kept and checked (#806).
     /// </summary>
     private sealed class Retyper(SqlBinaryExpression comparison, RelationalTypeMapping length, IRelationalTypeMappingSource typeMappingSource)
         : ExpressionVisitor
@@ -135,24 +137,62 @@ internal static class FloatLengthWidening
         private RelationalTypeMapping? Refusing(SqlExpression value)
         {
             if (ValueRangesMemberTranslator.FloatLengthMapping(length, value.Type) is { } own)
-                return IsPlainFloat(value.TypeMapping) ? own : null;
+                return Guarded(value.TypeMapping, own, value.Type);
 
             if (ElementType(value.Type) is not { } elementType
-             || ValueRangesMemberTranslator.FloatLengthMapping(length, elementType) is not { } element
-             || !IsPlainFloat(value.TypeMapping?.ElementTypeMapping as RelationalTypeMapping))
+             || ValueRangesMemberTranslator.FloatLengthMapping(length, elementType) is not { } refusing
+             || Guarded(value.TypeMapping?.ElementTypeMapping as RelationalTypeMapping, refusing, elementType) is not { } element)
                 return null;
 
             return typeMappingSource.FindMapping(value.Type, NoModel, element) as RelationalTypeMapping;
         }
 
         /// <summary>
-        /// Whether <paramref name="mapping"/> is the provider's own for a <c>double</c> or a <c>float</c>, or none yet.
-        /// One with a value converter or another store type came from a property the value is compared with or
-        /// written to, and binds the value as that column holds it; replacing it would bind the value unconverted
-        /// (#804). A refusing mapping has a converter too, so a value that already has one is left as it is.
+        /// The mapping that refuses <c>NaN</c> for a value that has <paramref name="mapping"/>, or
+        /// <see langword="null"/> where it refuses already.
         /// </summary>
-        private static bool IsPlainFloat(RelationalTypeMapping? mapping)
-            => mapping is null or { Converter: null, StoreType: "double precision" or "real" };
+        /// <remarks>
+        /// A value with no mapping, or with the provider's own for its type, takes <paramref name="refusing"/>, which
+        /// also writes a constant as the length meets it. Any other mapping came from a property the value met on its
+        /// way: <c>r.Scaled + nan</c> and <c>r.Id &gt; 0 ? nan : r.Scaled</c> give the parameter <c>Scaled</c>'s. It
+        /// binds the value as that column holds it, so it is kept, with the <c>NaN</c> check in front of it: replacing
+        /// it bound the value unconverted (#804), and leaving it alone let the <c>NaN</c> through (#806). Which of the
+        /// two a mapping is, is read from its class, not from its store type's spelling: a column declared
+        /// <c>float8</c> has the provider's own.
+        /// </remarks>
+        private RelationalTypeMapping? Guarded(RelationalTypeMapping? mapping, RelationalTypeMapping refusing, Type type)
+        {
+            if (mapping is null) return refusing;
+            if (ValueRangesMemberTranslator.IsRefusingFloat(mapping)) return null;
+
+            var clrType = Nullable.GetUnderlyingType(type) ?? type;
+            if (mapping.Converter is null && typeMappingSource.FindMapping(clrType)?.GetType() == mapping.GetType()) return refusing;
+            if ((mapping.Converter?.ModelClrType ?? mapping.ClrType) != clrType) return null;
+
+            // No comparison sits below another one's values (a comparison is a predicate), so a mapping is composed once.
+            return (RelationalTypeMapping)mapping.WithComposedConverter(NaNCheck(clrType, ValueRangesMemberTranslator.FloatLengthRange(length)));
+        }
+
+        private static ValueConverter NaNCheck(Type clrType, string rangeType)
+            => (clrType == typeof(float), rangeType) switch
+            {
+                (false, nameof(Float64Range)) => DoubleBesideFloat64,
+                (false, _)                    => DoubleBesideFloat32,
+                (true, nameof(Float64Range))  => FloatBesideFloat64,
+                (true, _)                     => FloatBesideFloat32
+            };
+
+        private static readonly ValueConverter DoubleBesideFloat64 =
+            new ValueConverter<double, double>(value => FiniteFloat.RequireNumber(value, nameof(Float64Range)), value => value);
+
+        private static readonly ValueConverter DoubleBesideFloat32 =
+            new ValueConverter<double, double>(value => FiniteFloat.RequireNumber(value, nameof(Float32Range)), value => value);
+
+        private static readonly ValueConverter FloatBesideFloat64 =
+            new ValueConverter<float, float>(value => FiniteFloat.RequireNumber(value, nameof(Float64Range)), value => value);
+
+        private static readonly ValueConverter FloatBesideFloat32 =
+            new ValueConverter<float, float>(value => FiniteFloat.RequireNumber(value, nameof(Float32Range)), value => value);
 
         private static Type? ElementType(Type type)
             => type == typeof(string)

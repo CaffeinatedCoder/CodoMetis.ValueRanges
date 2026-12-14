@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Collections.Immutable;
 using System.Linq.Expressions;
 using System.Reflection;
 using CodoMetis.ValueRanges.Conventions.Tests;
@@ -26,7 +27,8 @@ namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
 /// empties dropped, without an error (#76).
 /// </para>
 /// <para>
-/// The product, per type: four collection forms (array, <c>List</c>, <c>HashSet</c>, <c>IEnumerable</c>)
+/// The product, per type: five collection forms (array, <c>List</c>, <c>HashSet</c>, <c>IEnumerable</c>,
+/// <c>ImmutableArray</c>, whose own <c>Any</c> EF Core does not translate, so it goes through <c>AsEnumerable</c>: #553)
 /// × six lists chosen to tell a list from its multirange (empty, overlapping, adjacent, holding an empty
 /// value, a duplicate, every shape) × two query shapes. <em>Alone</em> projects only <c>Any</c> and
 /// <c>Count</c> forms; <em>beside Contains</em> projects a <c>Contains</c> reading the same collection
@@ -169,17 +171,18 @@ public sealed class CapturedCollectionProbeTests
     // The engine
     // =========================================================================
 
-    /// <summary>The four ways a consumer holds the collection, as fields, so EF Core parameterizes it as a captured local.</summary>
+    /// <summary>The five ways a consumer holds the collection, as fields, so EF Core parameterizes it as a captured local.</summary>
     private sealed class Forms<TItem>(TItem[] items)
     {
-        public readonly TItem[]            Array      = items;
-        public readonly List<TItem>        List       = [.. items];
-        public readonly HashSet<TItem>     HashSet    = [.. items];
-        public readonly IEnumerable<TItem> Enumerable = items.ToList();
+        public readonly TItem[]               Array          = items;
+        public readonly List<TItem>           List           = [.. items];
+        public readonly HashSet<TItem>        HashSet        = [.. items];
+        public readonly IEnumerable<TItem>    Enumerable     = items.ToList();
+        public readonly ImmutableArray<TItem> ImmutableArray = [.. items];
     }
 
     private static readonly string[] FormNames =
-        [nameof(Forms<int>.Array), nameof(Forms<int>.List), nameof(Forms<int>.HashSet), nameof(Forms<int>.Enumerable)];
+        [nameof(Forms<int>.Array), nameof(Forms<int>.List), nameof(Forms<int>.HashSet), nameof(Forms<int>.Enumerable), nameof(Forms<int>.ImmutableArray)];
 
     private static async Task<List<string>> Sweep<TItem>(
         string subject, TItem[] values, (string Name, int[] Rows)[] lists, (string Name, LambdaExpression Op)[] ops)
@@ -309,13 +312,20 @@ public sealed class CapturedCollectionProbeTests
                 typeof(FuzzOut).GetProperty(nameof(FuzzOut.Values))!,
                 Expression.NewArrayInit(
                     typeof(object),
-                    asked.Select(a => Expression.Convert(FuzzEngine.Splice(a.Op, collection, column), typeof(object))))));
+                    asked.Select(a => Expression.Convert(FuzzEngine.Splice(a.Op, As(collection, a.Op.Parameters[0].Type), column), typeof(object))))));
         return Expression.Lambda<Func<CollectionRow<TItem>, FuzzOut>>(body, row);
     }
 
     /// <summary>
+    /// The collection as the operation takes it. Only <c>ImmutableArray</c>, a struct, needs the conversion to
+    /// <c>IEnumerable</c>; the compiler writes the same one for <c>wanted.Count(…)</c> and <c>wanted.AsEnumerable()</c>.
+    /// </summary>
+    private static Expression As(Expression collection, Type type)
+        => collection.Type.IsValueType && collection.Type != type ? Expression.Convert(collection, type) : collection;
+
+    /// <summary>
     /// <c>collection.Contains(c)</c> as a consumer writes it: the instance method where the form has one
-    /// (<c>List</c>, <c>HashSet</c>), <c>Enumerable.Contains</c> otherwise.
+    /// (<c>List</c>, <c>HashSet</c>, <c>ImmutableArray</c>), <c>Enumerable.Contains</c> otherwise.
     /// </summary>
     private static LambdaExpression ContainsOf<TItem>(MemberExpression collection)
     {
