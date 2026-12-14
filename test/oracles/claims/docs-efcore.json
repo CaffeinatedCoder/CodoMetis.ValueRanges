@@ -1491,8 +1491,8 @@
   {
     "id": "E99-float-json-copy-is-tested-in-execute-update",
     "source": "docs/efcore.md#float64range-and-the-custom-float8range-type",
-    "quote": "A float range, range set or set copied from one property of a JSON column into another is tested the same way.",
-    "claim": "ExecuteUpdate over a join that copies a Float64Range, RangeSet<Float64Range, double> or Float64Set from one row's JSON document into another's writes the value memory has for finite documents, and fails with PostgresException 22P02 naming 'finite numbers only' when the copied element another tool stored holds NaN, Infinity or -Infinity, and with 22003 when its text overflows (1E+400), leaving the row loadable; so does copying such an element into a plain float range column.",
+    "quote": "A float range, range set or set copied from one property of a JSON column into another is tested the same way, and so is one inside a document, a complex property or a collection that a setter copies whole.",
+    "claim": "ExecuteUpdate over a join that copies a Float64Range, RangeSet<Float64Range, double> or Float64Set from one row's JSON document into another's writes the value memory has for finite documents, and fails with PostgresException 22P02 naming 'finite numbers only' when the copied element another tool stored holds NaN, Infinity or -Infinity, and with 22003 when its text overflows (1E+400), leaving the row loadable; so does copying such an element into a plain float range column. Copying a whole JSON document, or a complex collection whose items hold a Float64Range, fails the same way when an item or property another tool stored holds NaN or Infinity, and is written as it is otherwise, a string property that spells NaN and Infinity included.",
     "oracle": "claim",
     "surfaces": [
       "Float64Range.CreateFinite"
@@ -1565,8 +1565,8 @@
   {
     "id": "E99-last-day-json-copy-is-tested-in-execute-update",
     "source": "docs/efcore.md#store-timestamp-ranges",
-    "quote": "A range copied from one property inside a JSON column into another is tested the same way.",
-    "claim": "With Npgsql.DisableDateTimeInfinityConversions set, ExecuteUpdate over a join that copies a DateRange or DateRangeSet from one row's JSON document into another's writes a copy that loads, and fails with PostgresException 22P02 'cannot reach past the last day' when the copied element another tool stored reaches past 9999-12-31, leaving the row loadable; a document the library wrote that loads, a DateRange, DateRangeSet, YearMonthRange or YearMonthRangeSet ending inclusively on the last day, a LocalDateRange from LocalDate.MinIsoValue, and [2026-01-01,infinity], is copied byte for byte.",
+    "quote": "A range copied from one property inside a JSON column into another is tested the same way, and so is one inside a document, a complex property or a collection that a setter copies whole.",
+    "claim": "With Npgsql.DisableDateTimeInfinityConversions set, ExecuteUpdate over a join that copies a DateRange or DateRangeSet from one row's JSON document into another's writes a copy that loads, and fails with PostgresException 22P02 'cannot reach past the last day' when the copied element another tool stored reaches past 9999-12-31, leaving the row loadable; a document the library wrote that loads, a DateRange, DateRangeSet, YearMonthRange or YearMonthRangeSet ending inclusively on the last day, a LocalDateRange from LocalDate.MinIsoValue, and [2026-01-01,infinity], is copied byte for byte. Copying a whole JSON document, over a join with a derived table, is refused the same way when a DateRange property another tool stored reaches past the last day or a YearMonthRange property ends at an exclusive infinity, and copies the library's own document and [2026-01-01,infinity] byte for byte.",
     "oracle": "claim",
     "surfaces": [
       "DateRange.CreateFinite"

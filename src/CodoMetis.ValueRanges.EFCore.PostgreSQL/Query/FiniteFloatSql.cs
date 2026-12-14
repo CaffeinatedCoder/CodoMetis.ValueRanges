@@ -290,7 +290,11 @@ internal static class FiniteFloatSql
 
         var serialized = new Serialized(sql, typeMappingSource);
         var setters = update.ColumnValueSetters
-                            .Select(setter => setter.Value is { } value ? setter with { Value = Written((SqlExpression)serialized.Visit(value), sql, typeMappingSource) } : setter)
+                            .Select(setter => setter.Value is { } value
+                                                  ? setter with { Value = value is ColumnExpression && Documented(setter.Column, [], value, sql, typeMappingSource) is { } document
+                                                                              ? document
+                                                                              : Written((SqlExpression)serialized.Visit(value), sql, typeMappingSource) }
+                                                  : setter)
                             .ToList();
         return setters.SequenceEqual(update.ColumnValueSetters) ? update : update.Update(update.SelectExpression, setters);
     }
@@ -311,9 +315,47 @@ internal static class FiniteFloatSql
                     when Written(value, sql, typeMappingSource) is var tested && !ReferenceEquals(tested, value)
                     => function.Update(function.Instance, [tested]),
                 JsonScalarExpression element when Copied(element, sql, typeMappingSource) is { } tested => tested,
-                _ => base.VisitExtension(node)
+                _ => Part(base.VisitExtension(node))
             };
+
+        /// <summary>A complex property or collection a <c>jsonb_set</c> writes, tested where it holds a float (#920).</summary>
+        private Expression Part(Expression node)
+            => node is SqlFunctionExpression { Arguments: [_, _, var value, ..] } function
+            && JsonDocumentCopy.Into(function) is var (column, path)
+            && Documented(column, path, value, sql, typeMappingSource) is { } tested
+                ? function.Update(function.Instance, [.. function.Arguments.Select((argument, index) => index == 2 ? tested : argument)])
+                : node;
     }
+
+    /// <summary>
+    /// A JSON document, or a complex property or collection inside one, that a setter copies whole, <c>r.Doc =
+    /// o.Doc</c> or <c>r.Doc.Items = o.Doc.Items</c> (#920): every float range, range set and set it holds is looked
+    /// at by its JSON path, and a <c>NaN</c> or an infinity another tool stored in one raises, as a copy of the property
+    /// alone does (#880). The text test is the guide's for a range set; the value is written as it is when it passes.
+    /// </summary>
+    private static SqlExpression? Documented(
+        ColumnExpression target, IReadOnlyList<string> keys, SqlExpression value, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
+    {
+        if (value.TypeMapping?.StoreType is not ("jsonb" or "json") || value is CaseExpression) return null;
+
+        var paths = JsonDocumentCopy.Paths(target, keys, type => FloatFamily(type, typeMappingSource));
+        if (JsonDocumentCopy.Any(paths.Select(found => JsonDocumentCopy.Matches(value, found.Path, "(nan|inf)"))) is not { } holdsOne) return null;
+
+        var text    = typeMappingSource.FindMapping(typeof(string), "text")!;
+        var plain   = Plain("double precision", typeMappingSource)!;
+        var message = sql.Function(
+            "concat", [sql.Constant($"{paths[0].Property.ClrType.Name} holds finite numbers only; ExecuteUpdate would store ", text), value],
+            nullable: false, argumentsPropagateNullability: [false, false], typeof(string), text);
+        var raise = sql.Function(
+            "to_jsonb", [new SqlUnaryExpression(ExpressionType.Convert, message, typeof(double), plain)],
+            nullable: true, argumentsPropagateNullability: [true], value.Type, value.TypeMapping);
+        return new CaseExpression([new CaseWhenClause(holdsOne, raise)], value);
+    }
+
+    /// <summary>Whether <paramref name="type"/> is a float range, range set or set.</summary>
+    private static bool FloatFamily(Type type, IRelationalTypeMappingSource typeMappingSource)
+        => RangeTypeRegistry.TryGetByClrType(type, out var ranges, out _) && Plain(ranges.ElementStoreType, typeMappingSource) is not null
+        || SetTypeRegistry.TryGetByClrType(type, out var sets) && Plain(sets.ElementStoreType, typeMappingSource) is not null;
 
     /// <summary>
     /// A float range, range set or set a setter copies from a JSON document into another, <c>o."Doc" -&gt; 'Range'</c>:
