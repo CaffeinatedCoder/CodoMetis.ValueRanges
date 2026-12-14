@@ -278,7 +278,11 @@ internal static class ValueSetSqlGuard
                 default:
                     // Table-valued functions and provider-specific sources: their text columns take the collation
                     // of their text inputs, unnest(array) and string_to_table(g."Owner", ','), and the default where
-                    // they have none, jsonb_array_elements_text(document).
+                    // they have none, jsonb_array_elements_text(document). PostgreSQL passes the collation on only
+                    // when a function returns a scalar; a composite result gives each column its type's own (#854).
+                    // Which one a function mapped with HasDbFunction returns is not in the model, whose columns are
+                    // what the entity maps, so every such column takes its arguments' collation: a comparison that
+                    // might compare under it is refused, and EF.Functions.Collate(column, "C") is the way through.
                     var inputs = ChildCollector.Of(table).ToList();
                     foreach (var child in inputs) Visit(child);
                     if (table.Alias is { } source && Collation(inputs.OfType<SqlExpression>().Where(Collatable)) is { } taken)

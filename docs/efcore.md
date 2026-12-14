@@ -547,6 +547,16 @@ Good to know:
   message names the collation. That covers `Contains`, `Add`, `Remove`, `==` and the subset operators,
   in `ExecuteUpdate` too. To compare such a value as memory does, write
   `g.Members.Contains(EF.Functions.Collate(g.Owner, "C"))`.
+- **A column of a table-valued function brings its arguments' collation.** When you compare a string
+  set with a column of a function you map to an entity with `HasDbFunction`, the query throws if an
+  argument's collation may not compare bytes, whatever the function returns. PostgreSQL gives the
+  column the argument's collation when the function returns a single value, as `unnest` does. When it
+  returns a row, each column gets its type's own collation, usually the default. Your model doesn't
+  record which kind your function is. Collate the column to compare as memory does:
+  `c.NamesOf(g.Owner).Any(n => g.Members.Contains(EF.Functions.Collate(n.Name, "C")))`. PostgreSQL
+  then can't use a GIN index on the set column for that comparison, unless the set column is collated
+  `"C"` too. To keep the index, load the function's values first and pass each one in: a value your
+  code passes in has no collation.
 - **Plain arrays keep their own mapping.** `T[]` and `List<T>` properties keep their native Npgsql
   mapping, and both can sit next to value sets in one model. Scaffolding a database gives you plain
   arrays, because choosing a set type is a decision you make in your model.
@@ -993,16 +1003,18 @@ Good to know:
 - **A value the query computes is checked in the database.** When you pass a computed value, as in
   `r.Score.Contains(r.Reading + offset)`, the SQL tests the result where it is used. A `NaN` or an
   infinity fails the query (`PostgresException`, `22P02`), and the message says
-  `operands are finite numbers only`. The same goes for a value that comes from a list or a subquery, as
-  in `limits.Any(v => r.Score.Contains(v))`, and for an element of your own wrapper type, as in a
-  `Float64Set<Score>`. The SQL holds the expression twice, so a volatile function in it
+  `operands are finite numbers only`. The same goes for a value from a list that the query builds or a
+  subquery computes, as in `limits.Any(v => r.Score.Contains(v))`, and for an element of your own
+  wrapper type, as in a `Float64Set<Score>`. So does a `float` that a compiled query, `EF.Parameter` or `EF.Constant` hands to a
+  `double` range or set, which the query converts in SQL. The SQL holds the expression twice, so a volatile function in it
   runs twice. In a `Where`, PostgreSQL may check another condition first. A row that condition already
   excludes doesn't fail the query.
 - **`ExecuteUpdate` stores finite values only.** A value you write into a float range, range set or
   set column is tested as a whole before it is stored, also when it comes from a column that another
   tool wrote. If it holds a `NaN` or an infinity, the statement fails (`PostgresException`, `22P02`)
   and no row changes. The same goes for a float range or range set
-  you write into a property of a JSON column.
+  you write into a property of a JSON column. A range or set that a value converter stores as text
+  isn't a float range in the database, so it is written as it is.
 - **`Float32Range` works the same way over `float4range`.** Create it with
   `HasPostgresRange("float4range", "real")`. There is no `subtype_diff` to leave out: `float4mi`
   returns `real`, and PostgreSQL accepts only a function that returns `double precision`.
@@ -1022,6 +1034,13 @@ in PostgreSQL's order, where `NaN` sorts above every number, and only loading th
 | `Score = '[0,NaN)'` | `Where(r => r.Score.Contains(1e308))` | the row matches |
 | `Ratio = 'NaN'` in a `double` column | `Where(r => r.Score.Contains(r.Ratio))` on `[0,)` | the row matches |
 | `Weights = '{1,NaN}'` | `Select(r => r.Weights.Count)` | 2 |
+
+A value read from a table answers this way as a column, as an element of an array column, as in
+`r.Limits.Any(v => r.Score.Contains(v))` or `r.Score.Contains(r.Limits[0])`, and as a property that
+only one type of a TPC hierarchy has. A slice of an array column, as in `r.Limits.Skip(1)`, and a
+value that a subquery picks are checked like a value the query computes. The columns of an entity
+that you map to a table-valued function with `HasDbFunction` are taken for stored values, so a
+function that computes a `NaN` answers in PostgreSQL's order too.
 
 `ExecuteDelete` deletes the rows that the same query selects. `ExecuteUpdate` is the one place where
 such a row doesn't pass: copying its value into a float range, range set or set column fails, because

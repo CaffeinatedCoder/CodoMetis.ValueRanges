@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.Reflection;
+using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using NodaTime;
 using Npgsql;
@@ -34,6 +37,79 @@ public sealed class LastDateRefusalTests
         yield return ["YearMonthRangeSet", (Action<LastDateRow>)(r => r.Months = YearMonthRangeSet.From([YearMonthRange.CreateFinite(new YearMonth(2026, 5), new YearMonth(9999, 12))]))];
     }
 
+    // A test over Refused() gives each row the id at the row's place in Refused(), counted from its block's first
+    // id (#865). Ids made from string.GetHashCode differed in every process, since .NET seeds string hashing per
+    // process, so two rows, or a row and a fixed id, shared one now and then and a test read another's row.
+    private const int RefusedAtSaveChanges   = 62_700; // last_date, never written
+    private const int InExecuteUpdate        = 63_700; // last_date
+    private const int InsideAJsonColumn      = 64_700; // last_date_json
+    private const int InAnUnmodifiedProperty = 66_700; // last_date; 65_699 (last_date_complex), 65_701, 65_702 and 65_703 (last_date_json) are taken
+
+    private static readonly List<string> RefusedNames = [.. Refused().Select(r => (string)r[0])];
+
+    private static int RowId(int first, string name)
+    {
+        var index = RefusedNames.IndexOf(name);
+        return index >= 0 ? first + index : throw new ArgumentException($"{name} is not a row of Refused()", nameof(name));
+    }
+
+    /// <summary>
+    /// No two rows of <see cref="Refused"/> share an id in a test, and none takes a fixed id another test of the
+    /// class uses (#865).
+    /// </summary>
+    /// <remarks>
+    /// Everything is read from this file, so a new block or a new fixed id is checked with no edit here: the blocks
+    /// are the constants passed to <see cref="RowId"/>, and the fixed ids are every five-digit literal (written
+    /// <c>63_701</c> or <c>63701</c>, outside a comment) and every constant of the class plus or minus a number
+    /// (<c>InExecuteUpdate + 3</c>). The file's tables are one id space here, which is stricter than needed. A test
+    /// in another class that writes the same table is outside this check; today none does.
+    /// </remarks>
+    [TestMethod]
+    public void EveryRowOfRefused_HasAnIdOfItsOwn()
+    {
+        var source    = File.ReadAllText(SourceFile());
+        var constants = typeof(LastDateRefusalTests).GetFields(BindingFlags.NonPublic | BindingFlags.Static)
+                                                    .Where(f => f is { IsLiteral: true } && f.FieldType == typeof(int))
+                                                    .ToDictionary(f => f.Name, f => (int)f.GetRawConstantValue()!);
+        var blocks = Regex.Matches(source, @"\bRowId\(\s*([A-Z]\w*)\s*,")
+                          .Select(m => m.Groups[1].Value)
+                          .Distinct()
+                          .ToDictionary(name => name, name => constants.TryGetValue(name, out var first)
+                                                                  ? first
+                                                                  : throw new InvalidOperationException($"RowId's first id {name} is not a constant of the class"));
+        Assert.IsGreaterThanOrEqualTo(4, blocks.Count, "the check found too few blocks in its file");
+
+        // A comment writes no row, and a block's own declaration is not a fixed id.
+        var code     = Regex.Replace(source, @"//[^\n]*|/\*.*?\*/", "", RegexOptions.Singleline);
+        var body     = Regex.Replace(code, @"const int (" + string.Join("|", blocks.Keys) + @")\s*=[^;]*;", "");
+        var literals = Regex.Matches(body, @"(?<![\w.])\d{2}_?\d{3}(?![\w.])")
+                            .Select(m => int.Parse(m.Value.Replace("_", ""), CultureInfo.InvariantCulture));
+        var computed = Regex.Matches(body, @"\b([A-Z]\w*)\s*([+-])\s*(\d[\d_]*)\b")
+                            .Where(m => constants.ContainsKey(m.Groups[1].Value))
+                            .Select(m => constants[m.Groups[1].Value]
+                                       + (m.Groups[2].Value == "+" ? 1 : -1) * int.Parse(m.Groups[3].Value.Replace("_", ""), CultureInfo.InvariantCulture));
+        var owners = blocks.SelectMany(block => RefusedNames.Select(name => (Id: RowId(block.Value, name), Owner: $"\"{name}\" from {block.Key}")))
+                           .Concat(literals.Concat(computed).Distinct().Select(id => (Id: id, Owner: "a fixed id")))
+                           .GroupBy(o => o.Id)
+                           .Where(g => g.Count() > 1)
+                           .Select(g => $"{g.Key}: {string.Join(", ", g.Select(o => o.Owner))}")
+                           .ToList();
+
+        Assert.IsEmpty(owners, "Two rows share an id, so one test reads the other's row:\n" + string.Join("\n", owners));
+    }
+
+    // Found from the solution file up the tree, not from CallerFilePath, which a deterministic CI build maps away.
+    private static string SourceFile()
+    {
+        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
+        {
+            if (File.Exists(Path.Combine(directory.FullName, "CodoMetis.ValueRanges.slnx")))
+                return Path.Combine(directory.FullName, "test", "CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTests", "LastDateRefusalTests.cs");
+        }
+
+        throw new InvalidOperationException($"No CodoMetis.ValueRanges.slnx above {AppContext.BaseDirectory}");
+    }
+
     [TestMethod]
     [DynamicData(nameof(Refused))]
     public async Task AnInclusiveEndOnTheLastDate_IsRefusedAtSaveChanges_AndNoRowIsWritten(string name, Action<LastDateRow> set)
@@ -41,7 +117,7 @@ public sealed class LastDateRefusalTests
         ContainerLifecycle.RequireDatabase();
         await LastDateContext.EnsureTable();
 
-        var id  = 62_700 + Math.Abs(name.GetHashCode(StringComparison.Ordinal) % 1000);
+        var id  = RowId(RefusedAtSaveChanges, name);
         var row = new LastDateRow { Id = id };
         set(row);
 
@@ -69,7 +145,7 @@ public sealed class LastDateRefusalTests
         ContainerLifecycle.RequireDatabase();
         await LastDateContext.EnsureTable();
 
-        var id = 65_700 + Math.Abs(name.GetHashCode(StringComparison.Ordinal) % 1000);
+        var id = RowId(InAnUnmodifiedProperty, name);
         await using (var seed = new LastDateContext())
         {
             if (!await seed.Rows.AnyAsync(r => r.Id == id))
@@ -162,7 +238,7 @@ public sealed class LastDateRefusalTests
         ContainerLifecycle.RequireDatabase();
         await LastDateContext.EnsureTable();
 
-        var id = 63_700 + Math.Abs(name.GetHashCode(StringComparison.Ordinal) % 1000);
+        var id = RowId(InExecuteUpdate, name);
         await using (var seed = new LastDateContext())
         {
             if (!await seed.Rows.AnyAsync(r => r.Id == id))
@@ -200,7 +276,7 @@ public sealed class LastDateRefusalTests
         ContainerLifecycle.RequireDatabase();
         await LastDateJsonContext.EnsureTable();
 
-        var id = 64_700 + Math.Abs(name.GetHashCode(StringComparison.Ordinal) % 1000);
+        var id = RowId(InsideAJsonColumn, name);
         await using (var seed = new LastDateJsonContext())
         {
             if (!await seed.Rows.AnyAsync(r => r.Id == id))
@@ -518,6 +594,198 @@ public sealed class LastDateRefusalTests
         var written = await reread.Rows.AsNoTracking().SingleAsync(r => r.Id == id);
         Assert.AreEqual(DateRange.CreateFinite(Start, last, true, false), written.Doc.Day);
         Assert.AreEqual(days.Union(DateRange.CreateFinite(Start, new DateOnly(2030, 1, 1), true, true)), written.Doc.Days);
+    }
+
+    /// <summary>
+    /// A date range held as text through a value converter is text in SQL: the test of the written value compared
+    /// <c>upper(text)</c> with a date, and copying finite data failed with <c>42883</c> (#850). It is written as it
+    /// is now, and a range held as a <c>daterange</c> through a converter of its own stays tested.
+    /// </summary>
+    [TestMethod]
+    public async Task ARangeHeldAsText_IsWrittenAsItIs_AndOneHeldAsADateRangeThroughAConverterIsTested()
+    {
+        ContainerLifecycle.RequireDatabase();
+        await ConvertedDateContext.EnsureTable();
+        const int id = 65_704;
+        var draft = DateRange.CreateFinite(Start, Start.AddDays(6), true, true);
+        var drafts = DateRangeSet.From([draft, DateRange.CreateFinite(new DateOnly(2030, 1, 1), new DateOnly(2030, 1, 3), true, true)]);
+        var next = DateRange.CreateFinite(Start.AddDays(10), Start.AddDays(12), true, true);
+
+        await using (var seed = new ConvertedDateContext())
+        {
+            await seed.Rows.Where(r => r.Id == id).ExecuteDeleteAsync();
+            seed.Rows.Add(new ConvertedDateRow { Id = id, Draft = draft, Final = DateRange.Empty, Drafts = drafts, Finals = DateRangeSet.Empty, Other = draft, Kept = DateRange.Empty });
+            await seed.SaveChangesAsync();
+        }
+
+        await using var c = new ConvertedDateContext();
+        var rows = c.Rows.Where(r => r.Id == id);
+        Assert.AreEqual(1, await rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Final, r => r.Draft).SetProperty(r => r.Finals, r => r.Drafts).SetProperty(r => r.Kept, r => r.Other)));
+        await using (var read = new ConvertedDateContext())
+        {
+            var written = await read.Rows.AsNoTracking().SingleAsync(r => r.Id == id);
+            Assert.AreEqual(draft, written.Final);
+            Assert.AreEqual(drafts, written.Finals);
+            Assert.AreEqual(draft, written.Kept);
+        }
+
+        Assert.AreEqual(1, await rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Final, r => r.Id == id ? next : r.Draft)));
+        await using (var read = new ConvertedDateContext())
+            Assert.AreEqual(next, (await read.Rows.AsNoTracking().SingleAsync(r => r.Id == id)).Final);
+
+        // Another tool stored a range past the last day: copying it through the daterange converter raises.
+#pragma warning disable EF1002 // A literal, never input.
+        await c.Database.ExecuteSqlRawAsync($"UPDATE last_date_converted SET \"Other\" = daterange('2026-01-01', '10000-01-02') WHERE \"Id\" = {id}");
+#pragma warning restore EF1002
+        var raised = await Assert.ThrowsAsync<PostgresException>(() => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Kept, r => r.Other)), "Kept = Other: ran");
+        Assert.AreEqual(PostgresErrorCodes.InvalidTextRepresentation, raised.SqlState);
+        StringAssert.Contains(raised.MessageText, "cannot reach past the last day");
+    }
+
+    public sealed class ConvertedDateRow
+    {
+        public int Id { get; set; }
+        public DateRange Draft { get; set; } = DateRange.Empty;
+        public DateRange Final { get; set; } = DateRange.Empty;
+        public DateRangeSet Drafts { get; set; } = DateRangeSet.Empty;
+        public DateRangeSet Finals { get; set; } = DateRangeSet.Empty;
+        public DateRange Other { get; set; } = DateRange.Empty;
+        public DateRange Kept { get; set; } = DateRange.Empty;
+    }
+
+    private sealed class ConvertedDateContext : DbContext
+    {
+        public DbSet<ConvertedDateRow> Rows => Set<ConvertedDateRow>();
+
+        private static readonly Lazy<Task> s_table = new(CreateTable);
+
+        public static Task EnsureTable() => s_table.Value;
+
+        private static async Task CreateTable()
+        {
+            await using var context = new ConvertedDateContext();
+            await context.Database.ExecuteSqlRawAsync(
+                "CREATE TABLE IF NOT EXISTS last_date_converted (\"Id\" integer PRIMARY KEY, \"Draft\" text NOT NULL, \"Final\" text NOT NULL, "
+              + "\"Drafts\" text NOT NULL, \"Finals\" text NOT NULL, \"Other\" daterange NOT NULL, \"Kept\" daterange NOT NULL)");
+        }
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+            => optionsBuilder.UseNpgsql(ContainerLifecycle.ConnectionString!, npgsql => npgsql.UseValueRangesNodaTime());
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+            => modelBuilder.Entity<ConvertedDateRow>(row =>
+            {
+                row.ToTable("last_date_converted");
+                row.Property(r => r.Id).ValueGeneratedNever();
+                row.Property(r => r.Draft).HasConversion(v => v.ToString(), v => DateRange.Parse(v, null));
+                row.Property(r => r.Final).HasConversion(v => v.ToString(), v => DateRange.Parse(v, null));
+                row.Property(r => r.Drafts).HasConversion(v => v.ToString(), v => DateRangeSet.Parse(v, null));
+                row.Property(r => r.Finals).HasConversion(v => v.ToString(), v => DateRangeSet.Parse(v, null));
+                row.Property(r => r.Other).HasConversion(v => v, v => v).HasColumnType("daterange");
+                row.Property(r => r.Kept).HasConversion(v => v, v => v).HasColumnType("daterange");
+            });
+    }
+
+    /// <summary>
+    /// A type of the consumer's own that a value converter stores as a <c>daterange</c> is a date range in SQL, so a
+    /// value <c>ExecuteUpdate</c> writes into it is tested for the last day as such. The lookup went by the CLR type
+    /// only (#867).
+    /// </summary>
+    [TestMethod]
+    public async Task AConsumersTypeStoredAsADateRange_IsTestedWhereExecuteUpdateWritesIt()
+    {
+        ContainerLifecycle.RequireDatabase();
+        await CustomDateContext.EnsureTable();
+        const int id = 65_705, other = 65_706;
+        var window = new Window(Start, Start.AddDays(6));
+
+        await using (var seed = new CustomDateContext())
+        {
+            await seed.Rows.Where(r => r.Id == id || r.Id == other).ExecuteDeleteAsync();
+            seed.Rows.Add(new CustomDateRow { Id = id, Span = window, Copy = window, Held = new Stay(window.Range) });
+            seed.Rows.Add(new CustomDateRow { Id = other, Span = window, Copy = window, Held = new Stay(window.Range) });
+            await seed.SaveChangesAsync();
+        }
+
+        await using var c = new CustomDateContext();
+        var rows = c.Rows.Where(r => r.Id == id);
+
+        // A finite copy is written.
+        Assert.AreEqual(1, await rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Copy, r => r.Span)));
+
+        // Another tool stored a range past the last day in the other row: copying it raises.
+#pragma warning disable EF1002 // A literal, never input.
+        await c.Database.ExecuteSqlRawAsync($"UPDATE last_date_custom SET \"Span\" = daterange('2026-01-01', '10000-01-02') WHERE \"Id\" = {other}");
+#pragma warning restore EF1002
+        var raised = await Assert.ThrowsAsync<PostgresException>(
+            () => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Copy, r => c.Rows.Where(o => o.Id == other).Select(o => o.Span).First())),
+            "Copy = the other row's Span: ran");
+        Assert.AreEqual(PostgresErrorCodes.InvalidTextRepresentation, raised.SqlState);
+        StringAssert.Contains(raised.MessageText, "cannot reach past the last day");
+
+        // A parameter of the type that ends on the last day is refused before the statement runs.
+        var last = new Window(Start, DateOnly.MaxValue);
+        var refused = await Assert.ThrowsAsync<Exception>(() => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Copy, r => last)), "Copy = @last: ran");
+        for (var inner = refused; inner is not null; inner = inner.InnerException) refused = inner;
+        StringAssert.Contains(refused.Message, "last day");
+
+        // The same for a type whose converter hands over a DateRange it holds, as in #873's ExecuteUpdate half.
+        var stay = new Stay(DateRange.CreateFinite(Start, DateOnly.MaxValue, true, true));
+        var held = await Assert.ThrowsAsync<Exception>(() => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Held, stay)), "Held = @stay: ran");
+        for (var inner = held; inner is not null; inner = inner.InnerException) held = inner;
+        StringAssert.Contains(held.Message, "last day");
+
+        await using var read = new CustomDateContext();
+        Assert.AreEqual(window, (await read.Rows.AsNoTracking().Where(r => r.Id == id).Select(r => r.Copy).SingleAsync()), "the row changed");
+        Assert.AreEqual(new Stay(window.Range), (await read.Rows.AsNoTracking().Where(r => r.Id == id).Select(r => r.Held).SingleAsync()), "the row changed");
+    }
+
+    public sealed record Window(DateOnly From, DateOnly To)
+    {
+        public DateRange Range => DateRange.CreateFinite(From, To, true, true);
+    }
+
+    public sealed record Stay(DateRange Range);
+
+    public sealed class CustomDateRow
+    {
+        public int Id { get; set; }
+        public Window Span { get; set; } = new(default, default);
+        public Window Copy { get; set; } = new(default, default);
+        public Stay Held { get; set; } = new(DateRange.Empty);
+    }
+
+    private sealed class CustomDateContext : DbContext
+    {
+        public DbSet<CustomDateRow> Rows => Set<CustomDateRow>();
+
+        private static readonly Lazy<Task> s_table = new(CreateTable);
+
+        public static Task EnsureTable() => s_table.Value;
+
+        private static async Task CreateTable()
+        {
+            await using var context = new CustomDateContext();
+            await context.Database.ExecuteSqlRawAsync(
+                "CREATE TABLE IF NOT EXISTS last_date_custom (\"Id\" integer PRIMARY KEY, \"Span\" daterange NOT NULL, \"Copy\" daterange NOT NULL, \"Held\" daterange NOT NULL)");
+        }
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+            => optionsBuilder.UseNpgsql(ContainerLifecycle.ConnectionString!, npgsql => npgsql.UseValueRangesNodaTime());
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+            => modelBuilder.Entity<CustomDateRow>(row =>
+            {
+                row.ToTable("last_date_custom");
+                row.Property(r => r.Id).ValueGeneratedNever();
+                foreach (var window in new System.Linq.Expressions.Expression<Func<CustomDateRow, Window>>[] { r => r.Span, r => r.Copy })
+                    row.Property(window)
+                       .HasConversion(
+                           v => DateRange.CreateFinite(v.From, v.To, true, true),
+                           v => new Window(((DateRange.Finite)v).Start, ((DateRange.Finite)v).End))
+                       .HasColumnType("daterange");
+                row.Property(r => r.Held).HasConversion(s => s.Range, r => new Stay(r)).HasColumnType("daterange");
+            });
     }
 
     private static async Task<LastDateRow> SeedBuilt(int id)

@@ -943,6 +943,10 @@ Some queries return different rows, and the compiler can't show you where, so ch
 - **EF Core: a `NaN` or an infinity that a query computes for a float range or set fails the query.**
   It ran in SQL and matched rows, and `ExecuteUpdate` stored it in rows that never loaded again
   ([details](#check-float-values-a-query-computes)).
+- **EF Core: a `NaN` or an infinity of the other float type fails a float query.** A `float` passed
+  where a `Float64Range` or `Float64Set` takes a `double`, as a compiled query's parameter,
+  `EF.Parameter` or `EF.Constant`, matched every row with an open end where memory throws
+  ([details](#check-a-float-of-the-other-type-in-a-float-query)).
 - **EF Core: `ExecuteDelete` over a joined subquery refuses what the query refuses.** A `NaN`
   compared with a float `Length`, or a string set compared under a case-insensitive collation, ran
   and deleted rows where the same query throws
@@ -987,12 +991,16 @@ release already made:
   [`Any`, `All` and `Count` over a set's elements](#check-questions-about-a-sets-elements-in-a-final-select).
 - **A float value that a query computes.** A `NaN` or an infinity fails the query
   ([details](#check-float-values-a-query-computes)).
+- **A float of the other type in a float query.** A `float` that a compiled query, `EF.Parameter` or
+  `EF.Constant` hands to a `double` range or set fails the query when it isn't finite, where 10.7.0
+  matches rows ([details](#check-a-float-of-the-other-type-in-a-float-query)).
 - **`ExecuteDelete` over a joined query.** It deletes the rows the query selects, or fails as the
   query does. On 10.7.0 a filter in a joined subquery that the query refuses still deletes rows
   ([details](#check-executedelete-over-a-joined-query)).
-- **Partly new: a string set compared with a value from a list the query builds, under a collation.**
-  10.7.0 rejects a value from a collated column, but not one read from `new[] { g.Owner }`
-  ([details](#check-string-set-columns-with-a-collation)).
+- **Partly new: a string set compared with a value from a list the query builds, or from a table-valued
+  function, under a collation.** 10.7.0 rejects a value from a collated column, but not one read from
+  `new[] { g.Owner }` or from a column of a function mapped with `HasDbFunction` over a collated
+  argument ([details](#check-string-set-columns-with-a-collation)).
 - **A `Float32Range.Length` compared with a `double` `NaN`.** On 10.x the query threw
   `InvalidOperationException`, so only the exception changes
   ([details](#check-float32rangelength-compared-with-a-double-nan)).
@@ -1639,6 +1647,20 @@ this query matched the row where memory finds no match. Since 11.0.0 it throws
 |---|---|---|---|
 | `Where(g => new[] { g.Owner }.Any(n => g.Members.Contains(n)))` | no match | matched | throws |
 
+A column of a table-valued function you map to an entity with `HasDbFunction` counts too. With
+`Owner` under a case-insensitive collation, `NamesOf(g.Owner).Any(n => g.Members.Contains(n.Name))`
+ran in 10.7.0 and 11.0.0-preview.5. From 11.0.0 it throws `InvalidOperationException` and names the
+collation. PostgreSQL gives the function's column the argument's collation when the function returns
+a single value, and then `{A}` matched `"a"`. When the function returns a row, each column has its
+type's own collation, usually the default, and then the answer matched memory. Your model doesn't
+record which kind your function is, so every such comparison throws.
+
+- **Collate the function's column.** `g.Members.Contains(EF.Functions.Collate(n.Name, "C"))`
+  compares bytes, as memory does. Unless the set column is collated `"C"` too, PostgreSQL then can't
+  use a GIN index on it for that comparison.
+- **Or load the function's values first.** A value your code passes in has no collation, and the
+  comparison can use the index.
+
 ### Check date bounds at an exclusive infinity in queries
 
 Check EF Core queries that call `LowerBound()`, `UpperBound()`, `LowerBoundInclusive()` or `Clamp` on
@@ -1870,6 +1892,30 @@ query over such a column still runs, in PostgreSQL's order (see [Keep NaN and in
 column](efcore.md#keep-nan-and-infinity-out-of-a-float-column)).
 
 A `NaN` in such a query is almost always a value computed by mistake, so check it before the query.
+
+### Check a float of the other type in a float query
+
+A `NaN` or infinite parameter throws before the query runs. A value of the other float type slipped
+past that check: a `float` passed where a `Float64Range`, `Float64RangeSet` or `Float64Set` takes a
+`double`, or a `double` cast to `float` for a `Float32Range` or `Float32Set`. The query converts it
+in SQL, and the check sat on the conversion rather than on the value. This happens when the value
+is a compiled query's parameter, `EF.Parameter` or `EF.Constant`; a plain captured variable is
+converted before the query and was already refused. PostgreSQL sorts `NaN` above every number, so
+the query matched rows where memory throws.
+
+Now the SQL tests the converted value, and the query fails (`PostgresException`, `22P02`) with
+`operands are finite numbers only` in its message:
+
+| Query, with `float nanf = float.NaN` | Before | Now |
+|---|---|---|
+| `EF.CompileAsyncQuery((Ctx c, float p) => c.Readings.Where(r => r.Score.Contains(p)))`, called with `nanf` | every row with an open end | fails with `22P02` |
+| `Where(r => r.Score.Contains(EF.Parameter(nanf)))` | every row with an open end | fails with `22P02` |
+| `Where(r => r.Score.Contains(EF.Constant(nanf)))` | every row with an open end | fails with `22P02` |
+| `Where(r => r.Ratio.Contains((float)EF.Parameter(nan)))`, with `double nan = double.NaN`, on a `Float32Range` | every row with an open end | fails with `22P02` |
+| `Where(r => r.Score.Contains(nanf))` | throws `ArgumentException` | the same |
+
+The same holds for both infinities, and on a float set (`Contains` matched no row there). A
+number answers as before.
 
 ### Check `ExecuteDelete` over a joined query
 

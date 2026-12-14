@@ -1386,6 +1386,20 @@
     ]
   },
   {
+    "id": "E89-string-set-compared-with-a-table-function-column",
+    "source": "docs/efcore.md#store-a-value-set-in-an-array-column",
+    "quote": "When you compare a string set with a column of a function you map to an entity with `HasDbFunction`, the query throws if an argument's collation may not compare bytes, whatever the function returns.",
+    "claim": "A query comparing a StringSet with a column of a table-valued function mapped to an entity with HasDbFunction throws InvalidOperationException naming the argument's collation when an argument is collated case_insensitive, whether the function returns a scalar (RETURNS TABLE with one column, an entity mapping a second property the function lacks; pg_collation_for gives the argument's collation) or a row (RETURNS TABLE with two columns; pg_collation_for gives \"default\"), and PostgreSQL's own unnest mapped the same way throws too; EF.Functions.Collate(column, \"C\") on the function's column translates and answers as memory does.",
+    "oracle": "exception",
+    "surfaces": [
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "StringSetCollationTests",
+      "StringSetCollationIntegrationTests"
+    ]
+  },
+  {
     "id": "E90-set-to-range-set-runs-as-sql",
     "source": "docs/efcore.md#ask-a-range-question-of-a-set-with-torangeset",
     "quote": "`ToRangeSet()` runs in the database. You get the range set that holds exactly the set's values, with each run of consecutive values merged into one range, as in memory.",
@@ -1626,10 +1640,24 @@
     ]
   },
   {
+    "id": "E99-float-computed-from-a-list-the-query-builds-is-checked-in-sql",
+    "source": "docs/efcore.md#float64range-and-the-custom-float8range-type",
+    "quote": "The same goes for a value from a list that the query builds or a subquery computes, as in `limits.Any(v => r.Score.Contains(v))`, and for an element of your own wrapper type, as in a `Float64Set<Score>`.",
+    "claim": "A NaN or an infinity that reaches a float range or set operator as the element of a captured list, an inline list built from columns (new[] { r.Plain }), a captured list indexed per row, a stored array element behind arithmetic, a derived table's computed column, a grouping key or a set operation arm that computes or adds one fails the query with 22P02 'finite numbers only' (or is refused with ArgumentException when the captured list is bound), and an element of Float64Set<T> or Float32Set<T> behind a conditional or an inline list does too.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Contains",
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "FiniteFloatOperandParityTests"
+    ]
+  },
+  {
     "id": "E99-float-computed-operand-is-checked-in-sql",
     "source": "docs/efcore.md#float64range-and-the-custom-float8range-type",
     "quote": "When you pass a computed value, as in `r.Score.Contains(r.Reading + offset)`, the SQL tests the result where it is used. A `NaN` or an infinity fails the query (`PostgresException`, `22P02`), and the message says `operands are finite numbers only`.",
-    "claim": "A float element operand behind arithmetic, a function, an array index, a conditional or a factory, or arriving as a column that does not hold what a mapped table stores on every path (the element of a captured or inline list, a derived table's computed column, a grouping key, a set operation with one computed arm, a captured list included), or held by a wrapper type of Float64Set<T> or Float32Set<T> behind a conditional or an inline list, with NaN, Infinity or -Infinity, fails the query with PostgresException 22P02 naming 'operands are finite numbers only' on Float64Range, Float32Range, Float64RangeSet, Float64Set and Float32Set, where memory throws ArgumentException; with a number the same query answers what memory answers; a bare parameter is refused with ArgumentException before the query runs, a mapped table's column is not wrapped, alone, as a factory's bound, through an outer join, a TPC hierarchy or a set operation of such columns, and with the SQL processor replaced the SQL names valueranges_float_column_without_sql_guard.",
+    "claim": "A float element operand behind arithmetic, a function, an array index, a conditional or a factory, or arriving as a column that does not hold what a mapped table stores on every path (the element of a list the query builds, captured or inline, a derived table's computed column, a grouping key, a set operation with one computed arm or one arm that adds a NaN constant, a captured list included), or held by a wrapper type of Float64Set<T> or Float32Set<T> behind a conditional or an inline list, with NaN, Infinity or -Infinity, fails the query with PostgresException 22P02 naming 'operands are finite numbers only' on Float64Range, Float32Range, Float64RangeSet, Float64Set and Float32Set, where memory throws ArgumentException; with a number the same query answers what memory answers; a bare parameter is refused with ArgumentException before the query runs, a mapped table's column is not wrapped, alone, as a factory's bound, through an outer join, a TPC hierarchy, a property only one TPC type has, or a set operation of such columns and of NULL or finite constant arms, and with the SQL processor replaced the SQL names valueranges_float_column_without_sql_guard.",
     "oracle": "claim",
     "surfaces": [
       "RangeExtensions.Contains",
@@ -1646,7 +1674,7 @@
     "id": "E99-float-execute-update-stores-finite-values-only",
     "source": "docs/efcore.md#float64range-and-the-custom-float8range-type",
     "quote": "A value you write into a float range, range set or set column is tested as a whole before it is stored, also when it comes from a column that another tool wrote. If it holds a `NaN` or an infinity, the statement fails (`PostgresException`, `22P02`) and no row changes.",
-    "claim": "ExecuteUpdate into a Float64Range, Float32Range, Float64RangeSet, Float64Set or Float32Set column fails with 22P02 and leaves every row loadable where the value holds NaN, Infinity or -Infinity: behind arithmetic in a factory, Add or Union, and copied from a plain, range, multirange or array column another tool wrote; a Float64Range or Float64RangeSet built from a bare column that holds NaN or an infinity and written into a property of a JSON document fails the same way and leaves the document unchanged; with a number it stores the value memory builds, and a copy of a column and NULL into a nullable column are written.",
+    "claim": "ExecuteUpdate into a Float64Range, Float32Range, Float64RangeSet, Float64Set or Float32Set column fails with 22P02 and leaves every row loadable where the value holds NaN, Infinity or -Infinity: behind arithmetic in a factory, Add or Union, and copied from a plain, range, multirange or array column another tool wrote, also into and from a type of the consumer's own that a value converter stores as a float8range or double precision[]; a Float64Range or Float64RangeSet built from a bare column that holds NaN or an infinity and written into a property of a JSON document fails the same way and leaves the document unchanged; with a number it stores the value memory builds, and a copy of a column and NULL into a nullable column are written.",
     "oracle": "claim",
     "surfaces": [
       "Float64Range.CreateFinite",
@@ -1718,6 +1746,50 @@
     ]
   },
   {
+    "id": "E99-float-of-the-other-type-is-checked-in-sql",
+    "source": "docs/efcore.md#float64range-and-the-custom-float8range-type",
+    "quote": "So does a `float` that a compiled query, `EF.Parameter` or `EF.Constant` hands to a `double` range or set, which the query converts in SQL.",
+    "claim": "A NaN, Infinity or -Infinity float handed to Float64Range, Float64RangeSet or Float64Set, and a double cast to float for Float32Range or Float32Set, as a compiled query's parameter, EF.Parameter or EF.Constant, fails the query with PostgresException 22P02 naming 'finite numbers only' where memory throws ArgumentException; a captured float is converted before the query and refused with ArgumentException; a number answers what memory answers.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Contains",
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "FiniteFloatOperandParityTests"
+    ]
+  },
+  {
+    "id": "E99-float-stored-value-from-any-mapped-source-answers",
+    "source": "docs/efcore.md#keep-nan-and-infinity-out-of-a-float-column",
+    "quote": "A value read from a table answers this way as a column, as an element of an array column, as in `r.Limits.Any(v => r.Score.Contains(v))` or `r.Score.Contains(r.Limits[0])`, and as a property that only one type of a TPC hierarchy has. A slice of an array column, as in `r.Limits.Skip(1)`, and a value that a subquery picks are checked like a value the query computes. The columns of an entity that you map to a table-valued function with `HasDbFunction` are taken for stored values, so a function that computes a `NaN` answers in PostgreSQL's order too.",
+    "claim": "Over a NaN another tool stored, Score.Contains(r.Values[0]), r.Values.Any(v => Score.Contains(v)) and Count over a double precision[] column, a property only Dog of a TPC hierarchy has (through is/cast and OfType), a Concat whose other arm is NULL or a finite constant, and a column or array element of an entity read through a HasDbFunction table-valued function, one that computes the NaN included, answer in PostgreSQL's order without the finite test in the SQL; r.Values.Skip(0).Any(…) and a value a scalar subquery picks fail with 22P02 'finite numbers only'; as SELECT, ExecuteUpdate and ExecuteDelete, plain and joined, the array forms affect the rows the SELECT answers.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Contains"
+    ],
+    "heldBy": [
+      "FiniteFloatOperandParityTests",
+      "StatementGuardParityTests"
+    ]
+  },
+  {
+    "id": "E99-float-value-stored-through-a-converter-is-tested-by-its-store-type",
+    "source": "docs/efcore.md#float64range-and-the-custom-float8range-type",
+    "quote": "A range or set that a value converter stores as text isn't a float range in the database, so it is written as it is.",
+    "claim": "ExecuteUpdate copying a Float64Range or Float64Set held as text through a value converter, and a conditional of a parameter and such a column, runs and writes what memory writes; a Float64Range held as float8range through a converter of its own is tested and raises 22P02 'finite numbers only' on a stored NaN; a double element held as text or as numeric through a converter, chosen by a conditional, answers as memory over finite data and raises 22P02 on a stored NaN, the text one cast to double precision first; a double declared float, float(53) or as a domain over double precision, alone behind arithmetic or as the first branch of a conditional, raises 22P02 on a stored NaN as SELECT and ExecuteDelete; with Npgsql.DisableDateTimeInfinityConversions set a DateRange or DateRangeSet held as text is copied as it is and a DateRange held as daterange through a converter raises 'cannot reach past the last day' for a stored range past the last day.",
+    "oracle": "claim",
+    "surfaces": [
+      "Float64Range.CreateFinite",
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "FiniteFloatOperandParityTests",
+      "LastDateRefusalTests",
+      "StatementGuardParityTests"
+    ]
+  },
+  {
     "id": "E99-immutable-array-any-all-ranges",
     "source": "docs/efcore.md#match-a-column-against-a-list-of-ranges",
     "quote": "**On an `ImmutableArray<T>`, write `wanted.AsEnumerable().Any(…)`.** `ImmutableArray<T>` has its own `Any` and `All`, which EF Core doesn't translate for any element type. Calling them with a condition throws (`InvalidOperationException`, \"could not be translated\"). With `AsEnumerable()` the query runs as SQL. `Contains` and `Count` need nothing.",
@@ -1767,7 +1839,7 @@
     "id": "E99-last-day-range-built-in-sql-fails-when-it-runs",
     "source": "docs/efcore.md#store-timestamp-ranges",
     "quote": "A range the statement builds from other columns is tested when it runs. If it ends on the last day, the statement fails (`PostgresException`, `22P02`) and the row stays as it was, also for a property inside a JSON column.",
-    "claim": "With Npgsql.DisableDateTimeInfinityConversions set, ExecuteUpdate whose setter holds a last-day range read through a scalar subquery or handed to Union or Merge, bound or inlined, for DateRange, LocalDateRange, YearMonthRange and their range sets, throws InvalidOperationException before the statement runs; a DateRange or DateRangeSet the setter builds from a column and the last day, inclusively, fails with PostgresException 22P02 when it runs, into the column and into a property of a JSON document (to_jsonb) alike; either way the row is unchanged, and an exclusive end on that day, an earlier end and an open end are written and load.",
+    "claim": "With Npgsql.DisableDateTimeInfinityConversions set, ExecuteUpdate whose setter holds a last-day range read through a scalar subquery or handed to Union or Merge, bound or inlined, for DateRange, LocalDateRange, YearMonthRange and their range sets, throws InvalidOperationException before the statement runs; a DateRange or DateRangeSet the setter builds from a column and the last day, inclusively, fails with PostgresException 22P02 when it runs, into the column and into a property of a JSON document (to_jsonb) alike; either way the row is unchanged, and an exclusive end on that day, an earlier end and an open end are written and load; a type of the consumer's own that a value converter stores as a daterange is tested the same way when copied from a column, and as a parameter that ends on the last day.",
     "oracle": "claim",
     "surfaces": [
       "RangeExtensions.Union",
