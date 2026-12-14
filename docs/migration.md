@@ -1493,5 +1493,9 @@ To compare as memory does, collate the value `"C"`: `g.Allowed.Contains(EF.Funct
 "C"))`. To find the queries, look for string properties whose `HasColumnType` says `COLLATE` and that
 appear inside `Contains`, `Remove`, `==` or the subset operators of a string set.
 
-A string set column declared `text[] COLLATE …` is not refused when the model is built on this line.
-No release had such a column working, and 11.0.0 rejects it.
+A collation that compares bytes, such as `"C"` or `"default"`, answers as before. Any other is
+refused, also a deterministic one: this line already refuses those under `UseCollation`. Collate the
+value `"C"` to compare as memory does.
+
+A string set column declared `text[] COLLATE …` fails when the model is built, because Npgsql can't
+map it, as it did in 10.7.0. 11.0.0 says why.
