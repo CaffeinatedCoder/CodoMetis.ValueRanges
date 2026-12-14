@@ -1,0 +1,17 @@
+Seed: a value that took the mapping of a property with a value converter is left unchecked, so a NaN beside that property reaches SQL
+Oracles: FloatLengthParityTests
+Fails: FloatLength_ComparedWithANaNThatTookAPropertysMapping_IsRefused: Score.Length < Scaled + @nan: ran
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
+index fcc1f60..084a236 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
+@@ -163,7 +163,7 @@ internal static class FloatLengthWidening
+         private RelationalTypeMapping? Guarded(RelationalTypeMapping? mapping, RelationalTypeMapping refusing, Type type)
+         {
+             if (mapping is null) return refusing;
+-            if (ValueRangesMemberTranslator.IsRefusingFloat(mapping)) return null;
++            if (ValueRangesMemberTranslator.IsRefusingFloat(mapping) || mapping.Converter is not null) return null;
+ 
+             var clrType = Nullable.GetUnderlyingType(type) ?? type;
+             if (mapping.Converter is null && typeMappingSource.FindMapping(clrType)?.GetType() == mapping.GetType()) return refusing;
