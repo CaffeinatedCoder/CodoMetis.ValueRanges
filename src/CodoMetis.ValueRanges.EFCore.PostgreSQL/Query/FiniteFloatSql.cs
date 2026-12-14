@@ -259,6 +259,25 @@ internal static class FiniteFloatSql
         return sql.Case([new CaseWhenClause(holdsOne, sql.Convert(message, value.Type, value.TypeMapping))], value);
     }
 
+    /// <summary>
+    /// The range, range set or set type <paramref name="value"/> is in SQL: its own CLR type where that is registered,
+    /// and otherwise the type its mapping stores, as for a type of the consumer's own that a value converter turns into
+    /// a <c>Float64Range</c> (#867). That is not the converter's provider type, which EF Core composes with the
+    /// mapping's own (<c>Interval</c> to <c>NpgsqlRange&lt;double&gt;</c>), but the type the library's mapping is for,
+    /// <see cref="IStoreTextMapping{T}"/>. A type neither is comes back as the value's own.
+    /// </summary>
+    internal static Type RegisteredType(SqlExpression value)
+    {
+        if (Registered(value.Type)) return value.Type;
+        var stored = value.TypeMapping?.GetType().GetInterfaces()
+                          .FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IStoreTextMapping<>))
+                          ?.GetGenericArguments()[0];
+        return stored is not null && Registered(stored) ? stored : value.Type;
+
+        static bool Registered(Type type)
+            => RangeTypeRegistry.TryGetByClrType(type, out _, out _) || SetTypeRegistry.TryGetByClrType(type, out _);
+    }
+
     /// <summary>Whether <paramref name="value"/> is held as <paramref name="storeType"/>; one without a mapping is taken to be.</summary>
     internal static bool HeldAs(SqlExpression value, string storeType)
         => value.TypeMapping?.StoreType is not { } held || string.Equals(held, storeType, StringComparison.OrdinalIgnoreCase);
