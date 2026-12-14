@@ -1041,13 +1041,14 @@ await db.Bookings.Where(b => b.Id == id)
 ```
 
 `ExecuteUpdate` checks a value you pass or inline with `EF.Constant`, also for a property inside a JSON
-column and behind a condition (`r => r.Id > 0 ? period : r.Period`). A value it computes in SQL from
-other columns, such as `DateRange.CreateFinite(b.From, b.To, true, true)`, can't be checked before it
-runs, so build that one with an exclusive end.
+column and anywhere else in the setter, such as behind a condition (`r => r.Id > 0 ? period : r.Period`)
+or in `r => r.Blocked.Union(period)`. A value it computes in SQL from other columns, such as
+`DateRange.CreateFinite(b.From, b.To, true, true)`, is tested when the statement runs. If it ends on
+the last day, the statement fails (`PostgresException`, `22P02`) and the row stays as it was.
 
 PostgreSQL stores that range as ending before 10000-01-01, a date no .NET date type holds, so the row
 was saved and every read of it threw. End the range exclusively on the last day,
-`DateRange.CreateFinite(start, DateOnly.MaxValue)`, or leave its end open,
+`DateRange.CreateFinite(start, DateOnly.MaxValue, endInclusive: false)`, or leave its end open,
 `DateRange.CreateUnboundedEnd(start)`. A row already stored that way still doesn't load. Find it with
 `SELECT … WHERE upper("Period") = '10000-01-01'` and rewrite it with an open end.
 
