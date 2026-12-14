@@ -1686,6 +1686,19 @@
     ]
   },
   {
+    "id": "E99-float-json-copy-is-tested-in-execute-update",
+    "source": "docs/efcore.md#float64range-and-the-custom-float8range-type",
+    "quote": "A float range, range set or set copied from one property of a JSON column into another is tested the same way.",
+    "claim": "ExecuteUpdate over a join that copies a Float64Range, Float64RangeSet or Float64Set from one row's JSON document into another's writes the value memory has for finite documents, and fails with PostgresException 22P02 naming 'finite numbers only' when the copied element another tool stored holds NaN, Infinity or -Infinity, and with 22003 when its text overflows (1E+400), leaving the row loadable; so does copying such an element into a plain float range column.",
+    "oracle": "claim",
+    "surfaces": [
+      "Float64Range.CreateFinite"
+    ],
+    "heldBy": [
+      "FiniteFloatOperandParityTests"
+    ]
+  },
+  {
     "id": "E99-float-length-compared-with-nan-throws",
     "source": "docs/efcore.md#what-runs-where",
     "quote": "A query that compares a length with `NaN` throws (`ArgumentException`).",
@@ -1833,6 +1846,19 @@
     ],
     "heldBy": [
       "EraLiteralParityTests"
+    ]
+  },
+  {
+    "id": "E99-last-day-json-copy-is-tested-in-execute-update",
+    "source": "docs/efcore.md#store-timestamp-ranges",
+    "quote": "A range copied from one property inside a JSON column into another is tested the same way.",
+    "claim": "With Npgsql.DisableDateTimeInfinityConversions set, ExecuteUpdate over a join that copies a DateRange or DateRangeSet from one row's JSON document into another's writes a copy that loads, and fails with PostgresException 22P02 'cannot reach past the last day' when the copied element another tool stored reaches past 9999-12-31, leaving the row loadable; a document the library wrote that loads, a DateRange, DateRangeSet, YearMonthRange or YearMonthRangeSet ending inclusively on the last day, a LocalDateRange from LocalDate.MinIsoValue, and [2026-01-01,infinity], is copied byte for byte.",
+    "oracle": "claim",
+    "surfaces": [
+      "DateRange.CreateFinite"
+    ],
+    "heldBy": [
+      "LastDateRefusalTests"
     ]
   },
   {

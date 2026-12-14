@@ -292,10 +292,43 @@ internal static class FiniteFloatSql
     private sealed class Serialized(ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource) : ExpressionVisitor
     {
         protected override Expression VisitExtension(Expression node)
-            => node is SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var value] } function
-            && Written(value, sql, typeMappingSource) is var tested && !ReferenceEquals(tested, value)
-                ? function.Update(function.Instance, [tested])
-                : base.VisitExtension(node);
+            => node switch
+            {
+                SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var value] } function
+                    when Written(value, sql, typeMappingSource) is var tested && !ReferenceEquals(tested, value)
+                    => function.Update(function.Instance, [tested]),
+                JsonScalarExpression element when Copied(element, sql, typeMappingSource) is { } tested => tested,
+                _ => base.VisitExtension(node)
+            };
+    }
+
+    /// <summary>
+    /// A float range, range set or set a setter copies from a JSON document into another, <c>o."Doc" -&gt; 'Range'</c>:
+    /// EF Core writes the element as it is, so there is no value to hand to <see cref="Written"/>, and a <c>NaN</c>
+    /// another tool stored in the document was copied into a row that no longer loads (#880). The element's text
+    /// (<c>-&gt;&gt;</c>) is cast to the family's type and tested as <see cref="Written"/> tests a column, so text that
+    /// overflows, <c>1E+400</c>, fails as the column's cast does; the element is written as it is when it passes.
+    /// </summary>
+    private static SqlExpression? Copied(JsonScalarExpression element, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
+    {
+        if (element.TypeMapping?.StoreType is not ("jsonb" or "json")) return null;
+
+        RelationalTypeMapping family;
+        if (RangeTypeRegistry.TryGetByClrType(element.Type, out var ranges, out var isSet) && Plain(ranges.ElementStoreType, typeMappingSource) is not null)
+            family = isSet ? ranges.RangeSetTypeMapping : ranges.RangeTypeMapping;
+        else if (SetTypeRegistry.TryGetByClrType(element.Type, out var sets) && Plain(sets.ElementStoreType, typeMappingSource) is not null)
+            family = sets.SetTypeMapping;
+        else
+            return null;
+
+        var text  = typeMappingSource.FindMapping(typeof(string), "text")!;
+        var value = new SqlUnaryExpression(
+            ExpressionType.Convert, new JsonScalarExpression(element.Json, element.Path, typeof(string), text, element.IsNullable), family.ClrType, family);
+        if (Written(value, sql, typeMappingSource) is not CaseExpression { WhenClauses: [var clause] }) return null;
+
+        var raise = sql.Function(
+            "to_jsonb", [clause.Result], nullable: true, argumentsPropagateNullability: [true], element.Type, element.TypeMapping);
+        return sql.Case([new CaseWhenClause(clause.Test, raise)], element);
     }
 
     private static SqlExpression Written(SqlExpression value, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
