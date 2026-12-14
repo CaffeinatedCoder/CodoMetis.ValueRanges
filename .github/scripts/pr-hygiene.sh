@@ -3,9 +3,11 @@
 # exactly one type label, a severity on a bug, and a closing reference to the issue it resolves.
 # A `silent` PR into a minor must also have its issue's row under "### Changed answers": a changelog
 # fragment in changes/ with that section (#525), or a row in that version's CHANGELOG.md section
-# (CONTRIBUTING.md#branches-and-releases). That is the one rule here that reads the checkout, and only
-# Directory.Build.props, CHANGELOG.md and changes/. Needs no token and runs locally on a
-# saved event:
+# (CONTRIBUTING.md#branches-and-releases). The row links its entry in the migration guide of the
+# line the PR goes into: blob/<base branch>/docs/migration.md#…, or blob/v<version>/… once the release
+# step has dated the version and pinned it to the tag (#878). That is the one rule here that reads the
+# checkout, and only Directory.Build.props, CHANGELOG.md and changes/. Needs no token and runs locally
+# on a saved event:
 #   .github/scripts/pr-hygiene.sh path/to/event.json [checkout root, default .]
 set -euo pipefail
 
@@ -14,6 +16,7 @@ root=${2:-.}
 author=$(jq -r '.pull_request.user.login' "$event")
 labels=$(jq -r '.pull_request.labels[].name' "$event")
 body=$(jq -r '.pull_request.body // ""' "$event")
+base=$(jq -r '.pull_request.base.ref // ""' "$event")
 
 # Dependabot opens its own PRs with its own labels; they close no issue.
 if [[ $author == "dependabot[bot]" ]]; then
@@ -66,8 +69,12 @@ if grep -qx silent <<<"$labels"; then
         fi
       done
       for issue in $(grep -oiE "$closing" <<<"$body" | grep -oE '[0-9]+$' | sort -u); do
-        if ! grep -qE "/issues/$issue\)" <<<"$changed"; then
+        rows=$(grep -E "/issues/$issue\)" <<<"$changed" || true)
+        if [[ -z $rows ]]; then
           problems+=("This PR is labelled silent and closes #$issue, but no changelog fragment under changes/ with 'section: Changed answers', and no '### Changed answers' row in CHANGELOG.md's [$version] section, links that issue (CONTRIBUTING.md#branches-and-releases).")
+        elif ! grep -qF -e "/blob/$base/docs/migration.md#" -e "/blob/v$version/docs/migration.md#" <<<"$rows"; then
+          # main's guide describes another line than release/10.x, and the reverse (#878).
+          problems+=("This PR is labelled silent and closes #$issue, but its '### Changed answers' row links no entry in the migration guide of $base, the line it goes into: link https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/$base/docs/migration.md#… (changes/README.md).")
         fi
       done
     fi
