@@ -65,6 +65,19 @@
     ]
   },
   {
+    "id": "M27-stored-past-the-last-day-rewritten-by-the-guide",
+    "source": "docs/migration.md#end-date-ranges-before-the-last-day-when-infinity-conversions-are-off",
+    "quote": "A row already stored that way still doesn't load. This statement rewrites a `daterange` column. It keeps what lies before the last day, gives a range that holds the last day an open end, and drops what lies after it:",
+    "claim": "With Npgsql.DisableDateTimeInfinityConversions set, daterange, datemultirange and jsonb document values stored past the last day (starting after it, ending on it inclusively, or holding it and ending after it, and a range bounded at infinity) do not load; the guide's four UPDATE statements, read from the page, touch exactly those rows, a second run touches nothing, and every row then loads with the value memory has for a range that starts after the last day, the open end for one that held the last day, and a row that loaded before unchanged.",
+    "oracle": "claim",
+    "surfaces": [
+      "DateRange.CreateUnboundedEnd"
+    ],
+    "heldBy": [
+      "LastDateStoredRowRepairTests"
+    ]
+  },
+  {
     "id": "M28-length-null-at-a-bound-that-stands-for-infinity",
     "source": "docs/migration.md#check-length-on-a-range-that-reaches-an-infinity",
     "quote": "`Length` is `null` for a range with a bound that stands for PostgreSQL's `infinity` or `-infinity`, as it is for an unbounded range.",
