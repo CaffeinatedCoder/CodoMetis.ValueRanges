@@ -108,5 +108,18 @@
     "heldBy": [
       "RangeLengthTests"
     ]
+  },
+  {
+    "id": "M30-string-set-default-needs-a-migration",
+    "source": "docs/migration.md#rewrite-stored-string-sets-that-are-in-the-old-order",
+    "quote": "`Migrate()` doesn't warn you that the migration is missing. `HasPendingModelChanges()` returns `true`, so a test that calls it finds the change.",
+    "claim": "For a model with a StringSet in HasDefaultValue and in HasData holding a pair whose order changed, migrated by the migration and snapshot 10.7.0 scaffolded: after the upgrade Migrate() applies them without an exception and without PendingModelChangesWarning, HasPendingModelChanges() is true, a row inserted with the default does not compare equal to the set, and the migration `migrations add` scaffolds holds an AlterColumn writing the default in code point order and an UpdateData for the seed row; once its statements run, a row inserted with the default and the seed row compare equal, and a row inserted before keeps the old order.",
+    "oracle": "claim",
+    "surfaces": [
+      "StringSet.From"
+    ],
+    "heldBy": [
+      "StringSetDefaultMigrationTests"
+    ]
   }
 ]
