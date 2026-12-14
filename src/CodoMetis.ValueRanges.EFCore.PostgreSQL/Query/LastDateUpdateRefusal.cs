@@ -97,13 +97,17 @@ internal static class LastDateUpdateRefusal
         {
             switch (node)
             {
-                case SqlConstantExpression { Value: { } constant }:
-                    if (!_consumed)
+                // Only a value the column holds as the range's own store type: a converter to text writes the library's
+                // text, which PostgreSQL never moves past the last day, and the row loads (#896), as Tested decides.
+                case SqlConstantExpression { Value: { } constant } held:
+                    if (!_consumed && HeldAsARange(held))
                         LastDateRefusal.Check(constant);
                     return node;
 
-                case SqlParameterExpression parameter when !_consumed && RangeTypeRegistry.TryGetByClrType(parameter.Type, out _, out _):
-                    LastDateRefusal.Check(parameters.GetAndDisableCaching().GetValueOrDefault(parameter.Name));
+                case SqlParameterExpression parameter when !_consumed && RangeTypeRegistry.TryGetByClrType(parameter.Type, out _, out _) && HeldAsARange(parameter):
+                    // By the name the value is recorded under: EF Core renames a parameter it binds under two mappings,
+                    // as one value set into a text and a daterange column, and the second name has no value (#896).
+                    LastDateRefusal.Check(parameters.GetAndDisableCaching().GetValueOrDefault(parameter.InvariantName));
                     return node;
 
                 // An intersection holds no day its other operand lacks, and a difference none of what it takes away.
@@ -121,6 +125,10 @@ internal static class LastDateUpdateRefusal
                     return base.VisitExtension(node);
             }
         }
+
+        private static bool HeldAsARange(SqlExpression value)
+            => !RangeTypeRegistry.TryGetByClrType(value.Type, out var definition, out var isSet)
+            || FiniteFloatSql.HeldAs(value, isSet ? definition.MultirangeStoreType : definition.RangeStoreType);
 
         private Expression Consumed(Expression node)
         {
@@ -151,10 +159,13 @@ internal static class LastDateUpdateRefusal
     private static SqlExpression Tested(SqlExpression value)
     {
         // A bare constant or parameter of a range type was read before the statement; one of the consumer's own type
-        // that a converter stores as a range was not, and is tested here (#867).
+        // that a converter stores as a range was not, and is tested here (#867). So is one a converter writes as
+        // Npgsql's own NpgsqlRange<DateOnly> into a daterange column, which no library type is the CLR type of: the
+        // column's store type says what it holds (#891).
         var type = FiniteFloatSql.RegisteredType(value);
-        if (Unwrapped(value) is SqlConstantExpression or SqlParameterExpression && type == value.Type
-         || !RangeTypeRegistry.TryGetByClrType(type, out var definition, out var isSet)
+        if (Unwrapped(value) is SqlConstantExpression or SqlParameterExpression && RangeTypeRegistry.TryGetByClrType(value.Type, out _, out _)
+         || !(RangeTypeRegistry.TryGetByClrType(type, out var definition, out var isSet)
+              || value.TypeMapping?.StoreType is { } held && RangeTypeRegistry.TryGetByStoreType(held, out definition, out isSet))
          || !FiniteFloatSql.HeldAs(value, isSet ? definition.MultirangeStoreType : definition.RangeStoreType)
          || definition.ElementStoreType != "date"
          || !LastDateRefusal.Covers(definition.ElementClrType))
