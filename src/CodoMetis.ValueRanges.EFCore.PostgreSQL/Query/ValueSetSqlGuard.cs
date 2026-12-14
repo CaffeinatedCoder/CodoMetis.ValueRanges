@@ -470,9 +470,9 @@ internal static class ValueSetSqlGuard
             var mapped = column.Column?.PropertyMappings.Select(mapping => StringSetCollation.OfElement(mapping.Property))
                                        .FirstOrDefault(name => name is not null);
 
-            // A column type that declares its collation, HasColumnType("text COLLATE \"ci\""), where nothing annotated it:
-            // the property of a JSON column the convention leaves alone (#905).
-            mapped ??= StringSetCollation.OfStoreType(column.TypeMapping?.StoreType);
+            // A column type that declares a collation is read where it is written: on a table column by the convention,
+            // which annotates the property; in a column definition list, jsonb_to_recordset(…) AS ("Typed" text COLLATE
+            // "ci"), by Table. Reading the column's store type here as well saw nothing either of them misses (#916).
 
             return mapped is not null ? (mapped, false)
                  : _collatedColumns.TryGetValue((column.TableAlias, column.Name), out var derived) ? derived

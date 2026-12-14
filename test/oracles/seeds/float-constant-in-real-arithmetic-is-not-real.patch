@@ -1,0 +1,16 @@
+Seed: a float constant in a real operand is written bare, so PostgreSQL types it numeric and computes r."Small" + 0.1 in double precision, and a Float32Range or Float32Set answers one ulp away from memory
+Oracles: FiniteFloatOperandParityTests
+Fails: AFloatConstantInRealArithmetic_AnswersAsMemoryDoes_ToTheUlp: Ratio.Contains(Small + 0.1f): memory [2], the query [1,2]
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+@@ -253,7 +253,7 @@ internal static class FiniteFloatSql
+     private sealed class RealConstants(RelationalTypeMapping float4) : ExpressionVisitor
+     {
+         protected override Expression VisitExtension(Expression node)
+-            => node is SqlConstantExpression { Value: float } constant
++            => node is SqlConstantExpression { Value: float } constant && constant.Value is null
+                 ? new SqlUnaryExpression(ExpressionType.Convert, constant, typeof(float), float4)
+                 : base.VisitExtension(node);
+     }
