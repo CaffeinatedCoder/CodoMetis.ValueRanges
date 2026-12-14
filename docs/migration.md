@@ -943,6 +943,9 @@ Some queries return different rows, and the compiler can't show you where, so ch
 - **EF Core: a `NaN` or an infinity that a query computes for a float range or set fails the query.**
   It ran in SQL and matched rows, and `ExecuteUpdate` stored it in rows that never loaded again
   ([details](#check-float-values-a-query-computes)).
+- **EF Core: a `float` computed with a constant answers as .NET computes it.** `r.Small + 0.1f` was
+  computed in `double precision` and rounded once to `real`, so `Float32Set.Contains` could answer one
+  ulp away from memory ([details](#check-float-values-computed-with-a-constant)).
 - **EF Core: a `NaN` or an infinity of the other float type fails a float query.** A `float` passed
   where a `Float64Range` or `Float64Set` takes a `double`, as a compiled query's parameter,
   `EF.Parameter` or `EF.Constant`, matched every row with an open end where memory throws
@@ -991,6 +994,9 @@ release already made:
   [`Any`, `All` and `Count` over a set's elements](#check-questions-about-a-sets-elements-in-a-final-select).
 - **A float value that a query computes.** A `NaN` or an infinity fails the query
   ([details](#check-float-values-a-query-computes)).
+- **A `float` computed with a constant.** `Float32Set.Contains(r.Small + 0.1f)` answers as .NET
+  computes the sum, where 10.7.0 can answer one ulp away
+  ([details](#check-float-values-computed-with-a-constant)).
 - **A float of the other type in a float query.** A `float` that a compiled query, `EF.Parameter` or
   `EF.Constant` hands to a `double` range or set fails the query when it isn't finite, where 10.7.0
   matches rows ([details](#check-a-float-of-the-other-type-in-a-float-query)).
@@ -1927,6 +1933,20 @@ query over such a column still runs, in PostgreSQL's order (see [Keep NaN and in
 column](efcore.md#keep-nan-and-infinity-out-of-a-float-column)).
 
 A `NaN` in such a query is almost always a value computed by mistake, so check it before the query.
+
+### Check float values computed with a constant
+
+Npgsql writes a `float` constant such as `0.1f` as a bare `0.1`, which PostgreSQL types as `numeric`.
+So `r.Small + 0.1f` was computed in `double precision` and rounded once to `real`, where .NET adds
+in `float`. For some values the two are one ulp apart, and a value at the bound answered the other way.
+Now the constant is typed `real` (`CAST(0.1 AS float4)`), and PostgreSQL computes as .NET does:
+
+| Query, with `Small = 0.14932491f` and `Lights = {0.24932492}` | Before | Now |
+|---|---|---|
+| `Where(r => r.Lights.Contains(r.Small + 0.1f))` | no row | the row, as memory answers |
+| `Where(r => r.Ratio.Contains(r.Small + 0.1f))`, on a `Float32Range` | fails with `42883` | answers as memory does |
+
+A parameter in the same place, `r.Small + offset`, was already sent as `real`.
 
 ### Check a float of the other type in a float query
 

@@ -177,6 +177,73 @@ public sealed class FiniteFloatOperandParityTests
         Assert.IsEmpty(differences, string.Join(Environment.NewLine, differences));
     }
 
+    /// <summary>
+    /// A <c>float</c> constant in <c>real</c> arithmetic, <c>r.Small + 0.1f</c>, was written bare, so PostgreSQL typed it
+    /// <c>numeric</c> and computed the sum in <c>double precision</c>, which rounds once to <c>real</c> where .NET adds in
+    /// <c>float</c>: one ulp apart, and a bound at the memory value answered the other way (#894). The pairs were found
+    /// by a search over random floats; the constant is now typed <c>real</c>.
+    /// </summary>
+    [TestMethod]
+    public async Task AFloatConstantInRealArithmetic_AnswersAsMemoryDoes_ToTheUlp()
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await CompositionDatabase.Create("finite_float_real_constants");
+        var differences = new List<string>();
+
+        foreach (var (small, op, constant) in new (float, char, float)[] { (0.14932491f, '+', 0.1f), (72.47867f, '*', 0.1f), (0.9685632f, '+', 0.3f) })
+        {
+            var memory = op == '+' ? small + constant : small * constant;
+            await using (var seed = new FiniteContext(connectionString))
+            {
+                await seed.Database.EnsureDeletedAsync();
+                await seed.Database.EnsureCreatedAsync();
+                // Row 1 ends exclusively at the value memory computes and holds it in Lights; row 2 ends one ulp
+                // later and holds that. One ulp off on the server answers the other row.
+                seed.Rows.AddRange(Real(1, small, memory), Real(2, small, memory));
+                await seed.SaveChangesAsync();
+            }
+
+            await using var context = new FiniteContext(connectionString);
+            var loaded = await context.Rows.AsNoTracking().OrderBy(r => r.Id).ToListAsync();
+            foreach (var (name, where) in op == '+'
+                         ? new (string, Expression<Func<FiniteRow, bool>>)[]
+                           {
+                               ($"Ratio.Contains(Small + {constant}f)", r => r.Ratio.Contains(r.Small + 0.1f)),
+                               ($"Ratio.Contains(Small + 0.3f)", r => r.Ratio.Contains(r.Small + 0.3f)),
+                               ($"Lights.Contains(Small + 0.1f)", r => r.Lights.Contains(r.Small + 0.1f)),
+                               ($"Lights.Contains(Small + 0.3f)", r => r.Lights.Contains(r.Small + 0.3f)),
+                               ($"Ratio.Overlaps(CreateUnboundedEnd(Small + 0.1f))", r => r.Ratio.Overlaps(Float32Range.CreateUnboundedEnd(r.Small + 0.1f)))
+                           }
+                         : new (string, Expression<Func<FiniteRow, bool>>)[]
+                           {
+                               ($"Ratio.Contains(Small * 0.1f)", r => r.Ratio.Contains(r.Small * 0.1f)),
+                               ($"Lights.Contains(Small * 0.1f)", r => r.Lights.Contains(r.Small * 0.1f))
+                           })
+            {
+                var expected = string.Join(",", loaded.Where(where.Compile()).Select(r => r.Id));
+                string answered;
+                try { answered = string.Join(",", await context.Rows.Where(where).OrderBy(r => r.Id).Select(r => r.Id).ToListAsync()); }
+                catch (Exception error) { answered = FirstLine(error); }
+                if (answered != expected) differences.Add($"Small = {small:R} {op} {constant:R}f = {memory:R}: {name}: memory [{expected}], the query [{answered}]");
+            }
+        }
+
+        Assert.IsEmpty(differences, string.Join(Environment.NewLine, differences));
+    }
+
+    /// <summary>A row whose Small is <paramref name="small"/>, whose Ratio ends exclusively at <paramref name="end"/>, and whose Lights hold it.</summary>
+    private static FiniteRow Real(int id, float small, float end) => new()
+    {
+        Id     = id,
+        Score  = Float64Range.Infinite,
+        Other  = Float64Range.Infinite,
+        Ratio  = id == 1 ? Float32Range.CreateFinite(0, end) : Float32Range.CreateFinite(0, MathF.BitIncrement(end)),
+        Bands  = Float64RangeSet.Empty,
+        Lights = Float32Set.From([id == 1 ? end : MathF.BitIncrement(end)]),
+        Small  = small,
+        Plain  = small
+    };
+
     private static readonly Func<FiniteContext, float, IAsyncEnumerable<int>> ScoreByFloat =
         EF.CompileAsyncQuery((FiniteContext c, float p) => c.Rows.Where(r => r.Score.Contains(p)).OrderBy(r => r.Id).Select(r => r.Id));
 

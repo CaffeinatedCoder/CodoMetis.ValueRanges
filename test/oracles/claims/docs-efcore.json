@@ -1671,6 +1671,20 @@
     ]
   },
   {
+    "id": "E99-float-constant-in-real-arithmetic-is-real",
+    "source": "docs/efcore.md#float64range-and-the-custom-float8range-type",
+    "quote": "A `float` constant in such a value, as in `r.Small + 0.1f`, is sent as `real`, so the database computes it as .NET does.",
+    "claim": "Float32Range.Contains, Float32Set.Contains and a Float32Range factory over r.Small + 0.1f, r.Small + 0.3f and r.Small * 0.1f, for values a search found one ulp apart when computed in double precision, answer what memory answers with a bound and an element at the value memory computes and one ulp above it.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Contains",
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "FiniteFloatOperandParityTests"
+    ]
+  },
+  {
     "id": "E99-float-execute-update-stores-finite-values-only",
     "source": "docs/efcore.md#float64range-and-the-custom-float8range-type",
     "quote": "A value you write into a float range, range set or set column is tested as a whole before it is stored, also when it comes from a column that another tool wrote. If it holds a `NaN` or an infinity, the statement fails (`PostgresException`, `22P02`) and no row changes.",
