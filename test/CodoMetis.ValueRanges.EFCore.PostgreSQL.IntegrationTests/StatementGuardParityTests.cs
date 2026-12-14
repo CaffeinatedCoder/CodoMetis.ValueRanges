@@ -1,0 +1,383 @@
+using System.Globalization;
+using System.Linq.Expressions;
+using System.Text.RegularExpressions;
+using CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests.Composition;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Query;
+using Npgsql;
+
+namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
+
+/// <summary>
+/// Every step of the SQL processor answers the same for a <c>SELECT</c>, an <c>ExecuteUpdate</c> and an
+/// <c>ExecuteDelete</c> of one filter, joined and not (#849).
+/// </summary>
+/// <remarks>
+/// <para>
+/// The steps run on the tree the provider's processor returns (<c>ValueRangesParameterBasedSqlProcessorFactory</c>).
+/// For a delete, Npgsql's is a <c>PgDeleteExpression</c>, which shows a visitor its predicate and neither its table
+/// nor its <c>USING</c> items: a float column was tested as a computed value (<c>22P02</c> on a stored <c>NaN</c>,
+/// <c>42883</c> on the placeholder of a joined one), a collation the <c>SELECT</c> refuses was let through in a joined
+/// subquery and the delete removed the rows it matched, and a joined <c>Union</c> reached the server as its placeholder.
+/// A step that judged a statement by the node it expects could miss another the same way.
+/// </para>
+/// <para>
+/// <b>The oracle</b> is the <c>SELECT</c> of the filter on its own: the rows it answers, or the error it raises. Each
+/// statement must affect those rows (read back inside a transaction that is rolled back) or raise that error, in
+/// three forms: the filter on the table, on a table joined to it, and inside a subquery joined to it. The filter is
+/// asked with a <c>NaN</c> and with a number, over rows that hold numbers only and over rows where another tool
+/// stored a <c>NaN</c> and an infinity in a plain column, so a step that refused everything fails here too.
+/// </para>
+/// <para>
+/// <b>Generated:</b> each question names the step it depends on, and
+/// <see cref="EveryStepOfTheProcessor_IsAsked"/> reads the steps from the processor's source, so a step added to the
+/// pipeline fails here until it is asked or <see cref="NotAsked"/> says why it cannot be.
+/// </para>
+/// </remarks>
+[TestClass]
+public sealed class StatementGuardParityTests
+{
+    private const string Processor = "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs";
+
+    /// <summary>Steps of the processor no question here depends on, with the reason.</summary>
+    private static readonly Dictionary<string, string> NotAsked = new(StringComparer.Ordinal)
+    {
+        ["DeleteStatement.Open"]  = "not a guard: the rebuild of Npgsql's DELETE this sweep holds",
+        ["DeleteStatement.Close"] = "not a guard: the rebuild of Npgsql's DELETE this sweep holds"
+    };
+
+    private static readonly double[] Values = [double.NaN, 1.5];
+
+    private static readonly string[] Forms = ["the table", "a table joined to it", "a subquery joined to it"];
+
+    private sealed record Question(string Step, string Name, Func<double, Expression<Func<GuardRow, bool>>> Filter);
+
+    private static readonly Float64Set More = Float64Set.From(2.0, 3.0);
+
+    private static IEnumerable<Question> Questions()
+    {
+        Float64Range[] none = [];
+        Float64Range[] some = [Float64Range.CreateFinite(5, 6)];
+
+        yield return new("FiniteFloatSql.Columns", "Score.Contains(Plain)", _ => r => r.Score.Contains(r.Plain));
+        yield return new("FiniteFloatSql.Columns", "Weights.Contains(Plain)", _ => r => r.Weights.Contains(r.Plain));
+        yield return new("FiniteFloatSql.Columns", "Bands.Contains(Plain)", _ => r => r.Bands.Contains(r.Plain));
+        yield return new("FiniteFloatSql.Columns", "Score.Contains(Plain + @p)", p => r => r.Score.Contains(r.Plain + p));
+        yield return new("FiniteFloatSql.Columns", "Weights.Contains(Plain * @p)", p => r => r.Weights.Contains(r.Plain * p));
+        yield return new("EmptyCollectionRewriter.Rewrite", "@none.Any(x => x.Overlaps(Score))", _ => r => none.Any(x => x.Overlaps(r.Score)));
+        yield return new("EmptyCollectionRewriter.Rewrite", "@some.Any(x => x.Overlaps(Score))", _ => r => some.Any(x => x.Overlaps(r.Score)));
+        yield return new("ValueSetSqlGuard.Check", "Weights.Union(@more).Count == 3", _ => r => r.Weights.Union(More).Count == 3);
+        yield return new("ValueSetSqlGuard.Check", "Weights.Intersect(@more).Count == 1", _ => r => r.Weights.Intersect(More).Count == 1);
+        yield return new("ValueSetSqlGuard.Check", "Weights.Except(@more).Count == 1", _ => r => r.Weights.Except(More).Count == 1);
+        yield return new("ValueSetSqlGuard.Check", "Weights.Add(Id + @p).Count == 3", p => r => r.Weights.Add(r.Id + p).Count == 3);
+        yield return new("ValueSetSqlGuard.Check", "Tags.Contains(Collate(Owner, case_insensitive))",
+                         _ => r => r.Tags.Contains(EF.Functions.Collate(r.Owner, "case_insensitive")));
+        yield return new("MultirangeCount.Expand", "Bands.Count == 2", _ => r => r.Bands.Count == 2);
+    }
+
+    private sealed record Setter(string Step, string Name, Func<double, Action<UpdateSettersBuilder<GuardRow>>> Plain, Func<double, Action<UpdateSettersBuilder<Pair>>> Joined);
+
+    private static IEnumerable<Setter> Setters()
+    {
+        yield return new("FiniteFloatSql.Setters", "Score = CreateUnboundedEnd(Plain + @p)",
+                         p => s => s.SetProperty(r => r.Score, r => Float64Range.CreateUnboundedEnd(r.Plain + p)),
+                         p => s => s.SetProperty(x => x.R.Score, x => Float64Range.CreateUnboundedEnd(x.S.Plain + p)));
+        yield return new("FiniteFloatSql.Setters", "Score = CreateUnboundedStart(Plain)",
+                         _ => s => s.SetProperty(r => r.Score, r => Float64Range.CreateUnboundedStart(r.Plain, true)),
+                         _ => s => s.SetProperty(x => x.R.Score, x => Float64Range.CreateUnboundedStart(x.S.Plain, true)));
+        yield return new("FiniteFloatSql.Setters", "Weights = Weights.Add(Plain + @p)",
+                         p => s => s.SetProperty(r => r.Weights, r => r.Weights.Add(r.Plain + p)),
+                         p => s => s.SetProperty(x => x.R.Weights, x => x.S.Weights.Add(x.S.Plain + p)));
+        yield return new("ValueSetSqlGuard.Check", "Doc.Tags = Tags",
+                         _ => s => s.SetProperty(r => r.Doc.Tags, r => r.Tags),
+                         _ => s => s.SetProperty(x => x.R.Doc.Tags, x => x.S.Tags));
+    }
+
+    [TestMethod]
+    public void EveryStepOfTheProcessor_IsAsked()
+    {
+        var source = File.ReadAllText(Path.Combine(RepositoryRoot().FullName, Processor));
+        var process = source[source.IndexOf("public override Expression Process(", StringComparison.Ordinal)..];
+        var steps = Regex.Matches(process, @"\b([A-Z]\w+)\.([A-Z]\w+)\(")
+                         .Select(m => m.Value.TrimEnd('('))
+                         .Where(step => !step.StartsWith("Dependencies.", StringComparison.Ordinal))
+                         .ToHashSet(StringComparer.Ordinal);
+        Assert.IsTrue(steps.Count >= 7, $"read {steps.Count} steps from {Processor}: {string.Join(", ", steps)}");
+
+        var asked = Questions().Select(q => q.Step).Concat(Setters().Select(s => s.Step)).ToHashSet(StringComparer.Ordinal);
+        var unasked = steps.Where(step => !asked.Contains(step) && !NotAsked.ContainsKey(step)).ToList();
+        Assert.IsEmpty(unasked, $"Steps of the processor no question asks: {string.Join(", ", unasked)}");
+
+        var stale = asked.Concat(NotAsked.Keys).Where(step => !steps.Contains(step)).ToList();
+        Assert.IsEmpty(stale, $"Steps named here that the processor no longer has: {string.Join(", ", stale)}");
+    }
+
+    [TestMethod]
+    public async Task EveryStatementOfAFilter_AffectsTheRowsItsSelectAnswers_JoinedOrNot()
+    {
+        ContainerLifecycle.RequireServer();
+        var differences = new List<string>();
+        var asked = 0;
+
+        foreach (var (data, stored) in Datasets())
+        {
+            var connectionString = await Seed(stored);
+            try
+            {
+                await using var context = new GuardContext(connectionString);
+                foreach (var question in Questions())
+                foreach (var p in Values)
+                {
+                    var filter    = question.Filter(p);
+                    var what      = $"[{data}] {question.Step}: {question.Name}, @p = {p.ToString(CultureInfo.InvariantCulture)}";
+                    var reference = await Select(context, Form(context, Forms[0], filter));
+
+                    foreach (var form in Forms)
+                    {
+                        foreach (var (statement, outcome) in new (string, Func<Task<string>>)[]
+                                 {
+                                     ("SELECT", () => Select(context, Form(context, form, filter))),
+                                     ("ExecuteUpdate", () => Update(context, Form(context, form, filter))),
+                                     ("ExecuteDelete", () => Delete(context, Form(context, form, filter)))
+                                 })
+                        {
+                            asked++;
+                            var answered = await outcome();
+                            if (answered != reference)
+                                differences.Add($"{what}; {statement} over {form}: {answered}; the SELECT over the table: {reference}");
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                NpgsqlConnection.ClearPool(new NpgsqlConnection(connectionString));
+            }
+        }
+
+        Assert.IsEmpty(differences, $"{differences.Count} of {asked} statements:{Environment.NewLine}{string.Join(Environment.NewLine, differences)}");
+    }
+
+    [TestMethod]
+    public async Task ExecuteUpdate_WritesTheSameFromAJoinedRow_AsFromItsOwn()
+    {
+        ContainerLifecycle.RequireServer();
+        var differences = new List<string>();
+        var asked = 0;
+
+        foreach (var (data, stored) in Datasets())
+        {
+            var connectionString = await Seed(stored);
+            try
+            {
+                await using var context = new GuardContext(connectionString);
+                foreach (var setter in Setters())
+                foreach (var p in Values)
+                {
+                    var what      = $"[{data}] {setter.Step}: {setter.Name}, @p = {p.ToString(CultureInfo.InvariantCulture)}";
+                    var reference = await Written(context, () => context.Rows.ExecuteUpdateAsync(setter.Plain(p)));
+
+                    foreach (var (form, pairs) in new (string, IQueryable<Pair>)[]
+                             {
+                                 (Forms[1], context.Rows.Join(context.Rows, r => r.Id, s => s.Id, (r, s) => new Pair { R = r, S = s })),
+                                 (Forms[2], context.Rows.Join(context.Rows.Where(s => s.Id > 0), r => r.Id, s => s.Id, (r, s) => new Pair { R = r, S = s }))
+                             })
+                    {
+                        asked++;
+                        var written = await Written(context, () => pairs.ExecuteUpdateAsync(setter.Joined(p)));
+                        if (written != reference)
+                            differences.Add($"{what}; from {form}: {written}; from the row itself: {reference}");
+                    }
+                }
+            }
+            finally
+            {
+                NpgsqlConnection.ClearPool(new NpgsqlConnection(connectionString));
+            }
+        }
+
+        Assert.IsEmpty(differences, $"{differences.Count} of {asked} statements:{Environment.NewLine}{string.Join(Environment.NewLine, differences)}");
+    }
+
+    /// <summary>Rows that hold numbers only, and rows where another tool stored a <c>NaN</c> and an infinity in the plain column.</summary>
+    private static IEnumerable<(string Name, string? Stored)> Datasets()
+    {
+        yield return ("numbers", null);
+        yield return ("a stored NaN and -Infinity", """UPDATE "Rows" SET "Plain" = 'NaN' WHERE "Id" = 1; UPDATE "Rows" SET "Plain" = '-Infinity' WHERE "Id" = 4;""");
+    }
+
+    private static IQueryable<GuardRow> Form(GuardContext context, string form, Expression<Func<GuardRow, bool>> filter)
+        => Array.IndexOf(Forms, form) switch
+        {
+            0 => context.Rows.Where(filter),
+            1 => context.Rows.Join(context.Rows, r => r.Id, s => s.Id, (r, s) => new Pair { R = r, S = s }).Where(OnJoined(filter)).Select(x => x.R),
+            2 => context.Rows.Join(context.Rows.Where(filter), r => r.Id, s => s.Id, (r, s) => r),
+            _ => throw new ArgumentOutOfRangeException(nameof(form), form, null)
+        };
+
+    /// <summary>The filter asked of the joined row, <c>x =&gt; filter(x.S)</c>.</summary>
+    private static Expression<Func<Pair, bool>> OnJoined(Expression<Func<GuardRow, bool>> filter)
+    {
+        var pair = Expression.Parameter(typeof(Pair), "x");
+        var body = new Replacer(filter.Parameters[0], Expression.Property(pair, nameof(Pair.S))).Visit(filter.Body);
+        return Expression.Lambda<Func<Pair, bool>>(body, pair);
+    }
+
+    private sealed class Replacer(ParameterExpression from, Expression to) : ExpressionVisitor
+    {
+        protected override Expression VisitParameter(ParameterExpression node) => node == from ? to : node;
+    }
+
+    private static async Task<string> Select(GuardContext context, IQueryable<GuardRow> rows)
+    {
+        try { return Rows(await rows.AsNoTracking().Select(r => r.Id).ToListAsync()); }
+        catch (Exception error) { return Describe(error); }
+    }
+
+    /// <summary>The rows an <c>ExecuteUpdate</c> changed, read back before its transaction is rolled back.</summary>
+    private static Task<string> Update(GuardContext context, IQueryable<GuardRow> rows)
+        => InTransaction(context, async () =>
+        {
+            var count   = await rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Note, r => r.Note + 1));
+            var changed = await context.Rows.AsNoTracking().Where(r => r.Note != 0).Select(r => r.Id).ToListAsync();
+            return count == changed.Count ? Rows(changed) : $"{count} affected, {Rows(changed)} changed";
+        });
+
+    /// <summary>The rows an <c>ExecuteDelete</c> removed, read back before its transaction is rolled back.</summary>
+    private static Task<string> Delete(GuardContext context, IQueryable<GuardRow> rows)
+        => InTransaction(context, async () =>
+        {
+            var count   = await rows.ExecuteDeleteAsync();
+            var left    = await context.Rows.AsNoTracking().Select(r => r.Id).ToListAsync();
+            var removed = Enumerable.Range(1, 4).Except(left).ToList();
+            return count == removed.Count ? Rows(removed) : $"{count} affected, {Rows(removed)} removed";
+        });
+
+    /// <summary>What an <c>ExecuteUpdate</c> wrote into every row, read back before its transaction is rolled back.</summary>
+    private static Task<string> Written(GuardContext context, Func<Task<int>> update)
+        => InTransaction(context, async () =>
+        {
+            var count = await update();
+            var rows  = await context.Rows.AsNoTracking().OrderBy(r => r.Id).ToListAsync();
+            return $"{count} affected; " + string.Join("; ", rows.Select(r => $"{r.Id}: {r.Score} {r.Weights} {r.Doc.Tags}"));
+        });
+
+    private static async Task<string> InTransaction(GuardContext context, Func<Task<string>> statement)
+    {
+        await using var transaction = await context.Database.BeginTransactionAsync();
+        try { return await statement(); }
+        catch (Exception error) { return Describe(error); }
+        finally { await transaction.RollbackAsync(); }
+    }
+
+    private static string Rows(IEnumerable<int> ids) => "rows [" + string.Join(",", ids.Order()) + "]";
+
+    /// <summary>
+    /// An error by where it was raised: PostgreSQL's code and message, or the type and message of the exception the
+    /// library threw before the statement ran.
+    /// </summary>
+    private static string Describe(Exception error)
+    {
+        for (var inner = error; inner is not null; inner = inner.InnerException)
+            if (inner is PostgresException postgres) return $"PostgreSQL {postgres.SqlState}: {postgres.MessageText}";
+
+        for (var inner = error; inner is not null; inner = inner.InnerException)
+            if (inner is ArgumentException) return $"{inner.GetType().Name}: {FirstLine(inner.Message)}";
+
+        return $"{error.GetType().Name}: {FirstLine(error.Message)}";
+    }
+
+    private static string FirstLine(string message) => message.Split('\n')[0].Trim();
+
+    private static async Task<string> Seed(string? stored)
+    {
+        var connectionString = await CompositionDatabase.Create("statement_guards");
+        await using var seed = new GuardContext(connectionString);
+        await seed.Database.EnsureCreatedAsync();
+        seed.Rows.AddRange(
+            Row(1, Float64Range.CreateUnboundedEnd(0), [Float64Range.CreateUnboundedEnd(0)], [1.0], 1, "a", "A"),
+            Row(2, Float64Range.CreateFinite(0, 10), [Float64Range.CreateFinite(0, 1), Float64Range.CreateFinite(2, 10)], [1.0, 2.0], 2, "b", "B"),
+            Row(3, Float64Range.Infinite, [Float64Range.Infinite], [1.0, 3.0], 3, "c", "x"),
+            Row(4, Float64Range.CreateUnboundedStart(0), [Float64Range.CreateUnboundedStart(0)], [1.0, 4.0], -4, "d", "y"));
+        await seed.SaveChangesAsync();
+#pragma warning disable EF1002 // The literals of Datasets, never input.
+        if (stored is not null) await seed.Database.ExecuteSqlRawAsync(stored);
+#pragma warning restore EF1002
+        return connectionString;
+    }
+
+    private static GuardRow Row(int id, Float64Range score, Float64Range[] bands, double[] weights, double plain, string tag, string owner) => new()
+    {
+        Id      = id,
+        Score   = score,
+        Bands   = RangeSet<Float64Range, double>.From(bands),
+        Weights = Float64Set.From(weights),
+        Plain   = plain,
+        Codes   = Int32Set.From(id),
+        Tags    = StringSet.From(tag),
+        Owner   = owner,
+        Doc     = new GuardDoc { Tags = StringSet.From(tag) }
+    };
+
+    private static DirectoryInfo RepositoryRoot()
+    {
+        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
+            if (File.Exists(Path.Combine(directory.FullName, "CodoMetis.ValueRanges.slnx"))) return directory;
+        throw new InvalidOperationException("No CodoMetis.ValueRanges.slnx above the test assembly.");
+    }
+
+    public sealed class GuardRow
+    {
+        public int Id { get; set; }
+
+        public Float64Range Score { get; set; } = Float64Range.Empty;
+
+        public RangeSet<Float64Range, double> Bands { get; set; } = RangeSet<Float64Range, double>.Empty;
+
+        public Float64Set Weights { get; set; } = Float64Set.Empty;
+
+        public double Plain { get; set; }
+
+        public Int32Set Codes { get; set; } = Int32Set.Empty;
+
+        public StringSet Tags { get; set; } = StringSet.Empty;
+
+        public string Owner { get; set; } = "";
+
+        public int Note { get; set; }
+
+        public GuardDoc Doc { get; set; } = new();
+    }
+
+    public sealed class GuardDoc
+    {
+        public StringSet Tags { get; set; } = StringSet.Empty;
+    }
+
+    public sealed class Pair
+    {
+        public GuardRow R { get; set; } = null!;
+
+        public GuardRow S { get; set; } = null!;
+    }
+
+    private sealed class GuardContext(string connectionString) : DbContext
+    {
+        public DbSet<GuardRow> Rows => Set<GuardRow>();
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+            => optionsBuilder.UseNpgsql(
+                connectionString,
+                npgsql => npgsql.UseValueRanges().ConfigureDataSource(dataSource => dataSource.EnableUnmappedTypes()));
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.HasPostgresRange("float8range", "double precision");
+            modelBuilder.HasCollation("case_insensitive", locale: "und-u-ks-level2", provider: "icu", deterministic: false);
+            var rows = modelBuilder.Entity<GuardRow>();
+            rows.ToTable("Rows");
+            rows.Property(r => r.Id).ValueGeneratedNever();
+            rows.ComplexProperty(r => r.Doc, doc => doc.ToJson());
+        }
+    }
+}

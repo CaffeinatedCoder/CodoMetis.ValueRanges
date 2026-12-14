@@ -84,13 +84,15 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
         // an infinity (#827).
         // A column passed to a float range or set operator is decided here, where its table is known: left bare if a
         // mapped table stores it, tested if it is computed (#827). It runs first, so no later step meets the placeholder.
+        // Npgsql's processor has made a DELETE its own node, which shows a visitor neither its table nor its USING items:
+        // every step gets EF Core's node back, and the provider its own after the last one (#849).
         public override Expression Process(Expression queryExpression, ParametersCacheDecorator parametersDecorator)
-            => MultirangeCount.Expand(
+            => DeleteStatement.Close(MultirangeCount.Expand(
                 ValueSetSqlGuard.Check(
                     EmptyCollectionRewriter.Rewrite(
                         FiniteFloatSql.Setters(
                             FiniteFloatSql.Columns(
-                                inner.Process(queryExpression, parametersDecorator),
+                                DeleteStatement.Open(inner.Process(queryExpression, parametersDecorator)),
                                 Dependencies.SqlExpressionFactory,
                                 Dependencies.TypeMappingSource),
                             Dependencies.SqlExpressionFactory,
@@ -98,6 +100,6 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
                         Dependencies.SqlExpressionFactory,
                         Dependencies.TypeMappingSource),
                     Dependencies.TypeMappingSource),
-                Dependencies.SqlExpressionFactory);
+                Dependencies.SqlExpressionFactory));
     }
 }
