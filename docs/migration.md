@@ -1365,6 +1365,12 @@ await db.Bookings.ExecuteUpdateAsync(s => s.SetProperty(b => b.Blocked, b => b.B
 
 In memory, the first is empty, and the second is what `Blocked` holds before `start`.
 
+A type of your own that a value converter writes into a date range or range set column is checked the
+same way, whether the converter writes a `DateRange`, a range set, or Npgsql's `NpgsqlRange<DateOnly>`
+or an array of it. `SaveChanges` throws `InvalidOperationException`, and `ExecuteUpdate` fails when the
+statement runs (`PostgresException`, `22P02`). A range that a converter stores as text is written as
+it is, and loads.
+
 PostgreSQL stores such a range past 9999-12-31, and no .NET date type holds a later date, so the row
 was saved and every read of it threw. A property inside a JSON column that `SaveChanges` wrote
 keeps the library's own text and loads, so `SaveChanges` still writes it there. End the range
