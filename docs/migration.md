@@ -990,9 +990,10 @@ release already made:
 - **`ExecuteDelete` over a joined query.** It deletes the rows the query selects, or fails as the
   query does. On 10.7.0 a filter in a joined subquery that the query refuses still deletes rows
   ([details](#check-executedelete-over-a-joined-query)).
-- **Partly new: a string set compared with a value from a list the query builds, under a collation.**
-  10.7.0 rejects a value from a collated column, but not one read from `new[] { g.Owner }`
-  ([details](#check-string-set-columns-with-a-collation)).
+- **Partly new: a string set compared with a value from a list the query builds, or from a table-valued
+  function, under a collation.** 10.7.0 rejects a value from a collated column, but not one read from
+  `new[] { g.Owner }` or from a column of a function mapped with `HasDbFunction` over a collated
+  argument ([details](#check-string-set-columns-with-a-collation)).
 - **A `Float32Range.Length` compared with a `double` `NaN`.** On 10.x the query threw
   `InvalidOperationException`, so only the exception changes
   ([details](#check-float32rangelength-compared-with-a-double-nan)).
@@ -1638,6 +1639,20 @@ this query matched the row where memory finds no match. Since 11.0.0 it throws
 | Query | Memory | 10.7.0 | 11.0.0 |
 |---|---|---|---|
 | `Where(g => new[] { g.Owner }.Any(n => g.Members.Contains(n)))` | no match | matched | throws |
+
+A column of a table-valued function you map to an entity with `HasDbFunction` counts too. With
+`Owner` under a case-insensitive collation, `NamesOf(g.Owner).Any(n => g.Members.Contains(n.Name))`
+ran in 10.7.0 and 11.0.0-preview.5. From 11.0.0 it throws `InvalidOperationException` and names the
+collation. PostgreSQL gives the function's column the argument's collation when the function returns
+a single value, and then `{A}` matched `"a"`. When the function returns a row, each column has its
+type's own collation, usually the default, and then the answer matched memory. Your model doesn't
+record which kind your function is, so every such comparison throws.
+
+- **Collate the function's column.** `g.Members.Contains(EF.Functions.Collate(n.Name, "C"))`
+  compares bytes, as memory does. Unless the set column is collated `"C"` too, PostgreSQL then can't
+  use a GIN index on it for that comparison.
+- **Or load the function's values first.** A value your code passes in has no collation, and the
+  comparison can use the index.
 
 ### Check date bounds at an exclusive infinity in queries
 
