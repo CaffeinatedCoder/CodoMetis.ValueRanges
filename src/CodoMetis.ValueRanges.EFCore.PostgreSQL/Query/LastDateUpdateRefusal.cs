@@ -118,13 +118,22 @@ internal static class LastDateUpdateRefusal
             null);
         var message = new SqlFunctionExpression(
             "concat",
-            [new SqlFragmentExpression($"'{value.Type.Name} cannot end on the last day with Npgsql.DisableDateTimeInfinityConversions set; ExecuteUpdate would store '"), value],
+            [new SqlFragmentExpression($"'{Spelled(value.Type)} cannot end on the last day with Npgsql.DisableDateTimeInfinityConversions set; ExecuteUpdate would store '"), value],
             nullable: false, argumentsPropagateNullability: [false, false], typeof(string), null);
 
         return new CaseExpression(
             [new CaseWhenClause(pastTheLastDay, new SqlUnaryExpression(ExpressionType.Convert, message, value.Type, value.TypeMapping))],
             value);
     }
+
+    /// <summary>
+    /// <paramref name="type"/> as C# writes it: on this line a range set is the generic <c>RangeSet&lt;TRange, T&gt;</c>,
+    /// whose <see cref="System.Reflection.MemberInfo.Name"/> is <c>RangeSet`2</c>.
+    /// </summary>
+    private static string Spelled(Type type)
+        => type.IsGenericType
+            ? string.Concat(type.Name.AsSpan(0, type.Name.IndexOf('`')), "<", string.Join(", ", type.GetGenericArguments().Select(Spelled)), ">")
+            : type.Name;
 
     private static SqlExpression Unwrapped(SqlExpression value)
     {
