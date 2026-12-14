@@ -210,5 +210,19 @@
     "family": "#884's cast to float4 is dropped over a column whose mapping already names float4: 42883 where the guard's refusal is expected",
     "issue": "#906",
     "method": "EveryFilterCell_AnswersAsMemoryDoes_OrRefuses"
+  },
+  {
+    "oracle": "SqlGuardGridTests",
+    "row": "| v = arithmetic with a constant (v + 0) | [Numbers] | PostgreSQL 42883: operator does not exist: float4multirange @> double precision | over SmallFloat4 ",
+    "family": "#884's cast to float4 is dropped over a column whose mapping already names float4, for a Float32RangeSet too",
+    "issue": "#906",
+    "method": "EveryFilterCell_AnswersAsMemoryDoes_OrRefuses"
+  },
+  {
+    "oracle": "SqlGuardGridTests",
+    "row": "| v = arithmetic with a constant (v + 0) | [NotFinite] | PostgreSQL 42883: operator does not exist: float4multirange @> double precision | over SmallFloat4 ",
+    "family": "#884's cast to float4 is dropped over a column whose mapping already names float4, for a Float32RangeSet too",
+    "issue": "#906",
+    "method": "EveryFilterCell_AnswersAsMemoryDoes_OrRefuses"
   }
 ]
