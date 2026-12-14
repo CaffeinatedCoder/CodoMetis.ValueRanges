@@ -1,0 +1,17 @@
+Seed: ExecuteUpdate checks only a setter's whole value, so a last-date range inside a JSON column (to_jsonb) or behind a CASE is written, and the row never loads again
+Oracles: LastDateRefusalTests
+Fails: AnInclusiveEndOnTheLastDate_IsRefusedInsideAJsonColumn_AndBehindACase, every row, and AnInclusiveEndOnTheLastDate_AnywhereInASetter_IsRefused_AndTheRowIsUnchanged: no InvalidOperationException
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+index 3e2911bd..b441fc3a 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+@@ -118,7 +118,7 @@ internal static class LastDateUpdateRefusal
+                     return node;
+ 
+                 default:
+-                    return base.VisitExtension(node);
++                    return node;
+             }
+         }
+ 

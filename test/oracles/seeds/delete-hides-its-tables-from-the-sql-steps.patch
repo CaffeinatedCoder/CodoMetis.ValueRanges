@@ -3,15 +3,15 @@ Oracles: StatementGuardParityTests
 Fails: every ExecuteDelete over a joined subquery whose step builds a placeholder or refuses (42883, or rows deleted where the SELECT refuses), and every ExecuteDelete over a stored NaN in a float column (22P02)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs
-index a19c69f4..1001e796 100644
+index a42dd9d1..428dc89a 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs
-@@ -92,7 +92,7 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
-                     EmptyCollectionRewriter.Rewrite(
+@@ -95,7 +95,7 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
                          FiniteFloatSql.Setters(
-                             FiniteFloatSql.Columns(
--                                DeleteStatement.Open(inner.Process(queryExpression, parametersDecorator)),
-+                                inner.Process(queryExpression, parametersDecorator),
-                                 Dependencies.SqlExpressionFactory,
-                                 Dependencies.TypeMappingSource),
-                             Dependencies.SqlExpressionFactory,
+                             LastDateUpdateRefusal.Check(
+                                 FiniteFloatSql.Columns(
+-                                    DeleteStatement.Open(inner.Process(queryExpression, parametersDecorator)),
++                                    inner.Process(queryExpression, parametersDecorator),
+                                     Dependencies.SqlExpressionFactory,
+                                     Dependencies.TypeMappingSource),
+                                 parametersDecorator),

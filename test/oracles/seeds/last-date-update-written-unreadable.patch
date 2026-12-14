@@ -1,0 +1,17 @@
+Seed: ExecuteUpdate is not checked, so with Npgsql.DisableDateTimeInfinityConversions set it stores a date range that ends inclusively on the last date, and the row never loads again
+Oracles: LastDateRefusalTests
+Fails: AnInclusiveEndOnTheLastDate_IsRefusedInExecuteUpdate_AndTheRowIsUnchanged, every row, and ExecuteUpdate_ChecksTheValueOfEveryExecution: no exception, and the row holds [x,10000-01-01)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+index bce7009c..fb701051 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+@@ -46,7 +46,7 @@ internal static class LastDateUpdateRefusal
+     /// </summary>
+     public static Expression Check(Expression expression, ParametersCacheDecorator parameters)
+     {
+-        if (!LastDateRefusal.Any || expression is not UpdateExpression update)
++        if (!LastDateRefusal.Any || expression is not UpdateExpression { ColumnValueSetters.Count: 0 } update)
+             return expression;
+ 
+         var written = new Written(parameters);

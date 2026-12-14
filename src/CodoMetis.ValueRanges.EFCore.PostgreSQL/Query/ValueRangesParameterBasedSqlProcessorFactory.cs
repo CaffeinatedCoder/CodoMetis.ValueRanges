@@ -80,6 +80,8 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
         // Core's own replacement with bare NULLs (10.0.2 and later), so it is given the typed SQL
         // that reads no rows before the guard judges the final tree.
         // RangeSet.Count is built here too, after EF Core's alias pass, so it can't be skipped silently either (#484).
+        // An ExecuteUpdate that writes a date range PostgreSQL would store unreadable is refused here, as SaveChanges
+        // refuses it (#627, #710).
         // A value an ExecuteUpdate writes into a float range, range set or set column raises where it holds a NaN or
         // an infinity (#827).
         // A column passed to a float range or set operator is decided here, where its table is known: left bare if a
@@ -91,10 +93,12 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
                 ValueSetSqlGuard.Check(
                     EmptyCollectionRewriter.Rewrite(
                         FiniteFloatSql.Setters(
-                            FiniteFloatSql.Columns(
-                                DeleteStatement.Open(inner.Process(queryExpression, parametersDecorator)),
-                                Dependencies.SqlExpressionFactory,
-                                Dependencies.TypeMappingSource),
+                            LastDateUpdateRefusal.Check(
+                                FiniteFloatSql.Columns(
+                                    DeleteStatement.Open(inner.Process(queryExpression, parametersDecorator)),
+                                    Dependencies.SqlExpressionFactory,
+                                    Dependencies.TypeMappingSource),
+                                parametersDecorator),
                             Dependencies.SqlExpressionFactory,
                             Dependencies.TypeMappingSource),
                         Dependencies.SqlExpressionFactory,

@@ -53,6 +53,10 @@ public sealed class StatementGuardParityTests
     /// <summary>Steps of the processor no question here depends on, with the reason.</summary>
     private static readonly Dictionary<string, string> NotAsked = new(StringComparer.Ordinal)
     {
+        ["LastDateUpdateRefusal.Check"] =
+            "registers a check only where Npgsql.DisableDateTimeInfinityConversions is set, which is per process "
+          + "(the InfinityDisabled project); it reads UPDATE setters only, and an UpdateExpression reaches the steps as EF Core built it, "
+          + "which the joined setter questions here hold for the other setter steps",
         ["DeleteStatement.Open"]  = "not a guard: the rebuild of Npgsql's DELETE this sweep holds",
         ["DeleteStatement.Close"] = "not a guard: the rebuild of Npgsql's DELETE this sweep holds"
     };
