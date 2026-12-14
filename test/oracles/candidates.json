@@ -28,54 +28,6 @@
     "method": "EveryEntryPoint_ReadsTheLiteralAsPostgresReadsIt"
   },
   {
-    "oracle": "SqlGuardGridTests",
-    "row": "| [NotFinite] | written; the rows do not load | over Doc.Range",
-    "family": "a range or set copied from one JSON property into another is written untested, and the row no longer loads",
-    "issue": "#880",
-    "method": "EverySetterCell_WritesWhatMemoryBuilds_OrRefuses"
-  },
-  {
-    "oracle": "SqlGuardGridTests",
-    "row": "| [NotFinite] | written; the rows do not load | over Doc.Set",
-    "family": "a range or set copied from one JSON property into another is written untested, and the row no longer loads",
-    "issue": "#880",
-    "method": "EverySetterCell_WritesWhatMemoryBuilds_OrRefuses"
-  },
-  {
-    "oracle": "SqlGuardGridInfinityDisabledTests",
-    "row": "| [LastDay] | written; the rows do not load | over Doc.Range",
-    "family": "a range or set copied from one JSON property into another is written untested, and the row no longer loads",
-    "issue": "#880"
-  },
-  {
-    "oracle": "SqlGuardGridTests",
-    "row": "| v = arithmetic with a constant (v + 0) | [Numbers] | PostgreSQL 42883: operator does not exist: float4range @> double precision | over SmallFloat4 ",
-    "family": "#884's cast to float4 is dropped over a column whose mapping already names float4: 42883 on finite data",
-    "issue": "#906",
-    "method": "EveryFilterCell_AnswersAsMemoryDoes_OrRefuses"
-  },
-  {
-    "oracle": "SqlGuardGridTests",
-    "row": "| v = arithmetic with a constant (v + 0) | [NotFinite] | PostgreSQL 42883: operator does not exist: float4range @> double precision | over SmallFloat4 ",
-    "family": "#884's cast to float4 is dropped over a column whose mapping already names float4: 42883 where the guard's refusal is expected",
-    "issue": "#906",
-    "method": "EveryFilterCell_AnswersAsMemoryDoes_OrRefuses"
-  },
-  {
-    "oracle": "SqlGuardGridTests",
-    "row": "| v = arithmetic with a constant (v + 0) | [Numbers] | PostgreSQL 42883: operator does not exist: float4multirange @> double precision | over SmallFloat4 ",
-    "family": "#884's cast to float4 is dropped over a column whose mapping already names float4, for a Float32RangeSet too",
-    "issue": "#906",
-    "method": "EveryFilterCell_AnswersAsMemoryDoes_OrRefuses"
-  },
-  {
-    "oracle": "SqlGuardGridTests",
-    "row": "| v = arithmetic with a constant (v + 0) | [NotFinite] | PostgreSQL 42883: operator does not exist: float4multirange @> double precision | over SmallFloat4 ",
-    "family": "#884's cast to float4 is dropped over a column whose mapping already names float4, for a Float32RangeSet too",
-    "issue": "#906",
-    "method": "EveryFilterCell_AnswersAsMemoryDoes_OrRefuses"
-  },
-  {
     "oracle": "SqlGuardGridInfinityDisabledTests",
     "row": "| v = a parameter behind a CASE | [LastDay] | refused by the server | over RangeCustom",
     "family": "a consumer's type a converter stores as a DateRange is refused by the server (22P02), where the guide promises InvalidOperationException before the statement runs",
