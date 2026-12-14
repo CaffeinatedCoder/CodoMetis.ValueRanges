@@ -34,6 +34,18 @@ public sealed class LastDateRefusalTests
         yield return ["RangeSet<YearMonthRange, YearMonth>", (Action<LastDateRow>)(r => r.Months = RangeSet<YearMonthRange, YearMonth>.From([YearMonthRange.CreateFinite(new YearMonth(2026, 5), new YearMonth(9999, 12))]))];
     }
 
+    /// <summary>
+    /// The row a <see cref="Refused"/> case uses in a test: <paramref name="block"/> plus ten plus the case's place in
+    /// the list. Fixed and unique, so two cases never share a row, nor a case a test's own row below
+    /// <paramref name="block"/> + 10 (#865: a hash of the name collided, and differed from run to run).
+    /// </summary>
+    private static int RowId(int block, string name)
+    {
+        var index = Refused().Select(row => (string)row[0]).ToList().IndexOf(name);
+        if (index < 0) Assert.Fail($"{name} is not a case of Refused()");
+        return block + 10 + index;
+    }
+
     [TestMethod]
     [DynamicData(nameof(Refused))]
     public async Task AnInclusiveEndOnTheLastDate_IsRefusedAtSaveChanges_AndNoRowIsWritten(string name, Action<LastDateRow> set)
@@ -41,7 +53,7 @@ public sealed class LastDateRefusalTests
         ContainerLifecycle.RequireDatabase();
         await LastDateContext.EnsureTable();
 
-        var id  = 62_700 + Math.Abs(name.GetHashCode(StringComparison.Ordinal) % 1000);
+        var id  = RowId(62_700, name);
         var row = new LastDateRow { Id = id };
         set(row);
 
@@ -69,7 +81,7 @@ public sealed class LastDateRefusalTests
         ContainerLifecycle.RequireDatabase();
         await LastDateContext.EnsureTable();
 
-        var id = 65_700 + Math.Abs(name.GetHashCode(StringComparison.Ordinal) % 1000);
+        var id = RowId(65_700, name);
         await using (var seed = new LastDateContext())
         {
             if (!await seed.Rows.AnyAsync(r => r.Id == id))
@@ -162,7 +174,7 @@ public sealed class LastDateRefusalTests
         ContainerLifecycle.RequireDatabase();
         await LastDateContext.EnsureTable();
 
-        var id = 63_700 + Math.Abs(name.GetHashCode(StringComparison.Ordinal) % 1000);
+        var id = RowId(63_700, name);
         await using (var seed = new LastDateContext())
         {
             if (!await seed.Rows.AnyAsync(r => r.Id == id))
@@ -200,7 +212,7 @@ public sealed class LastDateRefusalTests
         ContainerLifecycle.RequireDatabase();
         await LastDateJsonContext.EnsureTable();
 
-        var id = 64_700 + Math.Abs(name.GetHashCode(StringComparison.Ordinal) % 1000);
+        var id = RowId(64_700, name);
         await using (var seed = new LastDateJsonContext())
         {
             if (!await seed.Rows.AnyAsync(r => r.Id == id))
