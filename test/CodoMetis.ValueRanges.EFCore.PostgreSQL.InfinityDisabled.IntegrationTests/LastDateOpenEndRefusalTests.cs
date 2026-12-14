@@ -11,7 +11,8 @@ namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTe
 /// <c>[10000-01-01,)</c> was stored, which no .NET date type holds, so the row never loaded again.
 /// </summary>
 /// <remarks>
-/// The three ways the issue names, each for <see cref="DateRange"/> and <see cref="LocalDateRange"/>: an open end
+/// The three ways the issue names, and a range that holds the last day and ends after it (refused by #828's
+/// <c>upper</c> test, kept here because the same <c>CASE</c> decides it), each for <see cref="DateRange"/> and <see cref="LocalDateRange"/>: an open end
 /// after a column holding the last day, an <c>Except</c> on a range set that leaves only what lies past it, and an
 /// <c>Except</c> that leaves a range before it as well, <c>{[a,b),[10000-01-01,)}</c>, whose lower bound is
 /// <c>a</c>. Each into a column and into a property of a JSON document. Refused or not, the row loads afterwards.
@@ -51,6 +52,8 @@ public sealed class LastDateOpenEndRefusalTests
                       () => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Days, r => r.Days.Except(DateRange.CreateFinite(week, r.Last, true, true))))),
                      ("NDays = NDays.Except([@week, NLast]), which keeps [start, week)",
                       () => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.NDays, r => r.NDays.Except(LocalDateRange.CreateFinite(nodaWeek, r.NLast, true, true))))),
+                     ("Day = [Last, Last + 5 days), which holds the last day and ends after it",
+                      () => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Day, r => DateRange.CreateFinite(r.Last, r.Last.AddDays(5), true, false)))),
                      ("Day = Id > 0 ? CreateUnboundedEnd(Last, exclusive) : Day",
                       () => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Day, r => r.Id > 0 ? DateRange.CreateUnboundedEnd(r.Last, false) : r.Day))),
                      ("Doc.Day = CreateUnboundedEnd(Last, exclusive)",
@@ -65,7 +68,7 @@ public sealed class LastDateOpenEndRefusalTests
         {
             var raised = await Assert.ThrowsAsync<PostgresException>(update, name);
             Assert.AreEqual(PostgresErrorCodes.InvalidTextRepresentation, raised.SqlState, name);
-            StringAssert.Contains(raised.MessageText, "start after it", name);
+            StringAssert.Contains(raised.MessageText, "cannot reach past the last day", name);
             await AssertUnchanged(id, before, name);
         }
     }
@@ -93,7 +96,9 @@ public sealed class LastDateOpenEndRefusalTests
                                                                    .SetProperty(r => r.Days, r => r.Days.Except(DateRange.CreateFinite(week, r.Last, true, false)))
                                                                    .SetProperty(r => r.NDays, r => r.NDays.Except(LocalDateRange.CreateFinite(nodaStart, r.NLast, true, false)))
                                                                    .SetProperty(r => r.Doc.Day, r => DateRange.CreateUnboundedEnd(r.Last, true))
-                                                                   .SetProperty(r => r.Doc.Days, r => r.Days.Except(DateRange.CreateFinite(start, r.Last, true, false)))));
+                                                                   .SetProperty(r => r.Doc.Days, r => r.Days.Except(DateRange.CreateFinite(start, r.Last, true, false)))
+                                                                   .SetProperty(r => r.Doc.NDay, r => LocalDateRange.CreateUnboundedEnd(r.NLast, true))
+                                                                   .SetProperty(r => r.Doc.NDays, r => r.NDays.Except(LocalDateRange.CreateFinite(nodaStart, r.NLast, true, false)))));
         }
 
         await using var read = new OpenEndContext();
@@ -105,6 +110,8 @@ public sealed class LastDateOpenEndRefusalTests
         Assert.AreEqual(RangeSet<LocalDateRange, LocalDate>.From([LocalDateRange.CreateUnboundedEnd(LocalDate.MaxIsoValue)]), loaded.NDays);
         Assert.AreEqual(lastDay, loaded.Doc.Day);
         Assert.AreEqual(RangeSet<DateRange, DateOnly>.From([lastDay]), loaded.Doc.Days);
+        Assert.AreEqual(LocalDateRange.CreateUnboundedEnd(LocalDate.MaxIsoValue), loaded.Doc.NDay);
+        Assert.AreEqual(RangeSet<LocalDateRange, LocalDate>.From([LocalDateRange.CreateUnboundedEnd(LocalDate.MaxIsoValue)]), loaded.Doc.NDays);
     }
 
     private static async Task<OpenEndRow> Seed(int id)

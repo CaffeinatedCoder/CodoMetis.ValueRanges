@@ -455,7 +455,7 @@ public sealed class LastDateRefusalTests
         {
             var raised = await Assert.ThrowsAsync<PostgresException>(update, name);
             Assert.AreEqual(PostgresErrorCodes.InvalidTextRepresentation, raised.SqlState, name);
-            StringAssert.Contains(raised.MessageText, "cannot end on the last day", name);
+            StringAssert.Contains(raised.MessageText, "cannot reach past the last day", name);
             // The type as C# writes it, not the generic set's RangeSet`2 (release/10.x).
             StringAssert.Contains(raised.MessageText, name.StartsWith("Days", StringComparison.Ordinal) ? "\"RangeSet<DateRange, DateOnly> cannot" : "\"DateRange cannot", name);
         }
@@ -514,7 +514,7 @@ public sealed class LastDateRefusalTests
         {
             var raised = await Assert.ThrowsAsync<PostgresException>(update, name);
             Assert.AreEqual(PostgresErrorCodes.InvalidTextRepresentation, raised.SqlState, name);
-            StringAssert.Contains(raised.MessageText, "cannot end on the last day", name);
+            StringAssert.Contains(raised.MessageText, "cannot reach past the last day", name);
         }
 
         await using (var read = new LastDateJsonContext())

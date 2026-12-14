@@ -147,7 +147,7 @@ internal static class LastDateUpdateRefusal
             null);
         var message = new SqlFunctionExpression(
             "concat",
-            [new SqlFragmentExpression($"'{Spelled(value.Type)} cannot end on the last day or start after it with Npgsql.DisableDateTimeInfinityConversions set; ExecuteUpdate would store '"), value],
+            [new SqlFragmentExpression($"'{Spelled(value.Type)} cannot reach past the last day with Npgsql.DisableDateTimeInfinityConversions set; ExecuteUpdate would store '"), value],
             nullable: false, argumentsPropagateNullability: [false, false], typeof(string), null);
 
         return new CaseExpression(

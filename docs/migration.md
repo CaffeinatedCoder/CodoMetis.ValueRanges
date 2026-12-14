@@ -1299,32 +1299,43 @@ await db.Bookings.Where(b => b.Id == id)
 column and anywhere else in the setter, such as behind a condition (`r => r.Id > 0 ? period : r.Period`)
 or in `r => r.Blocked.Union(period)`. A value it computes in SQL from other columns, such as
 `DateRange.CreateFinite(b.From, b.To, true, true)`, is tested when the statement runs. If it ends on
-the last day, the statement fails (`PostgresException`, `22P02`) and the row stays as it was.
+the last day, the statement fails (`PostgresException`, `22P02`) and the row stays as it was. So does a
+range it computes that starts after the last day. With `b.Last` holding 9999-12-31, both of these
+store `[10000-01-01,)` in 10.7.0, and fail in 10.8.0:
 
-PostgreSQL stores `[2026-01-01,9999-12-31]` as `[2026-01-01,10000-01-01)`, and no .NET date type holds
-10000-01-01, so the row was saved and every read of it threw. A property inside a JSON column that
-`SaveChanges` wrote keeps the library's own text and loads, so `SaveChanges` still writes it there. End
-the range exclusively on the last day, `DateRange.CreateFinite(start, DateOnly.MaxValue, endInclusive: false)`,
-or leave its end open, `DateRange.CreateUnboundedEnd(start)`. A query with such a range still runs.
+```csharp
+await db.Bookings.ExecuteUpdateAsync(s => s.SetProperty(b => b.Period, b => DateRange.CreateUnboundedEnd(b.Last, false)));
+await db.Bookings.ExecuteUpdateAsync(s => s.SetProperty(b => b.Blocked, b => b.Blocked.Except(DateRange.CreateFinite(start, b.Last, true, true))));
+```
+
+In memory, the first is empty, and the second is what `Blocked` holds before `start`.
+
+PostgreSQL stores such a range past 9999-12-31, and no .NET date type holds a later date, so the row
+was saved and every read of it threw. A property inside a JSON column that `SaveChanges` wrote
+keeps the library's own text and loads, so `SaveChanges` still writes it there. End the range
+exclusively on the last day, `DateRange.CreateFinite(start, DateOnly.MaxValue, endInclusive: false)`,
+or leave its end open, `DateRange.CreateUnboundedEnd(start)`.
 
 A row already stored that way still doesn't load. This statement rewrites a `daterange` column. It keeps
-what lies before the last day and gives a range that holds the last day an open end:
+what lies before the last day, gives a range that holds the last day an open end, and drops what lies
+after it:
 
 ```sql
 UPDATE bookings
 SET period = period * '(,9999-12-31)'::daterange
     + CASE WHEN period @> '9999-12-31'::date THEN '[9999-12-31,)'::daterange ELSE 'empty' END
-WHERE upper(period) > '9999-12-31';
+WHERE upper(period) > '9999-12-31' OR (period && '(9999-12-31,)'::daterange AND NOT period @> '9999-12-31'::date);
 ```
 
 - **Run it for every `daterange` column that holds a `DateRange`, `LocalDateRange` or
   `YearMonthRange`.** Replace `bookings` and `period` with your table and column.
 - **Check first whether you have such rows.** Run the statement's `WHERE` clause in a
-  `SELECT count(*)`. It finds every row whose range ends after the last day. It also finds a range
-  bounded at `infinity`, such as `[2026-01-01,infinity)`, which doesn't load either while the
-  conversions are off. The statement rewrites that one the same way, to `[2026-01-01,)`.
-- **What you get is the open end.** `[2026-01-01,10000-01-01)`, stored for `[2026-01-01,9999-12-31]`,
-  becomes `[2026-01-01,)`, which holds the same days a `DateOnly` can name.
+  `SELECT count(*)`. It is the test `ExecuteUpdate` now makes, so it finds every row that holds a
+  date past the last day. It also finds a range bounded at `infinity`, such as
+  `[2026-01-01,infinity)`, which doesn't load either while the conversions are off. The statement
+  rewrites that one the same way, to `[2026-01-01,)`.
+- **What you get is what memory had, or the open end.** `[10000-01-01,)` becomes `empty`, and
+  `[2026-01-01,10000-01-01)`, stored for `[2026-01-01,9999-12-31]`, becomes `[2026-01-01,)`.
 
 A range set column takes the same statement with multirange literals:
 
@@ -1332,31 +1343,34 @@ A range set column takes the same statement with multirange literals:
 UPDATE bookings
 SET blocked = blocked * '{(,9999-12-31)}'::datemultirange
     + CASE WHEN blocked @> '9999-12-31'::date THEN '{[9999-12-31,)}'::datemultirange ELSE '{}' END
-WHERE upper(blocked) > '9999-12-31';
+WHERE upper(blocked) > '9999-12-31' OR (blocked && '(9999-12-31,)'::daterange AND NOT blocked @> '9999-12-31'::date);
 ```
 
-`{[2026-01-01,2026-01-08),[2030-01-01,10000-01-01)}` becomes `{[2026-01-01,2026-01-08),[2030-01-01,)}`.
+`{[2026-01-01,2026-01-08),[10000-01-01,)}` becomes `{[2026-01-01,2026-01-08)}`, which is what memory had.
 
-A range or range set inside a JSON column was stored that way by `ExecuteUpdate`. These rewrite the
-property `Period` and the property `Blocked` of the JSON column `doc`:
+A range or range set inside a JSON column was stored the same way. These rewrite the property
+`Period` and the property `Blocked` of the JSON column `doc`:
 
 ```sql
 UPDATE bookings
 SET doc = jsonb_set(doc, '{Period}', to_jsonb(((doc #>> '{Period}')::daterange * '(,9999-12-31)'::daterange
     + CASE WHEN (doc #>> '{Period}')::daterange @> '9999-12-31'::date THEN '[9999-12-31,)'::daterange ELSE 'empty' END)::text))
-WHERE upper((doc #>> '{Period}')::daterange) > '9999-12-31';
+WHERE upper((doc #>> '{Period}')::daterange) > '9999-12-31'
+   OR ((doc #>> '{Period}')::daterange && '(9999-12-31,)'::daterange AND NOT (doc #>> '{Period}')::daterange @> '9999-12-31'::date);
 ```
 
 ```sql
 UPDATE bookings
 SET doc = jsonb_set(doc, '{Blocked}', to_jsonb(((doc #>> '{Blocked}')::datemultirange * '{(,9999-12-31)}'::datemultirange
     + CASE WHEN (doc #>> '{Blocked}')::datemultirange @> '9999-12-31'::date THEN '{[9999-12-31,)}'::datemultirange ELSE '{}' END)::text))
-WHERE upper((doc #>> '{Blocked}')::datemultirange) > '9999-12-31';
+WHERE upper((doc #>> '{Blocked}')::datemultirange) > '9999-12-31'
+   OR ((doc #>> '{Blocked}')::datemultirange && '(9999-12-31,)'::daterange AND NOT (doc #>> '{Blocked}')::datemultirange @> '9999-12-31'::date);
 ```
 
-- **Run them for every `DateRange`, `LocalDateRange` and date range set property of every JSON
-  column.** A `YearMonthRange` inside a document is written as months, such as `[2026-01,2026-03]`,
-  which isn't a `daterange`, and no write puts one past the last day. Replace `bookings`, `doc`,
-  `Period` and `Blocked` with your table, column and property. For a nested property, write its path,
-  such as `'{Stay,Period}'`, in every place.
+- **Run them for every `DateRange`, `LocalDateRange`, `RangeSet<DateRange, DateOnly>` and
+  `RangeSet<LocalDateRange, LocalDate>` property of every JSON column.** A `YearMonthRange` inside a
+  document is written as months, such as `[2026-01,2026-03]`, which isn't a `daterange`, and no write
+  puts one past the last day. Replace `bookings`, `doc`, `Period` and `Blocked` with your table,
+  column and property. For a nested property, write its path, such as `'{Stay,Period}'`, in every
+  place.
 - **A document without the property, or with `null` there, is left alone.**
