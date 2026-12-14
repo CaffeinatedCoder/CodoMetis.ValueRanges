@@ -84,6 +84,8 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
         // and so is a question asked of a value set's elements (#95).
         // An ExecuteUpdate that writes a date range PostgreSQL would store unreadable is refused here, as SaveChanges
         // refuses it (#627, #710).
+        // A value an ExecuteUpdate writes into a float range, range set or set column raises where it holds a NaN or
+        // an infinity (#827).
         // A value compared with a float length through a widening conversion is typed as the length meets it, so NaN is
         // refused there too (#734).
         public override Expression Process(Expression queryExpression, ParametersCacheDecorator parametersDecorator)
@@ -91,8 +93,11 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
                 MultirangeCount.Expand(
                     ValueSetSqlGuard.Check(
                         EmptyCollectionRewriter.Rewrite(
-                            LastDateUpdateRefusal.Check(
-                                FloatLengthWidening.Retype(inner.Process(queryExpression, parametersDecorator), Dependencies.TypeMappingSource), parametersDecorator),
+                            FiniteFloatSql.Setters(
+                                LastDateUpdateRefusal.Check(
+                                    FloatLengthWidening.Retype(inner.Process(queryExpression, parametersDecorator), Dependencies.TypeMappingSource), parametersDecorator),
+                                Dependencies.SqlExpressionFactory,
+                                Dependencies.TypeMappingSource),
                             Dependencies.SqlExpressionFactory),
                         Dependencies.TypeMappingSource),
                     Dependencies.SqlExpressionFactory),

@@ -1,0 +1,359 @@
+using System.Linq.Expressions;
+using CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests.Composition;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+
+namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
+
+/// <summary>
+/// The finite-only rule of the float ranges, range sets and sets holds wherever the value comes from (#827).
+/// </summary>
+/// <remarks>
+/// <para>
+/// The rule was a converter on the mapping a bare parameter or constant takes. A value behind arithmetic, a function
+/// or an array index took another mapping and reached the operator: PostgreSQL sorts <c>NaN</c> above every number,
+/// so <c>[0,) @&gt; NaN</c> matched, and an <c>ExecuteUpdate</c> stored a <c>NaN</c> bound, after which no row of the
+/// table loaded. Memory throws <see cref="ArgumentException"/> for every one of them.
+/// </para>
+/// <para>
+/// <b>The axis is where the value comes from</b>, not which member takes it: bare (refused before the query runs),
+/// behind arithmetic, a function, an array index, a factory. Each form runs with <c>NaN</c> and both infinities and
+/// must fail, and with a number and must answer what memory answers, so a check that refused everything would fail
+/// here too.
+/// </para>
+/// <para>
+/// <b>A bare column</b> is the one source that differs between a query and a write: in a query a row another tool
+/// wrote answers in PostgreSQL's order (<c>docs/efcore.md#keep-nan-and-infinity-out-of-a-float-column</c>), and an
+/// <c>ExecuteUpdate</c> that would copy its <c>NaN</c> into a float range, range set or set column raises.
+/// </para>
+/// </remarks>
+[TestClass]
+public sealed class FiniteFloatOperandParityTests
+{
+    private static readonly double[] NotFinite = [double.NaN, double.PositiveInfinity, double.NegativeInfinity];
+
+    [TestMethod]
+    public async Task AComputedOperandThatIsNotFinite_Fails_AndANumberAnswersAsMemoryDoes()
+    {
+        ContainerLifecycle.RequireServer();
+        await using var context = new FiniteContext(await Seed("finite_float_query"));
+        var loaded = await context.Rows.AsNoTracking().OrderBy(r => r.Id).ToListAsync();
+
+        foreach (var value in NotFinite.Append(1.5).Append(-2.5))
+        {
+            var (p, pf) = (value, (float)value);
+            double[] values = [p, p];
+
+            foreach (var (name, bare, where) in new (string, bool, Expression<Func<FiniteRow, bool>>)[]
+                     {
+                         ("Score.Contains(@p)", true, r => r.Score.Contains(p)),
+                         ("Score.Contains(Plain + @p)", false, r => r.Score.Contains(r.Plain + p)),
+                         ("Score.Contains(@values[Id % 2])", false, r => r.Score.Contains(values[r.Id % 2])),
+                         ("Score.Contains(Math.Max(Plain, @p))", false, r => r.Score.Contains(Math.Max(r.Plain, p))),
+                         ("Score.Contains(Id > 2 ? Plain : Plain * @p)", false, r => r.Score.Contains(r.Id > 2 ? r.Plain : r.Plain * p)),
+                         ("Ratio.Contains(Small + @pf)", false, r => r.Ratio.Contains(r.Small + pf)),
+                         ("Bands.Contains(Plain + @p)", false, r => r.Bands.Contains(r.Plain + p)),
+                         ("Weights.Contains(Plain + @p)", false, r => r.Weights.Contains(r.Plain + p)),
+                         ("Lights.Contains(Small + @pf)", false, r => r.Lights.Contains(r.Small + pf)),
+                         ("Weights.Add(Plain + @p).Count == 3", false, r => r.Weights.Add(r.Plain + p).Count == 3),
+                         ("Weights.Remove(Plain + @p).Count == 1", false, r => r.Weights.Remove(r.Plain + p).Count == 1),
+                         ("Score.Overlaps(CreateFinite(Plain, @p))", true, r => r.Score.Overlaps(Float64Range.CreateFinite(r.Plain, p))),
+                         ("Score.Overlaps(CreateFinite(Plain - 1, Plain + @p))", false,
+                          r => r.Score.Overlaps(Float64Range.CreateFinite(r.Plain - 1, r.Plain + p))),
+                         ("Score.Overlaps(CreateUnboundedEnd(Plain + @p))", false, r => r.Score.Overlaps(Float64Range.CreateUnboundedEnd(r.Plain + p))),
+                         ("Score.Clamp(Plain + @p) > 0", false, r => r.Score.Clamp(r.Plain + p) > 0)
+                     })
+            {
+                string memory;
+                try { memory = string.Join(",", loaded.Where(where.Compile()).Select(r => r.Id)); }
+                catch (ArgumentException) { memory = "throws"; }
+
+                Exception? error = null;
+                var server = "";
+                try { server = string.Join(",", await context.Rows.AsNoTracking().Where(where).OrderBy(r => r.Id).Select(r => r.Id).ToListAsync()); }
+                catch (Exception thrown) { error = thrown; }
+
+                var what = $"{name}, value {value}";
+                // Math.Max(Plain, -Infinity) is Plain, in memory and in SQL: what counts is the value that is used.
+                if (memory != "throws")
+                {
+                    Assert.IsNull(error, $"{what}: {error}");
+                    Assert.AreEqual(memory, server, what);
+                    continue;
+                }
+
+                Assert.IsFalse(double.IsFinite(value), $"{what}: memory throws for a number");
+                Assert.IsNotNull(error, $"{what}: ran and answered [{server}]");
+                if (bare)
+                {
+                    // Before the query runs, by the mapping's converter.
+                    for (var inner = error; inner is not null && error is not ArgumentException; inner = inner.InnerException)
+                        if (inner is ArgumentException) error = inner;
+                    Assert.IsInstanceOfType<ArgumentException>(error, what);
+                }
+                else
+                {
+                    // In SQL, where the value is used.
+                    Assert.IsInstanceOfType<PostgresException>(error, $"{what}: {error}");
+                    Assert.AreEqual(PostgresErrorCodes.InvalidTextRepresentation, ((PostgresException)error).SqlState, what);
+                }
+
+                StringAssert.Contains(error.Message, "operands are finite numbers only; got", what);
+            }
+        }
+    }
+
+    [TestMethod]
+    public async Task ExecuteUpdate_ThatWouldStoreAValueThatIsNotFinite_Fails_AndEveryRowStillLoads()
+    {
+        ContainerLifecycle.RequireServer();
+
+        foreach (var value in NotFinite)
+        {
+            var (p, pf) = (value, (float)value);
+
+            foreach (var (name, update) in new (string, Func<FiniteContext, Task<int>>)[]
+                     {
+                         ("Score = CreateFinite(Plain, Plain + @p)",
+                          c => c.Rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Score, r => Float64Range.CreateFinite(r.Plain, r.Plain + p)))),
+                         ("Score = CreateUnboundedEnd(Plain * @p)",
+                          c => c.Rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Score, r => Float64Range.CreateUnboundedEnd(r.Plain * p)))),
+                         ("Ratio = CreateFinite(Small, Small + @pf)",
+                          c => c.Rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Ratio, r => Float32Range.CreateFinite(r.Small, r.Small + pf)))),
+                         ("Weights = Weights.Add(Plain + @p)",
+                          c => c.Rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Weights, r => r.Weights.Add(r.Plain + p)))),
+                         ("Lights = Lights.Add(Small + @pf)",
+                          c => c.Rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Lights, r => r.Lights.Add(r.Small + pf)))),
+                         ("Bands = Bands.Union(CreateFinite(Plain, Plain + @p))",
+                          c => c.Rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Bands, r => r.Bands.Union(Float64Range.CreateFinite(r.Plain, r.Plain + p))))),
+                         // A bare parameter: refused by the mapping before the statement runs.
+                         ("Score = CreateFinite(Plain, @p)",
+                          c => c.Rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Score, r => Float64Range.CreateFinite(r.Plain, p)))),
+                         ("Weights = Weights.Add(@p)",
+                          c => c.Rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Weights, r => r.Weights.Add(p))))
+                     })
+            {
+                var connectionString = await Seed("finite_float_update");
+                await using var context = new FiniteContext(connectionString);
+
+                var error = await Assert.ThrowsAsync<Exception>(() => update(context), $"{name}, value {value}: the statement ran");
+                StringAssert.Contains(Root(error).Message, "finite numbers only", $"{name}, value {value}");
+
+                await using var reread = new FiniteContext(connectionString);
+                Assert.AreEqual(4, (await reread.Rows.AsNoTracking().ToListAsync()).Count, $"{name}, value {value}: the rows no longer load");
+            }
+        }
+    }
+
+    [TestMethod]
+    public async Task ExecuteUpdate_ThatWritesANumber_StoresWhatMemoryBuilds()
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await Seed("finite_float_update_number");
+        var (p, pf) = (2.5, 2.5f);
+
+        await using (var context = new FiniteContext(connectionString))
+        {
+            Assert.AreEqual(4, await context.Rows.ExecuteUpdateAsync(s => s
+                .SetProperty(r => r.Score, r => Float64Range.CreateFinite(r.Plain, r.Plain + p))
+                .SetProperty(r => r.Ratio, r => Float32Range.CreateFinite(r.Small, r.Small + pf))
+                .SetProperty(r => r.Weights, r => r.Weights.Add(r.Plain + p))
+                .SetProperty(r => r.Lights, r => r.Lights.Add(r.Small + pf))
+                .SetProperty(r => r.Bands, r => r.Bands.Union(Float64Range.CreateFinite(r.Plain, r.Plain + p)))));
+            // A copy of a column, and NULL into a nullable one: neither is refused.
+            Assert.AreEqual(4, await context.Rows.ExecuteUpdateAsync(s => s
+                .SetProperty(r => r.MaybeScore, r => r.Score)
+                .SetProperty(r => r.Other, r => r.MaybeOther ?? r.Score)));
+            Assert.AreEqual(4, await context.Rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.MaybeScore, r => r.MaybeOther)));
+        }
+
+        await using var reread = new FiniteContext(connectionString);
+        foreach (var row in await reread.Rows.AsNoTracking().OrderBy(r => r.Id).ToListAsync())
+        {
+            var before = Rows().Single(r => r.Id == row.Id);
+            Assert.AreEqual(Float64Range.CreateFinite(before.Plain, before.Plain + p), row.Score, $"{row.Id}: Score");
+            Assert.AreEqual(Float32Range.CreateFinite(before.Small, before.Small + pf), row.Ratio, $"{row.Id}: Ratio");
+            Assert.AreEqual(before.Weights.Add(before.Plain + p), row.Weights, $"{row.Id}: Weights");
+            Assert.AreEqual(before.Lights.Add(before.Small + pf), row.Lights, $"{row.Id}: Lights");
+            Assert.AreEqual(before.Bands.Union(Float64Range.CreateFinite(before.Plain, before.Plain + p)), row.Bands, $"{row.Id}: Bands");
+            Assert.AreEqual(row.Score, row.Other, $"{row.Id}: Other");
+            Assert.IsNull(row.MaybeScore, $"{row.Id}: MaybeScore");
+        }
+    }
+
+    /// <summary>
+    /// A <c>NaN</c> or an infinity another tool stored in a plain column, a range, a range set or an array. In a query
+    /// the row answers in PostgreSQL's order, as the guide says; an <c>ExecuteUpdate</c> that would copy the value
+    /// into a float range, range set or set column fails, because the row it wrote would never load.
+    /// </summary>
+    [TestMethod]
+    public async Task AColumnAnotherToolWrote_AnswersInAQuery_AndIsNotCopiedByExecuteUpdate()
+    {
+        ContainerLifecycle.RequireServer();
+
+        foreach (var foreign in new[] { "NaN", "Infinity", "-Infinity" })
+        {
+            var connectionString = await Seed("finite_float_foreign");
+            await using var context = new ForeignContext(connectionString);
+            // Row 1 only; the sources are columns FiniteRow does not read, so every row still loads through it.
+#pragma warning disable EF1002 // The three literals of the loop above, never input.
+            await context.Database.ExecuteSqlRawAsync(
+                $$"""
+                  ALTER TABLE "Rows" ADD "ForeignValue" double precision, ADD "ForeignRange" float8range, ADD "ForeignBands" float8multirange, ADD "ForeignWeights" double precision[];
+                  UPDATE "Rows" SET "ForeignValue" = '{{foreign}}', "ForeignRange" = float8range('-Infinity', '{{foreign}}', '[]'),
+                                    "ForeignBands" = float8multirange(float8range(1, 2), float8range('-Infinity', '{{foreign}}', '[]')),
+                                    "ForeignWeights" = ARRAY[1, '{{foreign}}'::float8] WHERE "Id" = 1;
+                  """);
+#pragma warning restore EF1002
+
+            // A query over the column runs and answers as PostgreSQL orders the value.
+            var unbounded = await context.Rows.Where(r => r.Id == 3 || r.Id == 1)
+                                         .CountAsync(r => r.Score.Contains(r.ForeignValue));
+            Assert.AreEqual(foreign == "-Infinity" ? 0 : 1, unbounded, $"{foreign}: [0,) holds NaN and Infinity in PostgreSQL's order");
+
+            foreach (var (name, update) in new (string, Func<Task<int>>)[]
+                     {
+                         // A bound that is a bare column. (CreateFinite would store the empty range for -Infinity,
+                         // which loads: the range is inverted.)
+                         ("Score = CreateUnboundedStart(ForeignValue)",
+                          () => context.Rows.Where(r => r.Id == 1).ExecuteUpdateAsync(s => s.SetProperty(
+                              r => r.Score, r => Float64Range.CreateUnboundedStart(r.ForeignValue, true)))),
+                         ("Score = ForeignRange",
+                          () => context.Rows.Where(r => r.Id == 1).ExecuteUpdateAsync(s => s.SetProperty(
+                              r => r.Score, r => r.ForeignRange))),
+                         ("Bands = ForeignBands",
+                          () => context.Rows.Where(r => r.Id == 1).ExecuteUpdateAsync(s => s.SetProperty(
+                              r => r.Bands, r => r.ForeignBands))),
+                         ("Weights = ForeignWeights",
+                          () => context.Rows.Where(r => r.Id == 1).ExecuteUpdateAsync(s => s.SetProperty(
+                              r => r.Weights, r => r.ForeignWeights))),
+                         ("Weights = Weights.Add(ForeignValue)",
+                          () => context.Rows.Where(r => r.Id == 1).ExecuteUpdateAsync(s => s.SetProperty(
+                              r => r.Weights, r => r.Weights.Add(r.ForeignValue))))
+                     })
+            {
+                var error = await Assert.ThrowsAsync<PostgresException>(update, $"{name}, {foreign}: the statement ran");
+                StringAssert.Contains(error.MessageText, "finite numbers only", $"{name}, {foreign}");
+            }
+
+            // The rows without such a value are written as before.
+            Assert.AreEqual(3, await context.Rows.Where(r => r.Id != 1).ExecuteUpdateAsync(s => s.SetProperty(r => r.Score, r => r.Other)));
+
+            await using var reread = new FiniteContext(connectionString);
+            Assert.AreEqual(4, (await reread.Rows.AsNoTracking().ToListAsync()).Count, $"{foreign}: the rows no longer load");
+        }
+    }
+
+    private static Exception Root(Exception error)
+    {
+        while (error.InnerException is { } inner) error = inner;
+        return error;
+    }
+
+    private static FiniteRow[] Rows() =>
+    [
+        Row(1, Float64Range.CreateUnboundedEnd(0), Float32Range.CreateUnboundedEnd(0), 1),
+        Row(2, Float64Range.CreateFinite(0, 10), Float32Range.CreateFinite(0, 10), 2),
+        Row(3, Float64Range.Infinite, Float32Range.Infinite, 3),
+        Row(4, Float64Range.CreateUnboundedStart(0), Float32Range.CreateUnboundedStart(0), -4)
+    ];
+
+    private static FiniteRow Row(int id, Float64Range score, Float32Range ratio, double plain) => new()
+    {
+        Id      = id,
+        Score   = score,
+        Other   = score,
+        Ratio   = ratio,
+        Bands   = Float64RangeSet.From([score]),
+        Weights = Float64Set.From([1.0, 2.0]),
+        Lights  = Float32Set.From([1f, 2f]),
+        Plain   = plain,
+        Small   = (float)plain
+    };
+
+    private static async Task<string> Seed(string name)
+    {
+        var connectionString = await CompositionDatabase.Create(name);
+        await using var seed = new FiniteContext(connectionString);
+        await seed.Database.EnsureCreatedAsync();
+        seed.Rows.AddRange(Rows());
+        await seed.SaveChangesAsync();
+        return connectionString;
+    }
+
+    public sealed class FiniteRow
+    {
+        public int Id { get; set; }
+
+        public Float64Range Score { get; set; } = Float64Range.Empty;
+
+        public Float64Range Other { get; set; } = Float64Range.Empty;
+
+        public Float64Range? MaybeScore { get; set; }
+
+        public Float64Range? MaybeOther { get; set; }
+
+        public Float32Range Ratio { get; set; } = Float32Range.Empty;
+
+        public Float64RangeSet Bands { get; set; } = Float64RangeSet.Empty;
+
+        public Float64Set Weights { get; set; } = Float64Set.Empty;
+
+        public Float32Set Lights { get; set; } = Float32Set.Empty;
+
+        public double Plain { get; set; }
+
+        public float Small { get; set; }
+    }
+
+    /// <summary>The same table with the four columns the test adds; used to write and to count, never to load.</summary>
+    public sealed class ForeignRow
+    {
+        public int Id { get; set; }
+
+        public Float64Range Score { get; set; } = Float64Range.Empty;
+
+        public Float64Range Other { get; set; } = Float64Range.Empty;
+
+        public Float64RangeSet Bands { get; set; } = Float64RangeSet.Empty;
+
+        public Float64Set Weights { get; set; } = Float64Set.Empty;
+
+        public double ForeignValue { get; set; }
+
+        public Float64Range ForeignRange { get; set; } = Float64Range.Empty;
+
+        public Float64RangeSet ForeignBands { get; set; } = Float64RangeSet.Empty;
+
+        public Float64Set ForeignWeights { get; set; } = Float64Set.Empty;
+    }
+
+    private sealed class ForeignContext(string connectionString) : DbContext
+    {
+        public DbSet<ForeignRow> Rows => Set<ForeignRow>();
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+            => optionsBuilder.UseNpgsql(
+                connectionString,
+                npgsql => npgsql.UseValueRanges().ConfigureDataSource(dataSource => dataSource.EnableUnmappedTypes()));
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+            => modelBuilder.Entity<ForeignRow>().ToTable("Rows");
+    }
+
+    private sealed class FiniteContext(string connectionString) : DbContext
+    {
+        public DbSet<FiniteRow> Rows => Set<FiniteRow>();
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+            => optionsBuilder.UseNpgsql(
+                connectionString,
+                npgsql => npgsql.UseValueRanges().ConfigureDataSource(dataSource => dataSource.EnableUnmappedTypes()));
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.HasPostgresRange("float8range", "double precision").HasPostgresRange("float4range", "real");
+            modelBuilder.Entity<FiniteRow>().Property(r => r.Id).ValueGeneratedNever();
+        }
+    }
+}

@@ -13,11 +13,21 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
 /// </summary>
 internal static class FiniteFloat
 {
+    /// <summary>
+    /// The opening of the refusal for an operand of <paramref name="type"/>, up to the value: the same words whether
+    /// the value is refused here, when it is bound, or by the SQL that tests a computed operand
+    /// (<see cref="Query.FiniteFloatSql"/>).
+    /// </summary>
+    internal static string OperandsAre(Type type)
+        => type == typeof(float)
+               ? "float4range, float4multirange and real[] operands are finite numbers only; got "
+               : "float8range, float8multirange and double precision[] operands are finite numbers only; got ";
+
     internal static double Require(double value)
         => double.IsFinite(value)
                ? value
                : throw new ArgumentException(
-                     $"float8range, float8multirange and double precision[] operands are finite numbers only; got {value.ToString(CultureInfo.InvariantCulture)}. "
+                     $"{OperandsAre(typeof(double))}{value.ToString(CultureInfo.InvariantCulture)}. "
                    + "Float64Range and Float64Set hold no NaN or infinity, so no query over them can be answered for one.",
                      nameof(value));
 
@@ -25,7 +35,7 @@ internal static class FiniteFloat
         => float.IsFinite(value)
                ? value
                : throw new ArgumentException(
-                     $"float4range, float4multirange and real[] operands are finite numbers only; got {value.ToString(CultureInfo.InvariantCulture)}. "
+                     $"{OperandsAre(typeof(float))}{value.ToString(CultureInfo.InvariantCulture)}. "
                    + "Float32Range and Float32Set hold no NaN or infinity, so no query over them can be answered for one.",
                      nameof(value));
 
