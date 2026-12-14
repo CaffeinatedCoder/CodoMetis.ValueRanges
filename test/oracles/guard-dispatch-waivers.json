@@ -31,8 +31,9 @@
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs",
     "member": "ValueSetSqlGuard.Walker.Table",
     "arm": "default: var inputs = ChildCollector.Of(table).ToList(); foreach (var child in inputs) Visit(child); if (table.Alias is { } source && Collation(inputs.OfType<SqlExpression>().Where(Collatable)) is { } taken) _collatedSources[source] = taken; break;",
-    "verdict": "decided",
-    "reason": "A table-valued function or provider source takes the collation of its text arguments, as a scalar function's result does, also for a function mapped to an entity (#829, owner's decision on #854): a comparison that might compare under it is refused."
+    "verdict": "hole",
+    "reason": "A table-valued function or provider source takes the collation of its text arguments, as a scalar function's result does, also for a function mapped to an entity (#829, owner's decision on #854): that part is decided. But a column definition list can declare its own: Npgsql writes jsonb_to_recordset(…) AS (\"Typed\" text COLLATE \"ci\") for an owned JSON property with that column type, and the arm does not read it, so a string set compared with it answers under that collation (#905, measured on PostgreSQL 16).",
+    "issue": 905
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs",
