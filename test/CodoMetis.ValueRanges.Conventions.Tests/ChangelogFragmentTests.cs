@@ -266,6 +266,34 @@ public sealed class ChangelogFragmentTests
         Assert.AreEqual("## [9.9.0]\n\nOne thing changed.\n\n### Changed answers\n\n- EF Core: shared.\n", Join("root"));
     }
 
+    /// <summary>
+    /// From <see cref="ChangelogFragments.FirstPinnedVersion"/> on, a changed answer links this line's
+    /// guide, and dating the version pins every link to this line's text, the generated introduction
+    /// included, to the version's tag (#878). A link to <c>main</c>'s text is left as it is.
+    /// </summary>
+    [TestMethod]
+    public void Release_PinsThisLinesLinksToTheVersionsTag()
+    {
+        var line   = ChangelogFragments.LineBlob;
+        var tag    = ChangelogFragments.TagBlob("10.9.0");
+        var main   = ChangelogFragments.RepositoryUrl + "/blob/main/";
+        ChangelogFragment[] fragments =
+            [Fragment("7.md", $"---\nsection: Changed answers\npackages: core\n---\n- Ranges: x ([Migration]({line}docs/migration.md#a), [Guide]({main}docs/ranges.md#b)).\n")];
+        const string opened = "## [10.9.0]\n\n## [10.8.0] — 2026-01-01\n";
+
+        string Join(string? date) =>
+            ChangelogFragments.Text(ChangelogFragments.Assemble("CHANGELOG.md", opened, "10.9.0", "root", fragments, date, []));
+
+        Assert.AreEqual(
+            $"## [10.9.0]\n\nSome calls answer differently: [Changed answers in 10.9.0]({line}docs/migration.md#changed-answers-in-1090).\n\n"
+          + $"### Changed answers\n\n- Ranges: x ([Migration]({line}docs/migration.md#a), [Guide]({main}docs/ranges.md#b)).\n\n## [10.8.0] — 2026-01-01\n",
+            Join(null));
+        Assert.AreEqual(
+            $"## [10.9.0] — 2026-02-02\n\nSome calls answer differently: [Changed answers in 10.9.0]({tag}docs/migration.md#changed-answers-in-1090).\n\n"
+          + $"### Changed answers\n\n- Ranges: x ([Migration]({tag}docs/migration.md#a), [Guide]({main}docs/ranges.md#b)).\n\n## [10.8.0] — 2026-01-01\n",
+            Join("2026-02-02"));
+    }
+
     [TestMethod]
     [DataRow("12.md", "section: Fixed\npackages: core\n---\n- Ranges: x.\n", "opens with a '---' line")]
     [DataRow("fix.md", "---\nsection: Fixed\npackages: core\n---\n- Ranges: x.\n", "named after the issue")]
