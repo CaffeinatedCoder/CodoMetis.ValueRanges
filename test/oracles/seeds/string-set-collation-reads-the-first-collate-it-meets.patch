@@ -1,0 +1,147 @@
+Seed: the column type reader takes the first COLLATE outside quotes and comments, and the last part of a qualified name, so a COLLATE "C" inside a CHECK, a DEFAULT expression, a dollar-quoted or E'' string, or another schema's "C", is read as the column's byte-order collation (#928)
+Oracles: StringSetCollationTests
+Fails: AStoreTypesCollation_IsReadFromItsCollateClause, for the CHECK, DEFAULT $$, $q$ and E'' rows, s."C" and a second COLLATE
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Infrastructure/StringSetCollation.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Infrastructure/StringSetCollation.cs
+index ac060fc4..e5f00782 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Infrastructure/StringSetCollation.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Infrastructure/StringSetCollation.cs
+@@ -66,58 +66,50 @@ internal static class StringSetCollation
+     {
+         if (storeType is null) return null;
+ 
+-        // Only a COLLATE outside parentheses is the column's: one inside a CHECK or a DEFAULT expression collates that
+-        // expression (#928). A second one is not what this reads, so it fails closed.
+-        string? found = null;
+-        var depth = 0;
+-        for (var at = 0; at < storeType.Length;)
+-        {
+-            if (Skipped(storeType, ref at)) continue;
++        var at = 0;
++        while (NextWord(storeType, ref at) is { } word)
++            if (string.Equals(word, "COLLATE", StringComparison.OrdinalIgnoreCase))
++                return QualifiedName(storeType, ref at) ?? storeType;
+ 
+-            switch (storeType[at])
+-            {
+-                case '(': depth++; at++; continue;
+-                case ')': depth--; at++; continue;
+-            }
++        return null;
++    }
+ 
+-            if (IsIdentifierStart(storeType[at]) && !IsUnicodeQuote(storeType, at))
++    /// <summary>The next unquoted word outside quoted names, string literals and comments, or <see langword="null"/>.</summary>
++    private static string? NextWord(string text, ref int at)
++    {
++        while (at < text.Length)
++        {
++            if (Skipped(text, ref at)) continue;
++            if (IsIdentifierStart(text[at]) && !IsUnicodeQuote(text, at))
+             {
+                 var start = at;
+-                while (at < storeType.Length && IsIdentifierPart(storeType[at])) at++;
+-                if (depth != 0 || !string.Equals(storeType[start..at], "COLLATE", StringComparison.OrdinalIgnoreCase)) continue;
+-                if (found is not null || QualifiedName(storeType, ref at) is not { } name) return storeType;
+-                found = name;
+-                continue;
++                while (at < text.Length && IsIdentifierPart(text[at])) at++;
++                return text[start..at];
+             }
+ 
+-            if (Name(storeType, ref at) is null) at++;
++            if (Name(text, ref at) is null) at++;
+         }
+ 
+-        return found;
++        return null;
+     }
+ 
+-    /// <summary>
+-    /// A name with an optional schema. <c>pg_catalog."C"</c> gives its last part, as <see cref="ComparesBytes"/> knows it;
+-    /// any other schema stays in it, so a collation of its own named <c>"C"</c> is not taken for the built-in one (#928).
+-    /// <see langword="null"/> if no name follows.
+-    /// </summary>
++    /// <summary>A name with an optional schema, <c>pg_catalog."C"</c>, whose last part is returned; <see langword="null"/> if none follows.</summary>
+     private static string? QualifiedName(string text, ref int at)
+     {
+         SkipBlank(text, ref at);
+-        var parts = new List<string>();
+-        for (var name = Name(text, ref at); name is not null; name = Name(text, ref at))
++        var name = Name(text, ref at);
++        while (name is not null)
+         {
+-            parts.Add(name);
+             SkipBlank(text, ref at);
+             if (at >= text.Length || text[at] != '.') break;
+             at++;
+             SkipBlank(text, ref at);
++            name = Name(text, ref at);
+         }
+ 
+         // U&"…" UESCAPE '!' names its own escape character, which this does not read.
+         SkipBlank(text, ref at);
+-        if (parts.Count == 0 || NextWordIs(text, at, "UESCAPE")) return null;
+-        return parts.Count == 1 || parts is [.., "pg_catalog", _] ? parts[^1] : string.Join('.', parts);
++        return name is not null && NextWordIs(text, at, "UESCAPE") ? null : name;
+     }
+ 
+     /// <summary>A quoted name, a <c>U&amp;"…"</c> one or an unquoted one folded to lower case; <see langword="null"/> if none stands at <paramref name="at"/>.</summary>
+@@ -173,29 +165,12 @@ internal static class StringSetCollation
+         return name.ToString();
+     }
+ 
+-    /// <summary>
+-    /// Skips one stretch of white space, a comment or a string literal, whether it did: a standard one, an <c>E'…'</c>
+-    /// one, whose backslash escapes a quote, and a dollar-quoted one, <c>$$…$$</c> or <c>$tag$…$tag$</c> (#928).
+-    /// </summary>
++    /// <summary>Skips one stretch of white space, a comment or a string literal; whether it did.</summary>
+     private static bool Skipped(string text, ref int at)
+     {
+         var start = at;
+         SkipBlank(text, ref at);
+-        if (at >= text.Length) return at > start;
+-
+-        if (text[at] is 'E' or 'e' && at + 1 < text.Length && text[at + 1] == '\'' && (at == 0 || !IsIdentifierPart(text[at - 1])))
+-        {
+-            for (at += 2; at < text.Length; at++)
+-            {
+-                if (text[at] == '\\') { at++; continue; }
+-                if (text[at] != '\'') continue;
+-                if (at + 1 < text.Length && text[at + 1] == '\'') { at++; continue; }
+-                at++;
+-                break;
+-            }
+-        }
+-        else if (text[at] == '\'')
+-        {
++        if (at < text.Length && text[at] == '\'')
+             for (at++; at < text.Length; at++)
+                 if (text[at] == '\'')
+                 {
+@@ -203,25 +178,10 @@ internal static class StringSetCollation
+                     at++;
+                     break;
+                 }
+-        }
+-        else if (text[at] == '$' && DollarTag(text, at) is { } tag)
+-        {
+-            var end = text.IndexOf(tag, at + tag.Length, StringComparison.Ordinal);
+-            at = end < 0 ? text.Length : end + tag.Length;
+-        }
+ 
+         return at > start;
+     }
+ 
+-    /// <summary>The opening tag of a dollar-quoted string at <paramref name="at"/>, <c>$$</c> or <c>$tag$</c>, or <see langword="null"/>.</summary>
+-    private static string? DollarTag(string text, int at)
+-    {
+-        var end = at + 1;
+-        if (end < text.Length && text[end] != '$' && !(IsIdentifierStart(text[end]))) return null;
+-        while (end < text.Length && text[end] != '$' && IsIdentifierPart(text[end]) && text[end] != '$') end++;
+-        return end < text.Length && text[end] == '$' ? text[at..(end + 1)] : null;
+-    }
+-
+     /// <summary>Skips white space, <c>--</c> comments and <c>/* */</c> comments, which nest in PostgreSQL.</summary>
+     private static void SkipBlank(string text, ref int at)
+     {
