@@ -106,6 +106,60 @@ public sealed class ValueBridgeParityTests
     }
 
     /// <summary>
+    /// PostgreSQL runs the cheaper condition of a <c>WHERE</c> first, so whether an unbounded range raises there does not
+    /// follow the order the conditions are written in, as docs/efcore.md says (#807). When a server or an EF Core
+    /// version answers one of these as memory does, the page says too much.
+    /// </summary>
+    [TestMethod]
+    public async Task AnUnboundedRange_InAWhere_RaisesInPostgresOrder_NotInTheWrittenOne()
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await CompositionDatabase.Create("value_bridge_order");
+        await using var context = new OrderContext(connectionString);
+        await context.Database.EnsureCreatedAsync();
+        var unbounded = Int32RangeSet.From(Int32Range.CreateUnboundedEnd(5, true));
+        context.Rows.Add(new OrderRow { Id = 1, Unbounded = unbounded, Other = null });
+        context.Rows.Add(new OrderRow { Id = 2, Unbounded = unbounded, Other = Int32RangeSet.From(Int32Range.CreateFinite(1, 3, true, true)) });
+        await context.SaveChangesAsync();
+        var loaded = await context.Rows.AsNoTracking().OrderBy(r => r.Id).ToListAsync();
+
+        // A cheaper condition settles the row: memory throws before it gets there, the query leaves the row out.
+        Assert.ThrowsExactly<NotSupportedException>(() => loaded.Count(r => r.Unbounded!.ToInt32Set() != null && r.Id < 0));
+        Assert.AreEqual(0, await context.Rows.CountAsync(r => r.Unbounded!.ToInt32Set() != null && r.Id < 0));
+
+        // The cheaper condition is one EF Core adds, "Other" IS NOT NULL.
+        Assert.ThrowsExactly<NotSupportedException>(() => loaded[0].Unbounded!.ToInt32Set() != null && loaded[0].Other!.ToInt32Set().Contains(2));
+        Assert.AreEqual(0, await context.Rows.CountAsync(r => r.Id == 1 && r.Unbounded!.ToInt32Set() != null && r.Other!.ToInt32Set().Contains(2)));
+
+        // The other way round: memory settles the row with its first condition, and the query raises.
+        Assert.IsFalse(!(loaded[1].Other!.ToInt32Set().Contains(2) || loaded[1].Unbounded!.ToInt32Set() == null));
+        var raised = await Assert.ThrowsExactlyAsync<PostgresException>(
+            () => context.Rows.CountAsync(r => r.Id == 2 && !(r.Other!.ToInt32Set().Contains(2) || r.Unbounded!.ToInt32Set() == null)));
+        StringAssert.Contains(raised.MessageText, "Cannot enumerate");
+        Assert.IsFalse(raised.MessageText.StartsWith("Cannot enumerate", StringComparison.Ordinal), "The page says the message contains the text.");
+    }
+
+    private sealed class OrderRow
+    {
+        public int Id { get; set; }
+
+        public Int32RangeSet? Unbounded { get; set; }
+
+        public Int32RangeSet? Other { get; set; }
+    }
+
+    private sealed class OrderContext(string connectionString) : DbContext
+    {
+        public DbSet<OrderRow> Rows => Set<OrderRow>();
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+            => optionsBuilder.UseNpgsql(connectionString, npgsql => npgsql.UseValueRanges());
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+            => modelBuilder.Entity<OrderRow>().Property(r => r.Id).ValueGeneratedNever();
+    }
+
+    /// <summary>
     /// NodaTime's first date and month are before PostgreSQL's first date: the days and months after them have no
     /// <c>date</c>, so memory's answer can't be saved, and the bridge raises rather than leave them out.
     /// </summary>
