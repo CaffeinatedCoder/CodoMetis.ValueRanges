@@ -415,7 +415,8 @@ public sealed partial class SqlGuardGridTests
     /// The ranges put rows on both sides of every question, so that a statement that swaps the value it tests for
     /// another one, or a predicate that is always true or always false, cannot agree with memory by chance
     /// (<see cref="SqlGuardGridTests.EveryQuestion_SplitsTheRows_InMostOfItsCells"/>): row 2's range <c>[2.5,4]</c>
-    /// and row 4's <c>(,-5]</c> leave out the row's own value, while row 1's and row 3's hold it; the joined row's
+    /// and row 4's <c>(,-5]</c> leave out the row's own value, while row 1's <c>(0,)</c> and row 3's hold it, and
+    /// row 1's leaves out <c>0</c>, which every other row's range answers for as for its own value; the joined row's
     /// value (row 3's <c>3</c> for row 2) falls on the other side; only row 2's range has a length, <c>1.5</c>, which
     /// its own value exceeds and the parameter's <c>1.5</c> does not. The navigation's hidden row holds <c>-99</c>,
     /// inside row 4's range and below every weight, where the shown row's value is outside and above one, so a
@@ -426,7 +427,7 @@ public sealed partial class SqlGuardGridTests
         var row = new GridRow
         {
             Id            = id,
-            Score         = id switch { 1 => Float64Range.CreateUnboundedEnd(0), 2 => Float64Range.CreateFinite(2.5, 4, true, true), 3 => Float64Range.Infinite, _ => Float64Range.CreateUnboundedStart(-5, true) },
+            Score         = id switch { 1 => Float64Range.CreateUnboundedEnd(0, false), 2 => Float64Range.CreateFinite(2.5, 4, true, true), 3 => Float64Range.Infinite, _ => Float64Range.CreateUnboundedStart(-5, true) },
             Bands         = id switch
             {
                 1 => Float64RangeSet.From([Float64Range.CreateUnboundedEnd(0)]),
@@ -435,7 +436,7 @@ public sealed partial class SqlGuardGridTests
                 _ => Float64RangeSet.From([Float64Range.CreateUnboundedStart(-5, true)])
             },
             Weights       = Float64Set.From(id == 1 ? new[] { 1.0 } : [1.0, id]),
-            Ratio         = id switch { 1 => Float32Range.CreateUnboundedEnd(0), 2 => Float32Range.CreateFinite(2.5f, 4, true, true), 3 => Float32Range.Infinite, _ => Float32Range.CreateUnboundedStart(-5, true) },
+            Ratio         = id switch { 1 => Float32Range.CreateUnboundedEnd(0, false), 2 => Float32Range.CreateFinite(2.5f, 4, true, true), 3 => Float32Range.Infinite, _ => Float32Range.CreateUnboundedStart(-5, true) },
             Spans         = id switch
             {
                 1 => Float32RangeSet.From([Float32Range.CreateUnboundedEnd(0)]),
