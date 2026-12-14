@@ -59,12 +59,14 @@ internal static class JsonDocumentCopy
     /// <summary>
     /// The JSON column and keys a <c>jsonb_set(target, '{keys}', value)</c> writes into, through nested
     /// <c>jsonb_set</c> calls EF Core makes for several setters of one column; <see langword="null"/> for any other node.
+    /// Npgsql writes <c>jsonb_set_lax</c> instead where the value may be null, as a part of a nullable JSON column
+    /// (<c>r.Doc.Items = o.Maybe.Items</c>), and it is followed the same way.
     /// </summary>
     public static (ColumnExpression Target, IReadOnlyList<string> Keys)? Into(SqlFunctionExpression function)
     {
         // EF Core hands the path over as its own segments; an array index stands for an element, whatever its value.
-        if (function is not { Name: "jsonb_set", Arguments: [var target, SqlConstantExpression { Value: IEnumerable<PathSegment> segments }, ..] }) return null;
-        while (target is SqlFunctionExpression { Name: "jsonb_set", Arguments: [var inner, ..] }) target = inner;
+        if (function is not { Name: "jsonb_set" or "jsonb_set_lax", Arguments: [var target, SqlConstantExpression { Value: IEnumerable<PathSegment> segments }, ..] }) return null;
+        while (target is SqlFunctionExpression { Name: "jsonb_set" or "jsonb_set_lax", Arguments: [var inner, ..] }) target = inner;
         return target is ColumnExpression column
             ? (column, segments.Select(segment => segment.PropertyName ?? "0").ToList())
             : null;

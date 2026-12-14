@@ -306,15 +306,16 @@ internal static class FiniteFloatSql
     /// another JSON column (<c>r.Doc = o.Outer.Inner</c>, which EF Core writes as <c>o."Outer" -&gt; 'Inner'</c>) and
     /// anything EF Core may write there later are tested. Left out are a parameter or a constant, a document EF Core
     /// serialized from memory, where the library's types hold finite numbers only, and EF Core's <c>jsonb_set</c> of
-    /// the column's own parts, whose copied parts <see cref="Serialized"/> tests one by one.
+    /// the column's own parts (<c>jsonb_set_lax</c> where the part may be null), whose copied parts
+    /// <see cref="Serialized"/> tests one by one.
     /// </remarks>
     private static SqlExpression? Whole(
         ColumnExpression target, SqlExpression value, SqlExpression visited, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
         => value switch
         {
-            SqlParameterExpression or SqlConstantExpression => null,
-            SqlFunctionExpression { Name: "jsonb_set" }     => null,
-            _                                               => Documented(target, [], visited, sql, typeMappingSource)
+            SqlParameterExpression or SqlConstantExpression                => null,
+            SqlFunctionExpression { Name: "jsonb_set" or "jsonb_set_lax" } => null,
+            _                                                              => Documented(target, [], visited, sql, typeMappingSource)
         };
 
     /// <summary>

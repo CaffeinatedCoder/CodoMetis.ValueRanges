@@ -35,7 +35,9 @@ public sealed partial class LastDateRefusalTests
                      ("Doc.Inner = other.Doc.Inner", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Inner, x => x.O.Doc.Inner)), null,
                       row => Assert.AreEqual(one.Doc.Inner.Day, row.Doc.Inner.Day)),
                      ("Doc.Items = other.Doc.Items", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Items, x => x.O.Doc.Items)), null,
-                      row => CollectionAssert.AreEqual(one.Doc.Items.Select(i => i.Day).ToList(), row.Doc.Items.Select(i => i.Day).ToList()))
+                      row => CollectionAssert.AreEqual(one.Doc.Items.Select(i => i.Day).ToList(), row.Doc.Items.Select(i => i.Day).ToList())),
+                     ("Doc.Items = other.Maybe.Items, a part that may be null", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Items, x => x.O.Maybe!.Items)), null,
+                      row => CollectionAssert.AreEqual(one.Maybe!.Items.Select(i => i.Day).ToList(), row.Doc.Items.Select(i => i.Day).ToList()))
                  })
         {
             await fixture.Restore();
@@ -68,6 +70,7 @@ public sealed partial class LastDateRefusalTests
         Func<Task<int>> outer = () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Outer.Inner));
         Func<Task<int>> items = () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Items, x => x.O.Doc.Items));
         Func<Task<int>> inner = () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Inner, x => x.O.Doc.Inner));
+        Func<Task<int>> maybe = () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Items, x => x.O.Maybe!.Items));
         Func<Task<int>> two   = () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Day, x => x.O.Doc.Day).SetProperty(x => x.R.Doc.Items, x => x.O.Doc.Items));
 
         const string past = "[2026-01-01,10000-01-01)";
@@ -82,7 +85,8 @@ public sealed partial class LastDateRefusalTests
                      ("Doc = other.Outer.Inner, its third item", "Outer", ["Inner", "Items", "2", "Day"], past, "DateRange", outer),
                      ("Doc.Items = other.Doc.Items, the third item", "Doc", ["Items", "2", "Day"], past, "DateRange", items),
                      ("Doc.Inner = other.Doc.Inner, its renamed d", "Doc", ["in", "d"], past, "DateRange", inner),
-                     ("Doc.Day, then Doc.Items, the third item", "Doc", ["Items", "2", "Day"], past, "DateRange", two)
+                     ("Doc.Day, then Doc.Items, the third item", "Doc", ["Items", "2", "Day"], past, "DateRange", two),
+                     ("Doc.Items = other.Maybe.Items, a part that may be null, the third item", "Maybe", ["Items", "2", "Day"], past, "DateRange", maybe)
                  })
         {
             await fixture.Restore();
@@ -129,7 +133,7 @@ public sealed partial class LastDateRefusalTests
             }
 
             var saved = string.Concat(
-                "SELECT format('UPDATE last_date_document_copy SET \"Doc\" = %L, \"JDoc\" = %L, \"Outer\" = %L WHERE \"Id\" = %s', \"Doc\", \"JDoc\", \"Outer\", \"Id\") AS \"Value\" ",
+                "SELECT format('UPDATE last_date_document_copy SET \"Doc\" = %L, \"JDoc\" = %L, \"Outer\" = %L, \"Maybe\" = %L WHERE \"Id\" = %s', \"Doc\", \"JDoc\", \"Outer\", \"Maybe\", \"Id\") AS \"Value\" ",
                 "FROM last_date_document_copy WHERE \"Id\" > ", first.ToString(CultureInfo.InvariantCulture), " AND \"Id\" <= ", (first + 3).ToString(CultureInfo.InvariantCulture));
             fixture._saved = await fixture._context.Database.SqlQueryRaw<string>(saved).ToListAsync();
             return fixture;
@@ -171,7 +175,8 @@ public sealed partial class LastDateRefusalTests
     {
         Doc   = DateCopyDocument(n),
         JDoc  = DateCopyDocument(n),
-        Outer = new DateCopyOuter { Inner = DateCopyDocument(n + 10) }
+        Outer = new DateCopyOuter { Inner = DateCopyDocument(n + 10) },
+        Maybe = DateCopyDocument(n + 20)
     };
 
     private static DateCopyBody DateCopyDocument(int n) => new()
@@ -194,6 +199,9 @@ public sealed partial class LastDateRefusalTests
         public DateCopyBody Doc { get; set; } = new();
         public DateCopyBody JDoc { get; set; } = new();
         public DateCopyOuter Outer { get; set; } = new();
+
+        /// <summary>A JSON column that may be null: Npgsql writes a part copied from it with <c>jsonb_set_lax</c>.</summary>
+        public DateCopyBody? Maybe { get; set; }
     }
 
     public sealed class DateCopyOuter
@@ -238,7 +246,7 @@ public sealed partial class LastDateRefusalTests
         {
             await using var context = new DateCopyContext();
             await context.Database.ExecuteSqlRawAsync(
-                "CREATE TABLE IF NOT EXISTS last_date_document_copy (\"Id\" integer PRIMARY KEY, \"Doc\" jsonb NOT NULL, \"JDoc\" json NOT NULL, \"Outer\" jsonb NOT NULL)");
+                "CREATE TABLE IF NOT EXISTS last_date_document_copy (\"Id\" integer PRIMARY KEY, \"Doc\" jsonb NOT NULL, \"JDoc\" json NOT NULL, \"Outer\" jsonb NOT NULL, \"Maybe\" jsonb)");
         }
 
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
@@ -252,6 +260,7 @@ public sealed partial class LastDateRefusalTests
                 row.ComplexProperty(r => r.Doc, doc => { doc.ToJson(); Body(doc); });
                 row.ComplexProperty(r => r.JDoc, doc => { doc.ToJson().HasColumnType("json"); Body(doc); });
                 row.ComplexProperty(r => r.Outer, outer => { outer.ToJson(); outer.ComplexProperty(o => o.Inner, Body); });
+                row.ComplexProperty(r => r.Maybe, maybe => { maybe.ToJson(); Body(maybe); });
 
                 // The nested complex property and its range are renamed in JSON, so a path made from the CLR names misses them.
                 static void Body(Microsoft.EntityFrameworkCore.Metadata.Builders.ComplexPropertyBuilder<DateCopyBody> body)

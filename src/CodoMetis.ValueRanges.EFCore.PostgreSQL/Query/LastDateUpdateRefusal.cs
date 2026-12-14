@@ -87,14 +87,15 @@ internal static class LastDateUpdateRefusal
     /// By what the value cannot hold, not by the shape it has: another row's column, a part of another JSON column
     /// (<c>r.Doc = o.Outer.Inner</c>) and anything EF Core may write there later are tested. Left out are a parameter
     /// or a constant, a document EF Core serialized from memory with the library's own literal, which loads, and EF
-    /// Core's <c>jsonb_set</c> of the column's own parts, whose copied parts <see cref="Serialized"/> tests one by one.
+    /// Core's <c>jsonb_set</c> of the column's own parts (<c>jsonb_set_lax</c> where the part may be null), whose
+    /// copied parts <see cref="Serialized"/> tests one by one.
     /// </remarks>
     private static SqlExpression? Whole(ColumnExpression target, SqlExpression value, SqlExpression visited)
         => value switch
         {
-            SqlParameterExpression or SqlConstantExpression => null,
-            SqlFunctionExpression { Name: "jsonb_set" }     => null,
-            _                                               => Documented(target, [], visited)
+            SqlParameterExpression or SqlConstantExpression                => null,
+            SqlFunctionExpression { Name: "jsonb_set" or "jsonb_set_lax" } => null,
+            _                                                              => Documented(target, [], visited)
         };
 
     /// <summary>
