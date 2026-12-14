@@ -259,6 +259,10 @@ internal static class FiniteFloatSql
         return sql.Case([new CaseWhenClause(holdsOne, sql.Convert(message, value.Type, value.TypeMapping))], value);
     }
 
+    /// <summary>Whether <paramref name="value"/> is held as <paramref name="storeType"/>; one without a mapping is taken to be.</summary>
+    internal static bool HeldAs(SqlExpression value, string storeType)
+        => value.TypeMapping?.StoreType is not { } held || string.Equals(held, storeType, StringComparison.OrdinalIgnoreCase);
+
     /// <summary><c>abs(x) &gt;= 'Infinity'</c>: true for both infinities and for <c>NaN</c>, which sorts above them.</summary>
     private static SqlExpression NotFinite(SqlExpression value, RelationalTypeMapping plain, ISqlExpressionFactory sql)
         => sql.GreaterThanOrEqual(
