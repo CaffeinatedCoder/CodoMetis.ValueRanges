@@ -859,7 +859,8 @@ takes a last `_` arm
 Some queries return different rows, and the compiler can't show you where, so check these:
 
 - **With `Npgsql.DisableDateTimeInfinityConversions` set, `SaveChanges` refuses a date range that ends
-  on the last day.** The row was saved and never loaded again
+  on the last day, and `ExecuteUpdate` one that ends on it or starts after it.** The row was saved and
+  never loaded again
   ([details](#end-date-ranges-before-the-last-day-when-infinity-conversions-are-off)).
 
 - **EF Core: `ExecuteUpdate` refuses a value that can be `null` for a required range inside a JSON
@@ -1044,13 +1045,25 @@ await db.Bookings.Where(b => b.Id == id)
 column and anywhere else in the setter, such as behind a condition (`r => r.Id > 0 ? period : r.Period`)
 or in `r => r.Blocked.Union(period)`. A value it computes in SQL from other columns, such as
 `DateRange.CreateFinite(b.From, b.To, true, true)`, is tested when the statement runs. If it ends on
-the last day, the statement fails (`PostgresException`, `22P02`) and the row stays as it was.
+the last day, the statement fails (`PostgresException`, `22P02`) and the row stays as it was. So does a
+range it computes that starts after the last day. With `b.Last` holding 9999-12-31, both of these
+store `[10000-01-01,)` in 10.x and in the 11.0.0 previews, and fail in 11.0.0:
+
+```csharp
+await db.Bookings.ExecuteUpdateAsync(s => s.SetProperty(b => b.Period, b => DateRange.CreateUnboundedEnd(b.Last, false)));
+await db.Bookings.ExecuteUpdateAsync(s => s.SetProperty(b => b.Blocked, b => b.Blocked.Except(DateRange.CreateFinite(start, b.Last, true, true))));
+```
+
+In memory, both give an empty range or set.
 
 PostgreSQL stores that range as ending before 10000-01-01, a date no .NET date type holds, so the row
 was saved and every read of it threw. End the range exclusively on the last day,
 `DateRange.CreateFinite(start, DateOnly.MaxValue, endInclusive: false)`, or leave its end open,
 `DateRange.CreateUnboundedEnd(start)`. A row already stored that way still doesn't load. Find it with
-`SELECT … WHERE upper("Period") = '10000-01-01'` and rewrite it with an open end.
+`SELECT … WHERE upper("Period") = '10000-01-01'` and rewrite it with an open end. Find one that starts
+after the last day with
+`SELECT … WHERE "Period" && '(9999-12-31,)'::daterange AND NOT "Period" @> '9999-12-31'::date`, which
+works for a range set column too, and rewrite it as the empty range or set memory has.
 
 ### Check `ExecuteUpdate` setters that can write `null` into a range inside a JSON column
 
