@@ -3,8 +3,13 @@ using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
 using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.EntityFrameworkCore.Query.SqlExpressions;
 using Microsoft.EntityFrameworkCore.Storage;
+using Npgsql.EntityFrameworkCore.PostgreSQL.Query.Expressions.Internal;
 
 namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
+
+// PgArrayIndexExpression and PgUnnestExpression are Npgsql-internal (EF1001): they are the nodes Npgsql builds for an
+// element of an array column, r."Arr"[1] and unnest(r."Arr"), which hold what the table stores (#853).
+#pragma warning disable EF1001
 
 /// <summary>
 /// The finite-only rule of the float families where a converter cannot hold it: tested in SQL, at the place the
@@ -29,8 +34,12 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// <para>
 /// The one operand left as it is in a query is a column that holds what a mapped table stores: a row another tool
 /// wrote answers in PostgreSQL's order, as documented (#232). A column of anything else is a computed value under
-/// another name, the element of a list (<c>unnest(@values)</c>, <c>VALUES (@p), (r."Plain")</c>), a grouping key, a
-/// derived table's <c>x."Plain" + @p</c>, or the column of a set operation with one computed arm. Which of the two a
+/// another name, the element of a list the query builds (<c>unnest(@values)</c>, <c>VALUES (@p), (r."Plain")</c>), a
+/// grouping key, a derived table's <c>x."Plain" + @p</c>, or the column of a set operation with one computed arm. An
+/// element of a mapped table's array column, <c>r."Arr"[1]</c> or <c>unnest(r."Arr")</c>, holds what the table stores,
+/// and so does a column of an entity mapped to a table-valued function, and an arm of a set operation that adds a
+/// NULL or a finite constant, as EF Core writes <c>NULL AS "Weight"</c> for a type of a TPC hierarchy that lacks the
+/// property (#853). Which of the two a
 /// column is cannot be told while the operator is translated: the tables are not known there, and EF Core gives a
 /// set operation's column the first arm's <see cref="ColumnExpression.Column"/>. So the translator hands a column
 /// operand over as <see cref="ColumnOperand"/>, a function PostgreSQL does not have, and <see cref="Columns"/>
@@ -69,8 +78,8 @@ internal static class FiniteFloatSql
          || IsDecided(operand))
             return operand;
 
-        // A column: decided by Columns, once the tables are known.
-        if (Bare(operand) is ColumnExpression)
+        // A column, or an element of an array column: decided by Columns, once the tables are known.
+        if (Bare(operand) is ColumnExpression || Bare(operand) is PgArrayIndexExpression { Array: var array } && Bare(array) is ColumnExpression)
             return sql.Function(ColumnOperand, [operand], nullable: true, argumentsPropagateNullability: [true], operand.Type, operand.TypeMapping);
 
         return Tested(operand, plain, sql, typeMappingSource);
@@ -143,6 +152,9 @@ internal static class FiniteFloatSql
             if (Bare(operand) is ColumnExpression column && Stored(column, []))
                 return operand;
 
+            if (Bare(operand) is PgArrayIndexExpression { Array: var array } && Bare(array) is ColumnExpression arrayColumn && Stored(arrayColumn, []))
+                return operand;
+
             // A wrapper's CLR type does not say which float it wraps; the store type of its column does.
             var real = (Nullable.GetUnderlyingType(operand.Type) ?? operand.Type) == typeof(float) || operand.TypeMapping?.StoreType is "real" or "float4";
             return Tested(operand, Plain(real ? "real" : "double precision", typeMappingSource)!, sql, typeMappingSource);
@@ -165,16 +177,32 @@ internal static class FiniteFloatSql
             return sources.All(source => source switch
             {
                 TableExpression or FromSqlExpression => true,
+                // The element of an array column; unnest of a parameter or of an array the query builds is a list.
+                PgUnnestExpression { Array: var array } unnest
+                    => column.Name == unnest.ColumnName && Bare(array) is ColumnExpression arrayColumn && Stored(arrayColumn, seen),
+                // An entity mapped to a table-valued function; a built-in one, such as generate_series, is computed.
+                TableValuedFunctionExpression { StoreFunction: not null } => true,
                 SelectExpression select              => Passes(select, column.Name, seen),
                 SetOperationBase operation           => Arms(operation).All(arm => Passes(arm, column.Name, seen)),
                 _                                    => false
             });
         }
 
+        /// <summary>
+        /// Whether <paramref name="select"/> passes on a stored value as <paramref name="name"/>, or adds one that is
+        /// not a value the guard is for: a NULL, as in the arm of a TPC type that lacks the property, or a finite
+        /// constant.
+        /// </summary>
         private bool Passes(SelectExpression select, string name, HashSet<(string, string)> seen)
             => select.Projection.FirstOrDefault(projection => projection.Alias == name)?.Expression is { } projected
-            && Bare(projected) is ColumnExpression inner
-            && Stored(inner, seen);
+            && Bare(projected) switch
+               {
+                   ColumnExpression inner                       => Stored(inner, seen),
+                   SqlConstantExpression { Value: null }        => true,
+                   SqlConstantExpression { Value: double value } => double.IsFinite(value),
+                   SqlConstantExpression { Value: float value }  => float.IsFinite(value),
+                   _                                            => false
+               };
 
         /// <summary>The arms of a set operation; a nested one is among its own tables and is followed from there.</summary>
         private static IEnumerable<SelectExpression> Arms(SetOperationBase operation) => [operation.Source1, operation.Source2];

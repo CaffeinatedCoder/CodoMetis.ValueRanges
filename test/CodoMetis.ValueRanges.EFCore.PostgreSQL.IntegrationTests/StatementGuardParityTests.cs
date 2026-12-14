@@ -97,6 +97,10 @@ public sealed class StatementGuardParityTests
         yield return new("FiniteFloatSql.Columns", "Score.Contains(AsFloat53 + 0), float(53)", _ => r => r.Score.Contains(r.AsFloat53 + 0));
         yield return new("FiniteFloatSql.Columns", "Score.Contains(AsDomain + 0), a domain", _ => r => r.Score.Contains(r.AsDomain + 0));
         yield return new("FiniteFloatSql.Columns", "Score.Contains(Id > 0 ? AsFloat : Plain), float first", _ => r => r.Score.Contains(r.Id > 0 ? r.AsFloat : r.Plain));
+        // An element of a stored array column holds what the table stores (#853).
+        yield return new("FiniteFloatSql.Columns", "Score.Contains(Arr[0])", _ => r => r.Score.Contains(r.Arr[0]));
+        yield return new("FiniteFloatSql.Columns", "Arr.Any(v => Score.Contains(v))", _ => r => r.Arr.Any(v => r.Score.Contains(v)));
+        yield return new("FiniteFloatSql.Columns", "Arr.Any(v => Score.Contains(v + @p))", p => r => r.Arr.Any(v => r.Score.Contains(v + p)));
         yield return new("FloatLengthWidening.Retype", "Score.Length < Plain * 0 + @p", p => r => r.Score.Length < r.Plain * 0 + p);
         yield return new("FloatLengthWidening.Retype", "Score.Length < Id + @p", p => r => r.Score.Length < r.Id + p);
         yield return new("EmptyCollectionRewriter.Rewrite", "@none.Any(x => x.Overlaps(Score))", _ => r => none.Any(x => x.Overlaps(r.Score)));
@@ -264,7 +268,7 @@ public sealed class StatementGuardParityTests
     {
         yield return ("numbers", null);
         yield return ("a stored NaN and -Infinity",
-                      """UPDATE "Rows" SET "Plain" = 'NaN', "Level" = 'NaN', "Amount" = 'NaN', "AsFloat" = 'NaN', "AsFloat53" = 'NaN', "AsDomain" = 'NaN' WHERE "Id" = 1; UPDATE "Rows" SET "Plain" = '-Infinity' WHERE "Id" = 4;""");
+                      """UPDATE "Rows" SET "Plain" = 'NaN', "Level" = 'NaN', "Amount" = 'NaN', "Arr" = ARRAY['NaN', 1]::double precision[], "AsFloat" = 'NaN', "AsFloat53" = 'NaN', "AsDomain" = 'NaN' WHERE "Id" = 1; UPDATE "Rows" SET "Plain" = '-Infinity' WHERE "Id" = 4;""");
     }
 
     private static IQueryable<GuardRow> Form(GuardContext context, string form, Expression<Func<GuardRow, bool>> filter)
@@ -377,6 +381,7 @@ public sealed class StatementGuardParityTests
         Plain   = plain,
         Codes   = Int32Set.From(id),
         Draft   = score,
+        Arr      = [plain, 1],
         Level    = plain,
         Fallback = plain + 0.5,
         Amount   = plain,
@@ -409,6 +414,8 @@ public sealed class StatementGuardParityTests
         public double Plain { get; set; }
 
         public Int32Set Codes { get; set; } = Int32Set.Empty;
+
+        public double[] Arr { get; set; } = [];
 
         /// <summary>Stored as text.</summary>
         public Float64Range Draft { get; set; } = Float64Range.Empty;
