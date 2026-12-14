@@ -549,7 +549,9 @@ Good to know:
   whose collation may not compare bytes, or with `EF.Functions.Collate(value, …)` under one, and the
   message names the collation. That covers `Contains`, `Add`, `Remove`, `==` and the subset operators,
   in `ExecuteUpdate` too. To compare such a value as memory does, write
-  `g.Members.Contains(EF.Functions.Collate(g.Owner, "C"))`.
+  `g.Members.Contains(EF.Functions.Collate(g.Owner, "C"))`. A collation the column type declares,
+  `HasColumnType("text COLLATE \"ci\"")`, counts as the column's, also for a property inside a JSON
+  column, which PostgreSQL reads under it.
 - **A column of a table-valued function brings its arguments' collation.** When you compare a string
   set with a column of a function you map to an entity with `HasDbFunction`, the query throws if an
   argument's collation may not compare bytes, whatever the function returns. PostgreSQL gives the

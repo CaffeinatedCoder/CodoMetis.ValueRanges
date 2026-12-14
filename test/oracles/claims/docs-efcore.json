@@ -2102,6 +2102,21 @@
     ]
   },
   {
+    "id": "E99-string-set-column-type-collation-counts",
+    "source": "docs/efcore.md#store-a-value-set-in-an-array-column",
+    "quote": "A collation the column type declares, `HasColumnType(\"text COLLATE \\\"ci\\\"\")`, counts as the column's, also for a property inside a JSON column, which PostgreSQL reads under it.",
+    "claim": "A string set compared with a value from a column whose column type declares a collation that may not compare bytes, a table column or a property of a JSON column read through a column definition list, throws InvalidOperationException naming the collation; a string set column declared that way is rejected when the model is built.",
+    "oracle": "exception",
+    "surfaces": [
+      "ValueSetExtensions.Contains",
+      "ValueSetExtensions.Remove"
+    ],
+    "heldBy": [
+      "StringSetCollationTests",
+      "StringSetCollationIntegrationTests"
+    ]
+  },
+  {
     "id": "E99-time-length-compared-at-the-microsecond",
     "source": "docs/efcore.md#what-runs-where",
     "quote": "But `Length == TimeSpan.FromTicks(306000000015)` is true in the database for a length of `08:30:00.000001`, and false in memory.",
