@@ -5,11 +5,11 @@ Fails: AWrappedValueThatIsNotFinite_Fails_AndANumberAnswersAsMemoryDoes: Levels.
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-@@ -61,6 +61,7 @@
-         IRelationalTypeMappingSource typeMappingSource)
-     {
+@@ -65,6 +65,7 @@ internal static class FiniteFloatSql
+         // the value. One of the other float type reaches it behind a conversion, @p::double precision, where that
+         // mapping sits on the conversion and the parameter keeps the plain one (#851).
          if (Plain(elementStoreType, typeMappingSource) is not { } plain
 +         || (Nullable.GetUnderlyingType(operand.Type) ?? operand.Type) != plain.ClrType
-          || Bare(operand) is SqlParameterExpression or SqlConstantExpression
+          || operand is SqlParameterExpression or SqlConstantExpression
           || IsDecided(operand))
              return operand;

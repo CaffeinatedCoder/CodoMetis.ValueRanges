@@ -97,7 +97,7 @@ public sealed class Float64TranslationTests
         var computed = Sql(db => db.Scorecards.Where(s => s.Score.Contains(s.Reading + offset)));
         StringAssert.Contains(
             Normalize(computed),
-            """s."Score" @> CASE WHEN abs(s."Reading" + @offset) >= 'Infinity'::double precision THEN CAST('float8range, float8multirange and double precision[] operands are finite numbers only; got ' || CAST(s."Reading" + @offset AS text) AS double precision) ELSE s."Reading" + @offset END""");
+            """s."Score" @> CASE WHEN abs(s."Reading" + @offset) >= 'Infinity'::double precision THEN concat('float8range, float8multirange and double precision[] operands are finite numbers only; got ', s."Reading" + @offset)::double precision ELSE s."Reading" + @offset END""");
 
         var element = Sql(db => db.Scorecards.Where(s => s.Weights.Contains(s.Reading * 2)));
         StringAssert.Contains(Normalize(element), """s."Weights" @> ARRAY[CASE WHEN abs(s."Reading" * 2.0) >= 'Infinity'::double precision THEN""");

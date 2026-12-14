@@ -5,7 +5,7 @@ Fails: AValueThatArrivesAsAColumnOfAListOrASubquery_Fails_WhereItIsNotFinite: Se
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-@@ -136,7 +136,7 @@
+@@ -149,7 +149,7 @@ internal static class FiniteFloatSql
              if (node is not SqlFunctionExpression { Name: ColumnOperand, Arguments: [var operand] })
                  return base.VisitExtension(node);
  
@@ -13,4 +13,4 @@ diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 +            if (Bare(operand) is ColumnExpression column && (column.Column is not null || Stored(column, [])))
                  return operand;
  
-             // A wrapper's CLR type does not say which float it wraps; the store type of its column does.
+             if (Bare(operand) is PgArrayIndexExpression { Array: var array } && Bare(array) is ColumnExpression arrayColumn && Stored(arrayColumn, []))

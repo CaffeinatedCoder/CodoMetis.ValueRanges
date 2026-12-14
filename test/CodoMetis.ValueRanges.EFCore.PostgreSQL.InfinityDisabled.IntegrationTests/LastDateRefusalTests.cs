@@ -596,6 +596,198 @@ public sealed class LastDateRefusalTests
         Assert.AreEqual(days.Union(DateRange.CreateFinite(Start, new DateOnly(2030, 1, 1), true, true)), written.Doc.Days);
     }
 
+    /// <summary>
+    /// A date range held as text through a value converter is text in SQL: the test of the written value compared
+    /// <c>upper(text)</c> with a date, and copying finite data failed with <c>42883</c> (#850). It is written as it
+    /// is now, and a range held as a <c>daterange</c> through a converter of its own stays tested.
+    /// </summary>
+    [TestMethod]
+    public async Task ARangeHeldAsText_IsWrittenAsItIs_AndOneHeldAsADateRangeThroughAConverterIsTested()
+    {
+        ContainerLifecycle.RequireDatabase();
+        await ConvertedDateContext.EnsureTable();
+        const int id = 65_704;
+        var draft = DateRange.CreateFinite(Start, Start.AddDays(6), true, true);
+        var drafts = DateRangeSet.From([draft, DateRange.CreateFinite(new DateOnly(2030, 1, 1), new DateOnly(2030, 1, 3), true, true)]);
+        var next = DateRange.CreateFinite(Start.AddDays(10), Start.AddDays(12), true, true);
+
+        await using (var seed = new ConvertedDateContext())
+        {
+            await seed.Rows.Where(r => r.Id == id).ExecuteDeleteAsync();
+            seed.Rows.Add(new ConvertedDateRow { Id = id, Draft = draft, Final = DateRange.Empty, Drafts = drafts, Finals = DateRangeSet.Empty, Other = draft, Kept = DateRange.Empty });
+            await seed.SaveChangesAsync();
+        }
+
+        await using var c = new ConvertedDateContext();
+        var rows = c.Rows.Where(r => r.Id == id);
+        Assert.AreEqual(1, await rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Final, r => r.Draft).SetProperty(r => r.Finals, r => r.Drafts).SetProperty(r => r.Kept, r => r.Other)));
+        await using (var read = new ConvertedDateContext())
+        {
+            var written = await read.Rows.AsNoTracking().SingleAsync(r => r.Id == id);
+            Assert.AreEqual(draft, written.Final);
+            Assert.AreEqual(drafts, written.Finals);
+            Assert.AreEqual(draft, written.Kept);
+        }
+
+        Assert.AreEqual(1, await rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Final, r => r.Id == id ? next : r.Draft)));
+        await using (var read = new ConvertedDateContext())
+            Assert.AreEqual(next, (await read.Rows.AsNoTracking().SingleAsync(r => r.Id == id)).Final);
+
+        // Another tool stored a range past the last day: copying it through the daterange converter raises.
+#pragma warning disable EF1002 // A literal, never input.
+        await c.Database.ExecuteSqlRawAsync($"UPDATE last_date_converted SET \"Other\" = daterange('2026-01-01', '10000-01-02') WHERE \"Id\" = {id}");
+#pragma warning restore EF1002
+        var raised = await Assert.ThrowsAsync<PostgresException>(() => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Kept, r => r.Other)), "Kept = Other: ran");
+        Assert.AreEqual(PostgresErrorCodes.InvalidTextRepresentation, raised.SqlState);
+        StringAssert.Contains(raised.MessageText, "cannot reach past the last day");
+    }
+
+    public sealed class ConvertedDateRow
+    {
+        public int Id { get; set; }
+        public DateRange Draft { get; set; } = DateRange.Empty;
+        public DateRange Final { get; set; } = DateRange.Empty;
+        public DateRangeSet Drafts { get; set; } = DateRangeSet.Empty;
+        public DateRangeSet Finals { get; set; } = DateRangeSet.Empty;
+        public DateRange Other { get; set; } = DateRange.Empty;
+        public DateRange Kept { get; set; } = DateRange.Empty;
+    }
+
+    private sealed class ConvertedDateContext : DbContext
+    {
+        public DbSet<ConvertedDateRow> Rows => Set<ConvertedDateRow>();
+
+        private static readonly Lazy<Task> s_table = new(CreateTable);
+
+        public static Task EnsureTable() => s_table.Value;
+
+        private static async Task CreateTable()
+        {
+            await using var context = new ConvertedDateContext();
+            await context.Database.ExecuteSqlRawAsync(
+                "CREATE TABLE IF NOT EXISTS last_date_converted (\"Id\" integer PRIMARY KEY, \"Draft\" text NOT NULL, \"Final\" text NOT NULL, "
+              + "\"Drafts\" text NOT NULL, \"Finals\" text NOT NULL, \"Other\" daterange NOT NULL, \"Kept\" daterange NOT NULL)");
+        }
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+            => optionsBuilder.UseNpgsql(ContainerLifecycle.ConnectionString!, npgsql => npgsql.UseValueRangesNodaTime());
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+            => modelBuilder.Entity<ConvertedDateRow>(row =>
+            {
+                row.ToTable("last_date_converted");
+                row.Property(r => r.Id).ValueGeneratedNever();
+                row.Property(r => r.Draft).HasConversion(v => v.ToString(), v => DateRange.Parse(v, null));
+                row.Property(r => r.Final).HasConversion(v => v.ToString(), v => DateRange.Parse(v, null));
+                row.Property(r => r.Drafts).HasConversion(v => v.ToString(), v => DateRangeSet.Parse(v, null));
+                row.Property(r => r.Finals).HasConversion(v => v.ToString(), v => DateRangeSet.Parse(v, null));
+                row.Property(r => r.Other).HasConversion(v => v, v => v).HasColumnType("daterange");
+                row.Property(r => r.Kept).HasConversion(v => v, v => v).HasColumnType("daterange");
+            });
+    }
+
+    /// <summary>
+    /// A type of the consumer's own that a value converter stores as a <c>daterange</c> is a date range in SQL, so a
+    /// value <c>ExecuteUpdate</c> writes into it is tested for the last day as such. The lookup went by the CLR type
+    /// only (#867).
+    /// </summary>
+    [TestMethod]
+    public async Task AConsumersTypeStoredAsADateRange_IsTestedWhereExecuteUpdateWritesIt()
+    {
+        ContainerLifecycle.RequireDatabase();
+        await CustomDateContext.EnsureTable();
+        const int id = 65_705, other = 65_706;
+        var window = new Window(Start, Start.AddDays(6));
+
+        await using (var seed = new CustomDateContext())
+        {
+            await seed.Rows.Where(r => r.Id == id || r.Id == other).ExecuteDeleteAsync();
+            seed.Rows.Add(new CustomDateRow { Id = id, Span = window, Copy = window, Held = new Stay(window.Range) });
+            seed.Rows.Add(new CustomDateRow { Id = other, Span = window, Copy = window, Held = new Stay(window.Range) });
+            await seed.SaveChangesAsync();
+        }
+
+        await using var c = new CustomDateContext();
+        var rows = c.Rows.Where(r => r.Id == id);
+
+        // A finite copy is written.
+        Assert.AreEqual(1, await rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Copy, r => r.Span)));
+
+        // Another tool stored a range past the last day in the other row: copying it raises.
+#pragma warning disable EF1002 // A literal, never input.
+        await c.Database.ExecuteSqlRawAsync($"UPDATE last_date_custom SET \"Span\" = daterange('2026-01-01', '10000-01-02') WHERE \"Id\" = {other}");
+#pragma warning restore EF1002
+        var raised = await Assert.ThrowsAsync<PostgresException>(
+            () => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Copy, r => c.Rows.Where(o => o.Id == other).Select(o => o.Span).First())),
+            "Copy = the other row's Span: ran");
+        Assert.AreEqual(PostgresErrorCodes.InvalidTextRepresentation, raised.SqlState);
+        StringAssert.Contains(raised.MessageText, "cannot reach past the last day");
+
+        // A parameter of the type that ends on the last day is refused before the statement runs.
+        var last = new Window(Start, DateOnly.MaxValue);
+        var refused = await Assert.ThrowsAsync<Exception>(() => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Copy, r => last)), "Copy = @last: ran");
+        for (var inner = refused; inner is not null; inner = inner.InnerException) refused = inner;
+        StringAssert.Contains(refused.Message, "last day");
+
+        // The same for a type whose converter hands over a DateRange it holds, as in #873's ExecuteUpdate half.
+        var stay = new Stay(DateRange.CreateFinite(Start, DateOnly.MaxValue, true, true));
+        var held = await Assert.ThrowsAsync<Exception>(() => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Held, stay)), "Held = @stay: ran");
+        for (var inner = held; inner is not null; inner = inner.InnerException) held = inner;
+        StringAssert.Contains(held.Message, "last day");
+
+        await using var read = new CustomDateContext();
+        Assert.AreEqual(window, (await read.Rows.AsNoTracking().Where(r => r.Id == id).Select(r => r.Copy).SingleAsync()), "the row changed");
+        Assert.AreEqual(new Stay(window.Range), (await read.Rows.AsNoTracking().Where(r => r.Id == id).Select(r => r.Held).SingleAsync()), "the row changed");
+    }
+
+    public sealed record Window(DateOnly From, DateOnly To)
+    {
+        public DateRange Range => DateRange.CreateFinite(From, To, true, true);
+    }
+
+    public sealed record Stay(DateRange Range);
+
+    public sealed class CustomDateRow
+    {
+        public int Id { get; set; }
+        public Window Span { get; set; } = new(default, default);
+        public Window Copy { get; set; } = new(default, default);
+        public Stay Held { get; set; } = new(DateRange.Empty);
+    }
+
+    private sealed class CustomDateContext : DbContext
+    {
+        public DbSet<CustomDateRow> Rows => Set<CustomDateRow>();
+
+        private static readonly Lazy<Task> s_table = new(CreateTable);
+
+        public static Task EnsureTable() => s_table.Value;
+
+        private static async Task CreateTable()
+        {
+            await using var context = new CustomDateContext();
+            await context.Database.ExecuteSqlRawAsync(
+                "CREATE TABLE IF NOT EXISTS last_date_custom (\"Id\" integer PRIMARY KEY, \"Span\" daterange NOT NULL, \"Copy\" daterange NOT NULL, \"Held\" daterange NOT NULL)");
+        }
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+            => optionsBuilder.UseNpgsql(ContainerLifecycle.ConnectionString!, npgsql => npgsql.UseValueRangesNodaTime());
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+            => modelBuilder.Entity<CustomDateRow>(row =>
+            {
+                row.ToTable("last_date_custom");
+                row.Property(r => r.Id).ValueGeneratedNever();
+                foreach (var window in new System.Linq.Expressions.Expression<Func<CustomDateRow, Window>>[] { r => r.Span, r => r.Copy })
+                    row.Property(window)
+                       .HasConversion(
+                           v => DateRange.CreateFinite(v.From, v.To, true, true),
+                           v => new Window(((DateRange.Finite)v).Start, ((DateRange.Finite)v).End))
+                       .HasColumnType("daterange");
+                row.Property(r => r.Held).HasConversion(s => s.Range, r => new Stay(r)).HasColumnType("daterange");
+            });
+    }
+
     private static async Task<LastDateRow> SeedBuilt(int id)
     {
         var row = new LastDateRow
