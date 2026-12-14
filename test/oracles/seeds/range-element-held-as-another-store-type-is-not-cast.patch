@@ -1,0 +1,16 @@
+Seed: an element operand is handed to a range operator or factory as its column holds it, so a domain over the element type, numeric or text reaches float8range @>, float4range @>, float8range(…) or daterange(…), which PostgreSQL does not coerce, and a query over finite data fails with 42883
+Oracles: ElementStoreTypeParityTests
+Fails: AnElementStoredUnderAnotherStoreType_AnswersAsMemoryDoes: Score.Contains(AsDomain): 42883
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs
+@@ -987,7 +987,7 @@ internal sealed class ValueRangesMethodCallTranslator(
+             sqlExpressionFactory.ApplyTypeMapping(Unwrap(expression), ElementMapping(definition)),
+             definition.ElementStoreType, sqlExpressionFactory, typeMappingSource);
+ 
+-        return NeedsExplicitCast(mapped, definition) || HeldAsAnotherStoreType(mapped, definition)
++        return NeedsExplicitCast(mapped, definition) || HeldAsAnotherStoreType(mapped, definition) && false
+                    ? sqlExpressionFactory.Convert(mapped, definition.ElementClrType, ElementMapping(definition))
+                    : mapped;
+     }
