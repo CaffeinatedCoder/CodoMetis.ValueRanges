@@ -166,6 +166,90 @@ public sealed class StringSetCollationIntegrationTests
     }
 
     /// <summary>
+    /// A column of a table-valued function takes its arguments' collation when the function returns a scalar, and
+    /// its type's default when it returns a row (#854). Which one a function mapped with <c>HasDbFunction</c> returns
+    /// is not in the model, whose columns are what the entity maps, so a string set compared with any such column is
+    /// refused when an argument is collated, and <c>EF.Functions.Collate(column, "C")</c> runs it as memory does.
+    /// Each case asserts beside it the collation PostgreSQL gives the column.
+    /// </summary>
+    [TestMethod]
+    public async Task AValueReadFromATableValuedFunction_IsRejected_WhenAnArgumentIsCollated_AndRunsUnderC()
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await CompositionDatabase.Create("collation_function");
+        var stored = StringSet.From("A", "b");
+
+        await using (var seed = new FunctionsContext(connectionString))
+        {
+            await seed.Database.EnsureCreatedAsync();
+            await seed.Database.ExecuteSqlRawAsync(
+                """
+                CREATE FUNCTION names_of(owner text) RETURNS TABLE("Name" text, "Position" int) LANGUAGE sql AS $$ SELECT owner, 1 $$;
+                CREATE FUNCTION name_of(owner text) RETURNS TABLE("Name" text) LANGUAGE sql AS $$ SELECT owner $$;
+                """);
+            seed.Rows.Add(new FunctionRow { Id = 1, Members = stored, Owner = "a", OwnerNames = ["a"] });
+            await seed.SaveChangesAsync();
+        }
+
+        await using (var context = new FunctionsContext(connectionString))
+        {
+            // The collation PostgreSQL gives the function's column, for the row seeded above.
+            async Task<string> CollationOf(FormattableString query) => await context.Database.SqlQuery<string>(query).SingleAsync();
+
+            async Task Rejected(Func<Task> query, string what)
+            {
+                var e = await Assert.ThrowsExactlyAsync<InvalidOperationException>(query, what);
+                StringAssert.Contains(e.Message, "'case_insensitive'", what);
+            }
+
+            // RETURNS TABLE with two columns: the server gives "Name" the default collation, but the model cannot
+            // say so, so the comparison is refused; collated "C" it answers as memory does.
+            Assert.AreEqual("\"default\"", await CollationOf($"""SELECT pg_collation_for(f."Name")::text AS "Value" FROM "Rows" r, names_of(r."Owner") f"""), "names_of's column");
+            await Rejected(() => context.Rows.CountAsync(r => context.NamesOf(r.Owner).Any(n => r.Members.Contains(n.Name))), "NamesOf(Owner).Any(Contains)");
+            Assert.AreEqual(new[] { "a" }.Count(stored.Contains),
+                            await context.Rows.CountAsync(r => context.NamesOf(r.Owner).Any(n => r.Members.Contains(EF.Functions.Collate(n.Name, "C")))),
+                            "NamesOf(Owner).Any(Contains(Collate(Name, \"C\")))");
+
+            // RETURNS TABLE with one column, mapped to an entity with a second property the function lacks: the
+            // server gives "Name" the argument's collation, which compares "a" with "A" as equal.
+            Assert.AreEqual("case_insensitive", await CollationOf($"""SELECT pg_collation_for(f."Name")::text AS "Value" FROM "Rows" r, name_of(r."Owner") f"""), "name_of's column");
+            await Rejected(() => context.Rows.CountAsync(r => context.NameOf(r.Owner).Any(n => r.Members.Contains(n.Name))), "NameOf(Owner).Any(Contains)");
+            Assert.AreEqual(new[] { "a" }.Count(stored.Contains),
+                            await context.Rows.CountAsync(r => context.NameOf(r.Owner).Any(n => r.Members.Contains(EF.Functions.Collate(n.Name, "C")))),
+                            "NameOf(Owner).Any(Contains(Collate(Name, \"C\")))");
+
+            // PostgreSQL's own unnest over a collated array: its column takes the argument's collation.
+            Assert.AreEqual("case_insensitive", await CollationOf($"""SELECT pg_collation_for(u)::text AS "Value" FROM "Rows" r, unnest(r."OwnerNames") u"""), "unnest's column");
+            await Rejected(() => context.Rows.CountAsync(r => context.Unnest(r.OwnerNames).Any(n => r.Members.Contains(n.Value))),
+                           "Unnest(OwnerNames).Any(Contains)");
+            StringAssert.Contains(context.Rows.Where(r => context.Unnest(r.OwnerNames).Any(n => n.Value == "a")).ToQueryString(),
+                                  """FROM unnest(r."OwnerNames") AS u""", "the mapped unnest is PostgreSQL's");
+
+            // The same filter decides an ExecuteDelete and an ExecuteUpdate, on the table, a table joined to it and a
+            // subquery joined to it (#849's statement forms).
+            foreach (var (form, rows) in new (string, IQueryable<FunctionRow>)[]
+                     {
+                         ("the table", context.Rows.Where(r => context.NamesOf(r.Owner).Any(n => r.Members.Contains(n.Name)))),
+                         ("a table joined to it", context.Rows.Join(context.Rows, r => r.Id, s => s.Id, (r, s) => new { R = r, S = s })
+                                                         .Where(x => context.NamesOf(x.S.Owner).Any(n => x.S.Members.Contains(n.Name)))
+                                                         .Select(x => x.R)),
+                         ("a subquery joined to it", context.Rows.Join(context.Rows.Where(s => context.NamesOf(s.Owner).Any(n => s.Members.Contains(n.Name))),
+                                                                       r => r.Id, s => s.Id, (r, s) => r))
+                     })
+            {
+                await Rejected(() => rows.ExecuteDeleteAsync(), $"ExecuteDelete from {form}");
+                await Rejected(() => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Owner, "z")), $"ExecuteUpdate from {form}");
+            }
+        }
+
+        await using (var reread = new FunctionsContext(connectionString))
+            Assert.AreEqual("a", (await reread.Rows.SingleAsync()).Owner, "each statement was rejected, so the row is there and unchanged");
+
+        await using var connection = new NpgsqlConnection(connectionString);
+        NpgsqlConnection.ClearPool(connection);
+    }
+
+    /// <summary>
     /// The read-optimized model a query runs on keeps no collation, so the convention names a collated column's on its
     /// property; a compiled model carries that annotation too, or the guard would see no collation at all.
     /// </summary>
@@ -213,6 +297,73 @@ public sealed class StringSetCollationIntegrationTests
             modelBuilder.Entity<MemberGroup>().Property(g => g.Id).ValueGeneratedNever();
             modelBuilder.Entity<MemberGroup>().Property(g => g.Owner).UseCollation("case_insensitive");
             modelBuilder.Entity<MemberGroup>().Property(g => g.Login).UseCollation("C");
+        }
+    }
+
+    public sealed class FunctionRow
+    {
+        public int Id { get; set; }
+
+        public StringSet Members { get; set; } = StringSet.Empty;
+
+        /// <summary>Case-insensitive.</summary>
+        public string Owner { get; set; } = "";
+
+        /// <summary>Case-insensitive.</summary>
+        public string[] OwnerNames { get; set; } = [];
+    }
+
+    /// <summary>A row of <c>names_of</c>, which returns two columns.</summary>
+    public sealed class OwnerName
+    {
+        public string Name { get; set; } = "";
+
+        public int Position { get; set; }
+    }
+
+    /// <summary>A row of <c>name_of</c>, which returns one column: <see cref="Extra"/> is a column it lacks, which no query reads.</summary>
+    public sealed class SingleName
+    {
+        public string Name { get; set; } = "";
+
+        public string? Extra { get; set; }
+    }
+
+    /// <summary>
+    /// A row of PostgreSQL's own <c>unnest</c>, whose one column is named after the table alias, <c>u</c>, the one
+    /// EF Core gives it.
+    /// </summary>
+    public sealed class UnnestedName
+    {
+        public string Value { get; set; } = "";
+    }
+
+    private sealed class FunctionsContext(string connectionString) : DbContext
+    {
+        public DbSet<FunctionRow> Rows => Set<FunctionRow>();
+
+        public IQueryable<OwnerName> NamesOf(string owner) => FromExpression(() => NamesOf(owner));
+
+        public IQueryable<SingleName> NameOf(string owner) => FromExpression(() => NameOf(owner));
+
+        public IQueryable<UnnestedName> Unnest(string[] names) => FromExpression(() => Unnest(names));
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+            => CompositionDatabase.Configure(optionsBuilder, connectionString);
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.HasCollation("case_insensitive", locale: "und-u-ks-level2", provider: "icu", deterministic: false);
+            modelBuilder.Entity<FunctionRow>().ToTable("Rows").Property(r => r.Id).ValueGeneratedNever();
+            modelBuilder.Entity<FunctionRow>().Property(r => r.Owner).UseCollation("case_insensitive");
+            modelBuilder.Entity<FunctionRow>().Property(r => r.OwnerNames).UseCollation("case_insensitive");
+
+            modelBuilder.Entity<OwnerName>().HasNoKey().ToTable((string?)null);
+            modelBuilder.Entity<SingleName>().HasNoKey().ToTable((string?)null);
+            modelBuilder.Entity<UnnestedName>().HasNoKey().ToTable((string?)null).Property(n => n.Value).HasColumnName("u");
+            modelBuilder.HasDbFunction(typeof(FunctionsContext).GetMethod(nameof(NamesOf))!).HasName("names_of");
+            modelBuilder.HasDbFunction(typeof(FunctionsContext).GetMethod(nameof(NameOf))!).HasName("name_of");
+            modelBuilder.HasDbFunction(typeof(FunctionsContext).GetMethod(nameof(Unnest))!).HasName("unnest");
         }
     }
 

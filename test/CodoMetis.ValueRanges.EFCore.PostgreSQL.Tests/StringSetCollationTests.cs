@@ -165,6 +165,61 @@ public sealed class StringSetCollationTests
                               """FROM (VALUES (p."Owner" COLLATE "C")) AS v("Value")""");
     }
 
+    [TestMethod]
+    public void AValueReadFromATableValuedFunction_TakesItsArgumentsCollation()
+    {
+        // PostgreSQL gives a function's column its arguments' collation when it returns a scalar, and its type's
+        // default when it returns a row. The model holds neither, only the columns the entity maps, so a mapped
+        // function's column takes its arguments' collation whatever it returns (#854, measured in
+        // StringSetCollationIntegrationTests).
+        using var context = new CollationContext(model =>
+        {
+            model.Entity<Post>().Property(p => p.Owner).UseCollation("case_insensitive");
+            model.Entity<Post>().Property(p => p.OwnerNames).UseCollation("case_insensitive");
+            model.Entity<OwnerName>().HasNoKey().ToTable((string?)null);
+            model.Entity<SingleName>().HasNoKey().ToTable((string?)null);
+            model.Entity<UnnestedName>().HasNoKey().ToTable((string?)null).Property(n => n.Value).HasColumnName("u");
+            model.HasDbFunction(typeof(CollationContext).GetMethod(nameof(CollationContext.NamesOf))!).HasName("names_of");
+            model.HasDbFunction(typeof(CollationContext).GetMethod(nameof(CollationContext.NameOf))!).HasName("name_of");
+            model.HasDbFunction(typeof(CollationContext).GetMethod(nameof(CollationContext.Unnest))!).HasName("unnest");
+        });
+
+        foreach (var (what, query) in new (string, Func<IQueryable<Post>>)[]
+                 {
+                     ("two columns", () => context.Posts.Where(p => context.NamesOf(p.Owner).Any(n => p.Tags.Contains(n.Name)))),
+                     ("one column, two mapped", () => context.Posts.Where(p => context.NameOf(p.Owner).Any(n => p.Tags.Contains(n.Name)))),
+                     ("unnest", () => context.Posts.Where(p => context.Unnest(p.OwnerNames).Any(n => p.Tags.Contains(n.Value))))
+                 })
+        {
+            var e = Assert.ThrowsExactly<InvalidOperationException>(() => query().ToQueryString(), what);
+            StringAssert.Contains(e.Message, "'case_insensitive'", what);
+        }
+
+        static string Sql(IQueryable<Post> query) => string.Join(' ', query.ToQueryString().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
+        StringAssert.Contains(Sql(context.Posts.Where(p => context.NamesOf(p.Owner).Any(n => p.Tags.Contains(EF.Functions.Collate(n.Name, "C"))))),
+                              """FROM names_of(p."Owner") AS n WHERE p."Tags" @> ARRAY[n."Name" COLLATE "C"]::text[]""");
+    }
+
+    public sealed class OwnerName
+    {
+        public string Name { get; set; } = "";
+
+        public int Position { get; set; }
+    }
+
+    public sealed class SingleName
+    {
+        public string Name { get; set; } = "";
+
+        public string? Extra { get; set; }
+    }
+
+    public sealed class UnnestedName
+    {
+        public string Value { get; set; } = "";
+    }
+
     public sealed class Post
     {
         public int Id { get; set; }
@@ -194,6 +249,12 @@ public sealed class StringSetCollationTests
     private sealed class CollationContext(Action<ModelBuilder> configure) : DbContext
     {
         public DbSet<Post> Posts => Set<Post>();
+
+        public IQueryable<OwnerName> NamesOf(string owner) => FromExpression(() => NamesOf(owner));
+
+        public IQueryable<SingleName> NameOf(string owner) => FromExpression(() => NameOf(owner));
+
+        public IQueryable<UnnestedName> Unnest(string[] names) => FromExpression(() => Unnest(names));
 
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
             => optionsBuilder.UseNpgsql("Host=localhost;Database=valueranges_tests;Username=postgres", npgsql => npgsql.UseValueRanges())
