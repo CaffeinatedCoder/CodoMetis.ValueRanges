@@ -102,6 +102,64 @@ public sealed class StringSetCollationIntegrationTests
     }
 
     /// <summary>
+    /// A value read from a list written in the query takes its collation with it (#829). The guard learned the
+    /// collation of a derived table's columns and not of a <c>VALUES</c> list's, so
+    /// <c>new[] { g.Owner }.Any(n =&gt; g.Members.Contains(n))</c> ran and answered as the case-insensitive collation
+    /// compares, <c>true</c> for <c>{A, b}</c> and <c>"a"</c>, where memory answers <c>false</c>.
+    /// </summary>
+    [TestMethod]
+    public async Task AnElementReadFromAListOfCollatedValues_IsRejected_AndAListOfByteOrderValuesAnswersAsMemoryDoes()
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await CompositionDatabase.Create("collation_list");
+        var stored = StringSet.From("A", "b");
+
+        await using (var seed = new MembersContext(connectionString))
+        {
+            await seed.Database.EnsureCreatedAsync();
+            seed.Groups.Add(new MemberGroup { Id = 1, Members = stored, Owner = "a", Login = "a" });
+            await seed.SaveChangesAsync();
+        }
+
+        await using (var context = new MembersContext(connectionString))
+        {
+            async Task Rejected(Func<Task> query, string what)
+            {
+                var e = await Assert.ThrowsExactlyAsync<InvalidOperationException>(query, what);
+                StringAssert.Contains(e.Message, "'case_insensitive'", what);
+            }
+
+            await Rejected(() => context.Groups.AnyAsync(g => new[] { g.Owner }.Any(n => g.Members.Contains(n))), "one Owner, Any(Contains)");
+            await Rejected(() => context.Groups.AnyAsync(g => new[] { g.Owner, g.Login }.Any(n => g.Members.Contains(n))), "Owner and Login, Any(Contains)");
+            await Rejected(() => context.Groups.AnyAsync(g => new[] { g.Login, g.Owner + "x" }.Any(n => g.Members.Contains(n))), "Login and Owner + x, Any(Contains)");
+            await Rejected(() => context.Groups.AnyAsync(g => new[] { g.Owner, "q" }.All(n => !g.Members.Contains(n))), "All(!Contains)");
+            await Rejected(() => context.Groups.AnyAsync(g => new[] { g.Owner, "q" }.Count(n => g.Members.Contains(n)) > 0), "Count(Contains)");
+            await Rejected(() => context.Groups.AnyAsync(g => new[] { g.Owner, "q" }.Any(n => g.Members.Remove(n).Count == 1)), "Any(Remove.Count)");
+            await Rejected(() => context.Groups.AnyAsync(g => new[] { g.Owner, "q" }.Any(n => g.Members.Add(n).Count == 2)), "Any(Add.Count)");
+
+            // The same lists of values that compare bytes answer as memory does: a column collated "C", a constant,
+            // a captured list, and a collated value given "C" in the list.
+            var names = new[] { "a", "A" };
+            Assert.AreEqual(new[] { "a" }.Any(stored.Contains),
+                            await context.Groups.AnyAsync(g => new[] { g.Login }.Any(n => g.Members.Contains(n))), "one Login");
+            Assert.AreEqual(new[] { "a", "q" }.Any(stored.Contains),
+                            await context.Groups.AnyAsync(g => new[] { g.Login, "q" }.Any(n => g.Members.Contains(n))), "Login and a constant");
+            Assert.AreEqual(new[] { "a", "A" }.Any(stored.Contains),
+                            await context.Groups.AnyAsync(g => new[] { g.Login, "A" }.Any(n => g.Members.Contains(n))), "Login and A");
+            Assert.AreEqual(names.Any(stored.Contains), await context.Groups.AnyAsync(g => names.Any(n => g.Members.Contains(n))), "a captured list");
+            Assert.AreEqual(new[] { "a" }.Any(stored.Contains),
+                            await context.Groups.AnyAsync(g => new[] { EF.Functions.Collate(g.Owner, "C") }.Any(n => g.Members.Contains(n))),
+                            "Owner collated C in the list");
+            // A captured list compared with the collated column itself, and then with the set: the list's value
+            // has the default collation, and the comparison with Owner is not the set's.
+            Assert.IsFalse(await context.Groups.AnyAsync(g => names.Any(n => n == g.Login && g.Members.Contains(n))), "a captured value that equals Login");
+        }
+
+        await using var connection = new NpgsqlConnection(connectionString);
+        NpgsqlConnection.ClearPool(connection);
+    }
+
+    /// <summary>
     /// The read-optimized model a query runs on keeps no collation, so the convention names a collated column's on its
     /// property; a compiled model carries that annotation too, or the guard would see no collation at all.
     /// </summary>

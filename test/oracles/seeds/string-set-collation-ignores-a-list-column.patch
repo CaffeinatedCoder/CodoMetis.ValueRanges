@@ -1,0 +1,17 @@
+Seed: the collation of a VALUES column is not read, so a string set compared with a collated value from a list written in the query runs under that collation
+Oracles: StringSetCollationTests
+Fails: AnElementReadFromAList_TakesItsCollationWithIt: a list of one: no exception
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+index 1db43a2a..f495337e 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+@@ -272,7 +272,7 @@ internal static class ValueSetSqlGuard
+                     if (values is { Alias: { } alias, RowValues: { } rows })
+                         for (var i = 0; i < values.ColumnNames.Count; i++)
+                             if (Collation(rows.Where(row => i < row.Values.Count).Select(row => row.Values[i])) is { } collation)
+-                                _collatedColumns[(alias, values.ColumnNames[i])] = collation;
++                                _ = collation;
+                     break;
+ 
+                 default:

@@ -190,6 +190,12 @@ internal static class ValueSetSqlGuard
         /// <summary>Subquery and set-operation columns that project a collated string, by table alias and column name.</summary>
         private readonly Dictionary<(string Table, string Column), (string Name, bool Explicit)> _collatedColumns = [];
 
+        /// <summary>
+        /// The collation every text column of a row source takes from the source's own text inputs, by alias: a
+        /// table-valued function's result is collated as its arguments are, as a scalar function's is (#829).
+        /// </summary>
+        private readonly Dictionary<string, (string Name, bool Explicit)> _collatedSources = [];
+
         public void Root(Expression expression)
         {
             switch (expression)
@@ -258,9 +264,25 @@ internal static class ValueSetSqlGuard
                 case TableExpression or FromSqlExpression:
                     break;
 
-                default:
-                    // Table-valued functions (unnest, …), VALUES and provider-specific sources.
+                // A list written in the query, new[] { g.Owner, g.Login }: each column takes its collation from the
+                // rows' expressions, as a derived table's does from its projection (#829). A list sent as one
+                // parameter has no rows to read, and a parameter has the default collation.
+                case ValuesExpression values:
                     foreach (var child in ChildCollector.Of(table)) Visit(child);
+                    if (values is { Alias: { } alias, RowValues: { } rows })
+                        for (var i = 0; i < values.ColumnNames.Count; i++)
+                            if (Collation(rows.Where(row => i < row.Values.Count).Select(row => row.Values[i])) is { } collation)
+                                _collatedColumns[(alias, values.ColumnNames[i])] = collation;
+                    break;
+
+                default:
+                    // Table-valued functions and provider-specific sources: their text columns take the collation
+                    // of their text inputs, unnest(array) and string_to_table(g."Owner", ','), and the default where
+                    // they have none, jsonb_array_elements_text(document).
+                    var inputs = ChildCollector.Of(table).ToList();
+                    foreach (var child in inputs) Visit(child);
+                    if (table.Alias is { } source && Collation(inputs.OfType<SqlExpression>().Where(Collatable)) is { } taken)
+                        _collatedSources[source] = taken;
                     break;
             }
         }
@@ -420,6 +442,7 @@ internal static class ValueSetSqlGuard
 
             return mapped is not null ? (mapped, false)
                  : _collatedColumns.TryGetValue((column.TableAlias, column.Name), out var derived) ? derived
+                 : Collatable(column) && _collatedSources.TryGetValue(column.TableAlias, out var source) ? source
                  : null;
         }
 
