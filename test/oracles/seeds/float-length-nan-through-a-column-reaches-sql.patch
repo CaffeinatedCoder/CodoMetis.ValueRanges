@@ -1,0 +1,16 @@
+Seed: a column is not followed to what its table computes it from, so a NaN that arrives through a list, a subquery or a grouping key reaches SQL
+Oracles: FloatLengthParityTests
+Fails: FloatLength_ComparedWithANaNThroughAColumn_IsRefused: values.Any(v => Ratio.Length < v): a NaN was not refused
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
+@@ -235,7 +235,7 @@ internal static class FloatLengthWidening
+                     sources.Constants.Add(constant);
+                     return node;
+                 case ColumnExpression column:
+-                    sources.Add(finder.SourcesOf(column));
++                    if (finder.Parameters.Count < 0) sources.Add(finder.SourcesOf(column));
+                     return node;
+                 case ScalarSubqueryExpression { Subquery: var subquery }:
+                     foreach (var projection in subquery.Projection) Visit(projection.Expression);

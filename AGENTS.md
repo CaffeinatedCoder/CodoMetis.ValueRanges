@@ -107,7 +107,14 @@ the work, and close it from the PR (`Closes #n`).
 - **Epics:** a release is an `epic` issue with a milestone of the same version (`9.1.0`). Its work
   is attached as native sub-issues and carries the same milestone. A theme that spans releases is
   an `epic` without a milestone; a finding it produces belongs to the release epic it ships in
-- **Roadmap:** the pinned `roadmap` issue (#34) holds every epic as a sub-issue
+- **A release shipped as previews** nests its epics, because GitHub allows 100 sub-issues per
+  parent and 11.0.0 reached that (#147): the release epic holds one epic per preview
+  (`Epic: 11.0.0-preview.2`) and one for the work between the last preview and the tag
+  (`Epic: 11.0.0 pre-tag gate`), and no other issue. All of them carry the release's milestone. An
+  issue goes under the epic of the first preview tag that contains its closing commit; open work
+  goes under the epic of the version `main` is on
+- **Roadmap:** the pinned `roadmap` issue (#34) holds every release and theme epic as a sub-issue;
+  a preview epic is under its release
 - **Discussions** (Q&A and Ideas) explore questions and directions and never hold state. An
   accepted idea becomes an issue, the discussion links it, and status lives on the issue and its
   epic only (CONTRIBUTING.md#questions-and-ideas)

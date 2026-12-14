@@ -537,6 +537,8 @@ internal sealed class ValueRangesMemberTranslator(
             ],
             sqlExpressionFactory.Subtract(upper, lower, length));
 
+        // Typed as the length, so a float4range is measured in real. FloatLengthWidening types the constants of a
+        // comparison too, the two in the overflow guard among them: the guard is wrong only without both (#815).
         SqlExpression Number(T value) => sqlExpressionFactory.Constant(value, type, length);
 
         // greatest(bound, 1) or least(bound, -1): NULL only where the bound is, which it ignores.

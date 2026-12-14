@@ -3,15 +3,14 @@ Oracles: FloatLengthParityTests
 Fails: FloatLength_ComparedWithANaNChosenPerRow_IsRefused_WherePostgresMatchesEveryRow: Score.Length < Math.Abs(@nan * Id): ran
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
-index f88062a..f7b39e3 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
-@@ -147,6 +147,8 @@ internal static class FloatLengthWidening
-                     return parameter;
-                 case SqlConstantExpression constant when guard.Refusing(constant, length) is { } mapping:
-                     return constant.ApplyTypeMapping(mapping);
+@@ -234,6 +234,8 @@ internal static class FloatLengthWidening
+                 case SqlConstantExpression constant:
+                     sources.Constants.Add(constant);
+                     return node;
 +                case SqlFunctionExpression { Name: not ("COALESCE" or "GREATEST" or "LEAST") }:
 +                    return node;
-                 default:
-                     return base.VisitExtension(node);
-             }
+                 case ColumnExpression column:
+                     sources.Add(finder.SourcesOf(column));
+                     return node;
