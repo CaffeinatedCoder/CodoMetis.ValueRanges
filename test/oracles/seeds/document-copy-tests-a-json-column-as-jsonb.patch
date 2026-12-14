@@ -5,7 +5,7 @@ Fails: ExecuteUpdate_ThatCopiesAFiniteDocumentOrPart_Runs_AndTheRowLoadsAsTheCop
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
-@@ -116,7 +116,7 @@ internal static class JsonDocumentCopy
+@@ -118,7 +118,7 @@ internal static class JsonDocumentCopy
          var (document, serialize) = value.TypeMapping?.StoreType switch
          {
              "jsonb" => (value, "to_jsonb"),

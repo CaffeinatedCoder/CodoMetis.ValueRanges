@@ -5,13 +5,13 @@ Fails: ExecuteUpdate_ThatCopiesADocumentOrPartWithOneElementNotFinite_Fails_Nami
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-@@ -313,7 +313,8 @@ internal static class FiniteFloatSql
+@@ -314,7 +314,8 @@ internal static class FiniteFloatSql
          {
-             SqlParameterExpression or SqlConstantExpression => null,
-             SqlFunctionExpression { Name: "jsonb_set" }     => null,
--            _                                               => Documented(target, [], visited, sql, typeMappingSource)
-+            ColumnExpression                                => Documented(target, [], visited, sql, typeMappingSource),
-+            _                                               => null
+             SqlParameterExpression or SqlConstantExpression                => null,
+             SqlFunctionExpression { Name: "jsonb_set" or "jsonb_set_lax" } => null,
+-            _                                                              => Documented(target, [], visited, sql, typeMappingSource)
++            ColumnExpression                                               => Documented(target, [], visited, sql, typeMappingSource),
++            _                                                              => null
          };
  
      /// <summary>

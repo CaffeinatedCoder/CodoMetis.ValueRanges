@@ -5,7 +5,7 @@ Fails: ExecuteUpdate_ThatCopiesADocumentOrPartWithOneElementNotFinite_Fails_Nami
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-@@ -363,7 +363,7 @@ internal static class FiniteFloatSql
+@@ -364,7 +364,7 @@ internal static class FiniteFloatSql
      /// <summary>Whether <paramref name="type"/> is a float range, range set or set.</summary>
      private static bool FloatFamily(Type type, IRelationalTypeMappingSource typeMappingSource)
          => RangeTypeRegistry.TryGetByClrType(type, out var ranges, out _) && Plain(ranges.ElementStoreType, typeMappingSource) is not null

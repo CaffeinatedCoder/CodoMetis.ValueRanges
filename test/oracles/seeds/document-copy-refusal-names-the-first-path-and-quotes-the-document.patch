@@ -5,7 +5,7 @@ Fails: ExecuteUpdate_ThatCopiesADocumentOrPartWithOneElementNotFinite_Fails_Nami
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
-@@ -134,7 +134,7 @@ internal static class JsonDocumentCopy
+@@ -136,7 +136,7 @@ internal static class JsonDocumentCopy
                  nullable: true, argumentsPropagateNullability: [true, false], typeof(string), null);
              var message = new SqlFunctionExpression(
                  "concat",

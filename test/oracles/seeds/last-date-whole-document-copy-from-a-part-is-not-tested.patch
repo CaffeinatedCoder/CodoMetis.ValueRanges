@@ -5,13 +5,13 @@ Fails: ExecuteUpdate_ThatCopiesADocumentOrPartWithOneRangePastTheLastDay_Fails_N
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-@@ -92,7 +92,8 @@ internal static class LastDateUpdateRefusal
+@@ -93,7 +93,8 @@ internal static class LastDateUpdateRefusal
          {
-             SqlParameterExpression or SqlConstantExpression => null,
-             SqlFunctionExpression { Name: "jsonb_set" }     => null,
--            _                                               => Documented(target, [], visited)
-+            ColumnExpression                                => Documented(target, [], visited),
-+            _                                               => null
+             SqlParameterExpression or SqlConstantExpression                => null,
+             SqlFunctionExpression { Name: "jsonb_set" or "jsonb_set_lax" } => null,
+-            _                                                              => Documented(target, [], visited)
++            ColumnExpression                                               => Documented(target, [], visited),
++            _                                                              => null
          };
  
      /// <summary>
