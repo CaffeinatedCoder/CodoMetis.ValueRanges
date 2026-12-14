@@ -191,6 +191,8 @@ public sealed class FiniteFloatOperandParityTests
     public async Task ExecuteUpdate_ThatWouldStoreAValueThatIsNotFinite_Fails_AndEveryRowStillLoads()
     {
         ContainerLifecycle.RequireServer();
+        // One database for every statement: each must fail, so the rows stay as seeded.
+        var connectionString = await Seed("finite_float_update");
 
         foreach (var value in NotFinite)
         {
@@ -217,14 +219,20 @@ public sealed class FiniteFloatOperandParityTests
                           c => c.Rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Weights, r => r.Weights.Add(p))))
                      })
             {
-                var connectionString = await Seed("finite_float_update");
                 await using var context = new FiniteContext(connectionString);
 
                 var error = await Assert.ThrowsAsync<Exception>(() => update(context), $"{name}, value {value}: the statement ran");
                 StringAssert.Contains(Root(error).Message, "finite numbers only", $"{name}, value {value}");
 
                 await using var reread = new FiniteContext(connectionString);
-                Assert.AreEqual(4, (await reread.Rows.AsNoTracking().ToListAsync()).Count, $"{name}, value {value}: the rows no longer load");
+                var rows = await reread.Rows.AsNoTracking().OrderBy(r => r.Id).ToListAsync();
+                Assert.AreEqual(4, rows.Count, $"{name}, value {value}: the rows no longer load");
+                foreach (var (row, seeded) in rows.Zip(Rows()))
+                {
+                    Assert.AreEqual(seeded.Score, row.Score, $"{name}, value {value}: row {row.Id} changed");
+                    Assert.AreEqual(seeded.Weights, row.Weights, $"{name}, value {value}: row {row.Id} changed");
+                    Assert.AreEqual(seeded.Bands, row.Bands, $"{name}, value {value}: row {row.Id} changed");
+                }
             }
         }
     }
