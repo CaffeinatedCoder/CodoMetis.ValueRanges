@@ -336,6 +336,132 @@ public sealed class FiniteFloatOperandParityTests
         }
     }
 
+    /// <summary>
+    /// A float range or range set a setter builds from a bare column and writes into a JSON document. The column
+    /// holds what the table stores, a <c>NaN</c> or an infinity here, so nothing tested the operand; <c>to_jsonb</c>
+    /// put it into the document, and the row never loaded again. The value is tested before it is serialized.
+    /// </summary>
+    /// <remarks>
+    /// With the server version unset and with <c>SetPostgresVersion(16, 0)</c>: the provider writes the setter as
+    /// <c>jsonb_set</c>, as <c>jsonb_set_lax</c>, or with <c>COALESCE(…, 'null'::jsonb)</c> around the value, by its
+    /// own version and that setting (#303).
+    /// </remarks>
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task ExecuteUpdate_ThatWouldPutAValueThatIsNotFiniteIntoAJsonDocument_Fails_AndEveryRowStillLoads(bool serverVersionSet)
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await CompositionDatabase.Create("finite_float_json");
+        DocumentRow[] seeded =
+        [
+            Document(1, double.NaN), Document(2, double.PositiveInfinity), Document(3, double.NegativeInfinity), Document(4, 2.5), Document(5, -7)
+        ];
+        await using (var seed = new DocumentContext(connectionString, serverVersionSet))
+        {
+            await seed.Database.EnsureCreatedAsync();
+            seed.Rows.AddRange(seeded);
+            await seed.SaveChangesAsync();
+        }
+
+        await using var context = new DocumentContext(connectionString, serverVersionSet);
+        foreach (var id in new[] { 1, 2, 3 })
+        {
+            var rows = context.Rows.Where(r => r.Id == id);
+            foreach (var (name, update) in new (string, Func<Task<int>>)[]
+                     {
+                         ("Doc.Score = CreateUnboundedStart(Plain)",
+                          () => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Doc.Score, r => Float64Range.CreateUnboundedStart(r.Plain, true)))),
+                         ("Doc.Score = CreateUnboundedEnd(Plain)",
+                          () => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Doc.Score, r => Float64Range.CreateUnboundedEnd(r.Plain)))),
+                         ("Doc.Bands = Bands.Union(CreateUnboundedStart(Plain))",
+                          () => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Doc.Bands, r => r.Bands.Union(Float64Range.CreateUnboundedStart(r.Plain, true))))),
+                         ("Doc.Score = Id > 0 ? CreateUnboundedStart(Plain) : Score",
+                          () => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Doc.Score, r => r.Id > 0 ? Float64Range.CreateUnboundedStart(r.Plain, true) : r.Score)))
+                     })
+            {
+                var raised = await Assert.ThrowsAsync<PostgresException>(update, $"{name}, row {id}: the statement ran");
+                StringAssert.Contains(raised.MessageText, "finite numbers only", $"{name}, row {id}");
+            }
+        }
+
+        // The same statements over the rows that hold a number are written, and load as memory builds them.
+        var finite = context.Rows.Where(r => r.Id > 3);
+        Assert.AreEqual(2, await finite.ExecuteUpdateAsync(s => s
+            .SetProperty(r => r.Doc.Score, r => Float64Range.CreateUnboundedStart(r.Plain, true))
+            .SetProperty(r => r.Doc.Bands, r => r.Bands.Union(Float64Range.CreateUnboundedEnd(r.Plain)))));
+
+        await using var reread = new DocumentContext(connectionString, serverVersionSet);
+        var loaded = await reread.Rows.AsNoTracking().OrderBy(r => r.Id).ToListAsync();
+        Assert.AreEqual(5, loaded.Count, "the rows no longer load");
+        foreach (var (row, before) in loaded.Zip(seeded))
+        {
+            var written = row.Id > 3;
+            Assert.AreEqual(written ? Float64Range.CreateUnboundedStart(before.Plain, true) : before.Doc.Score, row.Doc.Score, $"row {row.Id}: Doc.Score");
+            Assert.AreEqual(written ? before.Bands.Union(Float64Range.CreateUnboundedEnd(before.Plain)) : before.Doc.Bands, row.Doc.Bands, $"row {row.Id}: Doc.Bands");
+        }
+    }
+
+    private static DocumentRow Document(int id, double plain) => new()
+    {
+        Id    = id,
+        Plain = plain,
+        Score = Float64Range.CreateFinite(0, 10),
+        Bands = RangeSet<Float64Range, double>.From([Float64Range.CreateFinite(0, 1)]),
+        Doc   = new FloatDocument { Score = Float64Range.CreateFinite(0, 10), Bands = RangeSet<Float64Range, double>.From([Float64Range.CreateFinite(0, 1)]) }
+    };
+
+    public sealed class DocumentRow
+    {
+        public int Id { get; set; }
+
+        /// <summary>A plain column: it holds a <c>NaN</c> or an infinity on three rows.</summary>
+        public double Plain { get; set; }
+
+        public Float64Range Score { get; set; } = Float64Range.Empty;
+
+        public RangeSet<Float64Range, double> Bands { get; set; } = RangeSet<Float64Range, double>.Empty;
+
+        public FloatDocument Doc { get; set; } = new();
+    }
+
+    public sealed class FloatDocument
+    {
+        public Float64Range Score { get; set; } = Float64Range.Empty;
+
+        public RangeSet<Float64Range, double> Bands { get; set; } = RangeSet<Float64Range, double>.Empty;
+    }
+
+    private sealed class DocumentContext(string connectionString, bool serverVersionSet) : DbContext
+    {
+        public DbSet<DocumentRow> Rows => Set<DocumentRow>();
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+            => optionsBuilder.UseNpgsql(
+                connectionString,
+                npgsql =>
+                {
+                    npgsql.UseValueRanges().ConfigureDataSource(dataSource => dataSource.EnableUnmappedTypes());
+                    if (serverVersionSet) npgsql.SetPostgresVersion(16, 0);
+                })
+                // The model does not differ between the two; the provider's SQL does, so each gets its own cache.
+                .ReplaceService<Microsoft.EntityFrameworkCore.Infrastructure.IModelCacheKeyFactory, PerVersionModelCacheKey>();
+
+        public bool ServerVersionSet => serverVersionSet;
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.HasPostgresRange("float8range", "double precision");
+            modelBuilder.Entity<DocumentRow>().Property(r => r.Id).ValueGeneratedNever();
+            modelBuilder.Entity<DocumentRow>().ComplexProperty(r => r.Doc, doc => doc.ToJson());
+        }
+    }
+
+    private sealed class PerVersionModelCacheKey : Microsoft.EntityFrameworkCore.Infrastructure.IModelCacheKeyFactory
+    {
+        public object Create(DbContext context, bool designTime) => (context.GetType(), ((DocumentContext)context).ServerVersionSet, designTime);
+    }
+
     private static Exception Root(Exception error)
     {
         while (error.InnerException is { } inner) error = inner;

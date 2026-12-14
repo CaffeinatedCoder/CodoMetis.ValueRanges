@@ -70,15 +70,34 @@ internal static class FiniteFloatSql
     {
         if (expression is not UpdateExpression update) return expression;
 
-        var setters = update.ColumnValueSetters.Select(setter => setter with { Value = Written(setter, sql, typeMappingSource) }).ToList();
+        var serialized = new Serialized(sql, typeMappingSource);
+        var setters = update.ColumnValueSetters
+                            .Select(setter => setter.Value is { } value ? setter with { Value = Written((SqlExpression)serialized.Visit(value), sql, typeMappingSource) } : setter)
+                            .ToList();
         return setters.SequenceEqual(update.ColumnValueSetters) ? update : update.Update(update.SelectExpression, setters);
     }
 
-    private static SqlExpression Written(ColumnValueSetter setter, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
+    /// <summary>
+    /// Tests the float range, range set or set a setter serializes into a JSON document, <c>to_jsonb(value)</c>, as
+    /// one written to a column: <c>Float64Range.CreateUnboundedStart(r.Plain)</c> over a column that holds a
+    /// <c>NaN</c> would put it into the document, and the row would never load again. The provider writes the
+    /// setter as <c>jsonb_set</c>, <c>jsonb_set_lax</c> or with <c>COALESCE(…, 'null'::jsonb)</c> around the value,
+    /// by its version and the server version set; <c>to_jsonb</c> is in each of them.
+    /// </summary>
+    private sealed class Serialized(ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource) : ExpressionVisitor
+    {
+        protected override Expression VisitExtension(Expression node)
+            => node is SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var value] } function
+            && Written(value, sql, typeMappingSource) is var tested && !ReferenceEquals(tested, value)
+                ? function.Update(function.Instance, [tested])
+                : base.VisitExtension(node);
+    }
+
+    private static SqlExpression Written(SqlExpression value, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
     {
         // A bare parameter or constant passes the mapping's converter, which refuses it before the statement runs.
-        if (setter.Value is not { } value || Bare(value) is SqlParameterExpression or SqlConstantExpression)
-            return setter.Value!;
+        if (Bare(value) is SqlParameterExpression or SqlConstantExpression)
+            return value;
 
         var text = typeMappingSource.FindMapping(typeof(string), "text")!;
         SqlExpression Text(SqlExpression of) => sql.Convert(of, typeof(string), text);
