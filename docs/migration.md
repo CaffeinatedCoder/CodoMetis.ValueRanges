@@ -1279,3 +1279,30 @@ value.
 Rows an earlier release wrote this way hold JSON `null` in the property.
 [Changed answers in 10.7.0](#changed-answers-in-1070) shows how to find and repair them. For a value
 set, the empty value is `'"{}"'`, as for a multirange.
+
+### Check `ExecuteDelete` over a joined query
+
+This applies only if you call `ExecuteDelete` on a query that joins a subquery and filters inside it.
+Npgsql writes such a delete as `DELETE … USING`, and the checks of this library didn't see the
+`USING` part. A filter there that the same query refuses ran anyway, and the delete removed rows:
+
+```csharp
+db.Rows
+  .Join(db.Rows.Where(s => s.Tags.Contains(EF.Functions.Collate(s.Owner, "case_insensitive"))),
+        r => r.Id, s => s.Id, (r, s) => r)
+  .ExecuteDelete();
+```
+
+| `ExecuteDelete` of `rows.Join(rows.Where(filter), r => r.Id, s => s.Id, (r, s) => r)`, with `filter` | Before | Now |
+|---|---|---|
+| `s => s.Tags.Contains(EF.Functions.Collate(s.Owner, "case_insensitive"))` | deletes the rows the collation matches | throws `InvalidOperationException`, as the query does |
+| `s => s.Weights.Union(more).Count == 3`, and `Add`, `Intersect`, `Except` | fails with `42883` | deletes the rows the query selects |
+| `s => s.Bands.Count == 2` | fails with `42883` | deletes the rows the query selects |
+| `s => ranges.Any(x => x.Overlaps(s.Score))`, with `ranges` empty | fails with `Empty collections are not supported as inline query roots`, or with `42883` on EF Core 10.0.2 and later | deletes the rows the query selects |
+
+`ExecuteUpdate` over the same join, and either statement without one, already answered as the query.
+
+To find the deletes whose answer changed, look for `ExecuteDelete` after a `Join`, or across a
+navigation whose target has a query filter, with `EF.Functions.Collate` on a string compared with a
+string set in the joined side's filter. Why the query refuses that collation is under
+[Check string set columns with a collation](#check-string-set-columns-with-a-collation).
