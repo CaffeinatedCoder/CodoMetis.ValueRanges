@@ -1,5 +1,5 @@
 Seed: a value ExecuteUpdate writes is tested for the last day by its CLR type alone, so a date range a value converter stores as text is compared with a date as text, and copying it fails with 42883 where infinity conversions are off
-Oracles: LastDateRefusalTests
+Oracles: LastDateRefusalTests, SqlGuardGridInfinityDisabledTests
 Fails: ARangeHeldAsText_IsWrittenAsItIs_AndOneHeldAsADateRangeThroughAConverterIsTested: 42883: operator does not exist: text > date
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs

@@ -179,6 +179,10 @@ public sealed partial class SqlGuardGridTests
     [
         new("a column", Kind.Stored, true, (t, _) => Generic(nameof(ColumnOf), t), (d, id, t) => [Stored(d, id, t)]),
         new("a computed value (CASE)", Kind.Computed, true, (t, _) => Generic(nameof(ComputedOf), t), (d, id, t) => [Stored(d, id, t)]),
+        new("arithmetic with a constant (v + 0)", Kind.Computed, true,
+            (t, _) => t == typeof(double) ? PlusZeroOf() : t == typeof(float) ? SmallPlusZeroOf() : null, (d, id, t) => [Stored(d, id, t)],
+            m => m.Path is nameof(GridValues.AsText) or nameof(GridValues.SmallText)
+                     ? "EF Core does arithmetic on a converted column's provider value, text, which has no + with a number" : null),
         new("a parameter", Kind.Bound, false, (t, p) => Generic(nameof(HandedParameterOf), t, p), (d, _, t) => [Handed(d, t)]),
         new("a constant (EF.Constant)", Kind.Bound, false, (t, p) => Generic(nameof(ConstantOf), t, p), (d, _, t) => [Handed(d, t)]),
         new("a parameter of the other float type (EF.Parameter)", Kind.Computed, false,
@@ -221,6 +225,10 @@ public sealed partial class SqlGuardGridTests
     private static Expression<Func<GridContext, GridRow, bool>> ColumnOf<T>() => (c, r) => M.Q(r, M.V<T>(r));
 
     private static Expression<Func<GridContext, GridRow, bool>> ComputedOf<T>() => (c, r) => M.Q(r, r.Id > 0 ? M.V<T>(r) : M.V<T>(r));
+
+    private static Expression<Func<GridContext, GridRow, bool>> PlusZeroOf() => (c, r) => M.Q(r, M.V<double>(r) + 0);
+
+    private static Expression<Func<GridContext, GridRow, bool>> SmallPlusZeroOf() => (c, r) => M.Q(r, M.V<float>(r) + 0);
 
     private static Expression<Func<GridContext, GridRow, bool>> HandedParameterOf<T>(T p) => (c, r) => M.Q(r, p);
 

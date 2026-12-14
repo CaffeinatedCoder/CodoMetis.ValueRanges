@@ -159,6 +159,8 @@ public sealed class SqlGuardGridInfinityDisabledTests
         // A value the code passes in, nested in one the statement computes: what #828 found unread.
         new("a parameter behind a CASE", true, true, (t, p) => Generic(nameof(ParameterBehindACaseOf), t, p), Handed: true),
         new("a parameter", false, false, (t, p) => Generic(nameof(ParameterOf), t, p)),
+        // The copy setters' own parameter: a range, or a consumer's type a converter stores as one (#873).
+        new("a range parameter", true, true, (t, p) => t == typeof(DateRange) || t == typeof(Span) ? Generic(nameof(ParameterOf), t, p) : null, Handed: true),
         new("a constant (EF.Constant)", false, false, (t, p) => Generic(nameof(ConstantOf), t, p))
     ];
 
@@ -450,7 +452,13 @@ public sealed class SqlGuardGridInfinityDisabledTests
          : type == typeof(Span) ? new Span(new DateOnly(2026, 7, 1), data == Data.LastDay ? LastDay : new DateOnly(2026, 8, 1))
          : Typed(data == Data.LastDay ? LastDay : new DateOnly(2026, 7, 1), type);
 
-    internal static List<DayRow> Rows(Data data) => [.. Enumerable.Range(1, 4).Select(id => Row(id, DayOf(data, id)))];
+    internal static List<DayRow> Rows(Data data)
+    {
+        List<DayRow> rows = [.. Enumerable.Range(1, 4).Select(id => Row(id, DayOf(data, id)))];
+        // What another tool stored in row 1 (Seed): a text column holds the literal, which loads.
+        if (data == Data.LastDay) rows[0].RangeText = DateRange.CreateFinite(new DateOnly(2026, 1, 1), LastDay, true, true);
+        return rows;
+    }
 
     private static DayRow Row(int id, DateOnly day) => new()
     {
