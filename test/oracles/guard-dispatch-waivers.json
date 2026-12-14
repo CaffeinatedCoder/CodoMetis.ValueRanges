@@ -14,13 +14,6 @@
     "reason": "The inverse of Open: only a DELETE that Open made is given back as Npgsql's node, and a changed one is refused below."
   },
   {
-    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SetElementSubquery.cs",
-    "member": "SetElementSubquery.Expander.VisitExtension",
-    "arm": "default: var x = new ColumnExpression(\"x\", alias, source.ElementClrType, source.ElementTypeMapping, nullable: source.Kind == SetElementKind.ValueSet); var array = (SqlExpression)Visit(set); if (source.FirstCopies) array = FirstCopies(array, source); (table, element, folds) = (new PgUnnestExpression(alias, array, x.Name, withOrdinality: false), x, source.Kind == SetElementKind.ValueSet); break;",
-    "verdict": "complete",
-    "reason": "SetElementKind has four members; Pieces and Series have their arms, and ValueSet and RangeSet both unnest an array or multirange, which is what this arm builds. Phase 2 names the two and throws on a fifth."
-  },
-  {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs",
     "member": "ValueSetSqlGuard.JsonNull.Constant",
     "arm": "_ => null",
@@ -33,14 +26,6 @@
     "arm": "_ => null",
     "verdict": "complete",
     "reason": "Not IsEmpty: the caller then compares the comparison as an equality, which is the general arm."
-  },
-  {
-    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs",
-    "member": "ValueSetSqlGuard.Walker.Root",
-    "arm": "default: Visit(expression); break;",
-    "verdict": "hole",
-    "reason": "Decided by node type. Complete on EF Core 11.0, where a SELECT, an UPDATE and Npgsql's DELETE (opened by DeleteStatement) are the only roots that reach the processor, but a root a later EF Core or Npgsql adds would pass this step unseen, as the DELETE did (#849). Phase 2: one statement dispatch for every step, which refuses a root it does not know.",
-    "issue": 871
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs",
@@ -107,13 +92,6 @@
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs",
-    "member": "ValueSetSqlGuard.CanonicalExpander.Build",
-    "arm": "default: return Subquery(left, x => new SqlUnaryExpression(ExpressionType.Not, Contains(right, x, definition), typeof(bool), _boolMapping), canonical, definition, placeholder);",
-    "verdict": "complete",
-    "reason": "IsCanonical admits four names, and Union, Add and Intersect have their arms, so this is Except. Phase 2 names it and throws on another."
-  },
-  {
-    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs",
     "member": "ValueSetSqlGuard.CanonicalExpander.Builds",
     "arm": "_ => BridgeUse.In(link, bridge)",
     "verdict": "descends",
@@ -142,13 +120,6 @@
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs",
-    "member": "FiniteFloatSql.Operand",
-    "arm": "if (Plain(elementStoreType, typeMappingSource) is not { } plain || Bare(operand) is SqlParameterExpression or SqlConstantExpression || IsDecided(operand)) return operand;",
-    "verdict": "complete",
-    "reason": "Not a float family (Plain is null: the element store type is the library's own definition), a bare parameter or constant (it carries the element mapping, whose converter refuses NaN and the infinities before the query runs, #851), or already decided."
-  },
-  {
-    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs",
     "member": "FiniteFloatSql.ColumnDecider.Stored",
     "arm": "_ => false",
     "verdict": "fails-closed",
@@ -158,9 +129,8 @@
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs",
     "member": "FiniteFloatSql.Setters",
     "arm": "if (expression is not UpdateExpression update) return expression;",
-    "verdict": "hole",
-    "reason": "Decided by node type. Complete on EF Core 11.0, where a SELECT, an UPDATE and Npgsql's DELETE (opened by DeleteStatement) are the only roots that reach the processor, but a root a later EF Core or Npgsql adds would pass this step unseen, as the DELETE did (#849). Phase 2: one statement dispatch for every step, which refuses a root it does not know.",
-    "issue": 871
+    "verdict": "complete",
+    "reason": "Statement.Known refuses, before any step runs, a root that is not a SELECT, an UPDATE or a DELETE as DeleteStatement.Open gives it (#871), so a statement that is not an UPDATE writes nothing."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs",
@@ -168,14 +138,6 @@
     "arm": "if (Bare(value) is SqlParameterExpression or SqlConstantExpression) return value;",
     "verdict": "complete",
     "reason": "A Float64Range, Float32Range or float set cannot hold NaN or an infinity in memory (the core types refuse them), so a bound or inlined one is finite."
-  },
-  {
-    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs",
-    "member": "FiniteFloatSql.Written",
-    "arm": "no else: if (RangeTypeRegistry.TryGetByClrType(value.Type, out var ranges, out var isSet) && Plain(ranges.ElementStoreType, typeMappingSource) is { } bound)",
-    "verdict": "hole",
-    "reason": "Decided by the value's CLR type through the registries: a value whose CLR type is not a float range, range set or set but whose mapping holds one (a value object converted to Float64Range) is written untested. Not reproduced: building such a value in SQL needs a translation EF Core does not have, so only a stored column is copied. Phase 2: decide by what the mapping holds (Converter?.ProviderClrType ?? ClrType), and refuse what is held as neither.",
-    "issue": 871
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs",
@@ -188,25 +150,16 @@
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs",
     "member": "LastDateUpdateRefusal.Check",
     "arm": "if (!LastDateRefusal.Any || expression is not UpdateExpression update) return expression;",
-    "verdict": "hole",
-    "reason": "With the conversions on, LastDateRefusal.Any is false and nothing can be stored unreadable (complete). The statement kind: Decided by node type. Complete on EF Core 11.0, where a SELECT, an UPDATE and Npgsql's DELETE (opened by DeleteStatement) are the only roots that reach the processor, but a root a later EF Core or Npgsql adds would pass this step unseen, as the DELETE did (#849). Phase 2: one statement dispatch for every step, which refuses a root it does not know.",
-    "issue": 871
+    "verdict": "complete",
+    "reason": "With the conversions on, LastDateRefusal.Any is false and nothing can be stored unreadable. Statement.Known refuses, before any step runs, a root that is not a SELECT, an UPDATE or a DELETE as DeleteStatement.Open gives it (#871), so a statement that is not an UPDATE writes nothing."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs",
     "member": "LastDateUpdateRefusal.Written.VisitExtension",
     "arm": "default: return base.VisitExtension(node);",
     "verdict": "hole",
-    "reason": "A parameter is read only when the registry knows its CLR type: a value object converted to DateRange or DateRangeSet passes unread, and ExecuteUpdate stores an unreadable row (#873, reproduced on PostgreSQL 16).",
-    "issue": 873
-  },
-  {
-    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs",
-    "member": "LastDateUpdateRefusal.Tested",
-    "arm": "if (Unwrapped(value) is SqlConstantExpression or SqlParameterExpression || !RangeTypeRegistry.TryGetByClrType(value.Type, out var definition, out _) || definition.ElementStoreType != \"date\" || !LastDateRefusal.Covers(definition.ElementClrType)) return value;",
-    "verdict": "hole",
-    "reason": "Decided by the value's CLR type through the registry: a value held through a converter to a date range is neither read nor tested (#873). A bare constant or parameter of a registered type was read by Written.",
-    "issue": 873
+    "reason": "A parameter is read only when the registry knows its CLR type. A value of the consumer's type converted to a date range falls through unread, and is tested in SQL by Tested since #867, so ExecuteUpdate refuses it (22P02, measured on main ee5e7f3c). Phase 2: read it through its mapping's converter, so it is refused before the statement runs. Waits for #877, which changes this early check (the owner's sequencing, 2026-12-14).",
+    "issue": 871
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs",
@@ -227,7 +180,7 @@
     "member": "LastDateRefusal.Register",
     "arm": "no default: switch (value)",
     "verdict": "hole",
-    "reason": "Decided by the value's CLR type: a property whose value converter's provider type is a date range or range set passes, and SaveChanges stores an unreadable row (#873, reproduced on PostgreSQL 16).",
+    "reason": "Decided by the value's runtime CLR type. The SaveChanges interceptor handed it the model value only, so a property converted to a date range passed (#872, #873). PR #886 hands it the converted value too, after which nothing else reaches it: complete once #886 is merged here.",
     "issue": 873
   },
   {
@@ -278,5 +231,50 @@
     "arm": "_ => (T?)null",
     "verdict": "complete",
     "reason": "Empty, Infinite, UnboundedEnd and an exclusive end have no inclusive end to refuse."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs",
+    "member": "FiniteFloatSql.Operand",
+    "arm": "if (Plain(elementStoreType, typeMappingSource) is not { } plain || operand is SqlParameterExpression or SqlConstantExpression || IsDecided(operand)) return operand;",
+    "verdict": "complete",
+    "reason": "Not a float family (Plain is null: the element store type is the library's own definition), a bare parameter or constant (it carries the element mapping, whose converter refuses NaN and the infinities before the query runs; one behind a conversion is tested, #851), or already decided."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs",
+    "member": "FiniteFloatSql.ColumnDecider.Passes",
+    "arm": "_ => false",
+    "verdict": "fails-closed",
+    "reason": "An arm that adds anything but a stored column, a NULL or a finite constant is not taken for stored, so the column is tested."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs",
+    "member": "FiniteFloatSql.Tested",
+    "arm": "case Kind.Other: return operand;",
+    "verdict": "hole",
+    "issue": 871,
+    "reason": "PR #864 decides by what the mapping holds (its converter's provider type), and returns untested a mapping that holds neither a number nor a string. Probed: a domain over double precision fails as 42883, not silently. Phase 2: refuse naming the store type and the provider type. Waits for #883 and #884, whose fixes change FiniteFloatSql's operand handling and RegisteredType (the owner's sequencing, 2026-12-14)."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs",
+    "member": "FiniteFloatSql.Tested",
+    "arm": "no default: switch (Holds(operand.TypeMapping))",
+    "verdict": "fails-closed",
+    "reason": "Kind.Number falls through to the test."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs",
+    "member": "FiniteFloatSql.Written",
+    "arm": "no else: if (RangeTypeRegistry.TryGetByClrType(type, out var ranges, out var isSet) && HeldAs(value, isSet ? ranges.MultirangeStoreType : ranges.RangeStoreType) && Plain(ranges.ElementStoreType, typeMappingSource) is { } bound)",
+    "verdict": "hole",
+    "issue": 871,
+    "reason": "Decided by RegisteredType (the value's CLR type, or the type the library's mapping is for, #867) and by the store type's name (HeldAs): a float family held as another store type is written untested. Not reproduced: a constructed range carries its own mapping and is tested, and a text column copied is a stored value. Phase 2: text is tested by its letters, a stored copy stays, anything else is refused by name. Waits for #883 and #884, whose fixes change FiniteFloatSql's operand handling and RegisteredType (the owner's sequencing, 2026-12-14)."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs",
+    "member": "LastDateUpdateRefusal.Tested",
+    "arm": "if (Unwrapped(value) is SqlConstantExpression or SqlParameterExpression && type == value.Type || !RangeTypeRegistry.TryGetByClrType(type, out var definition, out var isSet) || !FiniteFloatSql.HeldAs(value, isSet ? definition.MultirangeStoreType : definition.RangeStoreType) || definition.ElementStoreType != \"date\" || !LastDateRefusal.Covers(definition.ElementClrType)) return value;",
+    "verdict": "hole",
+    "issue": 871,
+    "reason": "Decided by RegisteredType and by the store type's name (HeldAs): a date range held as another store type than its own is written untested. Text holds the library's literal, which loads; anything else should be refused by name. Not reproduced. Waits for #883, which changes RegisteredType, and #877, in the same file (the owner's sequencing, 2026-12-14)."
   }
 ]

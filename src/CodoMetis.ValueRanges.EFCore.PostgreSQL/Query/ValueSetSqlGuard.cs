@@ -218,9 +218,9 @@ internal static class ValueSetSqlGuard
                     Select(delete.SelectExpression);
                     break;
 
+                // Statement.Known refused any other root before the steps ran (#871).
                 default:
-                    Visit(expression);
-                    break;
+                    throw new InvalidOperationException($"The value set guard does not know the statement '{expression.GetType().Name}'. This is a bug in CodoMetis.ValueRanges.");
             }
         }
 
@@ -808,9 +808,12 @@ internal static class ValueSetSqlGuard
                 case CanonicalIntersect:
                     return Subquery(left, x => Contains(right, x, definition), canonical, definition, placeholder);
 
-                default:
+                case CanonicalExcept:
                     return Subquery(left, x => new SqlUnaryExpression(ExpressionType.Not, Contains(right, x, definition), typeof(bool), _boolMapping),
                                     canonical, definition, placeholder);
+
+                default:
+                    throw new InvalidOperationException($"No canonical set operation is named '{placeholder.Name}'. This is a bug in CodoMetis.ValueRanges.");
             }
         }
 

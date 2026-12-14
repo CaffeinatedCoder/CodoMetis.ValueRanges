@@ -1,32 +1,23 @@
-Seed: a guard switches on a float operand's store type name, and its default arm returns the operand untested for a store type it does not list
+Seed: the collation walk sorts an operand by its store type name, and a name it does not list (character(n), varchar(n), a text domain) is taken for one that carries no collation
 Oracles: GuardDispatchConventionTests
-Fails: EveryPassingArm_OfAGuardsKindDispatch_IsWaivedWithAReason, naming FiniteFloatSql.Tested `default: return operand;`
+Fails: EveryPassingArm_OfAGuardsKindDispatch_IsWaivedWithAReason, naming ValueSetSqlGuard.Walker.Collatable `_ => false`
 
-diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-index a046dfea..73c81db4 100644
---- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-+++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-@@ -181,9 +181,22 @@ internal static class FiniteFloatSql
-     /// type and mapping in the branch that raises, so both branches of the <c>CASE</c> are one type.
-     /// </summary>
-     private static SqlExpression Tested(SqlExpression operand, RelationalTypeMapping plain, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
--        => sql.Case(
-+    {
-+        switch (operand.TypeMapping?.StoreType)
-+        {
-+            case null or "double precision" or "real" or "numeric":
-+                break;
-+            case "text":
-+                operand = sql.Convert(operand, plain.ClrType, plain);
-+                break;
-+            default:
-+                return operand;
-+        }
-+
-+        return sql.Case(
-             [new CaseWhenClause(NotFinite(operand, plain, sql), Raise(FiniteFloat.OperandsAre(plain.ClrType), operand, plain, sql, typeMappingSource))],
-             operand);
-+    }
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+index 7f3db8b2..d5d3f444 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+@@ -472,9 +472,11 @@ internal static class ValueSetSqlGuard
+         private static bool Collatable(SqlExpression? expression)
+             => expression is not null
+             && (expression.Type == typeof(string) || expression.Type == typeof(string[]) || StringSetCollation.IsStringSet(expression.Type)
+-             || expression.TypeMapping?.StoreType is { } store
+-                && (store.StartsWith("text", StringComparison.Ordinal) || store.StartsWith("character", StringComparison.Ordinal)
+-                 || store.StartsWith("varchar", StringComparison.Ordinal)));
++             || expression.TypeMapping?.StoreType switch
++                {
++                    "text" or "character varying" or "varchar" => true,
++                    _                                          => false
++                });
  
-     /// <summary>
-     /// <paramref name="expression"/> with every value an <c>UPDATE</c> writes into a float range, range set or set
+         /// <summary>
+         /// Refuses <c>to_jsonb(set)</c> (or <c>to_json</c>) inside an <c>UPDATE</c> setter, naming the
