@@ -306,10 +306,12 @@ public sealed class SqlGuardGridInfinityDisabledTests
 
         if (setter.Target is null && cell.Source.Handed)
         {
-            // The range the code passes in, in every row: refused where it ends on the last day, whatever column takes it
-            // ("ExecuteUpdate throws the same exception when you set a column to such a value").
+            // The range the code passes in, in every row: refused where it ends on the last day ("ExecuteUpdate throws the
+            // same exception when you set a column to such a value"), except into a column a converter stores as text, which
+            // holds the literal ("A range that a value converter stores as text isn't a date range in the database, so
+            // ExecuteUpdate writes it as it is, and the row loads", #896).
             var range = Handed(data, setter.ValueType);
-            return data == Data.LastDay ? RefusedBefore : Shown(rows.Select(row => (row.Id, range)));
+            return data == Data.LastDay && mapping!.Path != nameof(DayRow.RangeText) ? RefusedBefore : Shown(rows.Select(row => (row.Id, range)));
         }
 
         if (setter.Target is null)
