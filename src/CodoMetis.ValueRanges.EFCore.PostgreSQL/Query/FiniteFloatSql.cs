@@ -226,6 +226,14 @@ internal static class FiniteFloatSql
         {
             case Kind.Text:  operand = sql.Convert(operand, plain.ClrType, plain); break;
             case Kind.Other: return operand;
+
+            // A float computed with a constant, r."Small" + 0, is double precision in PostgreSQL, which computes
+            // real + integer as one; the range operators and constructors take no implicit coercion, so float4range
+            // @> double precision does not exist (#884). Cast, so both branches of the CASE are real. The mapping is
+            // named float4: the SQL generator drops a cast to the store type the operand's mapping names already, and
+            // the operand's says real, which is what EF Core believes and PostgreSQL does not compute.
+            case Kind.Number when plain.ClrType == typeof(float):
+                operand = new SqlUnaryExpression(ExpressionType.Convert, operand, plain.ClrType, typeMappingSource.FindMapping(typeof(float), "float4")); break;
         }
 
         return sql.Case(
