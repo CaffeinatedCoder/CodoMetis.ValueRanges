@@ -1,0 +1,16 @@
+Seed: the date range a setter copies from one JSON property into another is cast before its text is looked at, so an inclusive 9999-12-31] the library wrote reads as 10000-01-01) and infinity as past the last day, and a document that loads is refused
+Oracles: LastDateRefusalTests
+Fails: ExecuteUpdate_ThatCopiesALoadableJsonPropertyEndingOnTheLastDay_WritesItByteForByte: Day: 22P02
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+@@ -181,7 +181,7 @@ internal static class LastDateUpdateRefusal
+         var holdsOne = new SqlFunctionExpression(
+             "regexp_like", [text, new SqlFragmentExpression($"'{pattern}'", typeof(string), null)],
+             nullable: true, argumentsPropagateNullability: [true, false], typeof(bool), null);
+-        var pastTheLastDay = new CaseExpression([new CaseWhenClause(holdsOne, clause.Test)], new SqlFragmentExpression("FALSE", typeof(bool), null));
++        var pastTheLastDay = new CaseExpression([new CaseWhenClause(holdsOne, clause.Test)], clause.Test);
+ 
+         var raise = new SqlFunctionExpression(
+             "to_jsonb", [clause.Result], nullable: true, argumentsPropagateNullability: [true], element.Type, element.TypeMapping);
