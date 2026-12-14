@@ -34,6 +34,56 @@ public sealed class LastDateRefusalTests
         yield return ["YearMonthRangeSet", (Action<LastDateRow>)(r => r.Months = YearMonthRangeSet.From([YearMonthRange.CreateFinite(new YearMonth(2026, 5), new YearMonth(9999, 12))]))];
     }
 
+    // A test over Refused() gives each row the id at the row's place in Refused(), counted from its block's first
+    // id (#865). Ids made from string.GetHashCode differed in every process, since .NET seeds string hashing per
+    // process, so two rows, or a row and a fixed id, shared one now and then and a test read another's row.
+    private const int RefusedAtSaveChanges   = 62_700; // last_date, never written
+    private const int InExecuteUpdate        = 63_700; // last_date
+    private const int InsideAJsonColumn      = 64_700; // last_date_json
+    private const int InAnUnmodifiedProperty = 66_700; // last_date; 65_701 and 65_702 are fixed ids there
+
+    private static readonly List<string> RefusedNames = [.. Refused().Select(r => (string)r[0])];
+
+    private static int RowId(int first, string name)
+    {
+        var index = RefusedNames.IndexOf(name);
+        return index >= 0 ? first + index : throw new ArgumentException($"{name} is not a row of Refused()", nameof(name));
+    }
+
+    /// <summary>
+    /// No two rows of <see cref="Refused"/> share an id in a test, and none takes a fixed id another test of the
+    /// class uses (#865). The fixed ids are read from this file, so a new one is checked with no edit here.
+    /// </summary>
+    [TestMethod]
+    public void EveryRowOfRefused_HasAnIdOfItsOwn()
+    {
+        var blocks   = new[] { RefusedAtSaveChanges, InExecuteUpdate, InsideAJsonColumn, InAnUnmodifiedProperty };
+        var fixedIds = System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(SourceFile()), @"\b\d{2}_\d{3}\b")
+                                                         .Select(m => int.Parse(m.Value.Replace("_", ""), System.Globalization.CultureInfo.InvariantCulture))
+                                                         .Where(id => !blocks.Contains(id))
+                                                         .Distinct();
+        var owners = blocks.SelectMany(first => RefusedNames.Select(name => (Id: RowId(first, name), Owner: $"\"{name}\" from {first}")))
+                           .Concat(fixedIds.Select(id => (Id: id, Owner: "a fixed id")))
+                           .GroupBy(o => o.Id)
+                           .Where(g => g.Count() > 1)
+                           .Select(g => $"{g.Key}: {string.Join(", ", g.Select(o => o.Owner))}")
+                           .ToList();
+
+        Assert.IsEmpty(owners, "Two rows share an id, so one test reads the other's row:\n" + string.Join("\n", owners));
+    }
+
+    // Found from the solution file up the tree, not from CallerFilePath, which a deterministic CI build maps away.
+    private static string SourceFile()
+    {
+        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
+        {
+            if (File.Exists(Path.Combine(directory.FullName, "CodoMetis.ValueRanges.slnx")))
+                return Path.Combine(directory.FullName, "test", "CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTests", "LastDateRefusalTests.cs");
+        }
+
+        throw new InvalidOperationException($"No CodoMetis.ValueRanges.slnx above {AppContext.BaseDirectory}");
+    }
+
     [TestMethod]
     [DynamicData(nameof(Refused))]
     public async Task AnInclusiveEndOnTheLastDate_IsRefusedAtSaveChanges_AndNoRowIsWritten(string name, Action<LastDateRow> set)
@@ -41,7 +91,7 @@ public sealed class LastDateRefusalTests
         ContainerLifecycle.RequireDatabase();
         await LastDateContext.EnsureTable();
 
-        var id  = 62_700 + Math.Abs(name.GetHashCode(StringComparison.Ordinal) % 1000);
+        var id  = RowId(RefusedAtSaveChanges, name);
         var row = new LastDateRow { Id = id };
         set(row);
 
@@ -69,7 +119,7 @@ public sealed class LastDateRefusalTests
         ContainerLifecycle.RequireDatabase();
         await LastDateContext.EnsureTable();
 
-        var id = 65_700 + Math.Abs(name.GetHashCode(StringComparison.Ordinal) % 1000);
+        var id = RowId(InAnUnmodifiedProperty, name);
         await using (var seed = new LastDateContext())
         {
             if (!await seed.Rows.AnyAsync(r => r.Id == id))
@@ -162,7 +212,7 @@ public sealed class LastDateRefusalTests
         ContainerLifecycle.RequireDatabase();
         await LastDateContext.EnsureTable();
 
-        var id = 63_700 + Math.Abs(name.GetHashCode(StringComparison.Ordinal) % 1000);
+        var id = RowId(InExecuteUpdate, name);
         await using (var seed = new LastDateContext())
         {
             if (!await seed.Rows.AnyAsync(r => r.Id == id))
@@ -200,7 +250,7 @@ public sealed class LastDateRefusalTests
         ContainerLifecycle.RequireDatabase();
         await LastDateJsonContext.EnsureTable();
 
-        var id = 64_700 + Math.Abs(name.GetHashCode(StringComparison.Ordinal) % 1000);
+        var id = RowId(InsideAJsonColumn, name);
         await using (var seed = new LastDateJsonContext())
         {
             if (!await seed.Rows.AnyAsync(r => r.Id == id))
