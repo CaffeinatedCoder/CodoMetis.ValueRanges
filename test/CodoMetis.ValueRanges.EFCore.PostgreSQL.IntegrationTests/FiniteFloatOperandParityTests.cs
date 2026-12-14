@@ -1134,6 +1134,133 @@ public sealed class FiniteFloatOperandParityTests
         }
     }
 
+    /// <summary>
+    /// A setter that copies a float range, range set or set from one JSON property into another is written by EF Core
+    /// as the other document's element, <c>jsonb_set(r."Doc", '{Range}', o."Doc" -&gt; 'Range')</c>. The test went
+    /// around a value handed to <c>to_jsonb</c> only, so a <c>NaN</c> another tool stored in a document was copied, and
+    /// the row no longer loaded (#880). Every case ends with a row that loads.
+    /// </summary>
+    [TestMethod]
+    public async Task ExecuteUpdate_ThatCopiesAJsonPropertyHoldingANaN_Fails_AndEveryRowStillLoads()
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await CompositionDatabase.Create("finite_float_json_copy");
+        await using (var seed = new JsonCopyContext(connectionString))
+        {
+            await seed.Database.EnsureCreatedAsync();
+            for (var id = 1; id <= 3; id++) seed.Rows.Add(JsonCopy(id));
+            await seed.SaveChangesAsync();
+        }
+
+        await using var context = new JsonCopyContext(connectionString);
+        var pairs = context.Rows.Join(context.Rows, r => r.Id % 3 + 1, o => o.Id, (r, o) => new JsonCopyPair { R = r, O = o });
+
+        // Finite documents: every copy is written as memory has it.
+        await using (var transaction = await context.Database.BeginTransactionAsync())
+        {
+            Assert.AreEqual(3, await pairs.ExecuteUpdateAsync(s => s
+                .SetProperty(x => x.R.Doc.Range, x => x.O.Doc.Range)
+                .SetProperty(x => x.R.Doc.Bands, x => x.O.Doc.Bands)
+                .SetProperty(x => x.R.Doc.Set, x => x.O.Doc.Set)));
+            foreach (var row in await context.Rows.AsNoTracking().OrderBy(r => r.Id).ToListAsync())
+            {
+                var from = JsonCopy(row.Id % 3 + 1).Doc;
+                Assert.AreEqual(from.Range, row.Doc.Range, $"row {row.Id}: Doc.Range");
+                Assert.AreEqual(from.Bands, row.Doc.Bands, $"row {row.Id}: Doc.Bands");
+                Assert.AreEqual(from.Set, row.Doc.Set, $"row {row.Id}: Doc.Set");
+            }
+
+            await transaction.RollbackAsync();
+        }
+
+        // Another tool stored a NaN, then an infinity, in row 1's document; row 3 copies from row 1.
+        // Text that overflows, 1E+400, does not load either; it fails as the column's own cast does.
+        foreach (var (range, bands, set) in new[] { ("[0,NaN]", "{[0,1],[2,NaN]}", "{1,NaN}"), ("[-Infinity,0]", "{(,0],[1,Infinity]}", "{1,Infinity}"), ("[0,1E+400]", "{[0,1],[2,1E+400]}", "{1,1E+400}") })
+        {
+            await context.Database.ExecuteSqlAsync(
+                $$"""UPDATE "JsonCopyRows" SET "Doc" = jsonb_set(jsonb_set(jsonb_set("Doc", '{Range}', to_jsonb({{range}}::text)), '{Bands}', to_jsonb({{bands}}::text)), '{Set}', to_jsonb({{set}}::text)) WHERE "Id" = 1""");
+            var third = pairs.Where(x => x.R.Id == 3);
+            foreach (var (name, update) in new (string, Func<Task<int>>)[]
+                     {
+                         ("Doc.Range = other.Doc.Range", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Range, x => x.O.Doc.Range))),
+                         ("Doc.Bands = other.Doc.Bands", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Bands, x => x.O.Doc.Bands))),
+                         ("Doc.Set = other.Doc.Set", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Set, x => x.O.Doc.Set))),
+                         ("RangeOwn = other.Doc.Range", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.RangeOwn, x => x.O.Doc.Range)))
+                     })
+            {
+                var what = $"{name}, {range}";
+                var raised = await Assert.ThrowsAsync<PostgresException>(update, $"{what}: the statement ran");
+                if (range.Contains("E+400", StringComparison.Ordinal))
+                {
+                    Assert.AreEqual(PostgresErrorCodes.NumericValueOutOfRange, raised.SqlState, what);
+                    continue;
+                }
+
+                Assert.AreEqual(PostgresErrorCodes.InvalidTextRepresentation, raised.SqlState, what);
+                StringAssert.Contains(raised.MessageText, "finite numbers only", what);
+            }
+
+            await using var reread = new JsonCopyContext(connectionString);
+            Assert.AreEqual(JsonCopy(3).Doc.Range, (await reread.Rows.AsNoTracking().SingleAsync(r => r.Id == 3)).Doc.Range, $"{range}: row 3 changed");
+        }
+    }
+
+    private static JsonCopyRow JsonCopy(int id) => new()
+    {
+        Id       = id,
+        RangeOwn = Float64Range.CreateFinite(0, 1),
+        Doc      = new JsonCopyDoc
+        {
+            Range = Float64Range.CreateFinite(id, id + 1, true, true),
+            Bands = Float64RangeSet.From([Float64Range.CreateFinite(id, id + 1)]),
+            Set   = Float64Set.From([id, 7.0])
+        }
+    };
+
+    public sealed class JsonCopyRow
+    {
+        public int Id { get; set; }
+
+        public Float64Range RangeOwn { get; set; } = Float64Range.Empty;
+
+        public JsonCopyDoc Doc { get; set; } = new();
+    }
+
+    public sealed class JsonCopyDoc
+    {
+        public Float64Range Range { get; set; } = Float64Range.Empty;
+
+        public Float64RangeSet Bands { get; set; } = Float64RangeSet.Empty;
+
+        public Float64Set Set { get; set; } = Float64Set.Empty;
+    }
+
+    public sealed class JsonCopyPair
+    {
+        public JsonCopyRow R { get; set; } = null!;
+
+        public JsonCopyRow O { get; set; } = null!;
+    }
+
+    private sealed class JsonCopyContext(string connectionString) : DbContext
+    {
+        public DbSet<JsonCopyRow> Rows => Set<JsonCopyRow>();
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+            => optionsBuilder.UseNpgsql(
+                connectionString,
+                npgsql => npgsql.UseValueRanges().ConfigureDataSource(dataSource => dataSource.EnableUnmappedTypes()));
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.HasPostgresRange("float8range", "double precision");
+            var rows = modelBuilder.Entity<JsonCopyRow>();
+            rows.ToTable("JsonCopyRows");
+            rows.Property(r => r.Id).ValueGeneratedNever();
+            rows.ComplexProperty(r => r.Doc, doc => doc.ToJson());
+        }
+    }
+
     /// <summary>A wrapper over a float that does not check its value, as a consumer's may not.</summary>
     public readonly record struct Measure<T>(T Value) : IComparable<Measure<T>>, ISpanParsable<Measure<T>>, ISpanFormattable
         where T : struct, System.Numerics.IFloatingPointIeee754<T>
