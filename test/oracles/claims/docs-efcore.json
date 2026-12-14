@@ -1708,8 +1708,8 @@
   {
     "id": "E99-last-day-range-built-in-sql-fails-when-it-runs",
     "source": "docs/efcore.md#store-timestamp-ranges",
-    "quote": "A range the statement builds from other columns is tested when it runs. If it ends on the last day, the statement fails (`PostgresException`, `22P02`) and the row stays as it was.",
-    "claim": "With Npgsql.DisableDateTimeInfinityConversions set, ExecuteUpdate whose setter holds a last-day range read through a scalar subquery or handed to Union or Merge, bound or inlined, for DateRange, LocalDateRange, YearMonthRange and their range sets, throws InvalidOperationException before the statement runs; a DateRange or DateRangeSet the setter builds from a column and the last day, inclusively, fails with PostgresException 22P02 when it runs; either way the row is unchanged, and an exclusive end on that day, an earlier end and an open end are written and load.",
+    "quote": "A range the statement builds from other columns is tested when it runs. If it ends on the last day, the statement fails (`PostgresException`, `22P02`) and the row stays as it was, also for a property inside a JSON column.",
+    "claim": "With Npgsql.DisableDateTimeInfinityConversions set, ExecuteUpdate whose setter holds a last-day range read through a scalar subquery or handed to Union or Merge, bound or inlined, for DateRange, LocalDateRange, YearMonthRange and their range sets, throws InvalidOperationException before the statement runs; a DateRange or DateRangeSet the setter builds from a column and the last day, inclusively, fails with PostgresException 22P02 when it runs, into the column and into a property of a JSON document (to_jsonb) alike; either way the row is unchanged, and an exclusive end on that day, an earlier end and an open end are written and load.",
     "oracle": "claim",
     "surfaces": [
       "RangeExtensions.Union",
