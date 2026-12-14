@@ -315,6 +315,10 @@ public sealed class ExecuteUpdateJsonTests
         await Attempt(9672, "multirange out of a null complex type",      true,  s => s.SetProperty(r => r.Doc.Blocks, r => r.Doc.MaybePart!.Blocks), doc => doc.Blocks.Equals(blocks));
         await Attempt(9674, "range out of a null complex type behind ??", false, s => s.SetProperty(r => r.Doc.Seats, r => r.Doc.MaybePart!.Seats ?? other), doc => doc.Seats.Equals(other));
 
+        // An absent bound is a NULL argument of the range constructor, not a NULL range (#845, the port of #843).
+        await Attempt(9676, "open-ended range over a column",             false, s => s.SetProperty(r => r.Doc.Seats, r => Int32Range.CreateUnboundedEnd(r.Id, true)), doc => doc.Seats.Equals(Int32Range.CreateUnboundedEnd(9676, true)));
+        await Attempt(9677, "operator over an open-ended range",          false, s => s.SetProperty(r => r.Doc.Seats, r => r.Doc.Seats.Merge(Int32Range.CreateUnboundedStart(r.Id, true))), doc => doc.Seats.Equals(Int32Range.CreateUnboundedStart(9677, true)));
+
         Assert.AreEqual(0, outcomes.Count, "Unexpected outcomes:\n" + string.Join("\n", outcomes));
 
         async Task Attempt(
