@@ -287,42 +287,21 @@ internal static class FiniteFloatSql
     {
         if (expression is not UpdateExpression update) return expression;
 
-        var serialized = new Serialized(sql, typeMappingSource);
         var setters = update.ColumnValueSetters
-                            .Select(setter => setter.Value is { } value && (SqlExpression)serialized.Visit(value) is var visited
-                                                  ? setter with { Value = Whole(setter.Column, value, visited, sql, typeMappingSource) ?? Written(visited, sql, typeMappingSource) }
+                            .Select(setter => setter.Value is { } value && (SqlExpression)new Serialized(setter.Column, sql, typeMappingSource).Visit(value) is var visited
+                                                  ? setter with { Value = JsonDocumentCopy.Whole(setter.Column, visited, document => Documented(setter.Column, [], document, sql, typeMappingSource))
+                                                                       ?? Written(visited, sql, typeMappingSource) }
                                                   : setter)
                             .ToList();
         return setters.SequenceEqual(update.ColumnValueSetters) ? update : update.Update(update.SelectExpression, setters);
     }
 
     /// <summary>
-    /// The value a setter writes into a whole JSON column, tested by <see cref="Documented"/> where the column holds a
-    /// float range, range set or set (#920); <see langword="null"/> for a value written otherwise.
-    /// </summary>
-    /// <remarks>
-    /// By what the value cannot hold, not by the shape it has: another row's column (<c>r.Doc = o.Doc</c>), a part of
-    /// another JSON column (<c>r.Doc = o.Outer.Inner</c>, which EF Core writes as <c>o."Outer" -&gt; 'Inner'</c>) and
-    /// anything EF Core may write there later are tested. Left out are a parameter or a constant, a document EF Core
-    /// serialized from memory, where the library's types hold finite numbers only, and EF Core's <c>jsonb_set</c> of
-    /// the column's own parts (<c>jsonb_set_lax</c> where the part may be null), whose copied parts
-    /// <see cref="Serialized"/> tests one by one.
-    /// </remarks>
-    private static SqlExpression? Whole(
-        ColumnExpression target, SqlExpression value, SqlExpression visited, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
-        => value switch
-        {
-            SqlParameterExpression or SqlConstantExpression                => null,
-            SqlFunctionExpression { Name: "jsonb_set" or "jsonb_set_lax" } => null,
-            _                                                              => Documented(target, [], visited, sql, typeMappingSource)
-        };
-
-    /// <summary>
     /// Tests the float range, range set or set a setter serializes into a JSON document, <c>to_jsonb(value)</c>, as
     /// one written to a column: <c>Float64Range.CreateUnboundedStart(r.Plain)</c> over a column that holds a
     /// <c>NaN</c> would put it into the document, and the row would never load again.
     /// </summary>
-    private sealed class Serialized(ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource) : ExpressionVisitor
+    private sealed class Serialized(ColumnExpression target, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource) : ExpressionVisitor
     {
         protected override Expression VisitExtension(Expression node)
             => node switch
@@ -334,11 +313,14 @@ internal static class FiniteFloatSql
                 _ => Part(base.VisitExtension(node))
             };
 
-        /// <summary>A complex property or collection a <c>jsonb_set</c> writes, tested where it holds a float (#920).</summary>
+        /// <summary>
+        /// A complex property or collection a <c>jsonb_set</c> writes, tested where it holds a float (#920). The setter's
+        /// target decides the paths, whatever document the chain starts from.
+        /// </summary>
         private Expression Part(Expression node)
             => node is SqlFunctionExpression { Arguments: [_, _, var value, ..] } function
-            && JsonDocumentCopy.Into(function) is var (column, path)
-            && Documented(column, path, value, sql, typeMappingSource) is { } tested
+            && JsonDocumentCopy.Into(function) is var (_, path)
+            && Documented(target, path, value, sql, typeMappingSource) is { } tested
                 ? function.Update(function.Instance, [.. function.Arguments.Select((argument, index) => index == 2 ? tested : argument)])
                 : node;
     }

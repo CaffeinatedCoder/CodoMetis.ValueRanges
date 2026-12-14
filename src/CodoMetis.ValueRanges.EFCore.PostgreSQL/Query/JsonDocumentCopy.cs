@@ -57,20 +57,42 @@ internal static class JsonDocumentCopy
     }
 
     /// <summary>
-    /// The JSON column and keys a <c>jsonb_set(target, '{keys}', value)</c> writes into, through nested
-    /// <c>jsonb_set</c> calls EF Core makes for several setters of one column; <see langword="null"/> for any other node.
+    /// The document a <c>jsonb_set(base, '{keys}', value)</c> writes into and the keys it writes at;
+    /// <see langword="null"/> for any other node. For several setters of one column EF Core nests the calls, and the
+    /// base of the outer one is the inner one.
     /// Npgsql writes <c>jsonb_set_lax</c> instead where the value may be null, as a part of a nullable JSON column
     /// (<c>r.Doc.Items = o.Maybe.Items</c>), and it is followed the same way.
     /// </summary>
-    public static (ColumnExpression Target, IReadOnlyList<string> Keys)? Into(SqlFunctionExpression function)
+    /// <remarks>
+    /// The base is the setter's own column where only parts are written, and the value of a whole-document setter where
+    /// EF Core merges one with part setters of the same column: <c>r.Doc = o.Doc</c> and <c>r.Doc.Range =
+    /// o.Doc.Range</c> are written as <c>jsonb_set(o."Doc", '{Range}', …)</c>.
+    /// </remarks>
+    public static (SqlExpression Base, IReadOnlyList<string> Keys)? Into(SqlFunctionExpression function)
     {
         // EF Core hands the path over as its own segments; an array index stands for an element, whatever its value.
-        if (function is not { Name: "jsonb_set" or "jsonb_set_lax", Arguments: [var target, SqlConstantExpression { Value: IEnumerable<PathSegment> segments }, ..] }) return null;
-        while (target is SqlFunctionExpression { Name: "jsonb_set" or "jsonb_set_lax", Arguments: [var inner, ..] }) target = inner;
-        return target is ColumnExpression column
-            ? (column, segments.Select(segment => segment.PropertyName ?? "0").ToList())
-            : null;
+        if (function is not { Name: "jsonb_set" or "jsonb_set_lax", Arguments: [var @base, SqlConstantExpression { Value: IEnumerable<PathSegment> segments }, ..] }) return null;
+        return (@base, segments.Select(segment => segment.PropertyName ?? "0").ToList());
     }
+
+    /// <summary>
+    /// A setter's value tested as a document it writes whole (#920): a parameter or a constant is left as it is, EF
+    /// Core serialized it from memory; a <c>jsonb_set</c> chain over the target column itself writes parts only, which
+    /// the part test sees one by one; a chain over anything else, another row's document or a part of one, has that
+    /// base tested as a whole document, followed through the chain; and any other value is tested by
+    /// <paramref name="documented"/>.
+    /// <see langword="null"/> where nothing changes.
+    /// </summary>
+    public static SqlExpression? Whole(ColumnExpression target, SqlExpression value, Func<SqlExpression, SqlExpression?> documented)
+        => value switch
+        {
+            SqlParameterExpression or SqlConstantExpression => null,
+            SqlFunctionExpression function when Into(function) is var (@base, _)
+                => @base is ColumnExpression column && column.Name == target.Name && column.TableAlias == target.TableAlias
+                       ? null
+                       : Whole(target, @base, documented) is { } tested ? function.Update(function.Instance, [tested, .. function.Arguments!.Skip(1)]) : null,
+            _ => documented(value)
+        };
 
     private static void Collect(IComplexType type, string prefix, Func<Type, bool> wanted, List<(string, IProperty)> found)
     {
