@@ -233,6 +233,11 @@ public sealed class StringSetCollationTests
     [DataRow("text DEFAULT $$ COLLATE \"C\" $$ COLLATE ci", "ci")]
     [DataRow("text DEFAULT $q$ COLLATE \"C\" $q$ COLLATE ci", "ci")]
     [DataRow("text DEFAULT E'x\\' COLLATE \"C\" --' COLLATE ci", "ci")]
+    [DataRow("text DEFAULT $q$ $$ COLLATE \"C\" $q$ COLLATE ci", "ci")]
+    [DataRow("text DEFAULT $a$ $A$ COLLATE \"C\" $a$ COLLATE ci", "ci")]
+    [DataRow("text DEFAULT E'x''\\' COLLATE \"C\" --' COLLATE ci", "ci")]
+    [DataRow("text -- a comment ends at a carriage return\r COLLATE ci", "ci")]
+    [DataRow("text DEFAULT 'x' -- too\r COLLATE ci", "ci")]
     [DataRow("character varying(20) COLLATE ci", "ci")]
     [DataRow("text COLLATE ci COLLATE \"C\"", "text COLLATE ci COLLATE \"C\"")]
     // A keyword with no name the reader understands: the store type comes back, which no byte-order collation is named.

@@ -46,7 +46,8 @@ internal static class StringSetCollation
 
     /// <summary>
     /// The collation a store type declares, <c>text COLLATE "ci"</c> as <c>HasColumnType</c> may write it, or
-    /// <see langword="null"/>. A schema-qualified name gives its last part, as <see cref="ComparesBytes"/> knows it.
+    /// <see langword="null"/>. A name qualified with <c>pg_catalog</c> gives its last part, as <see cref="ComparesBytes"/> knows it; any other
+    /// schema stays in the name.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -230,7 +231,7 @@ internal static class StringSetCollation
             if (char.IsWhiteSpace(text[at])) { at++; continue; }
             if (text[at] == '-' && at + 1 < text.Length && text[at + 1] == '-')
             {
-                while (at < text.Length && text[at] != '\n') at++;
+                while (at < text.Length && text[at] is not ('\n' or '\r')) at++;
                 continue;
             }
 
