@@ -5,12 +5,14 @@ Fails: AConsumersTypeStoredAsAFloatRangeOrSet_IsTestedWhereExecuteUpdateWritesIt
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-@@ -364,7 +364,7 @@ internal static class FiniteFloatSql
-         // (#883). EF Core composes a converter to Float64Range with the mapping's own, TModel -> Float64Range ->
-         // NpgsqlRange<double>; its type is internal to EF Core, so the middle type argument is read, not the type.
+@@ -365,9 +365,7 @@ internal static class FiniteFloatSql
+         // NpgsqlRange<double>. That type is internal to EF Core (EF1001), so it is recognized by its name, and its
+         // middle type argument read, without naming it in code.
          static bool PassesThrough(Microsoft.EntityFrameworkCore.Storage.ValueConversion.ValueConverter? converter, Type stored)
--            => converter?.GetType() is { IsGenericType: true } composed && composed.GetGenericArguments() is [_, var middle, _] && middle == stored;
+-            => converter?.GetType() is { IsGenericType: true } composed
+-            && composed.GetGenericTypeDefinition().FullName == ComposedConverter
+-            && composed.GetGenericArguments() is [_, var middle, _] && middle == stored;
 +            => converter is not null || stored is not null;
      }
  
-     /// <summary>Whether <paramref name="value"/> is held as <paramref name="storeType"/>; one without a mapping is taken to be.</summary>
+     /// <summary>The converter EF Core builds when it composes a property's converter with its mapping's own.</summary>

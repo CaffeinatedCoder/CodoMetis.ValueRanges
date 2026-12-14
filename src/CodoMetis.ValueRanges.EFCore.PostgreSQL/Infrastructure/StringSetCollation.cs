@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
@@ -44,6 +45,26 @@ internal static class StringSetCollation
     /// <summary>The collation <see cref="ElementAnnotation"/> names on a property, or <see langword="null"/>.</summary>
     public static string? OfElement(IReadOnlyProperty property) => property.FindAnnotation(ElementAnnotation)?.Value as string;
 
+    /// <summary>
+    /// The collation a store type declares, <c>text COLLATE "ci"</c> as <c>HasColumnType</c> may write it, or
+    /// <see langword="null"/>. A schema-qualified name gives its last part, as <see cref="ComparesBytes"/> knows it.
+    /// </summary>
+    /// <remarks>
+    /// <c>UseCollation</c> is not the only way to give a column a collation: a column type that says <c>COLLATE</c> is
+    /// written as it is, into the table's DDL and into the column definition list Npgsql writes for a JSON column it
+    /// reads with <c>jsonb_to_recordset(…) AS ("Name" text COLLATE "ci")</c>, and the column compares under it (#905).
+    /// </remarks>
+    public static string? OfStoreType(string? storeType)
+    {
+        if (storeType is null || StoreTypeCollation.Match(storeType) is not { Success: true } match) return null;
+        var name = match.Groups["name"].Value;
+        return name.StartsWith('"') ? name[1..^1].Replace("\"\"", "\"", StringComparison.Ordinal) : name;
+    }
+
+    private static readonly Regex StoreTypeCollation = new(
+        """\bCOLLATE\s+(?:(?:"(?:[^"]|"")+"|[A-Za-z_][\w$]*)\s*\.\s*)?(?<name>"(?:[^"]|"")+"|[A-Za-z_][\w$]*)""",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
     public static string Remedy
         => "Remove the collation, or use \"C\" (docs/efcore.md#store-a-value-set-in-an-array-column).";
 }
@@ -79,7 +100,9 @@ internal sealed class StringSetCollationConvention : IModelFinalizingConvention
 
         foreach (var property in type.GetDeclaredProperties())
         {
-            if (property.GetCollation() is not { } collation || StringSetCollation.ComparesBytes(collation))
+            // UseCollation, or a column type that declares one, HasColumnType("text COLLATE \"ci\"") (#905).
+            if ((property.GetCollation() ?? StringSetCollation.OfStoreType(property.GetColumnType())) is not { } collation
+             || StringSetCollation.ComparesBytes(collation))
                 continue;
 
             // A value from this column compared with a string set compares under its collation too, and the query

@@ -1,0 +1,16 @@
+Seed: an element held as text is cast into any range element, so a date or timestamp held as text is read by the session's DateStyle and TimeZone, and a query answers differently in a German or Berlin session where it failed loudly before
+Oracles: ElementStoreTypeParityTests
+Fails: ANumberElementStoredUnderAnotherStoreType_AnswersAsMemoryDoes_InEverySession: Days.Contains(DayUs), MM/dd/yyyy text: answered
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs
+@@ -1021,7 +1021,7 @@ internal sealed class ValueRangesMethodCallTranslator(
+         var holds  = Underlying(held.Converter?.ProviderClrType ?? held.ClrType);
+         var target = Underlying(element.Converter?.ProviderClrType ?? element.ClrType);
+         if (IsInteger(target)) return holds == typeof(string) || IsInteger(holds);
+-        return IsNumber(target) && (holds == typeof(string) || IsNumber(holds));
++        return holds == typeof(string) || IsNumber(target) && IsNumber(holds);
+ 
+         static Type Underlying(Type type) => Nullable.GetUnderlyingType(type) ?? type;
+ 

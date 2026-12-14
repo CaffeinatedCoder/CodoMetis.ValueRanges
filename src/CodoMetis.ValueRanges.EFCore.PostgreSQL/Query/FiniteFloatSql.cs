@@ -379,10 +379,16 @@ internal static class FiniteFloatSql
         // The library's mapping also serves a converter straight to Npgsql's NpgsqlRange<double> on a float8range
         // column; that type never passes through a Float64Range, loads a NaN, and is not the library's to refuse
         // (#883). EF Core composes a converter to Float64Range with the mapping's own, TModel -> Float64Range ->
-        // NpgsqlRange<double>; its type is internal to EF Core, so the middle type argument is read, not the type.
+        // NpgsqlRange<double>. That type is internal to EF Core (EF1001), so it is recognized by its name, and its
+        // middle type argument read, without naming it in code.
         static bool PassesThrough(Microsoft.EntityFrameworkCore.Storage.ValueConversion.ValueConverter? converter, Type stored)
-            => converter?.GetType() is { IsGenericType: true } composed && composed.GetGenericArguments() is [_, var middle, _] && middle == stored;
+            => converter?.GetType() is { IsGenericType: true } composed
+            && composed.GetGenericTypeDefinition().FullName == ComposedConverter
+            && composed.GetGenericArguments() is [_, var middle, _] && middle == stored;
     }
+
+    /// <summary>The converter EF Core builds when it composes a property's converter with its mapping's own.</summary>
+    private const string ComposedConverter = "Microsoft.EntityFrameworkCore.Storage.ValueConversion.Internal.CompositeValueConverter`3";
 
     /// <summary>Whether <paramref name="value"/> is held as <paramref name="storeType"/>; one without a mapping is taken to be.</summary>
     internal static bool HeldAs(SqlExpression value, string storeType)
