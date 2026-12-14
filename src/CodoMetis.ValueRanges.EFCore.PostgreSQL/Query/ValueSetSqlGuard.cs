@@ -403,7 +403,7 @@ internal static class ValueSetSqlGuard
                     throw Refusal.Collation(own);
 
             if (Collation(operands) is { Name: var name } && !StringSetCollation.ComparesBytes(name))
-                throw Refusal.ElementCollation(name);
+                throw StringSetCollation.OfUnknownTextType(name) is { } storeType ? Refusal.UnknownTextType(storeType) : Refusal.ElementCollation(name);
         }
 
         /// <summary>
@@ -477,6 +477,10 @@ internal static class ValueSetSqlGuard
             return mapped is not null ? (mapped, false)
                  : _collatedColumns.TryGetValue((column.TableAlias, column.Name), out var derived) ? derived
                  : Collatable(column) && _collatedSources.TryGetValue(column.TableAlias, out var source) ? source
+                 // A text column whose type is not one of PostgreSQL's own text types, a domain over text, may carry a
+                 // collation the model does not show: CREATE DOMAIN ci_text AS text COLLATE ci keeps it through the
+                 // ARRAY[x]::text[] the operators are written with (#914). Unknown, so refused unless collated explicitly.
+                 : Collatable(column) && StringSetCollation.UnknownTextType(column.TypeMapping?.StoreType) is { } unknown ? (unknown, false)
                  : null;
         }
 
@@ -1265,6 +1269,12 @@ internal static class ValueSetSqlGuard
           + "or accent-insensitive one Contains, the subset operators, == and Remove would answer differently from memory, "
           + "which compares ordinally, and Remove in ExecuteUpdate would delete elements memory keeps. Collate the value "
           + "with EF.Functions.Collate(value, \"C\"), or compare in memory.");
+
+        public static InvalidOperationException UnknownTextType(string storeType) => new(
+            $"A string set cannot be compared with a value of the column type '{storeType}', which is not one of PostgreSQL's "
+          + "text types. A domain over text can carry a collation the model does not show, and PostgreSQL compares under it, "
+          + "so under a case- or accent-insensitive one Contains, the subset operators, == and Remove would answer "
+          + "differently from memory. Collate the value with EF.Functions.Collate(value, \"C\"), or map the column as text.");
 
         public static InvalidOperationException NullIntoRequired(string column, string? path) => new(
             $"'ExecuteUpdate' cannot set '{column}{(path is null ? "" : "." + path)}' inside a JSON column to null: the "

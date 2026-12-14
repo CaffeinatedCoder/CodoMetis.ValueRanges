@@ -344,6 +344,99 @@ public sealed class StringSetCollationIntegrationTests
     }
 
     /// <summary>
+    /// A column typed as a domain over text with a case-insensitive collation compares under it: <c>{alice} @&gt; {ALICE}</c>
+    /// was true, where memory answers false, on a table column and a JSON element (#914). Refused now, in a query, an
+    /// <c>ExecuteUpdate</c> and a joined <c>ExecuteDelete</c>; collated "C" it answers as memory does.
+    /// </summary>
+    [TestMethod]
+    public async Task AColumnTypedAsACollatedDomain_IsRejected_AndRunsUnderC()
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await CompositionDatabase.Create("collation_domain");
+        var allowed = StringSet.From("alice");
+
+        await using (var seed = new DomainContext(connectionString))
+        {
+            await seed.Database.ExecuteSqlRawAsync(
+                """
+                CREATE COLLATION IF NOT EXISTS case_insensitive (provider = icu, locale = 'und-u-ks-level2', deterministic = false);
+                CREATE DOMAIN ci_text AS text COLLATE case_insensitive;
+                CREATE TABLE "Groups" ("Id" integer PRIMARY KEY, "Allowed" text[] NOT NULL, "Owner" ci_text NOT NULL, "Members" jsonb NOT NULL);
+                """);
+            seed.Groups.Add(new DomainGroup { Id = 1, Allowed = allowed, Owner = "ALICE", Members = [new DomainMember { Typed = "ALICE" }] });
+            seed.Groups.Add(new DomainGroup { Id = 2, Allowed = allowed, Owner = "alice", Members = [new DomainMember { Typed = "alice" }] });
+            await seed.SaveChangesAsync();
+        }
+
+        await using (var context = new DomainContext(connectionString))
+        {
+            async Task Rejected(Func<Task> statement, string what)
+            {
+                var e = await Assert.ThrowsExactlyAsync<InvalidOperationException>(statement, what);
+                StringAssert.Contains(e.Message, "column type 'ci_text'", what);
+            }
+
+            // What PostgreSQL does: the domain's collation survives the ::text[] cast, and folds case.
+            Assert.IsTrue(await context.Database.SqlQuery<bool>(
+                              $"""SELECT g."Allowed" @> ARRAY[g."Owner"]::text[] AS "Value" FROM "Groups" g WHERE g."Id" = 1""").SingleAsync(),
+                          "the domain's collation folds case");
+
+            var byOwner = context.Groups.Where(g => g.Allowed.Contains(g.Owner));
+            await Rejected(() => byOwner.Select(g => g.Id).ToListAsync(), "Allowed.Contains(Owner)");
+            await Rejected(() => context.Groups.Where(g => g.Members.Any(m => g.Allowed.Contains(m.Typed))).Select(g => g.Id).ToListAsync(), "a JSON element");
+            await Rejected(() => byOwner.ExecuteUpdateAsync(s => s.SetProperty(g => g.Allowed, StringSet.Empty)), "ExecuteUpdate");
+            await Rejected(() => context.Groups.Join(byOwner, g => g.Id, h => h.Id, (g, h) => g).ExecuteDeleteAsync(), "a joined ExecuteDelete");
+
+            int[] expected = [2];
+            CollectionAssert.AreEqual(expected,
+                await context.Groups.Where(g => g.Allowed.Contains(EF.Functions.Collate(g.Owner, "C"))).OrderBy(g => g.Id).Select(g => g.Id).ToListAsync(),
+                "Collate(Owner, \"C\")");
+        }
+
+        await using (var reread = new DomainContext(connectionString))
+            Assert.AreEqual(2, await reread.Groups.CountAsync(g => g.Allowed.Count == 1), "each statement was rejected, so both rows are there and unchanged");
+
+        await using var connection = new NpgsqlConnection(connectionString);
+        NpgsqlConnection.ClearPool(connection);
+    }
+
+    public sealed class DomainGroup
+    {
+        public int Id { get; set; }
+
+        public StringSet Allowed { get; set; } = StringSet.Empty;
+
+        /// <summary>HasColumnType("ci_text"), a domain over text with a case-insensitive collation.</summary>
+        public string Owner { get; set; } = "";
+
+        public List<DomainMember> Members { get; set; } = [];
+    }
+
+    public sealed class DomainMember
+    {
+        /// <summary>HasColumnType("ci_text").</summary>
+        public string Typed { get; set; } = "";
+    }
+
+    private sealed class DomainContext(string connectionString) : DbContext
+    {
+        public DbSet<DomainGroup> Groups => Set<DomainGroup>();
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) => CompositionDatabase.Configure(optionsBuilder, connectionString);
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.Entity<DomainGroup>().Property(g => g.Id).ValueGeneratedNever();
+            modelBuilder.Entity<DomainGroup>().Property(g => g.Owner).HasColumnType("ci_text");
+            modelBuilder.Entity<DomainGroup>().OwnsMany(g => g.Members, members =>
+            {
+                members.ToJson();
+                members.Property(m => m.Typed).HasColumnType("ci_text");
+            });
+        }
+    }
+
+    /// <summary>
     /// The read-optimized model a query runs on keeps no collation, so the convention names a collated column's on its
     /// property; a compiled model carries that annotation too, or the guard would see no collation at all.
     /// </summary>

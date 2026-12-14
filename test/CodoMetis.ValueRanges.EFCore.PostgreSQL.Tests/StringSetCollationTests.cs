@@ -293,21 +293,73 @@ public sealed class StringSetCollationTests
         public string Plain { get; set; } = "";
     }
 
-    private sealed class JsonMembersContext : DbContext
+    private sealed class JsonMembersContext(string typedColumnType = "text COLLATE \"case_insensitive\"") : DbContext
     {
         public DbSet<MemberPost> Posts => Set<MemberPost>();
 
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
-            => optionsBuilder.UseNpgsql("Host=localhost;Database=valueranges_tests;Username=postgres", npgsql => npgsql.UseValueRanges());
+            => optionsBuilder.UseNpgsql("Host=localhost;Database=valueranges_tests;Username=postgres", npgsql => npgsql.UseValueRanges())
+                             .ReplaceService<IModelCacheKeyFactory, PerInstanceModelCacheKey>();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
             => modelBuilder.Entity<MemberPost>().OwnsMany(p => p.Members, members =>
             {
                 members.ToJson();
-                members.Property(m => m.Typed).HasColumnType("text COLLATE \"case_insensitive\"");
+                members.Property(m => m.Typed).HasColumnType(typedColumnType);
                 members.Property(m => m.Named).UseCollation("case_insensitive");
             });
     }
+
+    /// <summary>
+    /// A value of a column type that is not one of PostgreSQL's text types, a domain over text, may carry a collation the
+    /// model can't show: <c>CREATE DOMAIN ci_text AS text COLLATE ci</c> keeps it through the <c>ARRAY[x]::text[]</c> the
+    /// operators are written with, and a string set compared with it answered under it (#914). Refused, on a table
+    /// column and a JSON element alike, unless it is collated explicitly; PostgreSQL's own types run.
+    /// </summary>
+    [TestMethod]
+    public void AValueOfAColumnTypeThatIsNotAPostgreSqlTextType_IsRefusedUnlessCollated()
+    {
+        using (var context = new CollationContext(model => model.Entity<Post>().Property(p => p.Owner).HasColumnType("ci_text")))
+        {
+            foreach (var (what, query) in new (string, Func<IQueryable<Post>>)[]
+                     {
+                         ("Contains", () => context.Posts.Where(p => p.Tags.Contains(p.Owner))),
+                         ("Remove", () => context.Posts.Where(p => p.Tags.Remove(p.Owner).Count == 0)),
+                         ("Contains(Owner + \"!\")", () => context.Posts.Where(p => p.Tags.Contains(p.Owner + "!")))
+                     })
+            {
+                var e = Assert.ThrowsExactly<InvalidOperationException>(() => query().ToQueryString(), what);
+                StringAssert.Contains(e.Message, "column type 'ci_text'", what);
+            }
+
+            StringAssert.Contains(context.Posts.Where(p => p.Tags.Contains(EF.Functions.Collate(p.Owner, "C"))).ToQueryString(), "COLLATE \"C\"");
+        }
+
+        using (var context = new JsonMembersContext("ci_text"))
+        {
+            var e = Assert.ThrowsExactly<InvalidOperationException>(() => context.Posts.Where(p => p.Members.Any(m => p.Tags.Contains(m.Typed))).ToQueryString());
+            StringAssert.Contains(e.Message, "column type 'ci_text'");
+        }
+
+        foreach (var builtIn in new[] { "text", "character varying(20)", "varchar(10)", "character(3)", "citext", "TEXT", "pg_catalog.text", "jsonb" })
+        {
+            using var context = new CollationContext(model => model.Entity<Post>().Property(p => p.Owner).HasColumnType(builtIn));
+            StringAssert.Contains(context.Posts.Where(p => p.Tags.Contains(p.Owner)).ToQueryString(), "@> ARRAY[p.\"Owner\"]", builtIn);
+        }
+    }
+
+    [TestMethod]
+    [DataRow("ci_text", true)]
+    [DataRow("public.ci_text", true)]
+    [DataRow("my_text(20)", true)]
+    [DataRow("text", false)]
+    [DataRow("character varying(20)", false)]
+    [DataRow("text[]", false)]
+    [DataRow("text COLLATE \"ci\"", false)]
+    [DataRow("citext", false)]
+    [DataRow(null, false)]
+    public void AColumnTypeIsATextTypeOfPostgreSqlsOwn_OrUnknown(string? storeType, bool unknown)
+        => Assert.AreEqual(unknown, CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Infrastructure.StringSetCollation.UnknownTextType(storeType) is not null);
 
     public sealed class OwnerName
     {

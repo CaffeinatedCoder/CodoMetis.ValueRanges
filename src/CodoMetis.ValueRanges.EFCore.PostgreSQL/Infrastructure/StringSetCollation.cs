@@ -65,6 +65,40 @@ internal static class StringSetCollation
         """\bCOLLATE\s+(?:(?:"(?:[^"]|"")+"|[A-Za-z_][\w$]*)\s*\.\s*)?(?<name>"(?:[^"]|"")+"|[A-Za-z_][\w$]*)""",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
+    /// <summary>
+    /// For a text column whose store type is not one of PostgreSQL's own text types, such as a domain over text, a
+    /// collation name that stands for "unknown"; <see langword="null"/> for a built-in one or none (#914). A domain's
+    /// collation is in the database, not in the model, so the guard can't read it and refuses rather than guess.
+    /// </summary>
+    public static string? UnknownTextType(string? storeType)
+    {
+        if (storeType is null) return null;
+        var name = storeType.Trim();
+        var end = name.IndexOfAny(['(', '[']);
+        if (end >= 0) name = name[..end];
+        var collate = name.IndexOf(" COLLATE", StringComparison.OrdinalIgnoreCase);
+        if (collate >= 0) name = name[..collate];
+        name = name.Trim().ToLowerInvariant();
+        if (name.StartsWith("pg_catalog.", StringComparison.Ordinal)) name = name["pg_catalog.".Length..];
+        return BuiltInText.Contains(name) ? null : UnknownTextTypeMarker + storeType;
+    }
+
+    /// <summary>The store type <see cref="UnknownTextType"/> stood for, or <see langword="null"/> for a collation name.</summary>
+    public static string? OfUnknownTextType(string collation)
+        => collation.StartsWith(UnknownTextTypeMarker, StringComparison.Ordinal) ? collation[UnknownTextTypeMarker.Length..] : null;
+
+    // No collation can be named with a NUL character, so the marker never meets a real one.
+    private const string UnknownTextTypeMarker = "\0type:";
+
+    // PostgreSQL's own text types, whose collation the model or the default gives, and the built-in or common extension
+    // types Npgsql maps a string to that carry no collation at all. Anything else is a domain or a type of its own.
+    private static readonly HashSet<string> BuiltInText =
+    [
+        "text", "character varying", "varchar", "character", "char", "bpchar", "citext", "name", "\"char\"",
+        "json", "jsonb", "jsonpath", "xml", "uuid", "inet", "cidr", "macaddr", "macaddr8", "bit", "bit varying", "varbit",
+        "tsvector", "tsquery", "ltree", "lquery", "ltxtquery", "regconfig"
+    ];
+
     public static string Remedy
         => "Remove the collation, or use \"C\" (docs/efcore.md#store-a-value-set-in-an-array-column).";
 }

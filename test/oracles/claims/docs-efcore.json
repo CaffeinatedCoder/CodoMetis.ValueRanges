@@ -2132,6 +2132,21 @@
     ]
   },
   {
+    "id": "E99-string-set-unknown-text-type-refused",
+    "source": "docs/efcore.md#store-a-value-set-in-an-array-column",
+    "quote": "A column type that isn't one of PostgreSQL's own, such as a domain over text, can carry a collation your model doesn't show, so comparing a string set with it throws unless you write `EF.Functions.Collate(value, \"C\")`.",
+    "claim": "A string set compared with a value whose column type is not one of PostgreSQL's built-in text types (a domain over text), on a table column or a property of a JSON column, throws InvalidOperationException naming the column type; EF.Functions.Collate(value, \"C\") runs and answers as memory does.",
+    "oracle": "exception",
+    "surfaces": [
+      "ValueSetExtensions.Contains",
+      "ValueSetExtensions.Remove"
+    ],
+    "heldBy": [
+      "StringSetCollationTests",
+      "StringSetCollationIntegrationTests"
+    ]
+  },
+  {
     "id": "E99-time-length-compared-at-the-microsecond",
     "source": "docs/efcore.md#what-runs-where",
     "quote": "But `Length == TimeSpan.FromTicks(306000000015)` is true in the database for a length of `08:30:00.000001`, and false in memory.",
