@@ -548,6 +548,13 @@ internal static class ValueSetSqlGuard
             => Children(type).Where(child => child.JsonName == jsonName).Select(child => ((ITypeBase, bool, string)?)child).FirstOrDefault();
 
         /// <summary>
+        /// Whether <paramref name="function"/> is PostgreSQL's constructor of the range type it returns. It is not strict:
+        /// a NULL bound leaves that side open, and the result is never NULL.
+        /// </summary>
+        private static bool IsRangeConstructor(SqlFunctionExpression function)
+            => RangeTypeRegistry.TryGetByClrType(function.Type, out var definition, out var isSet) && !isSet && function.Name == definition.RangeStoreType;
+
+        /// <summary>
         /// Whether <paramref name="value"/> may be NULL on some row: anything the model and the expression do not prove
         /// non-null (#787). <paramref name="known"/> holds the operands an enclosing <c>CASE</c> has tested with
         /// <c>IS NULL</c> or <c>IS NOT NULL</c> on the way to this value, which are not NULL here.
@@ -562,7 +569,7 @@ internal static class ValueSetSqlGuard
         /// It runs after EF Core's nullability processing, so a NULL parameter is a NULL constant by now and a null
         /// test of a column that is not nullable is gone. A property of a document is nullable as the model declares
         /// the property the path names, and where the column or a complex type above it is nullable (#792); a <c>COALESCE</c> is NULL only where every argument is; a function declared
-        /// never NULL is believed; and any other operator or function is NULL where an operand is.
+        /// never NULL is believed; a range constructor gives a value whatever its bounds are (#843); and any other operator or function is NULL where an operand is.
         /// </para>
         /// </remarks>
         private static bool MayBeNull(SqlExpression value, IReadOnlyList<SqlExpression> known)
@@ -587,6 +594,9 @@ internal static class ValueSetSqlGuard
                 case SqlFunctionExpression { Name: "COALESCE", Arguments: { Count: > 0 } arguments }:
                     return arguments.All(argument => MayBeNull(argument, known));
                 case SqlFunctionExpression { IsNullable: false }:
+                    return false;
+                // int4range(r."Id", NULL, '[)'): an absent bound is a NULL argument, and the range is a value (#843).
+                case SqlFunctionExpression constructor when IsRangeConstructor(constructor):
                     return false;
 
                 case CaseExpression { Operand: null } conditional:
