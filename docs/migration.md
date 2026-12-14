@@ -1240,6 +1240,12 @@ Now the SQL tests a computed value where it is used, and the query fails (`Postg
 | `Where(r => r.Weights.Add(r.Reading + offset).Count == 3)` | rows | fails with `22P02` |
 | `ExecuteUpdate(s => s.SetProperty(r => r.Score, r => Float64Range.CreateFinite(r.Reading, r.Reading + offset)))` | every row written, none loads again | fails with `22P02`, no row changes |
 
+This includes a value computed from a `double` that a value converter stores as text
+(`HasConversion<string>()`). `r.Weights.Contains(r.Id < 2 ? r.Level : r.Fallback)` matched rows in
+10.7.0 when `Level` held a `NaN` another tool stored, and now fails with `22P02`. The same query on a
+`Float64Range`, `r.Score.Contains(r.Id < 2 ? r.Level : r.Fallback)`, failed in 10.7.0 with `42883`
+(`float8range @> text`), and now answers as memory does.
+
 `ExecuteUpdate` also fails when the `NaN` or infinity comes from a column that another tool wrote, and
 when it writes a type of your own that a value converter stores as a `Float64Range` or a `Float64Set`.
 10.7.0 wrote such a value, and the row no longer loaded. A
