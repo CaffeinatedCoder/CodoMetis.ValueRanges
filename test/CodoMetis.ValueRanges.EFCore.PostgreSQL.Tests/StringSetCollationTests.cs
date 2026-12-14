@@ -323,6 +323,20 @@ public sealed class StringSetCollationTests
     // Not a COLLATE clause: inside a comment or a quoted name.
     [DataRow("text /* COLLATE \"ci\" */", null)]
     [DataRow("\"text COLLATE ci\"", null)]
+    // Only the column's own COLLATE, as the server takes it (#928): not one inside a CHECK or a DEFAULT, a dollar-quoted
+    // or an E'' string; another schema's "C" is not the built-in one; a second COLLATE is not read, and fails closed.
+    [DataRow("text COLLATE s.\"C\"", "s.C")]
+    [DataRow("text CHECK (length(\"Owner\" COLLATE \"C\") > 0) COLLATE ci", "ci")]
+    [DataRow("text DEFAULT $$ COLLATE \"C\" $$ COLLATE ci", "ci")]
+    [DataRow("text DEFAULT $q$ COLLATE \"C\" $q$ COLLATE ci", "ci")]
+    [DataRow("text DEFAULT E'x\\' COLLATE \"C\" --' COLLATE ci", "ci")]
+    [DataRow("text DEFAULT $q$ $$ COLLATE \"C\" $q$ COLLATE ci", "ci")]
+    [DataRow("text DEFAULT $a$ $A$ COLLATE \"C\" $a$ COLLATE ci", "ci")]
+    [DataRow("text DEFAULT E'x''\\' COLLATE \"C\" --' COLLATE ci", "ci")]
+    [DataRow("text -- a comment ends at a carriage return\r COLLATE ci", "ci")]
+    [DataRow("text DEFAULT 'x' -- too\r COLLATE ci", "ci")]
+    [DataRow("character varying(20) COLLATE ci", "ci")]
+    [DataRow("text COLLATE ci COLLATE \"C\"", "text COLLATE ci COLLATE \"C\"")]
     // A keyword with no name the reader understands: the store type comes back, which no byte-order collation is named.
     [DataRow("text COLLATE", "text COLLATE")]
     [DataRow("text COLLATE 42", "text COLLATE 42")]
