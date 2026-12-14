@@ -5,12 +5,12 @@ Fails: ARangeBuiltInSql_ThatEndsOnTheLastDate_FailsInsideAJsonColumnToo_AndTheRo
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-@@ -70,7 +70,7 @@ internal static class LastDateUpdateRefusal
+@@ -69,7 +69,7 @@ internal static class LastDateUpdateRefusal
+             written.Visit(setter.Value);
  
-         var serialized = new Serialized();
          var setters = update.ColumnValueSetters
--                            .Select(setter => setter.Value is { } value && (SqlExpression)serialized.Visit(value) is var visited
+-                            .Select(setter => setter.Value is { } value && (SqlExpression)new Serialized(setter.Column).Visit(value) is var visited
 +                            .Select(setter => setter.Value is { } value && value is var visited
-                                                   ? setter with { Value = Whole(setter.Column, value, visited) ?? Tested(visited) }
+                                                   ? setter with { Value = JsonDocumentCopy.Whole(setter.Column, visited, document => Documented(setter.Column, [], document)) ?? Tested(visited) }
                                                    : setter)
                              .ToList();

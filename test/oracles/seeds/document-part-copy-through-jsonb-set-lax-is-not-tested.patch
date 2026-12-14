@@ -5,12 +5,12 @@ Fails: ExecuteUpdate_ThatCopiesADocumentOrPartWithOneElementNotFinite_Fails_Nami
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
-@@ -65,7 +65,7 @@ internal static class JsonDocumentCopy
-     public static (ColumnExpression Target, IReadOnlyList<string> Keys)? Into(SqlFunctionExpression function)
+@@ -71,7 +71,7 @@ internal static class JsonDocumentCopy
+     public static (SqlExpression Base, IReadOnlyList<string> Keys)? Into(SqlFunctionExpression function)
      {
          // EF Core hands the path over as its own segments; an array index stands for an element, whatever its value.
--        if (function is not { Name: "jsonb_set" or "jsonb_set_lax", Arguments: [var target, SqlConstantExpression { Value: IEnumerable<PathSegment> segments }, ..] }) return null;
-+        if (function is not { Name: "jsonb_set", Arguments: [var target, SqlConstantExpression { Value: IEnumerable<PathSegment> segments }, ..] }) return null;
-         while (target is SqlFunctionExpression { Name: "jsonb_set" or "jsonb_set_lax", Arguments: [var inner, ..] }) target = inner;
-         return target is ColumnExpression column
-             ? (column, segments.Select(segment => segment.PropertyName ?? "0").ToList())
+-        if (function is not { Name: "jsonb_set" or "jsonb_set_lax", Arguments: [var @base, SqlConstantExpression { Value: IEnumerable<PathSegment> segments }, ..] }) return null;
++        if (function is not { Name: "jsonb_set", Arguments: [var @base, SqlConstantExpression { Value: IEnumerable<PathSegment> segments }, ..] }) return null;
+         return (@base, segments.Select(segment => segment.PropertyName ?? "0").ToList());
+     }
+ 

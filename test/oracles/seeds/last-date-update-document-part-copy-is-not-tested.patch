@@ -5,7 +5,7 @@ Fails: ExecuteUpdate_ThatCopiesADocumentOrPartWithOneRangePastTheLastDay_Fails_N
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-@@ -171,7 +171,7 @@ internal static class LastDateUpdateRefusal
+@@ -151,7 +151,7 @@ internal static class LastDateUpdateRefusal
                  SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var range] } function when Tested(range) is var tested && !ReferenceEquals(tested, range)
                      => function.Update(function.Instance, [tested]),
                  JsonScalarExpression element when Copied(element) is { } tested => tested,
@@ -13,4 +13,4 @@ diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRef
 +                _ => base.VisitExtension(node)
              };
  
-         /// <summary>A complex property or collection a <c>jsonb_set</c> writes, tested where it holds a date range (#920).</summary>
+         /// <summary>

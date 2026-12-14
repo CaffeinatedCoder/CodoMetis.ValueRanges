@@ -5,7 +5,7 @@ Fails: ExecuteUpdate_ThatCopiesAWholeDocumentOrCollectionHoldingANaN_Fails_AndEv
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-@@ -312,7 +312,7 @@ internal static class FiniteFloatSql
+@@ -310,7 +310,7 @@ internal static class FiniteFloatSql
                      when Written(value, sql, typeMappingSource) is var tested && !ReferenceEquals(tested, value)
                      => function.Update(function.Instance, [tested]),
                  JsonScalarExpression element when Copied(element, sql, typeMappingSource) is { } tested => tested,
@@ -13,4 +13,4 @@ diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 +                _ => base.VisitExtension(node)
              };
  
-         /// <summary>A complex property or collection a <c>jsonb_set</c> writes, tested where it holds a float (#920).</summary>
+         /// <summary>
