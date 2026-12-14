@@ -1,0 +1,32 @@
+Seed: a guard switches on a float operand's store type name, and its default arm returns the operand untested for a store type it does not list
+Oracles: GuardDispatchConventionTests
+Fails: EveryPassingArm_OfAGuardsKindDispatch_IsWaivedWithAReason, naming FiniteFloatSql.Tested `default: return operand;`
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+index a046dfea..73c81db4 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+@@ -181,9 +181,22 @@ internal static class FiniteFloatSql
+     /// type and mapping in the branch that raises, so both branches of the <c>CASE</c> are one type.
+     /// </summary>
+     private static SqlExpression Tested(SqlExpression operand, RelationalTypeMapping plain, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
+-        => sql.Case(
++    {
++        switch (operand.TypeMapping?.StoreType)
++        {
++            case null or "double precision" or "real" or "numeric":
++                break;
++            case "text":
++                operand = sql.Convert(operand, plain.ClrType, plain);
++                break;
++            default:
++                return operand;
++        }
++
++        return sql.Case(
+             [new CaseWhenClause(NotFinite(operand, plain, sql), Raise(FiniteFloat.OperandsAre(plain.ClrType), operand, plain, sql, typeMappingSource))],
+             operand);
++    }
+ 
+     /// <summary>
+     /// <paramref name="expression"/> with every value an <c>UPDATE</c> writes into a float range, range set or set

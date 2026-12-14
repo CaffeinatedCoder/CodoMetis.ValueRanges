@@ -1,0 +1,42 @@
+Seed: a guard sorts a float operand by its store type name, and the arm for a name it does not recognize (Kind.Other) returns the operand untested (the first form of the #850 fix in PR #864)
+Oracles: GuardDispatchConventionTests
+Fails: EveryPassingArm_OfAGuardsKindDispatch_IsWaivedWithAReason, naming FiniteFloatSql.Tested `case Kind.Other: return operand;` and FiniteFloatSql.StoreKind `_ => Kind.Other`
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+index a046dfea..e9958656 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+@@ -181,9 +181,32 @@ internal static class FiniteFloatSql
+     /// type and mapping in the branch that raises, so both branches of the <c>CASE</c> are one type.
+     /// </summary>
+     private static SqlExpression Tested(SqlExpression operand, RelationalTypeMapping plain, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
+-        => sql.Case(
++    {
++        switch (StoreKind(operand.TypeMapping?.StoreType))
++        {
++            case Kind.Text:  operand = sql.Convert(operand, plain.ClrType, plain); break;
++            case Kind.Other: return operand;
++        }
++
++        return sql.Case(
+             [new CaseWhenClause(NotFinite(operand, plain, sql), Raise(FiniteFloat.OperandsAre(plain.ClrType), operand, plain, sql, typeMappingSource))],
+             operand);
++    }
++
++    private enum Kind { Number, Text, Other }
++
++    private static Kind StoreKind(string? storeType)
++    {
++        if (storeType is null) return Kind.Number;
++        var name = storeType.IndexOf('(') is var open and >= 0 ? storeType[..open].Trim() : storeType.Trim();
++        return name.ToLowerInvariant() switch
++        {
++            "double precision" or "float8" or "real" or "float4" or "numeric" or "decimal"
++             or "smallint" or "int2" or "integer" or "int" or "int4" or "bigint" or "int8" => Kind.Number,
++            "text" or "character varying" or "varchar" or "character" or "char" or "bpchar" or "citext" => Kind.Text,
++            _ => Kind.Other
++        };
++    }
+ 
+     /// <summary>
+     /// <paramref name="expression"/> with every value an <c>UPDATE</c> writes into a float range, range set or set
