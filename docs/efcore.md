@@ -1122,10 +1122,14 @@ doesn't stop a translation. For the rest, SQL would answer differently from memo
 library can't rule out. These two tables are the whole picture.
 
 **Runs as SQL.** You can use these in `Where`, `OrderBy` and `Select`, on columns and on
-parameters. A `Where` you pass to `ExecuteUpdate` or `ExecuteDelete` changes the rows that the same
-query selects, or fails as the query does, also when it filters a joined table or subquery. On text, `Union`, `Add`, `Intersect` and `Except` compose only where order and repeats
-don't count; see
-[Combine sets with `Union`](#combine-sets-with-union).
+parameters. On text, `Union`, `Add`, `Intersect` and `Except` compose only where order and repeats
+don't count; see [Combine sets with `Union`](#combine-sets-with-union).
+
+`ExecuteUpdate` and `ExecuteDelete` check and build these as a query does, also when the `Where`
+filters a joined table or subquery. Given a float operand or a float `Length`, a set operation,
+`ToRangeSet()`, a range set's `Count`, a question over a set's `Values`, a list of ranges or a
+string compared under a collation, they change the rows that the same query selects, or fail as it
+does.
 
 | Surface | Operations | PostgreSQL |
 |---|---|---|

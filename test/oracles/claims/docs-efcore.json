@@ -1615,8 +1615,8 @@
   {
     "id": "E99-execute-statements-change-the-rows-the-query-selects",
     "source": "docs/efcore.md#what-runs-where",
-    "quote": "A `Where` you pass to `ExecuteUpdate` or `ExecuteDelete` changes the rows that the same query selects, or fails as the query does, also when it filters a joined table or subquery.",
-    "claim": "For a question per step of the SQL processor (read from its source), with a NaN and a number, over rows of numbers and rows holding a stored NaN and -Infinity: ExecuteUpdate and ExecuteDelete over the filter on the table, on a joined table and inside a joined subquery change exactly the rows the SELECT of the filter answers, or raise its error; and an ExecuteUpdate setter that reads a joined row writes what the same setter reading its own row writes, or fails as it does.",
+    "quote": "Given a float operand or a float `Length`, a set operation, `ToRangeSet()`, a range set's `Count`, a question over a set's `Values`, a list of ranges or a string compared under a collation, they change the rows that the same query selects, or fail as it does.",
+    "claim": "For a question per step of the SQL processor (read from its source), with a NaN and a number, over rows of numbers and rows holding a stored NaN and -Infinity (and, for the empty-list rewrite, whose change no answer shows, the integer _ord in the SQL each statement sends): ExecuteUpdate and ExecuteDelete over the filter on the table, on a joined table and inside a joined subquery change exactly the rows the SELECT of the filter answers, or raise its error; and an ExecuteUpdate setter that reads a joined row writes what the same setter reading its own row writes, or fails as it does.",
     "oracle": "differential",
     "surfaces": [
       "NpgsqlValueRangesDbContextOptionsBuilderExtensions.UseValueRanges"

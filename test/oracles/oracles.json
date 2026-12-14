@@ -735,6 +735,6 @@
     "class": "StatementGuardParityTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
     "kind": "differential",
-    "against": "the SELECT of the same filter (the rows it answers or the error it raises), for ExecuteUpdate and ExecuteDelete, on the table, on a table joined to it and inside a subquery joined to it, for a question per step of the SQL processor read from its source, with a NaN and a number, over rows of numbers and rows holding a stored NaN and -Infinity; and an ExecuteUpdate setter reading a joined row against the same setter reading its own"
+    "against": "the SELECT of the same filter (the rows it answers or the error it raises), for ExecuteUpdate and ExecuteDelete, on the table, on a table joined to it and inside a subquery joined to it, for a question per step of the SQL processor read from its source, with a NaN and a number, over rows of numbers and rows holding a stored NaN and -Infinity, and for a step no answer shows (EmptyCollectionRewriter) the SQL each statement sends; and an ExecuteUpdate setter reading a joined row against the same setter reading its own"
   }
 ]
