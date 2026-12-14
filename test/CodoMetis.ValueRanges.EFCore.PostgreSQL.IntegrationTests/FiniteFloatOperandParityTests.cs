@@ -935,6 +935,109 @@ public sealed class FiniteFloatOperandParityTests
         }
     }
 
+    /// <summary>
+    /// A type of the consumer's own that a value converter stores as a float range or set is one in SQL, so a value
+    /// <c>ExecuteUpdate</c> writes into it is tested as such. The lookup went by the CLR type only and missed it: a
+    /// <c>NaN</c> another tool stored was copied, and the row no longer loaded (#867).
+    /// </summary>
+    [TestMethod]
+    public async Task AConsumersTypeStoredAsAFloatRangeOrSet_IsTestedWhereExecuteUpdateWritesIt()
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await CompositionDatabase.Create("finite_float_custom_types");
+        await using (var seed = new CustomContext(connectionString))
+        {
+            await seed.Database.EnsureCreatedAsync();
+            for (var id = 1; id <= 3; id++)
+                seed.Holders.Add(new Holder { Id = id, Custom = new Interval(id, id + 1), Copy = new Interval(0, 1), Bag = new Bag([id, 9]), BagCopy = new Bag([0]) });
+            await seed.SaveChangesAsync();
+        }
+
+        await using var context = new CustomContext(connectionString);
+        // Finite data: the copies are written as memory writes them.
+        await using (var transaction = await context.Database.BeginTransactionAsync())
+        {
+            Assert.AreEqual(3, await context.Holders.ExecuteUpdateAsync(s => s.SetProperty(h => h.Copy, h => h.Custom).SetProperty(h => h.BagCopy, h => h.Bag)));
+            foreach (var holder in await context.Holders.AsNoTracking().OrderBy(h => h.Id).ToListAsync())
+            {
+                Assert.AreEqual(new Interval(holder.Id, holder.Id + 1), holder.Copy, $"{holder.Id}: Copy");
+                CollectionAssert.AreEqual(new double[] { holder.Id, 9 }, holder.BagCopy.Values, $"{holder.Id}: BagCopy");
+            }
+
+            await transaction.RollbackAsync();
+        }
+
+        // Another tool stored a NaN in row 2: copying it into row 1 raises, and every row still loads.
+#pragma warning disable EF1002 // Literals, never input.
+        await context.Database.ExecuteSqlRawAsync(
+            """UPDATE "Holders" SET "Custom" = float8range(0, 'NaN', '[]'), "Bag" = ARRAY[1, 'NaN']::double precision[] WHERE "Id" = 2""");
+#pragma warning restore EF1002
+        var one = context.Holders.Where(h => h.Id == 1);
+        foreach (var (name, update) in new (string, Func<Task<int>>)[]
+                 {
+                     ("Copy = row 2's Custom", () => one.ExecuteUpdateAsync(s => s.SetProperty(h => h.Copy, h => context.Holders.Where(o => o.Id == 2).Select(o => o.Custom).First()))),
+                     ("BagCopy = row 2's Bag", () => one.ExecuteUpdateAsync(s => s.SetProperty(h => h.BagCopy, h => context.Holders.Where(o => o.Id == 2).Select(o => o.Bag).First())))
+                 })
+        {
+            var raised = await Assert.ThrowsAsync<PostgresException>(update, $"{name}: the statement ran");
+            Assert.AreEqual(PostgresErrorCodes.InvalidTextRepresentation, raised.SqlState, name);
+            StringAssert.Contains(raised.MessageText, "finite numbers only", name);
+        }
+
+        await using var reread = new CustomContext(connectionString);
+        var first = await reread.Holders.AsNoTracking().SingleAsync(h => h.Id == 1);
+        Assert.AreEqual(new Interval(0, 1), first.Copy, "row 1 changed");
+        CollectionAssert.AreEqual(new double[] { 0 }, first.BagCopy.Values, "row 1 changed");
+    }
+
+    public sealed record Interval(double From, double To);
+
+    public sealed class Bag(double[] values)
+    {
+        public double[] Values { get; } = values;
+    }
+
+    public sealed class Holder
+    {
+        public int Id { get; set; }
+
+        public Interval Custom { get; set; } = new(0, 1);
+
+        public Interval Copy { get; set; } = new(0, 1);
+
+        public Bag Bag { get; set; } = new([]);
+
+        public Bag BagCopy { get; set; } = new([]);
+    }
+
+    private sealed class CustomContext(string connectionString) : DbContext
+    {
+        public DbSet<Holder> Holders => Set<Holder>();
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+            => optionsBuilder.UseNpgsql(
+                connectionString,
+                npgsql => npgsql.UseValueRanges().ConfigureDataSource(dataSource => dataSource.EnableUnmappedTypes()));
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.HasPostgresRange("float8range", "double precision");
+            var holders = modelBuilder.Entity<Holder>();
+            holders.ToTable("Holders");
+            holders.Property(h => h.Id).ValueGeneratedNever();
+            foreach (var interval in new Expression<Func<Holder, Interval>>[] { h => h.Custom, h => h.Copy })
+                holders.Property(interval)
+                       .HasConversion(
+                           v => Float64Range.CreateFinite(v.From, v.To),
+                           v => new Interval(((Float64Range.Finite)v).Start, ((Float64Range.Finite)v).End))
+                       .HasColumnType("float8range");
+            foreach (var bag in new Expression<Func<Holder, Bag>>[] { h => h.Bag, h => h.BagCopy })
+                holders.Property(bag)
+                       .HasConversion(v => Float64Set.From(v.Values), v => new Bag(v.Values.ToArray()))
+                       .HasColumnType("double precision[]");
+        }
+    }
+
     /// <summary>A wrapper over a float that does not check its value, as a consumer's may not.</summary>
     public readonly record struct Measure<T>(T Value) : IComparable<Measure<T>>, ISpanParsable<Measure<T>>, ISpanFormattable
         where T : struct, System.Numerics.IFloatingPointIeee754<T>

@@ -109,12 +109,16 @@ internal static class LastDateUpdateRefusal
     /// <paramref name="value"/>, raising where it is a date range or range set of a refused element type that ends
     /// past the last day or reaches past it without holding it. A bare constant or parameter was read already and is
     /// left as it is, and so is a value held as another store type than the range's own, such as a property with a
-    /// value converter to text (#850).
+    /// value converter to text (#850). A type of the consumer's own that a converter stores as a date range is one
+    /// (#867).
     /// </summary>
     private static SqlExpression Tested(SqlExpression value)
     {
-        if (Unwrapped(value) is SqlConstantExpression or SqlParameterExpression
-         || !RangeTypeRegistry.TryGetByClrType(value.Type, out var definition, out var isSet)
+        // A bare constant or parameter of a range type was read before the statement; one of the consumer's own type
+        // that a converter stores as a range was not, and is tested here (#867).
+        var type = FiniteFloatSql.RegisteredType(value);
+        if (Unwrapped(value) is SqlConstantExpression or SqlParameterExpression && type == value.Type
+         || !RangeTypeRegistry.TryGetByClrType(type, out var definition, out var isSet)
          || !FiniteFloatSql.HeldAs(value, isSet ? definition.MultirangeStoreType : definition.RangeStoreType)
          || definition.ElementStoreType != "date"
          || !LastDateRefusal.Covers(definition.ElementClrType))

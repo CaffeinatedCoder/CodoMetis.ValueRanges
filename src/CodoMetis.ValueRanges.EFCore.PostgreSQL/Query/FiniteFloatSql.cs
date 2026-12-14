@@ -295,7 +295,8 @@ internal static class FiniteFloatSql
         // Only a value held as the family's own range, multirange or array type is a float range, range set or set in
         // SQL. A property with a value converter to text holds text there, which lower, upper and && do not take (#850).
         SqlExpression? holdsOne = null;
-        if (RangeTypeRegistry.TryGetByClrType(value.Type, out var ranges, out var isSet)
+        var type = RegisteredType(value);
+        if (RangeTypeRegistry.TryGetByClrType(type, out var ranges, out var isSet)
          && HeldAs(value, isSet ? ranges.MultirangeStoreType : ranges.RangeStoreType)
          && Plain(ranges.ElementStoreType, typeMappingSource) is { } bound)
         {
@@ -313,7 +314,7 @@ internal static class FiniteFloatSql
             SqlExpression Bound(string of)
                 => sql.Function(of, [value], nullable: true, argumentsPropagateNullability: [true], bound.ClrType, bound);
         }
-        else if (SetTypeRegistry.TryGetByClrType(value.Type, out var sets)
+        else if (SetTypeRegistry.TryGetByClrType(type, out var sets)
               && HeldAs(value, sets.ArrayStoreType)
               && Plain(sets.ElementStoreType, typeMappingSource) is not null)
         {
@@ -327,8 +328,27 @@ internal static class FiniteFloatSql
         if (holdsOne is null) return value;
 
         var message = sql.Add(
-            sql.Constant($"{value.Type.Name} holds finite numbers only; ExecuteUpdate would store ", text), Text(value), text);
+            sql.Constant($"{type.Name} holds finite numbers only; ExecuteUpdate would store ", text), Text(value), text);
         return sql.Case([new CaseWhenClause(holdsOne, sql.Convert(message, value.Type, value.TypeMapping))], value);
+    }
+
+    /// <summary>
+    /// The range, range set or set type <paramref name="value"/> is in SQL: its own CLR type where that is registered,
+    /// and otherwise the type its mapping stores, as for a type of the consumer's own that a value converter turns into
+    /// a <c>Float64Range</c> (#867). That is not the converter's provider type, which EF Core composes with the
+    /// mapping's own (<c>Interval</c> to <c>NpgsqlRange&lt;double&gt;</c>), but the type the library's mapping is for,
+    /// <see cref="IStoreTextMapping{T}"/>. A type neither is comes back as the value's own.
+    /// </summary>
+    internal static Type RegisteredType(SqlExpression value)
+    {
+        if (Registered(value.Type)) return value.Type;
+        var stored = value.TypeMapping?.GetType().GetInterfaces()
+                          .FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IStoreTextMapping<>))
+                          ?.GetGenericArguments()[0];
+        return stored is not null && Registered(stored) ? stored : value.Type;
+
+        static bool Registered(Type type)
+            => RangeTypeRegistry.TryGetByClrType(type, out _, out _) || SetTypeRegistry.TryGetByClrType(type, out _);
     }
 
     /// <summary>Whether <paramref name="value"/> is held as <paramref name="storeType"/>; one without a mapping is taken to be.</summary>

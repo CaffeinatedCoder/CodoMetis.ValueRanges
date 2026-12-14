@@ -5,10 +5,10 @@ Fails: AValueStoredThroughAConverter_IsTestedByItsStoreType: 42883: function abs
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-@@ -261,7 +261,6 @@ internal static class FiniteFloatSql
-         // SQL. A property with a value converter to text holds text there, which lower, upper and && do not take (#850).
+@@ -297,7 +297,6 @@ internal static class FiniteFloatSql
          SqlExpression? holdsOne = null;
-         if (RangeTypeRegistry.TryGetByClrType(value.Type, out var ranges, out var isSet)
+         var type = RegisteredType(value);
+         if (RangeTypeRegistry.TryGetByClrType(type, out var ranges, out var isSet)
 -         && HeldAs(value, isSet ? ranges.MultirangeStoreType : ranges.RangeStoreType)
           && Plain(ranges.ElementStoreType, typeMappingSource) is { } bound)
          {

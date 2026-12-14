@@ -5,10 +5,10 @@ Fails: ARangeHeldAsText_IsWrittenAsItIs_AndOneHeldAsADateRangeThroughAConverterI
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-@@ -105,7 +105,6 @@ internal static class LastDateUpdateRefusal
-     {
-         if (Unwrapped(value) is SqlConstantExpression or SqlParameterExpression
-          || !RangeTypeRegistry.TryGetByClrType(value.Type, out var definition, out var isSet)
+@@ -109,7 +109,6 @@ internal static class LastDateUpdateRefusal
+         var type = FiniteFloatSql.RegisteredType(value);
+         if (Unwrapped(value) is SqlConstantExpression or SqlParameterExpression && type == value.Type
+          || !RangeTypeRegistry.TryGetByClrType(type, out var definition, out var isSet)
 -         || !FiniteFloatSql.HeldAs(value, isSet ? definition.MultirangeStoreType : definition.RangeStoreType)
           || definition.ElementStoreType != "date"
           || !LastDateRefusal.Covers(definition.ElementClrType))
