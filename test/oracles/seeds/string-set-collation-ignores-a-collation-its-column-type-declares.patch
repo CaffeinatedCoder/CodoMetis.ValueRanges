@@ -1,0 +1,17 @@
+Seed: the string set collation guard reads no collation from a table-valued function's column definition list, so a string set compared with a JSON element read through jsonb_to_recordset(…) AS ("Typed" text COLLATE "ci") runs under that collation (#905, #916)
+Oracles: StringSetCollationTests, SqlGuardGridTests
+Fails: AnElementReadFromAJsonColumnList_TakesTheCollationItsColumnTypeDeclares (Contains: no exception), ACollationSpelledAsPostgreSqlAllows_IsRefusedOnATableColumnAndAJsonElement (the JSON element)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+index f6d85f20..5494901e 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+@@ -294,7 +294,7 @@ internal static class ValueSetSqlGuard
+                     if (table is PgTableValuedFunctionExpression { Alias: { } listed, ColumnInfos: { } columns })
+                         foreach (var column in columns)
+                             if (StringSetCollation.OfStoreType(column.TypeMapping?.StoreType) is { } declared)
+-                                _collatedColumns[(listed, column.Name)] = (declared, false);
++                                _ = declared;
+                     break;
+             }
+         }

@@ -201,6 +201,172 @@ public sealed class StringSetCollationTests
                               """FROM names_of(p."Owner") AS n WHERE p."Tags" @> ARRAY[n."Name" COLLATE "C"]::text[]""");
     }
 
+    /// <summary>
+    /// A property of a JSON column whose column type declares a collation is read through a column definition list that
+    /// declares it, <c>jsonb_to_recordset(…) AS ("Typed" text COLLATE "case_insensitive")</c>, and compares under it:
+    /// the guard took the function's arguments' collation, which a document has none of, and the query answered as the
+    /// collation does (#905, measured in <c>StringSetCollationIntegrationTests</c>).
+    /// </summary>
+    [TestMethod]
+    public void AnElementReadFromAJsonColumnList_TakesTheCollationItsColumnTypeDeclares()
+    {
+        using var context = new JsonMembersContext();
+
+        foreach (var (what, query) in new (string, Func<IQueryable<MemberPost>>)[]
+                 {
+                     ("Contains", () => context.Posts.Where(p => p.Members.Any(m => p.Tags.Contains(m.Typed)))),
+                     ("Remove", () => context.Posts.Where(p => p.Members.Any(m => p.Tags.Remove(m.Typed).Count == 0)))
+                 })
+        {
+            var e = Assert.ThrowsExactly<InvalidOperationException>(() => query().ToQueryString(), what);
+            StringAssert.Contains(e.Message, "'case_insensitive'", what);
+        }
+
+        static string Sql(IQueryable<MemberPost> query) => string.Join(' ', query.ToQueryString().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
+        // The list does declare it, so the refusal is about what PostgreSQL will do.
+        StringAssert.Contains(Sql(context.Posts.Where(p => p.Members.Any(m => p.Tags.Contains(EF.Functions.Collate(m.Typed, "C"))))),
+                              """AS ("Typed" text COLLATE "case_insensitive")""");
+        // EF.Functions.Collate(…, "C") wins over the column's collation, as for any column.
+        StringAssert.Contains(Sql(context.Posts.Where(p => p.Members.Any(m => p.Tags.Contains(EF.Functions.Collate(m.Typed, "C"))))),
+                              """@> ARRAY[m."Typed" COLLATE "C"]::text[]""");
+        // A column type without one, and UseCollation, which Npgsql does not write into the list, compare bytes.
+        StringAssert.Contains(Sql(context.Posts.Where(p => p.Members.Any(m => p.Tags.Contains(m.Plain)))), """@> ARRAY[m."Plain"]::text[]""");
+        StringAssert.Contains(Sql(context.Posts.Where(p => p.Members.Any(m => p.Tags.Contains(m.Named)))), """AS ("Named" text""");
+    }
+
+    /// <summary>
+    /// A column type that declares a collation gives the column that collation in its table as <c>UseCollation</c>
+    /// does, and was not read: a value from it compared with a string set, and a string set column declared so, passed
+    /// (#905).
+    /// </summary>
+    [TestMethod]
+    public void AColumnTypeThatDeclaresACollation_CountsAsTheColumnsCollation()
+    {
+        using (var context = new CollationContext(model => model.Entity<Post>().Property(p => p.Owner).HasColumnType("text COLLATE \"case_insensitive\"")))
+        {
+            var e = Assert.ThrowsExactly<InvalidOperationException>(() => context.Posts.Where(p => p.Tags.Contains(p.Owner)).ToQueryString());
+            StringAssert.Contains(e.Message, "'case_insensitive'");
+            StringAssert.Contains(context.Posts.Where(p => p.Tags.Contains(EF.Functions.Collate(p.Owner, "C"))).ToQueryString(), "COLLATE \"C\"");
+        }
+
+        using (var context = new CollationContext(model => model.Entity<Post>().Property(p => p.Tags).HasColumnType("text[] COLLATE \"case_insensitive\"")))
+        {
+            var e = Assert.ThrowsExactly<InvalidOperationException>(() => _ = context.Model);
+            StringAssert.Contains(e.Message, "'Post.Tags' is a StringSet column with the collation 'case_insensitive'");
+            // The remedy that builds: "use C" in the column type is a type Npgsql does not map a string set to (#915).
+            StringAssert.Contains(e.Message, "which its column type 'text[] COLLATE \"case_insensitive\"' declares");
+            StringAssert.Contains(e.Message, "Take the COLLATE clause out of the column type, HasColumnType(\"text[]\"), and use UseCollation(\"C\")");
+        }
+
+        // As the message says, the model builds.
+        using (var context = new CollationContext(model => model.Entity<Post>().Property(p => p.Tags).HasColumnType("text[]").UseCollation("C")))
+            Assert.IsNotNull(context.Model.FindEntityType(typeof(Post)));
+
+        using (var context = new CollationContext(model => model.Entity<Post>().Property(p => p.Owner).HasColumnType("text COLLATE pg_catalog.\"C\"")))
+            StringAssert.Contains(context.Posts.Where(p => p.Tags.Contains(p.Owner)).ToQueryString(), "@> ARRAY[p.\"Owner\"]");
+    }
+
+    /// <summary>
+    /// A collation the column type spells as PostgreSQL allows, with no space before a quoted name or a comment before
+    /// it, is read on a table column and on a JSON element alike: both ran under it (#913).
+    /// </summary>
+    [TestMethod]
+    [DataRow("text COLLATE\"case_insensitive\"")]
+    [DataRow("text COLLATE /* x */ \"case_insensitive\"")]
+    [DataRow("text COLLATE CASE_INSENSITIVE")]
+    public void ACollationSpelledAsPostgreSqlAllows_IsRefusedOnATableColumnAndAJsonElement(string columnType)
+    {
+        using (var context = new CollationContext(model => model.Entity<Post>().Property(p => p.Owner).HasColumnType(columnType)))
+        {
+            var e = Assert.ThrowsExactly<InvalidOperationException>(() => context.Posts.Where(p => p.Tags.Contains(p.Owner)).ToQueryString(), columnType);
+            StringAssert.Contains(e.Message, "'case_insensitive'", columnType);
+        }
+
+        using (var context = new JsonMembersContext(columnType))
+        {
+            var e = Assert.ThrowsExactly<InvalidOperationException>(
+                () => context.Posts.Where(p => p.Members.Any(m => p.Tags.Contains(m.Typed))).ToQueryString(), columnType);
+            StringAssert.Contains(e.Message, "'case_insensitive'", columnType);
+        }
+    }
+
+    /// <summary>A COLLATE the reader can't follow is refused, quoting the column type, rather than read as none (#913).</summary>
+    [TestMethod]
+    public void ACollateClauseWithoutAReadableName_IsRefusedQuotingTheColumnType()
+    {
+        using var context = new CollationContext(model => model.Entity<Post>().Property(p => p.Owner).HasColumnType("text COLLATE U&\"!0063i\" UESCAPE '!'"));
+        var e = Assert.ThrowsExactly<InvalidOperationException>(() => context.Posts.Where(p => p.Tags.Contains(p.Owner)).ToQueryString());
+        StringAssert.Contains(e.Message, "UESCAPE");
+    }
+
+    [TestMethod]
+    [DataRow("text COLLATE \"case_insensitive\"", "case_insensitive")]
+    [DataRow("text collate ci", "ci")]
+    [DataRow("character varying(20) COLLATE \"de-DE-x-icu\"", "de-DE-x-icu")]
+    [DataRow("text COLLATE pg_catalog.\"C\"", "C")]
+    [DataRow("text COLLATE \"my\"\"one\"", "my\"one")]
+    [DataRow("text[] COLLATE \"ci\"", "ci")]
+    [DataRow("text", null)]
+    [DataRow("collated_text", null)]
+    [DataRow(null, null)]
+    // As PostgreSQL reads them (#913): no space before a quoted name, a comment in between, case folding, U&"…".
+    [DataRow("text COLLATE\"ci\"", "ci")]
+    [DataRow("text COLLATE /* x */ \"ci\"", "ci")]
+    [DataRow("text COLLATE /* a /* nested */ one */ \"ci\"", "ci")]
+    [DataRow("text COLLATE -- to the end of the line\n \"ci\"", "ci")]
+    [DataRow("text COLLATE UCS_BASIC", "ucs_basic")]
+    [DataRow("text COLLATE CI", "ci")]
+    [DataRow("text COLLATE U&\"ci\"", "ci")]
+    [DataRow("text COLLATE u&\"\\0063i\"", "ci")]
+    [DataRow("text COLLATE pg_catalog . \"C\"", "C")]
+    // Not a COLLATE clause: inside a comment or a quoted name.
+    [DataRow("text /* COLLATE \"ci\" */", null)]
+    [DataRow("\"text COLLATE ci\"", null)]
+    // A keyword with no name the reader understands: the store type comes back, which no byte-order collation is named.
+    [DataRow("text COLLATE", "text COLLATE")]
+    [DataRow("text COLLATE 42", "text COLLATE 42")]
+    [DataRow("text COLLATE U&\"!0063i\" UESCAPE '!'", "text COLLATE U&\"!0063i\" UESCAPE '!'")]
+    public void AStoreTypesCollation_IsReadFromItsCollateClause(string? storeType, string? collation)
+        => Assert.AreEqual(collation, CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Infrastructure.StringSetCollation.OfStoreType(storeType));
+
+    public sealed class MemberPost
+    {
+        public int Id { get; set; }
+
+        public StringSet Tags { get; set; } = StringSet.Empty;
+
+        public List<PostMember> Members { get; set; } = [];
+    }
+
+    public sealed class PostMember
+    {
+        /// <summary>HasColumnType("text COLLATE \"case_insensitive\"").</summary>
+        public string Typed { get; set; } = "";
+
+        /// <summary>UseCollation("case_insensitive"), which the column list does not carry.</summary>
+        public string Named { get; set; } = "";
+
+        public string Plain { get; set; } = "";
+    }
+
+    private sealed class JsonMembersContext(string typedColumnType = "text COLLATE \"case_insensitive\"") : DbContext
+    {
+        public DbSet<MemberPost> Posts => Set<MemberPost>();
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+            => optionsBuilder.UseNpgsql("Host=localhost;Database=valueranges_tests;Username=postgres", npgsql => npgsql.UseValueRanges())
+                             .ReplaceService<IModelCacheKeyFactory, PerInstanceModelCacheKey>();
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+            => modelBuilder.Entity<MemberPost>().OwnsMany(p => p.Members, members =>
+            {
+                members.ToJson();
+                members.Property(m => m.Typed).HasColumnType(typedColumnType);
+                members.Property(m => m.Named).UseCollation("case_insensitive");
+            });
+    }
+
     public sealed class OwnerName
     {
         public string Name { get; set; } = "";

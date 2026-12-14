@@ -284,7 +284,8 @@ column:
   database, so `ExecuteUpdate` writes it as it is, and the row loads. A range the statement builds
   from other columns is tested when it runs. If it ends on the last day, the statement fails
   (`PostgresException`, `22P02`) and the row stays as it was, also for a property inside a JSON
-  column. So does one that starts after the last day, as in `DateRange.CreateUnboundedEnd(r.Last, false)`
+  column. A range copied from one property inside a JSON column into another is tested the same way.
+  So does one that starts after the last day, as in `DateRange.CreateUnboundedEnd(r.Last, false)`
   or `r.Days.Except(DateRange.CreateFinite(start, r.Last, true, true))` where `r.Last` is 9999-12-31:
   PostgreSQL stores it as `[10000-01-01,)`. End the range exclusively on the last day,
   `[2026-01-01,9999-12-31)`, or leave its end open, `[2026-01-01,)`. A query with such a range still runs.
@@ -550,7 +551,9 @@ Good to know:
   whose collation may not compare bytes, or with `EF.Functions.Collate(value, …)` under one, and the
   message names the collation. That covers `Contains`, `Add`, `Remove`, `==` and the subset operators,
   in `ExecuteUpdate` too. To compare such a value as memory does, write
-  `g.Members.Contains(EF.Functions.Collate(g.Owner, "C"))`.
+  `g.Members.Contains(EF.Functions.Collate(g.Owner, "C"))`. A collation the column type declares,
+  `HasColumnType("text COLLATE \"ci\"")`, counts as the column's, also for a property inside a JSON
+  column, which PostgreSQL reads under it.
 - **A column of a table-valued function brings its arguments' collation.** When you compare a string
   set with a column of a function you map to an entity with `HasDbFunction`, the query throws if an
   argument's collation may not compare bytes, whatever the function returns. PostgreSQL gives the
@@ -1010,14 +1013,16 @@ Good to know:
   `operands are finite numbers only`. The same goes for a value from a list that the query builds or a
   subquery computes, as in `limits.Any(v => r.Score.Contains(v))`, and for an element of your own
   wrapper type, as in a `Float64Set<Score>`. So does a `float` that a compiled query, `EF.Parameter` or `EF.Constant` hands to a
-  `double` range or set, which the query converts in SQL. The SQL holds the expression twice, so a volatile function in it
+  `double` range or set, which the query converts in SQL. A `float` constant in such a value, as in
+  `r.Small + 0.1f`, is sent as `real`, so the database computes it as .NET does. The SQL holds the expression twice, so a volatile function in it
   runs twice. In a `Where`, PostgreSQL may check another condition first. A row that condition already
   excludes doesn't fail the query.
 - **`ExecuteUpdate` stores finite values only.** A value you write into a float range, range set or
   set column is tested as a whole before it is stored, also when it comes from a column that another
   tool wrote. If it holds a `NaN` or an infinity, the statement fails (`PostgresException`, `22P02`)
   and no row changes. The same goes for a float range or range set
-  you write into a property of a JSON column. A range or set that a value converter stores as text
+  you write into a property of a JSON column. A float range, range set or set copied from one property
+  of a JSON column into another is tested the same way. A range or set that a value converter stores as text
   isn't a float range in the database, so it is written as it is.
 - **`Float32Range` works the same way over `float4range`.** Create it with
   `HasPostgresRange("float4range", "real")`. There is no `subtype_diff` to leave out: `float4mi`

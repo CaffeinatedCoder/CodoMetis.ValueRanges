@@ -233,12 +233,29 @@ internal static class FiniteFloatSql
             // named float4: the SQL generator drops a cast to the store type the operand's mapping names already, and
             // the operand's says real, which is what EF Core believes and PostgreSQL does not compute.
             case Kind.Number when plain.ClrType == typeof(float):
-                operand = new SqlUnaryExpression(ExpressionType.Convert, operand, plain.ClrType, typeMappingSource.FindMapping(typeof(float), "float4")); break;
+                var float4 = typeMappingSource.FindMapping(typeof(float), "float4")!;
+                operand = new SqlUnaryExpression(ExpressionType.Convert, new RealConstants(float4).Visit(operand) as SqlExpression ?? operand, plain.ClrType, float4); break;
         }
 
         return sql.Case(
             [new CaseWhenClause(NotFinite(operand, plain, sql), Raise(FiniteFloat.OperandsAre(plain.ClrType), operand, plain, sql, typeMappingSource))],
             operand);
+    }
+
+    /// <summary>
+    /// Types every <c>float</c> constant in a <c>real</c> operand as <c>real</c>. Npgsql writes <c>0.1f</c> as a bare
+    /// <c>0.1</c>, which PostgreSQL types <c>numeric</c>, so <c>r."Small" + 0.1</c> was computed in <c>double
+    /// precision</c> and rounded once to <c>real</c>, where .NET adds in <c>float</c>: one ulp apart for some values,
+    /// and a bound at the value memory computes answered the other way (#894). Typed, PostgreSQL computes <c>real +
+    /// real</c> in <c>float4</c>, as .NET does. The mapping is named <c>float4</c> so the cast is written (see
+    /// <see cref="Tested"/>).
+    /// </summary>
+    private sealed class RealConstants(RelationalTypeMapping float4) : ExpressionVisitor
+    {
+        protected override Expression VisitExtension(Expression node)
+            => node is SqlConstantExpression { Value: float } constant
+                ? new SqlUnaryExpression(ExpressionType.Convert, constant, typeof(float), float4)
+                : base.VisitExtension(node);
     }
 
     private enum Kind { Number, Text, Other }
@@ -285,10 +302,43 @@ internal static class FiniteFloatSql
     private sealed class Serialized(ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource) : ExpressionVisitor
     {
         protected override Expression VisitExtension(Expression node)
-            => node is SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var value] } function
-            && Written(value, sql, typeMappingSource) is var tested && !ReferenceEquals(tested, value)
-                ? function.Update(function.Instance, [tested])
-                : base.VisitExtension(node);
+            => node switch
+            {
+                SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var value] } function
+                    when Written(value, sql, typeMappingSource) is var tested && !ReferenceEquals(tested, value)
+                    => function.Update(function.Instance, [tested]),
+                JsonScalarExpression element when Copied(element, sql, typeMappingSource) is { } tested => tested,
+                _ => base.VisitExtension(node)
+            };
+    }
+
+    /// <summary>
+    /// A float range, range set or set a setter copies from a JSON document into another, <c>o."Doc" -&gt; 'Range'</c>:
+    /// EF Core writes the element as it is, so there is no value to hand to <see cref="Written"/>, and a <c>NaN</c>
+    /// another tool stored in the document was copied into a row that no longer loads (#880). The element's text
+    /// (<c>-&gt;&gt;</c>) is cast to the family's type and tested as <see cref="Written"/> tests a column, so text that
+    /// overflows, <c>1E+400</c>, fails as the column's cast does; the element is written as it is when it passes.
+    /// </summary>
+    private static SqlExpression? Copied(JsonScalarExpression element, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
+    {
+        if (element.TypeMapping?.StoreType is not ("jsonb" or "json")) return null;
+
+        RelationalTypeMapping family;
+        if (RangeTypeRegistry.TryGetByClrType(element.Type, out var ranges, out var isSet) && Plain(ranges.ElementStoreType, typeMappingSource) is not null)
+            family = isSet ? ranges.RangeSetTypeMapping : ranges.RangeTypeMapping;
+        else if (SetTypeRegistry.TryGetByClrType(element.Type, out var sets) && Plain(sets.ElementStoreType, typeMappingSource) is not null)
+            family = sets.SetTypeMapping;
+        else
+            return null;
+
+        var text  = typeMappingSource.FindMapping(typeof(string), "text")!;
+        var value = new SqlUnaryExpression(
+            ExpressionType.Convert, new JsonScalarExpression(element.Json, element.Path, typeof(string), text, element.IsNullable), family.ClrType, family);
+        if (Written(value, sql, typeMappingSource) is not CaseExpression { WhenClauses: [var clause] }) return null;
+
+        var raise = sql.Function(
+            "to_jsonb", [clause.Result], nullable: true, argumentsPropagateNullability: [true], element.Type, element.TypeMapping);
+        return sql.Case([new CaseWhenClause(clause.Test, raise)], element);
     }
 
     private static SqlExpression Written(SqlExpression value, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)

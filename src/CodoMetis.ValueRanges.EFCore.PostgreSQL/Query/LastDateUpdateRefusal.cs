@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
 using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.EntityFrameworkCore.Query.SqlExpressions;
+using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Query.Expressions;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Query.Expressions.Internal;
 
@@ -144,9 +145,47 @@ internal static class LastDateUpdateRefusal
     private sealed class Serialized : ExpressionVisitor
     {
         protected override Expression VisitExtension(Expression node)
-            => node is SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var range] } function && Tested(range) is var tested && !ReferenceEquals(tested, range)
-                ? function.Update(function.Instance, [tested])
-                : base.VisitExtension(node);
+            => node switch
+            {
+                SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var range] } function when Tested(range) is var tested && !ReferenceEquals(tested, range)
+                    => function.Update(function.Instance, [tested]),
+                JsonScalarExpression element when Copied(element) is { } tested => tested,
+                _ => base.VisitExtension(node)
+            };
+    }
+
+    /// <summary>
+    /// A date range or range set a setter copies from a JSON document into another, <c>o."Doc" -&gt; 'Range'</c>: EF Core
+    /// writes the element as it is, so no range reached <see cref="Tested"/>, and one past the last day was copied into
+    /// a row that no longer loads (#880). The element is written as it is when it passes.
+    /// </summary>
+    /// <remarks>
+    /// The text is looked at before it is cast, as the guide's repair statements do (#876). A cast changes it: an
+    /// inclusive <c>9999-12-31]</c> the library wrote reads as <c>10000-01-01)</c>, <c>infinity</c> as past the last
+    /// day, and <c>LocalDate.MinIsoValue</c>'s <c>9999-01-01 BC</c> does not read at all, so every such document,
+    /// which loads, was refused. Only PostgreSQL's <c>to_jsonb</c> writes a five-digit year into a document, and for a
+    /// month type an exclusive <c>infinity)</c>; only text that holds one is cast and tested as a column.
+    /// </remarks>
+    private static SqlExpression? Copied(JsonScalarExpression element)
+    {
+        if (element.TypeMapping?.StoreType is not ("jsonb" or "json")
+         || !RangeTypeRegistry.TryGetByClrType(element.Type, out var definition, out var isSet))
+            return null;
+
+        var mapping = isSet ? definition.RangeSetTypeMapping : definition.RangeTypeMapping;
+        var text    = new JsonScalarExpression(element.Json, element.Path, typeof(string), new StringTypeMapping("text", System.Data.DbType.String), element.IsNullable);
+        var range   = new SqlUnaryExpression(ExpressionType.Convert, text, element.Type, mapping);
+        if (Tested(range) is not CaseExpression { WhenClauses: [var clause] }) return null;
+
+        var pattern = definition.CoarseUpperBound is null ? "[0-9]{5}" : @"[0-9]{5}|infinity\)";
+        var holdsOne = new SqlFunctionExpression(
+            "regexp_like", [text, new SqlFragmentExpression($"'{pattern}'", typeof(string), null)],
+            nullable: true, argumentsPropagateNullability: [true, false], typeof(bool), null);
+        var pastTheLastDay = new CaseExpression([new CaseWhenClause(holdsOne, clause.Test)], new SqlFragmentExpression("FALSE", typeof(bool), null));
+
+        var raise = new SqlFunctionExpression(
+            "to_jsonb", [clause.Result], nullable: true, argumentsPropagateNullability: [true], element.Type, element.TypeMapping);
+        return new CaseExpression([new CaseWhenClause(pastTheLastDay, raise)], element);
     }
 
     /// <summary>
@@ -158,14 +197,14 @@ internal static class LastDateUpdateRefusal
     /// </summary>
     private static SqlExpression Tested(SqlExpression value)
     {
-        // A bare constant or parameter of a range type was read before the statement; one of the consumer's own type
-        // that a converter stores as a range was not, and is tested here (#867).
-        var type = FiniteFloatSql.RegisteredType(value);
-        if (Unwrapped(value) is SqlConstantExpression or SqlParameterExpression && type == value.Type
-         || !RangeTypeRegistry.TryGetByClrType(type, out var definition, out var isSet)
-         || !FiniteFloatSql.HeldAs(value, isSet ? definition.MultirangeStoreType : definition.RangeStoreType)
-         || definition.ElementStoreType != "date"
-         || !LastDateRefusal.Covers(definition.ElementClrType))
+        // What the column holds decides, not its type's name (#919): a value whose mapping writes Npgsql's range of a
+        // refused date type, NpgsqlRange<DateOnly>, or a list of them for a multirange, is a date range in the column,
+        // be the column daterange, a domain over it or a type nobody listed. The library's mappings write that, and so
+        // do a consumer's converters to its type or to Npgsql's (#867, #891); one that writes text holds the library's
+        // literal, which loads (#896). A bare constant or parameter the early check read is left as it is.
+        if (Unwrapped(value) is SqlConstantExpression or SqlParameterExpression && ReadEarly(value)
+         || HeldDateElement(value) is not { } element
+         || !LastDateRefusal.Covers(element))
             return value;
 
         // Built without the SQL expression factory: no node here needs a mapping the value does not carry. upper()
@@ -203,6 +242,32 @@ internal static class LastDateUpdateRefusal
         return new CaseExpression(
             [new CaseWhenClause(pastTheLastDay, new SqlUnaryExpression(ExpressionType.Convert, message, value.Type, value.TypeMapping))],
             value);
+    }
+
+    /// <summary>Whether the early check read <paramref name="value"/>: a range type held as its own store type, as <c>Written</c> decides.</summary>
+    private static bool ReadEarly(SqlExpression value)
+        => RangeTypeRegistry.TryGetByClrType(value.Type, out var definition, out var isSet)
+        && FiniteFloatSql.HeldAs(value, isSet ? definition.MultirangeStoreType : definition.RangeStoreType);
+
+    /// <summary>
+    /// The element type of the range or ranges <paramref name="value"/>'s mapping writes into the column, or
+    /// <see langword="null"/> where it writes something else, such as text. A value without a mapping is taken for its
+    /// own type.
+    /// </summary>
+    private static Type? HeldDateElement(SqlExpression value)
+    {
+        var held = value.TypeMapping is { } mapping ? mapping.Converter?.ProviderClrType ?? mapping.ClrType : value.Type;
+        held = Nullable.GetUnderlyingType(held) ?? held;
+
+        if (RangeTypeRegistry.TryGetByClrType(held, out var definition, out _)) return definition.ElementClrType;
+        if (NpgsqlRangeElement(held) is { } single) return single;
+
+        var listed = held.IsArray ? held.GetElementType()
+                   : held.GetInterfaces().Append(held).FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEnumerable<>))?.GetGenericArguments()[0];
+        return listed is null ? null : NpgsqlRangeElement(listed);
+
+        static Type? NpgsqlRangeElement(Type type)
+            => type.IsGenericType && type.GetGenericTypeDefinition() == typeof(NpgsqlTypes.NpgsqlRange<>) ? type.GetGenericArguments()[0] : null;
     }
 
     private static SqlExpression Unwrapped(SqlExpression value)

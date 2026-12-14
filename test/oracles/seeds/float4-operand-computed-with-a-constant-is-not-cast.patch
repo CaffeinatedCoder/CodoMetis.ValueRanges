@@ -1,16 +1,17 @@
 Seed: a float4range operand computed with a constant is not cast to real, so PostgreSQL computes r."Small" + 0 as double precision and float4range @> double precision does not exist: a query and an ExecuteUpdate factory over finite data fail with 42883
-Oracles: FiniteFloatOperandParityTests
+Oracles: FiniteFloatOperandParityTests, SqlGuardGridTests
 Fails: AFloatComputedWithAConstant_AnswersAsMemoryDoes_AndANaNIsStillTested: Ratio.Contains(Small + 0): 42883
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-@@ -232,8 +232,6 @@ internal static class FiniteFloatSql
+@@ -232,9 +232,6 @@ internal static class FiniteFloatSql
              // @> double precision does not exist (#884). Cast, so both branches of the CASE are real. The mapping is
              // named float4: the SQL generator drops a cast to the store type the operand's mapping names already, and
              // the operand's says real, which is what EF Core believes and PostgreSQL does not compute.
 -            case Kind.Number when plain.ClrType == typeof(float):
--                operand = new SqlUnaryExpression(ExpressionType.Convert, operand, plain.ClrType, typeMappingSource.FindMapping(typeof(float), "float4")); break;
+-                var float4 = typeMappingSource.FindMapping(typeof(float), "float4")!;
+-                operand = new SqlUnaryExpression(ExpressionType.Convert, new RealConstants(float4).Visit(operand) as SqlExpression ?? operand, plain.ClrType, float4); break;
          }
  
          return sql.Case(

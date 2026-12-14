@@ -26,5 +26,17 @@
     "family": "(,max] needs max + 1 to canonicalize; PostgreSQL raises 22003",
     "issue": "#132",
     "method": "EveryEntryPoint_ReadsTheLiteralAsPostgresReadsIt"
+  },
+  {
+    "oracle": "SqlGuardGridInfinityDisabledTests",
+    "row": "| v = a parameter behind a CASE | [LastDay] | refused by the server | over RangeCustom",
+    "family": "a consumer's type a converter stores as a DateRange is refused by the server (22P02), where the guide promises InvalidOperationException before the statement runs",
+    "issue": "#910"
+  },
+  {
+    "oracle": "SqlGuardGridInfinityDisabledTests",
+    "row": "| v = a range parameter | [LastDay] | refused by the server | over RangeCustom",
+    "family": "a consumer's type a converter stores as a DateRange is refused by the server (22P02), where the guide promises InvalidOperationException before the statement runs",
+    "issue": "#910"
   }
 ]
