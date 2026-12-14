@@ -1382,22 +1382,26 @@ A range or range set inside a JSON column was stored the same way. These rewrite
 UPDATE bookings
 SET doc = jsonb_set(doc, '{Period}', to_jsonb(((doc #>> '{Period}')::daterange * '(,9999-12-31)'::daterange
     + CASE WHEN (doc #>> '{Period}')::daterange @> '9999-12-31'::date THEN '[9999-12-31,)'::daterange ELSE 'empty' END)::text))
-WHERE upper((doc #>> '{Period}')::daterange) > '9999-12-31'
-   OR ((doc #>> '{Period}')::daterange && '(9999-12-31,)'::daterange AND NOT (doc #>> '{Period}')::daterange @> '9999-12-31'::date);
+WHERE doc #>> '{Period}' ~ '[0-9]{5}|infinity'
+  AND (upper((doc #>> '{Period}')::daterange) > '9999-12-31'
+    OR ((doc #>> '{Period}')::daterange && '(9999-12-31,)'::daterange AND NOT (doc #>> '{Period}')::daterange @> '9999-12-31'::date));
 ```
 
 ```sql
 UPDATE bookings
 SET doc = jsonb_set(doc, '{Blocked}', to_jsonb(((doc #>> '{Blocked}')::datemultirange * '{(,9999-12-31)}'::datemultirange
     + CASE WHEN (doc #>> '{Blocked}')::datemultirange @> '9999-12-31'::date THEN '{[9999-12-31,)}'::datemultirange ELSE '{}' END)::text))
-WHERE upper((doc #>> '{Blocked}')::datemultirange) > '9999-12-31'
-   OR ((doc #>> '{Blocked}')::datemultirange && '(9999-12-31,)'::daterange AND NOT (doc #>> '{Blocked}')::datemultirange @> '9999-12-31'::date);
+WHERE doc #>> '{Blocked}' ~ '[0-9]{5}|infinity'
+  AND (upper((doc #>> '{Blocked}')::datemultirange) > '9999-12-31'
+    OR ((doc #>> '{Blocked}')::datemultirange && '(9999-12-31,)'::daterange AND NOT (doc #>> '{Blocked}')::datemultirange @> '9999-12-31'::date));
 ```
 
-- **Run them for every `DateRange`, `LocalDateRange`, `RangeSet<DateRange, DateOnly>` and
-  `RangeSet<LocalDateRange, LocalDate>` property of every JSON column.** A `YearMonthRange` inside a
-  document is written as months, such as `[2026-01,2026-03]`, which isn't a `daterange`, and no write
-  puts one past the last day. Replace `bookings`, `doc`, `Period` and `Blocked` with your table,
-  column and property. For a nested property, write its path, such as `'{Stay,Period}'`, in every
-  place.
+- **Run them for every date range and range set property of every JSON column:** `DateRange`,
+  `LocalDateRange`, `YearMonthRange` and their range sets. Replace `bookings`, `doc`, `Period` and
+  `Blocked` with your table, column and property. For a nested property, write its path, such as
+  `'{Stay,Period}'`, in every place.
+- **A document that loads is left alone.** `SaveChanges` writes the library's own text into a
+  document, and an inclusive last day there, `[2026-01-01,9999-12-31]`, loads. PostgreSQL reads that
+  text as ending on 10000-01-01, so the statements look at the text first: only PostgreSQL writes a
+  year of five digits or `infinity` into a document.
 - **A document without the property, or with `null` there, is left alone.**
