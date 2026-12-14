@@ -2,7 +2,9 @@ using System.Globalization;
 using System.Linq.Expressions;
 using System.Text.RegularExpressions;
 using CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests.Composition;
+using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Query;
 using Npgsql;
 
@@ -33,6 +35,14 @@ namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
 /// <see cref="EveryStepOfTheProcessor_IsAsked"/> reads the steps from the processor's source, so a step added to the
 /// pipeline fails here until it is asked or <see cref="NotAsked"/> says why it cannot be.
 /// </para>
+/// <para>
+/// <b>A name is not enough:</b> a question must reach its step. Turning a step off for one kind of statement only, a
+/// <c>DELETE</c>, an <c>UPDATE</c> or a <c>SELECT</c>, or for a joined <c>UPDATE</c>, fails this class for every step
+/// (measured for #849; <c>delete-hides-its-tables-from-the-sql-steps</c> and
+/// <c>empty-list-rewrite-skips-a-delete</c> are its seeds). Turning one off everywhere fails no row here, since the
+/// <c>SELECT</c> loses it too: what each step answers is held by its own parity tests. The empty-list rewrite changes
+/// no answer (#319), so its question asks the SQL every statement sends.
+/// </para>
 /// </remarks>
 [TestClass]
 public sealed class StatementGuardParityTests
@@ -50,7 +60,15 @@ public sealed class StatementGuardParityTests
 
     private static readonly string[] Forms = ["the table", "a table joined to it", "a subquery joined to it"];
 
-    private sealed record Question(string Step, string Name, Func<double, Expression<Func<GuardRow, bool>>> Filter);
+    /// <summary>A filter that depends on one step of the processor.</summary>
+    /// <param name="Step">The step, as the processor's source calls it.</param>
+    /// <param name="Name">The filter as it reads in a message.</param>
+    /// <param name="Filter">The filter, given the value of <c>@p</c>.</param>
+    /// <param name="Sent">
+    /// For a step whose answer does not change without it, what it guarantees in the SQL every statement sends: the
+    /// problem with one command's text, or null.
+    /// </param>
+    private sealed record Question(string Step, string Name, Func<double, Expression<Func<GuardRow, bool>>> Filter, Func<string, string?>? Sent = null);
 
     private static readonly Float64Set More = Float64Set.From(2.0, 3.0);
 
@@ -66,6 +84,10 @@ public sealed class StatementGuardParityTests
         yield return new("FiniteFloatSql.Columns", "Weights.Contains(Plain * @p)", p => r => r.Weights.Contains(r.Plain * p));
         yield return new("EmptyCollectionRewriter.Rewrite", "@none.Any(x => x.Overlaps(Score))", _ => r => none.Any(x => x.Overlaps(r.Score)));
         yield return new("EmptyCollectionRewriter.Rewrite", "@some.Any(x => x.Overlaps(Score))", _ => r => some.Any(x => x.Overlaps(r.Score)));
+        // The step's one change is latent (#319): an ordering column typed as the range sorts the no rows of an empty list
+        // as well as an integer does, so no answer shows it, and the SQL each statement sends is asked instead.
+        yield return new("EmptyCollectionRewriter.Rewrite", "@none.Where(x => x.Overlaps(Score)).FirstOrDefault() == null",
+                         _ => r => none.Where(x => x.Overlaps(r.Score)).FirstOrDefault() == null, OrderedAsAnInteger);
         yield return new("ValueSetSqlGuard.Check", "Weights.Union(@more).Count == 3", _ => r => r.Weights.Union(More).Count == 3);
         yield return new("ValueSetSqlGuard.Check", "Weights.Intersect(@more).Count == 1", _ => r => r.Weights.Intersect(More).Count == 1);
         yield return new("ValueSetSqlGuard.Check", "Weights.Except(@more).Count == 1", _ => r => r.Weights.Except(More).Count == 1);
@@ -74,6 +96,12 @@ public sealed class StatementGuardParityTests
                          _ => r => r.Tags.Contains(EF.Functions.Collate(r.Owner, "case_insensitive")));
         yield return new("MultirangeCount.Expand", "Bands.Count == 2", _ => r => r.Bands.Count == 2);
     }
+
+    /// <summary>The ordering column of an empty list, <c>_ord</c>, is written as the integer it is for a list with elements.</summary>
+    private static string? OrderedAsAnInteger(string sql)
+        => !sql.Contains("AS _ord", StringComparison.Ordinal) ? "no _ord column"
+         : Regex.Match(sql, @"NULL::[^,]+ AS _ord") is { Success: true } typed ? $"writes {typed.Value}"
+         : null;
 
     private sealed record Setter(string Step, string Name, Func<double, Action<UpdateSettersBuilder<GuardRow>>> Plain, Func<double, Action<UpdateSettersBuilder<Pair>>> Joined);
 
@@ -142,9 +170,14 @@ public sealed class StatementGuardParityTests
                                  })
                         {
                             asked++;
+                            context.Sent.Clear();
                             var answered = await outcome();
                             if (answered != reference)
                                 differences.Add($"{what}; {statement} over {form}: {answered}; the SELECT over the table: {reference}");
+
+                            // The command of the statement itself; an update or a delete reads its rows back after it.
+                            if (question.Sent is { } sent && sent(context.Sent.FirstOrDefault() ?? "") is { } problem)
+                                differences.Add($"{what}; {statement} over {form}: {problem}");
                         }
                     }
                 }
@@ -361,14 +394,35 @@ public sealed class StatementGuardParityTests
         public GuardRow S { get; set; } = null!;
     }
 
+    private sealed class Recorder(List<string> sent) : DbCommandInterceptor
+    {
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            sent.Add(command.CommandText);
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            sent.Add(command.CommandText);
+            return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
+
     private sealed class GuardContext(string connectionString) : DbContext
     {
         public DbSet<GuardRow> Rows => Set<GuardRow>();
 
+        /// <summary>The text of every command sent, in order.</summary>
+        public List<string> Sent { get; } = [];
+
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
             => optionsBuilder.UseNpgsql(
-                connectionString,
-                npgsql => npgsql.UseValueRanges().ConfigureDataSource(dataSource => dataSource.EnableUnmappedTypes()));
+                                 connectionString,
+                                 npgsql => npgsql.UseValueRanges().ConfigureDataSource(dataSource => dataSource.EnableUnmappedTypes()))
+                             .AddInterceptors(new Recorder(Sent));
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {

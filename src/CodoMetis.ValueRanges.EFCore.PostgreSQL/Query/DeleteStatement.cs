@@ -56,6 +56,11 @@ internal static class DeleteStatement
     /// <paramref name="expression"/>, with a <see cref="DeleteExpression"/> <see cref="Open"/> made as Npgsql's node:
     /// every table but the target a <c>USING</c> item, in the order the steps left them.
     /// </summary>
+    /// <remarks>
+    /// Npgsql's node holds a target, <c>USING</c> items, a predicate and tags, nothing else. A step that left anything
+    /// else, or replaced the target in one of the two places it stands, has changed what would be sent in a way this
+    /// cannot give back, so it refuses rather than drop the change.
+    /// </remarks>
     public static Expression Close(Expression expression)
     {
         if (expression is not DeleteExpression delete) return expression;
@@ -63,10 +68,10 @@ internal static class DeleteStatement
         var select = delete.SelectExpression;
         if (select.Projection.Count > 0 || select.GroupBy.Count > 0 || select.Having is not null || select.Orderings.Count > 0
          || select.Offset is not null || select.Limit is not null || select.IsDistinct
-         || select.Tables.FirstOrDefault()?.Alias != delete.Table.Alias)
+         || select.Tables.FirstOrDefault() is not TableExpression target || !ReferenceEquals(target, delete.Table))
             throw new InvalidOperationException(
                 "A step of the SQL processor changed a DELETE into a form PostgreSQL's DELETE ... USING cannot hold. This is a bug in CodoMetis.ValueRanges.");
 
-        return new PgDeleteExpression(delete.Table, [.. select.Tables.Skip(1)], select.Predicate, delete.Tags);
+        return new PgDeleteExpression(target, [.. select.Tables.Skip(1)], select.Predicate, delete.Tags);
     }
 }
