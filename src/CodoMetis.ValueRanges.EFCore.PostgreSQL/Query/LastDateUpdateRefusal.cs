@@ -2,8 +2,14 @@ using System.Linq.Expressions;
 using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
 using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.EntityFrameworkCore.Query.SqlExpressions;
+using Npgsql.EntityFrameworkCore.PostgreSQL.Query.Expressions;
+using Npgsql.EntityFrameworkCore.PostgreSQL.Query.Expressions.Internal;
 
 namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
+
+// PgBinaryExpression is Npgsql-internal (EF1001): it is the node Npgsql builds for && and @>, which the test of a
+// range that starts after the last day needs (#852), and nothing public builds them.
+#pragma warning disable EF1001
 
 /// <summary>
 /// Refuses an <c>ExecuteUpdate</c> that writes a date range PostgreSQL would store unreadable, as
@@ -27,9 +33,12 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// </para>
 /// <para>
 /// <b>When the statement runs</b>, the value written into a date range or range set column is tested once more,
-/// <c>CASE WHEN upper(v) &gt; '9999-12-31' THEN (message || v)::daterange ELSE v END</c>: a range built in SQL
-/// from other columns holds no constant to read, and PostgreSQL has canonicalized it by then, so an inclusive
-/// last day shows as an upper bound past it. The cast fails (<c>22P02</c>) and carries the message. The same test
+/// <c>CASE WHEN upper(v) &gt; '9999-12-31' OR (v &amp;&amp; '(9999-12-31,)' AND NOT v @&gt; '9999-12-31') THEN
+/// (message || v)::daterange ELSE v END</c>: a range built in SQL from other columns holds no constant to read, and
+/// PostgreSQL has canonicalized it by then, so an inclusive last day shows as an upper bound past it. A range that
+/// starts after the last day, <c>[10000-01-01,)</c>, has no upper bound, so <c>upper</c> is NULL and only the second
+/// test sees it (#852); <c>lower</c> would not do for a range set, whose lower bound is that of its first range, as
+/// in <c>{[a,b),[10000-01-01,)}</c>. The cast fails (<c>22P02</c>) and carries the message. The same test
 /// goes around the range a setter of a property inside a JSON column hands to <c>to_jsonb</c>, which would render
 /// <c>10000-01-01</c> into the document.
 /// </para>
@@ -98,7 +107,8 @@ internal static class LastDateUpdateRefusal
 
     /// <summary>
     /// <paramref name="value"/>, raising where it is a date range or range set of a refused element type that ends
-    /// past the last day. A bare constant or parameter was read already and is left as it is.
+    /// past the last day or reaches past it without holding it. A bare constant or parameter was read already and is
+    /// left as it is.
     /// </summary>
     private static SqlExpression Tested(SqlExpression value)
     {
@@ -109,16 +119,35 @@ internal static class LastDateUpdateRefusal
             return value;
 
         // Built without the SQL expression factory: no node here needs a mapping the value does not carry. upper()
-        // of a range set is the upper bound of its last range, and NULL for an open end and for the empty range.
+        // of a range set is the upper bound of its last range, and NULL for an open end and for the empty range, so
+        // a value that starts after the last day, [10000-01-01,), passes it: it is the one that overlaps what lies
+        // past the last day without holding the last day (#852). An open end that holds it, [x,), is readable.
+        var lastDay = new SqlFragmentExpression("'9999-12-31'::date");
         var pastTheLastDay = new SqlBinaryExpression(
-            ExpressionType.GreaterThan,
-            new SqlFunctionExpression("upper", [value], nullable: true, argumentsPropagateNullability: [true], typeof(DateOnly), null),
-            new SqlFragmentExpression("'9999-12-31'::date"),
+            ExpressionType.OrElse,
+            new SqlBinaryExpression(
+                ExpressionType.GreaterThan,
+                new SqlFunctionExpression("upper", [value], nullable: true, argumentsPropagateNullability: [true], typeof(DateOnly), null),
+                lastDay,
+                typeof(bool),
+                null),
+            new SqlBinaryExpression(
+                ExpressionType.AndAlso,
+                new PgBinaryExpression(PgExpressionType.Overlaps, value, new SqlFragmentExpression("'(9999-12-31,)'::daterange"), typeof(bool), null),
+                // = FALSE rather than NOT: Npgsql writes a NOT from its operand's type mapping, which this has none of.
+                new SqlBinaryExpression(
+                    ExpressionType.Equal,
+                    new PgBinaryExpression(PgExpressionType.Contains, value, lastDay, typeof(bool), null),
+                    new SqlFragmentExpression("FALSE"),
+                    typeof(bool),
+                    null),
+                typeof(bool),
+                null),
             typeof(bool),
             null);
         var message = new SqlFunctionExpression(
             "concat",
-            [new SqlFragmentExpression($"'{Spelled(value.Type)} cannot end on the last day with Npgsql.DisableDateTimeInfinityConversions set; ExecuteUpdate would store '"), value],
+            [new SqlFragmentExpression($"'{Spelled(value.Type)} cannot end on the last day or start after it with Npgsql.DisableDateTimeInfinityConversions set; ExecuteUpdate would store '"), value],
             nullable: false, argumentsPropagateNullability: [false, false], typeof(string), null);
 
         return new CaseExpression(

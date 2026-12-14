@@ -273,7 +273,9 @@ column:
   `r => r.Id > 0 ? range : r.Period` or `r => r.Blocked.Union(range)`. A range the statement builds
   from other columns is tested when it runs. If it ends on the last day, the statement fails
   (`PostgresException`, `22P02`) and the row stays as it was, also for a property inside a JSON
-  column. End the range exclusively on the last day,
+  column. So does one that starts after the last day, as in `DateRange.CreateUnboundedEnd(r.Last, false)`
+  or `r.Days.Except(DateRange.CreateFinite(start, r.Last, true, true))` where `r.Last` is 9999-12-31:
+  PostgreSQL stores it as `[10000-01-01,)`. End the range exclusively on the last day,
   `[2026-01-01,9999-12-31)`, or leave its end open, `[2026-01-01,)`. A query with such a range still runs.
   Rows an earlier release stored that way are found and repaired with the statements in
   [End date ranges before the last day](migration.md#end-date-ranges-before-the-last-day-when-infinity-conversions-are-off).
