@@ -12,5 +12,5 @@ diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 -            case Kind.Text:  operand = sql.Convert(operand, plain.ClrType, plain); break;
 +            case Kind.Text:  break;
              case Kind.Other: return operand;
-         }
  
+             // A float computed with a constant, r."Small" + 0, is double precision in PostgreSQL, which computes
