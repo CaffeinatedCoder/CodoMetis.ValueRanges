@@ -226,6 +226,14 @@ internal static class FiniteFloatSql
         {
             case Kind.Text:  operand = sql.Convert(operand, plain.ClrType, plain); break;
             case Kind.Other: return operand;
+
+            // A float computed with a constant, r."Small" + 0, is double precision in PostgreSQL, which computes
+            // real + integer as one; the range operators and constructors take no implicit coercion, so float4range
+            // @> double precision does not exist (#884). Cast, so both branches of the CASE are real. The mapping is
+            // named float4: the SQL generator drops a cast to the store type the operand's mapping names already, and
+            // the operand's says real, which is what EF Core believes and PostgreSQL does not compute.
+            case Kind.Number when plain.ClrType == typeof(float):
+                operand = new SqlUnaryExpression(ExpressionType.Convert, operand, plain.ClrType, typeMappingSource.FindMapping(typeof(float), "float4")); break;
         }
 
         return sql.Case(
@@ -337,7 +345,8 @@ internal static class FiniteFloatSql
     /// and otherwise the type its mapping stores, as for a type of the consumer's own that a value converter turns into
     /// a <c>Float64Range</c> (#867). That is not the converter's provider type, which EF Core composes with the
     /// mapping's own (<c>Interval</c> to <c>NpgsqlRange&lt;double&gt;</c>), but the type the library's mapping is for,
-    /// <see cref="IStoreTextMapping{T}"/>. A type neither is comes back as the value's own.
+    /// <see cref="IStoreTextMapping{T}"/>, where the converter goes through it. A type neither is comes back as the value's
+    /// own.
     /// </summary>
     internal static Type RegisteredType(SqlExpression value)
     {
@@ -345,10 +354,17 @@ internal static class FiniteFloatSql
         var stored = value.TypeMapping?.GetType().GetInterfaces()
                           .FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IStoreTextMapping<>))
                           ?.GetGenericArguments()[0];
-        return stored is not null && Registered(stored) ? stored : value.Type;
+        return stored is not null && Registered(stored) && PassesThrough(value.TypeMapping!.Converter, stored) ? stored : value.Type;
 
         static bool Registered(Type type)
             => RangeTypeRegistry.TryGetByClrType(type, out _, out _) || SetTypeRegistry.TryGetByClrType(type, out _);
+
+        // The library's mapping also serves a converter straight to Npgsql's NpgsqlRange<double> on a float8range
+        // column; that type never passes through a Float64Range, loads a NaN, and is not the library's to refuse
+        // (#883). EF Core composes a converter to Float64Range with the mapping's own, TModel -> Float64Range ->
+        // NpgsqlRange<double>; its type is internal to EF Core, so the middle type argument is read, not the type.
+        static bool PassesThrough(Microsoft.EntityFrameworkCore.Storage.ValueConversion.ValueConverter? converter, Type stored)
+            => converter?.GetType() is { IsGenericType: true } composed && composed.GetGenericArguments() is [_, var middle, _] && middle == stored;
     }
 
     /// <summary>Whether <paramref name="value"/> is held as <paramref name="storeType"/>; one without a mapping is taken to be.</summary>
