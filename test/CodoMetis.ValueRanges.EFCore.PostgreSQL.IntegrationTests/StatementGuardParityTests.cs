@@ -187,7 +187,7 @@ public sealed class StatementGuardParityTests
             }
             finally
             {
-                NpgsqlConnection.ClearPool(new NpgsqlConnection(connectionString));
+                await Drop(connectionString);
             }
         }
 
@@ -228,7 +228,7 @@ public sealed class StatementGuardParityTests
             }
             finally
             {
-                NpgsqlConnection.ClearPool(new NpgsqlConnection(connectionString));
+                await Drop(connectionString);
             }
         }
 
@@ -324,6 +324,20 @@ public sealed class StatementGuardParityTests
     }
 
     private static string FirstLine(string message) => message.Split('\n')[0].Trim();
+
+    /// <summary>
+    /// Drops a database <see cref="Seed"/> made. The contexts here configure their own data source, whose pool
+    /// <c>NpgsqlConnection.ClearPool</c> does not reach, so its connections stayed open on the shared server, whose
+    /// limit on this line is 100: on CI, other classes then failed with <c>53300</c>. Dropping the database ends them.
+    /// </summary>
+    private static async Task Drop(string connectionString)
+    {
+        await using var admin = new NpgsqlConnection(ContainerLifecycle.ServerConnectionString);
+        await admin.OpenAsync();
+        await using var drop = new NpgsqlCommand(
+            $"DROP DATABASE {new NpgsqlConnectionStringBuilder(connectionString).Database} WITH (FORCE)", admin);
+        await drop.ExecuteNonQueryAsync();
+    }
 
     private static async Task<string> Seed(string? stored)
     {
