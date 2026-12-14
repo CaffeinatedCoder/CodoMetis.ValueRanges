@@ -1403,6 +1403,32 @@
     ]
   },
   {
+    "id": "E99-execute-delete-over-foreign-nan-deletes-what-the-query-selects",
+    "source": "docs/efcore.md#keep-nan-and-infinity-out-of-a-float-column",
+    "quote": "`ExecuteDelete` deletes the rows that the same query selects.",
+    "claim": "Over a plain double column another tool wrote NaN and -Infinity into, ExecuteDelete with Score.Contains(Plain), Weights.Contains(Plain) or Bands.Contains(Plain), on the table, a joined table or a joined subquery, deletes the rows the SELECT of the same filter answers in PostgreSQL's order, and raises nothing.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Contains"
+    ],
+    "heldBy": [
+      "StatementGuardParityTests"
+    ]
+  },
+  {
+    "id": "E99-execute-statements-change-the-rows-the-query-selects",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "Given a float operand, a set operation, a range set's `Count`, a list of ranges or a string compared under a collation, they change the rows that the same query selects, or fail as it does.",
+    "claim": "For a question per step of the SQL processor (read from its source), with a NaN and a number, over rows of numbers and rows holding a stored NaN and -Infinity (and, for the empty-list rewrite, whose change no answer shows, the integer _ord in the SQL each statement sends): ExecuteUpdate and ExecuteDelete over the filter on the table, on a joined table and inside a joined subquery change exactly the rows the SELECT of the filter answers, or raise its error; and an ExecuteUpdate setter that reads a joined row writes what the same setter reading its own row writes, or fails as it does.",
+    "oracle": "differential",
+    "surfaces": [
+      "NpgsqlValueRangesDbContextOptionsBuilderExtensions.UseValueRanges"
+    ],
+    "heldBy": [
+      "StatementGuardParityTests"
+    ]
+  },
+  {
     "id": "E99-float-computed-operand-is-checked-in-sql",
     "source": "docs/efcore.md#float64range-and-the-custom-float8range-type",
     "quote": "When you pass a computed value, as in `r.Score.Contains(r.Reading + offset)`, the SQL tests the result where it is used. A `NaN` or an infinity fails the query (`PostgresException`, `22P02`), and the message says `operands are finite numbers only`.",

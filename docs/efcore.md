@@ -904,8 +904,9 @@ in PostgreSQL's order, where `NaN` sorts above every number, and only loading th
 | `Ratio = 'NaN'` in a `double` column | `Where(r => r.Score.Contains(r.Ratio))` on `[0,)` | the row matches |
 | `Weights = '{1,NaN}'` | `Select(r => r.Weights.Count)` | 2 |
 
-`ExecuteUpdate` is the one place where such a row doesn't pass: copying its value into a float range,
-range set or set column fails, because the row it wrote would never load.
+`ExecuteDelete` deletes the rows that the same query selects. `ExecuteUpdate` is the one place where
+such a row doesn't pass: copying its value into a float range, range set or set column fails, because
+the row it wrote would never load.
 
 To keep these values out of the database, give each float column a CHECK constraint:
 
@@ -1005,8 +1006,12 @@ library can't rule out. These two tables are the whole picture.
 
 **Runs as SQL.** You can use these in `Where`, `OrderBy` and `Select`, on columns and on
 parameters. On text, `Union`, `Add`, `Intersect` and `Except` compose only where order and repeats
-don't count; see
-[Combine sets with `Union`](#combine-sets-with-union).
+don't count; see [Combine sets with `Union`](#combine-sets-with-union).
+
+`ExecuteUpdate` and `ExecuteDelete` check and build these as a query does, also when the `Where`
+filters a joined table or subquery. Given a float operand, a set operation, a range set's `Count`,
+a list of ranges or a string compared under a collation, they change the rows that the same query
+selects, or fail as it does.
 
 | Surface | Operations | PostgreSQL |
 |---|---|---|
