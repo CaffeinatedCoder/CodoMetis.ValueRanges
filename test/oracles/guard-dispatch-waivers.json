@@ -157,9 +157,8 @@
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs",
     "member": "LastDateUpdateRefusal.Written.VisitExtension",
     "arm": "default: return base.VisitExtension(node);",
-    "verdict": "hole",
-    "reason": "A parameter is read only when the registry knows its CLR type. A value of the consumer's type converted to a date range falls through unread, and is tested in SQL by Tested since #867, so ExecuteUpdate refuses it (22P02, measured on main ee5e7f3c). Phase 2: read it through its mapping's converter, so it is refused before the statement runs. Waits for #877, which changes this early check (the owner's sequencing, 2026-12-14).",
-    "issue": 871
+    "verdict": "fails-closed",
+    "reason": "Reads before the statement runs only a constant, or a parameter of a registered range type, that the setter writes as it is (#877). Everything else falls through unread and is tested by Tested when the statement runs: a value of the consumer's type converted to a date range is refused there (22P02, #867). The opposite case, a parameter read and refused though its column holds text that loads, is #896, not a passing arm."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs",
@@ -275,7 +274,7 @@
     "arm": "if (Unwrapped(value) is SqlConstantExpression or SqlParameterExpression && type == value.Type || !RangeTypeRegistry.TryGetByClrType(type, out var definition, out var isSet) || !FiniteFloatSql.HeldAs(value, isSet ? definition.MultirangeStoreType : definition.RangeStoreType) || definition.ElementStoreType != \"date\" || !LastDateRefusal.Covers(definition.ElementClrType)) return value;",
     "verdict": "hole",
     "issue": 871,
-    "reason": "Decided by RegisteredType and by the store type's name (HeldAs): a date range held as another store type than its own is written untested. Text holds the library's literal, which loads; anything else should be refused by name. Not reproduced. Waits for #883, which changes RegisteredType, and #877, in the same file (the owner's sequencing, 2026-12-14)."
+    "reason": "Decided by RegisteredType and by the store type's name (HeldAs): a date range held as another store type than its own is written untested. Text holds the library's literal, which loads; anything else should be refused by name. Not reproduced. Waits for PR #890 (#883), which changes RegisteredType, and #896, in the same file (the owner's sequencing)."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs",
