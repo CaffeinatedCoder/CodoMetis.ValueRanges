@@ -1,0 +1,17 @@
+Seed: the empty-list rewrite skips a DELETE, as every step did before #849, so an empty list in a delete keeps EF Core's range-typed _ord
+Oracles: StatementGuardParityTests
+Fails: the empty-list question of every ExecuteDelete form, by the SQL it sends (its answer does not change, #319)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/EmptyCollectionRewriter.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/EmptyCollectionRewriter.cs
+index 74cf8110..5d939061 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/EmptyCollectionRewriter.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/EmptyCollectionRewriter.cs
+@@ -58,7 +58,7 @@ internal static class EmptyCollectionRewriter
+ {
+     /// <summary>Rewrites every empty query root in <paramref name="queryExpression"/>.</summary>
+     public static Expression Rewrite(Expression queryExpression, ISqlExpressionFactory sqlExpressionFactory, IRelationalTypeMappingSource typeMappingSource)
+-        => new Visitor(sqlExpressionFactory, typeMappingSource).Visit(queryExpression);
++        => queryExpression is Microsoft.EntityFrameworkCore.Query.SqlExpressions.DeleteExpression ? queryExpression : new Visitor(sqlExpressionFactory, typeMappingSource).Visit(queryExpression);
+ 
+     private sealed class Visitor(ISqlExpressionFactory factory, IRelationalTypeMappingSource typeMappings) : ExpressionVisitor
+     {
