@@ -1323,8 +1323,10 @@ await db.Bookings.Where(b => b.Id == id)
 ```
 
 `ExecuteUpdate` checks a value you pass or inline with `EF.Constant`, also for a property inside a JSON
-column and anywhere else in the setter, such as behind a condition (`r => r.Id > 0 ? period : r.Period`)
-or in `r => r.Blocked.Union(period)`. A value it computes in SQL from other columns, such as
+column and anywhere else in the setter where it is written as it is, such as behind a condition
+(`r => r.Id > 0 ? period : r.Period`) or in `r => r.Blocked.Union(period)`. As an operand of
+`Intersect`, as what `Except` takes away, or inside a `Count`, it isn't written, and the statement runs
+as it did in 10.7.0. A value it computes in SQL from other columns, such as
 `DateRange.CreateFinite(b.From, b.To, true, true)`, is tested when the statement runs. If it ends on
 the last day, the statement fails (`PostgresException`, `22P02`) and the row stays as it was. So does a
 range it computes that starts after the last day. With `b.Last` holding 9999-12-31, both of these
