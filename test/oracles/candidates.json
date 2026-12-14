@@ -186,18 +186,6 @@
     "issue": "#881"
   },
   {
-    "oracle": "SqlGuardGridInfinityDisabledTests",
-    "row": "| v = a parameter behind a CASE | [LastDay] | refused by the server | over RangeCustom",
-    "family": "a consumer's type a converter stores as a DateRange is not read before the statement runs: the server refuses it instead",
-    "issue": "#873"
-  },
-  {
-    "oracle": "SqlGuardGridInfinityDisabledTests",
-    "row": "| v = a range parameter | [LastDay] | refused by the server | over RangeCustom",
-    "family": "a consumer's type a converter stores as a DateRange is not read before the statement runs: the server refuses it instead",
-    "issue": "#873"
-  },
-  {
     "oracle": "SqlGuardGridTests",
     "row": "| v = arithmetic with a constant (v + 0) | [Numbers] | PostgreSQL 42883: operator does not exist: float4range @> double precision | over SmallFloat4 ",
     "family": "#884's cast to float4 is dropped over a column whose mapping already names float4: 42883 on finite data",
@@ -224,5 +212,17 @@
     "family": "#884's cast to float4 is dropped over a column whose mapping already names float4, for a Float32RangeSet too",
     "issue": "#906",
     "method": "EveryFilterCell_AnswersAsMemoryDoes_OrRefuses"
+  },
+  {
+    "oracle": "SqlGuardGridInfinityDisabledTests",
+    "row": "| v = a parameter behind a CASE | [LastDay] | refused by the server | over RangeCustom",
+    "family": "a consumer's type a converter stores as a DateRange is refused by the server (22P02), where the guide promises InvalidOperationException before the statement runs",
+    "issue": "#910"
+  },
+  {
+    "oracle": "SqlGuardGridInfinityDisabledTests",
+    "row": "| v = a range parameter | [LastDay] | refused by the server | over RangeCustom",
+    "family": "a consumer's type a converter stores as a DateRange is refused by the server (22P02), where the guide promises InvalidOperationException before the statement runs",
+    "issue": "#910"
   }
 ]
