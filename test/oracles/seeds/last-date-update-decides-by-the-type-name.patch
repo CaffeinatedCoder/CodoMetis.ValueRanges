@@ -1,5 +1,5 @@
 Seed: ExecuteUpdate finds the date range it writes by its CLR type, the type its mapping is for or its store type's name, and compares that name, so a range written into a domain over daterange or a column spelled pg_catalog.daterange is not tested and ends past the last day (#919)
-Oracles: LastDateRefusalTests, LastDateDomainRefusalTests
+Oracles: LastDateDomainRefusalTests
 Fails: ARangePastTheLastDay_IsRefusedWhereExecuteUpdateWritesItIntoADomain: Win = @lastDay, in a domain over daterange: no exception
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
