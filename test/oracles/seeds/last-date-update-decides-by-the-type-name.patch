@@ -1,0 +1,23 @@
+Seed: ExecuteUpdate finds the date range it writes by its CLR type, the type its mapping is for or its store type's name, and compares that name, so a range written into a domain over daterange or a column spelled pg_catalog.daterange is not tested and ends past the last day (#919)
+Oracles: LastDateRefusalTests, LastDateDomainRefusalTests
+Fails: ARangePastTheLastDay_IsRefusedWhereExecuteUpdateWritesItIntoADomain: Win = @lastDay, in a domain over daterange: no exception
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+index 44bd9263..33a88863 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+@@ -163,9 +163,12 @@ internal static class LastDateUpdateRefusal
+         // be the column daterange, a domain over it or a type nobody listed. The library's mappings write that, and so
+         // do a consumer's converters to its type or to Npgsql's (#867, #891); one that writes text holds the library's
+         // literal, which loads (#896). A bare constant or parameter the early check read is left as it is.
++        var type = FiniteFloatSql.RegisteredType(value);
+         if (Unwrapped(value) is SqlConstantExpression or SqlParameterExpression && ReadEarly(value)
+-         || HeldDateElement(value) is not { } element
+-         || !LastDateRefusal.Covers(element))
++         || !(RangeTypeRegistry.TryGetByClrType(type, out var definition, out var isSet)
++              || value.TypeMapping?.StoreType is { } held && RangeTypeRegistry.TryGetByStoreType(held, out definition, out isSet))
++         || !FiniteFloatSql.HeldAs(value, isSet ? definition.MultirangeStoreType : definition.RangeStoreType)
++         || !LastDateRefusal.Covers(definition.ElementClrType))
+             return value;
+ 
+         // Built without the SQL expression factory: no node here needs a mapping the value does not carry. upper()

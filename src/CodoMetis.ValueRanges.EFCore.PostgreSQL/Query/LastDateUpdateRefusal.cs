@@ -197,17 +197,14 @@ internal static class LastDateUpdateRefusal
     /// </summary>
     private static SqlExpression Tested(SqlExpression value)
     {
-        // A bare constant or parameter of a range type was read before the statement; one of the consumer's own type
-        // that a converter stores as a range was not, and is tested here (#867). So is one a converter writes as
-        // Npgsql's own NpgsqlRange<DateOnly> into a daterange column, which no library type is the CLR type of: the
-        // column's store type says what it holds (#891).
-        var type = FiniteFloatSql.RegisteredType(value);
-        if (Unwrapped(value) is SqlConstantExpression or SqlParameterExpression && RangeTypeRegistry.TryGetByClrType(value.Type, out _, out _)
-         || !(RangeTypeRegistry.TryGetByClrType(type, out var definition, out var isSet)
-              || value.TypeMapping?.StoreType is { } held && RangeTypeRegistry.TryGetByStoreType(held, out definition, out isSet))
-         || !FiniteFloatSql.HeldAs(value, isSet ? definition.MultirangeStoreType : definition.RangeStoreType)
-         || definition.ElementStoreType != "date"
-         || !LastDateRefusal.Covers(definition.ElementClrType))
+        // What the column holds decides, not its type's name (#919): a value whose mapping writes Npgsql's range of a
+        // refused date type, NpgsqlRange<DateOnly>, or a list of them for a multirange, is a date range in the column,
+        // be the column daterange, a domain over it or a type nobody listed. The library's mappings write that, and so
+        // do a consumer's converters to its type or to Npgsql's (#867, #891); one that writes text holds the library's
+        // literal, which loads (#896). A bare constant or parameter the early check read is left as it is.
+        if (Unwrapped(value) is SqlConstantExpression or SqlParameterExpression && ReadEarly(value)
+         || HeldDateElement(value) is not { } element
+         || !LastDateRefusal.Covers(element))
             return value;
 
         // Built without the SQL expression factory: no node here needs a mapping the value does not carry. upper()
@@ -255,6 +252,32 @@ internal static class LastDateUpdateRefusal
         => type.IsGenericType
             ? string.Concat(type.Name.AsSpan(0, type.Name.IndexOf('`')), "<", string.Join(", ", type.GetGenericArguments().Select(Spelled)), ">")
             : type.Name;
+
+    /// <summary>Whether the early check read <paramref name="value"/>: a range type held as its own store type, as <c>Written</c> decides.</summary>
+    private static bool ReadEarly(SqlExpression value)
+        => RangeTypeRegistry.TryGetByClrType(value.Type, out var definition, out var isSet)
+        && FiniteFloatSql.HeldAs(value, isSet ? definition.MultirangeStoreType : definition.RangeStoreType);
+
+    /// <summary>
+    /// The element type of the range or ranges <paramref name="value"/>'s mapping writes into the column, or
+    /// <see langword="null"/> where it writes something else, such as text. A value without a mapping is taken for its
+    /// own type.
+    /// </summary>
+    private static Type? HeldDateElement(SqlExpression value)
+    {
+        var held = value.TypeMapping is { } mapping ? mapping.Converter?.ProviderClrType ?? mapping.ClrType : value.Type;
+        held = Nullable.GetUnderlyingType(held) ?? held;
+
+        if (RangeTypeRegistry.TryGetByClrType(held, out var definition, out _)) return definition.ElementClrType;
+        if (NpgsqlRangeElement(held) is { } single) return single;
+
+        var listed = held.IsArray ? held.GetElementType()
+                   : held.GetInterfaces().Append(held).FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEnumerable<>))?.GetGenericArguments()[0];
+        return listed is null ? null : NpgsqlRangeElement(listed);
+
+        static Type? NpgsqlRangeElement(Type type)
+            => type.IsGenericType && type.GetGenericTypeDefinition() == typeof(NpgsqlTypes.NpgsqlRange<>) ? type.GetGenericArguments()[0] : null;
+    }
 
     private static SqlExpression Unwrapped(SqlExpression value)
     {
