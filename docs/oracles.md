@@ -360,7 +360,7 @@ and hold each cell to memory:
 | Family | every float, string and date range, range set and value set | discovered from the core and NodaTime assemblies; a family no question asks fails, or is listed with its reason |
 | Statement | `SELECT`, an `ExecuteUpdate` filter, an `ExecuteDelete`, an `ExecuteUpdate` setter | |
 | Form | on the table, joined to a table, inside a joined subquery; a setter from its own row, a joined row, a joined subquery's row | |
-| Value source | a column; a `CASE`; a parameter and a constant, bare and of the other float type; a captured list; a list the query builds; an array column's element, elements and slice; a scalar subquery; a set operation with a `NULL`, a finite constant and a computed arm; a TPC type's own column; a one-column, a several-column and an entity table-valued function; a navigation with a query filter; `EF.Functions.Collate` | `SqlGuardGridTests.Axes.cs` |
+| Value source | a column; a `CASE`; a parameter and a constant, bare, of the other float type and, for the last day, behind a `CASE`; a captured list; a list the query builds; an array column's element, elements and slice; a scalar subquery; a set operation with a `NULL`, a finite constant and a computed arm; a TPC type's own column; a one-column, a several-column and an entity table-valued function; a navigation with a query filter; `EF.Functions.Collate` | `SqlGuardGridTests.Axes.cs` |
 | Column mapping | the family's own store type; converters to text, to `numeric` and from a consumer's type; the aliases `float`, `float(53)` and `float4`; domains; a JSON property; collations | `SqlGuardGridTests.Model.cs`, one column per mapping on every row source |
 | Data | numbers only, and what another tool stored (`NaN`, `-Infinity`, a range past the last day), with a `NaN` parameter | |
 
@@ -372,7 +372,9 @@ the sentence: a stored float value answers in PostgreSQL's order, as an element 
 column of a table-valued function do (#853); a float length compares in PostgreSQL's order unless the
 application hands it the `NaN`; a string set is refused a value under a case-insensitive collation, every
 column of a mapped table-valued function taking its arguments' (#854); a domain's collation is not seen. A JSON
-property is not named by the guide, so memory decides it.
+property is not named by the guide, so memory decides it. The last-day half also tells a refusal before the
+statement runs from one the server raises, as the guide does: a range the code passes in is refused before,
+wherever it stands in the setter (`a parameter behind a CASE`), and one built in SQL fails with `22P02`.
 
 A cell that cannot exist is recorded, not left out: a source with no form for a value type, or a mapping the
 model does not hold, with the reason (`NotRun`); and a statement EF Core cannot write, or writes as SQL
@@ -383,6 +385,13 @@ learns to write moves into the grid. Failure lines put the outcome right after t
 (`… | v = a TPC type's own column | [NotFinite] | refused | over Own …`), so a candidate names a defect by its
 source and what it does, or by its error alone. Set `VALUERANGES_GRID_DUMP` to a file to get every
 disagreement, where the failure message shows the first 60.
+
+What the grid does not see: a question that combines two value sources; a stored `+Infinity` or a NULL
+element (the data sets hold `NaN`, `-Infinity` and the last day); the float half's two refusals apart (the
+parameter's converter and the server's test are both "refused"); a value raw SQL computes; a collation or type
+something outside the model gives a function's column (#854, accepted either way for a domain); PostgreSQL
+settling a row by another condition first, which spares it a test (the questions keep the operand first);
+and a guard's message beyond the phrase it is recognized by.
 
 ## How to use it
 
