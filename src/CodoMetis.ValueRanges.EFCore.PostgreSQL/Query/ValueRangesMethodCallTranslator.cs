@@ -999,10 +999,18 @@ internal sealed class ValueRangesMethodCallTranslator(
     /// is cast to the element type, as the float set operators write <c>ARRAY[x]::double precision[]</c>.
     /// </summary>
     /// <remarks>
-    /// Decided by what the operand's mapping holds, the converter's provider type or its own CLR type: text, or a
-    /// number (a domain over the element type included) for a numeric element. Any other pair is left as it is: a
-    /// <c>DateTime</c> column stored as <c>timestamptz</c> holds the same CLR type as a <c>tsrange</c> element, and
-    /// casting it would convert it in the session's time zone behind the query's back, where translation refuses it.
+    /// <para>
+    /// Decided by what the operand's mapping holds, the converter's provider type or its own CLR type, and only for a
+    /// number element: text or a number (a domain over the element type included), and for an integer element text
+    /// or an integer. PostgreSQL reads a number the same in every session, so the cast answers as memory does.
+    /// </para>
+    /// <para>
+    /// Every other pair is left as it is, and fails as before (<c>42883</c>), because a cast would answer by the
+    /// session: a date held as text is read by <c>DateStyle</c> (<c>01/04/2026</c> is 1 April under German), text
+    /// without an offset by <c>TimeZone</c>, and a <c>DateTime</c> column stored as <c>timestamptz</c> would be
+    /// converted in the session's time zone. A <c>numeric</c> with a fraction is not cast into an integer element
+    /// either: PostgreSQL rounds 1.5 to 2, where EF Core's converter truncates it to 1.
+    /// </para>
     /// </remarks>
     private bool HeldAsAnotherStoreType(SqlExpression operand, IRangeTypeDefinition definition)
     {
@@ -1012,13 +1020,14 @@ internal sealed class ValueRangesMethodCallTranslator(
 
         var holds  = Underlying(held.Converter?.ProviderClrType ?? held.ClrType);
         var target = Underlying(element.Converter?.ProviderClrType ?? element.ClrType);
-        return holds == typeof(string) || IsNumber(holds) && IsNumber(target);
+        if (IsInteger(target)) return holds == typeof(string) || IsInteger(holds);
+        return IsNumber(target) && (holds == typeof(string) || IsNumber(holds));
 
         static Type Underlying(Type type) => Nullable.GetUnderlyingType(type) ?? type;
 
-        static bool IsNumber(Type type)
-            => type == typeof(double) || type == typeof(float) || type == typeof(decimal)
-            || type == typeof(long) || type == typeof(int) || type == typeof(short);
+        static bool IsInteger(Type type) => type == typeof(long) || type == typeof(int) || type == typeof(short);
+
+        static bool IsNumber(Type type) => IsInteger(type) || type == typeof(double) || type == typeof(float) || type == typeof(decimal);
     }
 
     /// <summary>Whether two store type names name one type: without facets, case or PostgreSQL's aliases.</summary>
