@@ -72,12 +72,30 @@ internal static class LastDateUpdateRefusal
 
         var serialized = new Serialized();
         var setters = update.ColumnValueSetters
-                            .Select(setter => setter.Value is { } value
-                                                  ? setter with { Value = value is ColumnExpression && Documented(setter.Column, [], value) is { } document ? document : Tested((SqlExpression)serialized.Visit(value)) }
+                            .Select(setter => setter.Value is { } value && (SqlExpression)serialized.Visit(value) is var visited
+                                                  ? setter with { Value = Whole(setter.Column, value, visited) ?? Tested(visited) }
                                                   : setter)
                             .ToList();
         return setters.SequenceEqual(update.ColumnValueSetters) ? update : update.Update(update.SelectExpression, setters);
     }
+
+    /// <summary>
+    /// The value a setter writes into a whole JSON column, tested by <see cref="Documented"/> where the column holds a
+    /// date range or range set of a refused element type (#920); <see langword="null"/> for a value written otherwise.
+    /// </summary>
+    /// <remarks>
+    /// By what the value cannot hold, not by the shape it has: another row's column, a part of another JSON column
+    /// (<c>r.Doc = o.Outer.Inner</c>) and anything EF Core may write there later are tested. Left out are a parameter
+    /// or a constant, a document EF Core serialized from memory with the library's own literal, which loads, and EF
+    /// Core's <c>jsonb_set</c> of the column's own parts, whose copied parts <see cref="Serialized"/> tests one by one.
+    /// </remarks>
+    private static SqlExpression? Whole(ColumnExpression target, SqlExpression value, SqlExpression visited)
+        => value switch
+        {
+            SqlParameterExpression or SqlConstantExpression => null,
+            SqlFunctionExpression { Name: "jsonb_set" }     => null,
+            _                                               => Documented(target, [], visited)
+        };
 
     /// <summary>
     /// Checks every range constant and range parameter a setter's value holds where it is written as it is: outside a
@@ -171,33 +189,22 @@ internal static class LastDateUpdateRefusal
     /// range and range set of a refused element type it holds is looked at by its JSON path with the text test of
     /// <see cref="Copied"/>, a five-digit year and for a month type an exclusive <c>infinity)</c>, which only
     /// PostgreSQL's <c>to_jsonb</c> writes and which no such type loads. The value is written as it is when it passes.
+    /// The message names the property's type and quotes the element, as that copy's does.
     /// </summary>
     private static SqlExpression? Documented(ColumnExpression target, IReadOnlyList<string> keys, SqlExpression value)
-    {
-        if (value.TypeMapping?.StoreType is not ("jsonb" or "json") || value is CaseExpression) return null;
+        => JsonDocumentCopy.Refused(
+            target, keys, value,
+            Pattern,
+            "cannot reach past the last day with Npgsql.DisableDateTimeInfinityConversions set; ExecuteUpdate would store ",
+            message => new SqlUnaryExpression(ExpressionType.Convert, message, typeof(DateRange), new StringTypeMapping("daterange", null)));
 
-        var paths = JsonDocumentCopy.Paths(target, keys, Refused);
-        var tests = paths.Select(found => JsonDocumentCopy.Matches(
-            value, found.Path,
-            RangeTypeRegistry.TryGetByClrType(found.Property.ClrType, out var definition, out _) && definition.CoarseUpperBound is not null
-                ? @"[0-9]{5}|infinity\)"
-                : "[0-9]{5}"));
-        if (JsonDocumentCopy.Any(tests) is not { } pastTheLastDay) return null;
-
-        var message = new SqlFunctionExpression(
-            "concat",
-            [new SqlFragmentExpression($"'{paths[0].Property.ClrType.Name} cannot reach past the last day with Npgsql.DisableDateTimeInfinityConversions set; ExecuteUpdate would store '"), value],
-            nullable: false, argumentsPropagateNullability: [false, false], typeof(string), null);
-        var raise = new SqlFunctionExpression(
-            "to_jsonb", [new SqlUnaryExpression(ExpressionType.Convert, message, typeof(DateRange), new StringTypeMapping("daterange", null))],
-            nullable: true, argumentsPropagateNullability: [true], value.Type, value.TypeMapping);
-        return new CaseExpression([new CaseWhenClause(pastTheLastDay, raise)], value);
-
-        static bool Refused(Type type)
-            => RangeTypeRegistry.TryGetByClrType(type, out var definition, out _)
-            && definition.ElementStoreType == "date"
-            && LastDateRefusal.Covers(definition.ElementClrType);
-    }
+    /// <summary>The text test for a date range or range set type of a refused element type; <see langword="null"/> for any other type.</summary>
+    private static string? Pattern(Type type)
+        => RangeTypeRegistry.TryGetByClrType(type, out var definition, out _)
+        && definition.ElementStoreType == "date"
+        && LastDateRefusal.Covers(definition.ElementClrType)
+            ? definition.CoarseUpperBound is null ? "[0-9]{5}" : @"[0-9]{5}|infinity\)"
+            : null;
 
     /// <summary>
     /// A date range or range set a setter copies from a JSON document into another, <c>o."Doc" -&gt; 'Range'</c>: EF Core
@@ -293,7 +300,7 @@ internal static class LastDateUpdateRefusal
     /// <paramref name="type"/> as C# writes it: on this line a range set is the generic <c>RangeSet&lt;TRange, T&gt;</c>,
     /// whose <see cref="System.Reflection.MemberInfo.Name"/> is <c>RangeSet`2</c>.
     /// </summary>
-    private static string Spelled(Type type)
+    internal static string Spelled(Type type)
         => type.IsGenericType
             ? string.Concat(type.Name.AsSpan(0, type.Name.IndexOf('`')), "<", string.Join(", ", type.GetGenericArguments().Select(Spelled)), ">")
             : type.Name;

@@ -28,7 +28,7 @@ namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
 /// </para>
 /// </remarks>
 [TestClass]
-public sealed class FiniteFloatOperandParityTests
+public sealed partial class FiniteFloatOperandParityTests
 {
     private static readonly double[] NotFinite = [double.NaN, double.PositiveInfinity, double.NegativeInfinity];
 
@@ -1209,12 +1209,6 @@ public sealed class FiniteFloatOperandParityTests
     }
 
     /// <summary>
-    /// A setter that copies a float range, range set or set from one JSON property into another is written by EF Core
-    /// as the other document's element, <c>jsonb_set(r."Doc", '{Range}', o."Doc" -&gt; 'Range')</c>. The test went
-    /// around a value handed to <c>to_jsonb</c> only, so a <c>NaN</c> another tool stored in a document was copied, and
-    /// the row no longer loaded (#880). Every case ends with a row that loads.
-    /// </summary>
-    /// <summary>
     /// A setter that copies a whole JSON document, or a complex collection inside one, holding a float range or set:
     /// EF Core writes the column or the element as it is, and a <c>NaN</c> another tool stored in an item or a property
     /// was copied into a row that no longer loads (#920). Every case ends with a row that loads; a string property that
@@ -1269,6 +1263,12 @@ public sealed class FiniteFloatOperandParityTests
         }
     }
 
+    /// <summary>
+    /// A setter that copies a float range, range set or set from one JSON property into another is written by EF Core
+    /// as the other document's element, <c>jsonb_set(r."Doc", '{Range}', o."Doc" -&gt; 'Range')</c>. The test went
+    /// around a value handed to <c>to_jsonb</c> only, so a <c>NaN</c> another tool stored in a document was copied, and
+    /// the row no longer loaded (#880). Every case ends with a row that loads.
+    /// </summary>
     [TestMethod]
     public async Task ExecuteUpdate_ThatCopiesAJsonPropertyHoldingANaN_Fails_AndEveryRowStillLoads()
     {
