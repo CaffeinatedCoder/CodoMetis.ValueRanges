@@ -964,7 +964,8 @@ release already made:
   [`RangeAgg` and `RangeIntersectAgg`](#recompile-calls-to-rangeagg-and-rangeintersectagg-over-ranges),
   [`IRangeFactory`](#if-you-implement-irangefactory-yourself) and
   [a switch that also handles `null`](#remove-the-last-arm-of-a-switch-that-also-handles-null).
-- **A date range that ends on the last day,** when infinity conversions are off
+- **A date range that ends on the last day or starts after it,** when infinity conversions are off,
+  and the statements that rewrite rows 10.x stored that way
   ([details](#end-date-ranges-before-the-last-day-when-infinity-conversions-are-off)).
 - **Partly new: a nullable column or property that `ExecuteUpdate` copies into a range inside a JSON
   column.** 10.7.0 rejects only a `null` behind a condition
