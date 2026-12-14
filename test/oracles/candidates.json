@@ -31,29 +31,13 @@
     "oracle": "SqlGuardGridTests",
     "row": "| PostgreSQL 42883: function abs(character varying) does not exist |",
     "family": "a value a converter stores as text is tested as a float: abs, && or upper applied to text, 42883 on finite data",
-    "issue": "#850",
-    "method": "EveryFilterCell_AnswersAsMemoryDoes_OrRefuses"
+    "issue": "#850"
   },
   {
     "oracle": "SqlGuardGridTests",
     "row": "| PostgreSQL 42883: function abs(text) does not exist |",
     "family": "a value a converter stores as text is tested as a float: abs, && or upper applied to text, 42883 on finite data",
-    "issue": "#850",
-    "method": "EveryFilterCell_AnswersAsMemoryDoes_OrRefuses"
-  },
-  {
-    "oracle": "SqlGuardGridTests",
-    "row": "| PostgreSQL 42883: function abs(character varying) does not exist |",
-    "family": "a value a converter stores as text is tested as a float: abs, && or upper applied to text, 42883 on finite data",
-    "issue": "#850",
-    "method": "EverySetterCell_WritesWhatMemoryBuilds_OrRefuses"
-  },
-  {
-    "oracle": "SqlGuardGridTests",
-    "row": "| PostgreSQL 42883: function abs(text) does not exist |",
-    "family": "a value a converter stores as text is tested as a float: abs, && or upper applied to text, 42883 on finite data",
-    "issue": "#850",
-    "method": "EverySetterCell_WritesWhatMemoryBuilds_OrRefuses"
+    "issue": "#850"
   },
   {
     "oracle": "SqlGuardGridTests",

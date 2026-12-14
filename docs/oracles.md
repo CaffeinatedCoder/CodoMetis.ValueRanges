@@ -343,6 +343,47 @@ the reference, `CompositionRunner` checks every call without one: `Where(P)` and
 rows, and `Select(P)` is `true` exactly on `Where(P)`'s; for a value, the same with `== null`. A
 declaration that disagrees with the server shows there even where memory has no answer.
 
+### The SQL guard grid
+
+The guards of the EF Core package (`FiniteFloatSql`, `FloatLengthWidening`, `LastDateUpdateRefusal`,
+`ValueSetSqlGuard` and the steps around them) decide by what they see in the SQL tree: the statement, where
+a value comes from, and how its column is mapped. Each of #849–#854, #867 and the first form of PR #864's fix
+was one combination of those no test asked. `StatementGuardParityTests` (#863) crosses the steps with the
+statement kinds against the `SELECT` of the same filter, so it cannot see a guard that is wrong for every
+statement alike. `SqlGuardGridTests` and, for the last-day refusal, which registers only with
+`Npgsql.DisableDateTimeInfinityConversions` set, `SqlGuardGridInfinityDisabledTests` (#870) cross all of it
+and hold each cell to memory:
+
+| Axis | Values | Where it comes from |
+|---|---|---|
+| Guard | every step of the SQL processor | read from `ValueRangesParameterBasedSqlProcessorFactory`'s source, as #863 does; a step no question names fails |
+| Family | every float, string and date range, range set and value set | discovered from the core and NodaTime assemblies; a family no question asks fails, or is listed with its reason |
+| Statement | `SELECT`, an `ExecuteUpdate` filter, an `ExecuteDelete`, an `ExecuteUpdate` setter | |
+| Form | on the table, joined to a table, inside a joined subquery; a setter from its own row, a joined row, a joined subquery's row | |
+| Value source | a column; a `CASE`; a parameter and a constant, bare and of the other float type; a captured list; a list the query builds; an array column's element, elements and slice; a scalar subquery; a set operation with a `NULL`, a finite constant and a computed arm; a TPC type's own column; a one-column, a several-column and an entity table-valued function; a navigation with a query filter; `EF.Functions.Collate` | `SqlGuardGridTests.Axes.cs` |
+| Column mapping | the family's own store type; converters to text, to `numeric` and from a consumer's type; the aliases `float`, `float(53)` and `float4`; domains; a JSON property; collations | `SqlGuardGridTests.Model.cs`, one column per mapping on every row source |
+| Data | numbers only, and what another tool stored (`NaN`, `-Infinity`, a range past the last day), with a `NaN` parameter | |
+
+The product is cheap, about 23,000 statements in under 20 seconds, so it is taken in full rather than as a
+pairwise covering array. **The reference is memory**: the rows the question selects in memory over the same
+rows, or memory's exception, which the statement must answer with the guard's refusal (`SqlGuardGrid.IsRefusal`)
+and leave every row as it was. Where the guide gives stored data another answer, the cell says so and names
+the sentence: a stored float value answers in PostgreSQL's order, as an element of an array column and a
+column of a table-valued function do (#853); a float length compares in PostgreSQL's order unless the
+application hands it the `NaN`; a string set is refused a value under a case-insensitive collation, every
+column of a mapped table-valued function taking its arguments' (#854); a domain's collation is not seen. A JSON
+property is not named by the guide, so memory decides it.
+
+A cell that cannot exist is recorded, not left out: a source with no form for a value type, or a mapping the
+model does not hold, with the reason (`NotRun`); and a statement EF Core cannot write, or writes as SQL
+PostgreSQL refuses for a reason that is not a guard's, as a pattern with its reason (`CannotWrite`). A control
+setter, which writes into a plain column no guard reads, tells the two apart: the TPC hierarchy in a setter's
+subquery fails there too, so it is EF Core's. An entry no statement meets any more fails, so a cell EF Core
+learns to write moves into the grid. Failure lines put the outcome right after the source
+(`… | v = a TPC type's own column | [NotFinite] | refused | over Own …`), so a candidate names a defect by its
+source and what it does, or by its error alone. Set `VALUERANGES_GRID_DUMP` to a file to get every
+disagreement, where the failure message shows the first 60.
+
 ## How to use it
 
 **Run the oracles.** They are ordinary tests; `dotnet test` runs them all. The registered classes are
