@@ -83,6 +83,36 @@ public sealed partial class SqlGuardGridTests
     }
 
     /// <summary>
+    /// Every question puts rows on both sides in most of the cells it answers: a cell whose answer is every row or
+    /// none cannot tell a right answer from a predicate that is always true or always false, or from a statement that
+    /// tests another value in the same range. The review of PR #885 counted 96% of the <c>Contains</c> cells
+    /// answering every row, and every <c>@ranges</c> cell none. The question of an empty list answers none by design.
+    /// </summary>
+    [TestMethod]
+    public void EveryQuestion_SplitsTheRows_InMostOfItsCells()
+    {
+        var (cells, _) = FilterCells();
+        var shares = new List<string>();
+        var failures = new List<string>();
+        foreach (var question in cells.GroupBy(c => c.Cell.Question.Name))
+        {
+            var answers = question.Select(c => Expect(c.Cell, Rows(c.Cell.Data))).Where(e => !e.Answer.StartsWith(Refused, StringComparison.Ordinal)).ToList();
+            var split = answers.Count(e => e.Answer is not ("rows []" or "rows [1,2,3,4]"));
+            var share = answers.Count == 0 ? 0 : 100 * split / answers.Count;
+            shares.Add($"{question.Key}: {split} of {answers.Count} ({share}%)");
+            if (question.Key != EmptyListQuestion && share < MinimumSplitShare)
+                failures.Add($"{question.Key}: {split} of {answers.Count} answers split the rows ({share}%, below {MinimumSplitShare}%)");
+        }
+
+        Console.WriteLine(string.Join(Environment.NewLine, shares));
+        Assert.IsEmpty(failures, string.Join(Environment.NewLine, failures));
+    }
+
+    private const string EmptyListQuestion = "@none.Any(x => x.Contains(v))";
+
+    private const int MinimumSplitShare = 60;
+
+    /// <summary>
     /// Every range union, range set and value set over a float or a string in the core assembly is the receiver of a
     /// question, so a new family is asked before it ships; a family no question asks is named with its reason.
     /// </summary>

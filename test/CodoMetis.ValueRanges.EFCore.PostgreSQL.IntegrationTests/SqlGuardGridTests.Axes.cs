@@ -62,7 +62,7 @@ public sealed partial class SqlGuardGridTests
     {
         // Locals, so the query reads them as parameters: EF Core writes a static readonly array inline.
         Float64Range[] NoRanges = [];
-        Float64Range[] SomeRanges = [Float64Range.CreateFinite(5, 6, true, true)];
+        Float64Range[] SomeRanges = [Float64Range.CreateFinite(3, 6, true, true)];
         return
     [
         Ask<double>("FiniteFloatSql.Columns", "Score.Contains(v)", Rule.Operand, (r, v) => r.Score.Contains(v), (r, v) => PgContains(r.Score, v)),
