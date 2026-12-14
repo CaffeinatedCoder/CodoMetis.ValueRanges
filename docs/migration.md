@@ -931,6 +931,10 @@ Some queries return different rows, and the compiler can't show you where, so ch
   comparison went through a conversion to `double` and ran in the database, where `NaN` sorts above
   every number, so `Length < double.NaN` matched every row
   ([details](#check-float32rangelength-compared-with-a-double-nan)).
+- **EF Core: `ExecuteDelete` over a joined subquery refuses what the query refuses.** A `NaN`
+  compared with a float `Length`, or a string set compared under a case-insensitive collation, ran
+  and deleted rows where the same query throws
+  ([details](#check-executedelete-over-a-joined-query)).
 
 - **`Float64Range.FormatValue` and `Float32Range.FormatValue` read an empty format as no format.** They
   wrote the provider's text for `""`, such as `1,5` with a German provider
@@ -1720,6 +1724,26 @@ query over such a column still runs, in PostgreSQL's order (see [Keep NaN and in
 column](efcore.md#keep-nan-and-infinity-out-of-a-float-column)).
 
 A `NaN` in such a query is almost always a value computed by mistake, so check it before the query.
+
+### Check `ExecuteDelete` over a joined query
+
+`ExecuteDelete` over a join deletes the rows that the same query selects, or fails as the query does.
+Npgsql writes such a delete as `DELETE … USING`, and the checks of this library didn't see the
+`USING` part. A filter inside a joined subquery that the query refuses ran anyway, and other filters
+there failed with `42883` instead of deleting:
+
+| `ExecuteDelete` of `rows.Join(rows.Where(filter), r => r.Id, s => s.Id, (r, s) => r)`, with `filter` | Before | Now |
+|---|---|---|
+| `s => s.Score.Length < s.Reading * 0 + nan`, with `double nan = double.NaN` | deletes every joined row whose `Score` has a length | throws `ArgumentException`, as the query does |
+| `s => s.Tags.Contains(EF.Functions.Collate(s.Owner, "case_insensitive"))` | deletes the rows the collation matches | throws `InvalidOperationException`, as the query does |
+| `s => s.Weights.Union(more).Count == 3`, and `Add`, `Intersect`, `Except` | fails with `42883` | deletes the rows the query selects |
+| `s => s.Bands.Count == 2`, `s => s.Codes.ToRangeSet().Contains(2)`, `s => s.Weights.Values.Any(w => w > 1)` | fails with `42883` | deletes the rows the query selects |
+
+`ExecuteUpdate` over the same join, and either statement without one, already answered as the query.
+
+To find the deletes whose answer changed, look for `ExecuteDelete` after a `Join`, or across a
+navigation whose target has a query filter, with a float `Length` or a string set in the joined
+side's filter.
 
 ### Check `FormatValue` on the float ranges with an empty format
 

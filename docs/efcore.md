@@ -1021,8 +1021,9 @@ in PostgreSQL's order, where `NaN` sorts above every number, and only loading th
 | `Ratio = 'NaN'` in a `double` column | `Where(r => r.Score.Contains(r.Ratio))` on `[0,)` | the row matches |
 | `Weights = '{1,NaN}'` | `Select(r => r.Weights.Count)` | 2 |
 
-`ExecuteUpdate` is the one place where such a row doesn't pass: copying its value into a float range,
-range set or set column fails, because the row it wrote would never load.
+`ExecuteDelete` deletes the rows that the same query selects. `ExecuteUpdate` is the one place where
+such a row doesn't pass: copying its value into a float range, range set or set column fails, because
+the row it wrote would never load.
 
 To keep these values out of the database, give each float column a CHECK constraint:
 
@@ -1121,7 +1122,8 @@ doesn't stop a translation. For the rest, SQL would answer differently from memo
 library can't rule out. These two tables are the whole picture.
 
 **Runs as SQL.** You can use these in `Where`, `OrderBy` and `Select`, on columns and on
-parameters. On text, `Union`, `Add`, `Intersect` and `Except` compose only where order and repeats
+parameters. A `Where` you pass to `ExecuteUpdate` or `ExecuteDelete` changes the rows that the same
+query selects, or fails as the query does, also when it filters a joined table or subquery. On text, `Union`, `Add`, `Intersect` and `Except` compose only where order and repeats
 don't count; see
 [Combine sets with `Union`](#combine-sets-with-union).
 
