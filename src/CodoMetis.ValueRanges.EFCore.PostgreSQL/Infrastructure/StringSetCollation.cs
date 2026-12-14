@@ -66,50 +66,58 @@ internal static class StringSetCollation
     {
         if (storeType is null) return null;
 
-        var at = 0;
-        while (NextWord(storeType, ref at) is { } word)
-            if (string.Equals(word, "COLLATE", StringComparison.OrdinalIgnoreCase))
-                return QualifiedName(storeType, ref at) ?? storeType;
-
-        return null;
-    }
-
-    /// <summary>The next unquoted word outside quoted names, string literals and comments, or <see langword="null"/>.</summary>
-    private static string? NextWord(string text, ref int at)
-    {
-        while (at < text.Length)
+        // Only a COLLATE outside parentheses is the column's: one inside a CHECK or a DEFAULT expression collates that
+        // expression (#928). A second one is not what this reads, so it fails closed.
+        string? found = null;
+        var depth = 0;
+        for (var at = 0; at < storeType.Length;)
         {
-            if (Skipped(text, ref at)) continue;
-            if (IsIdentifierStart(text[at]) && !IsUnicodeQuote(text, at))
+            if (Skipped(storeType, ref at)) continue;
+
+            switch (storeType[at])
             {
-                var start = at;
-                while (at < text.Length && IsIdentifierPart(text[at])) at++;
-                return text[start..at];
+                case '(': depth++; at++; continue;
+                case ')': depth--; at++; continue;
             }
 
-            if (Name(text, ref at) is null) at++;
+            if (IsIdentifierStart(storeType[at]) && !IsUnicodeQuote(storeType, at))
+            {
+                var start = at;
+                while (at < storeType.Length && IsIdentifierPart(storeType[at])) at++;
+                if (depth != 0 || !string.Equals(storeType[start..at], "COLLATE", StringComparison.OrdinalIgnoreCase)) continue;
+                if (found is not null || QualifiedName(storeType, ref at) is not { } name) return storeType;
+                found = name;
+                continue;
+            }
+
+            if (Name(storeType, ref at) is null) at++;
         }
 
-        return null;
+        return found;
     }
 
-    /// <summary>A name with an optional schema, <c>pg_catalog."C"</c>, whose last part is returned; <see langword="null"/> if none follows.</summary>
+    /// <summary>
+    /// A name with an optional schema. <c>pg_catalog."C"</c> gives its last part, as <see cref="ComparesBytes"/> knows it;
+    /// any other schema stays in it, so a collation of its own named <c>"C"</c> is not taken for the built-in one (#928).
+    /// <see langword="null"/> if no name follows.
+    /// </summary>
     private static string? QualifiedName(string text, ref int at)
     {
         SkipBlank(text, ref at);
-        var name = Name(text, ref at);
-        while (name is not null)
+        var parts = new List<string>();
+        for (var name = Name(text, ref at); name is not null; name = Name(text, ref at))
         {
+            parts.Add(name);
             SkipBlank(text, ref at);
             if (at >= text.Length || text[at] != '.') break;
             at++;
             SkipBlank(text, ref at);
-            name = Name(text, ref at);
         }
 
         // U&"…" UESCAPE '!' names its own escape character, which this does not read.
         SkipBlank(text, ref at);
-        return name is not null && NextWordIs(text, at, "UESCAPE") ? null : name;
+        if (parts.Count == 0 || NextWordIs(text, at, "UESCAPE")) return null;
+        return parts.Count == 1 || parts is [.., "pg_catalog", _] ? parts[^1] : string.Join('.', parts);
     }
 
     /// <summary>A quoted name, a <c>U&amp;"…"</c> one or an unquoted one folded to lower case; <see langword="null"/> if none stands at <paramref name="at"/>.</summary>
@@ -165,12 +173,29 @@ internal static class StringSetCollation
         return name.ToString();
     }
 
-    /// <summary>Skips one stretch of white space, a comment or a string literal; whether it did.</summary>
+    /// <summary>
+    /// Skips one stretch of white space, a comment or a string literal, whether it did: a standard one, an <c>E'…'</c>
+    /// one, whose backslash escapes a quote, and a dollar-quoted one, <c>$$…$$</c> or <c>$tag$…$tag$</c> (#928).
+    /// </summary>
     private static bool Skipped(string text, ref int at)
     {
         var start = at;
         SkipBlank(text, ref at);
-        if (at < text.Length && text[at] == '\'')
+        if (at >= text.Length) return at > start;
+
+        if (text[at] is 'E' or 'e' && at + 1 < text.Length && text[at + 1] == '\'' && (at == 0 || !IsIdentifierPart(text[at - 1])))
+        {
+            for (at += 2; at < text.Length; at++)
+            {
+                if (text[at] == '\\') { at++; continue; }
+                if (text[at] != '\'') continue;
+                if (at + 1 < text.Length && text[at + 1] == '\'') { at++; continue; }
+                at++;
+                break;
+            }
+        }
+        else if (text[at] == '\'')
+        {
             for (at++; at < text.Length; at++)
                 if (text[at] == '\'')
                 {
@@ -178,8 +203,23 @@ internal static class StringSetCollation
                     at++;
                     break;
                 }
+        }
+        else if (text[at] == '$' && DollarTag(text, at) is { } tag)
+        {
+            var end = text.IndexOf(tag, at + tag.Length, StringComparison.Ordinal);
+            at = end < 0 ? text.Length : end + tag.Length;
+        }
 
         return at > start;
+    }
+
+    /// <summary>The opening tag of a dollar-quoted string at <paramref name="at"/>, <c>$$</c> or <c>$tag$</c>, or <see langword="null"/>.</summary>
+    private static string? DollarTag(string text, int at)
+    {
+        var end = at + 1;
+        if (end < text.Length && text[end] != '$' && !(IsIdentifierStart(text[end]))) return null;
+        while (end < text.Length && text[end] != '$' && IsIdentifierPart(text[end]) && text[end] != '$') end++;
+        return end < text.Length && text[end] == '$' ? text[at..(end + 1)] : null;
     }
 
     /// <summary>Skips white space, <c>--</c> comments and <c>/* */</c> comments, which nest in PostgreSQL.</summary>
