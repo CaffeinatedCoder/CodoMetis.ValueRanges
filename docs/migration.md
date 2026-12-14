@@ -1399,7 +1399,8 @@ statement fails (`PostgresException`, `22P02`). A document this library wrote, s
 
 A type of your own that a value converter writes into a date range or range set column is checked the
 same way, whether the converter writes a `DateRange`, a range set, or Npgsql's `NpgsqlRange<DateOnly>`
-or an array of it. `SaveChanges` throws `InvalidOperationException`, and `ExecuteUpdate` fails when the
+or an array of it into a multirange column. The column's type may be a domain over `daterange` or be
+spelled another way, such as `pg_catalog.daterange`. `SaveChanges` throws `InvalidOperationException`, and `ExecuteUpdate` fails when the
 statement runs (`PostgresException`, `22P02`). A range that a converter stores as text is written as
 it is, and loads.
 
@@ -1421,7 +1422,8 @@ WHERE upper(period) > '9999-12-31' OR (period && '(9999-12-31,)'::daterange AND 
 ```
 
 - **Run it for every `daterange` column that holds a `DateRange`, `LocalDateRange` or
-  `YearMonthRange`.** Replace `bookings` and `period` with your table and column.
+  `YearMonthRange`, or a type of your own stored as one,** a column whose type is a domain over
+  `daterange` included. Replace `bookings` and `period` with your table and column.
 - **Check first whether you have such rows.** Run the statement's `WHERE` clause in a
   `SELECT count(*)`. It is the test `ExecuteUpdate` now makes, so it finds every row that holds a
   date past the last day. In a column it also finds a range bounded at `infinity`, such as
