@@ -157,9 +157,15 @@ internal static class LastDateUpdateRefusal
     /// <summary>
     /// A date range or range set a setter copies from a JSON document into another, <c>o."Doc" -&gt; 'Range'</c>: EF Core
     /// writes the element as it is, so no range reached <see cref="Tested"/>, and one past the last day was copied into
-    /// a row that no longer loads (#880). The element's text (<c>-&gt;&gt;</c>) is read as the range it holds and tested
-    /// as one written to a column; the element is written as it is when it passes.
+    /// a row that no longer loads (#880). The element is written as it is when it passes.
     /// </summary>
+    /// <remarks>
+    /// The text is looked at before it is cast, as the guide's repair statements do (#876). A cast changes it: an
+    /// inclusive <c>9999-12-31]</c> the library wrote reads as <c>10000-01-01)</c>, <c>infinity</c> as past the last
+    /// day, and <c>LocalDate.MinIsoValue</c>'s <c>9999-01-01 BC</c> does not read at all, so every such document,
+    /// which loads, was refused. Only PostgreSQL's <c>to_jsonb</c> writes a five-digit year into a document, and for a
+    /// month type an exclusive <c>infinity)</c>; only text that holds one is cast and tested as a column.
+    /// </remarks>
     private static SqlExpression? Copied(JsonScalarExpression element)
     {
         if (element.TypeMapping?.StoreType is not ("jsonb" or "json")
@@ -171,9 +177,15 @@ internal static class LastDateUpdateRefusal
         var range   = new SqlUnaryExpression(ExpressionType.Convert, text, element.Type, mapping);
         if (Tested(range) is not CaseExpression { WhenClauses: [var clause] }) return null;
 
+        var pattern = definition.CoarseUpperBound is null ? "[0-9]{5}" : @"[0-9]{5}|infinity\)";
+        var holdsOne = new SqlFunctionExpression(
+            "regexp_like", [text, new SqlFragmentExpression($"'{pattern}'", typeof(string), null)],
+            nullable: true, argumentsPropagateNullability: [true, false], typeof(bool), null);
+        var pastTheLastDay = new CaseExpression([new CaseWhenClause(holdsOne, clause.Test)], new SqlFragmentExpression("FALSE", typeof(bool), null));
+
         var raise = new SqlFunctionExpression(
             "to_jsonb", [clause.Result], nullable: true, argumentsPropagateNullability: [true], element.Type, element.TypeMapping);
-        return new CaseExpression([new CaseWhenClause(clause.Test, raise)], element);
+        return new CaseExpression([new CaseWhenClause(pastTheLastDay, raise)], element);
     }
 
     /// <summary>

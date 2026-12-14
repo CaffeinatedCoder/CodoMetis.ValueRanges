@@ -43,7 +43,7 @@ public sealed class LastDateRefusalTests
     private const int RefusedAtSaveChanges   = 62_700; // last_date, never written
     private const int InExecuteUpdate        = 63_700; // last_date
     private const int InsideAJsonColumn      = 64_700; // last_date_json
-    private const int InAnUnmodifiedProperty = 66_700; // last_date; 65_699 (last_date_complex), 65_701 to 65_708 are taken
+    private const int InAnUnmodifiedProperty = 66_700; // last_date; 65_699 (last_date_complex), 65_701 to 65_710 are taken
 
     private static readonly List<string> RefusedNames = [.. Refused().Select(r => (string)r[0])];
 
@@ -841,6 +841,75 @@ public sealed class LastDateRefusalTests
         var row = await reread.Rows.AsNoTracking().SingleAsync(r => r.Id == id);
         Assert.AreEqual(later, row.Doc.Day, "the row changed");
         Assert.AreEqual(DateRangeSet.From([later]), row.Doc.Days, "the row changed");
+    }
+
+    /// <summary>
+    /// A document the library wrote, which loads, is copied byte for byte. The first cut of #880 cast the element's text
+    /// to a <c>daterange</c> and refused an inclusive <c>9999-12-31]</c>, which the cast reads as <c>10000-01-01)</c>,
+    /// and <c>infinity</c>, and failed every copy of a <c>LocalDateRange</c> from <c>LocalDate.MinIsoValue</c> with
+    /// <c>22008</c>: the text is looked at before anything is cast (#876).
+    /// </summary>
+    [TestMethod]
+    public async Task ExecuteUpdate_ThatCopiesALoadableJsonPropertyEndingOnTheLastDay_WritesItByteForByte()
+    {
+        ContainerLifecycle.RequireDatabase();
+        await LastDateJsonContext.EnsureTable();
+        const int id = 65_709, other = 65_710;
+        var week = DateRange.CreateFinite(Start, Start.AddDays(6), true, true);
+        var last = DateRange.CreateFinite(Start, DateOnly.MaxValue, true, true);
+
+        await using (var seed = new LastDateJsonContext())
+        {
+            await seed.Rows.Where(r => r.Id == id || r.Id == other).ExecuteDeleteAsync();
+            seed.Rows.Add(new LastDateJsonRow { Id = id, Day = week, Doc = new LastDateDocument { Day = week } });
+            seed.Rows.Add(new LastDateJsonRow
+            {
+                Id  = other,
+                Day = week,
+                Doc = new LastDateDocument
+                {
+                    Day    = last,
+                    Days   = DateRangeSet.From([last]),
+                    Month  = YearMonthRange.CreateFinite(MonthStart, new YearMonth(9999, 12)),
+                    Months = YearMonthRangeSet.From([YearMonthRange.CreateFinite(MonthStart, new YearMonth(9999, 12))]),
+                    NDay   = LocalDateRange.CreateFinite(LocalDate.MinIsoValue, NodaStart.PlusDays(6), true, true)
+                }
+            });
+            await seed.SaveChangesAsync();
+        }
+
+        await using var c = new LastDateJsonContext();
+        var pairs = c.Rows.Where(r => r.Id == id).Join(c.Rows.Where(o => o.Id == other), r => 1, o => 1, (r, o) => new LastDateJsonPair { R = r, O = o });
+        var differences = new List<string>();
+
+        foreach (var (property, copy) in new (string, Func<Task<int>>)[]
+                 {
+                     ("Day", () => pairs.ExecuteUpdateAsync(u => u.SetProperty(x => x.R.Doc.Day, x => x.O.Doc.Day))),
+                     ("Days", () => pairs.ExecuteUpdateAsync(u => u.SetProperty(x => x.R.Doc.Days, x => x.O.Doc.Days))),
+                     ("Month", () => pairs.ExecuteUpdateAsync(u => u.SetProperty(x => x.R.Doc.Month, x => x.O.Doc.Month))),
+                     ("Months", () => pairs.ExecuteUpdateAsync(u => u.SetProperty(x => x.R.Doc.Months, x => x.O.Doc.Months))),
+                     ("NDay", () => pairs.ExecuteUpdateAsync(u => u.SetProperty(x => x.R.Doc.NDay, x => x.O.Doc.NDay))),
+                     ("Day, [2026-01-01,infinity] written by another tool", async () =>
+                     {
+                         await c.Database.ExecuteSqlAsync($$"""UPDATE last_date_json SET "Doc" = jsonb_set("Doc", '{Day}', '"[2026-01-01,infinity]"') WHERE "Id" = {{other}}""");
+                         return await pairs.ExecuteUpdateAsync(u => u.SetProperty(x => x.R.Doc.Day, x => x.O.Doc.Day));
+                     })
+                 })
+        {
+            var name = property.Split(',')[0];
+            try { await copy(); }
+            catch (Exception error) { differences.Add($"{property}: {error.GetBaseException().Message.Split('\n')[0]}"); continue; }
+
+            var texts = await c.Database.SqlQuery<string>(
+                $"SELECT \"Doc\" ->> {name} AS \"Value\" FROM last_date_json WHERE \"Id\" IN ({id}, {other}) ORDER BY \"Id\"").ToListAsync();
+            if (texts[0] != texts[1]) differences.Add($"{property}: copied as {texts[0]} from {texts[1]}");
+
+            await using var read = new LastDateJsonContext();
+            try { await read.Rows.AsNoTracking().SingleAsync(r => r.Id == id); }
+            catch (Exception error) { differences.Add($"{property}: the row no longer loads: {error.GetBaseException().Message.Split('\n')[0]}"); }
+        }
+
+        Assert.IsEmpty(differences, string.Join(Environment.NewLine, differences));
     }
 
     public sealed class LastDateJsonPair

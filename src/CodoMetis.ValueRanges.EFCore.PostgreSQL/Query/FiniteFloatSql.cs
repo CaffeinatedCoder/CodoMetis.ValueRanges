@@ -299,8 +299,8 @@ internal static class FiniteFloatSql
     /// A float range, range set or set a setter copies from a JSON document into another, <c>o."Doc" -&gt; 'Range'</c>:
     /// EF Core writes the element as it is, so there is no value to hand to <see cref="Written"/>, and a <c>NaN</c>
     /// another tool stored in the document was copied into a row that no longer loads (#880). The element's text
-    /// (<c>-&gt;&gt;</c>) is tested as the guide's CHECK constraint tests a range set, and the element is written as it
-    /// is when it passes. The raise casts the message to the family's store type, whose error carries it.
+    /// (<c>-&gt;&gt;</c>) is cast to the family's type and tested as <see cref="Written"/> tests a column, so text that
+    /// overflows, <c>1E+400</c>, fails as the column's cast does; the element is written as it is when it passes.
     /// </summary>
     private static SqlExpression? Copied(JsonScalarExpression element, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
     {
@@ -315,18 +315,13 @@ internal static class FiniteFloatSql
             return null;
 
         var text  = typeMappingSource.FindMapping(typeof(string), "text")!;
-        var value = new JsonScalarExpression(element.Json, element.Path, typeof(string), text, element.IsNullable);
-        var holdsOne = sql.Function(
-            "regexp_like", [value, sql.Constant("(nan|inf)", text), sql.Constant("i", text)],
-            nullable: true, argumentsPropagateNullability: [true, false, false], typeof(bool));
-        var message = sql.Function(
-            "concat", [sql.Constant($"{element.Type.Name} holds finite numbers only; ExecuteUpdate would store ", text), value],
-            nullable: false, argumentsPropagateNullability: [false, false], typeof(string), text);
-        var raise = sql.Function(
-            "to_jsonb", [new SqlUnaryExpression(ExpressionType.Convert, message, family.ClrType, family)],
-            nullable: true, argumentsPropagateNullability: [true], element.Type, element.TypeMapping);
+        var value = new SqlUnaryExpression(
+            ExpressionType.Convert, new JsonScalarExpression(element.Json, element.Path, typeof(string), text, element.IsNullable), family.ClrType, family);
+        if (Written(value, sql, typeMappingSource) is not CaseExpression { WhenClauses: [var clause] }) return null;
 
-        return sql.Case([new CaseWhenClause(holdsOne, raise)], element);
+        var raise = sql.Function(
+            "to_jsonb", [clause.Result], nullable: true, argumentsPropagateNullability: [true], element.Type, element.TypeMapping);
+        return sql.Case([new CaseWhenClause(clause.Test, raise)], element);
     }
 
     private static SqlExpression Written(SqlExpression value, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
