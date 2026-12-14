@@ -10,6 +10,10 @@ public sealed class JsonDocumentRow
 {
     public int Id { get; set; }
     public JsonDocument Doc { get; set; } = new();
+
+    // Nullable columns beside the document, NULL unless a test fills them: what ExecuteUpdate copies into it (#787).
+    public Int32Range? MaybeSeatsColumn { get; set; }
+    public RangeSet<DateRange, DateOnly>? MaybeBlocksColumn { get; set; }
 }
 
 /// <summary>One property per range type, a multirange per family shape, and a set per family.</summary>
@@ -45,6 +49,15 @@ public sealed class JsonDocument
     public YearMonthSet       Months    { get; set; } = YearMonthSet.Empty;
     public StringSet<TextKey> Keys      { get; set; } = StringSet<TextKey>.Empty;
     public YearMonthSet<BillingMonth> WrappedMonths { get; set; } = YearMonthSet<BillingMonth>.Empty;
+
+    // A nullable complex type, null unless a test fills it: its required properties lead nowhere on such a row (#792).
+    public JsonDocumentPart? MaybePart { get; set; }
+}
+
+public sealed class JsonDocumentPart
+{
+    public Int32Range   Seats  { get; set; } = Int32Range.Empty;
+    public RangeSet<DateRange, DateOnly> Blocks { get; set; } = RangeSet<DateRange, DateOnly>.Empty;
 }
 
 public sealed class OwnedJsonRow

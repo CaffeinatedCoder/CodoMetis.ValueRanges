@@ -226,7 +226,11 @@ public sealed class IntegrationDbContext(string? connectionString = null) : DbCo
         modelBuilder.Entity<JsonDocumentRow>(row =>
         {
             row.Property(r => r.Id).ValueGeneratedNever();
-            row.ComplexProperty(r => r.Doc, doc => doc.ToJson());
+            row.ComplexProperty(r => r.Doc, doc =>
+            {
+                doc.ToJson();
+                doc.ComplexProperty(d => d.MaybePart);
+            });
         });
 
         // An owned JSON document, which EF updates property by property with jsonb_set (JsonColumnTests).
