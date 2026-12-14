@@ -555,6 +555,15 @@
     ]
   },
   {
+    "class": "ElementStoreTypeParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "memory over the loaded rows, for Contains on Float64Range, Float64RangeSet, Float32Range, Float32RangeSet, DateRange and LocalDateRange and the CreateFinite and CreateUnboundedEnd factories in a filter and in ExecuteUpdate, over an element column declared as a domain over the element type, stored as numeric through a converter to decimal, or stored as text",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
     "class": "TimestampLengthParityTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
     "kind": "differential",

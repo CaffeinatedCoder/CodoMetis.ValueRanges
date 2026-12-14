@@ -987,9 +987,62 @@ internal sealed class ValueRangesMethodCallTranslator(
             sqlExpressionFactory.ApplyTypeMapping(Unwrap(expression), ElementMapping(definition)),
             definition.ElementStoreType, sqlExpressionFactory, typeMappingSource);
 
-        return NeedsExplicitCast(mapped, definition)
+        return NeedsExplicitCast(mapped, definition) || HeldAsAnotherStoreType(mapped, definition)
                    ? sqlExpressionFactory.Convert(mapped, definition.ElementClrType, ElementMapping(definition))
                    : mapped;
+    }
+
+    /// <summary>
+    /// Whether an element operand reaches the range as another store type than its element type, which PostgreSQL
+    /// does not coerce for a polymorphic operator or for a constructor over text (#881): a column declared as a domain
+    /// over the element type, or one a value converter stores as a number of another type or as text. Such an operand
+    /// is cast to the element type, as the float set operators write <c>ARRAY[x]::double precision[]</c>.
+    /// </summary>
+    /// <remarks>
+    /// Decided by what the operand's mapping holds, the converter's provider type or its own CLR type: text, or a
+    /// number (a domain over the element type included) for a numeric element. Any other pair is left as it is: a
+    /// <c>DateTime</c> column stored as <c>timestamptz</c> holds the same CLR type as a <c>tsrange</c> element, and
+    /// casting it would convert it in the session's time zone behind the query's back, where translation refuses it.
+    /// </remarks>
+    private bool HeldAsAnotherStoreType(SqlExpression operand, IRangeTypeDefinition definition)
+    {
+        if (operand.TypeMapping is not { } held || ElementMapping(definition) is not { } element
+         || SameStoreType(held.StoreType, element.StoreType))
+            return false;
+
+        var holds  = Underlying(held.Converter?.ProviderClrType ?? held.ClrType);
+        var target = Underlying(element.Converter?.ProviderClrType ?? element.ClrType);
+        return holds == typeof(string) || IsNumber(holds) && IsNumber(target);
+
+        static Type Underlying(Type type) => Nullable.GetUnderlyingType(type) ?? type;
+
+        static bool IsNumber(Type type)
+            => type == typeof(double) || type == typeof(float) || type == typeof(decimal)
+            || type == typeof(long) || type == typeof(int) || type == typeof(short);
+    }
+
+    /// <summary>Whether two store type names name one type: without facets, case or PostgreSQL's aliases.</summary>
+    private static bool SameStoreType(string left, string right)
+    {
+        return string.Equals(Canonical(left), Canonical(right), StringComparison.Ordinal);
+
+        static string Canonical(string storeType)
+        {
+            var name = (storeType.IndexOf('(') is var open and >= 0 ? storeType[..open] : storeType).Trim().ToLowerInvariant();
+            return name switch
+            {
+                "float8"                => "double precision",
+                "float4"                => "real",
+                "int" or "int4"         => "integer",
+                "int8"                  => "bigint",
+                "int2"                  => "smallint",
+                "decimal"               => "numeric",
+                "timestamp"             => "timestamp without time zone",
+                "timestamptz"           => "timestamp with time zone",
+                "time"                  => "time without time zone",
+                _                       => name
+            };
+        }
     }
 
     /// <summary>

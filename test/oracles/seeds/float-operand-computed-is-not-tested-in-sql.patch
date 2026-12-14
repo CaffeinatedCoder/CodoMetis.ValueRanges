@@ -3,7 +3,6 @@ Oracles: FiniteFloatOperandParityTests
 Fails: AComputedOperandThatIsNotFinite_Fails_AndANumberAnswersAsMemoryDoes: Score.Contains(Plain + @p), value NaN: ran and answered [1,3]
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs
-index 3e6b8ad..289d66b 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs
 @@ -983,9 +983,7 @@ internal sealed class ValueRangesMethodCallTranslator(
@@ -15,5 +14,5 @@ index 3e6b8ad..289d66b 100644
 -            definition.ElementStoreType, sqlExpressionFactory, typeMappingSource);
 +        var mapped = sqlExpressionFactory.ApplyTypeMapping(Unwrap(expression), ElementMapping(definition));
  
-         return NeedsExplicitCast(mapped, definition)
+         return NeedsExplicitCast(mapped, definition) || HeldAsAnotherStoreType(mapped, definition)
                     ? sqlExpressionFactory.Convert(mapped, definition.ElementClrType, ElementMapping(definition))
