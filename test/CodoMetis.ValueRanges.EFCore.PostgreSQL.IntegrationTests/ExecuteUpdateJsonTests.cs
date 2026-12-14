@@ -329,6 +329,9 @@ public sealed class ExecuteUpdateJsonTests
                       doc => doc.MaybePart = new JsonDocumentPart { Seats = other });
         await Attempt(9674, "range, required property of a null complex type behind ??", "succeeded", s => s.SetProperty(r => r.Doc.Seats, r => r.Doc.MaybePart!.Seats ?? other), doc => doc.Seats.Equals(other));
         await Attempt(9675, "nullable range, required property of a null complex type",  "succeeded", s => s.SetProperty(r => r.Doc.MaybeSeats, r => r.Doc.MaybePart!.Seats), doc => doc.MaybeSeats is null);
+        // An absent bound is a NULL argument of the range constructor, not a NULL range (#843).
+        await Attempt(9676, "open-ended range over a column",             "succeeded", s => s.SetProperty(r => r.Doc.Seats, r => Int32Range.CreateUnboundedEnd(r.Id, true)), doc => doc.Seats.Equals(Int32Range.CreateUnboundedEnd(9676, true)));
+        await Attempt(9677, "operator over an open-ended range",          "succeeded", s => s.SetProperty(r => r.Doc.Seats, r => r.Doc.Seats.Merge(Int32Range.CreateUnboundedStart(r.Id, true))), doc => doc.Seats.Equals(Int32Range.CreateUnboundedStart(9677, true)));
         await Attempt(9634, "nullable value set",          "succeeded", s => s.SetProperty(r => r.Doc.MaybeTags, (StringSet?)null), doc => doc.MaybeTags is null);
         await Attempt(9638, "value set, not nullable",     "refused",   s => s.SetProperty(r => r.Doc.Tags, (StringSet)null!), doc => doc.Tags.Equals(Tags));
 
