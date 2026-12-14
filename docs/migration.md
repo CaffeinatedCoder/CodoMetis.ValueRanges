@@ -1260,6 +1260,20 @@ column into another, as in `SetProperty(x => x.R.Doc.Range, x => x.Other.Doc.Ran
 loaded. Now the statement fails (`PostgresException`, `22P02`, or `22003` for a number out of range)
 and no row changes.
 
+### Check float values computed with a constant
+
+Npgsql writes a `float` constant such as `0.1f` as a bare `0.1`, which PostgreSQL types as `numeric`.
+So `r.Small + 0.1f` was computed in `double precision` and rounded once to `real`, where .NET adds
+in `float`. For some values the two are one ulp apart, and a value at the bound answered the other way.
+Now the constant is typed `real` (`CAST(0.1 AS float4)`), and PostgreSQL computes as .NET does:
+
+| Query, with `Small = 0.14932491f` and `Lights = {0.24932492}` | Before | Now |
+|---|---|---|
+| `Where(r => r.Lights.Contains(r.Small + 0.1f))` | no row | the row, as memory answers |
+| `Where(r => r.Ratio.Contains(r.Small + 0.1f))`, on a `Float32Range` | fails with `42883` | answers as memory does |
+
+A parameter in the same place, `r.Small + offset`, was already sent as `real`.
+
 ### Check a float of the other type in a float query
 
 A `NaN` or infinite parameter throws before the query runs. A value of the other float type slipped

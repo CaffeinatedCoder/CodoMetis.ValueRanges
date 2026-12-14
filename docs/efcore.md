@@ -884,7 +884,8 @@ Good to know:
   `operands are finite numbers only`. The same goes for a value from a list that the query builds or a
   subquery computes, as in `limits.Any(v => r.Score.Contains(v))`, and for an element of your own
   wrapper type, as in a `Float64Set<Score>`. So does a `float` that a compiled query, `EF.Parameter` or `EF.Constant` hands to a
-  `double` range or set, which the query converts in SQL. The SQL holds the expression twice, so a volatile function in it
+  `double` range or set, which the query converts in SQL. A `float` constant in such a value, as in
+  `r.Small + 0.1f`, is sent as `real`, so the database computes it as .NET does. The SQL holds the expression twice, so a volatile function in it
   runs twice. In a `Where`, PostgreSQL may check another condition first. A row that condition already
   excludes doesn't fail the query.
 - **`ExecuteUpdate` stores finite values only.** A value you write into a float range, range set or
