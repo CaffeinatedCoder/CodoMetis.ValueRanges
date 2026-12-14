@@ -103,6 +103,80 @@ public sealed class FiniteFloatOperandParityTests
         }
     }
 
+    /// <summary>
+    /// A <c>float</c> computed with a constant, <c>r.Small + 0</c>, is written with a bare literal, and PostgreSQL
+    /// computes <c>real + integer</c> as <c>double precision</c>. The range operators are polymorphic and take no
+    /// implicit coercion, so <c>float4range @&gt; double precision</c> failed with <c>42883</c> on finite data, in a
+    /// query and in an <c>ExecuteUpdate</c> factory (#884). The operand is cast to the range's element type.
+    /// </summary>
+    [TestMethod]
+    public async Task AFloatComputedWithAConstant_AnswersAsMemoryDoes_AndANaNIsStillTested()
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await Seed("finite_float_constant_arithmetic");
+        await using var context = new FiniteContext(connectionString);
+        var loaded = await context.Rows.AsNoTracking().OrderBy(r => r.Id).ToListAsync();
+        var differences = new List<string>();
+
+        foreach (var value in new[] { 1.5, double.NaN })
+        {
+            var pf = (float)value;
+            foreach (var (name, where) in new (string, Expression<Func<FiniteRow, bool>>)[]
+                     {
+                         ("Ratio.Contains(Small + 0)", r => r.Ratio.Contains(r.Small + 0)),
+                         ("Ratio.Contains(Small + 0.5f)", r => r.Ratio.Contains(r.Small + 0.5f)),
+                         ("Ratio.Contains(Small * 2)", r => r.Ratio.Contains(r.Small * 2)),
+                         ("Ratio.Contains((Small + 0) * @pf)", r => r.Ratio.Contains((r.Small + 0) * pf)),
+                         ("Ratio.Overlaps(CreateUnboundedEnd(Small + 0))", r => r.Ratio.Overlaps(Float32Range.CreateUnboundedEnd(r.Small + 0))),
+                         ("Ratio.Overlaps(CreateFinite(Small - 1, Small + 1))", r => r.Ratio.Overlaps(Float32Range.CreateFinite(r.Small - 1, r.Small + 1))),
+                         ("Lights.Contains(Small + 0)", r => r.Lights.Contains(r.Small + 0)),
+                         ("Score.Contains(Plain + 1)", r => r.Score.Contains(r.Plain + 1)),
+                         ("Score.Contains(Plain * 2.5)", r => r.Score.Contains(r.Plain * 2.5)),
+                         ("Score.Contains(Small + 0)", r => r.Score.Contains(r.Small + 0))
+                     })
+            {
+                string expected;
+                try { expected = string.Join(",", loaded.Where(where.Compile()).Select(r => r.Id)); }
+                catch (ArgumentException) { expected = "throws"; }
+
+                string answered;
+                try { answered = string.Join(",", await context.Rows.Where(where).OrderBy(r => r.Id).Select(r => r.Id).ToListAsync()); }
+                catch (Exception error) { answered = Root(error) is PostgresException { SqlState: PostgresErrorCodes.InvalidTextRepresentation } p && p.MessageText.Contains("finite numbers only", StringComparison.Ordinal) ? "throws" : FirstLine(error); }
+
+                if (answered != expected) differences.Add($"{name}, @pf = {value}: memory [{expected}], the query [{answered}]");
+            }
+        }
+
+        // A value the query takes from a derived table's column of such an expression.
+        var keys = context.Rows.SelectMany(r => context.Rows.Select(x => x.Small + 0).Distinct(), (r, k) => new { r.Id, r.Ratio, k })
+                          .Where(x => x.Ratio.Contains(x.k)).Select(x => x.Id);
+        var keysInMemory = loaded.SelectMany(r => loaded.Select(x => x.Small + 0).Distinct(), (r, k) => new { r.Id, r.Ratio, k })
+                                 .Where(x => x.Ratio.Contains(x.k)).Select(x => x.Id).Order();
+        try
+        {
+            var answered = (await keys.ToListAsync()).Order();
+            if (!answered.SequenceEqual(keysInMemory)) differences.Add($"a derived table's Small + 0: memory [{string.Join(",", keysInMemory)}], the query [{string.Join(",", answered)}]");
+        }
+        catch (Exception error) { differences.Add($"a derived table's Small + 0: {FirstLine(error)}"); }
+
+        // ExecuteUpdate builds the range from the same expression.
+        await using (var transaction = await context.Database.BeginTransactionAsync())
+        {
+            try
+            {
+                await context.Rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Ratio, r => Float32Range.CreateUnboundedEnd(r.Small + 0)));
+                foreach (var row in await context.Rows.AsNoTracking().OrderBy(r => r.Id).ToListAsync())
+                    if (row.Ratio != Float32Range.CreateUnboundedEnd(loaded.Single(r => r.Id == row.Id).Small + 0))
+                        differences.Add($"Ratio = CreateUnboundedEnd(Small + 0): row {row.Id} holds {row.Ratio}");
+            }
+            catch (Exception error) { differences.Add($"Ratio = CreateUnboundedEnd(Small + 0): {FirstLine(error)}"); }
+
+            await transaction.RollbackAsync();
+        }
+
+        Assert.IsEmpty(differences, string.Join(Environment.NewLine, differences));
+    }
+
     private static readonly Func<FiniteContext, float, IAsyncEnumerable<int>> ScoreByFloat =
         EF.CompileAsyncQuery((FiniteContext c, float p) => c.Rows.Where(r => r.Score.Contains(p)).OrderBy(r => r.Id).Select(r => r.Id));
 
