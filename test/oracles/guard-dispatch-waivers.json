@@ -179,9 +179,8 @@
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs",
     "member": "LastDateRefusal.Register",
     "arm": "no default: switch (value)",
-    "verdict": "hole",
-    "reason": "Decided by the value's runtime CLR type. The SaveChanges interceptor handed it the model value only, so a property converted to a date range passed (#872, #873). PR #886 hands it the converted value too, after which nothing else reaches it: complete once #886 is merged here.",
-    "issue": 873
+    "verdict": "complete",
+    "reason": "Decided by the value's runtime CLR type, and nothing else can reach it: the SaveChanges interceptor hands it a property's value, or where the property has a converter, the value its converter writes when that is a type the refusal reads (#872, #873, PR #886); LastDateUpdateRefusal hands it constants and parameters of registered range types."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SetElementSource.cs",
@@ -249,14 +248,6 @@
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs",
     "member": "FiniteFloatSql.Tested",
-    "arm": "case Kind.Other: return operand;",
-    "verdict": "hole",
-    "issue": 871,
-    "reason": "PR #864 decides by what the mapping holds (its converter's provider type), and returns untested a mapping that holds neither a number nor a string. Probed: a domain over double precision fails as 42883, not silently. Phase 2: refuse naming the store type and the provider type. Waits for #883 and #884, whose fixes change FiniteFloatSql's operand handling and RegisteredType (the owner's sequencing, 2026-12-14)."
-  },
-  {
-    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs",
-    "member": "FiniteFloatSql.Tested",
     "arm": "no default: switch (Holds(operand.TypeMapping))",
     "verdict": "fails-closed",
     "reason": "Kind.Number falls through to the test."
@@ -267,7 +258,7 @@
     "arm": "no else: if (RangeTypeRegistry.TryGetByClrType(type, out var ranges, out var isSet) && HeldAs(value, isSet ? ranges.MultirangeStoreType : ranges.RangeStoreType) && Plain(ranges.ElementStoreType, typeMappingSource) is { } bound)",
     "verdict": "hole",
     "issue": 871,
-    "reason": "Decided by RegisteredType (the value's CLR type, or the type the library's mapping is for, #867) and by the store type's name (HeldAs): a float family held as another store type is written untested. Not reproduced: a constructed range carries its own mapping and is tested, and a text column copied is a stored value. Phase 2: text is tested by its letters, a stored copy stays, anything else is refused by name. Waits for #883 and #884, whose fixes change FiniteFloatSql's operand handling and RegisteredType (the owner's sequencing, 2026-12-14)."
+    "reason": "Decided by RegisteredType (the value's CLR type, or the type the library's mapping is for, #867) and by the store type's name (HeldAs): a float family held as another store type is written untested. Not reproduced: a constructed range carries its own mapping and is tested, and a text column copied is a stored value. Phase 2: text is tested by its letters, a stored copy stays, anything else is refused by name. Waits for #880, whose fix changes this path (Setters and Serialized; the owner's sequencing)."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs",
@@ -275,7 +266,7 @@
     "arm": "if (Unwrapped(value) is SqlConstantExpression or SqlParameterExpression && type == value.Type || !RangeTypeRegistry.TryGetByClrType(type, out var definition, out var isSet) || !FiniteFloatSql.HeldAs(value, isSet ? definition.MultirangeStoreType : definition.RangeStoreType) || definition.ElementStoreType != \"date\" || !LastDateRefusal.Covers(definition.ElementClrType)) return value;",
     "verdict": "hole",
     "issue": 871,
-    "reason": "Decided by RegisteredType and by the store type's name (HeldAs): a date range held as another store type than its own is written untested. Text holds the library's literal, which loads; anything else should be refused by name. Not reproduced. Waits for PR #890 (#883), which changes RegisteredType, and #896, in the same file (the owner's sequencing)."
+    "reason": "Decided by RegisteredType and by the store type's name (HeldAs): a date range held as another store type than its own is written untested. Text holds the library's literal, which loads; anything else should be refused by name. Not reproduced. PR #911 (#891) changes this method to look up by store type too, and #896 is in the same file, so it waits for both (the owner's sequencing)."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs",
@@ -292,5 +283,13 @@
     "verdict": "hole",
     "issue": 880,
     "reason": "Finds the value a setter writes into a JSON property by the function name to_jsonb or to_json, and only descends into anything else. A JSON-to-JSON copy writes the other document's element (r0.\"Doc\" -> 'Range') with no to_jsonb, so a date range past the last day is copied untested and the row no longer loads (#880, found by the grid of #870). Phase 2 (or #880's fix): decide by the JSON property the path names, whatever node supplies its value."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesSaveChangesInterceptor.cs",
+    "member": "ValueRangesSaveChangesInterceptor.Check",
+    "arm": "no else: if (property.CurrentValue is { } value && RangeTypeRegistry.TryGetByClrType(provider, out _, out _))",
+    "verdict": "hole",
+    "issue": 891,
+    "reason": "A converted property is checked only where its converter writes one of the library's range types (PR #886). A converter that writes Npgsql's NpgsqlRange<DateOnly> into the same daterange column falls through unchecked, and the row no longer loads (#891, reproduced on PostgreSQL 16). PR #911 decides by LastDateRefusal.Reads, which reads that type too; this waiver follows it when it merges."
   }
 ]
