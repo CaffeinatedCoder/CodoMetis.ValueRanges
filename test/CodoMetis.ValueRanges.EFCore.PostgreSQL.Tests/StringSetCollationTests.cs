@@ -254,7 +254,14 @@ public sealed class StringSetCollationTests
         {
             var e = Assert.ThrowsExactly<InvalidOperationException>(() => _ = context.Model);
             StringAssert.Contains(e.Message, "'Post.Tags' is a StringSet column with the collation 'case_insensitive'");
+            // The remedy that builds: "use C" in the column type is a type Npgsql does not map a string set to (#915).
+            StringAssert.Contains(e.Message, "which its column type 'text[] COLLATE \"case_insensitive\"' declares");
+            StringAssert.Contains(e.Message, "Take the COLLATE clause out of the column type, HasColumnType(\"text[]\"), and use UseCollation(\"C\")");
         }
+
+        // As the message says, the model builds.
+        using (var context = new CollationContext(model => model.Entity<Post>().Property(p => p.Tags).HasColumnType("text[]").UseCollation("C")))
+            Assert.IsNotNull(context.Model.FindEntityType(typeof(Post)));
 
         using (var context = new CollationContext(model => model.Entity<Post>().Property(p => p.Owner).HasColumnType("text COLLATE pg_catalog.\"C\"")))
             StringAssert.Contains(context.Posts.Where(p => p.Tags.Contains(p.Owner)).ToQueryString(), "@> ARRAY[p.\"Owner\"]");

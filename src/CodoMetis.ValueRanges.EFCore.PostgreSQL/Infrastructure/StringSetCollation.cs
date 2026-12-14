@@ -233,6 +233,11 @@ internal static class StringSetCollation
 
     public static string Remedy
         => "Remove the collation, or use \"C\" (docs/efcore.md#store-a-value-set-in-an-array-column).";
+
+    /// <summary>The remedy where the collation came from the column type, which a string set's mapping takes as text[] only (#915).</summary>
+    public static string ColumnTypeRemedy
+        => "Take the COLLATE clause out of the column type, HasColumnType(\"text[]\"), and use UseCollation(\"C\") if the column "
+         + "needs a collation (docs/efcore.md#store-a-value-set-in-an-array-column).";
 }
 
 /// <summary>Adds <see cref="StringSetCollationConvention"/>, beside whatever other plugins add.</summary>
@@ -279,12 +284,16 @@ internal sealed class StringSetCollationConvention : IModelFinalizingConvention
                 continue;
             }
 
+            // A collation the column type declares can't be changed to "C" there: Npgsql maps a string set to text[]
+            // only, not to text[] COLLATE "C" (#915).
+            var declared = property.GetCollation() is null;
             throw new InvalidOperationException(
                 $"'{type.DisplayName()}.{property.Name}' is a {property.ClrType.ShortDisplayName()} column with the collation "
-              + $"'{collation}'. A string set compares its elements ordinally in memory, and the database compares them "
+              + $"'{collation}'" + (declared ? $", which its column type '{property.GetColumnType()}' declares" : "") + ". "
+              + "A string set compares its elements ordinally in memory, and the database compares them "
               + "with the column's collation: under a case- or accent-insensitive one, Contains, the subset operators, == "
               + "and Remove would answer differently, and Remove in ExecuteUpdate would delete elements memory keeps. "
-              + StringSetCollation.Remedy);
+              + (declared ? StringSetCollation.ColumnTypeRemedy : StringSetCollation.Remedy));
         }
 
         foreach (var complexProperty in type.GetDeclaredComplexProperties())
