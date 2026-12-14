@@ -547,6 +547,16 @@ Good to know:
   message names the collation. That covers `Contains`, `Add`, `Remove`, `==` and the subset operators,
   in `ExecuteUpdate` too. To compare such a value as memory does, write
   `g.Members.Contains(EF.Functions.Collate(g.Owner, "C"))`.
+- **A column of a table-valued function brings its arguments' collation.** When you compare a string
+  set with a column of a function you map to an entity with `HasDbFunction`, the query throws if an
+  argument's collation may not compare bytes, whatever the function returns. PostgreSQL gives the
+  column the argument's collation when the function returns a single value, as `unnest` does. When it
+  returns a row, each column gets its type's own collation, usually the default. Your model doesn't
+  record which kind your function is. Collate the column to compare as memory does:
+  `c.NamesOf(g.Owner).Any(n => g.Members.Contains(EF.Functions.Collate(n.Name, "C")))`. PostgreSQL
+  then can't use a GIN index on the set column for that comparison, unless the set column is collated
+  `"C"` too. To keep the index, load the function's values first and pass each one in: a value your
+  code passes in has no collation.
 - **Plain arrays keep their own mapping.** `T[]` and `List<T>` properties keep their native Npgsql
   mapping, and both can sit next to value sets in one model. Scaffolding a database gives you plain
   arrays, because choosing a set type is a decision you make in your model.
