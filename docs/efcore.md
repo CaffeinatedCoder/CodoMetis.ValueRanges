@@ -712,10 +712,15 @@ Good to know:
 
 - **A range set with an unbounded range fails.** Memory throws `NotSupportedException`, because the
   list would never end. In a query, PostgreSQL raises an error (`PostgresException`) whose message
-  starts with `Cannot enumerate`, also when you test the result for `null`, alone or beside other
-  conditions. A `null` range set gives `null`, and the empty one the empty set. Over a required column
-  the `null` test doesn't fail: EF Core answers `ToDateSet() != null` with `true` and
-  `ToDateSet() == null` with `false` before the query is built, so nothing is listed.
+  contains `Cannot enumerate`, also when you only test the result for `null`. A `null` range set gives
+  `null`, and the empty one the empty set. Over a required column the `null` test doesn't fail: EF Core
+  answers `ToDateSet() != null` with `true` and `ToDateSet() == null` with `false` before the query is
+  built, so nothing is listed.
+- **In a `Where`, PostgreSQL chooses the order of the conditions.** Memory reads `&&` and `||` from the
+  left. PostgreSQL can run a cheaper condition first, and when that one settles the row, an unbounded
+  range raises no error. The other way round, a row that memory settles before it lists the values can
+  still raise the error. So don't rely on a condition in front of `ToDateSet()` to keep unbounded
+  ranges away from it.
 - **One value per step, in every row.** A range over a year of days lists 365 values, and a range
   over a million integers lists a million. Filter the rows first if the ranges are long.
 - **The first and last date come back as Npgsql stores them.** A range that ends on

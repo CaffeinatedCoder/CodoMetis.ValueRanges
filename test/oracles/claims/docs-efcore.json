@@ -1813,7 +1813,7 @@
     "id": "E99-range-set-to-value-set-runs-as-sql",
     "source": "docs/efcore.md#list-the-values-of-a-range-set-with-toint32set",
     "quote": "`ToInt32Set()`, `ToInt64Set()` and `ToDateSet()`, and `ToLocalDateSet()` and `ToYearMonthSet()` in the NodaTime package, run in the database. You get every value the range set holds, sorted, as in memory, so the set operators and `==` work on the result.",
-    "claim": "ToInt32Set(), ToInt64Set(), ToDateSet(), ToLocalDateSet() and ToYearMonthSet() run as SQL, ARRAY((SELECT x FROM unnest(ranges) AS r CROSS JOIN generate_series(...) AS x ORDER BY x)) built after EF Core's alias pass inside CASE WHEN ranges IS NULL THEN NULL, and match memory over every subset of four ranges holding runs, single values and the values at and next to the domain's ends: projected and loaded, = the set memory computed and EF Core stored, under Contains for each bound and its neighbours, NULL exactly where a nullable column is, and stored by ExecuteUpdate; a date extreme is the stored sentinel; ranges another tool wrote (an exclusive infinity, a finite first date beside -infinity) bridge to what memory loads; an unbounded range raises (22P02 or 22007, 'Cannot enumerate') as memory throws NotSupportedException, also under a null test over a nullable column, alone or settling an AND or OR chain, while over a required column EF Core folds == null and != null to a constant; a LocalDateRange or YearMonthRange from -infinity raises; with Npgsql.DisableDateTimeInfinityConversions the extremes are dates and a stored infinity raises.",
+    "claim": "ToInt32Set(), ToInt64Set(), ToDateSet(), ToLocalDateSet() and ToYearMonthSet() run as SQL, ARRAY((SELECT x FROM unnest(ranges) AS r CROSS JOIN generate_series(...) AS x ORDER BY x)) built after EF Core's alias pass inside CASE WHEN ranges IS NULL THEN NULL, and match memory over every subset of four ranges holding runs, single values and the values at and next to the domain's ends: projected and loaded, = the set memory computed and EF Core stored, under Contains for each bound and its neighbours, NULL exactly where a nullable column is, and stored by ExecuteUpdate; a date extreme is the stored sentinel; ranges another tool wrote (an exclusive infinity, a finite first date beside -infinity) bridge to what memory loads; an unbounded range raises (22P02 or 22007, 'Cannot enumerate') as memory throws NotSupportedException, also under a null test over a nullable column, alone or in an AND or OR chain no cheaper condition settles, while over a required column EF Core folds == null and != null to a constant; a LocalDateRange or YearMonthRange from -infinity raises; with Npgsql.DisableDateTimeInfinityConversions the extremes are dates and a stored infinity raises.",
     "oracle": "differential",
     "surfaces": [
       "ValueSetRangeExtensions.ToInt32Set",
@@ -2009,6 +2009,19 @@
     ],
     "heldBy": [
       "TimestampLengthParityTests"
+    ]
+  },
+  {
+    "id": "E99-value-bridge-condition-order-is-postgres",
+    "source": "docs/efcore.md#list-the-values-of-a-range-set-with-toint32set",
+    "quote": "**In a `Where`, PostgreSQL chooses the order of the conditions.** Memory reads `&&` and `||` from the left. PostgreSQL can run a cheaper condition first, and when that one settles the row, an unbounded range raises no error. The other way round, a row that memory settles before it lists the values can still raise the error. So don't rely on a condition in front of `ToDateSet()` to keep unbounded ranges away from it.",
+    "claim": "Over an unbounded range set in a nullable column, Where(ToInt32Set() != null && <cheaper condition that is false>) returns no row and raises nothing where memory throws NotSupportedException, also where the cheaper condition is the IS NOT NULL EF Core adds for another nullable column; and Where(!(other.ToInt32Set().Contains(x) || ToInt32Set() == null)) raises for a row whose first condition settles it in memory.",
+    "oracle": "differential",
+    "surfaces": [
+      "ValueSetRangeExtensions.ToInt32Set"
+    ],
+    "heldBy": [
+      "ValueBridgeParityTests"
     ]
   },
   {
