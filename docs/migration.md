@@ -943,6 +943,10 @@ Some queries return different rows, and the compiler can't show you where, so ch
 - **EF Core: a `NaN` or an infinity that a query computes for a float range or set fails the query.**
   It ran in SQL and matched rows, and `ExecuteUpdate` stored it in rows that never loaded again
   ([details](#check-float-values-a-query-computes)).
+- **EF Core: `ExecuteDelete` over a joined subquery refuses what the query refuses.** A `NaN`
+  compared with a float `Length`, or a string set compared under a case-insensitive collation, ran
+  and deleted rows where the same query throws
+  ([details](#check-executedelete-over-a-joined-query)).
 - **`Float64Range.FormatValue` and `Float32Range.FormatValue` read an empty format as no format.** They
   wrote the provider's text for `""`, such as `1,5` with a German provider
   ([details](#check-formatvalue-on-the-float-ranges-with-an-empty-format)).
@@ -983,6 +987,9 @@ release already made:
   [`Any`, `All` and `Count` over a set's elements](#check-questions-about-a-sets-elements-in-a-final-select).
 - **A float value that a query computes.** A `NaN` or an infinity fails the query
   ([details](#check-float-values-a-query-computes)).
+- **`ExecuteDelete` over a joined query.** It deletes the rows the query selects, or fails as the
+  query does. On 10.7.0 a filter in a joined subquery that the query refuses still deletes rows
+  ([details](#check-executedelete-over-a-joined-query)).
 - **Partly new: a string set compared with a value from a list the query builds, under a collation.**
   10.7.0 rejects a value from a collated column, but not one read from `new[] { g.Owner }`
   ([details](#check-string-set-columns-with-a-collation)).
@@ -1863,6 +1870,26 @@ query over such a column still runs, in PostgreSQL's order (see [Keep NaN and in
 column](efcore.md#keep-nan-and-infinity-out-of-a-float-column)).
 
 A `NaN` in such a query is almost always a value computed by mistake, so check it before the query.
+
+### Check `ExecuteDelete` over a joined query
+
+`ExecuteDelete` over a join deletes the rows that the same query selects, or fails as the query does.
+Npgsql writes such a delete as `DELETE … USING`, and the checks of this library didn't see the
+`USING` part. A filter inside a joined subquery that the query refuses ran anyway, and other filters
+there failed with `42883` instead of deleting:
+
+| `ExecuteDelete` of `rows.Join(rows.Where(filter), r => r.Id, s => s.Id, (r, s) => r)`, with `filter` | Before | Now |
+|---|---|---|
+| `s => s.Score.Length < s.Reading * 0 + nan`, with `double nan = double.NaN` | deletes every joined row whose `Score` has a length | throws `ArgumentException`, as the query does |
+| `s => s.Tags.Contains(EF.Functions.Collate(s.Owner, "case_insensitive"))` | deletes the rows the collation matches | throws `InvalidOperationException`, as the query does |
+| `s => s.Weights.Union(more).Count == 3`, and `Add`, `Intersect`, `Except` | fails with `42883` | deletes the rows the query selects |
+| `s => s.Bands.Count == 2`, `s => s.Codes.ToRangeSet().Contains(2)`, `s => s.Weights.Values.Any(w => w > 1)` | fails with `42883` | deletes the rows the query selects |
+
+`ExecuteUpdate` over the same join, and either statement without one, already answered as the query.
+
+To find the deletes whose answer changed, look for `ExecuteDelete` after a `Join`, or across a
+navigation whose target has a query filter, with a float `Length` or a string set in the joined
+side's filter.
 
 ### Check `FormatValue` on the float ranges with an empty format
 

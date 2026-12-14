@@ -1,0 +1,17 @@
+Seed: the steps of the SQL processor get Npgsql's DELETE node, which shows them neither its table nor its USING items
+Oracles: StatementGuardParityTests
+Fails: every ExecuteDelete over a joined subquery whose step builds a placeholder or refuses (42883, or rows deleted where the SELECT refuses), and every ExecuteDelete over a stored NaN in a float column (22P02)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs
+index f8323894..ad91872a 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs
+@@ -100,7 +100,7 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
+                             FiniteFloatSql.Setters(
+                                 LastDateUpdateRefusal.Check(
+                                     FloatLengthWidening.Retype(
+-                                        FiniteFloatSql.Columns(DeleteStatement.Open(inner.Process(queryExpression, parametersDecorator)), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource),
++                                        FiniteFloatSql.Columns(inner.Process(queryExpression, parametersDecorator), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource),
+                                         Dependencies.TypeMappingSource),
+                                     parametersDecorator),
+                                 Dependencies.SqlExpressionFactory,
