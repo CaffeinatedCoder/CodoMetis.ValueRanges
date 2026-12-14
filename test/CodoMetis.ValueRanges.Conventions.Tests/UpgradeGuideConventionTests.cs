@@ -22,10 +22,11 @@ namespace CodoMetis.ValueRanges.Conventions.Tests;
 /// changes moves its link into its own section, and the version in the sentence moves with it.
 /// </para>
 /// <para>
-/// The reverse holds too: a bullet after that sentence that links a section a release at or below the
-/// named version already links says so with "Partly new", as the nullable column in
-/// <c>ExecuteUpdate</c> did after 10.7.0, and names that version, to say what it already did. Otherwise, when a minor's section is carried to this page and
-/// the version in the sentence moves, the bullets for what that minor shipped would still call it new.
+/// The reverse holds too. A bullet after that sentence that links a section a release at or below the
+/// named version already links starts with "Partly new", as the nullable column in <c>ExecuteUpdate</c>
+/// did after 10.7.0, and names that version, to say what it already did. A paragraph after the sentence
+/// links no such section at all. Otherwise, when a minor's section is carried to this page and the
+/// version in the sentence moves, the bullets for what that minor shipped would still call it new.
 /// </para>
 /// </remarks>
 [TestClass]
@@ -90,10 +91,11 @@ public sealed class UpgradeGuideConventionTests
         var from = Version.Parse(marker.Groups["version"].Value);
 
         var stale = new List<string>();
-        foreach (var bullet in Bullets(opening[marker.Index..]))
+        foreach (var (block, isBullet) in Blocks(opening[marker.Index..]))
         {
-            if (bullet.Contains("Partly new", StringComparison.Ordinal))
+            if (isBullet && Regex.IsMatch(block, @"^- \*\*Partly new\b"))
             {
+                var bullet = block;
                 // What is partly new is said against the release named, so a bullet written against an
                 // older one is reworded or removed when the version moves.
                 if (!bullet.Contains(from.ToString(), StringComparison.Ordinal))
@@ -102,29 +104,44 @@ public sealed class UpgradeGuideConventionTests
             }
 
             stale.AddRange(
-                Anchors([bullet]).Where(anchor => held.TryGetValue(anchor, out var shipped) && shipped <= from)
+                Anchors([block]).Where(anchor => held.TryGetValue(anchor, out var shipped) && shipped <= from)
                                  .Select(anchor => $"  #{anchor} (linked from the {held[anchor]} section)"));
         }
 
         Assert.AreEqual(
             0, stale.Count,
             $"These are named as new to a reader on {from}, but a release at or below {from} already linked them. "
-          + "Remove the bullet, or say what is still new and start it with 'Partly new':"
+          + "Remove the link, or, in a bullet, say what is still new and start the bullet with 'Partly new':"
           + Environment.NewLine + string.Join(Environment.NewLine, stale));
     }
 
-    /// <summary>The Markdown list items in a text, each with its continuation lines.</summary>
-    private static List<string> Bullets(string text)
+    /// <summary>
+    /// The blocks of a Markdown text: each list item with its continuation lines, and each paragraph,
+    /// which only a blank line or a list item ends.
+    /// </summary>
+    private static List<(string Text, bool IsBullet)> Blocks(string text)
     {
-        var bullets = new List<string>();
+        var blocks = new List<(string Text, bool IsBullet)>();
+        var open   = false;
         foreach (var line in text.Split('\n'))
         {
-            if (line.StartsWith("- ", StringComparison.Ordinal)) bullets.Add(line);
-            else if (bullets.Count > 0 && line.StartsWith("  ", StringComparison.Ordinal)) bullets[^1] += "\n" + line;
-            else if (bullets.Count > 0 && line.Length > 0) bullets.Add("");
+            if (line.Length == 0)
+                open = false;
+            else if (line.StartsWith("- ", StringComparison.Ordinal))
+            {
+                blocks.Add((line, true));
+                open = true;
+            }
+            else if (open && (!blocks[^1].IsBullet || line.StartsWith("  ", StringComparison.Ordinal)))
+                blocks[^1] = (blocks[^1].Text + "\n" + line, blocks[^1].IsBullet);
+            else
+            {
+                blocks.Add((line, false));
+                open = true;
+            }
         }
 
-        return bullets;
+        return blocks;
     }
 
     private sealed record UpgradeGuide(string Heading, int PreviousMajor, IReadOnlyList<string> Opening, IReadOnlyList<string> Sections);

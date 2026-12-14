@@ -935,9 +935,10 @@ Some queries return different rows, and the compiler can't show you where, so ch
   `InvalidOperationException` ([details](#check-questions-about-a-sets-elements-in-a-final-select)).
 
 - **EF Core: a `Float32Range.Length` compared with a `double` `NaN` throws `ArgumentException`.** On
-  10.x the query threw `InvalidOperationException`, because EF Core couldn't translate it. In the 11.0.0 previews the comparison went through a conversion
-  to `double` and ran in the database, where `NaN` sorts above every number, so `Length < double.NaN`
-  matched every row ([details](#check-float32rangelength-compared-with-a-double-nan)).
+  10.x the query threw `InvalidOperationException`, because EF Core couldn't translate it. In the
+  11.0.0 previews the comparison went through a conversion to `double` and ran in the database, where
+  `NaN` sorts above every number, so `Length < double.NaN` matched every row
+  ([details](#check-float32rangelength-compared-with-a-double-nan)).
 - **EF Core: a `NaN` or an infinity that a query computes for a float range or set fails the query.**
   It ran in SQL and matched rows, and `ExecuteUpdate` stored it in rows that never loaded again
   ([details](#check-float-values-a-query-computes)).
