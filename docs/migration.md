@@ -1279,3 +1279,84 @@ value.
 Rows an earlier release wrote this way hold JSON `null` in the property.
 [Changed answers in 10.7.0](#changed-answers-in-1070) shows how to find and repair them. For a value
 set, the empty value is `'"{}"'`, as for a multirange.
+
+### End date ranges before the last day when infinity conversions are off
+
+This applies only if you set `Npgsql.DisableDateTimeInfinityConversions`. `SaveChanges` and
+`ExecuteUpdate` now throw `InvalidOperationException` when you write a `DateRange`, `LocalDateRange` or
+`YearMonthRange` whose inclusive end is the last day its type holds, or a range set holding one:
+
+```csharp
+db.Add(new Booking { Period = DateRange.CreateFinite(start, DateOnly.MaxValue, true, true) });
+await db.SaveChangesAsync();   // 10.7.0: saved, and the row never loaded again; 10.8.0: throws
+
+var period = DateRange.CreateFinite(start, DateOnly.MaxValue, true, true);
+await db.Bookings.Where(b => b.Id == id)
+    .ExecuteUpdateAsync(s => s.SetProperty(b => b.Period, period));   // 10.8.0: throws, the row is unchanged
+```
+
+`ExecuteUpdate` checks a value you pass or inline with `EF.Constant`, also for a property inside a JSON
+column and anywhere else in the setter, such as behind a condition (`r => r.Id > 0 ? period : r.Period`)
+or in `r => r.Blocked.Union(period)`. A value it computes in SQL from other columns, such as
+`DateRange.CreateFinite(b.From, b.To, true, true)`, is tested when the statement runs. If it ends on
+the last day, the statement fails (`PostgresException`, `22P02`) and the row stays as it was.
+
+PostgreSQL stores `[2026-01-01,9999-12-31]` as `[2026-01-01,10000-01-01)`, and no .NET date type holds
+10000-01-01, so the row was saved and every read of it threw. A property inside a JSON column that
+`SaveChanges` wrote keeps the library's own text and loads, so `SaveChanges` still writes it there. End
+the range exclusively on the last day, `DateRange.CreateFinite(start, DateOnly.MaxValue, endInclusive: false)`,
+or leave its end open, `DateRange.CreateUnboundedEnd(start)`. A query with such a range still runs.
+
+A row already stored that way still doesn't load. This statement rewrites a `daterange` column. It keeps
+what lies before the last day and gives a range that holds the last day an open end:
+
+```sql
+UPDATE bookings
+SET period = period * '(,9999-12-31)'::daterange
+    + CASE WHEN period @> '9999-12-31'::date THEN '[9999-12-31,)'::daterange ELSE 'empty' END
+WHERE upper(period) > '9999-12-31';
+```
+
+- **Run it for every `daterange` column that holds a `DateRange`, `LocalDateRange` or
+  `YearMonthRange`.** Replace `bookings` and `period` with your table and column.
+- **Check first whether you have such rows.** Run the statement's `WHERE` clause in a
+  `SELECT count(*)`. It finds every row whose range ends after the last day. It also finds a range
+  bounded at `infinity`, such as `[2026-01-01,infinity)`, which doesn't load either while the
+  conversions are off. The statement rewrites that one the same way, to `[2026-01-01,)`.
+- **What you get is the open end.** `[2026-01-01,10000-01-01)`, stored for `[2026-01-01,9999-12-31]`,
+  becomes `[2026-01-01,)`, which holds the same days a `DateOnly` can name.
+
+A range set column takes the same statement with multirange literals:
+
+```sql
+UPDATE bookings
+SET blocked = blocked * '{(,9999-12-31)}'::datemultirange
+    + CASE WHEN blocked @> '9999-12-31'::date THEN '{[9999-12-31,)}'::datemultirange ELSE '{}' END
+WHERE upper(blocked) > '9999-12-31';
+```
+
+`{[2026-01-01,2026-01-08),[2030-01-01,10000-01-01)}` becomes `{[2026-01-01,2026-01-08),[2030-01-01,)}`.
+
+A range or range set inside a JSON column was stored that way by `ExecuteUpdate`. These rewrite the
+property `Period` and the property `Blocked` of the JSON column `doc`:
+
+```sql
+UPDATE bookings
+SET doc = jsonb_set(doc, '{Period}', to_jsonb(((doc #>> '{Period}')::daterange * '(,9999-12-31)'::daterange
+    + CASE WHEN (doc #>> '{Period}')::daterange @> '9999-12-31'::date THEN '[9999-12-31,)'::daterange ELSE 'empty' END)::text))
+WHERE upper((doc #>> '{Period}')::daterange) > '9999-12-31';
+```
+
+```sql
+UPDATE bookings
+SET doc = jsonb_set(doc, '{Blocked}', to_jsonb(((doc #>> '{Blocked}')::datemultirange * '{(,9999-12-31)}'::datemultirange
+    + CASE WHEN (doc #>> '{Blocked}')::datemultirange @> '9999-12-31'::date THEN '{[9999-12-31,)}'::datemultirange ELSE '{}' END)::text))
+WHERE upper((doc #>> '{Blocked}')::datemultirange) > '9999-12-31';
+```
+
+- **Run them for every `DateRange`, `LocalDateRange` and date range set property of every JSON
+  column.** A `YearMonthRange` inside a document is written as months, such as `[2026-01,2026-03]`,
+  which isn't a `daterange`, and no write puts one past the last day. Replace `bookings`, `doc`,
+  `Period` and `Blocked` with your table, column and property. For a nested property, write its path,
+  such as `'{Stay,Period}'`, in every place.
+- **A document without the property, or with `null` there, is left alone.**

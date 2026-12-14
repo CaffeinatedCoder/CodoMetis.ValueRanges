@@ -24,5 +24,18 @@
     "heldBy": [
       "RangeLengthTests"
     ]
+  },
+  {
+    "id": "M27-stored-past-the-last-day-rewritten-by-the-guide",
+    "source": "docs/migration.md#end-date-ranges-before-the-last-day-when-infinity-conversions-are-off",
+    "quote": "A row already stored that way still doesn't load. This statement rewrites a `daterange` column. It keeps what lies before the last day and gives a range that holds the last day an open end:",
+    "claim": "With Npgsql.DisableDateTimeInfinityConversions set, daterange, datemultirange and jsonb document values 10.7.0 stored for a range ending inclusively on the last day ([x,10000-01-01)), and a range bounded at infinity, do not load; the guide's four UPDATE statements, read from the page, touch exactly those rows (their WHERE clauses count them), a second run touches nothing, and every row then loads with the open end where it held the last day, a healthy row and a document without the property or with null there unchanged.",
+    "oracle": "claim",
+    "surfaces": [
+      "DateRange.CreateUnboundedEnd"
+    ],
+    "heldBy": [
+      "LastDateStoredRowRepairTests"
+    ]
   }
 ]

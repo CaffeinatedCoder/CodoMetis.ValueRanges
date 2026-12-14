@@ -275,6 +275,8 @@ column:
   (`PostgresException`, `22P02`) and the row stays as it was, also for a property inside a JSON
   column. End the range exclusively on the last day,
   `[2026-01-01,9999-12-31)`, or leave its end open, `[2026-01-01,)`. A query with such a range still runs.
+  Rows an earlier release stored that way are found and repaired with the statements in
+  [End date ranges before the last day](migration.md#end-date-ranges-before-the-last-day-when-infinity-conversions-are-off).
 
 ## Indexing a range column, and preventing overlaps
 
