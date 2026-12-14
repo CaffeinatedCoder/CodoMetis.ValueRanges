@@ -3,12 +3,13 @@ Oracles: LastDateRefusalTests
 Fails: ARangeHeldAsText_IsWrittenAsItIs_AndOneHeldAsADateRangeThroughAConverterIsTested: 42883: operator does not exist: text > date
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+index f5ada263..feea02b4 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-@@ -109,7 +109,6 @@ internal static class LastDateUpdateRefusal
-         var type = FiniteFloatSql.RegisteredType(value);
-         if (Unwrapped(value) is SqlConstantExpression or SqlParameterExpression && type == value.Type
-          || !RangeTypeRegistry.TryGetByClrType(type, out var definition, out var isSet)
+@@ -158,7 +158,6 @@ internal static class LastDateUpdateRefusal
+         if (Unwrapped(value) is SqlConstantExpression or SqlParameterExpression && RangeTypeRegistry.TryGetByClrType(value.Type, out _, out _)
+          || !(RangeTypeRegistry.TryGetByClrType(type, out var definition, out var isSet)
+               || value.TypeMapping?.StoreType is { } held && RangeTypeRegistry.TryGetByStoreType(held, out definition, out isSet))
 -         || !FiniteFloatSql.HeldAs(value, isSet ? definition.MultirangeStoreType : definition.RangeStoreType)
           || definition.ElementStoreType != "date"
           || !LastDateRefusal.Covers(definition.ElementClrType))
