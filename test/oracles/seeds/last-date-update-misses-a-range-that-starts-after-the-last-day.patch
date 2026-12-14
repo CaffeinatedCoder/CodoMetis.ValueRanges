@@ -1,0 +1,38 @@
+Seed: the last-day test of a value ExecuteUpdate builds in SQL reads its upper bound only, so a range that starts after the last day, [10000-01-01,), whose upper bound is NULL, is written with infinity conversions off and the row no longer loads (#852)
+Oracles: SqlGuardGridInfinityDisabledTests
+Fails: Days = DateRange.CreateUnboundedEnd(v, false) | v = a column | [LastDay]: written; the rows do not load
+History: in 10.7.0 and 11.0.0-preview.5, fixed by #861 for 11.0.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+index d03cdd68..c8c3e191 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+@@ -124,25 +124,9 @@ internal static class LastDateUpdateRefusal
+         // past the last day without holding the last day (#852). An open end that holds it, [x,), is readable.
+         var lastDay = new SqlFragmentExpression("'9999-12-31'::date");
+         var pastTheLastDay = new SqlBinaryExpression(
+-            ExpressionType.OrElse,
+-            new SqlBinaryExpression(
+-                ExpressionType.GreaterThan,
+-                new SqlFunctionExpression("upper", [value], nullable: true, argumentsPropagateNullability: [true], typeof(DateOnly), null),
+-                lastDay,
+-                typeof(bool),
+-                null),
+-            new SqlBinaryExpression(
+-                ExpressionType.AndAlso,
+-                new PgBinaryExpression(PgExpressionType.Overlaps, value, new SqlFragmentExpression("'(9999-12-31,)'::daterange"), typeof(bool), null),
+-                // = FALSE rather than NOT: Npgsql writes a NOT from its operand's type mapping, which this has none of.
+-                new SqlBinaryExpression(
+-                    ExpressionType.Equal,
+-                    new PgBinaryExpression(PgExpressionType.Contains, value, lastDay, typeof(bool), null),
+-                    new SqlFragmentExpression("FALSE"),
+-                    typeof(bool),
+-                    null),
+-                typeof(bool),
+-                null),
++            ExpressionType.GreaterThan,
++            new SqlFunctionExpression("upper", [value], nullable: true, argumentsPropagateNullability: [true], typeof(DateOnly), null),
++            lastDay,
+             typeof(bool),
+             null);
+         var message = new SqlFunctionExpression(

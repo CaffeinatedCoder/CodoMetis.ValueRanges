@@ -1,5 +1,5 @@
 Seed: a date range ExecuteUpdate builds in SQL and writes into a JSON document is not tested before to_jsonb serializes it, so the document holds 10000-01-01 and the row never loads again
-Oracles: LastDateRefusalTests
+Oracles: LastDateRefusalTests, SqlGuardGridInfinityDisabledTests
 Fails: ARangeBuiltInSql_ThatEndsOnTheLastDate_FailsInsideAJsonColumnToo_AndTheRowIsUnchanged: no exception
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs

@@ -369,6 +369,35 @@ Call the string overloads through `StringOverloads` (`test/oracles/StringOverloa
 `ISpanParsable`'s span overload with a string. The seed `string-parse-localizes-decimal-separator`
 breaks only `DecimalRange.Parse(string)`, and the literal sweeps missed it until #142.
 
+### The SQL Guard Grid
+
+The SQL guards are tested by a generated grid, not by hand-picked rows (`SqlGuardGridTests` in the integration
+project, `SqlGuardGridInfinityDisabledTests` in the infinity-disabled one; [oracles.md](oracles.md#the-sql-guard-grid)).
+A cell is a guard's question × a value source × a column mapping × a data set, asked as a `SELECT`, an
+`ExecuteUpdate` filter and an `ExecuteDelete` on the table, joined and inside a joined subquery, or written by
+an `ExecuteUpdate` setter from its own row, a joined row and a joined subquery's row. Its answer must be
+memory's over the same rows, or the guard's refusal where memory throws, except where the guide gives stored
+data PostgreSQL's order.
+
+- **A new guard step, family, value source or mapping** adds cells without an edit to the runner: a step is
+  read from the processor, a family discovered, and a source or mapping is one entry in `Sources` or
+  `Mappings` and one column on each row source of `SqlGuardGridTests.Model.cs`. A step or family no question
+  asks fails until one does.
+- **A cell that cannot exist** goes into `NotRun` (decided before running, for a choice of the grid's model
+  only) or `CannotWrite` (EF Core cannot write it, measured), each with its reason. A reason that is EF Core's
+  behaviour must expire: as a `CannotWrite` entry, which fails once no statement meets it, or as a test that
+  fails once EF Core changes. Run the control setter first when a setter fails: if it fails too, no guard is
+  involved.
+- **The rows split every question.** A new question or a new row value must keep
+  `EveryQuestion_SplitsTheRows_InMostOfItsCells` green: an answer of every row or none tells nothing.
+- **Each database is dropped `WITH (FORCE)`** after its group; the grid fails when one is left or holds a
+  connection, since the shared server's headroom check fails above half its limit.
+- **Ids and names are fixed**: rows 1 to 4 and the navigation's 101 to 104, a cat 5, a database per question
+  and data set named with a fresh `Guid` (#868).
+- **Triage**: set `VALUERANGES_GRID_DUMP=<file>` and group the lines by their `| v = … | [data] | outcome |`
+  fields; a cluster is one defect or one wrong expectation. Reproduce it by hand with `GridContext { Log = … }`
+  before filing, and compare against a control.
+
 ### Shape-Combination Matrix
 
 Every binary operation test must cover all five range shapes: `Finite`, `UnboundedStart`, `UnboundedEnd`, `EmptyRange`, `Infinity`. Tests instantiate the "other" operand in each shape and verify the result type and value.

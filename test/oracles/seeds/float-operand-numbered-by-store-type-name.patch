@@ -1,5 +1,5 @@
 Seed: a computed operand is called a number by its store type name, so a double declared float, float(53) or as a domain over double precision, whose name Npgsql keeps, is left untested and a NaN another tool stored answers where memory throws
-Oracles: FiniteFloatOperandParityTests
+Oracles: FiniteFloatOperandParityTests, SqlGuardGridTests
 Fails: AValueStoredThroughAConverter_IsTestedByItsStoreType: Score.Contains(AsFloat + 0), float: ran
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs

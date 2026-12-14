@@ -1,5 +1,5 @@
 Seed: a table-valued function's columns take no collation from its arguments, so a string set compared with a value from unnest or a function mapped to an entity runs under that collation
-Oracles: StringSetCollationTests
+Oracles: StringSetCollationTests, SqlGuardGridTests
 Fails: AValueReadFromATableValuedFunction_TakesItsArgumentsCollation: two columns: no exception
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs

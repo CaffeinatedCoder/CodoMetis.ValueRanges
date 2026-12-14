@@ -1,5 +1,5 @@
 Seed: a date range ExecuteUpdate builds in SQL is not tested where it is written, so with Npgsql.DisableDateTimeInfinityConversions set a range built from a column and the last day is stored as [x,10000-01-01) and the row never loads again
-Oracles: LastDateRefusalTests
+Oracles: LastDateRefusalTests, SqlGuardGridInfinityDisabledTests
 Fails: ARangeBuiltInSql_ThatEndsOnTheLastDate_FailsWhenTheStatementRuns_AndTheRowIsUnchanged: no exception
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs

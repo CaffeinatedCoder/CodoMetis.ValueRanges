@@ -1,5 +1,5 @@
 Seed: a value ExecuteUpdate writes into a float range, range set or set column is not tested, so a NaN or an infinity a column holds is copied and the row no longer loads
-Oracles: FiniteFloatOperandParityTests
+Oracles: FiniteFloatOperandParityTests, SqlGuardGridTests
 Fails: AColumnAnotherToolWrote_AnswersInAQuery_AndIsNotCopiedByExecuteUpdate: Score = CreateUnboundedStart(ForeignValue), NaN: the statement ran
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
