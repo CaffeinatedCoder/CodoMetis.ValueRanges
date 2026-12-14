@@ -140,6 +140,25 @@ public sealed class LastDateNpgsqlRangeRefusalTests
         Assert.AreEqual(new Span(Start, DateOnly.MaxValue.AddDays(-1)), (await read.Rows.AsNoTracking().SingleAsync(r => r.Id == id)).Span);
     }
 
+    /// <summary>
+    /// A converter to a range type that throws is left to EF Core, which runs it when it writes the row and reports it as
+    /// <see cref="DbUpdateException"/>: the check ran it first, and its exception escaped bare (#886's review).
+    /// </summary>
+    [TestMethod]
+    public async Task AConverterToARangeThatThrows_SurfacesAsADbUpdateException()
+    {
+        ContainerLifecycle.RequireDatabase();
+        await SpanContext.EnsureTable();
+        const int id = 89_502;
+
+        await using var write = new SpanContext();
+        await write.Rows.Where(r => r.Id == id).ExecuteDeleteAsync();
+        write.Rows.Add(new SpanRow { Id = id, Odd = new Odd(Throws: true) });
+        var error = await Assert.ThrowsAsync<DbUpdateException>(() => write.SaveChangesAsync());
+        Assert.IsInstanceOfType<InvalidOperationException>(error.InnerException);
+        StringAssert.Contains(error.InnerException!.Message, "The odd converter refuses this value.");
+    }
+
     public sealed record Span(DateOnly From, DateOnly To, bool EndInclusive = true)
     {
         public NpgsqlRange<DateOnly> Range => new(From, true, To, EndInclusive);
@@ -155,12 +174,20 @@ public sealed class LastDateNpgsqlRangeRefusalTests
         public static Spans Of(NpgsqlRange<DateOnly>[] ranges) => new([.. ranges.Select(Span.Of)]);
     }
 
+    /// <summary>Written as a <see cref="DateRange"/>; throws when asked to.</summary>
+    public sealed record Odd(bool Throws)
+    {
+        public DateRange Range
+            => Throws ? throw new InvalidOperationException("The odd converter refuses this value.") : DateRange.CreateFinite(Start, Start, true, true);
+    }
+
     public sealed class SpanRow
     {
         public int Id { get; set; }
         public Span Span { get; set; } = new(Start, Start.AddDays(6));
         public Span Other { get; set; } = new(Start, Start.AddDays(6));
         public Spans Spans { get; set; } = new([new Span(Start, Start.AddDays(1))]);
+        public Odd Odd { get; set; } = new(Throws: false);
     }
 
     private sealed class SpanContext : DbContext
@@ -177,7 +204,7 @@ public sealed class LastDateNpgsqlRangeRefusalTests
             await using var context = new SpanContext();
             await context.Database.ExecuteSqlRawAsync(
                 "CREATE TABLE IF NOT EXISTS last_date_npgsql (\"Id\" integer PRIMARY KEY, \"Span\" daterange NOT NULL, \"Other\" daterange NOT NULL, "
-              + "\"Spans\" datemultirange NOT NULL)");
+              + "\"Spans\" datemultirange NOT NULL, \"Odd\" daterange NOT NULL)");
         }
 
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
@@ -191,6 +218,7 @@ public sealed class LastDateNpgsqlRangeRefusalTests
                 foreach (var span in new System.Linq.Expressions.Expression<Func<SpanRow, Span>>[] { r => r.Span, r => r.Other })
                     row.Property(span).HasConversion(v => v.Range, v => Span.Of(v)).HasColumnType("daterange");
                 row.Property(r => r.Spans).HasConversion(v => v.Ranges, v => Spans.Of(v)).HasColumnType("datemultirange");
+                row.Property(r => r.Odd).HasConversion(v => v.Range, v => new Odd(false)).HasColumnType("daterange");
             });
     }
 }
