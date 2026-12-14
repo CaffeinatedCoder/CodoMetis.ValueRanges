@@ -23,12 +23,20 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// END</c>. <c>NaN</c> sorts above <c>Infinity</c>, so the one comparison finds all three values, and NULL passes.
 /// The message holds <c>x</c>: PostgreSQL folds a constant cast while planning and would raise for every query. The
 /// cast fails as <c>invalid input syntax</c> (<c>22P02</c>) and carries the message. Where the value came from is
-/// not asked, and nothing is recognized in the tree. A bare parameter or constant keeps its refusal before the
-/// query runs. The one operand left as it is in a query is a column of a mapped table: a row another tool wrote
-/// answers in PostgreSQL's order, as documented (#232). A column of anything else is a computed value under
-/// another name, the element of a list (<c>unnest(@values)</c>, <c>VALUES (@p), (r."Plain")</c>), a grouping key or
-/// a derived table's <c>x."Plain" + @p</c>, and is wrapped; EF Core gives a column that only passes a mapped
-/// table's column on the same <see cref="ColumnExpression.Column"/>, so that one is still read as stored.
+/// not asked. A bare parameter or constant keeps its refusal before the query runs.
+/// </para>
+/// <para>
+/// The one operand left as it is in a query is a column that holds what a mapped table stores: a row another tool
+/// wrote answers in PostgreSQL's order, as documented (#232). A column of anything else is a computed value under
+/// another name, the element of a list (<c>unnest(@values)</c>, <c>VALUES (@p), (r."Plain")</c>), a grouping key, a
+/// derived table's <c>x."Plain" + @p</c>, or the column of a set operation with one computed arm. Which of the two a
+/// column is cannot be told while the operator is translated: the tables are not known there, and EF Core gives a
+/// set operation's column the first arm's <see cref="ColumnExpression.Column"/>. So the translator hands a column
+/// operand over as <see cref="ColumnOperand"/>, a function PostgreSQL does not have, and <see cref="Columns"/>
+/// decides it in the SQL processor, where every table is known by its alias: it follows the column through derived
+/// tables and every arm of a set operation, and leaves it bare only if each path ends in a mapped table's column.
+/// Without the processor the placeholder reaches PostgreSQL and the query fails, as for the canonical set
+/// operations: the check cannot be dropped without a word.
 /// </para>
 /// <para>
 /// A value <c>ExecuteUpdate</c> writes into a float range, range set or set column is tested as a whole as well,
@@ -54,13 +62,120 @@ internal static class FiniteFloatSql
     {
         if (Plain(elementStoreType, typeMappingSource) is not { } plain
          || (Nullable.GetUnderlyingType(operand.Type) ?? operand.Type) != plain.ClrType
-         || Bare(operand) is SqlParameterExpression or SqlConstantExpression or ColumnExpression { Column: not null })
+         || Bare(operand) is SqlParameterExpression or SqlConstantExpression
+         || IsDecided(operand))
             return operand;
 
-        return sql.Case(
+        // A column: decided by Columns, once the tables are known.
+        if (Bare(operand) is ColumnExpression)
+            return sql.Function(ColumnOperand, [operand], nullable: true, argumentsPropagateNullability: [true], operand.Type, operand.TypeMapping);
+
+        return Tested(operand, plain, sql, typeMappingSource);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="operand"/> went through <see cref="Operand"/> already. The factories map a bound when
+    /// they read it and again when they build the range, and a second pass would test the placeholder as a computed
+    /// value, which tests a stored column after all, and would test a computed value twice.
+    /// </summary>
+    private static bool IsDecided(SqlExpression operand)
+        => operand is SqlFunctionExpression { Name: ColumnOperand }
+                   or CaseExpression
+                      {
+                          Operand: null,
+                          WhenClauses: [{ Test: SqlBinaryExpression { OperatorType: ExpressionType.GreaterThanOrEqual, Left: SqlFunctionExpression { Name: "abs" }, Right: SqlFragmentExpression } }],
+                          ElseResult: not null
+                      };
+
+    /// <summary>
+    /// Stands for a column operand until <see cref="Columns"/> has decided it. No such function exists in PostgreSQL,
+    /// so a query that reaches the server with it fails by name.
+    /// </summary>
+    internal const string ColumnOperand = "valueranges_float_column_without_sql_guard";
+
+    /// <summary>
+    /// <paramref name="expression"/> with every <see cref="ColumnOperand"/> replaced: by the column itself where it
+    /// holds what a mapped table stores, and by the column tested as a computed operand is everywhere else.
+    /// </summary>
+    public static Expression Columns(Expression expression, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
+    {
+        var tables = new Tables();
+        tables.Visit(expression);
+        return new ColumnDecider(tables.ByAlias, sql, typeMappingSource).Visit(expression);
+    }
+
+    /// <summary>The row sources of a command by alias, which EF Core keeps unique over the whole command.</summary>
+    private sealed class Tables : ExpressionVisitor
+    {
+        public Dictionary<string, List<TableExpressionBase>> ByAlias { get; } = new(StringComparer.Ordinal);
+
+        protected override Expression VisitExtension(Expression node)
+        {
+            // The target of an UPDATE or a DELETE is not among the children its expression shows a visitor.
+            if (node is UpdateExpression { Table: var updated }) Add(updated);
+            if (node is DeleteExpression { Table: var deleted }) Add(deleted);
+
+            // A join carries its table's alias; the table itself is visited below it.
+            if (node is TableExpressionBase table and not JoinExpressionBase) Add(table);
+
+            return base.VisitExtension(node);
+        }
+
+        private void Add(TableExpressionBase table)
+        {
+            if (table.Alias is not { } alias) return;
+            if (!ByAlias.TryGetValue(alias, out var tables)) ByAlias.Add(alias, tables = []);
+            if (!tables.Contains(table)) tables.Add(table);
+        }
+    }
+
+    private sealed class ColumnDecider(
+        Dictionary<string, List<TableExpressionBase>> tables, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource) : ExpressionVisitor
+    {
+        protected override Expression VisitExtension(Expression node)
+        {
+            if (node is not SqlFunctionExpression { Name: ColumnOperand, Arguments: [var operand] })
+                return base.VisitExtension(node);
+
+            if (Bare(operand) is ColumnExpression column && Stored(column, []))
+                return operand;
+
+            var storeType = (Nullable.GetUnderlyingType(operand.Type) ?? operand.Type) == typeof(float) ? "real" : "double precision";
+            return Tested(operand, Plain(storeType, typeMappingSource)!, sql, typeMappingSource);
+        }
+
+        /// <summary>
+        /// Whether <paramref name="column"/> holds what a mapped table stores on every path: the table's own column, or
+        /// one that only passes it on, through a derived table and through every arm of a set operation. A source that
+        /// is not known here, or a column it does not show, is not taken for stored.
+        /// </summary>
+        private bool Stored(ColumnExpression column, HashSet<(string, string)> seen)
+        {
+            if (!seen.Add((column.TableAlias, column.Name)) || !tables.TryGetValue(column.TableAlias, out var sources) || sources.Count == 0)
+                return false;
+
+            return sources.All(source => source switch
+            {
+                TableExpression or FromSqlExpression => true,
+                SelectExpression select              => Passes(select, column.Name, seen),
+                SetOperationBase operation           => Arms(operation).All(arm => Passes(arm, column.Name, seen)),
+                _                                    => false
+            });
+        }
+
+        private bool Passes(SelectExpression select, string name, HashSet<(string, string)> seen)
+            => select.Projection.FirstOrDefault(projection => projection.Alias == name)?.Expression is { } projected
+            && Bare(projected) is ColumnExpression inner
+            && Stored(inner, seen);
+
+        /// <summary>The arms of a set operation; a nested one is among its own tables and is followed from there.</summary>
+        private static IEnumerable<SelectExpression> Arms(SetOperationBase operation) => [operation.Source1, operation.Source2];
+    }
+
+    private static SqlExpression Tested(SqlExpression operand, RelationalTypeMapping plain, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
+        => sql.Case(
             [new CaseWhenClause(NotFinite(operand, plain, sql), Raise(FiniteFloat.OperandsAre(plain.ClrType), operand, plain, sql, typeMappingSource))],
             operand);
-    }
 
     /// <summary>
     /// <paramref name="expression"/> with every value an <c>UPDATE</c> writes into a float range, range set or set
@@ -70,15 +185,32 @@ internal static class FiniteFloatSql
     {
         if (expression is not UpdateExpression update) return expression;
 
-        var setters = update.ColumnValueSetters.Select(setter => setter with { Value = Written(setter, sql, typeMappingSource) }).ToList();
+        var serialized = new Serialized(sql, typeMappingSource);
+        var setters = update.ColumnValueSetters
+                            .Select(setter => setter.Value is { } value ? setter with { Value = Written((SqlExpression)serialized.Visit(value), sql, typeMappingSource) } : setter)
+                            .ToList();
         return setters.SequenceEqual(update.ColumnValueSetters) ? update : update.Update(update.SelectExpression, setters);
     }
 
-    private static SqlExpression Written(ColumnValueSetter setter, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
+    /// <summary>
+    /// Tests the float range, range set or set a setter serializes into a JSON document, <c>to_jsonb(value)</c>, as
+    /// one written to a column: <c>Float64Range.CreateUnboundedStart(r.Plain)</c> over a column that holds a
+    /// <c>NaN</c> would put it into the document, and the row would never load again.
+    /// </summary>
+    private sealed class Serialized(ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource) : ExpressionVisitor
+    {
+        protected override Expression VisitExtension(Expression node)
+            => node is SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var value] } function
+            && Written(value, sql, typeMappingSource) is var tested && !ReferenceEquals(tested, value)
+                ? function.Update(function.Instance, [tested])
+                : base.VisitExtension(node);
+    }
+
+    private static SqlExpression Written(SqlExpression value, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
     {
         // A bare parameter or constant passes the mapping's converter, which refuses it before the statement runs.
-        if (setter.Value is not { } value || Bare(value) is SqlParameterExpression or SqlConstantExpression)
-            return setter.Value!;
+        if (Bare(value) is SqlParameterExpression or SqlConstantExpression)
+            return value;
 
         var text = typeMappingSource.FindMapping(typeof(string), "text")!;
         SqlExpression Text(SqlExpression of) => sql.Convert(of, typeof(string), text);

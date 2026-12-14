@@ -1,0 +1,17 @@
+Seed: a float range or range set a setter serializes into a JSON document is not tested before to_jsonb, so a NaN or an infinity a bare column holds is written into the document and the row no longer loads
+Oracles: FiniteFloatOperandParityTests
+Fails: ExecuteUpdate_ThatWouldPutAValueThatIsNotFiniteIntoAJsonDocument_Fails_AndEveryRowStillLoads: Doc.Score = CreateUnboundedStart(Plain), row 1: the statement ran
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+index ee416b51..93e1faad 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+@@ -165,7 +165,7 @@ internal static class FiniteFloatSql
+ 
+         var serialized = new Serialized(sql, typeMappingSource);
+         var setters = update.ColumnValueSetters
+-                            .Select(setter => setter.Value is { } value ? setter with { Value = Written((SqlExpression)serialized.Visit(value), sql, typeMappingSource) } : setter)
++                            .Select(setter => setter.Value is { } value ? setter with { Value = Written(value, sql, typeMappingSource) } : setter)
+                             .ToList();
+         return setters.SequenceEqual(update.ColumnValueSetters) ? update : update.Update(update.SelectExpression, setters);
+     }

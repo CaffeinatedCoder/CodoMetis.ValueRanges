@@ -1,0 +1,17 @@
+Seed: a column is taken for stored where EF Core names a mapped column on it, which it does for a set operation whose first arm is one, so a NaN or an infinity in a computed second arm reaches a float range operator
+Oracles: FiniteFloatOperandParityTests
+Fails: AValueThatArrivesAsAColumnOfAListOrASubquery_Fails_WhereItIsNotFinite: Select(Plain).Concat(Select(Plain + @p)).Count(t => Score.Contains(t)) > 0, value NaN: ran
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+index ee416b51..61e7c7b1 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+@@ -115,7 +115,7 @@ internal static class FiniteFloatSql
+             if (node is not SqlFunctionExpression { Name: ColumnOperand, Arguments: [var operand] })
+                 return base.VisitExtension(node);
+ 
+-            if (Bare(operand) is ColumnExpression column && Stored(column, []))
++            if (Bare(operand) is ColumnExpression column && (column.Column is not null || Stored(column, [])))
+                 return operand;
+ 
+             var storeType = (Nullable.GetUnderlyingType(operand.Type) ?? operand.Type) == typeof(float) ? "real" : "double precision";

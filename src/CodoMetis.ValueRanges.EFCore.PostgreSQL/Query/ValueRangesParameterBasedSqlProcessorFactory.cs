@@ -86,6 +86,8 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
         // refuses it (#627, #710).
         // A value an ExecuteUpdate writes into a float range, range set or set column raises where it holds a NaN or
         // an infinity (#827).
+        // A column passed to a float range or set operator is decided here, where its table is known: left bare if a
+        // mapped table stores it, tested if it is computed (#827). It runs first, so no later step meets the placeholder.
         // A value compared with a float length through a widening conversion is typed as the length meets it, so NaN is
         // refused there too (#734).
         public override Expression Process(Expression queryExpression, ParametersCacheDecorator parametersDecorator)
@@ -95,7 +97,10 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
                         EmptyCollectionRewriter.Rewrite(
                             FiniteFloatSql.Setters(
                                 LastDateUpdateRefusal.Check(
-                                    FloatLengthWidening.Retype(inner.Process(queryExpression, parametersDecorator), Dependencies.TypeMappingSource), parametersDecorator),
+                                    FloatLengthWidening.Retype(
+                                        FiniteFloatSql.Columns(inner.Process(queryExpression, parametersDecorator), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource),
+                                        Dependencies.TypeMappingSource),
+                                    parametersDecorator),
                                 Dependencies.SqlExpressionFactory,
                                 Dependencies.TypeMappingSource),
                             Dependencies.SqlExpressionFactory),

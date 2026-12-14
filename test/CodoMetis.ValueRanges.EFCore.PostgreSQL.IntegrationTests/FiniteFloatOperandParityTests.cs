@@ -156,6 +156,27 @@ public sealed class FiniteFloatOperandParityTests
                                  .Where(x => x.Score.Overlaps(Float64Range.CreateUnboundedEnd(x.t))).Select(x => x.Id),
                           () => loaded.SelectMany(r => loaded.Select(x => x.Plain + p).Distinct(), (r, t) => new { r.Id, r.Score, t })
                                       .Where(x => x.Score.Overlaps(Float64Range.CreateUnboundedEnd(x.t))).Select(x => x.Id)),
+                         // A set operation: EF Core gives its column the first arm's mapped column, so the column alone
+                         // does not say that the second arm is computed. Count, because Any stops in memory at the
+                         // first arm's match.
+                         ("Select(Plain).Concat(Select(Plain + @p)).Count(t => Score.Contains(t)) > 0",
+                          context.Rows.Where(r => context.Rows.Select(x => x.Plain).Concat(context.Rows.Select(x => x.Plain + p)).Count(t => r.Score.Contains(t)) > 0).Select(r => r.Id),
+                          () => loaded.Where(r => loaded.Select(x => x.Plain).Concat(loaded.Select(x => x.Plain + p)).Count(t => r.Score.Contains(t)) > 0).Select(r => r.Id)),
+                         ("Select(Plain).Union(Select(Plain + @p)).Count(t => Score.Contains(t)) > 0",
+                          context.Rows.Where(r => context.Rows.Select(x => x.Plain).Union(context.Rows.Select(x => x.Plain + p)).Count(t => r.Score.Contains(t)) > 0).Select(r => r.Id),
+                          () => loaded.Where(r => loaded.Select(x => x.Plain).Union(loaded.Select(x => x.Plain + p)).Count(t => r.Score.Contains(t)) > 0).Select(r => r.Id)),
+                         ("Select(Plain + @p).Concat(Select(Plain)).Count(t => Bands.Contains(t)) > 0",
+                          context.Rows.Where(r => context.Rows.Select(x => x.Plain + p).Concat(context.Rows.Select(x => x.Plain)).Count(t => r.Bands.Contains(t)) > 0).Select(r => r.Id),
+                          () => loaded.Where(r => loaded.Select(x => x.Plain + p).Concat(loaded.Select(x => x.Plain)).Count(t => r.Bands.Contains(t)) > 0).Select(r => r.Id)),
+                         ("Select(new { Id, T = Plain }).Concat(Select(new { Id, T = Plain + @p })).Count(s => Score.Contains(s.T)) > 0",
+                          context.Rows.Where(r => context.Rows.Select(x => new { x.Id, T = x.Plain }).Concat(context.Rows.Select(x => new { x.Id, T = x.Plain + p }))
+                                                         .Count(s => r.Score.Contains(s.T)) > 0).Select(r => r.Id),
+                          () => loaded.Where(r => loaded.Select(x => new { x.Id, T = x.Plain }).Concat(loaded.Select(x => new { x.Id, T = x.Plain + p }))
+                                                        .Count(s => r.Score.Contains(s.T)) > 0).Select(r => r.Id)),
+                         // Both arms a mapped table's column: read as stored, no test, the same answer.
+                         ("Select(Plain).Concat(Select(Plain)).Count(t => Score.Contains(t)) > 0",
+                          context.Rows.Where(r => context.Rows.Select(x => x.Plain).Concat(context.Rows.Select(x => x.Plain)).Count(t => r.Score.Contains(t)) > 0).Select(r => r.Id),
+                          () => loaded.Where(r => loaded.Select(x => x.Plain).Concat(loaded.Select(x => x.Plain)).Count(t => r.Score.Contains(t)) > 0).Select(r => r.Id)),
                          // A mapped table's column that only passes through a derived table is still read as stored.
                          ("from r, from k in Select(Plain).Distinct() where Score.Contains(k)",
                           context.Rows.SelectMany(r => context.Rows.Select(x => x.Plain).Distinct(), (r, k) => new { r.Id, r.Score, k })
@@ -333,6 +354,112 @@ public sealed class FiniteFloatOperandParityTests
 
             await using var reread = new FiniteContext(connectionString);
             Assert.AreEqual(4, (await reread.Rows.AsNoTracking().ToListAsync()).Count, $"{foreign}: the rows no longer load");
+        }
+    }
+
+    /// <summary>
+    /// A float range or range set a setter builds from a bare column and writes into a JSON document. The column
+    /// holds what the table stores, a <c>NaN</c> or an infinity here, so nothing tested the operand; <c>to_jsonb</c>
+    /// put it into the document, and the row never loaded again. The value is tested before it is serialized.
+    /// </summary>
+    [TestMethod]
+    public async Task ExecuteUpdate_ThatWouldPutAValueThatIsNotFiniteIntoAJsonDocument_Fails_AndEveryRowStillLoads()
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await CompositionDatabase.Create("finite_float_json");
+        DocumentRow[] seeded =
+        [
+            Document(1, double.NaN), Document(2, double.PositiveInfinity), Document(3, double.NegativeInfinity), Document(4, 2.5), Document(5, -7)
+        ];
+        await using (var seed = new DocumentContext(connectionString))
+        {
+            await seed.Database.EnsureCreatedAsync();
+            seed.Rows.AddRange(seeded);
+            await seed.SaveChangesAsync();
+        }
+
+        await using var context = new DocumentContext(connectionString);
+        foreach (var id in new[] { 1, 2, 3 })
+        {
+            var rows = context.Rows.Where(r => r.Id == id);
+            foreach (var (name, update) in new (string, Func<Task<int>>)[]
+                     {
+                         ("Doc.Score = CreateUnboundedStart(Plain)",
+                          () => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Doc.Score, r => Float64Range.CreateUnboundedStart(r.Plain, true)))),
+                         ("Doc.Score = CreateUnboundedEnd(Plain)",
+                          () => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Doc.Score, r => Float64Range.CreateUnboundedEnd(r.Plain)))),
+                         ("Doc.Bands = Bands.Union(CreateUnboundedStart(Plain))",
+                          () => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Doc.Bands, r => r.Bands.Union(Float64Range.CreateUnboundedStart(r.Plain, true))))),
+                         ("Doc.Score = Id > 0 ? CreateUnboundedStart(Plain) : Score",
+                          () => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Doc.Score, r => r.Id > 0 ? Float64Range.CreateUnboundedStart(r.Plain, true) : r.Score)))
+                     })
+            {
+                var raised = await Assert.ThrowsAsync<PostgresException>(update, $"{name}, row {id}: the statement ran");
+                StringAssert.Contains(raised.MessageText, "finite numbers only", $"{name}, row {id}");
+            }
+        }
+
+        // The same statements over the rows that hold a number are written, and load as memory builds them.
+        var finite = context.Rows.Where(r => r.Id > 3);
+        Assert.AreEqual(2, await finite.ExecuteUpdateAsync(s => s
+            .SetProperty(r => r.Doc.Score, r => Float64Range.CreateUnboundedStart(r.Plain, true))
+            .SetProperty(r => r.Doc.Bands, r => r.Bands.Union(Float64Range.CreateUnboundedEnd(r.Plain)))));
+
+        await using var reread = new DocumentContext(connectionString);
+        var loaded = await reread.Rows.AsNoTracking().OrderBy(r => r.Id).ToListAsync();
+        Assert.AreEqual(5, loaded.Count, "the rows no longer load");
+        foreach (var (row, before) in loaded.Zip(seeded))
+        {
+            var written = row.Id > 3;
+            Assert.AreEqual(written ? Float64Range.CreateUnboundedStart(before.Plain, true) : before.Doc.Score, row.Doc.Score, $"row {row.Id}: Doc.Score");
+            Assert.AreEqual(written ? before.Bands.Union(Float64Range.CreateUnboundedEnd(before.Plain)) : before.Doc.Bands, row.Doc.Bands, $"row {row.Id}: Doc.Bands");
+        }
+    }
+
+    private static DocumentRow Document(int id, double plain) => new()
+    {
+        Id    = id,
+        Plain = plain,
+        Score = Float64Range.CreateFinite(0, 10),
+        Bands = Float64RangeSet.From([Float64Range.CreateFinite(0, 1)]),
+        Doc   = new FloatDocument { Score = Float64Range.CreateFinite(0, 10), Bands = Float64RangeSet.From([Float64Range.CreateFinite(0, 1)]) }
+    };
+
+    public sealed class DocumentRow
+    {
+        public int Id { get; set; }
+
+        /// <summary>A plain column: it holds a <c>NaN</c> or an infinity on three rows.</summary>
+        public double Plain { get; set; }
+
+        public Float64Range Score { get; set; } = Float64Range.Empty;
+
+        public Float64RangeSet Bands { get; set; } = Float64RangeSet.Empty;
+
+        public FloatDocument Doc { get; set; } = new();
+    }
+
+    public sealed class FloatDocument
+    {
+        public Float64Range Score { get; set; } = Float64Range.Empty;
+
+        public Float64RangeSet Bands { get; set; } = Float64RangeSet.Empty;
+    }
+
+    private sealed class DocumentContext(string connectionString) : DbContext
+    {
+        public DbSet<DocumentRow> Rows => Set<DocumentRow>();
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+            => optionsBuilder.UseNpgsql(
+                connectionString,
+                npgsql => npgsql.UseValueRanges().ConfigureDataSource(dataSource => dataSource.EnableUnmappedTypes()));
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.HasPostgresRange("float8range", "double precision");
+            modelBuilder.Entity<DocumentRow>().Property(r => r.Id).ValueGeneratedNever();
+            modelBuilder.Entity<DocumentRow>().ComplexProperty(r => r.Doc, doc => doc.ToJson());
         }
     }
 

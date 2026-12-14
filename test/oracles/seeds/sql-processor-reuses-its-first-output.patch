@@ -3,11 +3,11 @@ Oracles: RepeatedExecutionProbeTests
 Fails: every captured operand and list after its first execution, wherever the first value was NULL or empty and a later one is not, and the other way
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs
-index 9b86571..347802b 100644
+index 8c8c00e2..91a2341d 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs
-@@ -88,20 +88,22 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
-         // an infinity (#827).
+@@ -90,15 +90,17 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
+         // mapped table stores it, tested if it is computed (#827). It runs first, so no later step meets the placeholder.
          // A value compared with a float length through a widening conversion is typed as the length meets it, so NaN is
          // refused there too (#734).
 +        private readonly System.Collections.Concurrent.ConcurrentDictionary<Expression, Expression> _processed = new(ReferenceEqualityComparer.Instance);
@@ -20,11 +20,13 @@ index 9b86571..347802b 100644
                          EmptyCollectionRewriter.Rewrite(
                              FiniteFloatSql.Setters(
                                  LastDateUpdateRefusal.Check(
--                                    FloatLengthWidening.Retype(inner.Process(queryExpression, parametersDecorator), Dependencies.TypeMappingSource), parametersDecorator),
-+                                    FloatLengthWidening.Retype(inner.Process(query, parametersDecorator), Dependencies.TypeMappingSource), parametersDecorator),
+                                     FloatLengthWidening.Retype(
+-                                        FiniteFloatSql.Columns(inner.Process(queryExpression, parametersDecorator), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource),
++                                        FiniteFloatSql.Columns(inner.Process(query, parametersDecorator), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource),
+                                         Dependencies.TypeMappingSource),
+                                     parametersDecorator),
                                  Dependencies.SqlExpressionFactory,
-                                 Dependencies.TypeMappingSource),
-                             Dependencies.SqlExpressionFactory),
+@@ -107,6 +109,6 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
                          Dependencies.TypeMappingSource),
                      Dependencies.SqlExpressionFactory),
                  Dependencies.SqlExpressionFactory,

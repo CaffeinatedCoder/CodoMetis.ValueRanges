@@ -3,15 +3,15 @@ Oracles: FiniteFloatOperandParityTests
 Fails: AValueThatArrivesAsAColumnOfAListOrASubquery_Fails_WhereItIsNotFinite
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-index f0b694a2..c6742cf0 100644
+index ee416b51..48ca14dd 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-@@ -54,7 +54,7 @@ internal static class FiniteFloatSql
-     {
-         if (Plain(elementStoreType, typeMappingSource) is not { } plain
-          || (Nullable.GetUnderlyingType(operand.Type) ?? operand.Type) != plain.ClrType
--         || Bare(operand) is SqlParameterExpression or SqlConstantExpression or ColumnExpression { Column: not null })
-+         || Bare(operand) is SqlParameterExpression or SqlConstantExpression or ColumnExpression)
-             return operand;
+@@ -137,7 +137,7 @@ internal static class FiniteFloatSql
+                 TableExpression or FromSqlExpression => true,
+                 SelectExpression select              => Passes(select, column.Name, seen),
+                 SetOperationBase operation           => Arms(operation).All(arm => Passes(arm, column.Name, seen)),
+-                _                                    => false
++                _                                    => true
+             });
+         }
  
-         return sql.Case(
