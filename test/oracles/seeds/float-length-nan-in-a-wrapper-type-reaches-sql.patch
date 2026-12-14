@@ -1,0 +1,16 @@
+Seed: a value is checked by its CLR type only, so a NaN in a type a converter stores as a double precision reaches SQL
+Oracles: FloatLengthParityTests
+Fails: FloatLength_ComparedWithANaNInAWrapperType_IsRefused: Score.Length < (Id > 2 ? @limit : Limit): a NaN was not refused
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
+@@ -302,7 +302,7 @@ internal static class FloatLengthWidening
+         private RelationalTypeMapping? BehindItsConverter(RelationalTypeMapping? mapping, RelationalTypeMapping length)
+         {
+             if (mapping?.Converter is not { } converter
+-             || ValueRangesMemberTranslator.FloatLengthMapping(length, converter.ProviderClrType) is null)
++             || ValueRangesMemberTranslator.FloatLengthMapping(length, converter.ModelClrType) is null)
+                 return null;
+ 
+             var provider = typeMappingSource.FindMapping(converter.ProviderClrType, mapping.StoreType) ?? throw Unchecked(converter.ModelClrType, length);

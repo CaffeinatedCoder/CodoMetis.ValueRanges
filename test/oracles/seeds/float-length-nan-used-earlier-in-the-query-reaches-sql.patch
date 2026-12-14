@@ -1,18 +1,23 @@
-Seed: only the occurrence of a parameter that reaches a float length is checked, so a NaN the command binds through an earlier occurrence reaches SQL
+Seed: the first occurrence of a parameter keeps its own mapping, and that is the one the command binds, so a check on a later occurrence never sees the NaN
 Oracles: FloatLengthParityTests
 Fails: FloatLength_ComparedWithANaNUsedElsewhereInTheQuery_IsRefused_InEitherOrder: Plain < @p && Length < Plain + @p: ran
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
-index f88062a..8f0dd6c 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
-@@ -143,8 +143,7 @@ internal static class FloatLengthWidening
+@@ -249,12 +249,14 @@ internal static class FloatLengthWidening
+     /// <summary>Gives every occurrence of a value that reaches a float length the mapping that refuses <c>NaN</c>.</summary>
+     private sealed class Retyper(NaNGuard guard, ReachFinder reach) : ExpressionVisitor
+     {
++        private readonly HashSet<string> _seen = [];
++
+         protected override Expression VisitExtension(Expression node)
+         {
              switch (node)
              {
                  case SqlParameterExpression parameter:
--                    reaching.TryAdd(parameter.Name, length);
--                    return parameter;
-+                    return !reaching.ContainsKey(parameter.Name) && guard.Refusing(parameter, length) is { } own ? parameter.ApplyTypeMapping(own) : parameter;
-                 case SqlConstantExpression constant when guard.Refusing(constant, length) is { } mapping:
-                     return constant.ApplyTypeMapping(mapping);
-                 default:
+-                    return reach.Parameters.TryGetValue(parameter.Name, out var length) && guard.Refusing(parameter, length) is { } mapping
++                    return _seen.Add(parameter.Name) == false && reach.Parameters.TryGetValue(parameter.Name, out var length) && guard.Refusing(parameter, length) is { } mapping
+                                ? parameter.ApplyTypeMapping(mapping)
+                                : parameter;
+                 case SqlConstantExpression constant:
