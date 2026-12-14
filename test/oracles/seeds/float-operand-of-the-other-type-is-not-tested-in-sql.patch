@@ -1,5 +1,5 @@
 Seed: a parameter or constant behind a conversion counts as bare, so a float NaN or infinity a compiled query, EF.Parameter or EF.Constant hands to a double range or set keeps the plain real mapping, is never refused, and reaches the operator
-Oracles: FiniteFloatOperandParityTests
+Oracles: FiniteFloatOperandParityTests, SqlGuardGridTests
 Fails: AParameterOrConstantOfTheOtherFloatType_ThatIsNotFinite_Fails_AndANumberAnswersAsMemoryDoes: compiled (float p) => Score.Contains(p), value NaN: memory throws, the query answered [1,3]
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
