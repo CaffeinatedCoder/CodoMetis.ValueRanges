@@ -261,10 +261,9 @@
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs",
     "member": "LastDateUpdateRefusal.Tested",
-    "arm": "if (Unwrapped(value) is SqlConstantExpression or SqlParameterExpression && RangeTypeRegistry.TryGetByClrType(value.Type, out _, out _) || !(RangeTypeRegistry.TryGetByClrType(type, out var definition, out var isSet) || value.TypeMapping?.StoreType is { } held && RangeTypeRegistry.TryGetByStoreType(held, out definition, out isSet)) || !FiniteFloatSql.HeldAs(value, isSet ? definition.MultirangeStoreType : definition.RangeStoreType) || definition.ElementStoreType != \"date\" || !LastDateRefusal.Covers(definition.ElementClrType)) return value;",
-    "verdict": "hole",
-    "issue": 919,
-    "reason": "Finds the definition by the value's CLR type, the type the library's mapping is for (#867), or the value's store type (#891), and tests only a value held as that range's own store type. Text holds the library's literal, which loads (#896), so it is right to leave it. A store type no definition names passes untested: a domain over daterange, where ExecuteUpdate stores a last-day range and the row no longer loads (#919). Fix with #919: resolve a domain's base type, or refuse a value held as a store type the guard does not know."
+    "arm": "if (Unwrapped(value) is SqlConstantExpression or SqlParameterExpression && ReadEarly(value) || HeldDateElement(value) is not { } element || !LastDateRefusal.Covers(element)) return value;",
+    "verdict": "complete",
+    "reason": "Decides by what the value's mapping writes into the column (#919, PR #929): NpgsqlRange<T>, or a list of them, over a refused element type is tested whatever the column type is called. What passes writes something else, text holding the library's literal, which loads (#896), or no date range at all; and a bare value the early check read (ReadEarly mirrors Written)."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs",
