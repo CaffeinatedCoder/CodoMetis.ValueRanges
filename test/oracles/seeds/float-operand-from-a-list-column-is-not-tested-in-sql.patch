@@ -1,0 +1,17 @@
+Seed: every column is taken for a stored value, so a NaN or an infinity that arrives as the element of a list, a grouping key or a derived table's computed column reaches a float range or set operator
+Oracles: FiniteFloatOperandParityTests
+Fails: AValueThatArrivesAsAColumnOfAListOrASubquery_Fails_WhereItIsNotFinite
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+index ee416b51..48ca14dd 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+@@ -137,7 +137,7 @@ internal static class FiniteFloatSql
+                 TableExpression or FromSqlExpression => true,
+                 SelectExpression select              => Passes(select, column.Name, seen),
+                 SetOperationBase operation           => Arms(operation).All(arm => Passes(arm, column.Name, seen)),
+-                _                                    => false
++                _                                    => true
+             });
+         }
+ 

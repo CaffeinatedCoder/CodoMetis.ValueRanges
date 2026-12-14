@@ -1,0 +1,16 @@
+Seed: a column met again while it is followed counts as computed, so a stored column read through a TPC hierarchy, whose union EF Core wraps in a select of the same alias, is tested, and a row another tool wrote fails the query
+Oracles: FiniteFloatOperandParityTests
+Fails: AStoredColumnOverADetour_IsNotTested_AndAComputedOneIs: a TPC hierarchy
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+@@ -155,7 +155,7 @@
+         /// </remarks>
+         private bool Stored(ColumnExpression column, HashSet<(string, string)> seen)
+         {
+-            if (!seen.Add((column.TableAlias, column.Name))) return true;
++            if (!seen.Add((column.TableAlias, column.Name))) return false;
+             if (!tables.TryGetValue(column.TableAlias, out var sources) || sources.Count == 0) return false;
+ 
+             return sources.All(source => source switch

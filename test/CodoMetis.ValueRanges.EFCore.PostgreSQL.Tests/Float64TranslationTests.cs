@@ -89,6 +89,34 @@ public sealed class Float64TranslationTests
     }
 
     [TestMethod]
+    public void AComputedOperand_IsTestedInSql_AndABareOneIsNot()
+    {
+        // A value behind arithmetic keeps the mapping it has, so the mapping's converter never sees it: the SQL tests
+        // it where it is used (#827). NaN sorts above Infinity, so one comparison finds all three values.
+        var offset = 0.5;
+        var computed = Sql(db => db.Scorecards.Where(s => s.Score.Contains(s.Reading + offset)));
+        StringAssert.Contains(
+            Normalize(computed),
+            """s."Score" @> CASE WHEN abs(s."Reading" + @offset) >= 'Infinity'::double precision THEN CAST('float8range, float8multirange and double precision[] operands are finite numbers only; got ' || CAST(s."Reading" + @offset AS text) AS double precision) ELSE s."Reading" + @offset END""");
+
+        var element = Sql(db => db.Scorecards.Where(s => s.Weights.Contains(s.Reading * 2)));
+        StringAssert.Contains(Normalize(element), """s."Weights" @> ARRAY[CASE WHEN abs(s."Reading" * 2.0) >= 'Infinity'::double precision THEN""");
+
+        // A bare column, parameter or constant is not wrapped: a row another tool wrote answers in PostgreSQL's order
+        // (#232), and the mapping refuses a bound value before the query runs.
+        StringAssert.Contains(Normalize(Sql(db => db.Scorecards.Where(s => s.Score.Contains(s.Reading)))), "WHERE s.\"Score\" @> s.\"Reading\"");
+        StringAssert.Contains(Normalize(Sql(db => db.Scorecards.Where(s => s.Score.Contains(offset)))), """WHERE s."Score" @> @offset""");
+
+        // A factory maps a bound twice, when it reads it and when it builds the range. A stored column stays bare in
+        // it, and a computed bound is tested once.
+        var stored = Normalize(Sql(db => db.Scorecards.Where(s => s.Score.Overlaps(Float64Range.CreateUnboundedEnd(s.Reading)))));
+        StringAssert.Contains(stored, """s."Score" && float8range(s."Reading", NULL, '[)')""");
+        var built = Normalize(Sql(db => db.Scorecards.Where(s => s.Score.Overlaps(Float64Range.CreateUnboundedEnd(s.Reading + offset)))));
+        StringAssert.Contains(built, """s."Score" && float8range(CASE WHEN abs(s."Reading" + @offset) >= 'Infinity'::double precision THEN""");
+        Assert.IsFalse(built.Contains("abs(CASE WHEN abs(", StringComparison.Ordinal), built);
+    }
+
+    [TestMethod]
     public void NonFiniteParameter_IsRefusedWhenBound()
     {
         var nan = double.NaN;
@@ -145,6 +173,8 @@ public sealed class Float64TranslationTests
         return new DesignTimeServicesBuilder(assembly, assembly, new OperationReporter(handler: null), []).Build(context);
     }
 
+    private static string Normalize(string sql) => string.Join(' ', sql.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
     private sealed class Scorecard
     {
         public int Id { get; set; }
@@ -156,6 +186,8 @@ public sealed class Float64TranslationTests
         public Float64Set Weights { get; set; } = Float64Set.Empty;
 
         public Float64Set<TestRatio> WrappedWeights { get; set; } = Float64Set<TestRatio>.Empty;
+
+        public double Reading { get; set; }
     }
 
     private sealed class ScoreContext : DbContext

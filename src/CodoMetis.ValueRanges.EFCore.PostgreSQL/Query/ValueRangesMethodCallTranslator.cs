@@ -956,7 +956,10 @@ internal sealed class ValueRangesMethodCallTranslator(
     /// </summary>
     private SqlExpression ApplyElementMapping(SqlExpression expression, IRangeTypeDefinition definition)
     {
-        var mapped = sqlExpressionFactory.ApplyTypeMapping(Unwrap(expression), ElementMapping(definition));
+        // A float operand that is computed keeps the mapping it has, so the finite check runs in SQL (#827).
+        var mapped = FiniteFloatSql.Operand(
+            sqlExpressionFactory.ApplyTypeMapping(Unwrap(expression), ElementMapping(definition)),
+            definition.ElementStoreType, sqlExpressionFactory, typeMappingSource);
 
         return NeedsExplicitCast(mapped, definition)
                    ? sqlExpressionFactory.Convert(mapped, definition.ElementClrType, ElementMapping(definition))

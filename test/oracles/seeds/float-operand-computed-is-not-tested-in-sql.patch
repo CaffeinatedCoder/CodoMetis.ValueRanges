@@ -1,0 +1,19 @@
+Seed: a computed element of a float range operator is not tested in SQL, so a NaN or an infinity behind arithmetic, a function or an array index reaches the operator
+Oracles: FiniteFloatOperandParityTests
+Fails: AComputedOperandThatIsNotFinite_Fails_AndANumberAnswersAsMemoryDoes: Score.Contains(Plain + @p), value NaN: ran and answered [1,3]
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs
+index 3e6b8ad..289d66b 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs
+@@ -983,9 +983,7 @@ internal sealed class ValueRangesMethodCallTranslator(
+     private SqlExpression ApplyElementMapping(SqlExpression expression, IRangeTypeDefinition definition)
+     {
+         // A float operand that is computed keeps the mapping it has, so the finite check runs in SQL (#827).
+-        var mapped = FiniteFloatSql.Operand(
+-            sqlExpressionFactory.ApplyTypeMapping(Unwrap(expression), ElementMapping(definition)),
+-            definition.ElementStoreType, sqlExpressionFactory, typeMappingSource);
++        var mapped = sqlExpressionFactory.ApplyTypeMapping(Unwrap(expression), ElementMapping(definition));
+ 
+         return NeedsExplicitCast(mapped, definition)
+                    ? sqlExpressionFactory.Convert(mapped, definition.ElementClrType, ElementMapping(definition))

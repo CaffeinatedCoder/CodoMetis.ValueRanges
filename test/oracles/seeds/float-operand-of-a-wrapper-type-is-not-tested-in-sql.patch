@@ -1,0 +1,15 @@
+Seed: the finite test is skipped for an operand whose CLR type is not the float itself, so a NaN or an infinity inside a wrapper type that took a column's mapping reaches a Float64Set<T> or Float32Set<T> operator
+Oracles: FiniteFloatOperandParityTests
+Fails: AWrappedValueThatIsNotFinite_Fails_AndANumberAnswersAsMemoryDoes: Levels.Contains(Id > 0 ? @p : Level), value NaN: ran
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+@@ -61,6 +61,7 @@
+         IRelationalTypeMappingSource typeMappingSource)
+     {
+         if (Plain(elementStoreType, typeMappingSource) is not { } plain
++         || (Nullable.GetUnderlyingType(operand.Type) ?? operand.Type) != plain.ClrType
+          || Bare(operand) is SqlParameterExpression or SqlConstantExpression
+          || IsDecided(operand))
+             return operand;
