@@ -280,7 +280,9 @@ column:
   `r => r.Id > 0 ? range : r.Period` or `r => r.Blocked.Union(range)`. A range the statement builds
   from other columns is tested when it runs. If it ends on the last day, the statement fails
   (`PostgresException`, `22P02`) and the row stays as it was, also for a property inside a JSON
-  column. End the range exclusively on the last day,
+  column. So does one that starts after the last day, as in `DateRange.CreateUnboundedEnd(r.Last, false)`
+  or `r.Days.Except(DateRange.CreateFinite(start, r.Last, true, true))` where `r.Last` is 9999-12-31:
+  PostgreSQL stores it as `[10000-01-01,)`. End the range exclusively on the last day,
   `[2026-01-01,9999-12-31)`, or leave its end open, `[2026-01-01,)`. A query with such a range still runs.
 
 ## Indexing a range column, and preventing overlaps
@@ -1021,8 +1023,9 @@ in PostgreSQL's order, where `NaN` sorts above every number, and only loading th
 | `Ratio = 'NaN'` in a `double` column | `Where(r => r.Score.Contains(r.Ratio))` on `[0,)` | the row matches |
 | `Weights = '{1,NaN}'` | `Select(r => r.Weights.Count)` | 2 |
 
-`ExecuteUpdate` is the one place where such a row doesn't pass: copying its value into a float range,
-range set or set column fails, because the row it wrote would never load.
+`ExecuteDelete` deletes the rows that the same query selects. `ExecuteUpdate` is the one place where
+such a row doesn't pass: copying its value into a float range, range set or set column fails, because
+the row it wrote would never load.
 
 To keep these values out of the database, give each float column a CHECK constraint:
 
@@ -1122,8 +1125,13 @@ library can't rule out. These two tables are the whole picture.
 
 **Runs as SQL.** You can use these in `Where`, `OrderBy` and `Select`, on columns and on
 parameters. On text, `Union`, `Add`, `Intersect` and `Except` compose only where order and repeats
-don't count; see
-[Combine sets with `Union`](#combine-sets-with-union).
+don't count; see [Combine sets with `Union`](#combine-sets-with-union).
+
+`ExecuteUpdate` and `ExecuteDelete` check and build these as a query does, also when the `Where`
+filters a joined table or subquery. Given a float operand or a float `Length`, a set operation,
+`ToRangeSet()`, a range set's `Count`, a question over a set's `Values`, a list of ranges or a
+string compared under a collation, they change the rows that the same query selects, or fail as it
+does.
 
 | Surface | Operations | PostgreSQL |
 |---|---|---|

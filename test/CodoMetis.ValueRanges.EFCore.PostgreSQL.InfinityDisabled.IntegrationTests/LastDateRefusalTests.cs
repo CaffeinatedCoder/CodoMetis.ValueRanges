@@ -493,7 +493,7 @@ public sealed class LastDateRefusalTests
         {
             var raised = await Assert.ThrowsAsync<PostgresException>(update, name);
             Assert.AreEqual(PostgresErrorCodes.InvalidTextRepresentation, raised.SqlState, name);
-            StringAssert.Contains(raised.MessageText, "cannot end on the last day", name);
+            StringAssert.Contains(raised.MessageText, "cannot reach past the last day", name);
         }
 
         await AssertUnchanged(id, before);
@@ -550,7 +550,7 @@ public sealed class LastDateRefusalTests
         {
             var raised = await Assert.ThrowsAsync<PostgresException>(update, name);
             Assert.AreEqual(PostgresErrorCodes.InvalidTextRepresentation, raised.SqlState, name);
-            StringAssert.Contains(raised.MessageText, "cannot end on the last day", name);
+            StringAssert.Contains(raised.MessageText, "cannot reach past the last day", name);
         }
 
         await using (var read = new LastDateJsonContext())

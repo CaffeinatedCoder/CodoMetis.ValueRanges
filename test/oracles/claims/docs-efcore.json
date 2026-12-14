@@ -1600,6 +1600,32 @@
     ]
   },
   {
+    "id": "E99-execute-delete-over-foreign-nan-deletes-what-the-query-selects",
+    "source": "docs/efcore.md#keep-nan-and-infinity-out-of-a-float-column",
+    "quote": "`ExecuteDelete` deletes the rows that the same query selects.",
+    "claim": "Over a plain double column another tool wrote NaN and -Infinity into, ExecuteDelete with Score.Contains(Plain), Weights.Contains(Plain) or Bands.Contains(Plain), on the table, a joined table or a joined subquery, deletes the rows the SELECT of the same filter answers in PostgreSQL's order, and raises nothing.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Contains"
+    ],
+    "heldBy": [
+      "StatementGuardParityTests"
+    ]
+  },
+  {
+    "id": "E99-execute-statements-change-the-rows-the-query-selects",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "Given a float operand or a float `Length`, a set operation, `ToRangeSet()`, a range set's `Count`, a question over a set's `Values`, a list of ranges or a string compared under a collation, they change the rows that the same query selects, or fail as it does.",
+    "claim": "For a question per step of the SQL processor (read from its source), with a NaN and a number, over rows of numbers and rows holding a stored NaN and -Infinity (and, for the empty-list rewrite, whose change no answer shows, the integer _ord in the SQL each statement sends): ExecuteUpdate and ExecuteDelete over the filter on the table, on a joined table and inside a joined subquery change exactly the rows the SELECT of the filter answers, or raise its error; and an ExecuteUpdate setter that reads a joined row writes what the same setter reading its own row writes, or fails as it does.",
+    "oracle": "differential",
+    "surfaces": [
+      "NpgsqlValueRangesDbContextOptionsBuilderExtensions.UseValueRanges"
+    ],
+    "heldBy": [
+      "StatementGuardParityTests"
+    ]
+  },
+  {
     "id": "E99-float-computed-operand-is-checked-in-sql",
     "source": "docs/efcore.md#float64range-and-the-custom-float8range-type",
     "quote": "When you pass a computed value, as in `r.Score.Contains(r.Reading + offset)`, the SQL tests the result where it is used. A `NaN` or an infinity fails the query (`PostgresException`, `22P02`), and the message says `operands are finite numbers only`.",
@@ -1794,6 +1820,20 @@
     ],
     "heldBy": [
       "LastDateRefusalTests"
+    ]
+  },
+  {
+    "id": "E99-last-day-range-starting-after-it-fails-when-it-runs",
+    "source": "docs/efcore.md#store-timestamp-ranges",
+    "quote": "So does one that starts after the last day, as in `DateRange.CreateUnboundedEnd(r.Last, false)` or `r.Days.Except(DateRange.CreateFinite(start, r.Last, true, true))` where `r.Last` is 9999-12-31: PostgreSQL stores it as `[10000-01-01,)`.",
+    "claim": "With Npgsql.DisableDateTimeInfinityConversions set, a DateRange, LocalDateRange, DateRangeSet or LocalDateRangeSet that ExecuteUpdate builds in SQL and that reaches past the last day without holding it (an open end after a column holding the last day, an Except that leaves only what lies past it, or one that also leaves a range before it), and a DateRange that holds the last day and ends after it, fails with PostgresException 22P02 when the statement runs, into the column, behind a CASE and into a property of a JSON document alike, and the row is unchanged and loads; an open end on the last day and an Except that leaves the last day are written and load, into columns and JSON properties of all four types.",
+    "oracle": "claim",
+    "surfaces": [
+      "DateRange.CreateUnboundedEnd",
+      "LocalDateRange.CreateUnboundedEnd"
+    ],
+    "heldBy": [
+      "LastDateOpenEndRefusalTests"
     ]
   },
   {
