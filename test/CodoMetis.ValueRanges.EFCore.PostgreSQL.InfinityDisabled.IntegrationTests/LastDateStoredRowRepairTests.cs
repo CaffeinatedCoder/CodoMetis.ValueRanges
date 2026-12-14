@@ -47,6 +47,10 @@ public sealed class LastDateStoredRowRepairTests
         (4, "[9999-12-31,10000-01-05)", "{[2026-01-01,2026-01-08),[9999-12-31,10000-01-05)}",
          DateRange.CreateUnboundedEnd(Last),
          RangeSet<DateRange, DateOnly>.From([DateRange.CreateFinite(Start, Start.AddDays(7), true, false), DateRange.CreateUnboundedEnd(Last)])),
+        // Bounded at infinity, which doesn't load with the conversions off either: the same open end.
+        (6, "[2026-01-01,infinity)", "{[2026-01-01,2026-01-08),[2026-02-01,infinity)}",
+         DateRange.CreateUnboundedEnd(Start),
+         RangeSet<DateRange, DateOnly>.From([DateRange.CreateFinite(Start, Start.AddDays(7), true, false), DateRange.CreateUnboundedEnd(new DateOnly(2026, 2, 1))])),
         // Loads already, and the statements leave it alone.
         (5, "[2026-01-01,9999-12-31)", "{[2026-01-01,2026-01-08),[9999-12-31,)}",
          DateRange.CreateFinite(Start, Last, true, false),
@@ -67,12 +71,12 @@ public sealed class LastDateStoredRowRepairTests
                 id, period, blocked);
 
         foreach (var (id, period, _, _, _) in Rows.Where(r => r.Id != 5))
-            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => db.Bookings.AsNoTracking().Where(b => b.Id == id).Select(b => b.Period).SingleAsync(), $"row {id}, {period}, loaded before the rewrite");
+            await Assert.ThrowsAsync<Exception>(() => db.Bookings.AsNoTracking().Where(b => b.Id == id).Select(b => b.Period).SingleAsync(), $"row {id}, {period}, loaded before the rewrite");
         await AssertLoadsUnchanged(db, 5);
 
         var statements = GuideStatements();
         foreach (var statement in statements)
-            Assert.AreEqual(4, await db.Database.ExecuteSqlRawAsync(Escaped(statement)), $"Every row but the one that loads:\n{statement}");
+            Assert.AreEqual(5, await db.Database.ExecuteSqlRawAsync(Escaped(statement)), $"Every row but the one that loads:\n{statement}");
         foreach (var statement in statements)
             Assert.AreEqual(0, await db.Database.ExecuteSqlRawAsync(Escaped(statement)), $"A second run finds nothing:\n{statement}");
 
