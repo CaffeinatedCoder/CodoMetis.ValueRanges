@@ -305,29 +305,8 @@ public sealed class FloatLengthParityTests
     public async Task FloatLength_BesideAValueItIsNotComparedWith_LeavesThatValueAsItIs()
     {
         ContainerLifecycle.RequireServer();
-        var connectionString = await CompositionDatabase.Create("float_length_reach");
-        await using (var seed = new ReachContext(connectionString))
-        {
-            await seed.Database.EnsureCreatedAsync();
-            for (var i = 0; i < 8; i++)
-            {
-                seed.Rows.Add(new ReachRow
-                {
-                    Id     = i + 1,
-                    Score  = Float64Range.CreateFinite(0, i),
-                    Ratio  = Float32Range.CreateFinite(0, i),
-                    Cents  = i * 0.5,
-                    Label  = i * 0.5,
-                    Scaled = i * 0.5,
-                    Plain  = i == 0 ? double.NaN : i
-                });
-            }
-
-            await seed.SaveChangesAsync();
-        }
-
-        await using var context = new ReachContext(connectionString);
-        var p = 1.5;
+        await using var context = new ReachContext(await SeedReach());
+        var (p, pf) = (1.5, 1.5f);
         var loaded = await context.Rows.AsNoTracking().ToListAsync();
 
         foreach (var (name, query, memory) in new (string, IQueryable<ReachRow>, Func<ReachRow, bool>)[]
@@ -369,7 +348,17 @@ public sealed class FloatLengthParityTests
                       r => r.Score.Length > (double.IsNaN(r.Plain) ? -1.0 : 3.0)),
                      ("(double?)Ratio.Length > (double.IsNaN(Plain) ? -1.0 : 3.0)",
                       context.Rows.Where(r => (double?)r.Ratio.Length > (double.IsNaN(r.Plain) ? -1.0 : 3.0)),
-                      r => (double?)r.Ratio.Length > (double.IsNaN(r.Plain) ? -1.0 : 3.0))
+                      r => (double?)r.Ratio.Length > (double.IsNaN(r.Plain) ? -1.0 : 3.0)),
+                     // A number that takes the mapping of a column declared float8 or float4 is still that number (#806).
+                     ("Score.Length > F8 + @p",
+                      context.Rows.Where(r => r.Score.Length > r.F8 + p),
+                      r => r.Score.Length > r.F8 + p),
+                     ("Score.Length > (Id > 4 ? F8 : @p)",
+                      context.Rows.Where(r => r.Score.Length > (r.Id > 4 ? r.F8 : p)),
+                      r => r.Score.Length > (r.Id > 4 ? r.F8 : p)),
+                     ("Ratio.Length > R4 + @pf",
+                      context.Rows.Where(r => r.Ratio.Length > r.R4 + pf),
+                      r => r.Ratio.Length > r.R4 + pf)
                  })
         {
             var expected = loaded.Where(memory).Select(r => r.Id).Order().ToArray();
@@ -380,6 +369,76 @@ public sealed class FloatLengthParityTests
             Assert.IsTrue(expected.Length is > 0 and < 8, $"{name}: memory answers [{string.Join(",", expected)}], which tells nothing apart.");
             CollectionAssert.AreEqual(expected, actual, $"{name}: memory [{string.Join(",", expected)}], SQL [{string.Join(",", actual)}]");
         }
+    }
+
+    /// <summary>
+    /// A <c>NaN</c> that reaches the length beside a property takes that property's mapping, <c>r.Scaled + nan</c>,
+    /// and is refused all the same (#806). The mapping is kept, so a number there is bound as the column holds it;
+    /// while it was left alone, the <c>NaN</c> ran in SQL and matched every row, where memory matches none.
+    /// </summary>
+    [TestMethod]
+    public async Task FloatLength_ComparedWithANaNThatTookAPropertysMapping_IsRefused()
+    {
+        ContainerLifecycle.RequireServer();
+        await using var context = new ReachContext(await SeedReach());
+        var (nan, nanf) = (double.NaN, float.NaN);
+        var values = new[] { double.NaN, 1.0 };
+        var loaded = await context.Rows.AsNoTracking().ToListAsync();
+
+        Assert.AreEqual(0, loaded.Count(r => r.Score.Length < r.Scaled + nan), "memory");
+
+        foreach (var (range, name, query) in new (string, string, IQueryable<ReachRow>)[]
+                 {
+                     // A converter that keeps double precision: the NaN is bound as NaN.
+                     ("Float64Range", "Score.Length < Scaled + @nan", context.Rows.Where(r => r.Score.Length < r.Scaled + nan)),
+                     ("Float64Range", "Score.Length < (Id > 0 ? @nan : Scaled)", context.Rows.Where(r => r.Score.Length < (r.Id > 0 ? nan : r.Scaled))),
+                     ("Float64Range", "Score.Length < (Id > 0 ? NaN : Scaled)", context.Rows.Where(r => r.Score.Length < (r.Id > 0 ? double.NaN : r.Scaled))),
+                     ("Float32Range", "Ratio.Length < Scaled + @nan", context.Rows.Where(r => r.Ratio.Length < r.Scaled + nan)),
+                     // A converter to another store type would turn the NaN into a number without a word.
+                     ("Float64Range", "Score.Length < Cents + @nan", context.Rows.Where(r => r.Score.Length < r.Cents + nan)),
+                     // No converter, a store type spelled another way.
+                     ("Float64Range", "Score.Length < F8 + @nan", context.Rows.Where(r => r.Score.Length < r.F8 + nan)),
+                     ("Float64Range", "Score.Length < (Id > 1 ? F8 : @nan)", context.Rows.Where(r => r.Score.Length < (r.Id > 1 ? r.F8 : nan))),
+                     ("Float32Range", "Ratio.Length < R4 + @nanf", context.Rows.Where(r => r.Ratio.Length < r.R4 + nanf)),
+                     ("Float64Range", "Score.Length < R4 + @nanf", context.Rows.Where(r => r.Score.Length < r.R4 + nanf)),
+                     ("Float64Range", "Score.Length < @values[Id % 2] + F8", context.Rows.Where(r => r.Score.Length < values[r.Id % 2] + r.F8))
+                 })
+        {
+            Exception? error = null;
+            try { await query.AsNoTracking().ToListAsync(); }
+            catch (Exception thrown) { error = thrown; }
+
+            for (var inner = error; inner is not null && error is not ArgumentException; inner = inner.InnerException)
+                if (inner is ArgumentException) error = inner;
+            Assert.IsInstanceOfType<ArgumentException>(error, $"{name}: {error?.ToString() ?? "ran"}");
+            StringAssert.Contains(error.Message, $"A {range}.Length is compared with a number or an infinity only; got NaN.", name);
+        }
+    }
+
+    /// <summary>A database of its own with a column of every kind a value may take its mapping from.</summary>
+    private static async Task<string> SeedReach()
+    {
+        var connectionString = await CompositionDatabase.Create("float_length_reach");
+        await using var seed = new ReachContext(connectionString);
+        await seed.Database.EnsureCreatedAsync();
+        for (var i = 0; i < 8; i++)
+        {
+            seed.Rows.Add(new ReachRow
+            {
+                Id     = i + 1,
+                Score  = Float64Range.CreateFinite(0, i),
+                Ratio  = Float32Range.CreateFinite(0, i),
+                Cents  = i * 0.5,
+                Label  = i * 0.5,
+                Scaled = i * 0.5,
+                Plain  = i == 0 ? double.NaN : i,
+                F8     = i * 0.25,
+                R4     = i * 0.25f
+            });
+        }
+
+        await seed.SaveChangesAsync();
+        return connectionString;
     }
 
     /// <summary>
@@ -624,6 +683,12 @@ public sealed class FloatLengthParityTests
         public double Scaled { get; set; }
 
         public double Plain { get; set; }
+
+        /// <summary>Declared <c>float8</c>: the provider's own mapping under another name.</summary>
+        public double F8 { get; set; }
+
+        /// <summary>Declared <c>float4</c>.</summary>
+        public float R4 { get; set; }
     }
 
     private sealed class ReachContext(string connectionString) : DbContext
@@ -642,6 +707,8 @@ public sealed class FloatLengthParityTests
             modelBuilder.Entity<ReachRow>().Property(r => r.Cents).HasConversion(v => (long)Math.Round(v * 100), v => v / 100.0);
             modelBuilder.Entity<ReachRow>().Property(r => r.Label).HasConversion<string>();
             modelBuilder.Entity<ReachRow>().Property(r => r.Scaled).HasConversion(v => v * 1000, v => v / 1000);
+            modelBuilder.Entity<ReachRow>().Property(r => r.F8).HasColumnType("float8");
+            modelBuilder.Entity<ReachRow>().Property(r => r.R4).HasColumnType("float4");
         }
     }
 
