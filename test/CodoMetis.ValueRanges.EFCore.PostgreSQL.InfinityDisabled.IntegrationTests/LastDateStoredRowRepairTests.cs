@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using NodaTime;
 using Npgsql;
 
 namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTests;
@@ -91,6 +92,89 @@ public sealed class LastDateStoredRowRepairTests
         }
     }
 
+    /// <summary>
+    /// A document <c>SaveChanges</c> wrote holds the library's own text, and an inclusive last day there,
+    /// <c>[2026-01-01,9999-12-31]</c>, loads. PostgreSQL reads that text as ending on 10000-01-01, so a statement that
+    /// decided on the cast alone rewrote the document to <c>[2026-01-01,)</c>, another value, without an error (#876).
+    /// The same holds for a <see cref="YearMonthRange"/>, which a document holds as dates; one stored past the last day
+    /// is repaired by the same statements and loads.
+    /// </summary>
+    /// <remarks>Its own schema: the guide's statements name <c>bookings</c>, as the test above does.</remarks>
+    [TestMethod]
+    public async Task DocumentsThatLoad_AreLeftAlone_AndAMonthRangeInADocument_IsRepaired()
+    {
+        ContainerLifecycle.RequireDatabase();
+        var connectionString = new NpgsqlConnectionStringBuilder(ContainerLifecycle.ConnectionString) { SearchPath = "repair_documents" }.ConnectionString;
+        await using (var db = new RepairContext(connectionString))
+            await db.Database.ExecuteSqlRawAsync(
+                "DROP SCHEMA IF EXISTS repair_documents CASCADE; CREATE SCHEMA repair_documents; "
+              + "CREATE TABLE repair_documents.bookings (\"Id\" integer PRIMARY KEY, period daterange NOT NULL, blocked datemultirange NOT NULL, doc jsonb NOT NULL)");
+
+        var lastDay  = DateRange.CreateFinite(Start, Last, true, true);
+        var lastDays = DateRangeSet.From([DateRange.CreateFinite(Start, Start.AddDays(6), true, true), DateRange.CreateFinite(new DateOnly(2026, 2, 1), Last, true, true)]);
+        var month    = YearMonthRange.CreateFinite(new YearMonth(2026, 1), new YearMonth(9999, 12));
+        var months   = YearMonthRangeSet.From([month]);
+        var week     = DateRange.CreateFinite(Start, Start.AddDays(6), true, true);
+        var weeks    = DateRangeSet.From([week]);
+        var january  = YearMonthRange.CreateFinite(new YearMonth(2026, 1), new YearMonth(2026, 1));
+
+        await using (var db = new RepairContext(connectionString))
+        {
+            db.Bookings.Add(new Booking { Id = 11, Period = week, Blocked = weeks, Doc = new BookingDocument { Period = lastDay, Blocked = lastDays } });
+            await db.SaveChangesAsync();
+        }
+        await using (var db = new MonthContext(connectionString))
+        {
+            db.Bookings.Add(new MonthBooking { Id = 21, Period = january, Blocked = YearMonthRangeSet.From([january]), Doc = new MonthDocument { Period = month, Blocked = months } });
+            await db.SaveChangesAsync();
+            // What 10.x and the 11.0.0 previews stored for ExecuteUpdate of Doc.Period and Doc.Blocked: to_jsonb of the canonical range.
+            await db.Database.ExecuteSqlRawAsync(Escaped(
+                "INSERT INTO bookings VALUES (22, '[2026-01-01,2026-02-01)', '{[2026-01-01,2026-02-01)}', "
+              + "jsonb_build_object('Period', to_jsonb('[2026-01-01,10000-01-01)'::daterange), 'Blocked', to_jsonb('{[2026-01-01,10000-01-01)}'::datemultirange)))"));
+            await Assert.ThrowsAsync<Exception>(() => db.Bookings.AsNoTracking().SingleAsync(b => b.Id == 22), "row 22 loaded before the rewrite");
+        }
+
+        var before = await DocumentText(connectionString, 11) + await DocumentText(connectionString, 21);
+        StringAssert.Contains(before, "9999-12-31]", "SaveChanges writes the library's inclusive text into the document.");
+
+        await using (var db = new RepairContext(connectionString))
+        {
+            var touched = new List<int>();
+            foreach (var statement in GuideStatements())
+                touched.Add(await db.Database.ExecuteSqlRawAsync(Escaped(statement)));
+            CollectionAssert.AreEqual(new[] { 0, 0, 1, 1 }, touched, "Only the document 10.x stored past the last day; the columns all load.");
+            foreach (var statement in GuideStatements())
+                Assert.AreEqual(0, await db.Database.ExecuteSqlRawAsync(Escaped(statement)), $"A second run finds nothing:\n{statement}");
+        }
+
+        Assert.AreEqual(before, await DocumentText(connectionString, 11) + await DocumentText(connectionString, 21), "A document that loads is left as it was.");
+
+        await using (var read = new RepairContext(connectionString))
+        {
+            var row = await read.Bookings.AsNoTracking().SingleAsync(b => b.Id == 11);
+            Assert.AreEqual(lastDay, row.Doc.Period);
+            Assert.AreEqual(lastDays, row.Doc.Blocked);
+        }
+        await using (var read = new MonthContext(connectionString))
+        {
+            var kept = await read.Bookings.AsNoTracking().SingleAsync(b => b.Id == 21);
+            Assert.AreEqual(month, kept.Doc.Period);
+            Assert.AreEqual(months, kept.Doc.Blocked);
+
+            var repaired = await read.Bookings.AsNoTracking().SingleAsync(b => b.Id == 22);
+            Assert.AreEqual(YearMonthRange.CreateUnboundedEnd(new YearMonth(2026, 1)), repaired.Doc.Period, "the open end");
+            Assert.AreEqual(YearMonthRangeSet.From([YearMonthRange.CreateUnboundedEnd(new YearMonth(2026, 1))]), repaired.Doc.Blocked, "the open end");
+        }
+    }
+
+    private static async Task<string> DocumentText(string connectionString, int id)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand($"SELECT doc::text FROM bookings WHERE \"Id\" = {id}", connection);
+        return (string)(await command.ExecuteScalarAsync())!;
+    }
+
     private static async Task AssertLoadsUnchanged(RepairContext db, int id)
     {
         var row = await db.Bookings.AsNoTracking().SingleAsync(b => b.Id == id);
@@ -143,15 +227,48 @@ public sealed class LastDateStoredRowRepairTests
         public DateRangeSet Blocked { get; set; } = DateRangeSet.Empty;
     }
 
-    private sealed class RepairContext : DbContext
+    private sealed class RepairContext(string? connectionString = null) : DbContext
     {
         public DbSet<Booking> Bookings => Set<Booking>();
 
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
-            => optionsBuilder.UseNpgsql(ContainerLifecycle.ConnectionString!, npgsql => npgsql.UseValueRangesNodaTime());
+            => optionsBuilder.UseNpgsql(connectionString ?? ContainerLifecycle.ConnectionString!, npgsql => npgsql.UseValueRangesNodaTime());
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
             => modelBuilder.Entity<Booking>(row =>
+            {
+                row.ToTable("bookings");
+                row.Property(r => r.Id).ValueGeneratedNever();
+                row.Property(r => r.Period).HasColumnName("period");
+                row.Property(r => r.Blocked).HasColumnName("blocked");
+                row.ComplexProperty(r => r.Doc, doc => doc.ToJson("doc"));
+            });
+    }
+
+    public sealed class MonthBooking
+    {
+        public int Id { get; set; }
+        public YearMonthRange Period { get; set; } = YearMonthRange.Empty;
+        public YearMonthRangeSet Blocked { get; set; } = YearMonthRangeSet.Empty;
+        public MonthDocument Doc { get; set; } = new();
+    }
+
+    public sealed class MonthDocument
+    {
+        public YearMonthRange Period { get; set; } = YearMonthRange.Empty;
+        public YearMonthRangeSet Blocked { get; set; } = YearMonthRangeSet.Empty;
+    }
+
+    /// <summary>The same table, read as month ranges.</summary>
+    private sealed class MonthContext(string connectionString) : DbContext
+    {
+        public DbSet<MonthBooking> Bookings => Set<MonthBooking>();
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+            => optionsBuilder.UseNpgsql(connectionString, npgsql => npgsql.UseValueRangesNodaTime());
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+            => modelBuilder.Entity<MonthBooking>(row =>
             {
                 row.ToTable("bookings");
                 row.Property(r => r.Id).ValueGeneratedNever();
