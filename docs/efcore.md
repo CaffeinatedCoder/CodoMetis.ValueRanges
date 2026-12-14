@@ -276,8 +276,11 @@ column:
   `LocalDateRange` or `YearMonthRange` (one ending on 9999-12), and a range set holding one, with an
   `InvalidOperationException`. `ExecuteUpdate` throws the same exception when you set a column to such
   a value, and the row stays as it was. It also throws for such a property inside a JSON column, where
-  the document would get PostgreSQL's `10000-01-01`, and for a value anywhere else in the setter, as in
-  `r => r.Id > 0 ? range : r.Period` or `r => r.Blocked.Union(range)`. A range the statement builds
+  the document would get PostgreSQL's `10000-01-01`, and for a value anywhere else in the setter that
+  is written as it is, as in `r => r.Id > 0 ? range : r.Period` or `r => r.Blocked.Union(range)`. As an
+  operand of `Intersect`, as what `Except` takes away, or inside a number such as `Count`, the range
+  isn't written, so `r => r.Blocked.Except(range)` and `r => r.Blocked.Union(range).Count` run and
+  store what memory has. A range the statement builds
   from other columns is tested when it runs. If it ends on the last day, the statement fails
   (`PostgresException`, `22P02`) and the row stays as it was, also for a property inside a JSON
   column. So does one that starts after the last day, as in `DateRange.CreateUnboundedEnd(r.Last, false)`
