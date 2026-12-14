@@ -61,7 +61,6 @@ internal static class FiniteFloatSql
         IRelationalTypeMappingSource typeMappingSource)
     {
         if (Plain(elementStoreType, typeMappingSource) is not { } plain
-         || (Nullable.GetUnderlyingType(operand.Type) ?? operand.Type) != plain.ClrType
          || Bare(operand) is SqlParameterExpression or SqlConstantExpression
          || IsDecided(operand))
             return operand;
@@ -140,8 +139,9 @@ internal static class FiniteFloatSql
             if (Bare(operand) is ColumnExpression column && Stored(column, []))
                 return operand;
 
-            var storeType = (Nullable.GetUnderlyingType(operand.Type) ?? operand.Type) == typeof(float) ? "real" : "double precision";
-            return Tested(operand, Plain(storeType, typeMappingSource)!, sql, typeMappingSource);
+            // A wrapper's CLR type does not say which float it wraps; the store type of its column does.
+            var real = (Nullable.GetUnderlyingType(operand.Type) ?? operand.Type) == typeof(float) || operand.TypeMapping?.StoreType is "real" or "float4";
+            return Tested(operand, Plain(real ? "real" : "double precision", typeMappingSource)!, sql, typeMappingSource);
         }
 
         /// <summary>
@@ -149,10 +149,14 @@ internal static class FiniteFloatSql
         /// one that only passes it on, through a derived table and through every arm of a set operation. A source that
         /// is not known here, or a column it does not show, is not taken for stored.
         /// </summary>
+        /// <remarks>
+        /// A column already being followed adds nothing: every path has to hold, and the others are still asked. EF Core
+        /// wraps the union of a TPC hierarchy in a select of the same alias, so its columns name themselves once.
+        /// </remarks>
         private bool Stored(ColumnExpression column, HashSet<(string, string)> seen)
         {
-            if (!seen.Add((column.TableAlias, column.Name)) || !tables.TryGetValue(column.TableAlias, out var sources) || sources.Count == 0)
-                return false;
+            if (!seen.Add((column.TableAlias, column.Name))) return true;
+            if (!tables.TryGetValue(column.TableAlias, out var sources) || sources.Count == 0) return false;
 
             return sources.All(source => source switch
             {
@@ -172,6 +176,10 @@ internal static class FiniteFloatSql
         private static IEnumerable<SelectExpression> Arms(SetOperationBase operation) => [operation.Source1, operation.Source2];
     }
 
+    /// <summary>
+    /// The test around a computed operand. An element of a wrapper arity (<c>Float64Set&lt;T&gt;</c>) keeps its own
+    /// type and mapping in the branch that raises, so both branches of the <c>CASE</c> are one type.
+    /// </summary>
     private static SqlExpression Tested(SqlExpression operand, RelationalTypeMapping plain, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
         => sql.Case(
             [new CaseWhenClause(NotFinite(operand, plain, sql), Raise(FiniteFloat.OperandsAre(plain.ClrType), operand, plain, sql, typeMappingSource))],
@@ -259,7 +267,8 @@ internal static class FiniteFloatSql
         string message, SqlExpression value, RelationalTypeMapping plain, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
     {
         var text = typeMappingSource.FindMapping(typeof(string), "text")!;
-        return sql.Convert(sql.Add(sql.Constant(message, text), sql.Convert(value, typeof(string), text), text), plain.ClrType, plain);
+        var (type, mapping) = (Nullable.GetUnderlyingType(value.Type) ?? value.Type) == plain.ClrType ? (plain.ClrType, plain) : (value.Type, value.TypeMapping ?? plain);
+        return sql.Convert(sql.Add(sql.Constant(message, text), sql.Convert(value, typeof(string), text), text), type, mapping);
     }
 
     /// <summary>The provider's own mapping for a float element store type, and none for any other.</summary>

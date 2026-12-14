@@ -3,10 +3,9 @@ Oracles: FiniteFloatOperandParityTests
 Fails: AValueThatArrivesAsAColumnOfAListOrASubquery_Fails_WhereItIsNotFinite: Select(Plain).Concat(Select(Plain + @p)).Count(t => Score.Contains(t)) > 0, value NaN: ran
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-index ee416b51..61e7c7b1 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-@@ -115,7 +115,7 @@ internal static class FiniteFloatSql
+@@ -136,7 +136,7 @@
              if (node is not SqlFunctionExpression { Name: ColumnOperand, Arguments: [var operand] })
                  return base.VisitExtension(node);
  
@@ -14,4 +13,4 @@ index ee416b51..61e7c7b1 100644
 +            if (Bare(operand) is ColumnExpression column && (column.Column is not null || Stored(column, [])))
                  return operand;
  
-             var storeType = (Nullable.GetUnderlyingType(operand.Type) ?? operand.Type) == typeof(float) ? "real" : "double precision";
+             // A wrapper's CLR type does not say which float it wraps; the store type of its column does.
