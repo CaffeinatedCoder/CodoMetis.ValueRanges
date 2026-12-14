@@ -103,6 +103,79 @@ public sealed class FiniteFloatOperandParityTests
         }
     }
 
+    private static readonly Func<FiniteContext, float, IAsyncEnumerable<int>> ScoreByFloat =
+        EF.CompileAsyncQuery((FiniteContext c, float p) => c.Rows.Where(r => r.Score.Contains(p)).OrderBy(r => r.Id).Select(r => r.Id));
+
+    private static readonly Func<FiniteContext, float, IAsyncEnumerable<int>> WeightsByFloat =
+        EF.CompileAsyncQuery((FiniteContext c, float p) => c.Rows.Where(r => r.Weights.Contains(p)).OrderBy(r => r.Id).Select(r => r.Id));
+
+    private static readonly Func<FiniteContext, double, IAsyncEnumerable<int>> RatioByDouble =
+        EF.CompileAsyncQuery((FiniteContext c, double p) => c.Rows.Where(r => r.Ratio.Contains((float)p)).OrderBy(r => r.Id).Select(r => r.Id));
+
+    private static readonly Func<FiniteContext, double, IAsyncEnumerable<int>> LightsByDouble =
+        EF.CompileAsyncQuery((FiniteContext c, double p) => c.Rows.Where(r => r.Lights.Contains((float)p)).OrderBy(r => r.Id).Select(r => r.Id));
+
+    /// <summary>
+    /// A parameter or constant of the other float type reaches the operator behind a conversion, <c>@p::double
+    /// precision</c>, and the mapping that refuses a <c>NaN</c> sits on the conversion, not on the parameter: it was
+    /// taken for a bare parameter, left untested, and a <c>NaN</c> matched every range with an open end (#851).
+    /// </summary>
+    [TestMethod]
+    public async Task AParameterOrConstantOfTheOtherFloatType_ThatIsNotFinite_Fails_AndANumberAnswersAsMemoryDoes()
+    {
+        ContainerLifecycle.RequireServer();
+        await using var context = new FiniteContext(await Seed("finite_float_widened"));
+        var loaded = await context.Rows.AsNoTracking().OrderBy(r => r.Id).ToListAsync();
+        var differences = new List<string>();
+
+        foreach (var value in NotFinite.Append(1.5).Append(-2.5))
+        {
+            var (p, pf) = (value, (float)value);
+
+            foreach (var (name, server, memory) in new (string, Func<Task<List<int>>>, Func<FiniteRow, bool>)[]
+                     {
+                         ("compiled (float p) => Score.Contains(p)", () => ScoreByFloat(context, pf).ToListAsync().AsTask(), r => r.Score.Contains(pf)),
+                         ("compiled (float p) => Weights.Contains(p)", () => WeightsByFloat(context, pf).ToListAsync().AsTask(), r => r.Weights.Contains(pf)),
+                         ("compiled (double p) => Ratio.Contains((float)p)", () => RatioByDouble(context, p).ToListAsync().AsTask(), r => r.Ratio.Contains((float)p)),
+                         ("compiled (double p) => Lights.Contains((float)p)", () => LightsByDouble(context, p).ToListAsync().AsTask(), r => r.Lights.Contains((float)p)),
+                         ("Score.Contains(EF.Parameter(pf))", () => Ids(r => r.Score.Contains(EF.Parameter(pf))), r => r.Score.Contains(pf)),
+                         ("Bands.Contains(EF.Parameter(pf))", () => Ids(r => r.Bands.Contains(EF.Parameter(pf))), r => r.Bands.Contains(pf)),
+                         ("Ratio.Contains((float)EF.Parameter(p))", () => Ids(r => r.Ratio.Contains((float)EF.Parameter(p))), r => r.Ratio.Contains((float)p)),
+                         ("Score.Contains(EF.Constant(pf))", () => Ids(r => r.Score.Contains(EF.Constant(pf))), r => r.Score.Contains(pf)),
+                         ("Weights.Contains(EF.Constant(pf))", () => Ids(r => r.Weights.Contains(EF.Constant(pf))), r => r.Weights.Contains(pf)),
+                         ("Ratio.Contains((float)EF.Constant(p))", () => Ids(r => r.Ratio.Contains((float)EF.Constant(p))), r => r.Ratio.Contains((float)p)),
+                         ("Lights.Contains((float)EF.Constant(p))", () => Ids(r => r.Lights.Contains((float)EF.Constant(p))), r => r.Lights.Contains((float)p)),
+                         // A captured float is converted before the query, so the double parameter is refused when bound.
+                         ("Score.Contains(pf), captured", () => Ids(r => r.Score.Contains(pf)), r => r.Score.Contains(pf))
+                     })
+            {
+                string expected;
+                try { expected = string.Join(",", loaded.Where(memory).Select(r => r.Id)); }
+                catch (ArgumentException) { expected = "throws"; }
+
+                Exception? error = null;
+                var answered = "";
+                try { answered = string.Join(",", await server()); }
+                catch (Exception thrown) { error = thrown; }
+
+                var what = $"{name}, value {value}";
+                if (expected != "throws")
+                {
+                    if (error is not null || expected != answered) differences.Add($"{what}: memory [{expected}], the query {(error is null ? $"[{answered}]" : FirstLine(error))}");
+                    continue;
+                }
+
+                if (!double.IsFinite(value) && error is not null && Root(error).Message.Contains("finite numbers only", StringComparison.Ordinal)
+                 && (name.EndsWith("captured", StringComparison.Ordinal) ? Root(error) is ArgumentException : Root(error) is PostgresException { SqlState: PostgresErrorCodes.InvalidTextRepresentation })) continue;
+                differences.Add($"{what}: memory throws, the query {(error is null ? $"answered [{answered}]" : FirstLine(error))}");
+            }
+        }
+
+        Assert.IsEmpty(differences, string.Join(Environment.NewLine, differences));
+
+        Task<List<int>> Ids(Expression<Func<FiniteRow, bool>> where) => context.Rows.Where(where).OrderBy(r => r.Id).Select(r => r.Id).ToListAsync();
+    }
+
     /// <summary>
     /// A value that arrives as a column is still a computed value when the column is not a mapped table's: the
     /// element of a list, a grouping key, a derived table's <c>Plain + @p</c>. The first cut of #827 left every
@@ -527,6 +600,444 @@ public sealed class FiniteFloatOperandParityTests
         }
     }
 
+    /// <summary>
+    /// A float range, set or element stored through a value converter is held in SQL as its store type. The tests
+    /// chose by the CLR type and applied <c>abs</c>, <c>lower</c> or <c>&amp;&amp;</c> to text, so finite data failed
+    /// with <c>42883</c> (#850). A text store type is now cast to the float before it is tested, a range or set held
+    /// as text is not a float range or set in SQL and is written as it is, and a converter to a number or to the
+    /// family's own store type stays tested.
+    /// </summary>
+    [TestMethod]
+    public async Task AValueStoredThroughAConverter_IsTestedByItsStoreType()
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await CompositionDatabase.Create("finite_float_converted");
+        ConvertedRow[] seeded = [Converted(1, 0.5, 2), Converted(2, 1, 3), Converted(3, 2, 9)];
+        await using (var seed = new ConvertedContext(connectionString))
+        {
+            await seed.Database.ExecuteSqlRawAsync("CREATE DOMAIN my_float AS double precision");
+            await seed.Database.EnsureCreatedAsync();
+            seed.Rows.AddRange(seeded);
+            await seed.SaveChangesAsync();
+        }
+
+        await using var context = new ConvertedContext(connectionString);
+        var next = Float64Range.CreateFinite(-1, 1);
+
+        // Finite data: every statement runs and answers or writes what memory does.
+        foreach (var (name, where) in new (string, Expression<Func<ConvertedRow, bool>>)[]
+                 {
+                     ("Weights.Contains(Id > 1 ? Level : Fallback), text", r => r.Weights.Contains(r.Id > 1 ? r.Level : r.Fallback)),
+                     ("Score.Contains(Id > 1 ? Level : Fallback), text", r => r.Score.Contains(r.Id > 1 ? r.Level : r.Fallback)),
+                     ("Weights.Contains(Id > 1 ? Amount : Spare), numeric", r => r.Weights.Contains(r.Id > 1 ? r.Amount : r.Spare)),
+                     ("Score.Contains(Id > 1 ? Amount : Spare), numeric", r => r.Score.Contains(r.Id > 1 ? r.Amount : r.Spare)),
+                     ("Score.Contains(AsFloat + 0), float", r => r.Score.Contains(r.AsFloat + 0)),
+                     ("Score.Contains(AsFloat53 + 0), float(53)", r => r.Score.Contains(r.AsFloat53 + 0)),
+                     ("Score.Contains(AsDomain + 0), a domain", r => r.Score.Contains(r.AsDomain + 0)),
+                     ("Score.Contains(Id > 0 ? AsFloat : AsDomain), float first", r => r.Score.Contains(r.Id > 0 ? r.AsFloat : r.AsDomain))
+                 })
+        {
+            var expected = string.Join(",", seeded.Where(where.Compile()).Select(r => r.Id));
+            Assert.AreEqual(expected, string.Join(",", await context.Rows.Where(where).OrderBy(r => r.Id).Select(r => r.Id).ToListAsync()), name);
+        }
+
+        await using (var transaction = await context.Database.BeginTransactionAsync())
+        {
+            Assert.AreEqual(3, await context.Rows.ExecuteUpdateAsync(s => s
+                .SetProperty(r => r.Final, r => r.Draft)
+                .SetProperty(r => r.FinalSet, r => r.DraftSet)
+                .SetProperty(r => r.Kept, r => r.Other)), "Final = Draft, FinalSet = DraftSet, Kept = Other");
+            var copied = await context.Rows.AsNoTracking().OrderBy(r => r.Id).ToListAsync();
+            Assert.AreEqual(3, await context.Rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Final, r => r.Id == 1 ? next : r.Draft)), "Final = Id == 1 ? @next : Draft");
+            foreach (var row in copied)
+            {
+                var before = seeded.Single(r => r.Id == row.Id);
+                Assert.AreEqual(before.Draft, row.Final, $"{row.Id}: Final");
+                Assert.AreEqual(before.DraftSet, row.FinalSet, $"{row.Id}: FinalSet");
+                Assert.AreEqual(before.Other, row.Kept, $"{row.Id}: Kept");
+            }
+
+            foreach (var row in await context.Rows.AsNoTracking().OrderBy(r => r.Id).ToListAsync())
+            {
+                var before = seeded.Single(r => r.Id == row.Id);
+                Assert.AreEqual(row.Id == 1 ? next : before.Draft, row.Final, $"{row.Id}: Final");
+            }
+
+            await transaction.RollbackAsync();
+        }
+
+        // A NaN another tool stored: an element held as text or as a number is tested where the query computes it,
+        // and a range copied between columns held as the range type is tested where ExecuteUpdate writes it.
+#pragma warning disable EF1002 // Literals, never input.
+        await context.Database.ExecuteSqlRawAsync(
+            """UPDATE "Rows" SET "Level" = 'NaN', "Amount" = 'NaN', "AsFloat" = 'NaN', "AsFloat53" = 'NaN', "AsDomain" = 'NaN', "Other" = float8range('-Infinity', 'NaN', '[]') WHERE "Id" = 3""");
+#pragma warning restore EF1002
+        foreach (var (name, statement) in new (string, Func<Task>)[]
+                 {
+                     ("Weights.Contains(Id > 1 ? Level : Fallback), text", () => context.Rows.Where(r => r.Weights.Contains(r.Id > 1 ? r.Level : r.Fallback)).Select(r => r.Id).ToListAsync()),
+                     ("Score.Contains(Id > 1 ? Level : Fallback), text", () => context.Rows.Where(r => r.Score.Contains(r.Id > 1 ? r.Level : r.Fallback)).Select(r => r.Id).ToListAsync()),
+                     ("Weights.Contains(Id > 1 ? Amount : Spare), numeric", () => context.Rows.Where(r => r.Weights.Contains(r.Id > 1 ? r.Amount : r.Spare)).Select(r => r.Id).ToListAsync()),
+                     ("Score.Contains(Id > 1 ? Amount : Spare), numeric", () => context.Rows.Where(r => r.Score.Contains(r.Id > 1 ? r.Amount : r.Spare)).Select(r => r.Id).ToListAsync()),
+                     ("Score.Contains(AsFloat + 0), float", () => context.Rows.Where(r => r.Score.Contains(r.AsFloat + 0)).Select(r => r.Id).ToListAsync()),
+                     ("Score.Contains(AsFloat53 + 0), float(53)", () => context.Rows.Where(r => r.Score.Contains(r.AsFloat53 + 0)).Select(r => r.Id).ToListAsync()),
+                     ("Score.Contains(AsDomain + 0), a domain", () => context.Rows.Where(r => r.Score.Contains(r.AsDomain + 0)).Select(r => r.Id).ToListAsync()),
+                     ("Score.Contains(Id > 0 ? AsFloat : AsDomain), float first", () => context.Rows.Where(r => r.Score.Contains(r.Id > 0 ? r.AsFloat : r.AsDomain)).Select(r => r.Id).ToListAsync()),
+                     ("ExecuteDelete where Score.Contains(AsFloat + 0)", () => context.Rows.Where(r => r.Score.Contains(r.AsFloat + 0)).ExecuteDeleteAsync()),
+                     ("Kept = Other, a converter to float8range", () => context.Rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Kept, r => r.Other)))
+                 })
+        {
+            var raised = await Assert.ThrowsAsync<PostgresException>(statement, $"{name}: ran");
+            Assert.AreEqual(PostgresErrorCodes.InvalidTextRepresentation, raised.SqlState, name);
+            StringAssert.Contains(raised.MessageText, "finite numbers only", name);
+        }
+    }
+
+    private static ConvertedRow Converted(int id, double level, double amount) => new()
+    {
+        Id       = id,
+        Score    = Float64Range.CreateFinite(0, 2),
+        Weights  = Float64Set.From([0.5, 1.0, 9.0]),
+        Draft    = Float64Range.CreateFinite(id, id + 1),
+        Final    = Float64Range.Empty,
+        DraftSet = Float64Set.From([id, 7.0]),
+        FinalSet = Float64Set.Empty,
+        Other    = Float64Range.CreateUnboundedEnd(id),
+        Kept     = Float64Range.Empty,
+        Level    = level,
+        Fallback = level + 0.5,
+        Amount   = amount,
+        Spare    = 1,
+        AsFloat   = level,
+        AsFloat53 = level,
+        AsDomain  = level
+    };
+
+    public sealed class ConvertedRow
+    {
+        public int Id { get; set; }
+
+        public Float64Range Score { get; set; } = Float64Range.Empty;
+
+        public Float64Set Weights { get; set; } = Float64Set.Empty;
+
+        /// <summary>Stored as text.</summary>
+        public Float64Range Draft { get; set; } = Float64Range.Empty;
+
+        /// <summary>Stored as text.</summary>
+        public Float64Range Final { get; set; } = Float64Range.Empty;
+
+        /// <summary>Stored as text.</summary>
+        public Float64Set DraftSet { get; set; } = Float64Set.Empty;
+
+        /// <summary>Stored as text.</summary>
+        public Float64Set FinalSet { get; set; } = Float64Set.Empty;
+
+        /// <summary>Stored as <c>float8range</c> through a converter of its own.</summary>
+        public Float64Range Other { get; set; } = Float64Range.Empty;
+
+        /// <summary>Stored as <c>float8range</c> through a converter of its own.</summary>
+        public Float64Range Kept { get; set; } = Float64Range.Empty;
+
+        /// <summary>Stored as text.</summary>
+        public double Level { get; set; }
+
+        /// <summary>Stored as text.</summary>
+        public double Fallback { get; set; }
+
+        /// <summary>Stored as <c>numeric</c>.</summary>
+        public double Amount { get; set; }
+
+        /// <summary>Stored as <c>numeric</c>.</summary>
+        public double Spare { get; set; }
+
+        /// <summary>Declared <c>float</c>, which Npgsql keeps as the store type's name.</summary>
+        public double AsFloat { get; set; }
+
+        /// <summary>Declared <c>float(53)</c>.</summary>
+        public double AsFloat53 { get; set; }
+
+        /// <summary>Declared as a domain over <c>double precision</c>.</summary>
+        public double AsDomain { get; set; }
+    }
+
+    private sealed class ConvertedContext(string connectionString) : DbContext
+    {
+        public DbSet<ConvertedRow> Rows => Set<ConvertedRow>();
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+            => optionsBuilder.UseNpgsql(
+                connectionString,
+                npgsql => npgsql.UseValueRanges().ConfigureDataSource(dataSource => dataSource.EnableUnmappedTypes()));
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.HasPostgresRange("float8range", "double precision");
+            var rows = modelBuilder.Entity<ConvertedRow>();
+            rows.ToTable("Rows");
+            rows.Property(r => r.Id).ValueGeneratedNever();
+            foreach (var range in new Expression<Func<ConvertedRow, Float64Range>>[] { r => r.Draft, r => r.Final })
+                rows.Property(range).HasConversion(v => v.ToString(), v => Float64Range.Parse(v, null));
+            foreach (var set in new Expression<Func<ConvertedRow, Float64Set>>[] { r => r.DraftSet, r => r.FinalSet })
+                rows.Property(set).HasConversion(v => v.ToString(), v => Float64Set.Parse(v, null));
+            foreach (var range in new Expression<Func<ConvertedRow, Float64Range>>[] { r => r.Other, r => r.Kept })
+                rows.Property(range).HasConversion(v => v, v => v).HasColumnType("float8range");
+            rows.Property(r => r.Level).HasConversion<string>();
+            rows.Property(r => r.Fallback).HasConversion<string>();
+            rows.Property(r => r.Amount).HasConversion<decimal>();
+            rows.Property(r => r.Spare).HasConversion<decimal>();
+            rows.Property(r => r.AsFloat).HasColumnType("float");
+            rows.Property(r => r.AsFloat53).HasColumnType("float(53)");
+            rows.Property(r => r.AsDomain).HasColumnType("my_float");
+        }
+    }
+
+    /// <summary>
+    /// What a mapped table stores answers in PostgreSQL's order wherever it reaches the operator from (#853): a
+    /// property only one type of a TPC hierarchy has, whose union EF Core fills with <c>NULL AS "Weight"</c> for the
+    /// others; a set operation with a NULL or finite constant arm; an element of a <c>double precision[]</c> column;
+    /// and a column of an entity mapped to a table-valued function. A list the query builds, and an arm that adds a
+    /// <c>NaN</c>, stay tested.
+    /// </summary>
+    [TestMethod]
+    public async Task AStoredValueFromAnyMappedSource_Answers_AndAListTheQueryBuildsIsTested()
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await CompositionDatabase.Create("finite_float_stored_sources");
+        await using var context = new StoredContext(connectionString);
+        await context.Database.EnsureCreatedAsync();
+        context.AddRange(
+            new Dog { Id = 1, Score = Float64Range.CreateUnboundedEnd(0), Weight = 1 },
+            new Dog { Id = 2, Score = Float64Range.CreateFinite(0, 10), Weight = 5 },
+            new Dog { Id = 3, Score = Float64Range.CreateFinite(0, 10), Weight = 2 },
+            new Cat { Id = 4, Score = Float64Range.CreateUnboundedEnd(0), Lives = 9 });
+        context.Readings.AddRange(
+            new StoredReading { Id = 1, Score = Float64Range.CreateUnboundedEnd(0), Plain = 1, Values = [1, 2] },
+            new StoredReading { Id = 2, Score = Float64Range.CreateFinite(0, 10), Plain = 5, Values = [5, 1] },
+            new StoredReading { Id = 3, Score = Float64Range.CreateFinite(0, 10), Plain = 2, Values = [20] });
+        await context.SaveChangesAsync();
+        // Another tool stored a NaN: in a dog's weight, in two plain columns and in two arrays.
+        await context.Database.ExecuteSqlRawAsync(
+            """
+            UPDATE "Dogs" SET "Weight" = 'NaN' WHERE "Id" IN (1, 3);
+            UPDATE "Readings" SET "Plain" = 'NaN' WHERE "Id" IN (1, 3);
+            UPDATE "Readings" SET "Values" = ARRAY['NaN', 1]::double precision[] WHERE "Id" = 1;
+            UPDATE "Readings" SET "Values" = ARRAY[5, 'NaN']::double precision[] WHERE "Id" = 2;
+            CREATE FUNCTION readings_from(first integer) RETURNS SETOF "Readings" LANGUAGE sql STABLE AS $$ SELECT * FROM "Readings" WHERE "Id" >= first $$;
+            CREATE FUNCTION readings_times_nan() RETURNS TABLE ("Id" integer, "Plain" double precision, "Score" float8range, "Values" double precision[])
+                LANGUAGE sql STABLE AS $$ SELECT r."Id", r."Plain" * 'NaN'::float8, r."Score", r."Values" FROM "Readings" AS r $$;
+            """);
+
+        var (animals, readings, nan) = (context.Animals, context.Readings, double.NaN);
+        double[] values = [nan, 1];
+        // [0,) holds NaN in PostgreSQL's order and [0,10] does not.
+        foreach (var (name, query, expected) in new (string, IQueryable<int>, string)[]
+                 {
+                     ("a property only Dog has", animals.Where(a => a is Dog && a.Score.Contains(((Dog)a).Weight)).Select(a => a.Id), "1,2"),
+                     ("a property only Dog has, through OfType", animals.OfType<Dog>().Where(d => d.Score.Contains(d.Weight)).Select(d => d.Id), "1,2"),
+                     ("Concat with a NULL arm",
+                      animals.Where(a => context.Dogs.Select(d => (double?)d.Weight).Concat(context.Cats.Select(c => (double?)null))
+                                                .Count(w => a.Score.Contains(w!.Value)) == 1).Select(a => a.Id), "2,3"),
+                     ("Concat with a finite constant arm",
+                      animals.Where(a => context.Dogs.Select(d => d.Weight).Concat(context.Cats.Select(c => 20.0))
+                                                .Count(w => a.Score.Contains(w)) > 0).Select(a => a.Id), "1,2,3,4"),
+                     ("Score.Contains(Values[0])", readings.Where(r => r.Score.Contains(r.Values[0])).Select(r => r.Id), "1,2"),
+                     ("Values.Any(v => Score.Contains(v))", readings.Where(r => r.Values.Any(v => r.Score.Contains(v))).Select(r => r.Id), "1,2"),
+                     ("Values.Count(v => Score.Contains(v)) == 2", readings.Where(r => r.Values.Count(v => r.Score.Contains(v)) == 2).Select(r => r.Id), "1"),
+                     ("a table-valued function", context.ReadingsFrom(1).Where(r => r.Score.Contains(r.Plain)).Select(r => r.Id), "1,2"),
+                     ("a table-valued function, an array element", context.ReadingsFrom(1).Where(r => r.Score.Contains(r.Values[0])).Select(r => r.Id), "1,2"),
+                     // Its columns are taken for stored values: one it computes answers in PostgreSQL's order too.
+                     ("a table-valued function that computes the NaN", context.ReadingsTimesNan().Where(r => r.Score.Contains(r.Plain)).Select(r => r.Id), "1")
+                 })
+        {
+            Assert.IsFalse(query.ToQueryString().Contains("finite numbers only", StringComparison.Ordinal), $"{name}: {query.ToQueryString()}");
+            Assert.AreEqual(expected, string.Join(",", (await query.ToListAsync()).Order()), name);
+        }
+
+        foreach (var (name, query) in new (string, IQueryable<int>)[]
+                 {
+                     ("new[] { Plain }.Any(v => Score.Contains(v))", readings.Where(r => new[] { r.Plain }.Any(v => r.Score.Contains(v))).Select(r => r.Id)),
+                     ("@values.Any(v => Score.Contains(v))", readings.Where(r => values.Any(v => r.Score.Contains(v))).Select(r => r.Id)),
+                     ("Score.Contains(@values[Id % 2])", readings.Where(r => r.Score.Contains(values[r.Id % 2])).Select(r => r.Id)),
+                     ("Score.Contains(Values[0] + 0)", readings.Where(r => r.Score.Contains(r.Values[0] + 0)).Select(r => r.Id)),
+                     ("Values.Skip(0).Any(v => Score.Contains(v)), a slice", readings.Where(r => r.Values.Skip(0).Any(v => r.Score.Contains(v))).Select(r => r.Id)),
+                     ("Score.Contains(a value a subquery picks)",
+                      readings.Where(r => r.Score.Contains(readings.OrderBy(o => o.Id).Select(o => o.Values[0]).First())).Select(r => r.Id)),
+                     ("Concat with a NaN arm",
+                      animals.Where(a => context.Dogs.Select(d => d.Weight).Concat(context.Cats.Select(c => double.NaN))
+                                                .Count(w => a.Score.Contains(w)) > 0).Select(a => a.Id)),
+                     ("Concat with an arm computed from a Dog property",
+                      animals.Where(a => context.Dogs.Select(d => d.Weight).Concat(context.Dogs.Select(d => d.Weight + nan))
+                                                .Count(w => a.Score.Contains(w)) > 0).Select(a => a.Id))
+                 })
+        {
+            // In SQL where the list is built in the query; a captured list is refused when it is bound.
+            var error = await Assert.ThrowsAsync<Exception>(() => query.ToListAsync(), $"{name}: ran");
+            StringAssert.Contains(Root(error).Message, "operands are finite numbers only; got", name);
+        }
+    }
+
+    public abstract class Animal
+    {
+        public int Id { get; set; }
+
+        public Float64Range Score { get; set; } = Float64Range.Empty;
+    }
+
+    public sealed class Dog : Animal
+    {
+        public double Weight { get; set; }
+    }
+
+    public sealed class Cat : Animal
+    {
+        public int Lives { get; set; }
+    }
+
+    public sealed class StoredReading
+    {
+        public int Id { get; set; }
+
+        public Float64Range Score { get; set; } = Float64Range.Empty;
+
+        public double Plain { get; set; }
+
+        public double[] Values { get; set; } = [];
+    }
+
+    private sealed class StoredContext(string connectionString) : DbContext
+    {
+        public DbSet<Animal> Animals => Set<Animal>();
+
+        public IQueryable<Dog> Dogs => Set<Dog>();
+
+        public IQueryable<Cat> Cats => Set<Cat>();
+
+        public DbSet<StoredReading> Readings => Set<StoredReading>();
+
+        public IQueryable<StoredReading> ReadingsFrom(int first) => FromExpression(() => ReadingsFrom(first));
+
+        public IQueryable<StoredReading> ReadingsTimesNan() => FromExpression(() => ReadingsTimesNan());
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+            => optionsBuilder.UseNpgsql(
+                connectionString,
+                npgsql => npgsql.UseValueRanges().ConfigureDataSource(dataSource => dataSource.EnableUnmappedTypes()));
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.HasPostgresRange("float8range", "double precision");
+            modelBuilder.Entity<Animal>().UseTpcMappingStrategy().Property(a => a.Id).ValueGeneratedNever();
+            modelBuilder.Entity<Dog>().ToTable("Dogs");
+            modelBuilder.Entity<Cat>().ToTable("Cats");
+            modelBuilder.Entity<StoredReading>().ToTable("Readings").Property(r => r.Id).ValueGeneratedNever();
+            modelBuilder.HasDbFunction(typeof(StoredContext).GetMethod(nameof(ReadingsFrom))!).HasName("readings_from");
+            modelBuilder.HasDbFunction(typeof(StoredContext).GetMethod(nameof(ReadingsTimesNan))!).HasName("readings_times_nan");
+        }
+    }
+
+    /// <summary>
+    /// A type of the consumer's own that a value converter stores as a float range or set is one in SQL, so a value
+    /// <c>ExecuteUpdate</c> writes into it is tested as such. The lookup went by the CLR type only and missed it: a
+    /// <c>NaN</c> another tool stored was copied, and the row no longer loaded (#867).
+    /// </summary>
+    [TestMethod]
+    public async Task AConsumersTypeStoredAsAFloatRangeOrSet_IsTestedWhereExecuteUpdateWritesIt()
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await CompositionDatabase.Create("finite_float_custom_types");
+        await using (var seed = new CustomContext(connectionString))
+        {
+            await seed.Database.EnsureCreatedAsync();
+            for (var id = 1; id <= 3; id++)
+                seed.Holders.Add(new Holder { Id = id, Custom = new Interval(id, id + 1), Copy = new Interval(0, 1), Bag = new Bag([id, 9]), BagCopy = new Bag([0]) });
+            await seed.SaveChangesAsync();
+        }
+
+        await using var context = new CustomContext(connectionString);
+        // Finite data: the copies are written as memory writes them.
+        await using (var transaction = await context.Database.BeginTransactionAsync())
+        {
+            Assert.AreEqual(3, await context.Holders.ExecuteUpdateAsync(s => s.SetProperty(h => h.Copy, h => h.Custom).SetProperty(h => h.BagCopy, h => h.Bag)));
+            foreach (var holder in await context.Holders.AsNoTracking().OrderBy(h => h.Id).ToListAsync())
+            {
+                Assert.AreEqual(new Interval(holder.Id, holder.Id + 1), holder.Copy, $"{holder.Id}: Copy");
+                CollectionAssert.AreEqual(new double[] { holder.Id, 9 }, holder.BagCopy.Values, $"{holder.Id}: BagCopy");
+            }
+
+            await transaction.RollbackAsync();
+        }
+
+        // Another tool stored a NaN in row 2: copying it into row 1 raises, and every row still loads.
+#pragma warning disable EF1002 // Literals, never input.
+        await context.Database.ExecuteSqlRawAsync(
+            """UPDATE "Holders" SET "Custom" = float8range(0, 'NaN', '[]'), "Bag" = ARRAY[1, 'NaN']::double precision[] WHERE "Id" = 2""");
+#pragma warning restore EF1002
+        var one = context.Holders.Where(h => h.Id == 1);
+        foreach (var (name, update) in new (string, Func<Task<int>>)[]
+                 {
+                     ("Copy = row 2's Custom", () => one.ExecuteUpdateAsync(s => s.SetProperty(h => h.Copy, h => context.Holders.Where(o => o.Id == 2).Select(o => o.Custom).First()))),
+                     ("BagCopy = row 2's Bag", () => one.ExecuteUpdateAsync(s => s.SetProperty(h => h.BagCopy, h => context.Holders.Where(o => o.Id == 2).Select(o => o.Bag).First())))
+                 })
+        {
+            var raised = await Assert.ThrowsAsync<PostgresException>(update, $"{name}: the statement ran");
+            Assert.AreEqual(PostgresErrorCodes.InvalidTextRepresentation, raised.SqlState, name);
+            StringAssert.Contains(raised.MessageText, "finite numbers only", name);
+        }
+
+        await using var reread = new CustomContext(connectionString);
+        var first = await reread.Holders.AsNoTracking().SingleAsync(h => h.Id == 1);
+        Assert.AreEqual(new Interval(0, 1), first.Copy, "row 1 changed");
+        CollectionAssert.AreEqual(new double[] { 0 }, first.BagCopy.Values, "row 1 changed");
+    }
+
+    public sealed record Interval(double From, double To);
+
+    public sealed class Bag(double[] values)
+    {
+        public double[] Values { get; } = values;
+    }
+
+    public sealed class Holder
+    {
+        public int Id { get; set; }
+
+        public Interval Custom { get; set; } = new(0, 1);
+
+        public Interval Copy { get; set; } = new(0, 1);
+
+        public Bag Bag { get; set; } = new([]);
+
+        public Bag BagCopy { get; set; } = new([]);
+    }
+
+    private sealed class CustomContext(string connectionString) : DbContext
+    {
+        public DbSet<Holder> Holders => Set<Holder>();
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+            => optionsBuilder.UseNpgsql(
+                connectionString,
+                npgsql => npgsql.UseValueRanges().ConfigureDataSource(dataSource => dataSource.EnableUnmappedTypes()));
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.HasPostgresRange("float8range", "double precision");
+            var holders = modelBuilder.Entity<Holder>();
+            holders.ToTable("Holders");
+            holders.Property(h => h.Id).ValueGeneratedNever();
+            foreach (var interval in new Expression<Func<Holder, Interval>>[] { h => h.Custom, h => h.Copy })
+                holders.Property(interval)
+                       .HasConversion(
+                           v => Float64Range.CreateFinite(v.From, v.To),
+                           v => new Interval(((Float64Range.Finite)v).Start, ((Float64Range.Finite)v).End))
+                       .HasColumnType("float8range");
+            foreach (var bag in new Expression<Func<Holder, Bag>>[] { h => h.Bag, h => h.BagCopy })
+                holders.Property(bag)
+                       .HasConversion(v => Float64Set.From(v.Values), v => new Bag(v.Values.ToArray()))
+                       .HasColumnType("double precision[]");
+        }
+    }
+
     /// <summary>A wrapper over a float that does not check its value, as a consumer's may not.</summary>
     public readonly record struct Measure<T>(T Value) : IComparable<Measure<T>>, ISpanParsable<Measure<T>>, ISpanFormattable
         where T : struct, System.Numerics.IFloatingPointIeee754<T>
@@ -663,6 +1174,8 @@ public sealed class FiniteFloatOperandParityTests
             modelBuilder.Entity<DocumentRow>().ComplexProperty(r => r.Doc, doc => doc.ToJson());
         }
     }
+
+    private static string FirstLine(Exception error) => $"{Root(error).GetType().Name}: {Root(error).Message.Split('\n')[0]}";
 
     private static Exception Root(Exception error)
     {

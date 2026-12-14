@@ -1,0 +1,16 @@
+Seed: an arm of a set operation that adds NULL counts as computed, so a property only one type of a TPC hierarchy has, which EF Core fills with NULL AS "Weight" for the others, is tested, and a NaN another tool stored fails the query
+Oracles: FiniteFloatOperandParityTests
+Fails: AStoredValueFromAnyMappedSource_Answers_AndAListTheQueryBuildsIsTested: a property only Dog has
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+@@ -198,7 +198,7 @@ internal static class FiniteFloatSql
+             && Bare(projected) switch
+                {
+                    ColumnExpression inner                       => Stored(inner, seen),
+-                   SqlConstantExpression { Value: null }        => true,
++                   SqlConstantExpression { Value: null }        => false,
+                    SqlConstantExpression { Value: double value } => double.IsFinite(value),
+                    SqlConstantExpression { Value: float value }  => float.IsFinite(value),
+                    _                                            => false

@@ -1,0 +1,16 @@
+Seed: a column of an entity mapped to a table-valued function counts as computed, so a NaN another tool stored fails a query that reads it through the function
+Oracles: FiniteFloatOperandParityTests
+Fails: AStoredValueFromAnyMappedSource_Answers_AndAListTheQueryBuildsIsTested: a table-valued function
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+@@ -181,7 +181,7 @@ internal static class FiniteFloatSql
+                 PgUnnestExpression { Array: var array } unnest
+                     => column.Name == unnest.ColumnName && Bare(array) is ColumnExpression arrayColumn && Stored(arrayColumn, seen),
+                 // An entity mapped to a table-valued function; a built-in one, such as generate_series, is computed.
+-                TableValuedFunctionExpression { StoreFunction: not null } => true,
++                TableValuedFunctionExpression { StoreFunction: not null } => false,
+                 SelectExpression select              => Passes(select, column.Name, seen),
+                 SetOperationBase operation           => Arms(operation).All(arm => Passes(arm, column.Name, seen)),
+                 _                                    => false

@@ -1,0 +1,16 @@
+Seed: a parameter or constant behind a conversion counts as bare, so a float NaN or infinity a compiled query, EF.Parameter or EF.Constant hands to a double range or set keeps the plain real mapping, is never refused, and reaches the operator
+Oracles: FiniteFloatOperandParityTests
+Fails: AParameterOrConstantOfTheOtherFloatType_ThatIsNotFinite_Fails_AndANumberAnswersAsMemoryDoes: compiled (float p) => Score.Contains(p), value NaN: memory throws, the query answered [1,3]
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+@@ -65,7 +65,7 @@ internal static class FiniteFloatSql
+         // the value. One of the other float type reaches it behind a conversion, @p::double precision, where that
+         // mapping sits on the conversion and the parameter keeps the plain one (#851).
+         if (Plain(elementStoreType, typeMappingSource) is not { } plain
+-         || operand is SqlParameterExpression or SqlConstantExpression
++         || Bare(operand) is SqlParameterExpression or SqlConstantExpression
+          || IsDecided(operand))
+             return operand;
+ 
