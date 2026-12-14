@@ -1,0 +1,39 @@
+<Project>
+    <!-- MSBuild imports only the nearest Directory.Build.targets, so this file would hide the root one
+         from the test projects. Import it explicitly. -->
+    <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.targets', '$(MSBuildThisFileDirectory)../'))" />
+
+    <!--
+        Floats the EF test projects to a newer EF Core and Npgsql EF patch than the floor, for one run:
+
+            dotnet test <project> -p:EfFloat=11.0.1 -p:NpgsqlEfFloat=11.0.0
+
+        A consumer of the EF packages resolves the newest patch, while src/ compiles against the floor
+        it ships (Npgsql EF 11.0.0, which resolves EF Core 11.0.0). Direct references in a test project
+        win over the ones it reaches through src/, so the test host loads the newer assemblies while
+        the plugin stays built against the floor: exactly a consumer's situation. #302 came in through
+        that gap on the 10.x line — every floor run was green, and an empty captured list failed on the
+        server on every EF Core patch from 10.0.2 on. CI's newest-patch legs pass both properties
+        (dotnet.yml, #808; #297 on release/10.x).
+
+        Without EfFloat nothing changes, and the floor stays what every other run tests. NpgsqlEfFloat
+        is always set alongside it, because a provider patch can require a newer EF Core than the
+        floor: the pair a run names is the pair it tests. Design is a direct reference of two of these
+        projects and must match EF Core, so it is updated, not added.
+
+        Npgsql's NodaTime plugin is floated only in a project that references this repository's NodaTime
+        EF satellite. Added to the others, it would raise NodaTime itself in a host that has no reason
+        to hold it, and that host would no longer resolve what a consumer of those packages does.
+
+        The condition matches the project name rather than listing projects, so a new EF test project
+        floats with the others. Nothing under src/ sees this file, and the consumer smoke test builds
+        its projects outside the repository.
+    -->
+    <ItemGroup Condition="'$(EfFloat)' != '' and $(MSBuildProjectName.Contains('EFCore'))">
+        <PackageReference Include="Microsoft.EntityFrameworkCore" Version="$(EfFloat)" />
+        <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="$(EfFloat)" />
+        <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="$(NpgsqlEfFloat)" />
+        <PackageReference Include="@(ProjectReference->WithMetadataValue('Filename', 'CodoMetis.ValueRanges.EFCore.PostgreSQL.NodaTime')->'Npgsql.EntityFrameworkCore.PostgreSQL.NodaTime')" Version="$(NpgsqlEfFloat)" />
+        <PackageReference Update="Microsoft.EntityFrameworkCore.Design" Version="$(EfFloat)" />
+    </ItemGroup>
+</Project>
