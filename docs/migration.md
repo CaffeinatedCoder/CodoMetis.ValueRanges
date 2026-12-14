@@ -1145,7 +1145,7 @@ WHERE upper(period) > '9999-12-31' OR (period && '(9999-12-31,)'::daterange AND 
   `YearMonthRange`.** Replace `bookings` and `period` with your table and column.
 - **Check first whether you have such rows.** Run the statement's `WHERE` clause in a
   `SELECT count(*)`. It is the test `ExecuteUpdate` now makes, so it finds every row that holds a
-  date past the last day. It also finds a range bounded at `infinity`, such as
+  date past the last day. In a column it also finds a range bounded at `infinity`, such as
   `[2026-01-01,infinity)`, which doesn't load either while the conversions are off. The statement
   rewrites that one the same way, to `[2026-01-01,)`.
 - **What you get is what memory had, or the open end.** `[10000-01-01,)` becomes `empty`, and
@@ -1162,31 +1162,64 @@ WHERE upper(blocked) > '9999-12-31' OR (blocked && '(9999-12-31,)'::daterange AN
 
 `{[2026-01-01,2026-01-08),[10000-01-01,)}` becomes `{[2026-01-01,2026-01-08)}`, which is what memory had.
 
-A range or range set inside a JSON column was stored the same way. These rewrite the property
-`Period` and the property `Blocked` of the JSON column `doc`:
+A range or range set inside a JSON column was stored the same way. These rewrite the
+`DateRange` property `Period` and the `DateRangeSet` property `Blocked` of the JSON column `doc`, and
+do the same for a `LocalDateRange` and a `LocalDateRangeSet`:
 
 ```sql
 UPDATE bookings
 SET doc = jsonb_set(doc, '{Period}', to_jsonb(((doc #>> '{Period}')::daterange * '(,9999-12-31)'::daterange
     + CASE WHEN (doc #>> '{Period}')::daterange @> '9999-12-31'::date THEN '[9999-12-31,)'::daterange ELSE 'empty' END)::text))
-WHERE upper((doc #>> '{Period}')::daterange) > '9999-12-31'
-   OR ((doc #>> '{Period}')::daterange && '(9999-12-31,)'::daterange AND NOT (doc #>> '{Period}')::daterange @> '9999-12-31'::date);
+WHERE CASE WHEN doc #>> '{Period}' ~ '[0-9]{5}'
+      THEN upper((doc #>> '{Period}')::daterange) > '9999-12-31'
+        OR ((doc #>> '{Period}')::daterange && '(9999-12-31,)'::daterange AND NOT (doc #>> '{Period}')::daterange @> '9999-12-31'::date)
+      ELSE false END;
 ```
 
 ```sql
 UPDATE bookings
 SET doc = jsonb_set(doc, '{Blocked}', to_jsonb(((doc #>> '{Blocked}')::datemultirange * '{(,9999-12-31)}'::datemultirange
     + CASE WHEN (doc #>> '{Blocked}')::datemultirange @> '9999-12-31'::date THEN '{[9999-12-31,)}'::datemultirange ELSE '{}' END)::text))
-WHERE upper((doc #>> '{Blocked}')::datemultirange) > '9999-12-31'
-   OR ((doc #>> '{Blocked}')::datemultirange && '(9999-12-31,)'::daterange AND NOT (doc #>> '{Blocked}')::datemultirange @> '9999-12-31'::date);
+WHERE CASE WHEN doc #>> '{Blocked}' ~ '[0-9]{5}'
+      THEN upper((doc #>> '{Blocked}')::datemultirange) > '9999-12-31'
+        OR ((doc #>> '{Blocked}')::datemultirange && '(9999-12-31,)'::daterange AND NOT (doc #>> '{Blocked}')::datemultirange @> '9999-12-31'::date)
+      ELSE false END;
 ```
 
-- **Run them for every `DateRange`, `LocalDateRange`, `DateRangeSet` and `LocalDateRangeSet` property
-  of every JSON column.** A `YearMonthRange` inside a document is written as months, such as
-  `[2026-01,2026-03]`, which isn't a `daterange`, and no write puts one past the last day. Replace `bookings`,
-  `doc`, `Period` and `Blocked` with your table, column and property. For a nested property, write
-  its path, such as `'{Stay,Period}'`, in every place.
-- **A document without the property, or with `null` there, is left alone.**
+A `YearMonthRange` and a `YearMonthRangeSet` are written into a document as dates too. These rewrite
+the properties `Month` and `Months`:
+
+```sql
+UPDATE bookings
+SET doc = jsonb_set(doc, '{Month}', to_jsonb(((doc #>> '{Month}')::daterange * '(,9999-12-31)'::daterange
+    + CASE WHEN (doc #>> '{Month}')::daterange @> '9999-12-31'::date THEN '[9999-12-31,)'::daterange ELSE 'empty' END)::text))
+WHERE CASE WHEN doc #>> '{Month}' ~ '[0-9]{5}|infinity\)'
+      THEN upper((doc #>> '{Month}')::daterange) > '9999-12-31'
+        OR ((doc #>> '{Month}')::daterange && '(9999-12-31,)'::daterange AND NOT (doc #>> '{Month}')::daterange @> '9999-12-31'::date)
+      ELSE false END;
+```
+
+```sql
+UPDATE bookings
+SET doc = jsonb_set(doc, '{Months}', to_jsonb(((doc #>> '{Months}')::datemultirange * '{(,9999-12-31)}'::datemultirange
+    + CASE WHEN (doc #>> '{Months}')::datemultirange @> '9999-12-31'::date THEN '{[9999-12-31,)}'::datemultirange ELSE '{}' END)::text))
+WHERE CASE WHEN doc #>> '{Months}' ~ '[0-9]{5}|infinity\)'
+      THEN upper((doc #>> '{Months}')::datemultirange) > '9999-12-31'
+        OR ((doc #>> '{Months}')::datemultirange && '(9999-12-31,)'::daterange AND NOT (doc #>> '{Months}')::datemultirange @> '9999-12-31'::date)
+      ELSE false END;
+```
+
+- **Run them for every date range and range set property of every JSON column.** Replace `bookings`,
+  `doc` and the property with your table, column and property. For a nested property, write its path,
+  such as `'{Stay,Period}'`, in every place.
+- **A document that loads is left alone.** The statements look at the document's text before they
+  read it as a range. The library writes an inclusive last day as `[2026-01-01,9999-12-31]`, which
+  PostgreSQL reads as ending on 10000-01-01, and while the conversions are on it writes the last day
+  as `infinity`. Both load. Only PostgreSQL writes a year of five digits into a document. A month
+  range that ends at `infinity)` doesn't load either, so the month statements take that too.
+- **A document without the property, or with `null` there, is left alone,** and so is one that holds
+  a year before 1, such as `[9999-01-01 BC,2026-01-01]` for `LocalDate.MinIsoValue`, which PostgreSQL
+  can't read as a date.
 
 ### Check `ExecuteUpdate` setters that can write `null` into a range inside a JSON column
 
