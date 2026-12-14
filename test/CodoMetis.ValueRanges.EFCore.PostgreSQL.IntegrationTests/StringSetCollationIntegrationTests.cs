@@ -224,7 +224,26 @@ public sealed class StringSetCollationIntegrationTests
                            "Unnest(OwnerNames).Any(Contains)");
             StringAssert.Contains(context.Rows.Where(r => context.Unnest(r.OwnerNames).Any(n => n.Value == "a")).ToQueryString(),
                                   """FROM unnest(r."OwnerNames") AS u""", "the mapped unnest is PostgreSQL's");
+
+            // The same filter decides an ExecuteDelete and an ExecuteUpdate, on the table, a table joined to it and a
+            // subquery joined to it (#849's statement forms).
+            foreach (var (form, rows) in new (string, IQueryable<FunctionRow>)[]
+                     {
+                         ("the table", context.Rows.Where(r => context.NamesOf(r.Owner).Any(n => r.Members.Contains(n.Name)))),
+                         ("a table joined to it", context.Rows.Join(context.Rows, r => r.Id, s => s.Id, (r, s) => new { R = r, S = s })
+                                                         .Where(x => context.NamesOf(x.S.Owner).Any(n => x.S.Members.Contains(n.Name)))
+                                                         .Select(x => x.R)),
+                         ("a subquery joined to it", context.Rows.Join(context.Rows.Where(s => context.NamesOf(s.Owner).Any(n => s.Members.Contains(n.Name))),
+                                                                       r => r.Id, s => s.Id, (r, s) => r))
+                     })
+            {
+                await Rejected(() => rows.ExecuteDeleteAsync(), $"ExecuteDelete from {form}");
+                await Rejected(() => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Owner, "z")), $"ExecuteUpdate from {form}");
+            }
         }
+
+        await using (var reread = new FunctionsContext(connectionString))
+            Assert.AreEqual("a", (await reread.Rows.SingleAsync()).Owner, "each statement was rejected, so the row is there and unchanged");
 
         await using var connection = new NpgsqlConnection(connectionString);
         NpgsqlConnection.ClearPool(connection);
