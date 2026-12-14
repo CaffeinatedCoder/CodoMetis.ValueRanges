@@ -1023,7 +1023,11 @@ public sealed class FiniteFloatOperandParityTests
         {
             await seed.Database.EnsureCreatedAsync();
             for (var id = 1; id <= 3; id++)
-                seed.Holders.Add(new Holder { Id = id, Custom = new Interval(id, id + 1), Copy = new Interval(0, 1), Bag = new Bag([id, 9]), BagCopy = new Bag([0]) });
+                seed.Holders.Add(new Holder
+                {
+                    Id = id, Custom = new Interval(id, id + 1), Copy = new Interval(0, 1), Bag = new Bag([id, 9]), BagCopy = new Bag([0]),
+                    Npg = new Interval(id, id + 1), NpgCopy = new Interval(0, 1)
+                });
             await seed.SaveChangesAsync();
         }
 
@@ -1044,7 +1048,7 @@ public sealed class FiniteFloatOperandParityTests
         // Another tool stored a NaN in row 2: copying it into row 1 raises, and every row still loads.
 #pragma warning disable EF1002 // Literals, never input.
         await context.Database.ExecuteSqlRawAsync(
-            """UPDATE "Holders" SET "Custom" = float8range(0, 'NaN', '[]'), "Bag" = ARRAY[1, 'NaN']::double precision[] WHERE "Id" = 2""");
+            """UPDATE "Holders" SET "Custom" = float8range(0, 'NaN', '[]'), "Bag" = ARRAY[1, 'NaN']::double precision[], "Npg" = float8range(0, 'NaN', '[]') WHERE "Id" = 2""");
 #pragma warning restore EF1002
         var one = context.Holders.Where(h => h.Id == 1);
         foreach (var (name, update) in new (string, Func<Task<int>>)[]
@@ -1058,10 +1062,17 @@ public sealed class FiniteFloatOperandParityTests
             StringAssert.Contains(raised.MessageText, "finite numbers only", name);
         }
 
+        // A type converted straight to Npgsql's NpgsqlRange<double> never passes through a Float64Range and loads a
+        // NaN: its copy is written, as before #867, and the row loads (#883).
+        Assert.AreEqual(1, await one.ExecuteUpdateAsync(s => s.SetProperty(h => h.NpgCopy, h => context.Holders.Where(o => o.Id == 2).Select(o => o.Npg).First())),
+                        "NpgCopy = row 2's Npg");
+
         await using var reread = new CustomContext(connectionString);
         var first = await reread.Holders.AsNoTracking().SingleAsync(h => h.Id == 1);
         Assert.AreEqual(new Interval(0, 1), first.Copy, "row 1 changed");
         CollectionAssert.AreEqual(new double[] { 0 }, first.BagCopy.Values, "row 1 changed");
+        Assert.AreEqual(0, first.NpgCopy.From, "NpgCopy");
+        Assert.IsTrue(double.IsNaN(first.NpgCopy.To), $"NpgCopy holds {first.NpgCopy}");
     }
 
     public sealed record Interval(double From, double To);
@@ -1082,6 +1093,11 @@ public sealed class FiniteFloatOperandParityTests
         public Bag Bag { get; set; } = new([]);
 
         public Bag BagCopy { get; set; } = new([]);
+
+        /// <summary>Converted to Npgsql's <c>NpgsqlRange&lt;double&gt;</c>, not to a <c>Float64Range</c>.</summary>
+        public Interval Npg { get; set; } = new(0, 1);
+
+        public Interval NpgCopy { get; set; } = new(0, 1);
     }
 
     private sealed class CustomContext(string connectionString) : DbContext
@@ -1109,6 +1125,12 @@ public sealed class FiniteFloatOperandParityTests
                 holders.Property(bag)
                        .HasConversion(v => Float64Set.From(v.Values), v => new Bag(v.Values.ToArray()))
                        .HasColumnType("double precision[]");
+            foreach (var npg in new Expression<Func<Holder, Interval>>[] { h => h.Npg, h => h.NpgCopy })
+                holders.Property(npg)
+                       .HasConversion(
+                           v => new NpgsqlTypes.NpgsqlRange<double>(v.From, true, v.To, false),
+                           v => new Interval(v.LowerBound, v.UpperBound))
+                       .HasColumnType("float8range");
         }
     }
 
