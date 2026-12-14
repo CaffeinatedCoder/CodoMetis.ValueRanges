@@ -1,8 +1,10 @@
+using System.Globalization;
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.EntityFrameworkCore.Query.SqlExpressions;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 
@@ -82,17 +84,71 @@ internal static class JsonDocumentCopy
     private static string Quoted(string key) => "\"" + key.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("'", "''") + "\"";
 
     /// <summary>
-    /// <c>jsonb_path_exists(value, '&lt;path&gt; ? (@ like_regex "&lt;pattern&gt;" flag "i")')</c>: whether a string at
-    /// <paramref name="path"/> matches <paramref name="pattern"/>.
+    /// <paramref name="value"/>, which a setter writes at <paramref name="keys"/> of the JSON column
+    /// <paramref name="target"/>, raising where a property the target's model holds there has text that matches its
+    /// pattern; <see langword="null"/> where the target holds no such property there.
     /// </summary>
-    public static SqlExpression Matches(SqlExpression value, string path, string pattern)
-        => new SqlFunctionExpression(
-            "jsonb_path_exists",
-            [value, new SqlFragmentExpression($"'{path} ? (@ like_regex \"{pattern.Replace("\\", "\\\\")}\" flag \"i\")'::jsonpath", typeof(string), null)],
-            nullable: true, argumentsPropagateNullability: [true, false], typeof(bool), null);
+    /// <remarks>
+    /// <para>
+    /// One <c>WHEN</c> per property: <c>jsonb_path_exists(value, '&lt;path&gt; ? (@ like_regex "&lt;pattern&gt;" flag
+    /// "i")')</c>. Its result names the property's own type and quotes the first element that matched, never the
+    /// document, which may hold anything (#920): <paramref name="raise"/> turns <c>'&lt;Type&gt; &lt;refusal&gt;' ||
+    /// element</c> into a cast that fails with it.
+    /// </para>
+    /// <para>
+    /// The value is looked at as <c>jsonb</c>, because <c>jsonb_path_exists</c> takes nothing else: a column declared
+    /// <c>json</c> is cast, and the branch that raises is <c>to_json</c> there, so both branches of the <c>CASE</c> are
+    /// the value's own type. Npgsql maps a JSON column as one of the two; any other store type is refused, as one this
+    /// test cannot be written for, rather than written untested.
+    /// </para>
+    /// </remarks>
+    public static SqlExpression? Refused(
+        ColumnExpression target,
+        IReadOnlyList<string> keys,
+        SqlExpression value,
+        Func<Type, string?> pattern,
+        string refusal,
+        Func<SqlExpression, SqlExpression> raise)
+    {
+        var paths = Paths(target, keys, type => pattern(type) is not null);
+        if (paths.Count == 0) return null;
 
-    /// <summary><paramref name="tests"/> joined with OR, or <see langword="null"/> where there is none.</summary>
-    public static SqlExpression? Any(IEnumerable<SqlExpression> tests)
-        => tests.Aggregate<SqlExpression, SqlExpression?>(
-            null, (all, test) => all is null ? test : new SqlBinaryExpression(ExpressionType.OrElse, all, test, typeof(bool), null));
+        var (document, serialize) = value.TypeMapping?.StoreType switch
+        {
+            "jsonb" => (value, "to_jsonb"),
+            "json"  => ((SqlExpression)new SqlUnaryExpression(ExpressionType.Convert, value, typeof(string), Jsonb), "to_json"),
+            var other => throw new InvalidOperationException(string.Create(
+                CultureInfo.InvariantCulture,
+                $"ExecuteUpdate copies a JSON document into '{target.Name}' as '{other ?? "(no store type)"}', which CodoMetis.ValueRanges cannot test for the ranges and sets it holds. Declare the column jsonb or json."))
+        };
+
+        var clauses = paths.Select(found =>
+        {
+            var filter  = Filter(found.Path, pattern(found.Property.ClrType)!);
+            var element = new SqlFunctionExpression(
+                "jsonb_extract_path_text",
+                [
+                    new SqlFunctionExpression("jsonb_path_query_first", [document, filter], nullable: true, argumentsPropagateNullability: [true, false], typeof(string), null),
+                    new SqlFragmentExpression("VARIADIC '{}'::text[]", typeof(string), null)
+                ],
+                nullable: true, argumentsPropagateNullability: [true, false], typeof(string), null);
+            var message = new SqlFunctionExpression(
+                "concat",
+                [new SqlFragmentExpression(Literal($"{found.Property.ClrType.Name} {refusal}"), typeof(string), null), element],
+                nullable: false, argumentsPropagateNullability: [false, false], typeof(string), null);
+            return new CaseWhenClause(
+                new SqlFunctionExpression("jsonb_path_exists", [document, filter], nullable: true, argumentsPropagateNullability: [true, false], typeof(bool), null),
+                new SqlFunctionExpression(serialize, [raise(message)], nullable: true, argumentsPropagateNullability: [true], value.Type, value.TypeMapping));
+        }).ToList();
+        return new CaseExpression(clauses, value);
+    }
+
+    private static readonly StringTypeMapping Jsonb = new("jsonb", null);
+
+    /// <summary><c>'&lt;path&gt; ? (@ like_regex "&lt;pattern&gt;" flag "i")'::jsonpath</c>.</summary>
+    private static SqlFragmentExpression Filter(string path, string pattern)
+        => new($"'{path} ? (@ like_regex \"{pattern.Replace("\\", "\\\\")}\" flag \"i\")'::jsonpath", typeof(string), null);
+
+    /// <summary><paramref name="text"/> as a SQL string literal.</summary>
+    private static string Literal(string text) => "'" + text.Replace("'", "''") + "'";
 }

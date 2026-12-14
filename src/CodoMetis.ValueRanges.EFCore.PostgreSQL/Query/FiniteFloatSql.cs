@@ -289,14 +289,32 @@ internal static class FiniteFloatSql
 
         var serialized = new Serialized(sql, typeMappingSource);
         var setters = update.ColumnValueSetters
-                            .Select(setter => setter.Value is { } value
-                                                  ? setter with { Value = value is ColumnExpression && Documented(setter.Column, [], value, sql, typeMappingSource) is { } document
-                                                                              ? document
-                                                                              : Written((SqlExpression)serialized.Visit(value), sql, typeMappingSource) }
+                            .Select(setter => setter.Value is { } value && (SqlExpression)serialized.Visit(value) is var visited
+                                                  ? setter with { Value = Whole(setter.Column, value, visited, sql, typeMappingSource) ?? Written(visited, sql, typeMappingSource) }
                                                   : setter)
                             .ToList();
         return setters.SequenceEqual(update.ColumnValueSetters) ? update : update.Update(update.SelectExpression, setters);
     }
+
+    /// <summary>
+    /// The value a setter writes into a whole JSON column, tested by <see cref="Documented"/> where the column holds a
+    /// float range, range set or set (#920); <see langword="null"/> for a value written otherwise.
+    /// </summary>
+    /// <remarks>
+    /// By what the value cannot hold, not by the shape it has: another row's column (<c>r.Doc = o.Doc</c>), a part of
+    /// another JSON column (<c>r.Doc = o.Outer.Inner</c>, which EF Core writes as <c>o."Outer" -&gt; 'Inner'</c>) and
+    /// anything EF Core may write there later are tested. Left out are a parameter or a constant, a document EF Core
+    /// serialized from memory, where the library's types hold finite numbers only, and EF Core's <c>jsonb_set</c> of
+    /// the column's own parts, whose copied parts <see cref="Serialized"/> tests one by one.
+    /// </remarks>
+    private static SqlExpression? Whole(
+        ColumnExpression target, SqlExpression value, SqlExpression visited, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
+        => value switch
+        {
+            SqlParameterExpression or SqlConstantExpression => null,
+            SqlFunctionExpression { Name: "jsonb_set" }     => null,
+            _                                               => Documented(target, [], visited, sql, typeMappingSource)
+        };
 
     /// <summary>
     /// Tests the float range, range set or set a setter serializes into a JSON document, <c>to_jsonb(value)</c>, as
@@ -329,24 +347,17 @@ internal static class FiniteFloatSql
     /// o.Doc</c> or <c>r.Doc.Items = o.Doc.Items</c> (#920): every float range, range set and set it holds is looked
     /// at by its JSON path, and a <c>NaN</c> or an infinity another tool stored in one raises, as a copy of the property
     /// alone does (#880). The text test is the guide's for a range set; the value is written as it is when it passes.
+    /// The message names the property's type and quotes the element, as that copy's does.
     /// </summary>
     private static SqlExpression? Documented(
         ColumnExpression target, IReadOnlyList<string> keys, SqlExpression value, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
     {
-        if (value.TypeMapping?.StoreType is not ("jsonb" or "json") || value is CaseExpression) return null;
-
-        var paths = JsonDocumentCopy.Paths(target, keys, type => FloatFamily(type, typeMappingSource));
-        if (JsonDocumentCopy.Any(paths.Select(found => JsonDocumentCopy.Matches(value, found.Path, "(nan|inf)"))) is not { } holdsOne) return null;
-
-        var text    = typeMappingSource.FindMapping(typeof(string), "text")!;
-        var plain   = Plain("double precision", typeMappingSource)!;
-        var message = sql.Function(
-            "concat", [sql.Constant($"{paths[0].Property.ClrType.Name} holds finite numbers only; ExecuteUpdate would store ", text), value],
-            nullable: false, argumentsPropagateNullability: [false, false], typeof(string), text);
-        var raise = sql.Function(
-            "to_jsonb", [new SqlUnaryExpression(ExpressionType.Convert, message, typeof(double), plain)],
-            nullable: true, argumentsPropagateNullability: [true], value.Type, value.TypeMapping);
-        return new CaseExpression([new CaseWhenClause(holdsOne, raise)], value);
+        var plain = Plain("double precision", typeMappingSource)!;
+        return JsonDocumentCopy.Refused(
+            target, keys, value,
+            type => FloatFamily(type, typeMappingSource) ? "(nan|inf)" : null,
+            "holds finite numbers only; ExecuteUpdate would store ",
+            message => new SqlUnaryExpression(ExpressionType.Convert, message, typeof(double), plain));
     }
 
     /// <summary>Whether <paramref name="type"/> is a float range, range set or set.</summary>

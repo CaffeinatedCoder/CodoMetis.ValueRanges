@@ -20,7 +20,7 @@ namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTe
 /// unbounded save and load: they are the way out the message names.
 /// </remarks>
 [TestClass]
-public sealed class LastDateRefusalTests
+public sealed partial class LastDateRefusalTests
 {
     private static readonly DateOnly  Start      = new(2026, 1, 1);
     private static readonly LocalDate NodaStart  = new(2026, 1, 1);
