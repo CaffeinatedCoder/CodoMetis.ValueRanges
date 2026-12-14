@@ -1,0 +1,16 @@
+Seed: a computed operand is called a number by its store type name, so a double declared float, float(53) or as a domain over double precision, whose name Npgsql keeps, is left untested and a NaN another tool stored answers where memory throws
+Oracles: FiniteFloatOperandParityTests
+Fails: AValueStoredThroughAConverter_IsTestedByItsStoreType: Score.Contains(AsFloat + 0), float: ran
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+@@ -245,7 +245,7 @@ internal static class FiniteFloatSql
+         var held = mapping.Converter?.ProviderClrType ?? mapping.ClrType;
+         held = Nullable.GetUnderlyingType(held) ?? held;
+         if (held == typeof(string)) return Kind.Text;
+-        return Numbers.Contains(held) ? Kind.Number : Kind.Other;
++        return mapping.StoreType is "double precision" or "real" or "numeric" ? Kind.Number : Kind.Other;
+     }
+ 
+     private static readonly HashSet<Type> Numbers =

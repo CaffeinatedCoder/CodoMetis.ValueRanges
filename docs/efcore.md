@@ -1013,7 +1013,8 @@ Good to know:
   set column is tested as a whole before it is stored, also when it comes from a column that another
   tool wrote. If it holds a `NaN` or an infinity, the statement fails (`PostgresException`, `22P02`)
   and no row changes. The same goes for a float range or range set
-  you write into a property of a JSON column.
+  you write into a property of a JSON column. A range or set that a value converter stores as text
+  isn't a float range in the database, so it is written as it is.
 - **`Float32Range` works the same way over `float4range`.** Create it with
   `HasPostgresRange("float4range", "real")`. There is no `subtype_diff` to leave out: `float4mi`
   returns `real`, and PostgreSQL accepts only a function that returns `double precision`.

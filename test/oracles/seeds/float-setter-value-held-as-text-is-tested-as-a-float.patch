@@ -1,0 +1,15 @@
+Seed: a value ExecuteUpdate writes is tested by its CLR type alone, so a float range or set a value converter stores as text gets lower, upper or && applied to text, and copying finite data fails with 42883
+Oracles: FiniteFloatOperandParityTests
+Fails: AValueStoredThroughAConverter_IsTestedByItsStoreType: 42883: function abs(text) does not exist
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+@@ -261,7 +261,6 @@ internal static class FiniteFloatSql
+         // SQL. A property with a value converter to text holds text there, which lower, upper and && do not take (#850).
+         SqlExpression? holdsOne = null;
+         if (RangeTypeRegistry.TryGetByClrType(value.Type, out var ranges, out var isSet)
+-         && HeldAs(value, isSet ? ranges.MultirangeStoreType : ranges.RangeStoreType)
+          && Plain(ranges.ElementStoreType, typeMappingSource) is { } bound)
+         {
+             // A range: both bounds; lower and upper are NULL for an absent side and for the empty range. A range

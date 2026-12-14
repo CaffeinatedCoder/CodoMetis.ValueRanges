@@ -1746,6 +1746,22 @@
     ]
   },
   {
+    "id": "E99-float-value-stored-through-a-converter-is-tested-by-its-store-type",
+    "source": "docs/efcore.md#float64range-and-the-custom-float8range-type",
+    "quote": "A range or set that a value converter stores as text isn't a float range in the database, so it is written as it is.",
+    "claim": "ExecuteUpdate copying a Float64Range or Float64Set held as text through a value converter, and a conditional of a parameter and such a column, runs and writes what memory writes; a Float64Range held as float8range through a converter of its own is tested and raises 22P02 'finite numbers only' on a stored NaN; a double element held as text or as numeric through a converter, chosen by a conditional, answers as memory over finite data and raises 22P02 on a stored NaN, the text one cast to double precision first; a double declared float, float(53) or as a domain over double precision, alone behind arithmetic or as the first branch of a conditional, raises 22P02 on a stored NaN as SELECT and ExecuteDelete; with Npgsql.DisableDateTimeInfinityConversions set a DateRange or DateRangeSet held as text is copied as it is and a DateRange held as daterange through a converter raises 'cannot reach past the last day' for a stored range past the last day.",
+    "oracle": "claim",
+    "surfaces": [
+      "Float64Range.CreateFinite",
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "FiniteFloatOperandParityTests",
+      "LastDateRefusalTests",
+      "StatementGuardParityTests"
+    ]
+  },
+  {
     "id": "E99-immutable-array-any-all-ranges",
     "source": "docs/efcore.md#match-a-column-against-a-list-of-ranges",
     "quote": "**On an `ImmutableArray<T>`, write `wanted.AsEnumerable().Any(…)`.** `ImmutableArray<T>` has its own `Any` and `All`, which EF Core doesn't translate for any element type. Calling them with a condition throws (`InvalidOperationException`, \"could not be translated\"). With `AsEnumerable()` the query runs as SQL. `Contains` and `Count` need nothing.",
