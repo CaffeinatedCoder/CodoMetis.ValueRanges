@@ -86,5 +86,12 @@
     "row": "| v = a range parameter | [LastDay] | refused by the server | over RangeCustom",
     "family": "a consumer's type a converter stores as a DateRange is refused by the server (22P02), where the guide promises InvalidOperationException before the statement runs",
     "issue": "#910"
+  },
+  {
+    "oracle": "SqlGuardGridTests",
+    "row": "| refused | over Doc.OwnerTyped (a JSON property typed text COLLATE case-insensitive) |",
+    "family": "a single JSON property typed with a collation is refused through a list or set operation, though PostgreSQL reads it with ->> under none",
+    "issue": "#924",
+    "method": "EveryFilterCell_AnswersAsMemoryDoes_OrRefuses"
   }
 ]

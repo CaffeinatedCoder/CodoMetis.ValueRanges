@@ -361,7 +361,7 @@ and hold each cell to memory:
 | Statement | `SELECT`, an `ExecuteUpdate` filter, an `ExecuteDelete`, an `ExecuteUpdate` setter | |
 | Form | on the table, joined to a table, inside a joined subquery; a setter from its own row, a joined row, a joined subquery's row | |
 | Value source | a column; a `CASE`; a parameter and a constant, bare, of the other float type and, for the last day, behind a `CASE`; a captured list; a list the query builds; an array column's element, elements and slice; a scalar subquery; a set operation with a `NULL`, a finite constant and a computed arm; a TPC type's own column; a one-column, a several-column and an entity table-valued function; a navigation with a query filter; `EF.Functions.Collate` | `SqlGuardGridTests.Axes.cs` |
-| Column mapping | the family's own store type; converters to text, to `numeric` and from a consumer's type; the aliases `float`, `float(53)` and `float4`; domains; a JSON property; collations | `SqlGuardGridTests.Model.cs`, one column per mapping on every row source |
+| Column mapping | the family's own store type; converters to text, to `numeric` and from a consumer's type; the aliases `float`, `float(53)` and `float4`; domains; a JSON property; collations, a column type that declares one (`text COLLATE …`, on a column and on a JSON property) | `SqlGuardGridTests.Model.cs`, one column per mapping on every row source |
 | Data | numbers only, and what another tool stored (`NaN`, `-Infinity`, a range past the last day), with a `NaN` parameter | |
 
 The product is cheap, about 23,000 statements in under 20 seconds, so it is taken in full rather than as a

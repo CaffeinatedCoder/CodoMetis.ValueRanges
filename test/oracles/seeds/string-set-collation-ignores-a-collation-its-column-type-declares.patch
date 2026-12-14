@@ -1,5 +1,5 @@
 Seed: the string set collation guard reads a column's collation from the model's UseCollation and a table-valued function's arguments only, not from a COLLATE its column type declares, so a string set compared with a JSON element read through jsonb_to_recordset(…) AS ("Typed" text COLLATE "ci") runs under that collation (#905)
-Oracles: StringSetCollationTests
+Oracles: StringSetCollationTests, SqlGuardGridTests
 Fails: AnElementReadFromAJsonColumnList_TakesTheCollationItsColumnTypeDeclares (Contains: no exception)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs

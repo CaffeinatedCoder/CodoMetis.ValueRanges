@@ -342,6 +342,12 @@ public sealed partial class SqlGuardGridTests
             _ => mapping?.Path switch
             {
                 nameof(GridValues.OwnerCi)     => Collated.Refused,
+                // "A collation the column type declares, HasColumnType("text COLLATE \"ci\""), counts as the column's, also
+                // for a property inside a JSON column, which PostgreSQL reads under it" (#905). PostgreSQL reads a property of a
+                // JSON collection through jsonb_to_recordset's column list, under the type; a single JSON property is read with
+                // ->>, as text under no collation, so it compares as memory does.
+                nameof(GridValues.OwnerTyped) => Collated.Refused,
+                "Doc.OwnerTyped"              => Collated.Exactly,
                 nameof(GridValues.OwnerDomain) => Collated.Unchecked,
                 _                              => Collated.Exactly
             }

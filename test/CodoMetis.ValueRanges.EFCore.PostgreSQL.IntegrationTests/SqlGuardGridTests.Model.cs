@@ -39,7 +39,9 @@ public sealed partial class SqlGuardGridTests
         new("text, a case-insensitive collation", typeof(string), nameof(GridValues.OwnerCi)),
         new("text, the collation C", typeof(string), nameof(GridValues.OwnerC)),
         new("a case-insensitive domain over text", typeof(string), nameof(GridValues.OwnerDomain)),
-        new("a JSON property", typeof(string), "Doc.Owner", Json: true)
+        new("text COLLATE case-insensitive as its column type", typeof(string), nameof(GridValues.OwnerTyped)),
+        new("a JSON property", typeof(string), "Doc.Owner", Json: true),
+        new("a JSON property typed text COLLATE case-insensitive", typeof(string), "Doc.OwnerTyped", Json: true)
     ];
 
     /// <summary>A mapping of a value: its CLR type and the property path that holds it.</summary>
@@ -87,6 +89,8 @@ public sealed partial class SqlGuardGridTests
         public string OwnerC { get; set; } = "";
 
         public string OwnerDomain { get; set; } = "";
+
+        public string OwnerTyped { get; set; } = "";
     }
 
     /// <summary>The table every statement of the grid reads, updates and deletes.</summary>
@@ -150,6 +154,9 @@ public sealed partial class SqlGuardGridTests
     }
 
     /// <summary>A JSON column of the table and of the navigation's rows.</summary>
+    /// <summary>A column type that declares a case-insensitive collation, which counts as the column's (#905).</summary>
+    internal const string CaseInsensitiveText = "text COLLATE \"grid_case_insensitive\"";
+
     public sealed class GridDoc
     {
         public double Own { get; set; }
@@ -157,6 +164,8 @@ public sealed partial class SqlGuardGridTests
         public float Small { get; set; }
 
         public string Owner { get; set; } = "";
+
+        public string OwnerTyped { get; set; } = "";
 
         public Float64Range Range { get; set; } = Float64Range.Empty;
 
@@ -220,6 +229,8 @@ public sealed partial class SqlGuardGridTests
         public string OwnerC { get; set; } = "";
 
         public string OwnerDomain { get; set; } = "";
+
+        public string OwnerTyped { get; set; } = "";
     }
 
     public sealed class GridCat : GridAnimal
@@ -318,7 +329,7 @@ public sealed partial class SqlGuardGridTests
             var rows = modelBuilder.Entity<GridRow>();
             rows.ToTable("GridRows");
             rows.Property(r => r.Id).ValueGeneratedNever();
-            rows.ComplexProperty(r => r.Doc, doc => doc.ToJson());
+            rows.ComplexProperty(r => r.Doc, doc => { doc.ToJson(); doc.Property(d => d.OwnerTyped).HasColumnType(CaseInsensitiveText); });
             rows.HasMany(r => r.Children).WithOne().HasForeignKey(c => c.GridRowId);
             rows.Property(r => r.RangeText).HasConversion(v => v.ToString(), v => Float64Range.Parse(v, null));
             rows.Property(r => r.RangeSame).HasConversion(v => v, v => v).HasColumnType("float8range");
@@ -334,7 +345,7 @@ public sealed partial class SqlGuardGridTests
             children.ToTable("GridChildren");
             children.Property(c => c.Id).ValueGeneratedNever();
             children.HasQueryFilter(c => !c.Hidden);
-            children.ComplexProperty(c => c.Doc, doc => doc.ToJson());
+            children.ComplexProperty(c => c.Doc, doc => { doc.ToJson(); doc.Property(d => d.OwnerTyped).HasColumnType(CaseInsensitiveText); });
             Values(children);
 
             modelBuilder.Entity<GridAnimal>().UseTpcMappingStrategy().Property(a => a.Id).ValueGeneratedNever();
@@ -382,6 +393,7 @@ public sealed partial class SqlGuardGridTests
             entity.Property<string>(nameof(GridValues.OwnerCi)).UseCollation("grid_case_insensitive");
             entity.Property<string>(nameof(GridValues.OwnerC)).UseCollation("C");
             entity.Property<string>(nameof(GridValues.OwnerDomain)).HasColumnType("grid_ci_text");
+            entity.Property<string>(nameof(GridValues.OwnerTyped)).HasColumnType(CaseInsensitiveText);
         }
     }
 
@@ -455,7 +467,7 @@ public sealed partial class SqlGuardGridTests
             SetOwn        = Float64Set.From([id, 7.0]),
             SetText       = Float64Set.From([id, 7.0]),
             SetCustom     = new Bag([id, 7.0]),
-            Doc           = new GridDoc { Own = x, Small = (float)x, Owner = OwnerOf(id), Range = Float64Range.CreateFinite(id, id + 1, true, true), Set = Float64Set.From([id, 7.0]), Tags = TagsOf(id) },
+            Doc           = new GridDoc { Own = x, Small = (float)x, Owner = OwnerOf(id), OwnerTyped = OwnerOf(id), Range = Float64Range.CreateFinite(id, id + 1, true, true), Set = Float64Set.From([id, 7.0]), Tags = TagsOf(id) },
             Arr           = [x],
             SmallArr      = [(float)x]
         };
@@ -468,7 +480,7 @@ public sealed partial class SqlGuardGridTests
         (values.Own, values.AsText, values.AsNumeric, values.AsFloat, values.AsFloat53, values.AsDomain) = (x, x, x, x, x, x);
         (values.Small, values.SmallText, values.SmallNumeric, values.SmallFloat4, values.SmallDomain) = ((float)x, (float)x, (float)x, (float)x, (float)x);
         (values.Level, values.LevelText, values.Light) = (new Measure64(x), new Measure64(x), new Measure32((float)x));
-        (values.Owner, values.OwnerCi, values.OwnerC, values.OwnerDomain) = (OwnerOf(id), OwnerOf(id), OwnerOf(id), OwnerOf(id));
+        (values.Owner, values.OwnerCi, values.OwnerC, values.OwnerDomain, values.OwnerTyped) = (OwnerOf(id), OwnerOf(id), OwnerOf(id), OwnerOf(id), OwnerOf(id));
         return values;
     }
 
@@ -500,8 +512,8 @@ public sealed partial class SqlGuardGridTests
         {
             row.Children =
             [
-                Fill(new GridChild { Id = row.Id, Doc = new GridDoc { Own = row.Own, Small = row.Small, Owner = row.Owner } }, row.Id, row.Own),
-                Fill(new GridChild { Id = 100 + row.Id, Hidden = true, Doc = new GridDoc { Own = -99, Small = -99, Owner = "hidden" } }, 100 + row.Id, -99)
+                Fill(new GridChild { Id = row.Id, Doc = new GridDoc { Own = row.Own, Small = row.Small, Owner = row.Owner, OwnerTyped = row.Owner } }, row.Id, row.Own),
+                Fill(new GridChild { Id = 100 + row.Id, Hidden = true, Doc = new GridDoc { Own = -99, Small = -99, Owner = "hidden", OwnerTyped = "hidden" } }, 100 + row.Id, -99)
             ];
             seed.Rows.Add(row);
             seed.Animals.Add(Fill(new GridDogValues(), row.Id, row.Own).To(new GridDog { Id = row.Id }));
@@ -521,9 +533,9 @@ public sealed partial class SqlGuardGridTests
                     "Id" integer, "Own" double precision, "AsText" text, "AsNumeric" numeric, "AsFloat" float, "AsFloat53" float(53),
                     "AsDomain" grid_float8, "Small" real, "SmallText" text, "SmallNumeric" numeric, "SmallFloat4" float4,
                     "SmallDomain" grid_float4, "Level" double precision, "LevelText" text, "Light" real,
-                    "Owner" text, "OwnerCi" text, "OwnerC" text, "OwnerDomain" grid_ci_text) LANGUAGE sql STABLE
+                    "Owner" text, "OwnerCi" text, "OwnerC" text, "OwnerDomain" grid_ci_text, "OwnerTyped" text) LANGUAGE sql STABLE
                 AS $$ SELECT "Id", "Own", "AsText", "AsNumeric", "AsFloat", "AsFloat53", "AsDomain", "Small", "SmallText", "SmallNumeric",
-                             "SmallFloat4", "SmallDomain", "Level", "LevelText", "Light", "Owner", "OwnerCi", "OwnerC", "OwnerDomain"
+                             "SmallFloat4", "SmallDomain", "Level", "LevelText", "Light", "Owner", "OwnerCi", "OwnerC", "OwnerDomain", "OwnerTyped"
                       FROM "GridRows" WHERE "Id" = id $$;
             CREATE FUNCTION grid_readings_of(id integer) RETURNS SETOF "GridReadings" LANGUAGE sql STABLE
                 AS $$ SELECT * FROM "GridReadings" WHERE "Id" = id $$;
@@ -582,7 +594,7 @@ public sealed partial class SqlGuardGridTests
             (dog.Own, dog.AsText, dog.AsNumeric, dog.AsFloat, dog.AsFloat53, dog.AsDomain) = (Own, AsText, AsNumeric, AsFloat, AsFloat53, AsDomain);
             (dog.Small, dog.SmallText, dog.SmallNumeric, dog.SmallFloat4, dog.SmallDomain) = (Small, SmallText, SmallNumeric, SmallFloat4, SmallDomain);
             (dog.Level, dog.LevelText, dog.Light) = (Level, LevelText, Light);
-            (dog.Owner, dog.OwnerCi, dog.OwnerC, dog.OwnerDomain) = (Owner, OwnerCi, OwnerC, OwnerDomain);
+            (dog.Owner, dog.OwnerCi, dog.OwnerC, dog.OwnerDomain, dog.OwnerTyped) = (Owner, OwnerCi, OwnerC, OwnerDomain, OwnerTyped);
             return dog;
         }
     }
