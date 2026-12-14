@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.Reflection;
+using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using NodaTime;
 using Npgsql;
@@ -40,7 +43,7 @@ public sealed class LastDateRefusalTests
     private const int RefusedAtSaveChanges   = 62_700; // last_date, never written
     private const int InExecuteUpdate        = 63_700; // last_date
     private const int InsideAJsonColumn      = 64_700; // last_date_json
-    private const int InAnUnmodifiedProperty = 66_700; // last_date; 65_701 and 65_702 are fixed ids there
+    private const int InAnUnmodifiedProperty = 66_700; // last_date; 65_699 (last_date_complex), 65_701, 65_702 and 65_703 (last_date_json) are taken
 
     private static readonly List<string> RefusedNames = [.. Refused().Select(r => (string)r[0])];
 
@@ -52,18 +55,41 @@ public sealed class LastDateRefusalTests
 
     /// <summary>
     /// No two rows of <see cref="Refused"/> share an id in a test, and none takes a fixed id another test of the
-    /// class uses (#865). The fixed ids are read from this file, so a new one is checked with no edit here.
+    /// class uses (#865).
     /// </summary>
+    /// <remarks>
+    /// Everything is read from this file, so a new block or a new fixed id is checked with no edit here: the blocks
+    /// are the constants passed to <see cref="RowId"/>, and the fixed ids are every five-digit literal (written
+    /// <c>63_701</c> or <c>63701</c>, outside a comment) and every constant of the class plus or minus a number
+    /// (<c>InExecuteUpdate + 3</c>). The file's tables are one id space here, which is stricter than needed. A test
+    /// in another class that writes the same table is outside this check; today none does.
+    /// </remarks>
     [TestMethod]
     public void EveryRowOfRefused_HasAnIdOfItsOwn()
     {
-        var blocks   = new[] { RefusedAtSaveChanges, InExecuteUpdate, InsideAJsonColumn, InAnUnmodifiedProperty };
-        var fixedIds = System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(SourceFile()), @"\b\d{2}_\d{3}\b")
-                                                         .Select(m => int.Parse(m.Value.Replace("_", ""), System.Globalization.CultureInfo.InvariantCulture))
-                                                         .Where(id => !blocks.Contains(id))
-                                                         .Distinct();
-        var owners = blocks.SelectMany(first => RefusedNames.Select(name => (Id: RowId(first, name), Owner: $"\"{name}\" from {first}")))
-                           .Concat(fixedIds.Select(id => (Id: id, Owner: "a fixed id")))
+        var source    = File.ReadAllText(SourceFile());
+        var constants = typeof(LastDateRefusalTests).GetFields(BindingFlags.NonPublic | BindingFlags.Static)
+                                                    .Where(f => f is { IsLiteral: true } && f.FieldType == typeof(int))
+                                                    .ToDictionary(f => f.Name, f => (int)f.GetRawConstantValue()!);
+        var blocks = Regex.Matches(source, @"\bRowId\(\s*([A-Z]\w*)\s*,")
+                          .Select(m => m.Groups[1].Value)
+                          .Distinct()
+                          .ToDictionary(name => name, name => constants.TryGetValue(name, out var first)
+                                                                  ? first
+                                                                  : throw new InvalidOperationException($"RowId's first id {name} is not a constant of the class"));
+        Assert.IsGreaterThanOrEqualTo(4, blocks.Count, "the check found too few blocks in its file");
+
+        // A comment writes no row, and a block's own declaration is not a fixed id.
+        var code     = Regex.Replace(source, @"//[^\n]*|/\*.*?\*/", "", RegexOptions.Singleline);
+        var body     = Regex.Replace(code, @"const int (" + string.Join("|", blocks.Keys) + @")\s*=[^;]*;", "");
+        var literals = Regex.Matches(body, @"(?<![\w.])\d{2}_?\d{3}(?![\w.])")
+                            .Select(m => int.Parse(m.Value.Replace("_", ""), CultureInfo.InvariantCulture));
+        var computed = Regex.Matches(body, @"\b([A-Z]\w*)\s*([+-])\s*(\d[\d_]*)\b")
+                            .Where(m => constants.ContainsKey(m.Groups[1].Value))
+                            .Select(m => constants[m.Groups[1].Value]
+                                       + (m.Groups[2].Value == "+" ? 1 : -1) * int.Parse(m.Groups[3].Value.Replace("_", ""), CultureInfo.InvariantCulture));
+        var owners = blocks.SelectMany(block => RefusedNames.Select(name => (Id: RowId(block.Value, name), Owner: $"\"{name}\" from {block.Key}")))
+                           .Concat(literals.Concat(computed).Distinct().Select(id => (Id: id, Owner: "a fixed id")))
                            .GroupBy(o => o.Id)
                            .Where(g => g.Count() > 1)
                            .Select(g => $"{g.Key}: {string.Join(", ", g.Select(o => o.Owner))}")
