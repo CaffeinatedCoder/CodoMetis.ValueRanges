@@ -1,16 +1,26 @@
-Seed: a part a setter writes with jsonb_set_lax, which Npgsql uses where the value may be null, is not traced to its column, so a part of a nullable JSON column is copied untested
+Seed: the part test follows jsonb_set only, not the jsonb_set_lax Npgsql writes where the value may be null, so a part of a nullable JSON column copied into a document (r.Doc.Items = o.Maybe.Items) is written untested
 Oracles: FiniteFloatOperandParityTests, LastDateRefusalTests
 Fails: ExecuteUpdate_ThatCopiesADocumentOrPartWithOneElementNotFinite_Fails_NamingItsTypeAndQuotingIt: Doc.Items = other.Maybe.Items, a part that may be null, the third item: the statement ran; ExecuteUpdate_ThatCopiesADocumentOrPartWithOneRangePastTheLastDay_Fails_NamingItsTypeAndQuotingIt: the same
 
-diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
---- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
-+++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
-@@ -71,7 +71,7 @@ internal static class JsonDocumentCopy
-     public static (SqlExpression Base, IReadOnlyList<string> Keys)? Into(SqlFunctionExpression function)
-     {
-         // EF Core hands the path over as its own segments; an array index stands for an element, whatever its value.
--        if (function is not { Name: "jsonb_set" or "jsonb_set_lax", Arguments: [var @base, SqlConstantExpression { Value: IEnumerable<PathSegment> segments }, ..] }) return null;
-+        if (function is not { Name: "jsonb_set", Arguments: [var @base, SqlConstantExpression { Value: IEnumerable<PathSegment> segments }, ..] }) return null;
-         return (@base, segments.Select(segment => segment.PropertyName ?? "0").ToList());
-     }
- 
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+@@ -319,6 +319,7 @@ internal static class FiniteFloatSql
+         /// </summary>
+         private Expression Part(Expression node)
+             => node is SqlFunctionExpression { Arguments: [_, _, var value, ..] } function
++            && function.Name == "jsonb_set"
+             && JsonDocumentCopy.Into(function) is var (_, path)
+             && Documented(target, path, value, sql, typeMappingSource) is { } tested
+                 ? function.Update(function.Instance, [.. function.Arguments.Select((argument, index) => index == 2 ? tested : argument)])
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+@@ -160,6 +160,7 @@ internal static class LastDateUpdateRefusal
+         /// </summary>
+         private Expression Part(Expression node)
+             => node is SqlFunctionExpression { Arguments: [_, _, var value, ..] } function
++            && function.Name == "jsonb_set"
+             && JsonDocumentCopy.Into(function) is var (_, path)
+             && Documented(target, path, value) is { } tested
+                 ? function.Update(function.Instance, [.. function.Arguments.Select((argument, index) => index == 2 ? tested : argument)])
