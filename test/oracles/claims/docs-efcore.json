@@ -482,6 +482,21 @@
     ]
   },
   {
+    "id": "E27-executeupdate-maybe-null-is-refused",
+    "source": "docs/efcore.md#put-a-range-or-set-inside-a-json-column",
+    "quote": "A value that can be `null` on some row is refused the same way: a nullable column, a nullable property of a document, a property inside a nullable part of one, or a subquery that may find no row. Give it a fallback, as in `r => r.MaybePeriod ?? DateRange.Empty`",
+    "claim": "ExecuteUpdate copying a nullable column, a nullable property of the same document (a range, multirange or value set), a required property read through a nullable complex type or out of a nullable JSON column, or a scalar subquery into a property of a JSON document that is not nullable is refused with the message naming the property, in both forms Npgsql writes the setter in, and the row still loads its value (#838); a range or multirange from the same sources may be written into a nullable property; behind ?? with a value, or behind a null test of the value itself, the update runs and writes the fallback.",
+    "oracle": "exception",
+    "surfaces": [
+      "*Range.Empty",
+      "*Set.Empty"
+    ],
+    "heldBy": [
+      "ExecuteUpdateJsonTests",
+      "ExecuteUpdateGuardTests"
+    ]
+  },
+  {
     "id": "E27-executeupdate-null-fails",
     "source": "docs/efcore.md#put-a-range-or-set-inside-a-json-column",
     "quote": "fails for every type — a range or multirange in Npgsql (`42804`, the untyped `NULL` in `to_jsonb(NULL)`); a value set is refused before it reaches Npgsql, for the same reason. Set it to `null` with `SaveChanges`, or replace the whole JSON property. A `null` behind a condition, as in `r => r.Id > 0 ? null : r.Doc.Period`, is **refused** for a range or multirange that isn't nullable: it would write JSON `null`, and the row would no longer load",

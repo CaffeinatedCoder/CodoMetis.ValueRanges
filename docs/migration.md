@@ -1219,3 +1219,39 @@ await db.SaveChangesAsync();
 
 Find the affected rows first with a query on the document's text, such as
 `WHERE "Terms"::text ~ '(^|[^0-9:.])(-[0-9]{4,}|0000)-[0-9]{2}-[0-9]{2}'`.
+
+## Changed answers in 10.8.0
+
+### Check `ExecuteUpdate` setters that copy a value that may be `null` into a JSON column
+
+This applies only if you set a range, a multirange or a value set inside a JSON column (`ToJson()`)
+with `ExecuteUpdate`, the property isn't nullable, and you copy the value from somewhere that can be
+`null`. That is a nullable column, a nullable property of a document, a property inside a nullable part
+of a document or inside a nullable JSON column, or a subquery that may find no row:
+
+```csharp
+db.Contracts.ExecuteUpdate(s => s.SetProperty(
+    c => c.Terms.Period,
+    c => c.RenewedPeriod!));          // RenewedPeriod is a nullable column
+```
+
+That call now throws `InvalidOperationException`, naming the property. On Npgsql's provider 10.0.3 and
+later it wrote JSON `null` on the rows where the value was `null`, and those rows no longer loaded. On
+10.0.0 to 10.0.2 PostgreSQL set the whole document to `NULL`, which a required column refused (`23502`).
+
+Give the value a fallback, or make the property nullable. A nullable range or multirange still takes
+the `null`.
+
+| The value | Write instead |
+|---|---|
+| `c.RenewedPeriod!`, a nullable column or property | `c.RenewedPeriod ?? DateRange.Empty` |
+| `c.Renewal!.Period`, where `Renewal` is a nullable part of the document | `c.Renewal!.Period ?? DateRange.Empty` |
+| a subquery ending in `FirstOrDefault()` | the subquery, then `?? DateRange.Empty` |
+| a value set, which `ExecuteUpdate` can't compute inside a document | load the entity and use `SaveChanges` |
+
+The check reads the model, not the rows, so a nullable column is refused even where every row holds a
+value.
+
+Rows an earlier release wrote this way hold JSON `null` in the property.
+[Changed answers in 10.7.0](#changed-answers-in-1070) shows how to find and repair them. For a value
+set, the empty value is `'"{}"'`, as for a multirange.
