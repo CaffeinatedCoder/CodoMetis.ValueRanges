@@ -1,0 +1,17 @@
+Seed: the string set collation convention reads UseCollation only, not a collation the column type declares, so a table column declared HasColumnType("text COLLATE \"ci\"") is not annotated, a string set compared with it runs under that collation, and a string set column declared so is not rejected (#905, #916)
+Oracles: StringSetCollationTests
+Fails: AColumnTypeThatDeclaresACollation_CountsAsTheColumnsCollation (no exception), ACollationSpelledAsPostgreSqlAllows_IsRefusedOnATableColumnAndAJsonElement (the table column)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Infrastructure/StringSetCollation.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Infrastructure/StringSetCollation.cs
+index e5f00782..5cf8a710 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Infrastructure/StringSetCollation.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Infrastructure/StringSetCollation.cs
+@@ -272,7 +272,7 @@ internal sealed class StringSetCollationConvention : IModelFinalizingConvention
+         foreach (var property in type.GetDeclaredProperties())
+         {
+             // UseCollation, or a column type that declares one, HasColumnType("text COLLATE \"ci\"") (#905).
+-            if ((property.GetCollation() ?? StringSetCollation.OfStoreType(property.GetColumnType())) is not { } collation
++            if (property.GetCollation() is not { } collation
+              || StringSetCollation.ComparesBytes(collation))
+                 continue;
+ 
