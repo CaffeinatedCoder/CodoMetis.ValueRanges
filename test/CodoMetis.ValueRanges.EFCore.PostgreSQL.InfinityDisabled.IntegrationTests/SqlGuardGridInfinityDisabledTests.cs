@@ -235,6 +235,8 @@ public sealed class SqlGuardGridInfinityDisabledTests
     /// </summary>
     private static readonly (System.Text.RegularExpressions.Regex Line, string Reason)[] CannotWrite =
     [
+        (new(@"\| PostgreSQL 42883: (operator does not exist: date <= text|function daterange\(text, unknown, unknown\) does not exist) \| over (LastText|LocalLastText) "),
+         "a date held as text is not cast into a date element on purpose (#893): text reads by DateStyle, so a date range factory or the last-day check over it fails with 42883; the guide does not say so yet (#922)"),
         (new(@"^\(control: no guard\) \| Copied = v \| .*\| PostgreSQL 42804: column ""Copied"" is of type date but expression is of type text \| over LastText "),
          "EF Core writes a value converted to text into a date column as text: the control shows it, no guard is involved"),
         (new(@"^LastDateUpdateRefusal\.Check \| (Months|MonthsBlocked) = .*\| InvalidOperationException: The following 'ExecuteUpdate' or 'ExecuteDelete' expression could not be translated.*\| over Month "),
