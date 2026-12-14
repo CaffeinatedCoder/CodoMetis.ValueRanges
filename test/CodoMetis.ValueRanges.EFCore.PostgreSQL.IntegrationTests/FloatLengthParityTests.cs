@@ -401,18 +401,105 @@ public sealed class FloatLengthParityTests
                      ("Float64Range", "Score.Length < (Id > 1 ? F8 : @nan)", context.Rows.Where(r => r.Score.Length < (r.Id > 1 ? r.F8 : nan))),
                      ("Float32Range", "Ratio.Length < R4 + @nanf", context.Rows.Where(r => r.Ratio.Length < r.R4 + nanf)),
                      ("Float64Range", "Score.Length < R4 + @nanf", context.Rows.Where(r => r.Score.Length < r.R4 + nanf)),
-                     ("Float64Range", "Score.Length < @values[Id % 2] + F8", context.Rows.Where(r => r.Score.Length < values[r.Id % 2] + r.F8))
+                     ("Float64Range", "Score.Length < @values[Id % 2] + F8", context.Rows.Where(r => r.Score.Length < values[r.Id % 2] + r.F8)),
+                     // A nullable property: its converter takes a double? or a float? (#812).
+                     ("Float64Range", "Score.Length < MaybeScaled + @nan", context.Rows.Where(r => r.Score.Length < r.MaybeScaled + nan)),
+                     ("Float64Range", "Score.Length < MaybeScaled + NaN", context.Rows.Where(r => r.Score.Length < r.MaybeScaled + double.NaN)),
+                     ("Float64Range", "Score.Length < (Id > 0 ? @nan : MaybeScaled)", context.Rows.Where(r => r.Score.Length < (r.Id > 0 ? nan : r.MaybeScaled))),
+                     ("Float64Range", "Score.Length < (MaybeScaled ?? @nan)", context.Rows.Where(r => r.Score.Length < (r.MaybeScaled ?? nan))),
+                     ("Float32Range", "Ratio.Length < MaybeScaled + @nan", context.Rows.Where(r => r.Ratio.Length < r.MaybeScaled + nan)),
+                     ("Float32Range", "Ratio.Length < MaybeScaledF + @nanf", context.Rows.Where(r => r.Ratio.Length < r.MaybeScaledF + nanf)),
+                     ("Float64Range", "Score.Length < MaybeScaledF + @nanf", context.Rows.Where(r => r.Score.Length < r.MaybeScaledF + nanf)),
+                     ("Float64Range", "Score.Length < MaybeCents + @nan", context.Rows.Where(r => r.Score.Length < r.MaybeCents + nan)),
+                     ("Float64Range", "Score.Length < MaybePlain + @nan", context.Rows.Where(r => r.Score.Length < r.MaybePlain + nan))
+                 })
+            await AssertNaNIsRefused(name, () => query.AsNoTracking().ToListAsync(), range);
+    }
+
+    /// <summary>
+    /// A parameter is bound once per name, with the mapping of its first use, so a <c>NaN</c> that reaches a length is
+    /// refused wherever else in the query the same variable stands, before the length or after it (#813). With the
+    /// other use first, it was bound unchecked, and the query answered by the order its conditions were written in.
+    /// </summary>
+    [TestMethod]
+    public async Task FloatLength_ComparedWithANaNUsedElsewhereInTheQuery_IsRefused_InEitherOrder()
+    {
+        ContainerLifecycle.RequireServer();
+        await using var context = new ReachContext(await SeedReach());
+        var (p, pf) = (double.NaN, float.NaN);
+        var values = new[] { double.NaN, 1.0 };
+
+        foreach (var (name, query) in new (string, IQueryable<ReachRow>)[]
+                 {
+                     ("Length < Plain + @p && Plain < @p", context.Rows.Where(r => r.Score.Length < r.Plain + p && r.Plain < p)),
+                     ("Plain < @p && Length < Plain + @p", context.Rows.Where(r => r.Plain < p && r.Score.Length < r.Plain + p)),
+                     ("Length > Plain + @p || Plain > @p", context.Rows.Where(r => r.Score.Length > r.Plain + p || r.Plain > p)),
+                     ("Plain > @p || Length > Plain + @p", context.Rows.Where(r => r.Plain > p || r.Score.Length > r.Plain + p)),
+                     ("Plain < @p && Length < @p", context.Rows.Where(r => r.Plain < p && r.Score.Length < p)),
+                     ("Scaled < @p && Length < Scaled + @p", context.Rows.Where(r => r.Scaled < p && r.Score.Length < r.Scaled + p)),
+                     ("Length < Scaled + @p && Scaled < @p", context.Rows.Where(r => r.Score.Length < r.Scaled + p && r.Scaled < p)),
+                     ("MaybeScaled < @p && Length < MaybeScaled + @p", context.Rows.Where(r => r.MaybeScaled < p && r.Score.Length < r.MaybeScaled + p)),
+                     ("Cents < @p && Length < Cents + @p", context.Rows.Where(r => r.Cents < p && r.Score.Length < r.Cents + p)),
+                     ("F8 < @p && Length < F8 + @p", context.Rows.Where(r => r.F8 < p && r.Score.Length < r.F8 + p)),
+                     ("R4 < @pf && Score.Length < R4 + @pf", context.Rows.Where(r => r.R4 < pf && r.Score.Length < r.R4 + pf)),
+                     // Two columns with two mappings: one name each, and the second is the one that reaches the length.
+                     ("Plain < @p && Length < Scaled + @p", context.Rows.Where(r => r.Plain < p && r.Score.Length < r.Scaled + p)),
+                     // The other use in a clause of its own, a subquery, or over a captured array.
+                     ("Where(Plain < @p).Where(Length < Plain + @p)", context.Rows.Where(r => r.Plain < p).Where(r => r.Score.Length < r.Plain + p)),
+                     ("Any(Plain < @p) && Length < Plain + @p", context.Rows.Where(r => context.Rows.Any(o => o.Plain < p) && r.Score.Length < r.Plain + p)),
+                     ("Plain < @values[0] && Length < @values[Id % 2]", context.Rows.Where(r => r.Plain < values[r.Id % 2] && r.Score.Length < values[r.Id % 2])),
+                     ("OrderBy(Plain + @p) after the Where", context.Rows.Where(r => r.Score.Length < r.Plain + p).OrderBy(r => r.Plain + p))
+                 })
+            await AssertNaNIsRefused(name, () => query.AsNoTracking().ToListAsync());
+
+        // The projection is written before the WHERE, and an UPDATE's SET before its own.
+        await AssertNaNIsRefused("Select(Plain + @p).Where(Length < Plain + @p)",
+                                 () => context.Rows.Where(r => r.Score.Length < r.Plain + p).Select(r => r.Plain + p).ToListAsync());
+        await AssertNaNIsRefused("ExecuteUpdate(Plain = Plain + @p).Where(Length < Plain + @p)",
+                                 () => context.Rows.Where(r => r.Score.Length < r.Plain + p)
+                                              .ExecuteUpdateAsync(set => set.SetProperty(r => r.Plain, r => r.Plain + p)));
+
+        // A number in the same places answers as memory does, in either order, and is bound as each column holds it. A
+        // converted column's own comparison comes first there: it loses rows as soon as the number is bound unconverted.
+        // The length is then compared with the column's stored thousandths or hundredths, which every length is below.
+        (p, pf) = (1.5, 1.5f);
+        values  = [1.5, 1.0];
+        var loaded = await context.Rows.AsNoTracking().ToListAsync();
+        foreach (var (name, query, memory) in new (string, IQueryable<ReachRow>, Func<ReachRow, bool>)[]
+                 {
+                     ("F8 < @p && Length > F8 + @p", context.Rows.Where(r => r.F8 < p && r.Score.Length > r.F8 + p), r => r.F8 < p && r.Score.Length > r.F8 + p),
+                     ("Length > F8 + @p && F8 < @p", context.Rows.Where(r => r.Score.Length > r.F8 + p && r.F8 < p), r => r.F8 < p && r.Score.Length > r.F8 + p),
+                     ("R4 < @pf && Ratio.Length > R4 + @pf", context.Rows.Where(r => r.R4 < pf && r.Ratio.Length > r.R4 + pf), r => r.R4 < pf && r.Ratio.Length > r.R4 + pf),
+                     ("Length > (MaybePlain ?? @p)", context.Rows.Where(r => r.Score.Length > (r.MaybePlain ?? p)), r => r.Score.Length > (r.MaybePlain ?? p)),
+                     ("Length > Whole + @p", context.Rows.Where(r => r.Score.Length > r.Whole + p), r => r.Score.Length > r.Whole + p),
+                     ("F8 < @values[…] && Length > @values[…]", context.Rows.Where(r => r.F8 < values[r.Id % 2] && r.Score.Length > values[r.Id % 2]), r => r.F8 < values[r.Id % 2] && r.Score.Length > values[r.Id % 2]),
+                     ("Scaled < @p && Length < Scaled + @p", context.Rows.Where(r => r.Scaled < p && r.Score.Length < r.Scaled + p), r => r.Scaled < p),
+                     ("Length < Scaled + @p && Scaled < @p", context.Rows.Where(r => r.Score.Length < r.Scaled + p && r.Scaled < p), r => r.Scaled < p),
+                     ("MaybeScaled < @p && Length < MaybeScaled + @p", context.Rows.Where(r => r.MaybeScaled < p && r.Score.Length < r.MaybeScaled + p), r => r.MaybeScaled < p),
+                     ("MaybeScaledF < @pf && Ratio.Length < MaybeScaledF + @pf", context.Rows.Where(r => r.MaybeScaledF < pf && r.Ratio.Length < r.MaybeScaledF + pf), r => r.MaybeScaledF < pf),
+                     ("MaybeCents < @p && Length < MaybeCents + @p", context.Rows.Where(r => r.MaybeCents < p && r.Score.Length < r.MaybeCents + p), r => r.MaybeCents < p)
                  })
         {
-            Exception? error = null;
-            try { await query.AsNoTracking().ToListAsync(); }
-            catch (Exception thrown) { error = thrown; }
+            var expected = loaded.Where(memory).Select(r => r.Id).Order().ToArray();
+            int[] actual;
+            try { actual = (await query.AsNoTracking().Select(r => r.Id).ToListAsync()).Order().ToArray(); }
+            catch (Exception thrown) { Assert.Fail($"{name}: {thrown.GetType().Name}: {thrown.Message}"); throw; }
 
-            for (var inner = error; inner is not null && error is not ArgumentException; inner = inner.InnerException)
-                if (inner is ArgumentException) error = inner;
-            Assert.IsInstanceOfType<ArgumentException>(error, $"{name}: {error?.ToString() ?? "ran"}");
-            StringAssert.Contains(error.Message, $"A {range}.Length is compared with a number or an infinity only; got NaN.", name);
+            Assert.IsTrue(expected.Length is > 0 and < 8, $"{name}: memory answers [{string.Join(",", expected)}], which tells nothing apart.");
+            CollectionAssert.AreEqual(expected, actual, $"{name}: memory [{string.Join(",", expected)}], SQL [{string.Join(",", actual)}]");
         }
+    }
+
+    private static async Task AssertNaNIsRefused(string name, Func<Task> run, string range = "Float64Range")
+    {
+        Exception? error = null;
+        try { await run(); }
+        catch (Exception thrown) { error = thrown; }
+
+        for (var inner = error; inner is not null && error is not ArgumentException; inner = inner.InnerException)
+            if (inner is ArgumentException) error = inner;
+        Assert.IsInstanceOfType<ArgumentException>(error, $"{name}: {error?.ToString() ?? "ran"}");
+        StringAssert.Contains(error.Message, $"A {range}.Length is compared with a number or an infinity only; got NaN.", name);
     }
 
     /// <summary>A database of its own with a column of every kind a value may take its mapping from.</summary>
@@ -433,7 +520,13 @@ public sealed class FloatLengthParityTests
                 Scaled = i * 0.5,
                 Plain  = i == 0 ? double.NaN : i,
                 F8     = i * 0.25,
-                R4     = i * 0.25f
+                R4     = i * 0.25f,
+                Whole  = 4 - i,
+
+                MaybeScaled  = i % 3 == 2 ? null : i * 0.5,
+                MaybeScaledF = i % 3 == 2 ? null : i * 0.5f,
+                MaybeCents   = i % 3 == 2 ? null : i * 0.5,
+                MaybePlain   = i % 3 == 2 ? null : i * 0.5
             });
         }
 
@@ -689,6 +782,19 @@ public sealed class FloatLengthParityTests
 
         /// <summary>Declared <c>float4</c>.</summary>
         public float R4 { get; set; }
+
+        /// <summary>An <c>int</c> stored as a <c>double precision</c>.</summary>
+        public int Whole { get; set; }
+
+        /// <summary><see cref="Scaled"/>, nullable: its converter takes a <c>double?</c>.</summary>
+        public double? MaybeScaled { get; set; }
+
+        public float? MaybeScaledF { get; set; }
+
+        /// <summary><see cref="Cents"/>, nullable.</summary>
+        public double? MaybeCents { get; set; }
+
+        public double? MaybePlain { get; set; }
     }
 
     private sealed class ReachContext(string connectionString) : DbContext
@@ -709,6 +815,10 @@ public sealed class FloatLengthParityTests
             modelBuilder.Entity<ReachRow>().Property(r => r.Scaled).HasConversion(v => v * 1000, v => v / 1000);
             modelBuilder.Entity<ReachRow>().Property(r => r.F8).HasColumnType("float8");
             modelBuilder.Entity<ReachRow>().Property(r => r.R4).HasColumnType("float4");
+            modelBuilder.Entity<ReachRow>().Property(r => r.Whole).HasConversion<double>();
+            modelBuilder.Entity<ReachRow>().Property(r => r.MaybeScaled).HasConversion(v => v * 1000, v => v / 1000);
+            modelBuilder.Entity<ReachRow>().Property(r => r.MaybeScaledF).HasConversion(v => v * 1000, v => v / 1000);
+            modelBuilder.Entity<ReachRow>().Property(r => r.MaybeCents).HasConversion(v => (long?)Math.Round(v!.Value * 100), v => v / 100.0);
         }
     }
 

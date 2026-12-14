@@ -3,15 +3,15 @@ Oracles: FloatLengthParityTests
 Fails: FloatLength_BesideAValueItIsNotComparedWith_LeavesThatValueAsItIs: Score.Length > (double.IsNaN(Plain) ? -1.0 : 3.0): ArgumentException
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
-index 75e9fb3..de7d4f8 100644
+index f88062a..7648a82 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
-@@ -117,7 +117,7 @@ internal static class FloatLengthWidening
-         : ExpressionVisitor
+@@ -136,7 +136,7 @@ internal static class FloatLengthWidening
+         Dictionary<string, RelationalTypeMapping> reaching) : ExpressionVisitor
      {
          public override Expression? Visit(Expression? node)
 -            => node is null || IsInnerPredicate(node, comparison) ? node : base.Visit(node);
 +            => node is null || (IsInnerPredicate(node, comparison) && node is SqlConstantExpression) ? node : base.Visit(node);
  
          protected override Expression VisitExtension(Expression node)
-             => node switch
+         {

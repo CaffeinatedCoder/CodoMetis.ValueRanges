@@ -1,0 +1,18 @@
+Seed: only the occurrence of a parameter that reaches a float length is checked, so a NaN the command binds through an earlier occurrence reaches SQL
+Oracles: FloatLengthParityTests
+Fails: FloatLength_ComparedWithANaNUsedElsewhereInTheQuery_IsRefused_InEitherOrder: Plain < @p && Length < Plain + @p: ran
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
+index f88062a..8f0dd6c 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
+@@ -143,8 +143,7 @@ internal static class FloatLengthWidening
+             switch (node)
+             {
+                 case SqlParameterExpression parameter:
+-                    reaching.TryAdd(parameter.Name, length);
+-                    return parameter;
++                    return !reaching.ContainsKey(parameter.Name) && guard.Refusing(parameter, length) is { } own ? parameter.ApplyTypeMapping(own) : parameter;
+                 case SqlConstantExpression constant when guard.Refusing(constant, length) is { } mapping:
+                     return constant.ApplyTypeMapping(mapping);
+                 default:

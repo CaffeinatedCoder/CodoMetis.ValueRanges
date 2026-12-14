@@ -3,14 +3,15 @@ Oracles: FloatLengthParityTests
 Fails: FloatLength_ComparedWithANaNChosenPerRow_IsRefused_WherePostgresMatchesEveryRow: Ratio.Length < (Id > 0 ? @nan : 1.0): ran
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
-index e59c172..cc72ab0 100644
+index f88062a..c1c4029 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
-@@ -100,6 +100,7 @@ internal static class FloatLengthWidening
-             {
-                 SqlParameterExpression parameter when Refusing(parameter) is { } mapping => parameter.ApplyTypeMapping(mapping),
-                 SqlConstantExpression constant when Refusing(constant) is { } mapping   => constant.ApplyTypeMapping(mapping),
-+                CaseExpression                                                          => node,
-                 _                                                                       => base.VisitExtension(node)
-             };
- 
+@@ -147,6 +147,8 @@ internal static class FloatLengthWidening
+                     return parameter;
+                 case SqlConstantExpression constant when guard.Refusing(constant, length) is { } mapping:
+                     return constant.ApplyTypeMapping(mapping);
++                case CaseExpression:
++                    return node;
+                 default:
+                     return base.VisitExtension(node);
+             }
