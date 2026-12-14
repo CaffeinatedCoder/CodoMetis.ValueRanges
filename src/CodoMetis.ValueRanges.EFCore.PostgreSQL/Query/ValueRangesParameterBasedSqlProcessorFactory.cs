@@ -82,12 +82,17 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
         // RangeSet.Count is built here too, after EF Core's alias pass, so it can't be skipped silently either (#484).
         // A value an ExecuteUpdate writes into a float range, range set or set column raises where it holds a NaN or
         // an infinity (#827).
+        // A column passed to a float range or set operator is decided here, where its table is known: left bare if a
+        // mapped table stores it, tested if it is computed (#827). It runs first, so no later step meets the placeholder.
         public override Expression Process(Expression queryExpression, ParametersCacheDecorator parametersDecorator)
             => MultirangeCount.Expand(
                 ValueSetSqlGuard.Check(
                     EmptyCollectionRewriter.Rewrite(
                         FiniteFloatSql.Setters(
-                            inner.Process(queryExpression, parametersDecorator),
+                            FiniteFloatSql.Columns(
+                                inner.Process(queryExpression, parametersDecorator),
+                                Dependencies.SqlExpressionFactory,
+                                Dependencies.TypeMappingSource),
                             Dependencies.SqlExpressionFactory,
                             Dependencies.TypeMappingSource),
                         Dependencies.SqlExpressionFactory,

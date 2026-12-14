@@ -160,6 +160,46 @@ public sealed class SqlGuardRegistrationTests
         public DbSet<Booking> Bookings => Set<Booking>();
     }
 
+    /// <summary>
+    /// A column passed to a float range operator fails closed the same way (#827): whether it holds what a table
+    /// stores or a computed value is decided by the decorated processor, where the tables are known, so without it
+    /// the SQL names a function PostgreSQL does not have rather than an operand nothing tested.
+    /// </summary>
+    [TestMethod]
+    public void AReplacedProcessorFactory_SendsTheFloatColumnPlaceholder()
+    {
+        using var replaced = new ReplacedFloatContext();
+        StringAssert.Contains(replaced.Readings.Where(r => r.Score.Contains(r.Value)).Select(r => r.Id).ToQueryString(),
+                              "r.\"Score\" @> valueranges_float_column_without_sql_guard(r.\"Value\")");
+
+        // With the processor in place the column of a mapped table is passed as it is.
+        using var guarded = new ReplacedFloatContext(replace: false);
+        StringAssert.Contains(guarded.Readings.Where(r => r.Score.Contains(r.Value)).Select(r => r.Id).ToQueryString(), "r.\"Score\" @> r.\"Value\"");
+    }
+
+    private sealed class Reading
+    {
+        public int Id { get; set; }
+
+        public Float64Range Score { get; set; } = Float64Range.Empty;
+
+        public double Value { get; set; }
+    }
+
+    private sealed class ReplacedFloatContext(bool replace = true) : DbContext
+    {
+        public DbSet<Reading> Readings => Set<Reading>();
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+        {
+            optionsBuilder.UseNpgsql("Host=localhost;Database=valueranges_tests;Username=postgres", npgsql => npgsql.UseValueRanges());
+            if (replace) optionsBuilder.ReplaceService<IRelationalParameterBasedSqlProcessorFactory, PlainProcessorFactory>();
+        }
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+            => modelBuilder.HasPostgresRange("float8range", "double precision");
+    }
+
     private sealed class ReplacedFactoryContext : DbContext
     {
         public DbSet<Booking> Bookings => Set<Booking>();

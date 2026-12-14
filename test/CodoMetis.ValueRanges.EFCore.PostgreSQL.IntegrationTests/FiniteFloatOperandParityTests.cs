@@ -156,6 +156,34 @@ public sealed class FiniteFloatOperandParityTests
                                  .Where(x => x.Score.Overlaps(Float64Range.CreateUnboundedEnd(x.t))).Select(x => x.Id),
                           () => loaded.SelectMany(r => loaded.Select(x => x.Plain + p).Distinct(), (r, t) => new { r.Id, r.Score, t })
                                       .Where(x => x.Score.Overlaps(Float64Range.CreateUnboundedEnd(x.t))).Select(x => x.Id)),
+                         // A set operation: EF Core gives its column the first arm's mapped column, so the column alone
+                         // does not say that the second arm is computed. Count, because Any stops in memory at the
+                         // first arm's match.
+                         ("Select(Plain).Concat(Select(Plain + @p)).Count(t => Score.Contains(t)) > 0",
+                          context.Rows.Where(r => context.Rows.Select(x => x.Plain).Concat(context.Rows.Select(x => x.Plain + p)).Count(t => r.Score.Contains(t)) > 0).Select(r => r.Id),
+                          () => loaded.Where(r => loaded.Select(x => x.Plain).Concat(loaded.Select(x => x.Plain + p)).Count(t => r.Score.Contains(t)) > 0).Select(r => r.Id)),
+                         ("Select(Plain).Union(Select(Plain + @p)).Count(t => Score.Contains(t)) > 0",
+                          context.Rows.Where(r => context.Rows.Select(x => x.Plain).Union(context.Rows.Select(x => x.Plain + p)).Count(t => r.Score.Contains(t)) > 0).Select(r => r.Id),
+                          () => loaded.Where(r => loaded.Select(x => x.Plain).Union(loaded.Select(x => x.Plain + p)).Count(t => r.Score.Contains(t)) > 0).Select(r => r.Id)),
+                         ("Select(Plain + @p).Concat(Select(Plain)).Count(t => Bands.Contains(t)) > 0",
+                          context.Rows.Where(r => context.Rows.Select(x => x.Plain + p).Concat(context.Rows.Select(x => x.Plain)).Count(t => r.Bands.Contains(t)) > 0).Select(r => r.Id),
+                          () => loaded.Where(r => loaded.Select(x => x.Plain + p).Concat(loaded.Select(x => x.Plain)).Count(t => r.Bands.Contains(t)) > 0).Select(r => r.Id)),
+                         ("Select(new { Id, T = Plain }).Concat(Select(new { Id, T = Plain + @p })).Count(s => Score.Contains(s.T)) > 0",
+                          context.Rows.Where(r => context.Rows.Select(x => new { x.Id, T = x.Plain }).Concat(context.Rows.Select(x => new { x.Id, T = x.Plain + p }))
+                                                         .Count(s => r.Score.Contains(s.T)) > 0).Select(r => r.Id),
+                          () => loaded.Where(r => loaded.Select(x => new { x.Id, T = x.Plain }).Concat(loaded.Select(x => new { x.Id, T = x.Plain + p }))
+                                                        .Count(s => r.Score.Contains(s.T)) > 0).Select(r => r.Id)),
+                         // The computed arm is a captured list.
+                         ("Select(Plain).Concat(values).Count(t => Score.Contains(t)) > 0",
+                          context.Rows.Where(r => context.Rows.Select(x => x.Plain).Concat(values).Count(t => r.Score.Contains(t)) > 0).Select(r => r.Id),
+                          () => loaded.Where(r => loaded.Select(x => x.Plain).Concat(values).Count(t => r.Score.Contains(t)) > 0).Select(r => r.Id)),
+                         ("Select(Plain).Union(values).Count(t => Bands.Contains(t)) > 0",
+                          context.Rows.Where(r => context.Rows.Select(x => x.Plain).Union(values).Count(t => r.Bands.Contains(t)) > 0).Select(r => r.Id),
+                          () => loaded.Where(r => loaded.Select(x => x.Plain).Union(values).Count(t => r.Bands.Contains(t)) > 0).Select(r => r.Id)),
+                         // Both arms a mapped table's column: read as stored, no test, the same answer.
+                         ("Select(Plain).Concat(Select(Plain)).Count(t => Score.Contains(t)) > 0",
+                          context.Rows.Where(r => context.Rows.Select(x => x.Plain).Concat(context.Rows.Select(x => x.Plain)).Count(t => r.Score.Contains(t)) > 0).Select(r => r.Id),
+                          () => loaded.Where(r => loaded.Select(x => x.Plain).Concat(loaded.Select(x => x.Plain)).Count(t => r.Score.Contains(t)) > 0).Select(r => r.Id)),
                          // A mapped table's column that only passes through a derived table is still read as stored.
                          ("from r, from k in Select(Plain).Distinct() where Score.Contains(k)",
                           context.Rows.SelectMany(r => context.Rows.Select(x => x.Plain).Distinct(), (r, k) => new { r.Id, r.Score, k })
@@ -399,6 +427,200 @@ public sealed class FiniteFloatOperandParityTests
             var written = row.Id > 3;
             Assert.AreEqual(written ? Float64Range.CreateUnboundedStart(before.Plain, true) : before.Doc.Score, row.Doc.Score, $"row {row.Id}: Doc.Score");
             Assert.AreEqual(written ? before.Bands.Union(Float64Range.CreateUnboundedEnd(before.Plain)) : before.Doc.Bands, row.Doc.Bands, $"row {row.Id}: Doc.Bands");
+        }
+    }
+
+    /// <summary>
+    /// A wrapper arity's element holds a <c>NaN</c> behind its own type, so the operand is not a <c>double</c> or a
+    /// <c>float</c> in the query. It is tested all the same where it takes a column's mapping instead of the set's.
+    /// </summary>
+    [TestMethod]
+    public async Task AWrappedValueThatIsNotFinite_Fails_AndANumberAnswersAsMemoryDoes()
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await CompositionDatabase.Create("finite_float_wrapped");
+        await using var context = new WrappedContext(connectionString);
+        await context.Database.EnsureCreatedAsync();
+        for (var i = 1; i <= 3; i++)
+            context.Rows.Add(new WrappedRow
+            {
+                Id      = i,
+                Level   = new(i),
+                Light   = new(i),
+                Levels  = Float64Set<Measure<double>>.From(new(1), new(i)),
+                Lights  = Float32Set<Measure<float>>.From(new(1), new(i))
+            });
+        await context.SaveChangesAsync();
+        var loaded = await context.Rows.AsNoTracking().ToListAsync();
+
+        foreach (var value in NotFinite.Append(1.5).Append(3))
+        {
+            var (p, pf) = (new Measure<double>(value), new Measure<float>((float)value));
+
+            foreach (var (name, where) in new (string, Expression<Func<WrappedRow, bool>>)[]
+                     {
+                         ("Levels.Contains(Id > 0 ? @p : Level)", r => r.Levels.Contains(r.Id > 0 ? p : r.Level)),
+                         ("Lights.Contains(Id > 0 ? @pf : Light)", r => r.Lights.Contains(r.Id > 0 ? pf : r.Light)),
+                         ("new[] { @p, Level }.Count(v => Levels.Contains(v)) > 1", r => new[] { p, r.Level }.Count(v => r.Levels.Contains(v)) > 1),
+                         ("new[] { @pf, Light }.Count(v => Lights.Contains(v)) > 1", r => new[] { pf, r.Light }.Count(v => r.Lights.Contains(v)) > 1),
+                         ("Levels.Add(Id > 0 ? @p : Level).Count > 2", r => r.Levels.Add(r.Id > 0 ? p : r.Level).Count > 2)
+                     })
+            {
+                var what   = $"{name}, value {value}";
+                var server = context.Rows.Where(where).OrderBy(r => r.Id).Select(r => r.Id);
+                if (double.IsFinite(value))
+                {
+                    CollectionAssert.AreEqual(loaded.Where(where.Compile()).Select(r => r.Id).Order().ToList(), await server.ToListAsync(), what);
+                    continue;
+                }
+
+                Assert.ThrowsExactly<ArgumentException>(() => loaded.Where(where.Compile()).ToList(), $"{what}: memory");
+                var error = await Assert.ThrowsAsync<PostgresException>(() => server.ToListAsync(), $"{what}: ran");
+                StringAssert.Contains(error.MessageText, "operands are finite numbers only; got", what);
+            }
+        }
+    }
+
+    /// <summary>
+    /// A mapped table's column that reaches the operator over a detour is still what the table stores: it is not
+    /// tested, and a <c>NaN</c> another tool wrote answers in PostgreSQL's order. The detours are a TPC hierarchy,
+    /// whose union EF Core wraps in a select of the same alias, an outer join, and set operations.
+    /// </summary>
+    [TestMethod]
+    public async Task AStoredColumnOverADetour_IsNotTested_AndAComputedOneIs()
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await CompositionDatabase.Create("finite_float_detours");
+        await using var context = new HierarchyContext(connectionString);
+        await context.Database.EnsureCreatedAsync();
+        context.AddRange(
+            new FirstGauge { Id = 1, Score = Float64Range.CreateUnboundedEnd(0), Plain = 1 },
+            new SecondGauge { Id = 2, Score = Float64Range.CreateFinite(0, 10), Plain = 2 },
+            new ThirdGauge { Id = 3, Score = Float64Range.CreateFinite(0, 10), Plain = 30 });
+        await context.SaveChangesAsync();
+        await context.Database.ExecuteSqlRawAsync("""UPDATE "FirstGauge" SET "Plain" = 'NaN'""");
+
+        var (gauges, nan) = (context.Gauges, double.NaN);
+        foreach (var (name, query, expected) in new (string, IQueryable<int>, string)[]
+                 {
+                     ("a TPC hierarchy", gauges.Where(g => g.Score.Contains(g.Plain)).Select(g => g.Id), "1,2"),
+                     ("an outer join", from g in gauges
+                                       join o in gauges on g.Id equals o.Id into others
+                                       from o in others.DefaultIfEmpty()
+                                       where g.Score.Contains(o.Plain)
+                                       select g.Id, "1,2"),
+                     ("an outer join of one table", from g in gauges
+                                                    join o in context.Firsts on g.Id equals o.Id into others
+                                                    from o in others.DefaultIfEmpty()
+                                                    where g.Score.Contains(o.Plain)
+                                                    select g.Id, "1"),
+                     ("three arms", gauges.Where(g => context.Firsts.Select(x => x.Plain).Concat(context.Firsts.Select(x => x.Plain)).Concat(context.Firsts.Select(x => x.Plain))
+                                                             .Count(v => g.Score.Contains(v)) == 3).Select(g => g.Id), "1")
+                 })
+        {
+            Assert.IsFalse(query.ToQueryString().Contains("finite numbers only", StringComparison.Ordinal), $"{name}: {query.ToQueryString()}");
+            Assert.AreEqual(expected, string.Join(",", (await query.ToListAsync()).Order()), name);
+        }
+
+        foreach (var (name, query) in new (string, IQueryable<int>)[]
+                 {
+                     ("a TPC hierarchy", gauges.Where(g => g.Score.Contains(g.Plain + nan)).Select(g => g.Id)),
+                     ("a TPC hierarchy in a computed arm",
+                      gauges.Where(g => gauges.Select(x => x.Plain).Concat(gauges.Select(x => x.Plain + nan)).Count(v => g.Score.Contains(v)) > 0).Select(g => g.Id))
+                 })
+        {
+            var error = await Assert.ThrowsAsync<PostgresException>(() => query.ToListAsync(), $"{name}: ran");
+            StringAssert.Contains(error.MessageText, "operands are finite numbers only; got", name);
+        }
+    }
+
+    /// <summary>A wrapper over a float that does not check its value, as a consumer's may not.</summary>
+    public readonly record struct Measure<T>(T Value) : IComparable<Measure<T>>, ISpanParsable<Measure<T>>, ISpanFormattable
+        where T : struct, System.Numerics.IFloatingPointIeee754<T>
+    {
+        public int CompareTo(Measure<T> other) => Value.CompareTo(other.Value);
+
+        public static Measure<T> Parse(string s, IFormatProvider? provider) => Parse(s.AsSpan(), provider);
+
+        public static Measure<T> Parse(ReadOnlySpan<char> s, IFormatProvider? provider) => new(T.Parse(s, provider));
+
+        public static bool TryParse(string? s, IFormatProvider? provider, out Measure<T> result) => TryParse(s.AsSpan(), provider, out result);
+
+        public static bool TryParse(ReadOnlySpan<char> s, IFormatProvider? provider, out Measure<T> result)
+        {
+            var parsed = T.TryParse(s, provider, out var value);
+            result = new(value);
+            return parsed;
+        }
+
+        public string ToString(string? format, IFormatProvider? formatProvider) => Value.ToString(format, formatProvider);
+
+        public bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
+            => Value.TryFormat(destination, out charsWritten, format, provider);
+    }
+
+    public sealed class WrappedRow
+    {
+        public int Id { get; set; }
+
+        public Measure<double> Level { get; set; }
+
+        public Measure<float> Light { get; set; }
+
+        public Float64Set<Measure<double>> Levels { get; set; } = Float64Set<Measure<double>>.Empty;
+
+        public Float32Set<Measure<float>> Lights { get; set; } = Float32Set<Measure<float>>.Empty;
+    }
+
+    private sealed class WrappedContext(string connectionString) : DbContext
+    {
+        public DbSet<WrappedRow> Rows => Set<WrappedRow>();
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+            => optionsBuilder.UseNpgsql(connectionString, npgsql => npgsql.UseValueRanges());
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            var rows = modelBuilder.Entity<WrappedRow>();
+            rows.Property(r => r.Id).ValueGeneratedNever();
+            rows.Property(r => r.Level).HasConversion(level => level.Value, value => new Measure<double>(value));
+            rows.Property(r => r.Light).HasConversion(light => light.Value, value => new Measure<float>(value));
+        }
+    }
+
+    public abstract class Gauge
+    {
+        public int Id { get; set; }
+
+        public Float64Range Score { get; set; } = Float64Range.Empty;
+
+        public double Plain { get; set; }
+    }
+
+    public sealed class FirstGauge : Gauge;
+
+    public sealed class SecondGauge : Gauge;
+
+    public sealed class ThirdGauge : Gauge;
+
+    private sealed class HierarchyContext(string connectionString) : DbContext
+    {
+        public DbSet<Gauge> Gauges => Set<Gauge>();
+
+        public IQueryable<FirstGauge> Firsts => Set<FirstGauge>();
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+            => optionsBuilder.UseNpgsql(
+                connectionString,
+                npgsql => npgsql.UseValueRanges().ConfigureDataSource(dataSource => dataSource.EnableUnmappedTypes()));
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.HasPostgresRange("float8range", "double precision");
+            modelBuilder.Entity<Gauge>().UseTpcMappingStrategy().Property(g => g.Id).ValueGeneratedNever();
+            modelBuilder.Entity<FirstGauge>().ToTable("FirstGauge");
+            modelBuilder.Entity<SecondGauge>().ToTable("SecondGauge");
+            modelBuilder.Entity<ThirdGauge>().ToTable("ThirdGauge");
         }
     }
 

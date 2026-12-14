@@ -859,7 +859,8 @@ Good to know:
   `r.Score.Contains(r.Reading + offset)`, the SQL tests the result where it is used. A `NaN` or an
   infinity fails the query (`PostgresException`, `22P02`), and the message says
   `operands are finite numbers only`. The same goes for a value that comes from a list or a subquery, as
-  in `limits.Any(v => r.Score.Contains(v))`. The SQL holds the expression twice, so a volatile function in it
+  in `limits.Any(v => r.Score.Contains(v))`, and for an element of your own wrapper type, as in a
+  `Float64Set<Score>`. The SQL holds the expression twice, so a volatile function in it
   runs twice. In a `Where`, PostgreSQL may check another condition first. A row that condition already
   excludes doesn't fail the query.
 - **`ExecuteUpdate` stores finite values only.** A value you write into a float range, range set or

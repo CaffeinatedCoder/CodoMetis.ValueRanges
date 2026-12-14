@@ -106,6 +106,14 @@ public sealed class Float64TranslationTests
         // (#232), and the mapping refuses a bound value before the query runs.
         StringAssert.Contains(Normalize(Sql(db => db.Scorecards.Where(s => s.Score.Contains(s.Reading)))), "WHERE s.\"Score\" @> s.\"Reading\"");
         StringAssert.Contains(Normalize(Sql(db => db.Scorecards.Where(s => s.Score.Contains(offset)))), """WHERE s."Score" @> @offset""");
+
+        // A factory maps a bound twice, when it reads it and when it builds the range. A stored column stays bare in
+        // it, and a computed bound is tested once.
+        var stored = Normalize(Sql(db => db.Scorecards.Where(s => s.Score.Overlaps(Float64Range.CreateUnboundedEnd(s.Reading)))));
+        StringAssert.Contains(stored, """s."Score" && float8range(s."Reading", NULL, '[)')""");
+        var built = Normalize(Sql(db => db.Scorecards.Where(s => s.Score.Overlaps(Float64Range.CreateUnboundedEnd(s.Reading + offset)))));
+        StringAssert.Contains(built, """s."Score" && float8range(CASE WHEN abs(s."Reading" + @offset) >= 'Infinity'::double precision THEN""");
+        Assert.IsFalse(built.Contains("abs(CASE WHEN abs(", StringComparison.Ordinal), built);
     }
 
     [TestMethod]
