@@ -22,8 +22,10 @@ namespace CodoMetis.ValueRanges.Conventions.Tests;
 /// changes moves its link into its own section, and the version in the sentence moves with it.
 /// </para>
 /// <para>
-/// The reverse is not checked: a section a minor holds may still be partly new, as the nullable column
-/// in <c>ExecuteUpdate</c> was after 10.7.0, and the list says so in words.
+/// The reverse holds too: a bullet after that sentence that links a section a release at or below the
+/// named version already links says so with "Partly new", as the nullable column in
+/// <c>ExecuteUpdate</c> did after 10.7.0, and names that version, to say what it already did. Otherwise, when a minor's section is carried to this page and
+/// the version in the sentence moves, the bullets for what that minor shipped would still call it new.
 /// </para>
 /// </remarks>
 [TestClass]
@@ -53,7 +55,7 @@ public sealed class UpgradeGuideConventionTests
     public void EverySectionNoMinorShipped_IsNamedAsNew()
     {
         var guide = Guide();
-        var held  = HeldByMinors(guide.PreviousMajor);
+        var (held, newest) = HeldByMinors(guide.PreviousMajor);
 
         Assert.AreNotEqual(0, held.Count, $"{Page} has no '## Changed answers in {guide.PreviousMajor}.m.p' or '## Changes in {guide.PreviousMajor}.m.p' section.");
 
@@ -61,7 +63,6 @@ public sealed class UpgradeGuideConventionTests
         var marker  = NewFrom.Match(opening);
         Assert.IsTrue(marker.Success, $"The opening of '## {guide.Heading}' has no sentence 'If you upgrade from N.m.p, these are new'.");
 
-        var newest = held.Values.Max()!;
         Assert.AreEqual(
             newest, Version.Parse(marker.Groups["version"].Value),
             $"The opening of '## {guide.Heading}' names what is new to a reader on {marker.Groups["version"].Value}, "
@@ -75,6 +76,55 @@ public sealed class UpgradeGuideConventionTests
             $"No '{guide.PreviousMajor}.x' release section links these, so they are new to a reader on {newest}, "
           + $"but the opening of '## {guide.Heading}' does not link them after 'If you upgrade from {newest}, these are new':"
           + Environment.NewLine + string.Join(Environment.NewLine, missing.Select(section => "  #" + section)));
+    }
+
+    [TestMethod]
+    public void EveryBulletNamedAsNew_IsNewOrSaysPartlyNew()
+    {
+        var guide = Guide();
+        var (held, newest) = HeldByMinors(guide.PreviousMajor);
+
+        var opening = string.Join("\n", guide.Opening);
+        var marker  = NewFrom.Match(opening);
+        Assert.IsTrue(marker.Success, $"The opening of '## {guide.Heading}' has no sentence 'If you upgrade from N.m.p, these are new'.");
+        var from = Version.Parse(marker.Groups["version"].Value);
+
+        var stale = new List<string>();
+        foreach (var bullet in Bullets(opening[marker.Index..]))
+        {
+            if (bullet.Contains("Partly new", StringComparison.Ordinal))
+            {
+                // What is partly new is said against the release named, so a bullet written against an
+                // older one is reworded or removed when the version moves.
+                if (!bullet.Contains(from.ToString(), StringComparison.Ordinal))
+                    stale.Add($"  a 'Partly new' bullet that doesn't say what {from} did: {bullet.Split('\n')[0].Trim()}");
+                continue;
+            }
+
+            stale.AddRange(
+                Anchors([bullet]).Where(anchor => held.TryGetValue(anchor, out var shipped) && shipped <= from)
+                                 .Select(anchor => $"  #{anchor} (linked from the {held[anchor]} section)"));
+        }
+
+        Assert.AreEqual(
+            0, stale.Count,
+            $"These are named as new to a reader on {from}, but a release at or below {from} already linked them. "
+          + "Remove the bullet, or say what is still new and start it with 'Partly new':"
+          + Environment.NewLine + string.Join(Environment.NewLine, stale));
+    }
+
+    /// <summary>The Markdown list items in a text, each with its continuation lines.</summary>
+    private static List<string> Bullets(string text)
+    {
+        var bullets = new List<string>();
+        foreach (var line in text.Split('\n'))
+        {
+            if (line.StartsWith("- ", StringComparison.Ordinal)) bullets.Add(line);
+            else if (bullets.Count > 0 && line.StartsWith("  ", StringComparison.Ordinal)) bullets[^1] += "\n" + line;
+            else if (bullets.Count > 0 && line.Length > 0) bullets.Add("");
+        }
+
+        return bullets;
     }
 
     private sealed record UpgradeGuide(string Heading, int PreviousMajor, IReadOnlyList<string> Opening, IReadOnlyList<string> Sections);
@@ -95,11 +145,12 @@ public sealed class UpgradeGuideConventionTests
         return new UpgradeGuide(heading, previous, opening, sections);
     }
 
-    /// <summary>Every section a release of the previous line links, with the newest release that links it.</summary>
-    private static Dictionary<string, Version> HeldByMinors(int previousMajor)
+    /// <summary>Every section a release of the previous line links, with the oldest release that links it.</summary>
+    private static (Dictionary<string, Version> Held, Version? Newest) HeldByMinors(int previousMajor)
     {
         var release = new Regex($@"^## (?:Changed answers|Changes) in (?<version>{previousMajor}\.\d+\.\d+)\s*$");
         var held    = new Dictionary<string, Version>(StringComparer.Ordinal);
+        Version? newest = null;
 
         foreach (var (heading, body) in TopSections())
         {
@@ -107,11 +158,12 @@ public sealed class UpgradeGuideConventionTests
             if (!match.Success) continue;
 
             var version = Version.Parse(match.Groups["version"].Value);
+            if (newest is null || version > newest) newest = version;
             foreach (var anchor in Anchors(body))
-                held[anchor] = held.TryGetValue(anchor, out var earlier) && earlier > version ? earlier : version;
+                held[anchor] = held.TryGetValue(anchor, out var earlier) && earlier < version ? earlier : version;
         }
 
-        return held;
+        return (held, newest);
     }
 
     private static HashSet<string> Anchors(IEnumerable<string> lines) =>

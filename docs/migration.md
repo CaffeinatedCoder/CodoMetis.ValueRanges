@@ -935,7 +935,7 @@ Some queries return different rows, and the compiler can't show you where, so ch
   `InvalidOperationException` ([details](#check-questions-about-a-sets-elements-in-a-final-select)).
 
 - **EF Core: a `Float32Range.Length` compared with a `double` `NaN` throws `ArgumentException`.** On
-  10.x the query failed translation. In the 11.0.0 previews the comparison went through a conversion
+  10.x the query threw `InvalidOperationException`, because EF Core couldn't translate it. In the 11.0.0 previews the comparison went through a conversion
   to `double` and ran in the database, where `NaN` sorts above every number, so `Length < double.NaN`
   matched every row ([details](#check-float32rangelength-compared-with-a-double-nan)).
 - **EF Core: a `NaN` or an infinity that a query computes for a float range or set fails the query.**
@@ -955,7 +955,8 @@ Some queries return different rows, and the compiler can't show you where, so ch
 
 Most of these also shipped in a 10.x minor. The sections "Changed answers in 10.2.0" to "Changed
 answers in 10.7.0" above list them by release, and "Changes in 10.7.0" lists one more. If you
-upgrade from 10.7.0, these are new to you:
+upgrade from 10.7.0, these are new to you. A change marked "partly new" extends one that a 10.x
+release already made:
 
 - **The four changes the compiler shows you.** [The range set types](#rename-rangesettrange-t-to-the-ranges-own-set-type),
   [`RangeAgg` and `RangeIntersectAgg`](#recompile-calls-to-rangeagg-and-rangeintersectagg-over-ranges),
@@ -963,10 +964,11 @@ upgrade from 10.7.0, these are new to you:
   [a switch that also handles `null`](#remove-the-last-arm-of-a-switch-that-also-handles-null).
 - **A date range that ends on the last day,** when infinity conversions are off
   ([details](#end-date-ranges-before-the-last-day-when-infinity-conversions-are-off)).
-- **A nullable column or property that `ExecuteUpdate` copies into a range inside a JSON column.**
-  10.7.0 rejects only a `null` behind a condition
+- **Partly new: a nullable column or property that `ExecuteUpdate` copies into a range inside a JSON
+  column.** 10.7.0 rejects only a `null` behind a condition
   ([details](#check-executeupdate-setters-that-can-write-null-into-a-range-inside-a-json-column)).
-- **A `null` range in `Intersect`, `Gap`, `Merge`, `Union` and `Except`**
+- **A `null` range in `Intersect`, `Gap`, `Merge`, `Union` and `Except`.** They throw
+  `ArgumentNullException`, where some calls returned a range
   ([details](#guard-the-combining-methods-against-a-null-range)).
 - **`Length` on a range that reaches an infinity.** `Length > 30` is now `false` for it
   ([details](#check-length-on-a-range-that-reaches-an-infinity)).
@@ -976,11 +978,15 @@ upgrade from 10.7.0, these are new to you:
 - **A final `Select` that runs in the database.** [`ToRangeSet()`](#check-a-final-select-of-torangeset-at-the-ends-of-a-domain),
   [`ToInt32Set()` and its siblings](#check-a-final-select-of-toint32set-and-its-siblings), and
   [`Any`, `All` and `Count` over a set's elements](#check-questions-about-a-sets-elements-in-a-final-select).
-- **A float value that a query computes** ([details](#check-float-values-a-query-computes)).
-- **A `Float32Range.Length` compared with a `double` `NaN`.** On 10.x the query failed translation,
-  so only the exception changes
+- **A float value that a query computes.** A `NaN` or an infinity fails the query
+  ([details](#check-float-values-a-query-computes)).
+- **Partly new: a string set compared with a value from a list the query builds, under a collation.**
+  10.7.0 rejects a value from a collated column, but not one read from `new[] { g.Owner }`
+  ([details](#check-string-set-columns-with-a-collation)).
+- **A `Float32Range.Length` compared with a `double` `NaN`.** On 10.x the query threw
+  `InvalidOperationException`, so only the exception changes
   ([details](#check-float32rangelength-compared-with-a-double-nan)).
-- **A number too large in a literal**
+- **A number too large in a literal.** It throws `LiteralFormatException`, a `FormatException`
   ([details](#catch-formatexception-for-a-number-too-large-in-a-literal)).
 
 If you upgrade from an earlier 10.x, also read the "Changed answers" sections of the releases after
@@ -1549,6 +1555,14 @@ are allowed on the value's column.
   then can't use a GIN index on it for that comparison.
 - **Or load the value first.** A value your code passes in has no collation.
 
+A value read from a list the query builds counts the same way. Up to 10.7.0 it wasn't checked, so
+this query matched the row where memory finds no match. Since 11.0.0 it throws
+`InvalidOperationException` too:
+
+| Query | Memory | 10.7.0 | 11.0.0 |
+|---|---|---|---|
+| `Where(g => new[] { g.Owner }.Any(n => g.Members.Contains(n)))` | no match | matched | throws |
+
 ### Check date bounds at an exclusive infinity in queries
 
 Check EF Core queries that call `LowerBound()`, `UpperBound()`, `LowerBoundInclusive()` or `Clamp` on
@@ -1804,7 +1818,7 @@ query ran in the database. So did a `NaN` chosen per row with `? :` or `??`, whe
 comparison was converted, and a `NaN` behind arithmetic, behind a function such as `Math.Max` or
 `Math.Abs`, in a captured array or in a subquery.
 
-On 10.x, `Length` on a float range ran in memory only, so each of these queries failed translation
+On 10.x, `Length` on a float range ran in memory only, so each of these queries threw
 (`InvalidOperationException`, `The LINQ expression … could not be translated`). If you upgrade from
 10.x, only the exception changes. The 11.0.0 previews ran them in the database, and the "Previews"
 column shows what they matched:
@@ -1920,8 +1934,8 @@ A query that filters inside the document casts the text to the column type, and 
 the era form. With the ISO text, one such row failed every query over the table that cast out of the
 document (`22007` or `22008`), a filter on an unrelated date included.
 
-A document 10.6.0 or earlier wrote still loads, but your queries still fail on it until it is written again. Load
-each affected row, mark its document changed, and save it:
+A document 10.6.0 or earlier wrote still loads, but your queries still fail on it until it is written
+again. Load each affected row, mark its document changed, and save it:
 
 ```csharp
 foreach (var row in await db.Contracts.ToListAsync())
