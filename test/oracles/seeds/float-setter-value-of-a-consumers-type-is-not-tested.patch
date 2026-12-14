@@ -1,0 +1,16 @@
+Seed: a value ExecuteUpdate writes is looked up by its CLR type only, so a type of the consumer's own that a value converter stores as a Float64Range or Float64Set is written untested, and a NaN another tool stored is copied into a row that no longer loads
+Oracles: FiniteFloatOperandParityTests
+Fails: AConsumersTypeStoredAsAFloatRangeOrSet_IsTestedWhereExecuteUpdateWritesIt: Copy = row 2's Custom: the statement ran
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+@@ -354,7 +354,7 @@ internal static class FiniteFloatSql
+         var stored = value.TypeMapping?.GetType().GetInterfaces()
+                           .FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IStoreTextMapping<>))
+                           ?.GetGenericArguments()[0];
+-        return stored is not null && Registered(stored) && PassesThrough(value.TypeMapping!.Converter, stored) ? stored : value.Type;
++        return stored is not null && Registered(stored) && PassesThrough(value.TypeMapping!.Converter, stored) && stored == value.Type ? stored : value.Type;
+ 
+         static bool Registered(Type type)
+             => RangeTypeRegistry.TryGetByClrType(type, out _, out _) || SetTypeRegistry.TryGetByClrType(type, out _);

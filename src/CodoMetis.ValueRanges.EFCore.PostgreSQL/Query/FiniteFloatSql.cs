@@ -3,8 +3,13 @@ using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
 using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.EntityFrameworkCore.Query.SqlExpressions;
 using Microsoft.EntityFrameworkCore.Storage;
+using Npgsql.EntityFrameworkCore.PostgreSQL.Query.Expressions.Internal;
 
 namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
+
+// PgArrayIndexExpression and PgUnnestExpression are Npgsql-internal (EF1001): they are the nodes Npgsql builds for an
+// element of an array column, r."Arr"[1] and unnest(r."Arr"), which hold what the table stores (#853).
+#pragma warning disable EF1001
 
 /// <summary>
 /// The finite-only rule of the float families where a converter cannot hold it: tested in SQL, at the place the
@@ -19,17 +24,22 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// <c>ExecuteUpdate</c> stored it, after which no row of the table loaded.
 /// </para>
 /// <para>
-/// So a computed operand is wrapped, <c>CASE WHEN abs(x) &gt;= 'Infinity' THEN (message || x::text)::float8 ELSE x
+/// So a computed operand is wrapped, <c>CASE WHEN abs(x) &gt;= 'Infinity' THEN concat(message, x)::float8 ELSE x
 /// END</c>. <c>NaN</c> sorts above <c>Infinity</c>, so the one comparison finds all three values, and NULL passes.
 /// The message holds <c>x</c>: PostgreSQL folds a constant cast while planning and would raise for every query. The
 /// cast fails as <c>invalid input syntax</c> (<c>22P02</c>) and carries the message. Where the value came from is
-/// not asked. A bare parameter or constant keeps its refusal before the query runs.
+/// not asked. A bare parameter or constant keeps its refusal before the query runs; one behind a conversion, a
+/// <c>float</c> passed where a <c>double</c> is taken, is tested as a computed value (#851).
 /// </para>
 /// <para>
 /// The one operand left as it is in a query is a column that holds what a mapped table stores: a row another tool
 /// wrote answers in PostgreSQL's order, as documented (#232). A column of anything else is a computed value under
-/// another name, the element of a list (<c>unnest(@values)</c>, <c>VALUES (@p), (r."Plain")</c>), a grouping key, a
-/// derived table's <c>x."Plain" + @p</c>, or the column of a set operation with one computed arm. Which of the two a
+/// another name, the element of a list the query builds (<c>unnest(@values)</c>, <c>VALUES (@p), (r."Plain")</c>), a
+/// grouping key, a derived table's <c>x."Plain" + @p</c>, or the column of a set operation with one computed arm. An
+/// element of a mapped table's array column, <c>r."Arr"[1]</c> or <c>unnest(r."Arr")</c>, holds what the table stores,
+/// and so does a column of an entity mapped to a table-valued function, and an arm of a set operation that adds a
+/// NULL or a finite constant, as EF Core writes <c>NULL AS "Weight"</c> for a type of a TPC hierarchy that lacks the
+/// property (#853). Which of the two a
 /// column is cannot be told while the operator is translated: the tables are not known there, and EF Core gives a
 /// set operation's column the first arm's <see cref="ColumnExpression.Column"/> where the second arm is a list, and
 /// none to a column behind an outer join. So the translator hands a column
@@ -61,13 +71,16 @@ internal static class FiniteFloatSql
         ISqlExpressionFactory        sql,
         IRelationalTypeMappingSource typeMappingSource)
     {
+        // Only a parameter or constant that is the operand itself carries the element mapping, whose converter refuses
+        // the value. One of the other float type reaches it behind a conversion, @p::double precision, where that
+        // mapping sits on the conversion and the parameter keeps the plain one (#851).
         if (Plain(elementStoreType, typeMappingSource) is not { } plain
-         || Bare(operand) is SqlParameterExpression or SqlConstantExpression
+         || operand is SqlParameterExpression or SqlConstantExpression
          || IsDecided(operand))
             return operand;
 
-        // A column: decided by Columns, once the tables are known.
-        if (Bare(operand) is ColumnExpression)
+        // A column, or an element of an array column: decided by Columns, once the tables are known.
+        if (Bare(operand) is ColumnExpression || Bare(operand) is PgArrayIndexExpression { Array: var array } && Bare(array) is ColumnExpression)
             return sql.Function(ColumnOperand, [operand], nullable: true, argumentsPropagateNullability: [true], operand.Type, operand.TypeMapping);
 
         return Tested(operand, plain, sql, typeMappingSource);
@@ -140,6 +153,9 @@ internal static class FiniteFloatSql
             if (Bare(operand) is ColumnExpression column && Stored(column, []))
                 return operand;
 
+            if (Bare(operand) is PgArrayIndexExpression { Array: var array } && Bare(array) is ColumnExpression arrayColumn && Stored(arrayColumn, []))
+                return operand;
+
             // A wrapper's CLR type does not say which float it wraps; the store type of its column does.
             var real = (Nullable.GetUnderlyingType(operand.Type) ?? operand.Type) == typeof(float) || operand.TypeMapping?.StoreType is "real" or "float4";
             return Tested(operand, Plain(real ? "real" : "double precision", typeMappingSource)!, sql, typeMappingSource);
@@ -162,16 +178,32 @@ internal static class FiniteFloatSql
             return sources.All(source => source switch
             {
                 TableExpression or FromSqlExpression => true,
+                // The element of an array column; unnest of a parameter or of an array the query builds is a list.
+                PgUnnestExpression { Array: var array } unnest
+                    => column.Name == unnest.ColumnName && Bare(array) is ColumnExpression arrayColumn && Stored(arrayColumn, seen),
+                // An entity mapped to a table-valued function; a built-in one, such as generate_series, is computed.
+                TableValuedFunctionExpression { StoreFunction: not null } => true,
                 SelectExpression select              => Passes(select, column.Name, seen),
                 SetOperationBase operation           => Arms(operation).All(arm => Passes(arm, column.Name, seen)),
                 _                                    => false
             });
         }
 
+        /// <summary>
+        /// Whether <paramref name="select"/> passes on a stored value as <paramref name="name"/>, or adds one that is
+        /// not a value the guard is for: a NULL, as in the arm of a TPC type that lacks the property, or a finite
+        /// constant.
+        /// </summary>
         private bool Passes(SelectExpression select, string name, HashSet<(string, string)> seen)
             => select.Projection.FirstOrDefault(projection => projection.Alias == name)?.Expression is { } projected
-            && Bare(projected) is ColumnExpression inner
-            && Stored(inner, seen);
+            && Bare(projected) switch
+               {
+                   ColumnExpression inner                       => Stored(inner, seen),
+                   SqlConstantExpression { Value: null }        => true,
+                   SqlConstantExpression { Value: double value } => double.IsFinite(value),
+                   SqlConstantExpression { Value: float value }  => float.IsFinite(value),
+                   _                                            => false
+               };
 
         /// <summary>The arms of a set operation; a nested one is among its own tables and is followed from there.</summary>
         private static IEnumerable<SelectExpression> Arms(SetOperationBase operation) => [operation.Source1, operation.Source2];
@@ -181,10 +213,55 @@ internal static class FiniteFloatSql
     /// The test around a computed operand. An element of a wrapper arity (<c>Float64Set&lt;T&gt;</c>) keeps its own
     /// type and mapping in the branch that raises, so both branches of the <c>CASE</c> are one type.
     /// </summary>
+    /// <remarks>
+    /// The test reads the value as a number, so it goes by what the operand's mapping holds, not by its CLR type: a
+    /// <c>double</c> property with a value converter to text holds a string, and <c>abs</c> does not take
+    /// <c>character varying</c> (#850). A string is cast to the float type first, and the cast value is the operand,
+    /// as the operator would cast it; a number is tested as it is; anything else is left as it is. Not by the store
+    /// type's name: Npgsql keeps the name a column declares, so a <c>double</c> stored as <c>float</c>,
+    /// <c>float(53)</c> or a domain over <c>double precision</c> holds a number under a name no list foresees.
+    /// </remarks>
     private static SqlExpression Tested(SqlExpression operand, RelationalTypeMapping plain, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
-        => sql.Case(
+    {
+        switch (Holds(operand.TypeMapping))
+        {
+            case Kind.Text:  operand = sql.Convert(operand, plain.ClrType, plain); break;
+            case Kind.Other: return operand;
+
+            // A float computed with a constant, r."Small" + 0, is double precision in PostgreSQL, which computes
+            // real + integer as one; the range operators and constructors take no implicit coercion, so float4range
+            // @> double precision does not exist (#884). Cast, so both branches of the CASE are real. The mapping is
+            // named float4: the SQL generator drops a cast to the store type the operand's mapping names already, and
+            // the operand's says real, which is what EF Core believes and PostgreSQL does not compute.
+            case Kind.Number when plain.ClrType == typeof(float):
+                operand = new SqlUnaryExpression(ExpressionType.Convert, operand, plain.ClrType, typeMappingSource.FindMapping(typeof(float), "float4")); break;
+        }
+
+        return sql.Case(
             [new CaseWhenClause(NotFinite(operand, plain, sql), Raise(FiniteFloat.OperandsAre(plain.ClrType), operand, plain, sql, typeMappingSource))],
             operand);
+    }
+
+    private enum Kind { Number, Text, Other }
+
+    /// <summary>
+    /// What a mapping holds in the database, by the CLR type its converter writes or its own: an operand without a
+    /// mapping is taken for a number.
+    /// </summary>
+    private static Kind Holds(RelationalTypeMapping? mapping)
+    {
+        if (mapping is null) return Kind.Number;
+        var held = mapping.Converter?.ProviderClrType ?? mapping.ClrType;
+        held = Nullable.GetUnderlyingType(held) ?? held;
+        if (held == typeof(string)) return Kind.Text;
+        return Numbers.Contains(held) ? Kind.Number : Kind.Other;
+    }
+
+    private static readonly HashSet<Type> Numbers =
+    [
+        typeof(double), typeof(float), typeof(decimal), typeof(long), typeof(int), typeof(short),
+        typeof(sbyte), typeof(byte), typeof(ulong), typeof(uint), typeof(ushort)
+    ];
 
     /// <summary>
     /// <paramref name="expression"/> with every value an <c>UPDATE</c> writes into a float range, range set or set
@@ -226,8 +303,13 @@ internal static class FiniteFloatSql
         var text = typeMappingSource.FindMapping(typeof(string), "text")!;
         SqlExpression Text(SqlExpression of) => sql.Convert(of, typeof(string), text);
 
+        // Only a value held as the family's own range, multirange or array type is a float range, range set or set in
+        // SQL. A property with a value converter to text holds text there, which lower, upper and && do not take (#850).
         SqlExpression? holdsOne = null;
-        if (RangeTypeRegistry.TryGetByClrType(value.Type, out var ranges, out var isSet) && Plain(ranges.ElementStoreType, typeMappingSource) is { } bound)
+        var type = RegisteredType(value);
+        if (RangeTypeRegistry.TryGetByClrType(type, out var ranges, out var isSet)
+         && HeldAs(value, isSet ? ranges.MultirangeStoreType : ranges.RangeStoreType)
+         && Plain(ranges.ElementStoreType, typeMappingSource) is { } bound)
         {
             // A range: both bounds; lower and upper are NULL for an absent side and for the empty range. A range
             // set: its text, because lower and upper are its outer bounds only, and a finite float never prints
@@ -243,7 +325,9 @@ internal static class FiniteFloatSql
             SqlExpression Bound(string of)
                 => sql.Function(of, [value], nullable: true, argumentsPropagateNullability: [true], bound.ClrType, bound);
         }
-        else if (SetTypeRegistry.TryGetByClrType(value.Type, out var sets) && Plain(sets.ElementStoreType, typeMappingSource) is not null)
+        else if (SetTypeRegistry.TryGetByClrType(type, out var sets)
+              && HeldAs(value, sets.ArrayStoreType)
+              && Plain(sets.ElementStoreType, typeMappingSource) is not null)
         {
             // An array: no element in common with the three values.
             holdsOne = sql.Function(
@@ -255,9 +339,40 @@ internal static class FiniteFloatSql
         if (holdsOne is null) return value;
 
         var message = sql.Add(
-            sql.Constant($"{value.Type.Name} holds finite numbers only; ExecuteUpdate would store ", text), Text(value), text);
+            sql.Constant($"{type.Name} holds finite numbers only; ExecuteUpdate would store ", text), Text(value), text);
         return sql.Case([new CaseWhenClause(holdsOne, sql.Convert(message, value.Type, value.TypeMapping))], value);
     }
+
+    /// <summary>
+    /// The range, range set or set type <paramref name="value"/> is in SQL: its own CLR type where that is registered,
+    /// and otherwise the type its mapping stores, as for a type of the consumer's own that a value converter turns into
+    /// a <c>Float64Range</c> (#867). That is not the converter's provider type, which EF Core composes with the
+    /// mapping's own (<c>Interval</c> to <c>NpgsqlRange&lt;double&gt;</c>), but the type the library's mapping is for,
+    /// <see cref="IStoreTextMapping{T}"/>, where the converter goes through it. A type neither is comes back as the value's
+    /// own.
+    /// </summary>
+    internal static Type RegisteredType(SqlExpression value)
+    {
+        if (Registered(value.Type)) return value.Type;
+        var stored = value.TypeMapping?.GetType().GetInterfaces()
+                          .FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IStoreTextMapping<>))
+                          ?.GetGenericArguments()[0];
+        return stored is not null && Registered(stored) && PassesThrough(value.TypeMapping!.Converter, stored) ? stored : value.Type;
+
+        static bool Registered(Type type)
+            => RangeTypeRegistry.TryGetByClrType(type, out _, out _) || SetTypeRegistry.TryGetByClrType(type, out _);
+
+        // The library's mapping also serves a converter straight to Npgsql's NpgsqlRange<double> on a float8range
+        // column; that type never passes through a Float64Range, loads a NaN, and is not the library's to refuse
+        // (#883). EF Core composes a converter to Float64Range with the mapping's own, TModel -> Float64Range ->
+        // NpgsqlRange<double>; its type is internal to EF Core, so the middle type argument is read, not the type.
+        static bool PassesThrough(Microsoft.EntityFrameworkCore.Storage.ValueConversion.ValueConverter? converter, Type stored)
+            => converter?.GetType() is { IsGenericType: true } composed && composed.GetGenericArguments() is [_, var middle, _] && middle == stored;
+    }
+
+    /// <summary>Whether <paramref name="value"/> is held as <paramref name="storeType"/>; one without a mapping is taken to be.</summary>
+    internal static bool HeldAs(SqlExpression value, string storeType)
+        => value.TypeMapping?.StoreType is not { } held || string.Equals(held, storeType, StringComparison.OrdinalIgnoreCase);
 
     /// <summary><c>abs(x) &gt;= 'Infinity'</c>: true for both infinities and for <c>NaN</c>, which sorts above them.</summary>
     private static SqlExpression NotFinite(SqlExpression value, RelationalTypeMapping plain, ISqlExpressionFactory sql)
@@ -266,12 +381,19 @@ internal static class FiniteFloatSql
             new SqlFragmentExpression($"'Infinity'::{plain.StoreType}", plain.ClrType, plain));
 
     /// <summary>The message and the value, cast to the value's type: the cast fails and carries both.</summary>
+    /// <remarks>
+    /// <c>concat</c> rather than <c>message || x::text</c>: Npgsql writes a negative constant behind a conversion as
+    /// <c>-2.5::double precision</c>, and a further <c>::text</c> would bind to the <c>2.5</c> alone, which fails as
+    /// <c>operator does not exist: - text</c> (#851).
+    /// </remarks>
     private static SqlExpression Raise(
         string message, SqlExpression value, RelationalTypeMapping plain, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
     {
         var text = typeMappingSource.FindMapping(typeof(string), "text")!;
         var (type, mapping) = (Nullable.GetUnderlyingType(value.Type) ?? value.Type) == plain.ClrType ? (plain.ClrType, plain) : (value.Type, value.TypeMapping ?? plain);
-        return sql.Convert(sql.Add(sql.Constant(message, text), sql.Convert(value, typeof(string), text), text), type, mapping);
+        var both = sql.Function(
+            "concat", [sql.Constant(message, text), value], nullable: false, argumentsPropagateNullability: [false, false], typeof(string), text);
+        return sql.Convert(both, type, mapping);
     }
 
     /// <summary>The provider's own mapping for a float element store type, and none for any other.</summary>

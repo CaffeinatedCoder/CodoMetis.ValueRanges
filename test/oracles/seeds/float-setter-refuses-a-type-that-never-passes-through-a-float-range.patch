@@ -1,0 +1,16 @@
+Seed: a value whose mapping is the library's is taken for the library's type whatever its converter, so a consumer's type converted straight to NpgsqlRange<double> on a float8range column is tested as a Float64Range, and a copy of a NaN it loads is refused
+Oracles: FiniteFloatOperandParityTests
+Fails: AConsumersTypeStoredAsAFloatRangeOrSet_IsTestedWhereExecuteUpdateWritesIt: 22P02: malformed range literal
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+@@ -364,7 +364,7 @@ internal static class FiniteFloatSql
+         // (#883). EF Core composes a converter to Float64Range with the mapping's own, TModel -> Float64Range ->
+         // NpgsqlRange<double>; its type is internal to EF Core, so the middle type argument is read, not the type.
+         static bool PassesThrough(Microsoft.EntityFrameworkCore.Storage.ValueConversion.ValueConverter? converter, Type stored)
+-            => converter?.GetType() is { IsGenericType: true } composed && composed.GetGenericArguments() is [_, var middle, _] && middle == stored;
++            => converter is not null || stored is not null;
+     }
+ 
+     /// <summary>Whether <paramref name="value"/> is held as <paramref name="storeType"/>; one without a mapping is taken to be.</summary>

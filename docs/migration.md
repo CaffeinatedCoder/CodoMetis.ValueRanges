@@ -1240,11 +1240,37 @@ Now the SQL tests a computed value where it is used, and the query fails (`Postg
 | `Where(r => r.Weights.Add(r.Reading + offset).Count == 3)` | rows | fails with `22P02` |
 | `ExecuteUpdate(s => s.SetProperty(r => r.Score, r => Float64Range.CreateFinite(r.Reading, r.Reading + offset)))` | every row written, none loads again | fails with `22P02`, no row changes |
 
-`ExecuteUpdate` also fails when the `NaN` or infinity comes from a column that another tool wrote. A
+`ExecuteUpdate` also fails when the `NaN` or infinity comes from a column that another tool wrote, and
+when it writes a type of your own that a value converter stores as a `Float64Range` or a `Float64Set`.
+10.7.0 wrote such a value, and the row no longer loaded. A
 query over such a column still runs, in PostgreSQL's order (see [Keep NaN and infinity out of a float
 column](efcore.md#keep-nan-and-infinity-out-of-a-float-column)).
 
 A `NaN` in such a query is almost always a value computed by mistake, so check it before the query.
+
+### Check a float of the other type in a float query
+
+A `NaN` or infinite parameter throws before the query runs. A value of the other float type slipped
+past that check: a `float` passed where a `Float64Range`, `RangeSet<Float64Range, double>` or `Float64Set` takes a
+`double`, or a `double` cast to `float` for a `Float32Range` or `Float32Set`. The query converts it
+in SQL, and the check sat on the conversion rather than on the value. This happens when the value
+is a compiled query's parameter, `EF.Parameter` or `EF.Constant`; a plain captured variable is
+converted before the query and was already refused. PostgreSQL sorts `NaN` above every number, so
+the query matched rows where memory throws.
+
+Now the SQL tests the converted value, and the query fails (`PostgresException`, `22P02`) with
+`operands are finite numbers only` in its message:
+
+| Query, with `float nanf = float.NaN` | Before | Now |
+|---|---|---|
+| `EF.CompileAsyncQuery((Ctx c, float p) => c.Readings.Where(r => r.Score.Contains(p)))`, called with `nanf` | every row with an open end | fails with `22P02` |
+| `Where(r => r.Score.Contains(EF.Parameter(nanf)))` | every row with an open end | fails with `22P02` |
+| `Where(r => r.Score.Contains(EF.Constant(nanf)))` | every row with an open end | fails with `22P02` |
+| `Where(r => r.Ratio.Contains((float)EF.Parameter(nan)))`, with `double nan = double.NaN`, on a `Float32Range` | every row with an open end | fails with `22P02` |
+| `Where(r => r.Score.Contains(nanf))` | throws `ArgumentException` | the same |
+
+The same holds for both infinities, and on a float set (`Contains` matched no row there). A
+number answers as before.
 
 ### Check `ExecuteUpdate` setters that copy a value that may be `null` into a JSON column
 
