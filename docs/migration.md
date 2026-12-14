@@ -1493,12 +1493,15 @@ A column of a table-valued function you map to an entity with `HasDbFunction` co
 `Owner` under a case-insensitive collation, `NamesOf(g.Owner).Any(n => g.Members.Contains(n.Name))`
 ran in 10.7.0 and 11.0.0-preview.5. From 11.0.0 it throws `InvalidOperationException` and names the
 collation. PostgreSQL gives the function's column the argument's collation when the function returns
-a single value, and then `{A}` matched `"a"`. When the function returns a row, the column has the
-default collation and the answer matched memory. Your model doesn't record which kind your function
+a single value, and then `{A}` matched `"a"`. When the function returns a row, each column has its
+type's own collation, usually the default, and then the answer matched memory. Your model doesn't record which kind your function
 is, so every such comparison throws.
 
 - **Collate the function's column.** `g.Members.Contains(EF.Functions.Collate(n.Name, "C"))`
-  compares bytes, as memory does.
+  compares bytes, as memory does. Unless the set column is collated `"C"` too, PostgreSQL then can't
+  use a GIN index on it for that comparison.
+- **Or load the function's values first.** A value your code passes in has no collation, and the
+  comparison can use the index.
 
 ### Check date bounds at an exclusive infinity in queries
 
