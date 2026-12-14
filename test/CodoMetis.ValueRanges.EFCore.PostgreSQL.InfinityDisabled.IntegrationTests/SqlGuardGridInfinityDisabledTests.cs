@@ -134,13 +134,16 @@ public sealed class SqlGuardGridInfinityDisabledTests
     ];
 
     /// <summary>A value source: a template <c>(c, r) =&gt; T</c> over the cell's mapping (<see cref="M.V{T}"/>).</summary>
-    internal sealed record Source(string Name, bool Mapped, bool Copies, Func<Type, object?, LambdaExpression?> Build);
+    /// <remarks><c>Handed</c>: the source gives every row the value the code passes in, not its column's.</remarks>
+    internal sealed record Source(string Name, bool Mapped, bool Copies, Func<Type, object?, LambdaExpression?> Build, bool Handed = false);
 
     internal static readonly IReadOnlyList<Source> Sources =
     [
         new("a column", true, true, (t, _) => Generic(nameof(ColumnOf), t)),
         new("a computed value (CASE)", true, true, (t, _) => Generic(nameof(ComputedOf), t)),
         new("a scalar subquery", true, true, (t, _) => Generic(nameof(SubqueryOf), t)),
+        // A value the code passes in, nested in one the statement computes: what #828 found unread.
+        new("a parameter behind a CASE", true, true, (t, p) => Generic(nameof(ParameterBehindACaseOf), t, p), Handed: true),
         new("a parameter", false, false, (t, p) => Generic(nameof(ParameterOf), t, p)),
         new("a constant (EF.Constant)", false, false, (t, p) => Generic(nameof(ConstantOf), t, p))
     ];
@@ -152,6 +155,8 @@ public sealed class SqlGuardGridInfinityDisabledTests
     private static Expression<Func<DayContext, DayRow, T>> SubqueryOf<T>() => (c, r) => c.Rows.Where(o => o.Id == r.Id).Select(o => M.V<T>(o)).First();
 
     private static Expression<Func<DayContext, DayRow, T>> ParameterOf<T>(T p) => (c, r) => p;
+
+    private static Expression<Func<DayContext, DayRow, T>> ParameterBehindACaseOf<T>(T p) => (c, r) => r.Id > 0 ? p : M.V<T>(r);
 
     private static Expression<Func<DayContext, DayRow, T>> ConstantOf<T>(T p) => (c, r) => EF.Constant(p);
 
@@ -279,6 +284,14 @@ public sealed class SqlGuardGridInfinityDisabledTests
         var json = setter.Target is null ? mapping!.Json : setter.Target.Body is MemberExpression { Expression: MemberExpression { Member.Name: nameof(DayRow.Doc) } };
         if (json && cell.Source.Name == "a scalar subquery") return MaybeNull;
 
+        if (setter.Target is null && cell.Source.Handed)
+        {
+            // The range the code passes in, in every row: refused where it ends on the last day, whatever column takes it
+            // ("ExecuteUpdate throws the same exception when you set a column to such a value").
+            var range = Handed(data, setter.ValueType);
+            return data == Data.LastDay ? Refused : Shown(rows.Select(row => (row.Id, range)));
+        }
+
         if (setter.Target is null)
         {
             // Another tool stored [2026-01-01,10000-01-01) in row 1, which no DateRange holds; a text column holds the literal.
@@ -289,7 +302,7 @@ public sealed class SqlGuardGridInfinityDisabledTests
         var written = rows.Select(row =>
         {
             var from = rows.Single(o => o.Id == From(form, row.Id));
-            var v = cell.Source.Mapped ? Read(from, mapping!.Path) : Handed(data, setter.ValueType);
+            var v = cell.Source.Mapped && !cell.Source.Handed ? Read(from, mapping!.Path) : Handed(data, setter.ValueType);
             return (row.Id, Value: v, Written: setter.Memory.DynamicInvoke(from, v));
         }).ToList();
 
@@ -408,7 +421,11 @@ public sealed class SqlGuardGridInfinityDisabledTests
          : type == typeof(YearMonth) ? new YearMonth(day.Year, day.Month)
          : null;
 
-    private static object? Handed(Data data, Type type) => Typed(data == Data.LastDay ? LastDay : new DateOnly(2026, 7, 1), type);
+    /// <summary>The value the code passes in: the last day, or a range that ends on it, in the second data set.</summary>
+    private static object? Handed(Data data, Type type)
+        => type == typeof(DateRange) ? DateRange.CreateFinite(new DateOnly(2026, 7, 1), data == Data.LastDay ? LastDay : new DateOnly(2026, 8, 1), true, true)
+         : type == typeof(Span) ? new Span(new DateOnly(2026, 7, 1), data == Data.LastDay ? LastDay : new DateOnly(2026, 8, 1))
+         : Typed(data == Data.LastDay ? LastDay : new DateOnly(2026, 7, 1), type);
 
     internal static List<DayRow> Rows(Data data) => [.. Enumerable.Range(1, 4).Select(id => Row(id, DayOf(data, id)))];
 
