@@ -287,6 +287,14 @@ internal static class ValueSetSqlGuard
                     foreach (var child in inputs) Visit(child);
                     if (table.Alias is { } source && Collation(inputs.OfType<SqlExpression>().Where(Collatable)) is { } taken)
                         _collatedSources[source] = taken;
+
+                    // A column definition list gives a column the collation its type declares, whatever the arguments
+                    // carry: jsonb_to_recordset(g."Members") AS ("Name" text COLLATE "ci"), which Npgsql writes for a
+                    // property of a JSON column whose column type says COLLATE (#905).
+                    if (table is PgTableValuedFunctionExpression { Alias: { } listed, ColumnInfos: { } columns })
+                        foreach (var column in columns)
+                            if (StringSetCollation.OfStoreType(column.TypeMapping?.StoreType) is { } declared)
+                                _collatedColumns[(listed, column.Name)] = (declared, false);
                     break;
             }
         }
@@ -461,6 +469,10 @@ internal static class ValueSetSqlGuard
             // names the others on their properties.
             var mapped = column.Column?.PropertyMappings.Select(mapping => StringSetCollation.OfElement(mapping.Property))
                                        .FirstOrDefault(name => name is not null);
+
+            // A column type that declares its collation, HasColumnType("text COLLATE \"ci\""), where nothing annotated it:
+            // the property of a JSON column the convention leaves alone (#905).
+            mapped ??= StringSetCollation.OfStoreType(column.TypeMapping?.StoreType);
 
             return mapped is not null ? (mapped, false)
                  : _collatedColumns.TryGetValue((column.TableAlias, column.Name), out var derived) ? derived
