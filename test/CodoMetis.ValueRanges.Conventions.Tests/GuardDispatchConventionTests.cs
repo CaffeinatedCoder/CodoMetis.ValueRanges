@@ -164,7 +164,7 @@ public sealed class GuardDispatchConventionTests
                     {
                         case SwitchExpressionSyntax expression when expression.Arms.Any(arm => IsKind(arm.Pattern)):
                             dispatches++;
-                            var narrowedByLookup = expression.Arms.Any(arm => arm.WhenClause is { } when && Looks(when));
+                            var narrowedByLookup = expression.Arms.Any(arm => arm.WhenClause is { } when && Looks(when)) || expression.Arms.Any(arm => ByName(arm.Pattern));
                             foreach (var arm in expression.Arms.Where(arm => Passing(arm.Pattern) && !(Leaves(arm.Expression) && !narrowedByLookup)))
                                 arms.Add(Arm(file, arm, $"{arm.Pattern}{(arm.WhenClause is null ? "" : " " + arm.WhenClause)} => {arm.Expression}"));
                             break;
@@ -172,7 +172,8 @@ public sealed class GuardDispatchConventionTests
                         case SwitchStatementSyntax statement when statement.Sections.SelectMany(section => section.Labels).Any(IsKind):
                             dispatches++;
                             var hasDefault = false;
-                            var narrowed   = statement.Sections.SelectMany(section => section.Labels).OfType<CasePatternSwitchLabelSyntax>().Any(label => label.WhenClause is { } when && Looks(when));
+                            var narrowed   = statement.Sections.SelectMany(section => section.Labels).OfType<CasePatternSwitchLabelSyntax>().Any(label => label.WhenClause is { } when && Looks(when))
+                                          || statement.Sections.SelectMany(section => section.Labels).Any(ByName);
                             foreach (var section in statement.Sections)
                             {
                                 var passing = section.Labels.Where(label => label is DefaultSwitchLabelSyntax
@@ -200,6 +201,13 @@ public sealed class GuardDispatchConventionTests
                                                        && Links(chain).Last().Else is null && !Links(chain).Any(link => Returned(link.Statement) is not null):
                             dispatches++;
                             arms.Add(Arm(file, chain, $"no else: if ({chain.Condition})"));
+                            break;
+
+                        // node is { Name: "to_jsonb" } ? … : base.Visit…(node): a dispatch by a name, whose miss only descends (#880).
+                        case ConditionalExpressionSyntax byName
+                            when ByName(byName.Condition) && byName.WhenFalse is var otherwise && IsBaseVisit(otherwise):
+                            dispatches++;
+                            arms.Add(Arm(file, byName, $"{byName.Condition} ? … : {byName.WhenFalse}"));
                             break;
 
                         // x is Kind ? … : input
@@ -252,6 +260,16 @@ public sealed class GuardDispatchConventionTests
             => constant is LiteralExpressionSyntax literal && literal.IsKind(SyntaxKind.StringLiteralExpression)
             || constant is IdentifierNameSyntax or GenericNameSyntax or QualifiedNameSyntax
             || constant is MemberAccessExpressionSyntax { Expression: var owner } && owner.ToString().EndsWith("Kind", StringComparison.Ordinal);
+
+        /// <summary>
+        /// A test by a literal name, a function's (<c>{ Name: "to_jsonb" }</c>) or a store type's. A dispatch by name is
+        /// one by a stand-in: what it does not name can still be what it looks for under another node, so a default that
+        /// only descends does not settle it, as a JSON-to-JSON copy without <c>to_jsonb</c> showed (#880).
+        /// </summary>
+        private static bool ByName(SyntaxNode test)
+            => test.DescendantNodesAndSelf().OfType<ConstantPatternSyntax>()
+                   .Any(constant => constant.Expression is LiteralExpressionSyntax literal && literal.IsKind(SyntaxKind.StringLiteralExpression))
+            || test is CaseSwitchLabelSyntax { Value: LiteralExpressionSyntax label } && label.IsKind(SyntaxKind.StringLiteralExpression);
 
         /// <summary>The discard, a bare <c>var</c>, or the arm of a kind named Other or Unknown.</summary>
         private static bool Passing(PatternSyntax pattern)
