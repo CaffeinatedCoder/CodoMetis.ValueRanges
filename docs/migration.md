@@ -1115,7 +1115,9 @@ column and anywhere else in the setter where it is written as it is, such as beh
 as it did in 10.x. A value it computes in SQL from other columns, such as
 `DateRange.CreateFinite(b.From, b.To, true, true)`, is tested when the statement runs. If it ends on
 the last day, the statement fails (`PostgresException`, `22P02`) and the row stays as it was. So does a
-range it computes that starts after the last day. With `b.Last` holding 9999-12-31, both of these
+range it computes that starts after the last day, and so does a range that ends past the last day in a
+property inside a JSON column, copied into another one, which 10.x and the 11.0.0 previews wrote. With
+`b.Last` holding 9999-12-31, both of these
 store `[10000-01-01,)` in 10.x and in the 11.0.0 previews, and fail in 11.0.0:
 
 ```csharp
@@ -1922,9 +1924,11 @@ Now the SQL tests a computed value where it is used, and the query fails (`Postg
 | `Where(r => r.Weights.Add(r.Reading + offset).Count == 3)` | rows | fails with `22P02` |
 | `ExecuteUpdate(s => s.SetProperty(r => r.Score, r => Float64Range.CreateFinite(r.Reading, r.Reading + offset)))` | every row written, none loads again | fails with `22P02`, no row changes |
 
-`ExecuteUpdate` also fails when the `NaN` or infinity comes from a column that another tool wrote. A
-query over such a column still runs, in PostgreSQL's order (see [Keep NaN and infinity out of a float
-column](efcore.md#keep-nan-and-infinity-out-of-a-float-column)).
+`ExecuteUpdate` also fails when the `NaN` or infinity comes from a column that another tool wrote, or
+from a property inside a JSON column that it copies into another, as in
+`SetProperty(x => x.R.Doc.Range, x => x.Other.Doc.Range)`. 10.x and the 11.0.0 previews wrote that
+copy, and the row no longer loaded. A query over such a column still runs, in PostgreSQL's order (see
+[Keep NaN and infinity out of a float column](efcore.md#keep-nan-and-infinity-out-of-a-float-column)).
 
 A `NaN` in such a query is almost always a value computed by mistake, so check it before the query.
 

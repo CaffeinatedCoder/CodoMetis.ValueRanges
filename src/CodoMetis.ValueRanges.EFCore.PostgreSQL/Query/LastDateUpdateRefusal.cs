@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
 using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.EntityFrameworkCore.Query.SqlExpressions;
+using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Query.Expressions;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Query.Expressions.Internal;
 
@@ -136,9 +137,35 @@ internal static class LastDateUpdateRefusal
     private sealed class Serialized : ExpressionVisitor
     {
         protected override Expression VisitExtension(Expression node)
-            => node is SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var range] } function && Tested(range) is var tested && !ReferenceEquals(tested, range)
-                ? function.Update(function.Instance, [tested])
-                : base.VisitExtension(node);
+            => node switch
+            {
+                SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var range] } function when Tested(range) is var tested && !ReferenceEquals(tested, range)
+                    => function.Update(function.Instance, [tested]),
+                JsonScalarExpression element when Copied(element) is { } tested => tested,
+                _ => base.VisitExtension(node)
+            };
+    }
+
+    /// <summary>
+    /// A date range or range set a setter copies from a JSON document into another, <c>o."Doc" -&gt; 'Range'</c>: EF Core
+    /// writes the element as it is, so no range reached <see cref="Tested"/>, and one past the last day was copied into
+    /// a row that no longer loads (#880). The element's text (<c>-&gt;&gt;</c>) is read as the range it holds and tested
+    /// as one written to a column; the element is written as it is when it passes.
+    /// </summary>
+    private static SqlExpression? Copied(JsonScalarExpression element)
+    {
+        if (element.TypeMapping?.StoreType is not ("jsonb" or "json")
+         || !RangeTypeRegistry.TryGetByClrType(element.Type, out var definition, out var isSet))
+            return null;
+
+        var mapping = isSet ? definition.RangeSetTypeMapping : definition.RangeTypeMapping;
+        var text    = new JsonScalarExpression(element.Json, element.Path, typeof(string), new StringTypeMapping("text", System.Data.DbType.String), element.IsNullable);
+        var range   = new SqlUnaryExpression(ExpressionType.Convert, text, element.Type, mapping);
+        if (Tested(range) is not CaseExpression { WhenClauses: [var clause] }) return null;
+
+        var raise = new SqlFunctionExpression(
+            "to_jsonb", [clause.Result], nullable: true, argumentsPropagateNullability: [true], element.Type, element.TypeMapping);
+        return new CaseExpression([new CaseWhenClause(clause.Test, raise)], element);
     }
 
     /// <summary>
