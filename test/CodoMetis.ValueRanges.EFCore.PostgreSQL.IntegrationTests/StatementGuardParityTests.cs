@@ -83,6 +83,9 @@ public sealed class StatementGuardParityTests
         yield return new("FiniteFloatSql.Columns", "Bands.Contains(Plain)", _ => r => r.Bands.Contains(r.Plain));
         yield return new("FiniteFloatSql.Columns", "Score.Contains(Plain + @p)", p => r => r.Score.Contains(r.Plain + p));
         yield return new("FiniteFloatSql.Columns", "Weights.Contains(Plain * @p)", p => r => r.Weights.Contains(r.Plain * p));
+        // A float parameter where a double is taken reaches the operator behind a conversion (#851).
+        yield return new("FiniteFloatSql.Columns", "Score.Contains(EF.Parameter((float)@p))", p => Widened((float)p, pf => r => r.Score.Contains(EF.Parameter(pf))));
+        yield return new("FiniteFloatSql.Columns", "Weights.Contains(EF.Constant((float)@p))", p => Widened((float)p, pf => r => r.Weights.Contains(EF.Constant(pf))));
         yield return new("EmptyCollectionRewriter.Rewrite", "@none.Any(x => x.Overlaps(Score))", _ => r => none.Any(x => x.Overlaps(r.Score)));
         yield return new("EmptyCollectionRewriter.Rewrite", "@some.Any(x => x.Overlaps(Score))", _ => r => some.Any(x => x.Overlaps(r.Score)));
         // From EF Core 10.0.2 on, the step's one change is latent (#319): an ordering column left NULL sorts the no rows of an
@@ -105,6 +108,9 @@ public sealed class StatementGuardParityTests
     /// </summary>
     private static string? OrderedAsAnInteger(string sql)
         => Regex.Match(sql, @"NULL(::[^,\s]+)? AS _ord") is { Success: true } typed ? $"writes {typed.Value}" : null;
+
+    /// <summary>The filter over a captured <c>float</c>, so the query reads it as a closure member of that type.</summary>
+    private static Expression<Func<GuardRow, bool>> Widened(float pf, Func<float, Expression<Func<GuardRow, bool>>> filter) => filter(pf);
 
     private sealed record Setter(string Step, string Name, Func<double, Action<UpdateSettersBuilder<GuardRow>>> Plain, Func<double, Action<UpdateSettersBuilder<Pair>>> Joined);
 

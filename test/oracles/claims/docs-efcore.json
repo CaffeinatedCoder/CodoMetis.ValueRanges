@@ -1461,6 +1461,20 @@
     ]
   },
   {
+    "id": "E99-float-of-the-other-type-is-checked-in-sql",
+    "source": "docs/efcore.md#float64range-and-the-custom-float8range-type",
+    "quote": "So does a `float` that a compiled query, `EF.Parameter` or `EF.Constant` hands to a `double` range or set, which the query converts in SQL.",
+    "claim": "A NaN, Infinity or -Infinity float handed to Float64Range, Float64RangeSet or Float64Set, and a double cast to float for Float32Range or Float32Set, as a compiled query's parameter, EF.Parameter or EF.Constant, fails the query with PostgresException 22P02 naming 'finite numbers only' where memory throws ArgumentException; a captured float is converted before the query and refused with ArgumentException; a number answers what memory answers.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Contains",
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "FiniteFloatOperandParityTests"
+    ]
+  },
+  {
     "id": "E99-json-document-era-form-before-year-1",
     "source": "docs/efcore.md#put-a-range-or-set-inside-a-json-column",
     "quote": "PostgreSQL's era form, `\"[0006-03-01 BC,2026-01-01]\"` — the cast reads it, and the ISO form fails it",

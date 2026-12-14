@@ -103,6 +103,79 @@ public sealed class FiniteFloatOperandParityTests
         }
     }
 
+    private static readonly Func<FiniteContext, float, IAsyncEnumerable<int>> ScoreByFloat =
+        EF.CompileAsyncQuery((FiniteContext c, float p) => c.Rows.Where(r => r.Score.Contains(p)).OrderBy(r => r.Id).Select(r => r.Id));
+
+    private static readonly Func<FiniteContext, float, IAsyncEnumerable<int>> WeightsByFloat =
+        EF.CompileAsyncQuery((FiniteContext c, float p) => c.Rows.Where(r => r.Weights.Contains(p)).OrderBy(r => r.Id).Select(r => r.Id));
+
+    private static readonly Func<FiniteContext, double, IAsyncEnumerable<int>> RatioByDouble =
+        EF.CompileAsyncQuery((FiniteContext c, double p) => c.Rows.Where(r => r.Ratio.Contains((float)p)).OrderBy(r => r.Id).Select(r => r.Id));
+
+    private static readonly Func<FiniteContext, double, IAsyncEnumerable<int>> LightsByDouble =
+        EF.CompileAsyncQuery((FiniteContext c, double p) => c.Rows.Where(r => r.Lights.Contains((float)p)).OrderBy(r => r.Id).Select(r => r.Id));
+
+    /// <summary>
+    /// A parameter or constant of the other float type reaches the operator behind a conversion, <c>@p::double
+    /// precision</c>, and the mapping that refuses a <c>NaN</c> sits on the conversion, not on the parameter: it was
+    /// taken for a bare parameter, left untested, and a <c>NaN</c> matched every range with an open end (#851).
+    /// </summary>
+    [TestMethod]
+    public async Task AParameterOrConstantOfTheOtherFloatType_ThatIsNotFinite_Fails_AndANumberAnswersAsMemoryDoes()
+    {
+        ContainerLifecycle.RequireServer();
+        await using var context = new FiniteContext(await Seed("finite_float_widened"));
+        var loaded = await context.Rows.AsNoTracking().OrderBy(r => r.Id).ToListAsync();
+        var differences = new List<string>();
+
+        foreach (var value in NotFinite.Append(1.5).Append(-2.5))
+        {
+            var (p, pf) = (value, (float)value);
+
+            foreach (var (name, server, memory) in new (string, Func<Task<List<int>>>, Func<FiniteRow, bool>)[]
+                     {
+                         ("compiled (float p) => Score.Contains(p)", () => ScoreByFloat(context, pf).ToListAsync().AsTask(), r => r.Score.Contains(pf)),
+                         ("compiled (float p) => Weights.Contains(p)", () => WeightsByFloat(context, pf).ToListAsync().AsTask(), r => r.Weights.Contains(pf)),
+                         ("compiled (double p) => Ratio.Contains((float)p)", () => RatioByDouble(context, p).ToListAsync().AsTask(), r => r.Ratio.Contains((float)p)),
+                         ("compiled (double p) => Lights.Contains((float)p)", () => LightsByDouble(context, p).ToListAsync().AsTask(), r => r.Lights.Contains((float)p)),
+                         ("Score.Contains(EF.Parameter(pf))", () => Ids(r => r.Score.Contains(EF.Parameter(pf))), r => r.Score.Contains(pf)),
+                         ("Bands.Contains(EF.Parameter(pf))", () => Ids(r => r.Bands.Contains(EF.Parameter(pf))), r => r.Bands.Contains(pf)),
+                         ("Ratio.Contains((float)EF.Parameter(p))", () => Ids(r => r.Ratio.Contains((float)EF.Parameter(p))), r => r.Ratio.Contains((float)p)),
+                         ("Score.Contains(EF.Constant(pf))", () => Ids(r => r.Score.Contains(EF.Constant(pf))), r => r.Score.Contains(pf)),
+                         ("Weights.Contains(EF.Constant(pf))", () => Ids(r => r.Weights.Contains(EF.Constant(pf))), r => r.Weights.Contains(pf)),
+                         ("Ratio.Contains((float)EF.Constant(p))", () => Ids(r => r.Ratio.Contains((float)EF.Constant(p))), r => r.Ratio.Contains((float)p)),
+                         ("Lights.Contains((float)EF.Constant(p))", () => Ids(r => r.Lights.Contains((float)EF.Constant(p))), r => r.Lights.Contains((float)p)),
+                         // A captured float is converted before the query, so the double parameter is refused when bound.
+                         ("Score.Contains(pf), captured", () => Ids(r => r.Score.Contains(pf)), r => r.Score.Contains(pf))
+                     })
+            {
+                string expected;
+                try { expected = string.Join(",", loaded.Where(memory).Select(r => r.Id)); }
+                catch (ArgumentException) { expected = "throws"; }
+
+                Exception? error = null;
+                var answered = "";
+                try { answered = string.Join(",", await server()); }
+                catch (Exception thrown) { error = thrown; }
+
+                var what = $"{name}, value {value}";
+                if (expected != "throws")
+                {
+                    if (error is not null || expected != answered) differences.Add($"{what}: memory [{expected}], the query {(error is null ? $"[{answered}]" : FirstLine(error))}");
+                    continue;
+                }
+
+                if (!double.IsFinite(value) && error is not null && Root(error).Message.Contains("finite numbers only", StringComparison.Ordinal)
+                 && (name.EndsWith("captured", StringComparison.Ordinal) ? Root(error) is ArgumentException : Root(error) is PostgresException { SqlState: PostgresErrorCodes.InvalidTextRepresentation })) continue;
+                differences.Add($"{what}: memory throws, the query {(error is null ? $"answered [{answered}]" : FirstLine(error))}");
+            }
+        }
+
+        Assert.IsEmpty(differences, string.Join(Environment.NewLine, differences));
+
+        Task<List<int>> Ids(Expression<Func<FiniteRow, bool>> where) => context.Rows.Where(where).OrderBy(r => r.Id).Select(r => r.Id).ToListAsync();
+    }
+
     /// <summary>
     /// A value that arrives as a column is still a computed value when the column is not a mapped table's: the
     /// element of a list, a grouping key, a derived table's <c>Plain + @p</c>. The first cut of #827 left every
@@ -683,6 +756,7 @@ public sealed class FiniteFloatOperandParityTests
     {
         public object Create(DbContext context, bool designTime) => (context.GetType(), ((DocumentContext)context).ServerVersionSet, designTime);
     }
+    private static string FirstLine(Exception error) => $"{Root(error).GetType().Name}: {Root(error).Message.Split('\n')[0]}";
 
     private static Exception Root(Exception error)
     {
