@@ -1,5 +1,5 @@
 Seed: a computed element of a float range operator is not tested in SQL, so a NaN or an infinity behind arithmetic, a function or an array index reaches the operator
-Oracles: FiniteFloatOperandParityTests
+Oracles: FiniteFloatOperandParityTests, SqlGuardGridTests
 Fails: AComputedOperandThatIsNotFinite_Fails_AndANumberAnswersAsMemoryDoes: Score.Contains(Plain + @p), value NaN: ran and answered [1,3]
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs

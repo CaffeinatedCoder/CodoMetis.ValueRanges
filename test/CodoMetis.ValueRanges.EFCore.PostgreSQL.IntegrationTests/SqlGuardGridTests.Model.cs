@@ -299,10 +299,16 @@ public sealed partial class SqlGuardGridTests
 
         public IQueryable<GridReading> ReadingsOwnedBy(string owner) => FromExpression(() => ReadingsOwnedBy(owner));
 
+        /// <summary>Where the SQL of every command goes, for reproducing a cell by hand.</summary>
+        public Action<string>? Log { get; init; }
+
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
-            => optionsBuilder.UseNpgsql(
+        {
+            optionsBuilder.UseNpgsql(
                 connectionString,
                 npgsql => npgsql.UseValueRanges().ConfigureDataSource(dataSource => dataSource.EnableUnmappedTypes()));
+            if (Log is { } log) optionsBuilder.LogTo(log, Microsoft.Extensions.Logging.LogLevel.Information);
+        }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {

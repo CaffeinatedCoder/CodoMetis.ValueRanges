@@ -1,5 +1,5 @@
 Seed: the collation of a VALUES column is not read, so a string set compared with a collated value from a list written in the query runs under that collation
-Oracles: StringSetCollationTests
+Oracles: StringSetCollationTests, SqlGuardGridTests
 Fails: AnElementReadFromAList_TakesItsCollationWithIt: a list of one: no exception
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs

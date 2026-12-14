@@ -45,6 +45,9 @@ public sealed class SqlGuardGridInfinityDisabledTests
 
     private const string MaybeNull = "refused: may be NULL";
 
+    /// <summary>The statement wrote every row, and a row no longer loads.</summary>
+    private const string WrittenUnreadable = "written; the rows do not load";
+
     private static readonly DateOnly LastDay = DateOnly.MaxValue;
 
     private static readonly YearMonth FirstMonth = new(2026, 1);
@@ -360,9 +363,9 @@ public sealed class SqlGuardGridInfinityDisabledTests
                 var written = Shown(ids.Zip(values, (id, v) => (id, (object?)v)));
                 return count == 4 ? written : $"{count} affected; {written}";
             }
-            catch (Exception error)
+            catch (Exception) when (count == 4)
             {
-                return $"{count} written; the rows do not load: {SqlGuardGrid.Describe(error)}";
+                return WrittenUnreadable;
             }
         }
         catch (Exception error)

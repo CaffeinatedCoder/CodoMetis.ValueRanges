@@ -26,5 +26,210 @@
     "family": "(,max] needs max + 1 to canonicalize; PostgreSQL raises 22003",
     "issue": "#132",
     "method": "EveryEntryPoint_ReadsTheLiteralAsPostgresReadsIt"
+  },
+  {
+    "oracle": "SqlGuardGridTests",
+    "row": "| PostgreSQL 42883: function abs(character varying) does not exist |",
+    "family": "a value a converter stores as text is tested as a float: abs, && or upper applied to text, 42883 on finite data",
+    "issue": "#850",
+    "method": "EveryFilterCell_AnswersAsMemoryDoes_OrRefuses"
+  },
+  {
+    "oracle": "SqlGuardGridTests",
+    "row": "| PostgreSQL 42883: function abs(text) does not exist |",
+    "family": "a value a converter stores as text is tested as a float: abs, && or upper applied to text, 42883 on finite data",
+    "issue": "#850",
+    "method": "EveryFilterCell_AnswersAsMemoryDoes_OrRefuses"
+  },
+  {
+    "oracle": "SqlGuardGridTests",
+    "row": "| PostgreSQL 42883: function abs(character varying) does not exist |",
+    "family": "a value a converter stores as text is tested as a float: abs, && or upper applied to text, 42883 on finite data",
+    "issue": "#850",
+    "method": "EverySetterCell_WritesWhatMemoryBuilds_OrRefuses"
+  },
+  {
+    "oracle": "SqlGuardGridTests",
+    "row": "| PostgreSQL 42883: function abs(text) does not exist |",
+    "family": "a value a converter stores as text is tested as a float: abs, && or upper applied to text, 42883 on finite data",
+    "issue": "#850",
+    "method": "EverySetterCell_WritesWhatMemoryBuilds_OrRefuses"
+  },
+  {
+    "oracle": "SqlGuardGridTests",
+    "row": "| PostgreSQL 42883: function arrayoverlap(text, double precision[]) does not exist |",
+    "family": "a value a converter stores as text is tested as a float: abs, && or upper applied to text, 42883 on finite data",
+    "issue": "#850",
+    "method": "EverySetterCell_WritesWhatMemoryBuilds_OrRefuses"
+  },
+  {
+    "oracle": "SqlGuardGridTests",
+    "row": "| v = a parameter of the other float type (EF.Parameter) | [NotFinite] | rows [",
+    "family": "a float of the other type behind a conversion is taken for a bare parameter and not tested: NaN answers",
+    "issue": "#851",
+    "method": "EveryFilterCell_AnswersAsMemoryDoes_OrRefuses"
+  },
+  {
+    "oracle": "SqlGuardGridTests",
+    "row": "| v = a constant of the other float type (EF.Constant) | [NotFinite] | rows [",
+    "family": "a float of the other type behind a conversion is taken for a bare parameter and not tested: NaN answers",
+    "issue": "#851",
+    "method": "EveryFilterCell_AnswersAsMemoryDoes_OrRefuses"
+  },
+  {
+    "oracle": "SqlGuardGridTests",
+    "row": "| v = a TPC type's own column | [NotFinite] | refused |",
+    "family": "a stored float value read through this source is tested, where the guide answers in PostgreSQL's order",
+    "issue": "#853",
+    "method": "EveryFilterCell_AnswersAsMemoryDoes_OrRefuses"
+  },
+  {
+    "oracle": "SqlGuardGridTests",
+    "row": "| v = a set operation with a NULL arm | [NotFinite] | refused |",
+    "family": "a stored float value read through this source is tested, where the guide answers in PostgreSQL's order",
+    "issue": "#853",
+    "method": "EveryFilterCell_AnswersAsMemoryDoes_OrRefuses"
+  },
+  {
+    "oracle": "SqlGuardGridTests",
+    "row": "| v = a set operation with a finite constant arm | [NotFinite] | refused |",
+    "family": "a stored float value read through this source is tested, where the guide answers in PostgreSQL's order",
+    "issue": "#853",
+    "method": "EveryFilterCell_AnswersAsMemoryDoes_OrRefuses"
+  },
+  {
+    "oracle": "SqlGuardGridTests",
+    "row": "| v = a one-column table-valued function | [NotFinite] | refused |",
+    "family": "a stored float value read through this source is tested, where the guide answers in PostgreSQL's order",
+    "issue": "#853",
+    "method": "EveryFilterCell_AnswersAsMemoryDoes_OrRefuses"
+  },
+  {
+    "oracle": "SqlGuardGridTests",
+    "row": "| v = a several-column table-valued function | [NotFinite] | refused |",
+    "family": "a stored float value read through this source is tested, where the guide answers in PostgreSQL's order",
+    "issue": "#853",
+    "method": "EveryFilterCell_AnswersAsMemoryDoes_OrRefuses"
+  },
+  {
+    "oracle": "SqlGuardGridTests",
+    "row": "| v = a table-valued function mapped to a table's entity | [NotFinite] | refused |",
+    "family": "a stored float value read through this source is tested, where the guide answers in PostgreSQL's order",
+    "issue": "#853",
+    "method": "EveryFilterCell_AnswersAsMemoryDoes_OrRefuses"
+  },
+  {
+    "oracle": "SqlGuardGridTests",
+    "row": "| v = an array column's elements (Any) | [NotFinite] | refused |",
+    "family": "a stored float value read through this source is tested, where the guide answers in PostgreSQL's order",
+    "issue": "#853",
+    "method": "EveryFilterCell_AnswersAsMemoryDoes_OrRefuses"
+  },
+  {
+    "oracle": "SqlGuardGridTests",
+    "row": "| v = an element of an array column | [NotFinite] | refused |",
+    "family": "a stored float value read through this source is tested, where the guide answers in PostgreSQL's order",
+    "issue": "#853",
+    "method": "EveryFilterCell_AnswersAsMemoryDoes_OrRefuses"
+  },
+  {
+    "oracle": "SqlGuardGridTests",
+    "row": "| [NotFinite] | written; the rows do not load | over RangeCustom",
+    "family": "a consumer's type a value converter stores as a float or date range is written untested, and the row no longer loads",
+    "issue": "#867",
+    "method": "EverySetterCell_WritesWhatMemoryBuilds_OrRefuses"
+  },
+  {
+    "oracle": "SqlGuardGridTests",
+    "row": "| [NotFinite] | written; the rows do not load | over SetCustom",
+    "family": "a consumer's type a value converter stores as a float or date range is written untested, and the row no longer loads",
+    "issue": "#867",
+    "method": "EverySetterCell_WritesWhatMemoryBuilds_OrRefuses"
+  },
+  {
+    "oracle": "SqlGuardGridTests",
+    "row": "| [NotFinite] | written; the rows do not load | over Doc.Range",
+    "family": "a range or set copied from one JSON property into another is written untested, and the row no longer loads",
+    "issue": "#880",
+    "method": "EverySetterCell_WritesWhatMemoryBuilds_OrRefuses"
+  },
+  {
+    "oracle": "SqlGuardGridTests",
+    "row": "| [NotFinite] | written; the rows do not load | over Doc.Set",
+    "family": "a range or set copied from one JSON property into another is written untested, and the row no longer loads",
+    "issue": "#880",
+    "method": "EverySetterCell_WritesWhatMemoryBuilds_OrRefuses"
+  },
+  {
+    "oracle": "SqlGuardGridTests",
+    "row": "| PostgreSQL 42883: operator does not exist: float8range @> ",
+    "family": "an element stored as a domain, numeric or text reaches a range operator or factory bare: 42883 on finite data",
+    "issue": "#881",
+    "method": "EveryFilterCell_AnswersAsMemoryDoes_OrRefuses"
+  },
+  {
+    "oracle": "SqlGuardGridTests",
+    "row": "| PostgreSQL 42883: operator does not exist: float8multirange @> ",
+    "family": "an element stored as a domain, numeric or text reaches a range operator or factory bare: 42883 on finite data",
+    "issue": "#881",
+    "method": "EveryFilterCell_AnswersAsMemoryDoes_OrRefuses"
+  },
+  {
+    "oracle": "SqlGuardGridTests",
+    "row": "| PostgreSQL 42883: operator does not exist: float4range @> ",
+    "family": "an element stored as a domain, numeric or text reaches a range operator or factory bare: 42883 on finite data",
+    "issue": "#881",
+    "method": "EveryFilterCell_AnswersAsMemoryDoes_OrRefuses"
+  },
+  {
+    "oracle": "SqlGuardGridTests",
+    "row": "| PostgreSQL 42883: operator does not exist: float4multirange @> ",
+    "family": "an element stored as a domain, numeric or text reaches a range operator or factory bare: 42883 on finite data",
+    "issue": "#881",
+    "method": "EveryFilterCell_AnswersAsMemoryDoes_OrRefuses"
+  },
+  {
+    "oracle": "SqlGuardGridTests",
+    "row": "| PostgreSQL 42883: function float8range(character varying, unknown, unknown) does not exist |",
+    "family": "an element stored as a domain, numeric or text reaches a range operator or factory bare: 42883 on finite data",
+    "issue": "#881",
+    "method": "EverySetterCell_WritesWhatMemoryBuilds_OrRefuses"
+  },
+  {
+    "oracle": "SqlGuardGridTests",
+    "row": "| PostgreSQL 42883: function float4range(character varying, unknown, unknown) does not exist |",
+    "family": "an element stored as a domain, numeric or text reaches a range operator or factory bare: 42883 on finite data",
+    "issue": "#881",
+    "method": "EverySetterCell_WritesWhatMemoryBuilds_OrRefuses"
+  },
+  {
+    "oracle": "SqlGuardGridInfinityDisabledTests",
+    "row": "| PostgreSQL 42883: operator does not exist: text > date |",
+    "family": "a value a converter stores as text is tested as a float: abs, && or upper applied to text, 42883 on finite data",
+    "issue": "#850"
+  },
+  {
+    "oracle": "SqlGuardGridInfinityDisabledTests",
+    "row": "| [LastDay] | written; the rows do not load | over RangeCustom",
+    "family": "a consumer's type a value converter stores as a float or date range is written untested, and the row no longer loads",
+    "issue": "#867"
+  },
+  {
+    "oracle": "SqlGuardGridInfinityDisabledTests",
+    "row": "| [LastDay] | written; the rows do not load | over Doc.Range",
+    "family": "a range or set copied from one JSON property into another is written untested, and the row no longer loads",
+    "issue": "#880"
+  },
+  {
+    "oracle": "SqlGuardGridInfinityDisabledTests",
+    "row": "| PostgreSQL 42883: operator does not exist: date <= text |",
+    "family": "an element stored as a domain, numeric or text reaches a range operator or factory bare: 42883 on finite data",
+    "issue": "#881"
+  },
+  {
+    "oracle": "SqlGuardGridInfinityDisabledTests",
+    "row": "| PostgreSQL 42883: function daterange(text, unknown, unknown) does not exist |",
+    "family": "an element stored as a domain, numeric or text reaches a range operator or factory bare: 42883 on finite data",
+    "issue": "#881"
   }
 ]

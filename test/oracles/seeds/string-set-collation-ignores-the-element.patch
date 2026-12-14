@@ -1,5 +1,5 @@
 Seed: the guard checks only the string set's own collation, so a value collated case-insensitively makes @> and array_remove compare by it
-Oracles: StringSetCollationTests
+Oracles: StringSetCollationTests, SqlGuardGridTests
 Fails: Contains, Remove and Add over a value from a case_insensitive column, a concatenation, a CASE result, a derived table's or set operation's column, or EF.Functions.Collate: translated where it must throw
 History: shipped until 10.4.0 (#483 checked the set side only); fixed by #507
 

@@ -736,5 +736,17 @@
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
     "kind": "differential",
     "against": "the SELECT of the same filter (the rows it answers or the error it raises), for ExecuteUpdate and ExecuteDelete, on the table, on a table joined to it and inside a subquery joined to it, for a question per step of the SQL processor read from its source, with a NaN and a number, over rows of numbers and rows holding a stored NaN and -Infinity, and for a step no answer shows (EmptyCollectionRewriter) the SQL each statement sends; and an ExecuteUpdate setter reading a joined row against the same setter reading its own"
+  },
+  {
+    "class": "SqlGuardGridTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "memory over the same rows (the rows the question selects, or its exception as the guard's refusal), and PostgreSQL's order where the guide gives stored data that answer, for every step of the SQL processor read from its source × SELECT, an ExecuteUpdate filter and an ExecuteDelete on the table, joined to a table and inside a joined subquery × 22 value sources (a column, a computed value, a parameter and a constant bare and of the other float type, a captured list, a list the query builds, an array column's element, elements and slice, a scalar subquery, three set-operation arms, a TPC type's own column, three table-valued functions, a navigation with a query filter, EF.Functions.Collate) × 21 column mappings (the family's own store type, converters to text, numeric and from a consumer's type, the aliases float, float(53) and float4, domains, a JSON property, collations), over numbers and over a NaN and -Infinity another tool stored; and every ExecuteUpdate setter that writes a float range, range set, set or string set from those sources and from nine range and set mappings, from its own row, a joined row and a joined subquery's row, read back; the float and string families discovered from the core assembly"
+  },
+  {
+    "class": "SqlGuardGridInfinityDisabledTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTests",
+    "kind": "differential",
+    "against": "memory over the same rows, with Npgsql.DisableDateTimeInfinityConversions set: every ExecuteUpdate setter that writes a DateRange, LocalDateRange, YearMonthRange or a range set of them, from a column, a computed value, a scalar subquery, a parameter and a constant, through date, text, consumer-type and JSON mappings, from its own row, a joined row and a joined subquery's row, over dates only and over a last day and a range another tool stored past it; written as memory builds it and read back, or refused where the guide says the value reaches past the last day; the date families discovered from the core and NodaTime assemblies"
   }
 ]
