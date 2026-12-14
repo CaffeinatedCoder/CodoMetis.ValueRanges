@@ -1737,6 +1737,10 @@ compare with `float.NaN`, which threw already.
 The check sees a `NaN` your code hands the query. One that PostgreSQL computes on the way, such as
 `r.Score.Length * 0` for a length of `Infinity`, still compares in PostgreSQL's order.
 
+Only a value the length is compared with is checked. A `NaN` compared with something else in the
+same query runs as before: `double.IsNaN(r.Weight)` beside the length, or a value compared with a
+column in a subquery's `Where`.
+
 ### Check `Length` on a range that reaches an infinity
 
 `Length` is `null` for a range with a bound that stands for PostgreSQL's `infinity` or `-infinity`,
