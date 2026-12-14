@@ -376,12 +376,26 @@ property is not named by the guide, so memory decides it. The last-day half also
 statement runs from one the server raises, as the guide does: a range the code passes in is refused before,
 wherever it stands in the setter (`a parameter behind a CASE`), and one built in SQL fails with `22P02`.
 
+The rows put every question's answer on both sides: rows 2 and 4 hold a value outside their own range, row
+1's range leaves out `0`, `@ranges` holds row 3's value, only row 2's range has a length and its own value
+exceeds it, and the navigation's hidden row holds `-99`, which a statement that dropped the query filter would
+count. A cell whose answer is every row or none cannot tell a right answer from a predicate that is always
+true or always false, or from a statement that tests another value in the same range;
+`EveryQuestion_SplitsTheRows_InMostOfItsCells` holds every question but the empty list's at 60% of cells or
+more, and the seed `float-operand-swapped-for-another-value-in-sql` (the operand tested, then `x - x` handed
+on) fails every operand question.
+
 A cell that cannot exist is recorded, not left out: a source with no form for a value type, or a mapping the
 model does not hold, with the reason (`NotRun`); and a statement EF Core cannot write, or writes as SQL
 PostgreSQL refuses for a reason that is not a guard's, as a pattern with its reason (`CannotWrite`). A control
 setter, which writes into a plain column no guard reads, tells the two apart: the TPC hierarchy in a setter's
 subquery fails there too, so it is EF Core's. An entry no statement meets any more fails, so a cell EF Core
-learns to write moves into the grid. Failure lines put the outcome right after the source
+learns to write moves into the grid. A `NotRun` reason is a choice of the grid's own model, never EF Core's
+behaviour: where EF Core is the reason, the cell runs and a `CannotWrite` entry holds it, or, where the model
+cannot even be built with the cell, a test of its own (`TheJsonReasonForAFunctionsRow_StillHolds`) fails once
+EF Core can. Each grid database is dropped `WITH (FORCE)` after its group, and the grid fails when one of them
+still exists or holds a connection: EF Core's data source and the seed's own pool are out of `ClearPool`'s
+reach, and left 2 connections in each of its 53 databases on the shared server. Failure lines put the outcome right after the source
 (`… | v = a TPC type's own column | [NotFinite] | refused | over Own …`), so a candidate names a defect by its
 source and what it does, or by its error alone. Set `VALUERANGES_GRID_DUMP` to a file to get every
 disagreement, where the failure message shows the first 60.

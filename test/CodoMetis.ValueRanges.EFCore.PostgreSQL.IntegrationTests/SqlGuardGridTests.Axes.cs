@@ -156,7 +156,8 @@ public sealed partial class SqlGuardGridTests
 
     private static string? NoJson(Mapping mapping)
         => mapping.Json ? "the grid's JSON document is on the table and on the navigation's rows, not on a TPC type or a function's row; "
-                        + "EF Core 11 throws NullReferenceException building an entity with a JSON property that a function returns" : null;
+                        + "EF Core 11 throws NullReferenceException building an entity with a JSON property that a function returns "
+                        + "(TheJsonReasonForAFunctionsRow_StillHolds fails when it no longer does)" : null;
 
     private static string? OnlyFloats(Mapping mapping)
         => mapping.Path is nameof(GridValues.Own) or nameof(GridValues.Small) || mapping.Type == typeof(string) ? null
@@ -180,9 +181,7 @@ public sealed partial class SqlGuardGridTests
         new("a column", Kind.Stored, true, (t, _) => Generic(nameof(ColumnOf), t), (d, id, t) => [Stored(d, id, t)]),
         new("a computed value (CASE)", Kind.Computed, true, (t, _) => Generic(nameof(ComputedOf), t), (d, id, t) => [Stored(d, id, t)]),
         new("arithmetic with a constant (v + 0)", Kind.Computed, true,
-            (t, _) => t == typeof(double) ? PlusZeroOf() : t == typeof(float) ? SmallPlusZeroOf() : null, (d, id, t) => [Stored(d, id, t)],
-            m => m.Path is nameof(GridValues.AsText) or nameof(GridValues.SmallText)
-                     ? "EF Core does arithmetic on a converted column's provider value, text, which has no + with a number" : null),
+            (t, _) => t == typeof(double) ? PlusZeroOf() : t == typeof(float) ? SmallPlusZeroOf() : null, (d, id, t) => [Stored(d, id, t)]),
         new("a parameter", Kind.Bound, false, (t, p) => Generic(nameof(HandedParameterOf), t, p), (d, _, t) => [Handed(d, t)]),
         new("a constant (EF.Constant)", Kind.Bound, false, (t, p) => Generic(nameof(ConstantOf), t, p), (d, _, t) => [Handed(d, t)]),
         new("a parameter of the other float type (EF.Parameter)", Kind.Computed, false,

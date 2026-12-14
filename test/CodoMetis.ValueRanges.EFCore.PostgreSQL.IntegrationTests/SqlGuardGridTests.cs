@@ -108,6 +108,44 @@ public sealed partial class SqlGuardGridTests
         Assert.IsEmpty(failures, string.Join(Environment.NewLine, failures));
     }
 
+    /// <summary>
+    /// The reason <see cref="SqlGuardGridTests"/> gives the cells of a function's row over the JSON document
+    /// (<c>NoJson</c>) still holds: EF Core 11 cannot shape the row of an entity with a JSON property that a
+    /// table-valued function returns. When it can, this fails, and the function rows get the document and its cells.
+    /// </summary>
+    [TestMethod]
+    public void TheJsonReasonForAFunctionsRow_StillHolds()
+    {
+        using var context = new JsonFunctionContext();
+        var thrown = Assert.ThrowsExactly<NullReferenceException>(() => context.DocsOf(1).ToQueryString(),
+            "EF Core shapes a function's row with a JSON property now: give the grid's function rows the JSON document, and drop NoJson's reason for them");
+        StringAssert.Contains(thrown.StackTrace, "Json", StringComparison.Ordinal);
+    }
+
+    public sealed class JsonFunctionRow
+    {
+        public int Id { get; set; }
+
+        public GridDoc Doc { get; set; } = new();
+    }
+
+    private sealed class JsonFunctionContext : DbContext
+    {
+        public IQueryable<JsonFunctionRow> DocsOf(int id) => FromExpression(() => DocsOf(id));
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+            => optionsBuilder.UseNpgsql("Host=unused", npgsql => npgsql.UseValueRanges());
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.HasPostgresRange("float8range", "double precision");
+            var rows = modelBuilder.Entity<JsonFunctionRow>();
+            rows.ToTable("JsonFunctionRows");
+            rows.ComplexProperty(r => r.Doc, doc => doc.ToJson());
+            modelBuilder.HasDbFunction(typeof(JsonFunctionContext).GetMethod(nameof(DocsOf))!).HasName("json_function_rows_of");
+        }
+    }
+
     private const string EmptyListQuestion = "@none.Any(x => x.Contains(v))";
 
     private const int MinimumSplitShare = 60;
@@ -461,6 +499,8 @@ public sealed partial class SqlGuardGridTests
     [
         (new(@"\| PostgreSQL 42883: operator does not exist: (double precision|real) [<>] (character varying|text) \| over (AsText|SmallText|LevelText) "),
          "EF Core compares a value converted to text by its provider value, so a float compared with it is compared with text", false),
+        (new(@"\| v = arithmetic with a constant \(v \+ 0\) \| \[\w+\] \| PostgreSQL 42883: operator does not exist: character varying \+ (integer|numeric|real|double precision) \| over (AsText|SmallText) "),
+         "EF Core does arithmetic on a converted column's provider value, text, which has no + with a number", false),
         (new(@"\| PostgreSQL 42804: UNION types character varying and [a-z ]+ cannot be matched \| over (AsText|SmallText|LevelText) "),
          "EF Core writes a set operation's constant arm by its CLR type, not by the converter of the other arm's column", false),
         (new(@"\| InvalidOperationException: Unable to translate set operations when both sides don't assign values to the same properties in the nominal type\.[^|]*\| over (Level|LevelText|Light) "),

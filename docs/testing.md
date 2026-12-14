@@ -383,9 +383,15 @@ data PostgreSQL's order.
   read from the processor, a family discovered, and a source or mapping is one entry in `Sources` or
   `Mappings` and one column on each row source of `SqlGuardGridTests.Model.cs`. A step or family no question
   asks fails until one does.
-- **A cell that cannot exist** goes into `NotRun` (decided before running) or `CannotWrite` (EF Core cannot
-  write it, measured), each with its reason. Run the control setter first when a setter fails: if it fails
-  too, no guard is involved.
+- **A cell that cannot exist** goes into `NotRun` (decided before running, for a choice of the grid's model
+  only) or `CannotWrite` (EF Core cannot write it, measured), each with its reason. A reason that is EF Core's
+  behaviour must expire: as a `CannotWrite` entry, which fails once no statement meets it, or as a test that
+  fails once EF Core changes. Run the control setter first when a setter fails: if it fails too, no guard is
+  involved.
+- **The rows split every question.** A new question or a new row value must keep
+  `EveryQuestion_SplitsTheRows_InMostOfItsCells` green: an answer of every row or none tells nothing.
+- **Each database is dropped `WITH (FORCE)`** after its group; the grid fails when one is left or holds a
+  connection, since the shared server's headroom check fails above half its limit.
 - **Ids and names are fixed**: rows 1 to 4 and the navigation's 101 to 104, a cat 5, a database per question
   and data set named with a fresh `Guid` (#868).
 - **Triage**: set `VALUERANGES_GRID_DUMP=<file>` and group the lines by their `| v = … | [data] | outcome |`
