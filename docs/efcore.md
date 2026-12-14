@@ -273,8 +273,8 @@ column:
 - **With `Npgsql.DisableDateTimeInfinityConversions` set, a date range can't end on the last day.**
   PostgreSQL stores `[2026-01-01,9999-12-31]` as `[2026-01-01,10000-01-01)`, and no .NET date type
   holds 10000-01-01, so the row would never load again. `SaveChanges` refuses such a `DateRange`,
-  `LocalDateRange` or `YearMonthRange` (one ending on 9999-12), and a range set holding one, with an
-  `InvalidOperationException`. `ExecuteUpdate` throws the same exception when you set a column to such
+  `LocalDateRange` or `YearMonthRange` (one ending on 9999-12), a range set holding one, and a type of
+  your own that a value converter stores as one, with an `InvalidOperationException`. `ExecuteUpdate` throws the same exception when you set a column to such
   a value, and the row stays as it was. It also throws for such a property inside a JSON column, where
   the document would get PostgreSQL's `10000-01-01`, and for a value anywhere else in the setter, as in
   `r => r.Id > 0 ? range : r.Period` or `r => r.Blocked.Union(range)`. A range the statement builds
