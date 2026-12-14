@@ -22,14 +22,18 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// tracker, so without this the row was written without an error and never loaded again.
 /// </para>
 /// <para>
-/// <b>Before the statement runs</b>, every range constant and range parameter in a setter's value is checked,
-/// wherever it stands: the setter's whole value, a result of a <c>CASE</c>, an argument of a function or an
-/// operator (<c>r.Days.Union(range)</c>), a subquery's projection, and the value a setter of a property inside a JSON
-/// column hands to <c>to_jsonb</c> (#731). The setter is visited as a whole (#828): it was a list of the node kinds
-/// such a value may sit under, and a kind that was not on it was let through unread. Only a predicate is left out,
-/// a <c>CASE</c> condition or a subquery's <c>WHERE</c>: what leaves it is a boolean, so a range compared there is
-/// not written. For a parameter the value is read, so the statement is not cached and each execution checks its
-/// own value.
+/// <b>Before the statement runs</b>, every range constant and range parameter in a setter's value that is written
+/// as it is gets checked, wherever it stands: the setter's whole value, a result of a <c>CASE</c>, an operand of a
+/// union or a merge (<c>r.Days.Union(range)</c>), the left operand of a difference, a subquery's projection, and the
+/// value a setter of a property inside a JSON column hands to <c>to_jsonb</c> (#731). The setter is visited as a whole
+/// (#828): it was a list of the node kinds such a value may sit under, and a kind that was not on it was let through
+/// unread. Left out is what can't reach the value written (#877): a predicate, a <c>CASE</c> condition or a
+/// subquery's <c>WHERE</c>, whose result is a boolean; anything under a number or a date made of it, such as the
+/// <c>Count</c> of a union; both operands of an intersection, which holds no day its other operand lacks; and what a
+/// difference takes away. <c>r.Days.Except(range)</c> and <c>r.Day.Intersect(range)</c> with a last-day range are
+/// written and load. A value computed from such an operand that does end past the last day is still refused, by the
+/// test when the statement runs. For a parameter that is checked the value is read, so the statement is not cached and
+/// each execution checks its own value.
 /// </para>
 /// <para>
 /// <b>When the statement runs</b>, the value written into a date range or range set column is tested once more,
@@ -70,29 +74,61 @@ internal static class LastDateUpdateRefusal
         return setters.SequenceEqual(update.ColumnValueSetters) ? update : update.Update(update.SelectExpression, setters);
     }
 
-    /// <summary>Checks every range constant and range parameter a setter's value holds, outside a predicate.</summary>
+    /// <summary>
+    /// Checks every range constant and range parameter a setter's value holds where it is written as it is: outside a
+    /// predicate, outside a number or a date, outside an intersection and outside what a difference takes away.
+    /// </summary>
     private sealed class Written(ParametersCacheDecorator parameters) : ExpressionVisitor
     {
+        // Under a node that doesn't hand the value on (#877). What is computed from it there is tested when the
+        // statement runs, and refused there if it ends past the last day.
+        private bool _consumed;
+
         public override Expression? Visit(Expression? node)
-            => node is SqlExpression { Type: var type } && (Nullable.GetUnderlyingType(type) ?? type) == typeof(bool)
-                ? node
-                : base.Visit(node);
+            => node switch
+            {
+                SqlExpression { Type: var type } when (Nullable.GetUnderlyingType(type) ?? type) == typeof(bool) => node,
+                // A range is a class: a value-typed node is a number or a date made of one, such as Count.
+                SqlExpression { Type.IsValueType: true } when !_consumed => Consumed(node),
+                _ => base.Visit(node)
+            };
 
         protected override Expression VisitExtension(Expression node)
         {
             switch (node)
             {
                 case SqlConstantExpression { Value: { } constant }:
-                    LastDateRefusal.Check(constant);
+                    if (!_consumed)
+                        LastDateRefusal.Check(constant);
                     return node;
 
-                case SqlParameterExpression parameter when RangeTypeRegistry.TryGetByClrType(parameter.Type, out _, out _):
+                case SqlParameterExpression parameter when !_consumed && RangeTypeRegistry.TryGetByClrType(parameter.Type, out _, out _):
                     LastDateRefusal.Check(parameters.GetAndDisableCaching().GetValueOrDefault(parameter.Name));
+                    return node;
+
+                // An intersection holds no day its other operand lacks, and a difference none of what it takes away.
+                case PgBinaryExpression { OperatorType: PgExpressionType.RangeIntersect } intersection:
+                    Consumed(intersection.Left);
+                    Consumed(intersection.Right);
+                    return node;
+
+                case PgBinaryExpression { OperatorType: PgExpressionType.RangeExcept } difference:
+                    Visit(difference.Left);
+                    Consumed(difference.Right);
                     return node;
 
                 default:
                     return base.VisitExtension(node);
             }
+        }
+
+        private Expression Consumed(Expression node)
+        {
+            var outer = _consumed;
+            _consumed = true;
+            base.Visit(node);
+            _consumed = outer;
+            return node;
         }
     }
 

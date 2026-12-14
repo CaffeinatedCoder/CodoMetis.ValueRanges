@@ -1850,6 +1850,20 @@
     ]
   },
   {
+    "id": "E99-last-day-range-not-written-is-not-refused",
+    "source": "docs/efcore.md#store-timestamp-ranges",
+    "quote": "As an operand of `Intersect`, as what `Except` takes away, or inside a number such as `Count`, the range isn't written, so `r => r.Blocked.Except(range)` and `r => r.Blocked.Union(range).Count` run and store what memory has.",
+    "claim": "With Npgsql.DisableDateTimeInfinityConversions set, ExecuteUpdate with a last-day DateRange or LocalDateRange, bound or inlined, as the operand of a range or range set Intersect, as the right operand of Except, or under the Count of a Union, into a column or a JSON property, runs and the row loads as memory computes it; as an operand of Union or Merge, the left operand of Except or a value handed to to_jsonb it still throws InvalidOperationException, and a value computed from consumed operands that ends past the last day fails with 22P02; the row is unchanged and loads either way.",
+    "oracle": "claim",
+    "surfaces": [
+      "DateRange.CreateFinite",
+      "LocalDateRange.CreateFinite"
+    ],
+    "heldBy": [
+      "LastDateConsumedOperandTests"
+    ]
+  },
+  {
     "id": "E99-last-day-range-refused-in-execute-update",
     "source": "docs/efcore.md#store-timestamp-ranges",
     "quote": "`ExecuteUpdate` throws the same exception when you set a column to such a value, and the row stays as it was.",
