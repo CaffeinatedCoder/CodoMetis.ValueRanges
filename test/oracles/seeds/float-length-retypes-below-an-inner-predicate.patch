@@ -1,0 +1,17 @@
+Seed: a value below an inner predicate is retyped as if a float length were compared with it, so it loses its converter and the NaN of double.IsNaN is refused
+Oracles: FloatLengthParityTests
+Fails: FloatLength_BesideAValueItIsNotComparedWith_LeavesThatValueAsItIs: Score.Length > (double.IsNaN(Plain) ? -1.0 : 3.0): ArgumentException
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
+index 75e9fb3..de7d4f8 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
+@@ -117,7 +117,7 @@ internal static class FloatLengthWidening
+         : ExpressionVisitor
+     {
+         public override Expression? Visit(Expression? node)
+-            => node is null || IsInnerPredicate(node, comparison) ? node : base.Visit(node);
++            => node is null || (IsInnerPredicate(node, comparison) && node is SqlConstantExpression) ? node : base.Visit(node);
+ 
+         protected override Expression VisitExtension(Expression node)
+             => node switch

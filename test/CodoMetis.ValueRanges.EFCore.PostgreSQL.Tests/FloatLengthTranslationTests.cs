@@ -208,6 +208,33 @@ public sealed class FloatLengthTranslationTests
     }
 
     [TestMethod]
+    public void FloatLength_BesideAValueItIsNotComparedWith_LeavesThatValueItsMapping()
+    {
+        using var context = new BandContext();
+        var wide = 1.5;
+
+        // The NaN Npgsql writes for double.IsNaN is compared with the column, in a predicate of its own (#804).
+        var isNaN = context.Bands.Where(b => (b.Score.Length > 1) == double.IsNaN(b.Scaled)
+                                          || b.Ratio.Length > (double.IsNaN(b.Scaled) ? 1.0 : 3.0)).Select(b => b.Id).ToQueryString();
+        StringAssert.Contains(Normalize(isNaN), """END = (b."Scaled" = 'NaN') OR""");
+        StringAssert.Contains(Normalize(isNaN), """WHEN b."Scaled" = 'NaN' THEN '1'::double precision ELSE '3'::double precision END""");
+
+        // A value compared with a converted property, in a CASE condition or a subquery's WHERE, is bound as the
+        // column holds it: thousandths here. The CASE results are still typed as the length meets them.
+        var condition = context.Bands.Where(b => b.Ratio.Length > (b.Scaled > 1.5 ? 1.0 : 3.0)
+                                              || b.Score.Length > context.Bands.Count(o => o.Scaled > 2.5)).Select(b => b.Id).ToQueryString();
+        StringAssert.Contains(Normalize(condition), """WHEN b."Scaled" > 1500.0 THEN '1'::double precision ELSE '3'::double precision END""");
+        StringAssert.Contains(Normalize(condition), """WHERE b0."Scaled" > 2500.0)""");
+
+        // A value that does reach the length, but took a property's mapping on the way, keeps that mapping.
+        var result = context.Bands.Where(b => b.Ratio.Length > (b.Id > 0 ? b.Scaled : 1.5) || b.Score.Length > (b.Id > 0 ? b.Scaled : wide))
+                            .Select(b => b.Id).ToQueryString();
+        StringAssert.Contains(Normalize(result), """WHEN b."Id" > 0 THEN b."Scaled" ELSE 1500.0 END OR""");
+        StringAssert.Contains(Normalize(result), """WHEN b."Id" > 0 THEN b."Scaled" ELSE @wide END""");
+        StringAssert.Contains(result, "@wide='1500'");
+    }
+
+    [TestMethod]
     public void FloatLength_InANullTest_AndAnOrdering_IsTheSpan()
     {
         using var context = new BandContext();
@@ -235,6 +262,9 @@ public sealed class FloatLengthTranslationTests
         public Float32Range Ratio { get; set; } = Float32Range.Empty;
 
         public double? Weight { get; set; }
+
+        /// <summary>Stored as a <c>double precision</c> of thousandths, through a value converter.</summary>
+        public double Scaled { get; set; }
     }
 
     private sealed class BandContext : DbContext
@@ -245,6 +275,9 @@ public sealed class FloatLengthTranslationTests
             => optionsBuilder.UseNpgsql("Host=localhost;Database=design_time", npgsql => npgsql.UseValueRanges());
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
-            => modelBuilder.HasPostgresRange("float8range", "double precision").HasPostgresRange("float4range", "real");
+        {
+            modelBuilder.HasPostgresRange("float8range", "double precision").HasPostgresRange("float4range", "real");
+            modelBuilder.Entity<Band>().Property(b => b.Scaled).HasConversion(v => v * 1000, v => v / 1000);
+        }
     }
 }

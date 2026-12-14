@@ -296,6 +296,93 @@ public sealed class FloatLengthParityTests
     }
 
     /// <summary>
+    /// A value that cannot reach the length keeps the mapping it has (#804). The widening pass gave every
+    /// <c>double</c> in a comparison holding a float length the refusing mapping: one compared with a property that has
+    /// a value converter was then bound unconverted (wrong rows, or <c>42883</c> where the column is text), and the
+    /// <c>NaN</c> Npgsql writes for <c>double.IsNaN</c> was refused as if the length were compared with it.
+    /// </summary>
+    [TestMethod]
+    public async Task FloatLength_BesideAValueItIsNotComparedWith_LeavesThatValueAsItIs()
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await CompositionDatabase.Create("float_length_reach");
+        await using (var seed = new ReachContext(connectionString))
+        {
+            await seed.Database.EnsureCreatedAsync();
+            for (var i = 0; i < 8; i++)
+            {
+                seed.Rows.Add(new ReachRow
+                {
+                    Id     = i + 1,
+                    Score  = Float64Range.CreateFinite(0, i),
+                    Ratio  = Float32Range.CreateFinite(0, i),
+                    Cents  = i * 0.5,
+                    Label  = i * 0.5,
+                    Scaled = i * 0.5,
+                    Plain  = i == 0 ? double.NaN : i
+                });
+            }
+
+            await seed.SaveChangesAsync();
+        }
+
+        await using var context = new ReachContext(connectionString);
+        var p = 1.5;
+        var loaded = await context.Rows.AsNoTracking().ToListAsync();
+
+        foreach (var (name, query, memory) in new (string, IQueryable<ReachRow>, Func<ReachRow, bool>)[]
+                 {
+                     // In a subquery's WHERE, compared with a property stored through a converter.
+                     ("Score.Length > Count(Cents > @p)",
+                      context.Rows.Where(r => r.Score.Length > context.Rows.Count(o => o.Cents > p)),
+                      r => r.Score.Length > loaded.Count(o => o.Cents > p)),
+                     ("Score.Length > Count(Label == @p)",
+                      context.Rows.Where(r => r.Score.Length > context.Rows.Count(o => o.Label == p)),
+                      r => r.Score.Length > loaded.Count(o => o.Label == p)),
+                     // A converter that keeps double precision: no type error would show it.
+                     ("Score.Length > Count(Scaled > @p)",
+                      context.Rows.Where(r => r.Score.Length > context.Rows.Count(o => o.Scaled > p)),
+                      r => r.Score.Length > loaded.Count(o => o.Scaled > p)),
+                     ("(double?)Ratio.Length > Count(Cents > @p)",
+                      context.Rows.Where(r => (double?)r.Ratio.Length > context.Rows.Count(o => o.Cents > p)),
+                      r => (double?)r.Ratio.Length > loaded.Count(o => o.Cents > p)),
+                     // Beside the length's comparison, in a predicate of its own.
+                     ("(Score.Length > 1) == (Cents > @p)",
+                      context.Rows.Where(r => (r.Score.Length > 1) == (r.Cents > p)),
+                      r => (r.Score.Length > 1) == (r.Cents > p)),
+                     ("(Score.Length > 1) == (Cents > 1.5)",
+                      context.Rows.Where(r => (r.Score.Length > 1) == (r.Cents > 1.5)),
+                      r => (r.Score.Length > 1) == (r.Cents > 1.5)),
+                     ("(Score.Length > 1) == (Scaled > @p)",
+                      context.Rows.Where(r => (r.Score.Length > 1) == (r.Scaled > p)),
+                      r => (r.Score.Length > 1) == (r.Scaled > p)),
+                     // In the condition of a CASE whose results the length is compared with.
+                     ("Score.Length > (Cents > @p ? 1.0 : 3.0)",
+                      context.Rows.Where(r => r.Score.Length > (r.Cents > p ? 1.0 : 3.0)),
+                      r => r.Score.Length > (r.Cents > p ? 1.0 : 3.0)),
+                     // The NaN of double.IsNaN is compared with the column, never with the length.
+                     ("(Score.Length > 1) == double.IsNaN(Plain)",
+                      context.Rows.Where(r => (r.Score.Length > 1) == double.IsNaN(r.Plain)),
+                      r => (r.Score.Length > 1) == double.IsNaN(r.Plain)),
+                     ("Score.Length > (double.IsNaN(Plain) ? -1.0 : 3.0)",
+                      context.Rows.Where(r => r.Score.Length > (double.IsNaN(r.Plain) ? -1.0 : 3.0)),
+                      r => r.Score.Length > (double.IsNaN(r.Plain) ? -1.0 : 3.0)),
+                     ("(double?)Ratio.Length > (double.IsNaN(Plain) ? -1.0 : 3.0)",
+                      context.Rows.Where(r => (double?)r.Ratio.Length > (double.IsNaN(r.Plain) ? -1.0 : 3.0)),
+                      r => (double?)r.Ratio.Length > (double.IsNaN(r.Plain) ? -1.0 : 3.0))
+                 })
+        {
+            var expected = loaded.Where(memory).Select(r => r.Id).Order().ToArray();
+            int[] actual;
+            try { actual = (await query.AsNoTracking().Select(r => r.Id).ToListAsync()).Order().ToArray(); }
+            catch (Exception thrown) { Assert.Fail($"{name}: {thrown.GetType().Name}: {thrown.Message}"); throw; }
+
+            Assert.IsTrue(expected.Length is > 0 and < 8, $"{name}: memory answers [{string.Join(",", expected)}], which tells nothing apart.");
+            CollectionAssert.AreEqual(expected, actual, $"{name}: memory [{string.Join(",", expected)}], SQL [{string.Join(",", actual)}]");
+        }
+    }
+
+    /// <summary>
     /// A row another tool wrote with a <c>NaN</c> or an infinity bound cannot be loaded, but a query that only
     /// measures it runs in the database, and answers as PostgreSQL's own subtraction does, without an error: the
     /// guard stops at the largest number, because <c>NaN</c> sorts above it (measured on 16 and 18, #693).
@@ -517,6 +604,45 @@ public sealed class FloatLengthParityTests
         public Float64Range Score { get; set; } = Float64Range.Empty;
 
         public Float32Range Ratio { get; set; } = Float32Range.Empty;
+    }
+
+    public sealed class ReachRow
+    {
+        public int Id { get; set; }
+
+        public Float64Range Score { get; set; } = Float64Range.Empty;
+
+        public Float32Range Ratio { get; set; } = Float32Range.Empty;
+
+        /// <summary>Stored as a <c>bigint</c> of hundredths.</summary>
+        public double Cents { get; set; }
+
+        /// <summary>Stored as text.</summary>
+        public double Label { get; set; }
+
+        /// <summary>Stored as a <c>double precision</c> of thousandths: a converter that keeps the store type.</summary>
+        public double Scaled { get; set; }
+
+        public double Plain { get; set; }
+    }
+
+    private sealed class ReachContext(string connectionString) : DbContext
+    {
+        public DbSet<ReachRow> Rows => Set<ReachRow>();
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+            => optionsBuilder.UseNpgsql(
+                connectionString,
+                npgsql => npgsql.UseValueRanges().ConfigureDataSource(dataSource => dataSource.EnableUnmappedTypes()));
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.HasPostgresRange("float8range", "double precision").HasPostgresRange("float4range", "real");
+            modelBuilder.Entity<ReachRow>().Property(r => r.Id).ValueGeneratedNever();
+            modelBuilder.Entity<ReachRow>().Property(r => r.Cents).HasConversion(v => (long)Math.Round(v * 100), v => v / 100.0);
+            modelBuilder.Entity<ReachRow>().Property(r => r.Label).HasConversion<string>();
+            modelBuilder.Entity<ReachRow>().Property(r => r.Scaled).HasConversion(v => v * 1000, v => v / 1000);
+        }
     }
 
     private sealed class LengthContext(string connectionString) : DbContext
