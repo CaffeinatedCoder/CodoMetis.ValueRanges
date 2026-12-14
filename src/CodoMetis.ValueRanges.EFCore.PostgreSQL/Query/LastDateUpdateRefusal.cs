@@ -5,11 +5,13 @@ using Microsoft.EntityFrameworkCore.Query.SqlExpressions;
 using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Query.Expressions;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Query.Expressions.Internal;
+using Npgsql.EntityFrameworkCore.PostgreSQL.Storage.Internal.Mapping;
 
 namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 
 // PgBinaryExpression is Npgsql-internal (EF1001): it is the node Npgsql builds for && and @>, which the test of a
-// range that starts after the last day needs (#852), and nothing public builds them.
+// range that starts after the last day needs (#852), and nothing public builds them. NpgsqlMultirangeTypeMapping is
+// too: it is what tells a multirange from an array of ranges, which the same list of ranges is written as (#975).
 #pragma warning disable EF1001
 
 /// <summary>
@@ -284,10 +286,17 @@ internal static class LastDateUpdateRefusal
         && FiniteFloatSql.HeldAs(value, isSet ? definition.MultirangeStoreType : definition.RangeStoreType);
 
     /// <summary>
-    /// The element type of the range or ranges <paramref name="value"/>'s mapping writes into the column, or
-    /// <see langword="null"/> where it writes something else, such as text. A value without a mapping is taken for its
-    /// own type.
+    /// The element type of the range or multirange <paramref name="value"/>'s mapping writes into the column, or
+    /// <see langword="null"/> where it writes something else, such as text or an array of ranges. A value without a
+    /// mapping is taken for its own type.
     /// </summary>
+    /// <remarks>
+    /// A list of Npgsql's ranges is a multirange only where its mapping is one: Npgsql's multirange mapping, or the
+    /// library's range set mappings, which write a list of them and say so with <c>INpgsqlRangeTypeMapping</c>. An
+    /// array mapping writes the same list into a <c>daterange[]</c> column, which <c>upper</c>, <c>&amp;&amp;</c> and
+    /// <c>@&gt;</c> do not take, so every <c>ExecuteUpdate</c> into one failed with <c>42883</c> (#975). An array of
+    /// ranges is left untested, as it was before #919.
+    /// </remarks>
     private static Type? HeldDateElement(SqlExpression value)
     {
         var held = value.TypeMapping is { } mapping ? mapping.Converter?.ProviderClrType ?? mapping.ClrType : value.Type;
@@ -295,6 +304,7 @@ internal static class LastDateUpdateRefusal
 
         if (RangeTypeRegistry.TryGetByClrType(held, out var definition, out _)) return definition.ElementClrType;
         if (NpgsqlRangeElement(held) is { } single) return single;
+        if (value.TypeMapping is not (NpgsqlMultirangeTypeMapping or INpgsqlRangeTypeMapping)) return null;
 
         var listed = held.IsArray ? held.GetElementType()
                    : held.GetInterfaces().Append(held).FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEnumerable<>))?.GetGenericArguments()[0];
