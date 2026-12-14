@@ -70,7 +70,9 @@ internal static class LastDateUpdateRefusal
 
         var serialized = new Serialized();
         var setters = update.ColumnValueSetters
-                            .Select(setter => setter.Value is { } value ? setter with { Value = Tested((SqlExpression)serialized.Visit(value)) } : setter)
+                            .Select(setter => setter.Value is { } value
+                                                  ? setter with { Value = value is ColumnExpression && Documented(setter.Column, [], value) is { } document ? document : Tested((SqlExpression)serialized.Visit(value)) }
+                                                  : setter)
                             .ToList();
         return setters.SequenceEqual(update.ColumnValueSetters) ? update : update.Update(update.SelectExpression, setters);
     }
@@ -150,8 +152,49 @@ internal static class LastDateUpdateRefusal
                 SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var range] } function when Tested(range) is var tested && !ReferenceEquals(tested, range)
                     => function.Update(function.Instance, [tested]),
                 JsonScalarExpression element when Copied(element) is { } tested => tested,
-                _ => base.VisitExtension(node)
+                _ => Part(base.VisitExtension(node))
             };
+
+        /// <summary>A complex property or collection a <c>jsonb_set</c> writes, tested where it holds a date range (#920).</summary>
+        private static Expression Part(Expression node)
+            => node is SqlFunctionExpression { Arguments: [_, _, var value, ..] } function
+            && JsonDocumentCopy.Into(function) is var (column, path)
+            && Documented(column, path, value) is { } tested
+                ? function.Update(function.Instance, [.. function.Arguments.Select((argument, index) => index == 2 ? tested : argument)])
+                : node;
+    }
+
+    /// <summary>
+    /// A JSON document, or a complex property or collection inside one, that a setter copies whole (#920): every date
+    /// range and range set of a refused element type it holds is looked at by its JSON path with the text test of
+    /// <see cref="Copied"/>, a five-digit year and for a month type an exclusive <c>infinity)</c>, which only
+    /// PostgreSQL's <c>to_jsonb</c> writes and which no such type loads. The value is written as it is when it passes.
+    /// </summary>
+    private static SqlExpression? Documented(ColumnExpression target, IReadOnlyList<string> keys, SqlExpression value)
+    {
+        if (value.TypeMapping?.StoreType is not ("jsonb" or "json") || value is CaseExpression) return null;
+
+        var paths = JsonDocumentCopy.Paths(target, keys, Refused);
+        var tests = paths.Select(found => JsonDocumentCopy.Matches(
+            value, found.Path,
+            RangeTypeRegistry.TryGetByClrType(found.Property.ClrType, out var definition, out _) && definition.CoarseUpperBound is not null
+                ? @"[0-9]{5}|infinity\)"
+                : "[0-9]{5}"));
+        if (JsonDocumentCopy.Any(tests) is not { } pastTheLastDay) return null;
+
+        var message = new SqlFunctionExpression(
+            "concat",
+            [new SqlFragmentExpression($"'{paths[0].Property.ClrType.Name} cannot reach past the last day with Npgsql.DisableDateTimeInfinityConversions set; ExecuteUpdate would store '"), value],
+            nullable: false, argumentsPropagateNullability: [false, false], typeof(string), null);
+        var raise = new SqlFunctionExpression(
+            "to_jsonb", [new SqlUnaryExpression(ExpressionType.Convert, message, typeof(DateRange), new StringTypeMapping("daterange", null))],
+            nullable: true, argumentsPropagateNullability: [true], value.Type, value.TypeMapping);
+        return new CaseExpression([new CaseWhenClause(pastTheLastDay, raise)], value);
+
+        static bool Refused(Type type)
+            => RangeTypeRegistry.TryGetByClrType(type, out var definition, out _)
+            && definition.ElementStoreType == "date"
+            && LastDateRefusal.Covers(definition.ElementClrType);
     }
 
     /// <summary>

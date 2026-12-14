@@ -3,15 +3,14 @@ Oracles: LastDateRefusalTests
 Fails: ARangeBuiltInSql_ThatEndsOnTheLastDate_FailsInsideAJsonColumnToo_AndTheRowIsUnchanged: no exception
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-index bb35f7b6..64a1ebfe 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-@@ -56,7 +56,7 @@ internal static class LastDateUpdateRefusal
- 
+@@ -71,7 +71,7 @@ internal static class LastDateUpdateRefusal
          var serialized = new Serialized();
          var setters = update.ColumnValueSetters
--                            .Select(setter => setter.Value is { } value ? setter with { Value = Tested((SqlExpression)serialized.Visit(value)) } : setter)
-+                            .Select(setter => setter.Value is { } value ? setter with { Value = Tested(value) } : setter)
+                             .Select(setter => setter.Value is { } value
+-                                                  ? setter with { Value = value is ColumnExpression && Documented(setter.Column, [], value) is { } document ? document : Tested((SqlExpression)serialized.Visit(value)) }
++                                                  ? setter with { Value = value is ColumnExpression && Documented(setter.Column, [], value) is { } document ? document : Tested(value) }
+                                                   : setter)
                              .ToList();
          return setters.SequenceEqual(update.ColumnValueSetters) ? update : update.Update(update.SelectExpression, setters);
-     }

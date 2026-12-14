@@ -5,11 +5,11 @@ Fails: ExecuteUpdate_ThatCopiesAJsonPropertyHoldingANaN_Fails_AndEveryRowStillLo
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-@@ -290,7 +290,6 @@ internal static class FiniteFloatSql
+@@ -311,7 +311,6 @@ internal static class FiniteFloatSql
                  SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var value] } function
                      when Written(value, sql, typeMappingSource) is var tested && !ReferenceEquals(tested, value)
                      => function.Update(function.Instance, [tested]),
 -                JsonScalarExpression element when Copied(element, sql, typeMappingSource) is { } tested => tested,
-                 _ => base.VisitExtension(node)
+                 _ => Part(base.VisitExtension(node))
              };
-     }
+ 
