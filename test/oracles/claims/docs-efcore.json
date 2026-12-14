@@ -1850,6 +1850,21 @@
     ]
   },
   {
+    "id": "E99-last-day-range-held-as-text-is-written",
+    "source": "docs/efcore.md#store-timestamp-ranges",
+    "quote": "A range that a value converter stores as text isn't a date range in the database, so `ExecuteUpdate` writes it as it is, and the row loads.",
+    "claim": "With Npgsql.DisableDateTimeInfinityConversions set, ExecuteUpdate of a DateRange, DateRangeSet, LocalDateRange or YearMonthRange ending on the last day into a property a value converter stores as text, as a parameter, inlined with EF.Constant or as a CASE result, writes it and the row loads with that value; the same value into a daterange column of the same row, alone or beside the text column in either order, still throws InvalidOperationException and leaves the row unchanged.",
+    "oracle": "claim",
+    "surfaces": [
+      "DateRange.CreateFinite",
+      "LocalDateRange.CreateFinite",
+      "YearMonthRange.CreateFinite"
+    ],
+    "heldBy": [
+      "LastDateHeldAsTextTests"
+    ]
+  },
+  {
     "id": "E99-last-day-range-not-written-is-not-refused",
     "source": "docs/efcore.md#store-timestamp-ranges",
     "quote": "As an operand of `Intersect`, as what `Except` takes away, or inside a number such as `Count`, the range isn't written, so `r => r.Blocked.Except(range)` and `r => r.Blocked.Union(range).Count` run and store what memory has.",
