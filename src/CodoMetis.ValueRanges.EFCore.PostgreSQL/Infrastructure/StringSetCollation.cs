@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
@@ -47,23 +46,231 @@ internal static class StringSetCollation
 
     /// <summary>
     /// The collation a store type declares, <c>text COLLATE "ci"</c> as <c>HasColumnType</c> may write it, or
-    /// <see langword="null"/>. A schema-qualified name gives its last part, as <see cref="ComparesBytes"/> knows it.
+    /// <see langword="null"/>. A name qualified with <c>pg_catalog</c> gives its last part, as <see cref="ComparesBytes"/> knows it; any other
+    /// schema stays in the name.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// <c>UseCollation</c> is not the only way to give a column a collation: a column type that says <c>COLLATE</c> is
     /// written as it is, into the table's DDL and into the column definition list Npgsql writes for a JSON column it
     /// reads with <c>jsonb_to_recordset(…) AS ("Name" text COLLATE "ci")</c>, and the column compares under it (#905).
+    /// </para>
+    /// <para>
+    /// It reads the name as PostgreSQL does (#913): a comment or no space at all may stand between the keyword and the
+    /// name (<c>COLLATE"ci"</c>, <c>COLLATE /* x */ "ci"</c>), an unquoted name folds to lower case (<c>UCS_BASIC</c>
+    /// is <c>ucs_basic</c>), and <c>U&amp;"…"</c> spells a name with Unicode escapes. Where the keyword stands and no
+    /// name can be read after it, the store type itself comes back: no byte-order collation has that name, so the value
+    /// is refused, and the message quotes what was not understood.
+    /// </para>
     /// </remarks>
     public static string? OfStoreType(string? storeType)
     {
-        if (storeType is null || StoreTypeCollation.Match(storeType) is not { Success: true } match) return null;
-        var name = match.Groups["name"].Value;
-        return name.StartsWith('"') ? name[1..^1].Replace("\"\"", "\"", StringComparison.Ordinal) : name;
+        if (storeType is null) return null;
+
+        // Only a COLLATE outside parentheses is the column's: one inside a CHECK or a DEFAULT expression collates that
+        // expression (#928). A second one is not what this reads, so it fails closed.
+        string? found = null;
+        var depth = 0;
+        for (var at = 0; at < storeType.Length;)
+        {
+            if (Skipped(storeType, ref at)) continue;
+
+            switch (storeType[at])
+            {
+                case '(': depth++; at++; continue;
+                case ')': depth--; at++; continue;
+            }
+
+            if (IsIdentifierStart(storeType[at]) && !IsUnicodeQuote(storeType, at))
+            {
+                var start = at;
+                while (at < storeType.Length && IsIdentifierPart(storeType[at])) at++;
+                if (depth != 0 || !string.Equals(storeType[start..at], "COLLATE", StringComparison.OrdinalIgnoreCase)) continue;
+                if (found is not null || QualifiedName(storeType, ref at) is not { } name) return storeType;
+                found = name;
+                continue;
+            }
+
+            if (Name(storeType, ref at) is null) at++;
+        }
+
+        return found;
     }
 
-    private static readonly Regex StoreTypeCollation = new(
-        """\bCOLLATE\s+(?:(?:"(?:[^"]|"")+"|[A-Za-z_][\w$]*)\s*\.\s*)?(?<name>"(?:[^"]|"")+"|[A-Za-z_][\w$]*)""",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    /// <summary>
+    /// A name with an optional schema. <c>pg_catalog."C"</c> gives its last part, as <see cref="ComparesBytes"/> knows it;
+    /// any other schema stays in it, so a collation of its own named <c>"C"</c> is not taken for the built-in one (#928).
+    /// <see langword="null"/> if no name follows.
+    /// </summary>
+    private static string? QualifiedName(string text, ref int at)
+    {
+        SkipBlank(text, ref at);
+        var parts = new List<string>();
+        for (var name = Name(text, ref at); name is not null; name = Name(text, ref at))
+        {
+            parts.Add(name);
+            SkipBlank(text, ref at);
+            if (at >= text.Length || text[at] != '.') break;
+            at++;
+            SkipBlank(text, ref at);
+        }
+
+        // U&"…" UESCAPE '!' names its own escape character, which this does not read.
+        SkipBlank(text, ref at);
+        if (parts.Count == 0 || NextWordIs(text, at, "UESCAPE")) return null;
+        return parts.Count == 1 || parts is [.., "pg_catalog", _] ? parts[^1] : string.Join('.', parts);
+    }
+
+    /// <summary>A quoted name, a <c>U&amp;"…"</c> one or an unquoted one folded to lower case; <see langword="null"/> if none stands at <paramref name="at"/>.</summary>
+    private static string? Name(string text, ref int at)
+    {
+        if (at >= text.Length) return null;
+        if (text[at] == '"') return Quoted(text, ref at);
+        if (IsUnicodeQuote(text, at))
+        {
+            at += 2;
+            return Quoted(text, ref at) is { } escaped ? Unescaped(escaped) : null;
+        }
+
+        if (!IsIdentifierStart(text[at])) return null;
+        var start = at;
+        while (at < text.Length && IsIdentifierPart(text[at])) at++;
+        return FoldedToLowerCase(text[start..at]);
+    }
+
+    private static string? Quoted(string text, ref int at)
+    {
+        var name = new System.Text.StringBuilder();
+        for (at++; at < text.Length; at++)
+        {
+            if (text[at] != '"') { name.Append(text[at]); continue; }
+            if (at + 1 < text.Length && text[at + 1] == '"') { name.Append('"'); at++; continue; }
+            at++;
+            return name.ToString();
+        }
+
+        return null;
+    }
+
+    /// <summary>The escapes of a <c>U&amp;"…"</c> name: <c>\XXXX</c>, <c>\+XXXXXX</c> and <c>\\</c>; <see langword="null"/> for any other.</summary>
+    private static string? Unescaped(string escaped)
+    {
+        var name = new System.Text.StringBuilder();
+        for (var i = 0; i < escaped.Length; i++)
+        {
+            if (escaped[i] != '\\') { name.Append(escaped[i]); continue; }
+            if (i + 1 < escaped.Length && escaped[i + 1] == '\\') { name.Append('\\'); i++; continue; }
+
+            var (digits, from) = i + 1 < escaped.Length && escaped[i + 1] == '+' ? (6, i + 2) : (4, i + 1);
+            if (from + digits > escaped.Length
+             || !int.TryParse(escaped.AsSpan(from, digits), System.Globalization.NumberStyles.AllowHexSpecifier, System.Globalization.CultureInfo.InvariantCulture, out var code)
+             || code > 0x10FFFF || code is >= 0xD800 and <= 0xDFFF)
+                return null;
+
+            name.Append(char.ConvertFromUtf32(code));
+            i = from + digits - 1;
+        }
+
+        return name.ToString();
+    }
+
+    /// <summary>
+    /// Skips one stretch of white space, a comment or a string literal, whether it did: a standard one, an <c>E'…'</c>
+    /// one, whose backslash escapes a quote, and a dollar-quoted one, <c>$$…$$</c> or <c>$tag$…$tag$</c> (#928).
+    /// </summary>
+    private static bool Skipped(string text, ref int at)
+    {
+        var start = at;
+        SkipBlank(text, ref at);
+        if (at >= text.Length) return at > start;
+
+        if (text[at] is 'E' or 'e' && at + 1 < text.Length && text[at + 1] == '\'' && (at == 0 || !IsIdentifierPart(text[at - 1])))
+        {
+            for (at += 2; at < text.Length; at++)
+            {
+                if (text[at] == '\\') { at++; continue; }
+                if (text[at] != '\'') continue;
+                if (at + 1 < text.Length && text[at + 1] == '\'') { at++; continue; }
+                at++;
+                break;
+            }
+        }
+        else if (text[at] == '\'')
+        {
+            for (at++; at < text.Length; at++)
+                if (text[at] == '\'')
+                {
+                    if (at + 1 < text.Length && text[at + 1] == '\'') { at++; continue; }
+                    at++;
+                    break;
+                }
+        }
+        else if (text[at] == '$' && DollarTag(text, at) is { } tag)
+        {
+            var end = text.IndexOf(tag, at + tag.Length, StringComparison.Ordinal);
+            at = end < 0 ? text.Length : end + tag.Length;
+        }
+
+        return at > start;
+    }
+
+    /// <summary>The opening tag of a dollar-quoted string at <paramref name="at"/>, <c>$$</c> or <c>$tag$</c>, or <see langword="null"/>.</summary>
+    private static string? DollarTag(string text, int at)
+    {
+        var end = at + 1;
+        if (end < text.Length && text[end] != '$' && !(IsIdentifierStart(text[end]))) return null;
+        while (end < text.Length && text[end] != '$' && IsIdentifierPart(text[end]) && text[end] != '$') end++;
+        return end < text.Length && text[end] == '$' ? text[at..(end + 1)] : null;
+    }
+
+    /// <summary>Skips white space, <c>--</c> comments and <c>/* */</c> comments, which nest in PostgreSQL.</summary>
+    private static void SkipBlank(string text, ref int at)
+    {
+        while (at < text.Length)
+        {
+            if (char.IsWhiteSpace(text[at])) { at++; continue; }
+            if (text[at] == '-' && at + 1 < text.Length && text[at + 1] == '-')
+            {
+                while (at < text.Length && text[at] is not ('\n' or '\r')) at++;
+                continue;
+            }
+
+            if (text[at] == '/' && at + 1 < text.Length && text[at + 1] == '*')
+            {
+                var depth = 0;
+                while (at < text.Length)
+                {
+                    if (text[at] == '/' && at + 1 < text.Length && text[at + 1] == '*') { depth++; at += 2; continue; }
+                    if (text[at] == '*' && at + 1 < text.Length && text[at + 1] == '/') { depth--; at += 2; if (depth == 0) break; continue; }
+                    at++;
+                }
+
+                continue;
+            }
+
+            return;
+        }
+    }
+
+    private static bool NextWordIs(string text, int at, string word)
+        => at + word.Length <= text.Length
+        && string.Compare(text, at, word, 0, word.Length, StringComparison.OrdinalIgnoreCase) == 0
+        && (at + word.Length == text.Length || !IsIdentifierPart(text[at + word.Length]));
+
+    private static bool IsUnicodeQuote(string text, int at)
+        => at + 2 < text.Length && text[at] is 'U' or 'u' && text[at + 1] == '&' && text[at + 2] == '"';
+
+    private static bool IsIdentifierStart(char c) => c is >= 'A' and <= 'Z' or >= 'a' and <= 'z' or '_' || c >= '\u0080';
+
+    private static bool IsIdentifierPart(char c) => IsIdentifierStart(c) || c is >= '0' and <= '9' or '$';
+
+    /// <summary>PostgreSQL folds the ASCII letters of an unquoted name to lower case.</summary>
+    private static string FoldedToLowerCase(string name)
+        => string.Create(name.Length, name, static (span, source) =>
+        {
+            for (var i = 0; i < source.Length; i++)
+                span[i] = source[i] is >= 'A' and <= 'Z' ? (char)(source[i] + 32) : source[i];
+        });
 
     public static string Remedy
         => "Remove the collation, or use \"C\" (docs/efcore.md#store-a-value-set-in-an-array-column).";

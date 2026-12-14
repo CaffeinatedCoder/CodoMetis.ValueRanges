@@ -1525,6 +1525,12 @@ To compare as memory does, collate the value `"C"`: `g.Allowed.Contains(EF.Funct
 "C"))`. To find the queries, look for string properties whose `HasColumnType` says `COLLATE` and that
 appear inside `Contains`, `Remove`, `==` or the subset operators of a string set.
 
+The collation is read as PostgreSQL reads it: `COLLATE"ci"`, a comment before the name, an unquoted
+name in capitals (`CI` is `ci`), `U&"…"` and `schema.name`. Only the column's own `COLLATE` counts:
+not one inside a `CHECK` or `DEFAULT`, a dollar-quoted or `E'…'` string, or a comment. Another
+schema's `"C"` is not the built-in one. A `COLLATE` without a name it can read, and a second
+`COLLATE`, are refused, quoting the column type.
+
 A collation that compares bytes, such as `"C"` or `"default"`, answers as before. Any other is
 refused, also a deterministic one: this line already refuses those under `UseCollation`. Collate the
 value `"C"` to compare as memory does.
