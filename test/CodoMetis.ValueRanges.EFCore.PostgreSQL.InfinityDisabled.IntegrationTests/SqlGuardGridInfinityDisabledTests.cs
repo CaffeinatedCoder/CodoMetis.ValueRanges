@@ -256,10 +256,12 @@ public sealed class SqlGuardGridInfinityDisabledTests
         var cells = Cells();
         var failures = new List<string>();
         var statements = 0;
+        var databases = new List<string>();
 
         foreach (var data in new[] { Data.Numbers, Data.LastDay })
         {
             var connectionString = await Seed(data);
+            databases.Add(new NpgsqlConnectionStringBuilder(connectionString).Database!);
             try
             {
                 await using var context = new DayContext(connectionString);
@@ -275,9 +277,11 @@ public sealed class SqlGuardGridInfinityDisabledTests
             }
             finally
             {
-                NpgsqlConnection.ClearPool(new NpgsqlConnection(connectionString));
+                await SqlGuardGrid.Drop(ContainerLifecycle.ConnectionString!, connectionString);
             }
         }
+
+        await SqlGuardGrid.RequireNoneLeft(ContainerLifecycle.ConnectionString!, databases);
 
         var lines = failures.ToList();
         failures = [.. lines.Where(line => !CannotWrite.Any(entry => entry.Line.IsMatch(line)))];

@@ -96,4 +96,40 @@ internal static class SqlGuardGrid
             if (File.Exists(Path.Combine(directory.FullName, "CodoMetis.ValueRanges.slnx"))) return directory;
         throw new InvalidOperationException("No CodoMetis.ValueRanges.slnx above the test assembly.");
     }
+
+    /// <summary>
+    /// Drops a grid database <c>WITH (FORCE)</c>, which ends every connection to it whatever pool holds it: EF Core's
+    /// data source and the seed's own pool (its connection string differs) are both out of
+    /// <c>NpgsqlConnection.ClearPool</c>'s reach, and left 2 connections open in each of the grid's databases on the
+    /// shared server, whose headroom check fails above half its limit.
+    /// </summary>
+    public static async Task Drop(string server, string connectionString)
+    {
+        var database = new NpgsqlConnectionStringBuilder(connectionString).Database;
+        await using var admin = new NpgsqlConnection(server);
+        await admin.OpenAsync();
+        await using var drop = new NpgsqlCommand($"DROP DATABASE IF EXISTS \"{database}\" WITH (FORCE)", admin);
+        await drop.ExecuteNonQueryAsync();
+    }
+
+    /// <summary>
+    /// Fails when one of <paramref name="databases"/> still exists or a connection to it is still open: the grid must
+    /// leave the shared server as it found it.
+    /// </summary>
+    public static async Task RequireNoneLeft(string server, IReadOnlyCollection<string> databases)
+    {
+        await using var admin = new NpgsqlConnection(server);
+        await admin.OpenAsync();
+        await using var count = new NpgsqlCommand(
+            """
+            SELECT datname || ' exists' FROM pg_database WHERE datname = ANY(@names)
+            UNION ALL
+            SELECT datname || ' holds ' || count(*) || ' connections' FROM pg_stat_activity WHERE datname = ANY(@names) GROUP BY datname
+            """, admin);
+        count.Parameters.AddWithValue("names", databases.ToArray());
+        var left = new List<string>();
+        await using (var reader = await count.ExecuteReaderAsync())
+            while (await reader.ReadAsync()) left.Add(reader.GetString(0));
+        Assert.IsEmpty(left, $"of the grid's {databases.Count} databases: {string.Join("; ", left)}");
+    }
 }

@@ -297,6 +297,7 @@ public sealed partial class SqlGuardGridTests
         var failures = new List<string>();
         var untranslatable = new List<string>();
         var statements = 0;
+        var databases = new List<string>();
 
         await Parallel.ForEachAsync(
             cells.GroupBy(c => (c.Cell.Question, c.Cell.Data)),
@@ -305,6 +306,7 @@ public sealed partial class SqlGuardGridTests
             {
                 var (question, data) = group.Key;
                 var connectionString = await Seed($"guard_grid_{Questions.ToList().IndexOf(question)}_{(int)data}", data);
+                lock (databases) databases.Add(new NpgsqlConnectionStringBuilder(connectionString).Database!);
                 var local = new List<string>();
                 var localUntranslatable = new List<string>();
                 var asked = 0;
@@ -330,7 +332,7 @@ public sealed partial class SqlGuardGridTests
                 }
                 finally
                 {
-                    NpgsqlConnection.ClearPool(new NpgsqlConnection(connectionString));
+                    await SqlGuardGrid.Drop(ContainerLifecycle.ServerConnectionString!, connectionString);
                 }
 
                 lock (failures)
@@ -341,6 +343,7 @@ public sealed partial class SqlGuardGridTests
                 }
             });
 
+        await SqlGuardGrid.RequireNoneLeft(ContainerLifecycle.ServerConnectionString!, databases);
         failures = Recorded(failures, untranslatable, setters: false, out var recorded);
         failures.Sort(StringComparer.Ordinal);
         Dump(failures);
@@ -365,6 +368,7 @@ public sealed partial class SqlGuardGridTests
         var failures = new List<string>();
         var untranslatable = new List<string>();
         var statements = 0;
+        var databases = new List<string>();
 
         await Parallel.ForEachAsync(
             cells.GroupBy(c => (c.Cell.Setter, c.Cell.Data)),
@@ -373,6 +377,7 @@ public sealed partial class SqlGuardGridTests
             {
                 var (setter, data) = group.Key;
                 var connectionString = await Seed($"guard_grid_setter_{Setters.ToList().IndexOf(setter)}_{(int)data}", data);
+                lock (databases) databases.Add(new NpgsqlConnectionStringBuilder(connectionString).Database!);
                 var local = new List<string>();
                 var localUntranslatable = new List<string>();
                 var asked = 0;
@@ -394,7 +399,7 @@ public sealed partial class SqlGuardGridTests
                 }
                 finally
                 {
-                    NpgsqlConnection.ClearPool(new NpgsqlConnection(connectionString));
+                    await SqlGuardGrid.Drop(ContainerLifecycle.ServerConnectionString!, connectionString);
                 }
 
                 lock (failures)
@@ -405,6 +410,7 @@ public sealed partial class SqlGuardGridTests
                 }
             });
 
+        await SqlGuardGrid.RequireNoneLeft(ContainerLifecycle.ServerConnectionString!, databases);
         failures = Recorded(failures, untranslatable, setters: true, out var recorded);
         failures.Sort(StringComparer.Ordinal);
         Dump(failures);
