@@ -1,3 +1,4 @@
+using CodoMetis.ValueRanges.Changelog;
 using System.Text.RegularExpressions;
 
 namespace CodoMetis.ValueRanges.Conventions.Tests;
@@ -341,23 +342,46 @@ public sealed class ChangelogConventionTests
     }
 
     /// <summary>
-    /// Every row under <c>### Changed answers</c> links the issue it closes and its entry in
-    /// <c>docs/migration.md</c>, and that entry exists.
+    /// Every row under <c>### Changed answers</c> links the issue it closes and its entry in this
+    /// line's <c>docs/migration.md</c>, and that entry exists.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// The issue link is what ties the row to the <c>silent</c> label: <c>.github/scripts/pr-hygiene.sh</c>
     /// fails a <c>silent</c> PR into a minor whose closing issue has no row here, and it finds the row
     /// by this link. The migration entry is where the consumer learns how to find the calls whose
     /// answer changed, which a one-line row cannot say.
+    /// </para>
+    /// <para>
+    /// The entry is this line's, in the form <see cref="ExpectedMigrationBlob"/> gives (#878): from
+    /// <see cref="ChangelogFragments.FirstPinnedVersion"/> on, <c>blob/release/10.x/</c> until the
+    /// release step dates the version and pins it to <c>blob/vX.Y.Z/</c>, which never moves. <c>main</c>'s
+    /// guide describes 11.0.0, and holds a 10.x section only after the carry, so a 10.x reader sent
+    /// there read text written for another line. The versions before kept <c>blob/main</c>, as their
+    /// release notes shipped. The anchor is checked against this line's guide either way.
+    /// </para>
     /// </remarks>
     [TestMethod]
     public void EveryChangedAnswer_LinksItsIssueAndItsMigrationEntry()
     {
         var anchors   = OracleCatalogue.HeadingSlugs("docs/migration.md").ToHashSet(StringComparer.Ordinal);
+        var dated     = DatedSections();
         var offenders = new List<string>();
 
         foreach (var (changelog, version, lines) in VersionSections())
         {
+            var expected = ExpectedMigrationBlob(version, dated.Contains((changelog.FullName, version)));
+
+            foreach (var (number, line) in lines)
+            {
+                var where = $"{number} ({version})";
+
+                // Every link into the migration guide, the introduction's included, names this line's.
+                foreach (Match link in AnyMigrationLink.Matches(line))
+                    if (link.Groups["blob"].Value != expected)
+                        offenders.Add($"{where}: links docs/migration.md at '{link.Groups["blob"].Value}', but {version} links it at '{expected}'{WhyNotMain(link.Groups["blob"].Value, version)}");
+            }
+
             foreach (var (number, line) in ChangesUnder(lines, ChangedAnswers))
             {
                 var where = $"{number} ({version})";
@@ -365,20 +389,46 @@ public sealed class ChangelogConventionTests
                 if (!IssueLink.IsMatch(line))
                     offenders.Add($"{where}: no link to the issue it closes ({IssuesPrefix}n)");
 
-                var migration = MigrationLink.Match(line);
+                var migration = AnyMigrationLink.Match(line);
 
                 if (!migration.Success)
-                    offenders.Add($"{where}: no link to its entry in docs/migration.md");
+                    offenders.Add($"{where}: no link to its entry in docs/migration.md ({expected}#…)");
                 else if (!anchors.Contains(migration.Groups["anchor"].Value))
-                    offenders.Add($"{where}: docs/migration.md has no heading '#{migration.Groups["anchor"].Value}'");
+                    offenders.Add($"{where}: this line's docs/migration.md has no heading '#{migration.Groups["anchor"].Value}'");
             }
         }
 
         Assert.AreEqual(
             0, offenders.Count,
-            $"These '### {ChangedAnswers}' rows do not lead a reader to the issue and the migration entry:"
+            $"These '### {ChangedAnswers}' rows do not lead a reader to the issue and this line's migration entry "
+          + "(changes/README.md):"
           + Environment.NewLine + string.Join(Environment.NewLine, offenders));
     }
+
+    /// <summary>
+    /// Where a link into <c>docs/migration.md</c> in <paramref name="version"/>'s section points:
+    /// <c>blob/main/</c> before <see cref="ChangelogFragments.FirstPinnedVersion"/>, then this line's
+    /// branch until the version is dated and its tag once it is.
+    /// </summary>
+    private static string ExpectedMigrationBlob(string version, bool dated) =>
+        !ChangelogFragments.LinksItsOwnLine(version) ? ChangelogFragments.RepositoryUrl + "/blob/main/"
+      : dated                                         ? ChangelogFragments.TagBlob(version)
+      :                                                 ChangelogFragments.LineBlob;
+
+    private static string WhyNotMain(string blob, string version) =>
+        blob == ChangelogFragments.RepositoryUrl + "/blob/main/" && ChangelogFragments.LinksItsOwnLine(version)
+            ? $": main's guide describes another line. Link {ChangelogFragments.LineBlob}docs/migration.md#…, which the release step pins to the tag"
+            : "";
+
+    /// <summary>The changelogs and versions whose heading carries a date, with the fragments joined in.</summary>
+    private static HashSet<(string Changelog, string Version)> DatedSections() =>
+        [.. ChangelogFragmentTests.JoinedChangelogs()
+                                  .SelectMany(changelog => changelog.Lines
+                                      .Select(entry => DatedHeading.Match(entry.Text))
+                                      .Where(match => match.Success)
+                                      .Select(match => (changelog.Changelog.FullName, match.Groups["version"].Value)))];
+
+    private static readonly Regex DatedHeading = new($@"^##\s*\[(?<version>{ReleaseVersion.Pattern})\] — \d{{4}}-\d{{2}}-\d{{2}}\s*$");
 
     /// <summary>
     /// After 10.0.0, a change that says it used to produce a value — "where it returned …", "where
@@ -439,8 +489,9 @@ public sealed class ChangelogConventionTests
 
     private static readonly Regex IssueLink = new($@"\]\({Regex.Escape(IssuesPrefix)}\d+\)");
 
-    private static readonly Regex MigrationLink =
-        new(@"\]\(https://github\.com/CaffeinatedCoder/CodoMetis\.ValueRanges/blob/main/docs/migration\.md#(?<anchor>[^)\s]+)\)");
+    /// <summary>A link into docs/migration.md at any ref: <c>blob</c> is everything before <c>docs/</c>.</summary>
+    private static readonly Regex AnyMigrationLink =
+        new(@"\]\((?<blob>https://github\.com/CaffeinatedCoder/CodoMetis\.ValueRanges/blob/[^)\s]+?/)docs/migration\.md#(?<anchor>[^)\s]+)\)");
 
     private static bool IsSectionHeading(string line, string name) =>
         line.StartsWith("### ", StringComparison.Ordinal) && line[4..].Trim() == name;

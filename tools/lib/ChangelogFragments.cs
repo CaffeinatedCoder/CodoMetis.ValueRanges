@@ -53,6 +53,35 @@ internal static class ChangelogFragments
 
     public const string RepositoryUrl = "https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges";
 
+    /// <summary>
+    /// The branch of this line, whose own <c>docs/migration.md</c> a changed answer links (#878). A
+    /// fragment links <c>blob/release/10.x/docs/…</c>, which resolves the day it is written and
+    /// describes this line; <c>main</c>'s guide describes 11.0.0. A fragment cherry-picked from
+    /// <c>main</c> changes its link to this branch on the port. This is the one line of this file that
+    /// differs between the two lines.
+    /// </summary>
+    public const string LineBranch = "release/10.x";
+
+    /// <summary>
+    /// The first version whose links to this line's text are pinned to its tag when the release step
+    /// dates it (#878). Versions before it linked <c>blob/main</c>, and their release notes are on
+    /// nuget.org as they are.
+    /// </summary>
+    public static readonly Version FirstPinnedVersion = new(10, 8, 0);
+
+    /// <summary>The prefix of a link to a file of this line as it is now: <c>…/blob/release/10.x/</c>.</summary>
+    public const string LineBlob = RepositoryUrl + "/blob/" + LineBranch + "/";
+
+    /// <summary>The prefix of a link to a file as <paramref name="version"/> shipped it: <c>…/blob/v10.8.0/</c>.</summary>
+    public static string TagBlob(string version) => $"{RepositoryUrl}/blob/v{version}/";
+
+    /// <summary>Whether <paramref name="version"/> links this line's text (<see cref="FirstPinnedVersion"/>), rather than <c>main</c>'s.</summary>
+    public static bool LinksItsOwnLine(string version)
+    {
+        var release = version.Split('-', 2)[0];
+        return Version.TryParse(release, out var parsed) && parsed >= FirstPinnedVersion;
+    }
+
     private const string PackagePrefix = "CodoMetis.ValueRanges";
 
     private static readonly Regex FileName = new(@"^(?<issue>[1-9]\d*)(?:-[a-z0-9-]+)?\.md$");
@@ -232,7 +261,9 @@ internal static class ChangelogFragments
     /// Lines already in a subsection keep their place, and a fragment's lines follow them, sorted by
     /// area, then <see cref="ChangelogFragment.Order"/>, then file. <see cref="NoChange"/> gives way
     /// to the first change, and a package left with nothing says it. A version with changed answers
-    /// and no introduction gets the one that links its migration section.
+    /// and no introduction gets the one that links its migration section. Dating a version from
+    /// <see cref="FirstPinnedVersion"/> on pins every link to this line's text in the section to the
+    /// version's tag (<see cref="PinToTag"/>), so the release notes never move after the release.
     /// </summary>
     public static IReadOnlyList<ChangelogLine> Assemble(
         string changelogPath,
@@ -316,7 +347,16 @@ internal static class ChangelogFragments
 
         var heading = lines[start].Text;
         if (date is not null)
+        {
             heading = $"## [{version}] — {date}";
+
+            if (LinksItsOwnLine(version))
+            {
+                intro = [.. intro.Select(line => line with { Text = PinToTag(line.Text, version) })];
+                foreach (var section in Sections)
+                    subsections[section] = [.. subsections[section].Select(line => line with { Text = PinToTag(line.Text, version) })];
+            }
+        }
 
         var section1 = new List<ChangelogLine> { new(lines[start].Where, heading), new(generated, "") };
 
@@ -343,9 +383,22 @@ internal static class ChangelogFragments
         return [.. lines.Take(start), .. section1, .. lines.Skip(stop)];
     }
 
-    /// <summary>The line above a minor's <c>### Changed answers</c>, linking its section of docs/migration.md.</summary>
+    /// <summary>
+    /// The line above a minor's <c>### Changed answers</c>, linking its section of docs/migration.md:
+    /// this line's guide from <see cref="FirstPinnedVersion"/> on, which dating pins to the tag, and
+    /// <c>main</c>'s before it, as those versions shipped.
+    /// </summary>
     public static string ChangedAnswersIntro(string version) =>
-        $"Some calls answer differently: [Changed answers in {version}]({RepositoryUrl}/blob/main/docs/migration.md#changed-answers-in-{version.Replace(".", "", StringComparison.Ordinal).ToLowerInvariant()}).";
+        $"Some calls answer differently: [Changed answers in {version}]({(LinksItsOwnLine(version) ? LineBlob : RepositoryUrl + "/blob/main/")}docs/migration.md#changed-answers-in-{version.Replace(".", "", StringComparison.Ordinal).ToLowerInvariant()}).";
+
+    /// <summary>
+    /// <paramref name="line"/> with every link to this line's text as it is now (<see cref="LineBlob"/>)
+    /// moved to the text as <paramref name="version"/> shipped it (<see cref="TagBlob"/>). The release
+    /// step does this when it dates the version, in the commit that gets tagged, so the tag holds the
+    /// text the link names and the link never moves after the release.
+    /// </summary>
+    public static string PinToTag(string line, string version) =>
+        line.Replace(LineBlob, TagBlob(version), StringComparison.Ordinal);
 
     /// <summary>Where a change line's area (the words before its first colon) stands in <see cref="Areas"/>; unknown areas come last.</summary>
     public static int AreaRank(string line)
