@@ -1,0 +1,17 @@
+Seed: a whole JSON column filled from a part of another, r.Doc = o.Outer.Inner, is not tested, so with infinity conversions off a date range past the last day is copied into a row that no longer loads
+Oracles: LastDateRefusalTests
+Fails: ExecuteUpdate_ThatCopiesADocumentOrPartWithOneRangePastTheLastDay_Fails_NamingItsTypeAndQuotingIt: Doc = other.Outer.Inner, its third item: the statement ran
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+@@ -92,7 +92,8 @@ internal static class LastDateUpdateRefusal
+         {
+             SqlParameterExpression or SqlConstantExpression => null,
+             SqlFunctionExpression { Name: "jsonb_set" }     => null,
+-            _                                               => Documented(target, [], visited)
++            ColumnExpression                                => Documented(target, [], visited),
++            _                                               => null
+         };
+ 
+     /// <summary>

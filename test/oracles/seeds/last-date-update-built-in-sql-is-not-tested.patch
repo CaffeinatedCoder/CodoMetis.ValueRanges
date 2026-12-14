@@ -8,9 +8,9 @@ diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRef
 @@ -71,7 +71,7 @@ internal static class LastDateUpdateRefusal
          var serialized = new Serialized();
          var setters = update.ColumnValueSetters
-                             .Select(setter => setter.Value is { } value
--                                                  ? setter with { Value = value is ColumnExpression && Documented(setter.Column, [], value) is { } document ? document : Tested((SqlExpression)serialized.Visit(value)) }
-+                                                  ? setter with { Value = value is ColumnExpression && Documented(setter.Column, [], value) is { } document ? document : (SqlExpression)serialized.Visit(value) }
+                             .Select(setter => setter.Value is { } value && (SqlExpression)serialized.Visit(value) is var visited
+-                                                  ? setter with { Value = Whole(setter.Column, value, visited) ?? Tested(visited) }
++                                                  ? setter with { Value = Whole(setter.Column, value, visited) ?? visited }
                                                    : setter)
                              .ToList();
          return setters.SequenceEqual(update.ColumnValueSetters) ? update : update.Update(update.SelectExpression, setters);

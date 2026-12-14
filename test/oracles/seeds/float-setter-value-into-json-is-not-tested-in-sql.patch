@@ -5,12 +5,12 @@ Fails: ExecuteUpdate_ThatWouldPutAValueThatIsNotFiniteIntoAJsonDocument_Fails_An
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-@@ -292,7 +292,7 @@ internal static class FiniteFloatSql
-                             .Select(setter => setter.Value is { } value
-                                                   ? setter with { Value = value is ColumnExpression && Documented(setter.Column, [], value, sql, typeMappingSource) is { } document
-                                                                               ? document
--                                                                              : Written((SqlExpression)serialized.Visit(value), sql, typeMappingSource) }
-+                                                                              : Written(value, sql, typeMappingSource) }
+@@ -289,7 +289,7 @@ internal static class FiniteFloatSql
+ 
+         var serialized = new Serialized(sql, typeMappingSource);
+         var setters = update.ColumnValueSetters
+-                            .Select(setter => setter.Value is { } value && (SqlExpression)serialized.Visit(value) is var visited
++                            .Select(setter => setter.Value is { } value && value is var visited
+                                                   ? setter with { Value = Whole(setter.Column, value, visited, sql, typeMappingSource) ?? Written(visited, sql, typeMappingSource) }
                                                    : setter)
                              .ToList();
-         return setters.SequenceEqual(update.ColumnValueSetters) ? update : update.Update(update.SelectExpression, setters);

@@ -1,0 +1,16 @@
+Seed: the paths of a copied JSON document stop at its own properties, so a range inside a complex collection item or a nested complex property is copied untested
+Oracles: FiniteFloatOperandParityTests, LastDateRefusalTests
+Fails: ExecuteUpdate_ThatCopiesADocumentOrPartWithOneElementNotFinite_Fails_NamingItsTypeAndQuotingIt: Doc, the third item: the statement ran; ExecuteUpdate_ThatCopiesADocumentOrPartWithOneRangePastTheLastDay_Fails_NamingItsTypeAndQuotingIt: the same
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
+@@ -76,7 +76,7 @@ internal static class JsonDocumentCopy
+             if (wanted(property.ClrType))
+                 found.Add(($"{prefix}.{Quoted(property.GetJsonPropertyName() ?? property.Name)}", property));
+ 
+-        foreach (var complex in type.GetComplexProperties())
++        foreach (var complex in type.GetComplexProperties().Take(0))
+             Collect(complex.ComplexType, $"{prefix}.{Quoted(complex.GetJsonPropertyName() ?? complex.Name)}{(complex.IsCollection ? "[*]" : "")}", wanted, found);
+     }
+ 

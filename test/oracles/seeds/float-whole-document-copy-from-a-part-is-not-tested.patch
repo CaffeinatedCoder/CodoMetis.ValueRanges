@@ -1,0 +1,17 @@
+Seed: a whole JSON column filled from a part of another, r.Doc = o.Outer.Inner, is not tested, so a NaN in it is copied into a row that no longer loads
+Oracles: FiniteFloatOperandParityTests
+Fails: ExecuteUpdate_ThatCopiesADocumentOrPartWithOneElementNotFinite_Fails_NamingItsTypeAndQuotingIt: Doc = other.Outer.Inner, its third item: the statement ran
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+@@ -313,7 +313,8 @@ internal static class FiniteFloatSql
+         {
+             SqlParameterExpression or SqlConstantExpression => null,
+             SqlFunctionExpression { Name: "jsonb_set" }     => null,
+-            _                                               => Documented(target, [], visited, sql, typeMappingSource)
++            ColumnExpression                                => Documented(target, [], visited, sql, typeMappingSource),
++            _                                               => null
+         };
+ 
+     /// <summary>
