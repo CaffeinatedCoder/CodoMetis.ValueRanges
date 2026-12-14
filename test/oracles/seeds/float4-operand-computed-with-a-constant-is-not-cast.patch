@@ -1,5 +1,5 @@
 Seed: a float4range operand computed with a constant is not cast to real, so PostgreSQL computes r."Small" + 0 as double precision and float4range @> double precision does not exist: a query and an ExecuteUpdate factory over finite data fail with 42883
-Oracles: FiniteFloatOperandParityTests
+Oracles: FiniteFloatOperandParityTests, SqlGuardGridTests
 Fails: AFloatComputedWithAConstant_AnswersAsMemoryDoes_AndANaNIsStillTested: Ratio.Contains(Small + 0): 42883
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs

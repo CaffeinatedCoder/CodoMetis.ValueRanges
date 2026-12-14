@@ -1,16 +1,18 @@
 Seed: a value ExecuteUpdate writes is tested for the last day by its CLR type alone, so a date range a value converter stores as text is compared with a date as text, and copying it fails with 42883 where infinity conversions are off
-Oracles: LastDateRefusalTests
+Oracles: LastDateRefusalTests, SqlGuardGridInfinityDisabledTests
 Fails: ARangeHeldAsText_IsWrittenAsItIs_AndOneHeldAsADateRangeThroughAConverterIsTested: 42883: operator does not exist: text > date
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-index f5ada263..feea02b4 100644
+index 44bd9263..616392de 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-@@ -158,7 +158,6 @@ internal static class LastDateUpdateRefusal
-         if (Unwrapped(value) is SqlConstantExpression or SqlParameterExpression && RangeTypeRegistry.TryGetByClrType(value.Type, out _, out _)
-          || !(RangeTypeRegistry.TryGetByClrType(type, out var definition, out var isSet)
-               || value.TypeMapping?.StoreType is { } held && RangeTypeRegistry.TryGetByStoreType(held, out definition, out isSet))
--         || !FiniteFloatSql.HeldAs(value, isSet ? definition.MultirangeStoreType : definition.RangeStoreType)
-          || definition.ElementStoreType != "date"
-          || !LastDateRefusal.Covers(definition.ElementClrType))
-             return value;
+@@ -225,7 +225,8 @@ internal static class LastDateUpdateRefusal
+ 
+         var listed = held.IsArray ? held.GetElementType()
+                    : held.GetInterfaces().Append(held).FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEnumerable<>))?.GetGenericArguments()[0];
+-        return listed is null ? null : NpgsqlRangeElement(listed);
++        return listed is not null && NpgsqlRangeElement(listed) is { } element ? element
++             : RangeTypeRegistry.TryGetByClrType(value.Type, out var own, out _) ? own.ElementClrType : null;
+ 
+         static Type? NpgsqlRangeElement(Type type)
+             => type.IsGenericType && type.GetGenericTypeDefinition() == typeof(NpgsqlTypes.NpgsqlRange<>) ? type.GetGenericArguments()[0] : null;
