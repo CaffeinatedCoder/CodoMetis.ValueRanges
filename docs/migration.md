@@ -1256,7 +1256,8 @@ A `NaN` in such a query is almost always a value computed by mistake, so check i
 
 `ExecuteUpdate` also tests a float range, range set or set that it copies from a property inside a JSON
 column into another, as in `SetProperty(x => x.R.Doc.Range, x => x.Other.Doc.Range)`, or inside a whole
-document or collection that it copies, as in `SetProperty(x => x.R.Doc, x => x.Other.Doc)`. 10.7.0 wrote a
+document or collection that it copies, as in `SetProperty(x => x.R.Doc, x => x.Other.Doc)` or
+`SetProperty(x => x.R.Doc, x => x.Other.Outer.Inner)`, a column declared `json` included. 10.7.0 wrote a
 `NaN`, an infinity or a number out of range that another tool stored there, and the row no longer
 loaded. Now the statement fails (`PostgresException`, `22P02`, or `22003` for a number out of range)
 and no row changes.
@@ -1394,7 +1395,8 @@ In memory, the first is empty, and the second is what `Blocked` holds before `st
 
 `ExecuteUpdate` also tests a date range or range set that it copies from a property inside a JSON
 column into another, as in `SetProperty(x => x.R.Doc.Period, x => x.Other.Doc.Period)`, or inside a
-whole document or collection that it copies, as in `SetProperty(x => x.R.Doc, x => x.Other.Doc)`. 10.7.0
+whole document or collection that it copies, as in `SetProperty(x => x.R.Doc, x => x.Other.Doc)` or
+`SetProperty(x => x.R.Doc, x => x.Other.Outer.Inner)`, a column declared `json` included. 10.7.0
 copied a range past the last day that another tool stored there, and the row no longer loaded. Now the
 statement fails (`PostgresException`, `22P02`). A document this library wrote, such as one ending on
 `9999-12-31]`, at `infinity]` or holding a year before 1, is copied as it is.
