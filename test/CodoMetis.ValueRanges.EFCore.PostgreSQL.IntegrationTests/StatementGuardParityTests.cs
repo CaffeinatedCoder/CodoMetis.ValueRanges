@@ -87,6 +87,21 @@ public sealed class StatementGuardParityTests
         yield return new("FiniteFloatSql.Columns", "Bands.Contains(Plain)", _ => r => r.Bands.Contains(r.Plain));
         yield return new("FiniteFloatSql.Columns", "Score.Contains(Plain + @p)", p => r => r.Score.Contains(r.Plain + p));
         yield return new("FiniteFloatSql.Columns", "Weights.Contains(Plain * @p)", p => r => r.Weights.Contains(r.Plain * p));
+        // A float parameter where a double is taken reaches the operator behind a conversion (#851).
+        yield return new("FiniteFloatSql.Columns", "Score.Contains(EF.Parameter((float)@p))", p => Widened((float)p, pf => r => r.Score.Contains(EF.Parameter(pf))));
+        yield return new("FiniteFloatSql.Columns", "Weights.Contains(EF.Constant((float)@p))", p => Widened((float)p, pf => r => r.Weights.Contains(EF.Constant(pf))));
+        // Elements held as text and as numeric through a value converter: tested by their store type (#850).
+        yield return new("FiniteFloatSql.Columns", "Weights.Contains(Id < 2 ? Level : Fallback), text", _ => r => r.Weights.Contains(r.Id < 2 ? r.Level : r.Fallback));
+        yield return new("FiniteFloatSql.Columns", "Score.Contains(Id < 2 ? Amount : Spare), numeric", _ => r => r.Score.Contains(r.Id < 2 ? r.Amount : r.Spare));
+        // A double declared float, float(53) or as a domain keeps that name as its store type, and is still a number.
+        yield return new("FiniteFloatSql.Columns", "Score.Contains(AsFloat + 0), float", _ => r => r.Score.Contains(r.AsFloat + 0));
+        yield return new("FiniteFloatSql.Columns", "Score.Contains(AsFloat53 + 0), float(53)", _ => r => r.Score.Contains(r.AsFloat53 + 0));
+        yield return new("FiniteFloatSql.Columns", "Score.Contains(AsDomain + 0), a domain", _ => r => r.Score.Contains(r.AsDomain + 0));
+        yield return new("FiniteFloatSql.Columns", "Score.Contains(Id > 0 ? AsFloat : Plain), float first", _ => r => r.Score.Contains(r.Id > 0 ? r.AsFloat : r.Plain));
+        // An element of a stored array column holds what the table stores (#853).
+        yield return new("FiniteFloatSql.Columns", "Score.Contains(Arr[0])", _ => r => r.Score.Contains(r.Arr[0]));
+        yield return new("FiniteFloatSql.Columns", "Arr.Any(v => Score.Contains(v))", _ => r => r.Arr.Any(v => r.Score.Contains(v)));
+        yield return new("FiniteFloatSql.Columns", "Arr.Any(v => Score.Contains(v + @p))", p => r => r.Arr.Any(v => r.Score.Contains(v + p)));
         yield return new("EmptyCollectionRewriter.Rewrite", "@none.Any(x => x.Overlaps(Score))", _ => r => none.Any(x => x.Overlaps(r.Score)));
         yield return new("EmptyCollectionRewriter.Rewrite", "@some.Any(x => x.Overlaps(Score))", _ => r => some.Any(x => x.Overlaps(r.Score)));
         // From EF Core 10.0.2 on, the step's one change is latent (#319): an ordering column left NULL sorts the no rows of an
@@ -110,6 +125,9 @@ public sealed class StatementGuardParityTests
     private static string? OrderedAsAnInteger(string sql)
         => Regex.Match(sql, @"NULL(::[^,\s]+)? AS _ord") is { Success: true } typed ? $"writes {typed.Value}" : null;
 
+    /// <summary>The filter over a captured <c>float</c>, so the query reads it as a closure member of that type.</summary>
+    private static Expression<Func<GuardRow, bool>> Widened(float pf, Func<float, Expression<Func<GuardRow, bool>>> filter) => filter(pf);
+
     private sealed record Setter(string Step, string Name, Func<double, Action<UpdateSettersBuilder<GuardRow>>> Plain, Func<double, Action<UpdateSettersBuilder<Pair>>> Joined);
 
     private static IEnumerable<Setter> Setters()
@@ -123,6 +141,10 @@ public sealed class StatementGuardParityTests
         yield return new("FiniteFloatSql.Setters", "Weights = Weights.Add(Plain + @p)",
                          p => s => s.SetProperty(r => r.Weights, r => r.Weights.Add(r.Plain + p)),
                          p => s => s.SetProperty(x => x.R.Weights, x => x.S.Weights.Add(x.S.Plain + p)));
+        // A range held as text through a value converter is not a float range in SQL (#850).
+        yield return new("FiniteFloatSql.Setters", "Final = Draft, text",
+                         _ => s => s.SetProperty(r => r.Final, r => r.Draft),
+                         _ => s => s.SetProperty(x => x.R.Final, x => x.S.Draft));
         yield return new("ValueSetSqlGuard.Check", "Doc.Tags = Tags",
                          _ => s => s.SetProperty(r => r.Doc.Tags, r => r.Tags),
                          _ => s => s.SetProperty(x => x.R.Doc.Tags, x => x.S.Tags));
@@ -243,7 +265,8 @@ public sealed class StatementGuardParityTests
     private static IEnumerable<(string Name, string? Stored)> Datasets()
     {
         yield return ("numbers", null);
-        yield return ("a stored NaN and -Infinity", """UPDATE "Rows" SET "Plain" = 'NaN' WHERE "Id" = 1; UPDATE "Rows" SET "Plain" = '-Infinity' WHERE "Id" = 4;""");
+        yield return ("a stored NaN and -Infinity",
+                      """UPDATE "Rows" SET "Plain" = 'NaN', "Level" = 'NaN', "Amount" = 'NaN', "Arr" = ARRAY['NaN', 1]::double precision[], "AsFloat" = 'NaN', "AsFloat53" = 'NaN', "AsDomain" = 'NaN' WHERE "Id" = 1; UPDATE "Rows" SET "Plain" = '-Infinity' WHERE "Id" = 4;""");
     }
 
     private static IQueryable<GuardRow> Form(GuardContext context, string form, Expression<Func<GuardRow, bool>> filter)
@@ -299,7 +322,7 @@ public sealed class StatementGuardParityTests
         {
             var count = await update();
             var rows  = await context.Rows.AsNoTracking().OrderBy(r => r.Id).ToListAsync();
-            return $"{count} affected; " + string.Join("; ", rows.Select(r => $"{r.Id}: {r.Score} {r.Weights} {r.Doc.Tags}"));
+            return $"{count} affected; " + string.Join("; ", rows.Select(r => $"{r.Id}: {r.Score} {r.Weights} {r.Final} {r.Doc.Tags}"));
         });
 
     private static async Task<string> InTransaction(GuardContext context, Func<Task<string>> statement)
@@ -347,6 +370,7 @@ public sealed class StatementGuardParityTests
     {
         var connectionString = await CompositionDatabase.Create("statement_guards");
         await using var seed = new GuardContext(connectionString);
+        await seed.Database.ExecuteSqlRawAsync("CREATE DOMAIN my_float AS double precision");
         await seed.Database.EnsureCreatedAsync();
         seed.Rows.AddRange(
             Row(1, Float64Range.CreateUnboundedEnd(0), [Float64Range.CreateUnboundedEnd(0)], [1.0], 1, "a", "A"),
@@ -368,6 +392,15 @@ public sealed class StatementGuardParityTests
         Weights = Float64Set.From(weights),
         Plain   = plain,
         Codes   = Int32Set.From(id),
+        Draft   = score,
+        Arr      = [plain, 1],
+        Level    = plain,
+        Fallback = plain + 0.5,
+        Amount   = plain,
+        Spare    = 1,
+        AsFloat   = plain,
+        AsFloat53 = plain,
+        AsDomain  = plain,
         Tags    = StringSet.From(tag),
         Owner   = owner,
         Doc     = new GuardDoc { Tags = StringSet.From(tag) }
@@ -393,6 +426,35 @@ public sealed class StatementGuardParityTests
         public double Plain { get; set; }
 
         public Int32Set Codes { get; set; } = Int32Set.Empty;
+
+        public double[] Arr { get; set; } = [];
+
+        /// <summary>Stored as text.</summary>
+        public Float64Range Draft { get; set; } = Float64Range.Empty;
+
+        /// <summary>Stored as text.</summary>
+        public Float64Range Final { get; set; } = Float64Range.Empty;
+
+        /// <summary>Stored as text.</summary>
+        public double Level { get; set; }
+
+        /// <summary>Stored as text.</summary>
+        public double Fallback { get; set; }
+
+        /// <summary>Stored as <c>numeric</c>.</summary>
+        public double Amount { get; set; }
+
+        /// <summary>Stored as <c>numeric</c>.</summary>
+        public double Spare { get; set; }
+
+        /// <summary>Declared <c>float</c>.</summary>
+        public double AsFloat { get; set; }
+
+        /// <summary>Declared <c>float(53)</c>.</summary>
+        public double AsFloat53 { get; set; }
+
+        /// <summary>Declared as a domain over <c>double precision</c>.</summary>
+        public double AsDomain { get; set; }
 
         public StringSet Tags { get; set; } = StringSet.Empty;
 
@@ -453,6 +515,15 @@ public sealed class StatementGuardParityTests
             rows.ToTable("Rows");
             rows.Property(r => r.Id).ValueGeneratedNever();
             rows.ComplexProperty(r => r.Doc, doc => doc.ToJson());
+            rows.Property(r => r.Draft).HasConversion(v => v.ToString(), v => Float64Range.Parse(v, null));
+            rows.Property(r => r.Final).HasConversion(v => v.ToString(), v => Float64Range.Parse(v, null));
+            rows.Property(r => r.Level).HasConversion<string>();
+            rows.Property(r => r.Fallback).HasConversion<string>();
+            rows.Property(r => r.Amount).HasConversion<decimal>();
+            rows.Property(r => r.Spare).HasConversion<decimal>();
+            rows.Property(r => r.AsFloat).HasColumnType("float");
+            rows.Property(r => r.AsFloat53).HasColumnType("float(53)");
+            rows.Property(r => r.AsDomain).HasColumnType("my_float");
         }
     }
 }

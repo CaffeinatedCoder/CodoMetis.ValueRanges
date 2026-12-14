@@ -1,3 +1,4 @@
+using Npgsql;
 using Testcontainers.PostgreSql;
 
 namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
@@ -13,6 +14,14 @@ namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
 [TestClass]
 public sealed class ContainerLifecycle
 {
+    /// <summary>
+    /// The shared server's <c>max_connections</c>. The default, 100, is what the suite outgrew (#677): every
+    /// test database gets a connection pool of its own, a pool keeps its idle connections until the process
+    /// ends, and a run with four workers ended with 83 of the 100 open. One more test class took the rest,
+    /// and the tests that then failed with <c>53300: sorry, too many clients already</c> were sixty others.
+    /// </summary>
+    private const int MaxConnections = 500;
+
     private static PostgreSqlContainer? _container;
 
     internal static string? ConnectionString { get; private set; }
@@ -35,7 +44,9 @@ public sealed class ContainerLifecycle
     {
         try
         {
-            _container = new PostgreSqlBuilder(PostgresServer.Image).Build();
+            _container = new PostgreSqlBuilder(PostgresServer.Image)
+               .WithCommand("-c", FormattableString.Invariant($"max_connections={MaxConnections}"))
+               .Build();
             await _container.StartAsync();
             _belowFloor = await PostgresServer.BelowFloor(_container.GetConnectionString());
             if (_belowFloor is not null) return;
@@ -55,7 +66,53 @@ public sealed class ContainerLifecycle
     [AssemblyCleanup]
     public static async Task StopContainer()
     {
-        if (_container is not null) await _container.DisposeAsync();
+        if (_container is null) return;
+
+        try
+        {
+            await RequireConnectionHeadroom();
+        }
+        finally
+        {
+            await _container.DisposeAsync();
+        }
+    }
+
+    /// <summary>
+    /// Fails the run when it ends with more than half of the server's connections open. The count only
+    /// grows while the suite runs, so the end of the run is where it is highest, and at half the limit the
+    /// failure names the cause. At the limit it is <c>53300</c> in whichever tests opened a connection last.
+    /// The limit is read from the server, not from <see cref="MaxConnections"/>, so a container started
+    /// without it fails here too.
+    /// </summary>
+    private static async Task RequireConnectionHeadroom()
+    {
+        if (ServerConnectionString is null) return;
+
+        int open, limit;
+        try
+        {
+            await using var connection = new NpgsqlConnection(ServerConnectionString);
+            await connection.OpenAsync();
+            await using var command = new NpgsqlCommand(
+                "SELECT count(*)::int, current_setting('max_connections')::int FROM pg_stat_activity WHERE backend_type = 'client backend'",
+                connection);
+            await using var reader = await command.ExecuteReaderAsync();
+            await reader.ReadAsync();
+            (open, limit) = (reader.GetInt32(0), reader.GetInt32(1));
+        }
+        catch (PostgresException exception) when (exception.SqlState == PostgresErrorCodes.TooManyConnections)
+        {
+            throw new AssertFailedException(
+                "The integration suite ended with every connection of the shared PostgreSQL container open. "
+              + $"Raise {nameof(MaxConnections)} in ContainerLifecycle, or release the pools of the databases a test class creates (#677).",
+                exception);
+        }
+
+        Assert.IsTrue(open * 2 <= limit,
+                      FormattableString.Invariant($"The integration suite ended with {open} of the shared PostgreSQL container's {limit} connections open, more than half. ")
+                    + $"Every test database keeps a connection pool until the process ends, so the count grows with the suite. Raise {nameof(MaxConnections)} "
+                    + "in ContainerLifecycle, or release the pools of the databases a test class creates, before the limit is reached and unrelated tests fail with 53300 (#677).");
     }
 
     /// <summary>
