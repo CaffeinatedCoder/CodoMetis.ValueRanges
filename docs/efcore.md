@@ -219,9 +219,9 @@ bookings.Where(b => wanted.Contains(b.Seats));
 ```
 
 Each range in your list goes to PostgreSQL as its own parameter, and `Contains` runs as `IN`. You
-get exactly the rows whose range equals one in your list, the same rows as in memory. This works
-for a list, an array or any other collection you capture, and for every range type, `TimeRange`
-and the NodaTime ranges included.
+get exactly the rows whose range equals one in your list, the same rows as in memory. `Contains`
+works for a list, an array or any other collection you capture, and for every range type,
+`TimeRange` and the NodaTime ranges included.
 `Any` and `Count` over the list read the ranges from `VALUES`, so overlapping, adjacent, duplicate
 and empty ranges stay what they are. An empty list matches nothing: `Contains` is `false`, `Any`
 with a condition is `false` and `Count` with a condition is `0`.
@@ -231,6 +231,10 @@ Good to know:
 - **`EF.Parameter(wanted)` throws.** It asks for the whole list as one parameter, and Npgsql would
   send that as a multirange rather than as an array of ranges. Remove `EF.Parameter`, and the list
   goes out one parameter per range.
+- **On an `ImmutableArray<T>`, write `wanted.AsEnumerable().Any(…)`.** `ImmutableArray<T>` has its
+  own `Any` and `All`, which EF Core doesn't translate for any element type. Calling them with a
+  condition throws (`InvalidOperationException`, "could not be translated"). With `AsEnumerable()`
+  the query runs as SQL. `Contains` and `Count` need nothing.
 - **Before 9.1.0 a captured list failed.** PostgreSQL rejected the parameter
   (`42809 op ANY/ALL (array) requires array on right side`), and for `TimeRange` Npgsql threw
   (`InvalidCastException`). A constant list and an inline `new[] { … }` already worked.
@@ -560,8 +564,8 @@ bookings.Where(b => wanted.Any(w => w.Overlaps(b.Tags)));
 
 Each set in your list goes to PostgreSQL as its own parameter, and `Contains` runs as `IN`. `IN`
 compares the column with each set in turn. Every set is stored deduplicated and sorted, so you get
-exactly the rows whose set equals one in your list, the same rows as in memory. This works for a
-list, an array or any other collection you capture, and for every set type. `Any` and `Count` over
+exactly the rows whose set equals one in your list, the same rows as in memory. `Contains` works for
+a list, an array or any other collection you capture, and for every set type. `Any` and `Count` over
 the list read the sets from `VALUES`.
 
 Good to know:
@@ -569,6 +573,9 @@ Good to know:
 - **`EF.Parameter(wanted)` throws.** It asks for the whole list as one parameter. A set is already
   a PostgreSQL array, so that parameter would be an array of arrays, which PostgreSQL doesn't have.
   Remove `EF.Parameter`, and the list goes out one parameter per set.
+- **On an `ImmutableArray<T>` of sets, write `wanted.AsEnumerable().Any(…)`.** Its own `Any` and
+  `All` with a condition throw, as they do
+  [for a list of ranges](#match-a-column-against-a-list-of-ranges).
 - **Your parameterized-collection setting is kept.** A context set to
   `UseParameterizedCollectionMode(ParameterTranslationMode.Constant)`, and a list wrapped in
   `EF.Constant`, still put the sets into the SQL as literals.

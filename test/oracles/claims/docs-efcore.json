@@ -587,7 +587,7 @@
   {
     "id": "E36-captured-set-collection-contains",
     "source": "docs/efcore.md#match-a-column-against-a-list-of-sets",
-    "quote": "Each set in your list goes to PostgreSQL as its own parameter, and `Contains` runs as `IN`. `IN` compares the column with each set in turn. Every set is stored deduplicated and sorted, so you get exactly the rows whose set equals one in your list, the same rows as in memory. This works for a list, an array or any other collection you capture, and for every set type. `Any` and `Count` over the list read the sets from `VALUES`.",
+    "quote": "Each set in your list goes to PostgreSQL as its own parameter, and `Contains` runs as `IN`. `IN` compares the column with each set in turn. Every set is stored deduplicated and sorted, so you get exactly the rows whose set equals one in your list, the same rows as in memory. `Contains` works for a list, an array or any other collection you capture, and for every set type. `Any` and `Count` over the list read the sets from `VALUES`.",
     "claim": "For every value set family (closed, wrapper arity and NodaTime), wanted.Contains(column) over a captured array, List or IEnumerable of sets translates to column IN (@p1, @p2, …) — one parameter per set — and returns exactly the rows the same expression selects in memory, as does its negation and Any/Count over the collection (read from VALUES); EF.Parameter(wanted) throws InvalidOperationException in translation naming the remedy, EF.Constant and a context set to ParameterTranslationMode.Constant keep their literals, and Contains of a server-side Union stays refused.",
     "oracle": "differential",
     "surfaces": [
@@ -602,7 +602,7 @@
   {
     "id": "E37-captured-range-collection-contains",
     "source": "docs/efcore.md#match-a-column-against-a-list-of-ranges",
-    "quote": "Each range in your list goes to PostgreSQL as its own parameter, and `Contains` runs as `IN`. You get exactly the rows whose range equals one in your list, the same rows as in memory. This works for a list, an array or any other collection you capture, and for every range type, `TimeRange` and the NodaTime ranges included.",
+    "quote": "Each range in your list goes to PostgreSQL as its own parameter, and `Contains` runs as `IN`. You get exactly the rows whose range equals one in your list, the same rows as in memory. `Contains` works for a list, an array or any other collection you capture, and for every range type, `TimeRange` and the NodaTime ranges included.",
     "claim": "For every range family (the six BCL ranges, TimeRange and the four NodaTime ranges), wanted.Contains(column) over a captured array, List or IEnumerable of ranges translates to column IN (@p1, @p2, …) — one parameter per range — and returns exactly the rows the same expression selects in memory, as does its negation; EF.Parameter(wanted).Contains(column) throws InvalidOperationException in translation naming the remedy; a captured collection of RangeSet values still binds as one multirange-array parameter and answers as in memory.",
     "oracle": "differential",
     "surfaces": [
@@ -1657,6 +1657,34 @@
       "FloatLengthTranslationTests",
       "FloatLengthParityTests",
       "TranslationSupportProbeTests"
+    ]
+  },
+  {
+    "id": "E99-immutable-array-any-all-ranges",
+    "source": "docs/efcore.md#match-a-column-against-a-list-of-ranges",
+    "quote": "**On an `ImmutableArray<T>`, write `wanted.AsEnumerable().Any(…)`.** `ImmutableArray<T>` has its own `Any` and `All`, which EF Core doesn't translate for any element type. Calling them with a condition throws (`InvalidOperationException`, \"could not be translated\"). With `AsEnumerable()` the query runs as SQL. `Contains` and `Count` need nothing.",
+    "claim": "Over a captured ImmutableArray of ranges, Any and All with a predicate throw InvalidOperationException in translation, as they do over an ImmutableArray<int>; AsEnumerable().Any and AsEnumerable().All read the ranges from VALUES, and Contains and Count translate as they do over a list.",
+    "oracle": "exception",
+    "surfaces": [
+      "ValueRangesQueryExpressionInterceptor.QueryCompilationStarting"
+    ],
+    "heldBy": [
+      "RangeCollectionTranslationTests",
+      "CapturedCollectionProbeTests"
+    ]
+  },
+  {
+    "id": "E99-immutable-array-any-all-sets",
+    "source": "docs/efcore.md#match-a-column-against-a-list-of-sets",
+    "quote": "**On an `ImmutableArray<T>` of sets, write `wanted.AsEnumerable().Any(…)`.** Its own `Any` and `All` with a condition throw, as they do [for a list of ranges](#match-a-column-against-a-list-of-ranges).",
+    "claim": "Over a captured ImmutableArray of value sets, Any and All with a predicate throw InvalidOperationException in translation; AsEnumerable().Any and AsEnumerable().All read the sets from VALUES, and Contains and Count translate as they do over a list.",
+    "oracle": "exception",
+    "surfaces": [
+      "ValueRangesQueryExpressionInterceptor.QueryCompilationStarting"
+    ],
+    "heldBy": [
+      "SetCollectionTranslationTests",
+      "CapturedCollectionProbeTests"
     ]
   },
   {

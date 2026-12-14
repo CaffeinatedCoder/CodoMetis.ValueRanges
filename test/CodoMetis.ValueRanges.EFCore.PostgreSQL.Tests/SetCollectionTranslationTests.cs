@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Microsoft.EntityFrameworkCore;
 
 namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests;
@@ -53,6 +54,36 @@ public sealed class SetCollectionTranslationTests
             [StringSet<TestKey>.From([TestKey.Parse("users.read", null)]), StringSet<TestKey>.Empty];
 
         Assert.AreEqual("WHERE b.\"Permissions\" IN (@wanted1, @wanted2)", Where(db => db.Bookings.Where(b => wanted.Contains(b.Permissions))));
+    }
+
+    /// <summary>
+    /// <c>ImmutableArray&lt;T&gt;</c> has its own <c>Any</c> and <c>All</c> (<c>ImmutableArrayExtensions</c>), which
+    /// EF Core does not translate for any element type, an <c>int</c> included (#553). The guide names the exception
+    /// and the way round it; when this test fails because EF Core translates them, take the bullet out.
+    /// </summary>
+    [TestMethod]
+    public void AnyAndAll_OverACapturedImmutableArray_Throw_AndRunAsSqlThroughAsEnumerable()
+    {
+        ImmutableArray<StringSet> wanted = [StringSet.From("a"), StringSet.From("b")];
+        ImmutableArray<int> ids = [1, 2];
+        using var context = new TestDbContext();
+
+        foreach (var query in new[]
+                 {
+                     context.Bookings.Where(b => wanted.Any(w => w.Overlaps(b.Tags))),
+                     context.Bookings.Where(b => wanted.All(w => w.Overlaps(b.Tags))),
+                     context.Bookings.Where(b => ids.Any(id => id == b.Id))
+                 })
+        {
+            var refusal = Assert.ThrowsExactly<InvalidOperationException>(() => query.ToQueryString());
+            StringAssert.Contains(refusal.Message, "could not be translated");
+        }
+
+        const string values = "FROM (VALUES (@AsEnumerable1), (@AsEnumerable2)) AS a(\"Value\")";
+        StringAssert.Contains(Where(db => db.Bookings.Where(b => wanted.AsEnumerable().Any(w => w.Overlaps(b.Tags)))), values);
+        StringAssert.Contains(Where(db => db.Bookings.Where(b => wanted.AsEnumerable().All(w => w.Overlaps(b.Tags)))), values);
+        StringAssert.Contains(Where(db => db.Bookings.Where(b => wanted.Count(w => w.Overlaps(b.Tags)) > 0)), "FROM (VALUES (@p1), (@p2)) AS p(\"Value\")");
+        Assert.AreEqual("WHERE b.\"Tags\" IN (@wanted1, @wanted2)", Where(db => db.Bookings.Where(b => wanted.Contains(b.Tags))));
     }
 
     [TestMethod]
