@@ -139,6 +139,9 @@ internal static class LastDateRefusal
 
     internal static bool Any => !s_checks.IsEmpty;
 
+    /// <summary>Whether a range of <paramref name="elementType"/> is refused when it ends on the type's last value.</summary>
+    internal static bool Covers(Type elementType) => s_checks.ContainsKey(elementType);
+
     /// <summary>Refuses a saved range of <typeparamref name="T"/> that ends inclusively on <paramref name="last"/>.</summary>
     internal static void Register<T>(T last)
         where T : struct, IComparable<T>, IEquatable<T>

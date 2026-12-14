@@ -3,14 +3,15 @@ Oracles: LastDateRefusalTests
 Fails: AnInclusiveEndOnTheLastDate_IsRefusedInExecuteUpdate_AndTheRowIsUnchanged, every row, and ExecuteUpdate_ChecksTheValueOfEveryExecution: no exception, and the row holds [x,10000-01-01)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+index bce7009c..fb701051 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-@@ -28,7 +28,7 @@
-     /// <summary><paramref name="expression"/> as it is, after refusing a setter that writes an unreadable range.</summary>
+@@ -46,7 +46,7 @@ internal static class LastDateUpdateRefusal
+     /// </summary>
      public static Expression Check(Expression expression, ParametersCacheDecorator parameters)
      {
 -        if (!LastDateRefusal.Any || expression is not UpdateExpression update)
-+        if (true || expression is not UpdateExpression update)
++        if (!LastDateRefusal.Any || expression is not UpdateExpression { ColumnValueSetters.Count: 0 } update)
              return expression;
  
-         foreach (var setter in update.ColumnValueSetters)
+         var written = new Written(parameters);

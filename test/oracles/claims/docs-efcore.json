@@ -1453,6 +1453,20 @@
     ]
   },
   {
+    "id": "E99-last-day-range-built-in-sql-fails-when-it-runs",
+    "source": "docs/efcore.md#store-timestamp-ranges",
+    "quote": "A range the statement builds from other columns is tested when it runs. If it ends on the last day, the statement fails (`PostgresException`, `22P02`) and the row stays as it was.",
+    "claim": "With Npgsql.DisableDateTimeInfinityConversions set, ExecuteUpdate whose setter holds a last-day range read through a scalar subquery or handed to Union or Merge, bound or inlined, for DateRange, LocalDateRange, YearMonthRange and their range sets, throws InvalidOperationException before the statement runs; a DateRange or DateRangeSet the setter builds from a column and the last day, inclusively, fails with PostgresException 22P02 when it runs; either way the row is unchanged, and an exclusive end on that day, an earlier end and an open end are written and load.",
+    "oracle": "claim",
+    "surfaces": [
+      "RangeExtensions.Union",
+      "DateRange.CreateFinite"
+    ],
+    "heldBy": [
+      "LastDateRefusalTests"
+    ]
+  },
+  {
     "id": "E99-last-day-range-refused-in-execute-update",
     "source": "docs/efcore.md#store-timestamp-ranges",
     "quote": "`ExecuteUpdate` throws the same exception when you set a column to such a value, and the row stays as it was.",
