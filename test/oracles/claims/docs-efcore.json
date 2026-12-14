@@ -1600,6 +1600,38 @@
     ]
   },
   {
+    "id": "E99-float-computed-operand-is-checked-in-sql",
+    "source": "docs/efcore.md#float64range-and-the-custom-float8range-type",
+    "quote": "When you pass a computed value, as in `r.Score.Contains(r.Reading + offset)`, the SQL tests the result where it is used. A `NaN` or an infinity fails the query (`PostgresException`, `22P02`), and the message says `operands are finite numbers only`.",
+    "claim": "A float element operand behind arithmetic, a function, an array index, a conditional or a factory, or arriving as a column that does not hold what a mapped table stores on every path (the element of a captured or inline list, a derived table's computed column, a grouping key, a set operation with one computed arm, a captured list included), or held by a wrapper type of Float64Set<T> or Float32Set<T> behind a conditional or an inline list, with NaN, Infinity or -Infinity, fails the query with PostgresException 22P02 naming 'operands are finite numbers only' on Float64Range, Float32Range, Float64RangeSet, Float64Set and Float32Set, where memory throws ArgumentException; with a number the same query answers what memory answers; a bare parameter is refused with ArgumentException before the query runs, a mapped table's column is not wrapped, alone, as a factory's bound, through an outer join, a TPC hierarchy or a set operation of such columns, and with the SQL processor replaced the SQL names valueranges_float_column_without_sql_guard.",
+    "oracle": "claim",
+    "surfaces": [
+      "RangeExtensions.Contains",
+      "Float64Range.CreateFinite",
+      "ValueSetExtensions.Add"
+    ],
+    "heldBy": [
+      "FiniteFloatOperandParityTests",
+      "Float64TranslationTests",
+      "SqlGuardRegistrationTests"
+    ]
+  },
+  {
+    "id": "E99-float-execute-update-stores-finite-values-only",
+    "source": "docs/efcore.md#float64range-and-the-custom-float8range-type",
+    "quote": "A value you write into a float range, range set or set column is tested as a whole before it is stored, also when it comes from a column that another tool wrote. If it holds a `NaN` or an infinity, the statement fails (`PostgresException`, `22P02`) and no row changes.",
+    "claim": "ExecuteUpdate into a Float64Range, Float32Range, Float64RangeSet, Float64Set or Float32Set column fails with 22P02 and leaves every row loadable where the value holds NaN, Infinity or -Infinity: behind arithmetic in a factory, Add or Union, and copied from a plain, range, multirange or array column another tool wrote; a Float64Range or Float64RangeSet built from a bare column that holds NaN or an infinity and written into a property of a JSON document fails the same way and leaves the document unchanged; with a number it stores the value memory builds, and a copy of a column and NULL into a nullable column are written.",
+    "oracle": "claim",
+    "surfaces": [
+      "Float64Range.CreateFinite",
+      "ValueSetExtensions.Add",
+      "Float64RangeSet.Union"
+    ],
+    "heldBy": [
+      "FiniteFloatOperandParityTests"
+    ]
+  },
+  {
     "id": "E99-float-length-compared-with-nan-throws",
     "source": "docs/efcore.md#what-runs-where",
     "quote": "A query that compares a length with `NaN` throws (`ArgumentException`).",

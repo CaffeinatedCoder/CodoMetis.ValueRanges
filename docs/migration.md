@@ -1697,6 +1697,30 @@ differs from its `IComparer<T>.Compare` gets the public one, as in memory.
 - **Use `CompareTo` for the range order.** `r.Period.CompareTo(p)` runs as SQL in the order
   `Comparer<DateRange>.Default` uses.
 
+### Check float values a query computes
+
+A float range, range set or set holds finite numbers only, and a `NaN` or infinite parameter throws
+before the query runs. A value the query computed slipped past that check, for example behind
+arithmetic, a function or an array index. PostgreSQL sorts `NaN` above every number, so the query
+matched rows, and `ExecuteUpdate` stored the value in rows that never loaded again.
+
+Now the SQL tests a computed value where it is used, and the query fails (`PostgresException`,
+`22P02`) with `operands are finite numbers only` in its message:
+
+| Query, with `offset = double.NaN` | Before | Now |
+|---|---|---|
+| `Where(r => r.Score.Contains(offset))` | throws `ArgumentException` | the same |
+| `Where(r => r.Score.Contains(r.Reading + offset))` | every row with an open end | fails with `22P02` |
+| `Where(r => r.Score.Contains(values[r.Id % 2]))`, with a `NaN` in `values` | every row with an open end | fails with `22P02` |
+| `Where(r => r.Weights.Add(r.Reading + offset).Count == 3)` | rows | fails with `22P02` |
+| `ExecuteUpdate(s => s.SetProperty(r => r.Score, r => Float64Range.CreateFinite(r.Reading, r.Reading + offset)))` | every row written, none loads again | fails with `22P02`, no row changes |
+
+`ExecuteUpdate` also fails when the `NaN` or infinity comes from a column that another tool wrote. A
+query over such a column still runs, in PostgreSQL's order (see [Keep NaN and infinity out of a float
+column](efcore.md#keep-nan-and-infinity-out-of-a-float-column)).
+
+A `NaN` in such a query is almost always a value computed by mistake, so check it before the query.
+
 ### Check `FormatValue` on the float ranges with an empty format
 
 `Float64Range.FormatValue` and `Float32Range.FormatValue` read an empty format string as an explicit

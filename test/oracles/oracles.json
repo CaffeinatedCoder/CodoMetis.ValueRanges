@@ -546,6 +546,15 @@
     ]
   },
   {
+    "class": "FiniteFloatOperandParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "memory over the loaded rows, with where the value comes from as the axis: a float element operand bare, behind arithmetic, a function, an array index, a conditional and a factory, with NaN, both infinities and two numbers, over Float64Range, Float32Range, Float64RangeSet, Float64Set and Float32Set; and ExecuteUpdate into every float column kind, which must fail and leave every row loadable where the value is not finite, a column another tool wrote included, and store memory's value where it is",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
     "class": "TimestampLengthParityTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
     "kind": "differential",
