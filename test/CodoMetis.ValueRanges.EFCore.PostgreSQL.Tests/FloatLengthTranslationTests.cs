@@ -1,6 +1,7 @@
 using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Query.SqlExpressions;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
@@ -267,6 +268,37 @@ public sealed class FloatLengthTranslationTests
             Assert.IsNull(guarded.Converter!.ConvertToProvider(null), converter.ModelClrType.ToString());
             Assert.Throws<ArgumentException>(() => guarded.Converter!.ConvertToProvider(double.NaN), converter.ModelClrType.ToString());
         }
+    }
+
+    /// <summary>
+    /// The check follows a column to the table it comes from, and the kinds of table are EF Core's and the provider's to
+    /// add (#825). A new one counts every value in it until it is listed here with what <c>FloatLengthWidening</c> does
+    /// with it, which is the moment to look at whether one of its columns deserves better.
+    /// </summary>
+    [TestMethod]
+    public void EveryKindOfTable_IsFollowed_OrKnownToHoldNoValueOfTheApplications()
+    {
+        var known = new Dictionary<string, string>
+        {
+            ["SelectExpression"] = "followed to its projection", ["ValuesExpression"] = "followed to its rows or its parameter",
+            ["UnionExpression"] = "followed in both arms", ["IntersectExpression"] = "followed in both arms", ["ExceptExpression"] = "followed in both arms",
+            ["TableValuedFunctionExpression"] = "every argument counts", ["PgTableValuedFunctionExpression"] = "every argument counts",
+            ["PgUnnestExpression"] = "every argument counts",
+            ["TableExpression"] = "stored values", ["TpcTablesExpression"] = "the stored values of a hierarchy; every value in it counts",
+            ["FromSqlExpression"] = "raw SQL, which docs/efcore.md excludes",
+            ["InnerJoinExpression"] = "carries a table", ["LeftJoinExpression"] = "carries a table", ["RightJoinExpression"] = "carries a table",
+            ["FullJoinExpression"] = "carries a table", ["CrossJoinExpression"] = "carries a table", ["CrossApplyExpression"] = "carries a table",
+            ["OuterApplyExpression"] = "carries a table"
+        };
+        var found = new[] { typeof(TableExpressionBase).Assembly, typeof(NpgsqlDbContextOptionsBuilderExtensions).Assembly }
+                   .SelectMany(assembly => assembly.GetTypes())
+                   .Where(type => type.IsAssignableTo(typeof(TableExpressionBase)) && !type.IsAbstract)
+                   .Select(type => type.Name)
+                   .ToList();
+
+        Assert.IsGreaterThanOrEqualTo(10, found.Count, "the discovery is broken");
+        Assert.AreEqual("", string.Join(", ", found.Except(known.Keys)), "kinds of table nobody has looked at");
+        Assert.AreEqual("", string.Join(", ", known.Keys.Except(found)), "kinds of table that are gone");
     }
 
     [TestMethod]

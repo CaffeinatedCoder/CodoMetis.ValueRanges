@@ -306,7 +306,7 @@ public sealed class FloatLengthParityTests
     {
         ContainerLifecycle.RequireServer();
         await using var context = new ReachContext(await SeedReach());
-        var (p, pf) = (1.5, 1.5f);
+        var (p, pf, nan) = (1.5, 1.5f, double.NaN);
         var loaded = await context.Rows.AsNoTracking().ToListAsync();
 
         foreach (var (name, query, memory) in new (string, IQueryable<ReachRow>, Func<ReachRow, bool>)[]
@@ -349,6 +349,13 @@ public sealed class FloatLengthParityTests
                      ("(double?)Ratio.Length > (double.IsNaN(Plain) ? -1.0 : 3.0)",
                       context.Rows.Where(r => (double?)r.Ratio.Length > (double.IsNaN(r.Plain) ? -1.0 : 3.0)),
                       r => (double?)r.Ratio.Length > (double.IsNaN(r.Plain) ? -1.0 : 3.0)),
+                     // A subquery's other column, and what only orders its rows, give the comparison no NaN (#825).
+                     ("Score.Length > another column beside Plain + @nan",
+                      from r in context.Rows join t in context.Rows.Select(x => new { x.Id, Limit = x.F8, Other = x.F8 + nan }).Distinct() on r.Id equals t.Id where r.Score.Length > t.Limit + 1 select r,
+                      r => r.Score.Length > r.F8 + 1),
+                     ("Score.Length > OrderBy(F8 + @nan).First()",
+                      context.Rows.Where(r => r.Score.Length > context.Rows.OrderBy(o => o.F8 + nan).ThenByDescending(o => o.Id).Select(o => o.F8).First()),
+                      r => r.Score.Length > 1.75),
                      // A number that takes the mapping of a column declared float8 or float4 is still that number (#806).
                      ("Score.Length > F8 + @p",
                       context.Rows.Where(r => r.Score.Length > r.F8 + p),
@@ -490,6 +497,68 @@ public sealed class FloatLengthParityTests
         }
     }
 
+    /// <summary>
+    /// A <c>NaN</c> is refused wherever it comes from, and whichever way the length itself comes: through a captured
+    /// list, the rows of a <c>VALUES</c>, a subquery's column, an arm of a set operation, a grouping key (#825). The check
+    /// looked at what stands in the comparison only, where each of these is a plain column.
+    /// </summary>
+    [TestMethod]
+    public Task FloatLength_ComparedWithANaNThroughAColumn_IsRefused()
+        => JudgeNumberThenNaN(
+                 [
+                     ("values.Any(v => Ratio.Length < v)", (rows, p) => { var values = new[] { p, 1.0 }; return rows.Where(r => values.Any(v => r.Ratio.Length < v)).Select(r => r.Id); }),
+                     ("values.Any(v => Score.Length < v)", (rows, p) => { var values = new[] { p, 1.0 }; return rows.Where(r => values.Any(v => r.Score.Length < v)).Select(r => r.Id); }),
+                     ("List<double?>.Any(v => Ratio.Length < v)", (rows, p) => { var values = new List<double?> { p, null, 1.0 }; return rows.Where(r => values.Any(v => r.Ratio.Length < v)).Select(r => r.Id); }),
+                     ("floats.Any(v => Score.Length < v)", (rows, p) => { var values = new[] { (float)p, 1f }; return rows.Where(r => values.Any(v => r.Score.Length < v)).Select(r => r.Id); }),
+                     ("values.All(v => Ratio.Length < v)", (rows, p) => { var values = new[] { p, 9.0 }; return rows.Where(r => values.All(v => r.Ratio.Length < v)).Select(r => r.Id); }),
+                     ("values.Any(v => Score.Length < v + F8)", (rows, p) => { var values = new[] { p, 1.0 }; return rows.Where(r => values.Any(v => r.Score.Length < v + r.F8)).Select(r => r.Id); }),
+                     ("new[] { @p, F8 }.Any(v => Score.Length < v)", (rows, p) => rows.Where(r => new[] { p, r.F8 }.Any(v => r.Score.Length < v)).Select(r => r.Id)),
+                     ("Join(values).Where(Score.Length < v)", (rows, p) => { var values = new[] { p, 1.0 }; return rows.Join(values, r => 1, v => 1, (r, v) => new { r.Id, r.Score, v }).Where(x => x.Score.Length < x.v).Select(x => x.Id); }),
+                     ("join to a subquery of F8 + @p", (rows, p) => from r in rows join t in rows.Select(x => new { x.Id, Limit = x.F8 + p }).Distinct() on r.Id equals t.Id where r.Score.Length < t.Limit select r.Id),
+                     ("the second arm of a Concat", (rows, p) => rows.Where(r => rows.Select(x => x.F8 - 5).Concat(rows.Select(x => x.F8 + p)).Any(t => r.Score.Length < t)).Select(r => r.Id)),
+                     ("two levels of Take", (rows, p) => rows.OrderBy(r => r.Id).Take(7).Select(r => new { r.Id, r.Score.Length, Limit = r.F8 + p }).OrderBy(x => x.Id).Take(6).Where(x => x.Length < x.Limit).Select(x => x.Id)),
+                     ("GroupBy(F8 + @p) against the key", (rows, p) => rows.GroupBy(r => r.F8 + p).Where(g => g.Max(r => r.Score.Length) < g.Key).Select(g => g.Min(r => r.Id))),
+                     ("GroupBy((double?)Ratio.Length) against the key", (rows, p) => rows.GroupBy(r => (double?)r.Ratio.Length).Where(g => g.Key < p).Select(g => g.Min(r => r.Id))),
+                     ("a Union of widened lengths", (rows, p) => rows.Select(r => new { r.Id, L = (double?)r.Ratio.Length }).Union(rows.Select(r => new { r.Id, L = (double?)r.F8 })).Where(x => x.L < p).Select(x => x.Id)),
+                 ]);
+
+    /// <summary>
+    /// A type of the application's own that a converter stores as a <c>double precision</c> can hold a <c>NaN</c> as well,
+    /// which its CLR type doesn't tell (#826).
+    /// </summary>
+    [TestMethod]
+    public Task FloatLength_ComparedWithANaNInAWrapperType_IsRefused()
+        => JudgeNumberThenNaN(
+                 [
+                     ("Score.Length < (Id > 2 ? @limit : Limit)", (rows, p) => { var limit = new Meters(p); return rows.Where(r => r.Score.Length < (double)(r.Id > 2 ? limit : r.Limit)).Select(r => r.Id); }),
+                     ("Score.Length < (MaybeLimit ?? @limit)", (rows, p) => { var limit = new Meters(p); return rows.Where(r => r.Score.Length < (double)(r.MaybeLimit ?? limit)).Select(r => r.Id); }),
+                     ("Ratio.Length < (Id > 2 ? @limit : Limit)", (rows, p) => { var limit = new Meters(p); return rows.Where(r => r.Ratio.Length < (double)(r.Id > 2 ? limit : r.Limit)).Select(r => r.Id); }),
+                     ("Limit == @limit || Score.Length < (Id > 2 ? @limit : Limit)", (rows, p) => { var limit = new Meters(p); return rows.Where(r => r.Limit == limit || r.Score.Length < (double)(r.Id > 2 ? limit : r.Limit)).Select(r => r.Id); }),
+                 ]);
+
+    /// <summary>Each query answers a number as memory does, so it is one to rely on, and refuses a <c>NaN</c>.</summary>
+    private static async Task JudgeNumberThenNaN((string Name, Func<IQueryable<ReachRow>, double, IQueryable<int>> Query)[] queries)
+    {
+        ContainerLifecycle.RequireServer();
+        await using var context = new ReachContext(await SeedReach());
+        var loaded = (await context.Rows.AsNoTracking().ToListAsync()).AsQueryable();
+
+        foreach (var (name, query) in queries)
+        {
+            var expected = query(loaded, 2.5).Distinct().Order().ToArray();
+            var actual   = (await query(context.Rows, 2.5).ToListAsync()).Distinct().Order().ToArray();
+            Assert.AreNotEqual(0, expected.Length, $"{name}: no row with 2.5, which tells nothing.");
+            CollectionAssert.AreEqual(expected, actual, $"{name} with 2.5: memory [{string.Join(",", expected)}], SQL [{string.Join(",", actual)}]");
+
+            Exception? error = null;
+            try { await query(context.Rows, double.NaN).ToListAsync(); }
+            catch (Exception thrown) { error = thrown; }
+            while (error is not (null or ArgumentException)) error = error.InnerException;
+            Assert.IsNotNull(error, $"{name}: a NaN was not refused");
+            StringAssert.Contains(error.Message, "Length is compared with a number or an infinity only; got NaN.", name);
+        }
+    }
+
     private static async Task AssertNaNIsRefused(string name, Func<Task> run, string range = "Float64Range")
     {
         Exception? error = null;
@@ -522,6 +591,9 @@ public sealed class FloatLengthParityTests
                 F8     = i * 0.25,
                 R4     = i * 0.25f,
                 Whole  = 4 - i,
+
+                Limit      = new Meters(i * 0.5),
+                MaybeLimit = i % 3 == 2 ? null : new Meters(i * 0.5),
 
                 MaybeScaled  = i % 3 == 2 ? null : i * 0.5,
                 MaybeScaledF = i % 3 == 2 ? null : i * 0.5f,
@@ -758,6 +830,11 @@ public sealed class FloatLengthParityTests
         public Float32Range Ratio { get; set; } = Float32Range.Empty;
     }
 
+    public readonly record struct Meters(double Value)
+    {
+        public static implicit operator double(Meters meters) => meters.Value;
+    }
+
     public sealed class ReachRow
     {
         public int Id { get; set; }
@@ -785,6 +862,11 @@ public sealed class FloatLengthParityTests
 
         /// <summary>An <c>int</c> stored as a <c>double precision</c>.</summary>
         public int Whole { get; set; }
+
+        /// <summary>A type of the application's own, stored as a <c>double precision</c>.</summary>
+        public Meters Limit { get; set; }
+
+        public Meters? MaybeLimit { get; set; }
 
         /// <summary><see cref="Scaled"/>, nullable: its converter takes a <c>double?</c>.</summary>
         public double? MaybeScaled { get; set; }
@@ -816,6 +898,8 @@ public sealed class FloatLengthParityTests
             modelBuilder.Entity<ReachRow>().Property(r => r.F8).HasColumnType("float8");
             modelBuilder.Entity<ReachRow>().Property(r => r.R4).HasColumnType("float4");
             modelBuilder.Entity<ReachRow>().Property(r => r.Whole).HasConversion<double>();
+            modelBuilder.Entity<ReachRow>().Property(r => r.Limit).HasConversion(v => v.Value, v => new Meters(v));
+            modelBuilder.Entity<ReachRow>().Property(r => r.MaybeLimit).HasConversion(v => v!.Value.Value, v => new Meters(v));
             modelBuilder.Entity<ReachRow>().Property(r => r.MaybeScaled).HasConversion(v => v * 1000, v => v / 1000);
             modelBuilder.Entity<ReachRow>().Property(r => r.MaybeScaledF).HasConversion(v => v * 1000, v => v / 1000);
             modelBuilder.Entity<ReachRow>().Property(r => r.MaybeCents).HasConversion(v => (long?)Math.Round(v!.Value * 100), v => v / 100.0);

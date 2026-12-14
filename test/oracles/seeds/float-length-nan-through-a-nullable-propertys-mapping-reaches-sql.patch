@@ -3,15 +3,14 @@ Oracles: FloatLengthParityTests
 Fails: FloatLength_ComparedWithANaNThatTookAPropertysMapping_IsRefused: Score.Length < MaybeScaled + @nan: ran
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
-index f88062a..540452b 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs
-@@ -208,6 +208,8 @@ internal static class FloatLengthWidening
+@@ -329,6 +329,8 @@ internal static class FloatLengthWidening
              if (ValueRangesMemberTranslator.IsRefusingFloat(mapping)) return null;
              if (mapping.Converter is null && typeMappingSource.FindMapping(Nullable.GetUnderlyingType(type) ?? type)?.GetType() == mapping.GetType()) return refusing;
  
 +            if (Nullable.GetUnderlyingType(mapping.Converter?.ModelClrType ?? mapping.ClrType) is not null) return null;
 +
-             // No comparison sits below another one's values (a comparison is a predicate), and a parameter is retyped
-             // in one pass of its own, so a mapping is composed once.
+             // Every value is retyped once, in one pass, so a mapping is composed once.
              return (RelationalTypeMapping)mapping.WithComposedConverter(
+                 NaNCheck(mapping.Converter?.ModelClrType ?? mapping.ClrType, length));
