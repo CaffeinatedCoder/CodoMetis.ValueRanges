@@ -23,8 +23,11 @@ internal static class JsonDocumentCopy
     /// (<c>r.Doc = o.Doc</c>), or the part <c>jsonb_set</c> replaces (<c>r.Doc.Items = o.Doc.Items</c>). The target
     /// says what the value holds, where the value itself may be a derived table's column, which carries no model.
     /// Empty where the target is not a JSON column of a complex property, or the part holds no such property.
+    /// A property under one of the <paramref name="overwritten"/> keys is left out: a part setter of the same statement
+    /// writes over it (#979).
     /// </summary>
-    public static IReadOnlyList<(string Path, IProperty Property)> Paths(ColumnExpression target, IReadOnlyList<string> keys, Func<Type, bool> wanted)
+    public static IReadOnlyList<(string Path, IProperty Property)> Paths(
+        ColumnExpression target, IReadOnlyList<string> keys, Func<Type, bool> wanted, IReadOnlyList<IReadOnlyList<string>>? overwritten = null)
     {
         if (target.Column is not { } container) return [];
 
@@ -51,9 +54,14 @@ internal static class JsonDocumentCopy
             collection = next.IsCollection;
         }
 
-        var found = new List<(string, IProperty)>();
-        Collect(type, collection ? "$[*]" : "$", wanted, found);
-        return found;
+        var found = new List<(string Path, IReadOnlyList<string> Keys, IProperty Property)>();
+        Collect(type, collection ? "$[*]" : "$", collection ? ["*"] : [], wanted, found);
+
+        // Only a key list of property names marks a part as written over; one with an array index writes one element,
+        // and the path stands for every element, so it is tested as it is.
+        var over = (overwritten ?? []).Where(written => written.Count > 0 && written.All(key => !int.TryParse(key, out _))).ToList();
+        return [.. found.Where(path => !over.Any(written => path.Keys.Take(written.Count).SequenceEqual(written)))
+                        .Select(path => (path.Path, path.Property))];
     }
 
     /// <summary>
@@ -66,7 +74,7 @@ internal static class JsonDocumentCopy
     /// <remarks>
     /// The base is the setter's own column where only parts are written, and the value of a whole-document setter where
     /// EF Core merges one with part setters of the same column: <c>r.Doc = o.Doc</c> and <c>r.Doc.Range =
-    /// o.Doc.Range</c> are written as <c>jsonb_set(o."Doc", '{Range}', …)</c>.
+    /// o.Doc.Range</c> are written as <c>jsonb_set(o."Doc", '{Range}', …)</c>. EF Core 10 writes that merge too.
     /// </remarks>
     public static (SqlExpression Base, IReadOnlyList<string> Keys)? Into(SqlFunctionExpression function)
     {
@@ -83,25 +91,49 @@ internal static class JsonDocumentCopy
     /// <paramref name="documented"/>.
     /// <see langword="null"/> where nothing changes.
     /// </summary>
-    public static SqlExpression? Whole(ColumnExpression target, SqlExpression value, Func<SqlExpression, SqlExpression?> documented)
+    /// <remarks>
+    /// A base is tested without the parts the chain's setters write over it (#979): in <c>r.Doc = o.Outer.Inner</c>
+    /// with <c>r.Doc.Items = o.Doc.Items</c>, the items of <c>o.Outer.Inner</c> never reach the row, and 10.7.0 wrote
+    /// such a statement into a row that loads. The part written is tested on its own.
+    /// </remarks>
+    public static SqlExpression? Whole(
+        ColumnExpression target, SqlExpression value, Func<SqlExpression, IReadOnlyList<IReadOnlyList<string>>, SqlExpression?> documented)
+        => Whole(target, value, [], documented);
+
+    private static SqlExpression? Whole(
+        ColumnExpression target,
+        SqlExpression value,
+        IReadOnlyList<IReadOnlyList<string>> overwritten,
+        Func<SqlExpression, IReadOnlyList<IReadOnlyList<string>>, SqlExpression?> documented)
         => value switch
         {
             SqlParameterExpression or SqlConstantExpression => null,
-            SqlFunctionExpression function when Into(function) is var (@base, _)
+            SqlFunctionExpression function when Into(function) is var (@base, keys)
                 => @base is ColumnExpression column && column.Name == target.Name && column.TableAlias == target.TableAlias
                        ? null
-                       : Whole(target, @base, documented) is { } tested ? function.Update(function.Instance, [tested, .. function.Arguments!.Skip(1)]) : null,
-            _ => documented(value)
+                       : Whole(target, @base, [.. overwritten, keys], documented) is { } tested
+                           ? function.Update(function.Instance, [tested, .. function.Arguments!.Skip(1)])
+                           : null,
+            _ => documented(value, overwritten)
         };
 
-    private static void Collect(IComplexType type, string prefix, Func<Type, bool> wanted, List<(string, IProperty)> found)
+    private static void Collect(
+        IComplexType type, string prefix, IReadOnlyList<string> keys, Func<Type, bool> wanted, List<(string, IReadOnlyList<string>, IProperty)> found)
     {
         foreach (var property in type.GetProperties())
             if (wanted(property.ClrType))
-                found.Add(($"{prefix}.{Quoted(property.GetJsonPropertyName() ?? property.Name)}", property));
+            {
+                var name = property.GetJsonPropertyName() ?? property.Name;
+                found.Add(($"{prefix}.{Quoted(name)}", [.. keys, name], property));
+            }
 
         foreach (var complex in type.GetComplexProperties())
-            Collect(complex.ComplexType, $"{prefix}.{Quoted(complex.GetJsonPropertyName() ?? complex.Name)}{(complex.IsCollection ? "[*]" : "")}", wanted, found);
+        {
+            var name = complex.GetJsonPropertyName() ?? complex.Name;
+            Collect(
+                complex.ComplexType, $"{prefix}.{Quoted(name)}{(complex.IsCollection ? "[*]" : "")}",
+                complex.IsCollection ? [.. keys, name, "*"] : [.. keys, name], wanted, found);
+        }
     }
 
     /// <summary>A key in a JSON path, quoted, inside a SQL string literal.</summary>
@@ -132,9 +164,10 @@ internal static class JsonDocumentCopy
         SqlExpression value,
         Func<Type, string?> pattern,
         string refusal,
-        Func<SqlExpression, SqlExpression> raise)
+        Func<SqlExpression, SqlExpression> raise,
+        IReadOnlyList<IReadOnlyList<string>>? overwritten = null)
     {
-        var paths = Paths(target, keys, type => pattern(type) is not null);
+        var paths = Paths(target, keys, type => pattern(type) is not null, overwritten);
         if (paths.Count == 0) return null;
 
         var (document, serialize) = value.TypeMapping?.StoreType switch

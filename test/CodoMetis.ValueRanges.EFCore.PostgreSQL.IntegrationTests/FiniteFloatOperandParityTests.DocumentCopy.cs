@@ -13,6 +13,15 @@ namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
 // cases are the ones a review's seeds left unseen: a Float64Set alone holding the NaN, an item after valid ones, a
 // nested complex property renamed in JSON, a part copied through two setters of one column, a column declared json,
 // and a whole column filled from a part of another.
+//
+// EF Core 10 cannot read a complex type stored in a column declared json (No coercion operator is defined between
+// types 'JsonTypePlaceholder' and 'MemoryStream'), so the rows are read through a context that leaves JDoc out, and
+// JDoc is compared as text. Npgsql's provider reads it from 10.0.4 on.
+//
+// EF Core before 10.0.4 writes a complex property renamed in JSON under its JSON name ("in") and reads it, and copies
+// it in ExecuteUpdate, under its CLR name ("Inner"): it loads as null, and Doc.Inner = other.Doc.Inner sets the column
+// to NULL (23502). The guard looks under the JSON name, as EF Core does from 10.0.4 on; the cases that go through the
+// renamed property are left out where the EF Core under test does not read it back.
 public sealed partial class FiniteFloatOperandParityTests
 {
     [TestMethod]
@@ -22,12 +31,13 @@ public sealed partial class FiniteFloatOperandParityTests
         var third = fixture.Third;
 
         var one = CopySource(1);
+        var renames = fixture.ReadsRenamedComplexProperties;
         foreach (var (name, update, whole, check) in new (string, Func<Task<int>>, string?, Action<CopyRow>)[]
                  {
                      ("Doc = other.Doc", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Doc)), "\"Doc\"",
                       row => Same(one.Doc, row.Doc)),
                      ("JDoc = other.JDoc, a json column", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.JDoc, x => x.O.JDoc)), "\"JDoc\"",
-                      row => Same(one.JDoc, row.JDoc)),
+                      _ => { }),
                      ("Doc = other.Outer.Inner", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Outer.Inner)), "\"Outer\" -> 'Inner'",
                       row => Same(one.Outer.Inner, row.Doc)),
                      ("Doc.Inner = other.Doc.Inner", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Inner, x => x.O.Doc.Inner)), null,
@@ -37,13 +47,14 @@ public sealed partial class FiniteFloatOperandParityTests
                      ("Doc = other.Doc, then Doc.Range = other.Doc.Range, merged into one jsonb_set", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Doc).SetProperty(x => x.R.Doc.Range, x => x.O.Doc.Range)), "\"Doc\"",
                       row => Same(one.Doc, row.Doc)),
                      ("Doc = other.Outer.Inner, then Doc.Items = other.Doc.Items", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Outer.Inner).SetProperty(x => x.R.Doc.Items, x => x.O.Doc.Items)), null,
-                      row => { Assert.AreEqual(one.Outer.Inner.Inner.R, row.Doc.Inner.R); CollectionAssert.AreEqual(one.Doc.Items.Select(i => i.Range).ToList(), row.Doc.Items.Select(i => i.Range).ToList()); }),
+                      row => { if (renames) Assert.AreEqual(one.Outer.Inner.Inner.R, row.Doc.Inner.R); CollectionAssert.AreEqual(one.Doc.Items.Select(i => i.Range).ToList(), row.Doc.Items.Select(i => i.Range).ToList()); }),
                      ("Doc.Items = other.Maybe.Items, a part that may be null", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Items, x => x.O.Maybe!.Items)), null,
                       row => CollectionAssert.AreEqual(one.Maybe!.Items.Select(i => i.Range).ToList(), row.Doc.Items.Select(i => i.Range).ToList())),
                      ("Doc.Range, then Doc.Items", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Range, x => x.O.Doc.Range).SetProperty(x => x.R.Doc.Items, x => x.O.Doc.Items)), null,
                       row => { Assert.AreEqual(one.Doc.Range, row.Doc.Range); Assert.AreEqual(one.Doc.Items[2].Range, row.Doc.Items[2].Range); })
                  })
         {
+            if (!renames && name.StartsWith("Doc.Inner", StringComparison.Ordinal)) continue;
             await fixture.Restore();
             Assert.AreEqual(1, await update(), name);
 
@@ -55,13 +66,13 @@ public sealed partial class FiniteFloatOperandParityTests
             check(await read.Rows.AsNoTracking().SingleAsync(r => r.Id == 3));
         }
 
-        static void Same(CopyBody expected, CopyBody actual)
+        void Same(CopyBody expected, CopyBody actual)
         {
             Assert.AreEqual(expected.Range, actual.Range);
             Assert.AreEqual(expected.Bands, actual.Bands);
             Assert.AreEqual(expected.Set, actual.Set);
             CollectionAssert.AreEqual(expected.Items.Select(i => i.Range).ToList(), actual.Items.Select(i => i.Range).ToList());
-            Assert.AreEqual(expected.Inner.R, actual.Inner.R);
+            if (renames) Assert.AreEqual(expected.Inner.R, actual.Inner.R);
             Assert.AreEqual(expected.Note, actual.Note);
         }
     }
@@ -105,6 +116,7 @@ public sealed partial class FiniteFloatOperandParityTests
                      ("Doc.Items = other.Maybe.Items, a part that may be null, the third item", "Maybe", ["Items", "2", "Range"], "[0,NaN]", "Float64Range", maybe)
                  })
         {
+            if (!fixture.ReadsRenamedComplexProperties && name.StartsWith("Doc.Inner", StringComparison.Ordinal)) continue;
             await fixture.Restore();
             await fixture.Poison(column, keys, element);
             var before = await fixture.Text(3, "\"Doc\"::text || \"JDoc\"::text");
@@ -120,6 +132,72 @@ public sealed partial class FiniteFloatOperandParityTests
             await using var read = fixture.Context();
             await read.Rows.AsNoTracking().SingleAsync(r => r.Id == 3);
         }
+    }
+
+    /// <summary>
+    /// A whole-document setter merged with a part setter of the same column, <c>jsonb_set(o."Outer" -&gt; 'Inner',
+    /// '{Items}', …)</c>: the base's own items never reach the row, so a <c>NaN</c> in them is not tested and the
+    /// statement runs, as it did in 10.7.0, and the row loads (#979). A <c>NaN</c> elsewhere in the base is refused.
+    /// </summary>
+    [TestMethod]
+    public async Task ExecuteUpdate_ThatMergesAWholeDocumentWithAPartSetter_LeavesThePartWrittenOverUntested()
+    {
+        await using var fixture = await Fixture.Create("float_document_copy_overwritten");
+        var third = fixture.Third;
+        var one   = CopySource(1);
+
+        foreach (var (name, column, keys, update, items) in new (string, string, string[], Func<Task<int>>, List<CopyItem>)[]
+                 {
+                     ("Doc = other.Outer.Inner, then Doc.Items = other.Doc.Items", "Outer", ["Inner", "Items", "2", "Range"],
+                      () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Outer.Inner).SetProperty(x => x.R.Doc.Items, x => x.O.Doc.Items)), one.Doc.Items),
+                     ("Doc = other.Doc, then Doc.Items = other.Maybe.Items", "Doc", ["Items", "2", "Range"],
+                      () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Doc).SetProperty(x => x.R.Doc.Items, x => x.O.Maybe!.Items)), one.Maybe!.Items)
+                 })
+        {
+            await fixture.Restore();
+            await fixture.Poison(column, keys, "[0,NaN]");
+            Assert.AreEqual(1, await update(), name);
+
+            await using (var read = fixture.Context())
+            {
+                var row = await read.Rows.AsNoTracking().SingleAsync(r => r.Id == 3);
+                CollectionAssert.AreEqual(items.Select(i => i.Range).ToList(), row.Doc.Items.Select(i => i.Range).ToList(), name);
+            }
+
+            // The base's own Range is written, and is refused.
+            await fixture.Restore();
+            await fixture.Poison(column, [.. keys.TakeWhile(key => key != "Items"), "Range"], "[0,NaN]");
+            var raised = await Assert.ThrowsAsync<PostgresException>(update, $"{name}, the base's Range: the statement ran");
+            Assert.AreEqual(PostgresErrorCodes.InvalidTextRepresentation, raised.SqlState, name);
+            StringAssert.Contains(raised.MessageText, "Float64Range holds finite numbers only; ExecuteUpdate would store [0,NaN]", name);
+        }
+    }
+
+    /// <summary>
+    /// A part of a JSON column that may be null, copied on a context that names its server version: Npgsql's provider
+    /// writes it with <c>jsonb_set_lax</c> from 10.0.3 on, and with <c>jsonb_set</c> before, and the copy is tested
+    /// either way (#979).
+    /// </summary>
+    [TestMethod]
+    public async Task ExecuteUpdate_ThatCopiesAPartThatMayBeNull_WithTheServerVersionSet_IsTested()
+    {
+        await using var fixture = await Fixture.Create("float_document_copy_versioned");
+        await using var versioned = new CopyVersionedContext(fixture.ConnectionString);
+        var third = versioned.Rows.Join(versioned.Rows, r => r.Id % 3 + 1, o => o.Id, (r, o) => new CopyPair { R = r, O = o }).Where(x => x.R.Id == 3);
+        Func<Task<int>> maybe = () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Items, x => x.O.Maybe!.Items));
+
+        await fixture.Restore();
+        Assert.AreEqual(1, await maybe(), "finite");
+        await using (var read = fixture.Context())
+            CollectionAssert.AreEqual(CopySource(1).Maybe!.Items.Select(i => i.Range).ToList(), (await read.Rows.AsNoTracking().SingleAsync(r => r.Id == 3)).Doc.Items.Select(i => i.Range).ToList());
+
+        await fixture.Restore();
+        await fixture.Poison("Maybe", ["Items", "2", "Range"], "[0,NaN]");
+        var raised = await Assert.ThrowsAsync<PostgresException>(maybe, "NaN: the statement ran");
+        Assert.AreEqual(PostgresErrorCodes.InvalidTextRepresentation, raised.SqlState);
+        StringAssert.Contains(raised.MessageText, "Float64Range holds finite numbers only; ExecuteUpdate would store [0,NaN]");
+        await using (var read = fixture.Context())
+            await read.Rows.AsNoTracking().SingleAsync(r => r.Id == 3);
     }
 
     private sealed class Fixture : IAsyncDisposable
@@ -138,12 +216,15 @@ public sealed partial class FiniteFloatOperandParityTests
         {
             ContainerLifecycle.RequireServer();
             var fixture = new Fixture(await CompositionDatabase.Create(prefix));
-            await using (var seed = fixture.Context())
+            await using (var seed = new CopyContext(fixture._connectionString))
             {
                 await seed.Database.EnsureCreatedAsync();
                 for (var id = 1; id <= 3; id++) seed.Rows.Add(CopySource(id));
                 await seed.SaveChangesAsync();
             }
+
+            await using (var read = fixture.Context())
+                fixture.ReadsRenamedComplexProperties = (await read.Rows.AsNoTracking().SingleAsync(r => r.Id == 1)).Doc.Inner is { } inner && inner.R == CopySource(1).Doc.Inner.R;
 
             fixture._saved = await fixture._context.Database
                                            .SqlQueryRaw<string>("""SELECT format('UPDATE "CopyRows" SET "Doc" = %L, "JDoc" = %L, "Outer" = %L, "Maybe" = %L WHERE "Id" = %s', "Doc", "JDoc", "Outer", "Maybe", "Id") AS "Value" FROM "CopyRows" """)
@@ -151,7 +232,13 @@ public sealed partial class FiniteFloatOperandParityTests
             return fixture;
         }
 
-        public CopyContext Context() => new(_connectionString);
+        /// <summary>A context to read rows with: it leaves out JDoc, which EF Core 10 cannot read.</summary>
+        /// <summary>Whether the EF Core under test reads a complex property renamed in JSON back, as 10.0.4 and later do.</summary>
+        public bool ReadsRenamedComplexProperties { get; private set; }
+
+        public string ConnectionString => _connectionString;
+
+        public CopyContext Context() => new CopyReadContext(_connectionString);
 
         /// <summary>Row 3, which copies from row 1.</summary>
         public IQueryable<CopyPair> Third
@@ -250,14 +337,18 @@ public sealed partial class FiniteFloatOperandParityTests
         public CopyRow O { get; set; } = null!;
     }
 
-    private sealed class CopyContext(string connectionString) : DbContext
+    private class CopyContext(string connectionString) : DbContext
     {
         public DbSet<CopyRow> Rows => Set<CopyRow>();
 
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
             => optionsBuilder.UseNpgsql(
                 connectionString,
-                npgsql => npgsql.UseValueRanges().ConfigureDataSource(dataSource => dataSource.EnableUnmappedTypes()));
+                npgsql =>
+                {
+                    npgsql.UseValueRanges().ConfigureDataSource(dataSource => dataSource.EnableUnmappedTypes());
+                    if (this is CopyVersionedContext) npgsql.SetPostgresVersion(16, 0);
+                });
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -266,7 +357,8 @@ public sealed partial class FiniteFloatOperandParityTests
             rows.ToTable("CopyRows");
             rows.Property(r => r.Id).ValueGeneratedNever();
             rows.ComplexProperty(r => r.Doc, doc => { doc.ToJson(); Body(doc); });
-            rows.ComplexProperty(r => r.JDoc, doc => { doc.ToJson().HasColumnType("json"); Body(doc); });
+            if (this is CopyReadContext) rows.Ignore(r => r.JDoc);
+            else rows.ComplexProperty(r => r.JDoc, doc => { doc.ToJson().HasColumnType("json"); Body(doc); });
             rows.ComplexProperty(r => r.Outer, outer => { outer.ToJson(); outer.ComplexProperty(o => o.Inner, Body); });
             rows.ComplexProperty(r => r.Maybe, maybe => { maybe.ToJson(); Body(maybe); });
 
@@ -275,4 +367,10 @@ public sealed partial class FiniteFloatOperandParityTests
                 => body.ComplexProperty(b => b.Inner, inner => { inner.HasJsonPropertyName("in"); inner.Property(i => i.R).HasJsonPropertyName("r"); });
         }
     }
+
+    /// <summary><see cref="CopyContext"/> without JDoc, a type of its own so that EF Core caches its model apart.</summary>
+    private sealed class CopyReadContext(string connectionString) : CopyContext(connectionString);
+
+    /// <summary><see cref="CopyContext"/> naming PostgreSQL 16 as its server, on which Npgsql writes <c>jsonb_set_lax</c>.</summary>
+    private sealed class CopyVersionedContext(string connectionString) : CopyContext(connectionString);
 }

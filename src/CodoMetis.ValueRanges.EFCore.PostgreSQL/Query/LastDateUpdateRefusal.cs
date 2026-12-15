@@ -72,7 +72,7 @@ internal static class LastDateUpdateRefusal
 
         var setters = update.ColumnValueSetters
                             .Select(setter => setter.Value is { } value && (SqlExpression)new Serialized(setter.Column).Visit(value) is var visited
-                                                  ? setter with { Value = JsonDocumentCopy.Whole(setter.Column, visited, document => Documented(setter.Column, [], document)) ?? Tested(visited) }
+                                                  ? setter with { Value = JsonDocumentCopy.Whole(setter.Column, visited, (document, overwritten) => Documented(setter.Column, [], document, overwritten)) ?? Tested(visited) }
                                                   : setter)
                             .ToList();
         return setters.SequenceEqual(update.ColumnValueSetters) ? update : update.Update(update.SelectExpression, setters);
@@ -175,12 +175,14 @@ internal static class LastDateUpdateRefusal
     /// PostgreSQL's <c>to_jsonb</c> writes and which no such type loads. The value is written as it is when it passes.
     /// The message names the property's type and quotes the element, as that copy's does.
     /// </summary>
-    private static SqlExpression? Documented(ColumnExpression target, IReadOnlyList<string> keys, SqlExpression value)
+    private static SqlExpression? Documented(
+        ColumnExpression target, IReadOnlyList<string> keys, SqlExpression value, IReadOnlyList<IReadOnlyList<string>>? overwritten = null)
         => JsonDocumentCopy.Refused(
             target, keys, value,
             Pattern,
             "cannot reach past the last day with Npgsql.DisableDateTimeInfinityConversions set; ExecuteUpdate would store ",
-            message => new SqlUnaryExpression(ExpressionType.Convert, message, typeof(DateRange), new StringTypeMapping("daterange", null)));
+            message => new SqlUnaryExpression(ExpressionType.Convert, message, typeof(DateRange), new StringTypeMapping("daterange", null)),
+            overwritten);
 
     /// <summary>The text test for a date range or range set type of a refused element type; <see langword="null"/> for any other type.</summary>
     private static string? Pattern(Type type)

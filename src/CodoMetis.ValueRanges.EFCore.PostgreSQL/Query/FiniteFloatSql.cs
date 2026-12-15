@@ -290,7 +290,7 @@ internal static class FiniteFloatSql
 
         var setters = update.ColumnValueSetters
                             .Select(setter => setter.Value is { } value && (SqlExpression)new Serialized(setter.Column, sql, typeMappingSource).Visit(value) is var visited
-                                                  ? setter with { Value = JsonDocumentCopy.Whole(setter.Column, visited, document => Documented(setter.Column, [], document, sql, typeMappingSource))
+                                                  ? setter with { Value = JsonDocumentCopy.Whole(setter.Column, visited, (document, overwritten) => Documented(setter.Column, [], document, sql, typeMappingSource, overwritten))
                                                                        ?? Written(visited, sql, typeMappingSource) }
                                                   : setter)
                             .ToList();
@@ -336,14 +336,20 @@ internal static class FiniteFloatSql
     /// The message names the property's type and quotes the element, as that copy's does.
     /// </summary>
     private static SqlExpression? Documented(
-        ColumnExpression target, IReadOnlyList<string> keys, SqlExpression value, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
+        ColumnExpression target,
+        IReadOnlyList<string> keys,
+        SqlExpression value,
+        ISqlExpressionFactory sql,
+        IRelationalTypeMappingSource typeMappingSource,
+        IReadOnlyList<IReadOnlyList<string>>? overwritten = null)
     {
         var plain = Plain("double precision", typeMappingSource)!;
         return JsonDocumentCopy.Refused(
             target, keys, value,
             type => FloatFamily(type, typeMappingSource) ? "(nan|inf)" : null,
             "holds finite numbers only; ExecuteUpdate would store ",
-            message => new SqlUnaryExpression(ExpressionType.Convert, message, typeof(double), plain));
+            message => new SqlUnaryExpression(ExpressionType.Convert, message, typeof(double), plain),
+            overwritten);
     }
 
     /// <summary>Whether <paramref name="type"/> is a float range, range set or set.</summary>
