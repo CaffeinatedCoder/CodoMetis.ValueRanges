@@ -152,16 +152,31 @@ internal static class LastDateUpdateRefusal
             || FiniteFloatSql.HeldAs(value, isSet ? definition.MultirangeStoreType : definition.RangeStoreType);
 
         /// <summary>
-        /// What <paramref name="value"/> is sent as: a value of a type of the consumer's own that its mapping's converter
+        /// What <paramref name="value"/> is read as: a value of a type of the consumer's own that its mapping's converter
         /// stores as a date range or range set is read as the converter writes it, as <c>SaveChanges</c> reads it (#910).
-        /// A converter that throws is left to throw where EF Core runs it, as there.
+        /// A range or range set of the library is read as it is, and a type converted to one as that range, so the
+        /// refusal quotes the library's own literal, <c>[2026-01-01,9999-12-31]</c>, not Npgsql's range the library's
+        /// mapping hands on. A converter that throws is left to throw where EF Core runs it, as there.
         /// </summary>
         private static object? Converted(SqlExpression held, object? value)
         {
-            if (value is null || held.TypeMapping?.Converter is not { } converter || !LastDateRefusal.Reads(converter.ProviderClrType)) return value;
+            if (value is null
+             || RangeTypeRegistry.TryGetByClrType(Nullable.GetUnderlyingType(held.Type) ?? held.Type, out _, out _)
+             || held.TypeMapping is not { Converter: { } converter } mapping
+             || !LastDateRefusal.Reads(converter.ProviderClrType))
+                return value;
             try
             {
-                return converter.ConvertToProvider(value);
+                var provider = converter.ConvertToProvider(value);
+
+                // EF Core composes the consumer's converter with the library mapping's own: read the provider value back
+                // through the library's half, to the range the consumer's converter wrote.
+                return FiniteFloatSql.StoredType(mapping) is { } stored
+                    && FiniteFloatSql.PassesThrough(converter, stored)
+                    && RangeTypeRegistry.TryGetByClrType(stored, out var definition, out var isSet)
+                    && (isSet ? definition.RangeSetTypeMapping : definition.RangeTypeMapping).Converter is { } library
+                        ? library.ConvertFromProvider(provider)
+                        : provider;
             }
             catch (Exception)
             {
