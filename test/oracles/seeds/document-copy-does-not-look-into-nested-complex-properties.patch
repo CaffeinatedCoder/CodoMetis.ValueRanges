@@ -12,5 +12,5 @@ diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.
 -        foreach (var complex in type.GetComplexProperties())
 +        foreach (var complex in type.GetComplexProperties().Take(0))
          {
-             var name = complex.GetJsonPropertyName() ?? complex.Name;
+             var name = Key(complex);
              Collect(

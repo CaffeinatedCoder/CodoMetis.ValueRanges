@@ -16,10 +16,11 @@ namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTe
 // types 'JsonTypePlaceholder' and 'MemoryStream'), so the rows are read through a context that leaves JDoc out, and
 // JDoc is compared as text. Npgsql's provider reads it from 10.0.4 on.
 //
-// EF Core before 10.0.4 writes a complex property renamed in JSON under its JSON name ("in") and reads it, and copies
-// it in ExecuteUpdate, under its CLR name ("Inner"): it loads as null, and Doc.Inner = other.Doc.Inner sets the column
-// to NULL (23502). The guard looks under the JSON name, as EF Core does from 10.0.4 on; the cases that go through the
-// renamed property are left out where the EF Core under test does not read it back.
+// EF Core 10.0.0 writes a complex property or collection renamed in JSON under its JSON name ("in", "sp") and reads it,
+// and copies it in ExecuteUpdate, under its CLR name ("Inner", "Spans"); from 10.0.1 on it uses the JSON name throughout
+// (dotnet/efcore#37009). The rows here hold each renamed part under both names, as a document another tool wrote may,
+// so every copy loads on either; the sweep at the end poisons one name at a time and holds the guard to the one EF Core
+// reads.
 public sealed partial class LastDateRefusalTests
 {
     // Each test's own rows in last_date_document_copy: the first copies into the third.
@@ -27,6 +28,7 @@ public sealed partial class LastDateRefusalTests
     private const int CopiesThatAreRefused = 200;
     private const int CopiesOverwritten    = 300;
     private const int CopiesVersioned      = 400;
+    private const int CopiesRenamed        = 500;
 
     [TestMethod]
     public async Task ExecuteUpdate_ThatCopiesADocumentOrPartThatLoads_Runs_AndCopiesItAsItIs()
@@ -34,7 +36,6 @@ public sealed partial class LastDateRefusalTests
         await using var fixture = await DateCopyFixture.Create(CopiesThatRun);
         var third = fixture.Third;
         var one   = DateCopySource(1);
-        var renames = fixture.ReadsRenamedComplexProperties;
 
         foreach (var (name, update, whole, check) in new (string, Func<Task<int>>, string?, Action<DateCopyRow>)[]
                  {
@@ -51,12 +52,11 @@ public sealed partial class LastDateRefusalTests
                      ("Doc = other.Doc, then Doc.Day = other.Doc.Day, merged into one jsonb_set", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Doc).SetProperty(x => x.R.Doc.Day, x => x.O.Doc.Day)), "\"Doc\"",
                       row => Same(one.Doc, row.Doc)),
                      ("Doc = other.Outer.Inner, then Doc.Items = other.Doc.Items", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Outer.Inner).SetProperty(x => x.R.Doc.Items, x => x.O.Doc.Items)), null,
-                      row => { if (renames) Assert.AreEqual(one.Outer.Inner.Inner.Day, row.Doc.Inner.Day); CollectionAssert.AreEqual(one.Doc.Items.Select(i => i.Day).ToList(), row.Doc.Items.Select(i => i.Day).ToList()); }),
+                      row => { Assert.AreEqual(one.Outer.Inner.Inner.Day, row.Doc.Inner.Day); CollectionAssert.AreEqual(one.Doc.Items.Select(i => i.Day).ToList(), row.Doc.Items.Select(i => i.Day).ToList()); }),
                      ("Doc.Items = other.Maybe.Items, a part that may be null", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Items, x => x.O.Maybe!.Items)), null,
                       row => CollectionAssert.AreEqual(one.Maybe!.Items.Select(i => i.Day).ToList(), row.Doc.Items.Select(i => i.Day).ToList()))
                  })
         {
-            if (!renames && name.StartsWith("Doc.Inner", StringComparison.Ordinal)) continue;
             await fixture.Restore();
             Assert.AreEqual(1, await update(), name);
 
@@ -73,7 +73,7 @@ public sealed partial class LastDateRefusalTests
             Assert.AreEqual(expected.Days, actual.Days);
             Assert.AreEqual(expected.Month, actual.Month);
             CollectionAssert.AreEqual(expected.Items.Select(i => i.Day).ToList(), actual.Items.Select(i => i.Day).ToList());
-            if (renames) Assert.AreEqual(expected.Inner.Day, actual.Inner.Day);
+            Assert.AreEqual(expected.Inner.Day, actual.Inner.Day);
         }
     }
 
@@ -86,7 +86,6 @@ public sealed partial class LastDateRefusalTests
         Func<Task<int>> json  = () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.JDoc, x => x.O.JDoc));
         Func<Task<int>> outer = () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Outer.Inner));
         Func<Task<int>> items = () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Items, x => x.O.Doc.Items));
-        Func<Task<int>> inner = () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Inner, x => x.O.Doc.Inner));
         Func<Task<int>> maybe = () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Items, x => x.O.Maybe!.Items));
         Func<Task<int>> outerPart = () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Outer.Inner, x => x.O.Outer.Inner));
         Func<Task<int>> merged      = () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Doc).SetProperty(x => x.R.Doc.Day, x => x.O.Doc.Day));
@@ -101,11 +100,9 @@ public sealed partial class LastDateRefusalTests
                      ("Doc, the Days", "Doc", ["Days"], "{[2026-01-01,2026-01-03),[2026-02-01,10000-01-01)}", "RangeSet<DateRange, DateOnly>", whole),
                      ("Doc, the Month", "Doc", ["Month"], "[2026-01-01,infinity)", "YearMonthRange", whole),
                      ("Doc, the third item", "Doc", ["Items", "2", "Day"], past, "DateRange", whole),
-                     ("Doc, the nested in.d", "Doc", ["in", "d"], past, "DateRange", whole),
                      ("JDoc (json), the third item", "JDoc", ["Items", "2", "Day"], past, "DateRange", json),
                      ("Doc = other.Outer.Inner, its third item", "Outer", ["Inner", "Items", "2", "Day"], past, "DateRange", outer),
                      ("Doc.Items = other.Doc.Items, the third item", "Doc", ["Items", "2", "Day"], past, "DateRange", items),
-                     ("Doc.Inner = other.Doc.Inner, its renamed d", "Doc", ["in", "d"], past, "DateRange", inner),
                      ("Doc.Day, then Doc.Items, the third item", "Doc", ["Items", "2", "Day"], past, "DateRange", two),
                      ("Doc = other.Doc, then Doc.Day, the base's third item", "Doc", ["Items", "2", "Day"], past, "DateRange", merged),
                      ("Doc = other.Outer.Inner, then Doc.Day, the base's third item", "Outer", ["Inner", "Items", "2", "Day"], past, "DateRange", mergedOuter),
@@ -114,7 +111,6 @@ public sealed partial class LastDateRefusalTests
                      ("Outer.Inner = other.Outer.Inner, its third item (a part under a key the root does not have)", "Outer", ["Inner", "Items", "2", "Day"], past, "DateRange", outerPart)
                  })
         {
-            if (!fixture.ReadsRenamedComplexProperties && name.StartsWith("Doc.Inner", StringComparison.Ordinal)) continue;
             await fixture.Restore();
             await fixture.Poison(column, keys, element);
             var before = await fixture.Text(3, "\"Doc\"::text || \"JDoc\"::text");
@@ -203,6 +199,88 @@ public sealed partial class LastDateRefusalTests
             await read.Rows.AsNoTracking().SingleAsync(r => r.Id == fixture.Id(3));
     }
 
+    /// <summary>
+    /// A complex property and a complex collection renamed in JSON, each holding a range past the last day under one of
+    /// its two names, copied whole, as a part, merged with a setter of another part, and merged with a setter of that
+    /// part (#987). The statement is refused exactly where the row would not load: where the range is under the name
+    /// the EF Core under test reads, the CLR name on 10.0.0 and the JSON name from 10.0.1 on. Under the other name it
+    /// runs, and the row loads.
+    /// </summary>
+    [TestMethod]
+    public async Task ExecuteUpdate_ThatCopiesARenamedPart_IsRefusedExactlyUnderTheNameEfCoreReads()
+    {
+        await using var fixture = await DateCopyFixture.Create(CopiesRenamed);
+        Assert.AreEqual(
+            RenamedComplexProperties.EfCoreReadsTheJsonName, fixture.ReadsRenamedComplexProperties,
+            $"EF Core {RenamedComplexProperties.EfCoreVersion} reads a renamed complex property under the other name than dotnet/efcore#37009 says");
+        var third = fixture.Third;
+        var cells = new List<string>();
+        const string past = "[2026-01-01,10000-01-01)";
+
+        foreach (var (target, clr, json, leaf) in new[] { ("a complex property", "Inner", "in", new[] { "d" }), ("a complex collection", "Spans", "sp", ["0", "Day"]) })
+        foreach (var (copy, update) in new (string, Func<Task<int>>)[]
+                 {
+                     ("whole", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Doc))),
+                     ("part", clr == "Inner"
+                         ? () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Inner, x => x.O.Doc.Inner))
+                         : () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Spans, x => x.O.Doc.Spans))),
+                     ("merged with another part", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Doc).SetProperty(x => x.R.Doc.Day, x => x.O.Doc.Day))),
+                     ("merged with this part", clr == "Inner"
+                         ? () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Doc).SetProperty(x => x.R.Doc.Inner, x => x.O.Doc.Inner))
+                         : () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Doc).SetProperty(x => x.R.Doc.Spans, x => x.O.Doc.Spans)))
+                 })
+        foreach (var (under, key) in new[] { ("CLR", clr), ("JSON", json) })
+        {
+            var name  = $"{target}, a range past the last day under its {under} name, copied {copy}";
+            string[] keys = [key, .. leaf];
+            var read  = (key == json) == fixture.ReadsRenamedComplexProperties;
+            await fixture.Restore();
+            await fixture.Poison("Doc", keys, past);
+            var before = await fixture.Text(3, "\"Doc\"::text");
+
+            if (read)
+            {
+                try
+                {
+                    await update();
+                    cells.Add($"{name}: the statement ran");
+                    continue;
+                }
+                catch (PostgresException raised) when (raised.SqlState == PostgresErrorCodes.InvalidTextRepresentation)
+                {
+                    Assert.AreEqual($"malformed range literal: \"DateRange cannot reach past the last day with Npgsql.DisableDateTimeInfinityConversions set; ExecuteUpdate would store {past}\"", raised.MessageText, name);
+                }
+
+                Assert.AreEqual(before, await fixture.Text(3, "\"Doc\"::text"), $"{name}: row 3 changed");
+
+                // The refusal is owed: the range under that name, in row 3, keeps the row from loading.
+                await fixture.Poison("Doc", keys, past, 3);
+                await using var poisoned = new DateCopyReadContext();
+                await Assert.ThrowsAsync<Exception>(() => poisoned.Rows.AsNoTracking().SingleAsync(r => r.Id == fixture.Id(3)), $"{name}: a row holding it loads, so the refusal is not owed");
+            }
+            else
+            {
+                try
+                {
+                    Assert.AreEqual(1, await update(), name);
+                }
+                catch (PostgresException raised)
+                {
+                    cells.Add($"{name}: refused ({raised.SqlState}), where the row would load");
+                    continue;
+                }
+
+                // A whole copy carries the range along under the name EF Core does not read, and the row loads.
+                if (copy != "part")
+                    Assert.AreEqual(past, await fixture.Text(3, string.Concat("\"Doc\" #>> '{{", string.Join(",", keys), "}}'")), $"{name}: the range was not copied");
+                await using var context = new DateCopyReadContext();
+                await context.Rows.AsNoTracking().SingleAsync(r => r.Id == fixture.Id(3));
+            }
+        }
+
+        Assert.AreEqual(0, cells.Count, string.Join(Environment.NewLine, ["", .. cells]));
+    }
+
     private sealed class DateCopyFixture : IAsyncDisposable
     {
         private readonly int _first;
@@ -229,16 +307,31 @@ public sealed partial class LastDateRefusalTests
                 await seed.SaveChangesAsync();
             }
 
+            await using (var read = new DateCopyReadContext())
+                fixture.ReadsRenamedComplexProperties = (await read.Rows.AsNoTracking().SingleAsync(r => r.Id == fixture.Id(1))).Doc.Inner is { } inner && inner.Day == DateCopySource(1).Doc.Inner.Day;
+
+            // Each renamed part under its CLR name too, as another tool may write it: EF Core 10.0.0 reads that one.
+            await fixture._context.Database.ExecuteSqlRawAsync(string.Concat(
+                """
+                UPDATE last_date_document_copy SET
+                    "Doc"   = "Doc" || jsonb_build_object('Inner', "Doc" -> 'in', 'Spans', "Doc" -> 'sp'),
+                    "JDoc"  = CAST(CAST("JDoc" AS jsonb) || jsonb_build_object('Inner', CAST("JDoc" AS jsonb) -> 'in', 'Spans', CAST("JDoc" AS jsonb) -> 'sp') AS json),
+                    "Outer" = jsonb_set("Outer", '{{Inner}}', ("Outer" -> 'Inner') || jsonb_build_object('Inner', "Outer" #> '{{Inner,in}}', 'Spans', "Outer" #> '{{Inner,sp}}')),
+                    "Maybe" = "Maybe" || jsonb_build_object('Inner', "Maybe" -> 'in', 'Spans', "Maybe" -> 'sp')
+                """,
+                " WHERE \"Id\" > ", first.ToString(CultureInfo.InvariantCulture), " AND \"Id\" <= ", (first + 3).ToString(CultureInfo.InvariantCulture)));
+
             var saved = string.Concat(
                 "SELECT format('UPDATE last_date_document_copy SET \"Doc\" = %L, \"JDoc\" = %L, \"Outer\" = %L, \"Maybe\" = %L WHERE \"Id\" = %s', \"Doc\", \"JDoc\", \"Outer\", \"Maybe\", \"Id\") AS \"Value\" ",
                 "FROM last_date_document_copy WHERE \"Id\" > ", first.ToString(CultureInfo.InvariantCulture), " AND \"Id\" <= ", (first + 3).ToString(CultureInfo.InvariantCulture));
             fixture._saved = await fixture._context.Database.SqlQueryRaw<string>(saved).ToListAsync();
-            await using (var read = new DateCopyReadContext())
-                fixture.ReadsRenamedComplexProperties = (await read.Rows.AsNoTracking().SingleAsync(r => r.Id == fixture.Id(1))).Doc.Inner is { } inner && inner.Day == DateCopySource(1).Doc.Inner.Day;
             return fixture;
         }
 
-        /// <summary>Whether the EF Core under test reads a complex property renamed in JSON back, as 10.0.4 and later do.</summary>
+        /// <summary>
+        /// Whether the EF Core under test reads a complex property renamed in JSON under its JSON name, as 10.0.1 and later
+        /// do, measured on a row EF Core wrote, before the CLR names are added.
+        /// </summary>
         public bool ReadsRenamedComplexProperties { get; private set; }
 
         public int Id(int n) => _first + n;
@@ -253,13 +346,13 @@ public sealed partial class LastDateRefusalTests
                 await _context.Database.ExecuteSqlRawAsync(statement.Replace("{", "{{", StringComparison.Ordinal).Replace("}", "}}", StringComparison.Ordinal));
         }
 
-        /// <summary>Another tool writes <paramref name="text"/> at <paramref name="keys"/> of the first row's column.</summary>
-        public Task Poison(string column, string[] keys, string text)
+        /// <summary>Another tool writes <paramref name="text"/> at <paramref name="keys"/> of row <paramref name="n"/>'s column.</summary>
+        public Task Poison(string column, string[] keys, string text, int n = 1)
         {
             // The column name is one of the model's own; the keys and the text are parameters.
             var statement = string.Concat(
                 "UPDATE last_date_document_copy SET \"", column, "\" = CAST(jsonb_set(CAST(\"", column, "\" AS jsonb), {0}, to_jsonb(CAST({1} AS text))) AS ",
-                column == "JDoc" ? "json" : "jsonb", ") WHERE \"Id\" = ", Id(1).ToString(CultureInfo.InvariantCulture));
+                column == "JDoc" ? "json" : "jsonb", ") WHERE \"Id\" = ", Id(n).ToString(CultureInfo.InvariantCulture));
             return _context.Database.ExecuteSqlRawAsync(statement, keys, text);
         }
 
@@ -292,7 +385,8 @@ public sealed partial class LastDateRefusalTests
             new DateCopyItem { Day = DateRange.CreateFinite(Start, DateOnly.MaxValue, true, true) },
             new DateCopyItem { Day = DateRange.CreateUnboundedEnd(Start, true) }
         ],
-        Inner = new DateCopyInner { Day = DateRange.CreateFinite(Start.AddDays(-n), DateOnly.MaxValue, true, true) }
+        Inner = new DateCopyInner { Day = DateRange.CreateFinite(Start.AddDays(-n), DateOnly.MaxValue, true, true) },
+        Spans = [new DateCopyItem { Day = DateRange.CreateFinite(Start, Start.AddDays(n + 1), true, true) }]
     };
 
     public sealed class DateCopyRow
@@ -318,6 +412,9 @@ public sealed partial class LastDateRefusalTests
         public YearMonthRange Month { get; set; } = YearMonthRange.Empty;
         public List<DateCopyItem> Items { get; set; } = [];
         public DateCopyInner Inner { get; set; } = new();
+
+        /// <summary>A complex collection renamed in JSON.</summary>
+        public List<DateCopyItem> Spans { get; set; } = [];
     }
 
     public sealed class DateCopyInner
@@ -371,10 +468,30 @@ public sealed partial class LastDateRefusalTests
                 row.ComplexProperty(r => r.Outer, outer => { outer.ToJson(); outer.ComplexProperty(o => o.Inner, Body); });
                 row.ComplexProperty(r => r.Maybe, maybe => { maybe.ToJson(); Body(maybe); });
 
-                // The nested complex property and its range are renamed in JSON, so a path made from the CLR names misses them.
+                // The nested complex property, its range and a complex collection are renamed in JSON.
                 static void Body(Microsoft.EntityFrameworkCore.Metadata.Builders.ComplexPropertyBuilder<DateCopyBody> body)
-                    => body.ComplexProperty(b => b.Inner, inner => { inner.HasJsonPropertyName("in"); inner.Property(i => i.Day).HasJsonPropertyName("d"); });
+                {
+                    body.ComplexProperty(b => b.Inner, inner => { inner.HasJsonPropertyName("in"); inner.Property(i => i.Day).HasJsonPropertyName("d"); });
+                    body.ComplexCollection(b => b.Spans, spans => spans.HasJsonPropertyName("sp"));
+                }
             });
+    }
+
+    /// <summary>
+    /// The name EF Core reads a complex property renamed in JSON under: its CLR name on EF Core 10.0.0, and its JSON
+    /// name from 10.0.1 on (dotnet/efcore#37009), unless the app sets that fix's switch back.
+    /// </summary>
+    private static class RenamedComplexProperties
+    {
+        /// <summary>The EF Core Relational version the test host resolved, as <c>major.minor.patch</c>.</summary>
+        public static Version EfCoreVersion { get; } = Version.Parse(
+            (typeof(Microsoft.EntityFrameworkCore.Query.SqlExpressions.SelectExpression).Assembly
+                 .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+                 .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().Single().InformationalVersion).Split('+', '-')[0]);
+
+        public static bool EfCoreReadsTheJsonName
+            => EfCoreVersion >= new Version(10, 0, 1)
+            && !(AppContext.TryGetSwitch("Microsoft.EntityFrameworkCore.Issue37009", out var legacy) && legacy);
     }
 
     /// <summary><see cref="DateCopyContext"/> without JDoc, a type of its own so that EF Core caches its model apart.</summary>
