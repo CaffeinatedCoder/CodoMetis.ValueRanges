@@ -122,6 +122,11 @@ public sealed class MigrationScaffoldTests
             var second = Add(directory, "Two", withNote: true, mapRange, first);
             StringAssert.Contains(File.ReadAllText(snapshotFile), "Note");
 
+            // What Database.Migrate() does before it opens a connection: build the model of every migration. With MapRange
+            // left in and a range set in the document it threw "Cannot create multirange type mapping" on 10.7.0.
+            using (var migrating = new JsonContext(mapRange, withNote: true, second))
+                StringAssert.Contains(migrating.GetService<IMigrator>().GenerateScript(), "Note");
+
             using (var context = new JsonContext(mapRange, withNote: true, second))
                 DesignTimeServices(context).GetRequiredService<IMigrationsScaffolder>()
                     .RemoveMigration(directory, rootNamespace: "Consumer", force: true, language: "C#", dryRun: false);
