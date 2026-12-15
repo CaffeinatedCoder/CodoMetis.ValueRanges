@@ -170,6 +170,13 @@ internal static class JsonDocumentCopy
     /// the value's own type. Npgsql maps a JSON column as one of the two; any other store type is refused, as one this
     /// test cannot be written for, rather than written untested.
     /// </para>
+    /// <para>
+    /// A part a <c>jsonb_set</c> writes into <paramref name="into"/> reaches the row only where the parent of its keys
+    /// there is a JSON object: <c>jsonb_set</c> creates the last key alone, so on a NULL base the result is NULL, and a
+    /// parent that is missing, a JSON null or a string leaves the base as it was (#992). The test is asked only there:
+    /// <c>CASE jsonb_typeof(jsonb_extract_path(into, VARIADIC '{parent}'::text[])) WHEN 'object' THEN … ELSE value
+    /// END</c>. A key list with an array index is tested as it is.
+    /// </para>
     /// </remarks>
     public static SqlExpression? Refused(
         ColumnExpression target,
@@ -178,7 +185,8 @@ internal static class JsonDocumentCopy
         Func<Type, string?> pattern,
         string refusal,
         Func<SqlExpression, SqlExpression> raise,
-        IReadOnlyList<IReadOnlyList<string>>? overwritten = null)
+        IReadOnlyList<IReadOnlyList<string>>? overwritten = null,
+        SqlExpression? into = null)
     {
         var paths = Paths(target, keys, type => pattern(type) is not null, overwritten);
         if (paths.Count == 0) return null;
@@ -210,8 +218,23 @@ internal static class JsonDocumentCopy
                 new SqlFunctionExpression("jsonb_path_exists", [document, filter], nullable: true, argumentsPropagateNullability: [true, false], typeof(bool), null),
                 new SqlFunctionExpression(serialize, [raise(message)], nullable: true, argumentsPropagateNullability: [true], value.Type, value.TypeMapping));
         }).ToList();
-        return new CaseExpression(clauses, value);
+        var tested = new CaseExpression(clauses, value);
+        if (into is null || keys.Count == 0 || keys.Any(key => int.TryParse(key, out _))) return tested;
+
+        var parent = into.TypeMapping?.StoreType == "json" ? new SqlUnaryExpression(ExpressionType.Convert, into, typeof(string), Jsonb) : into;
+        if (keys.Count > 1)
+            parent = new SqlFunctionExpression(
+                "jsonb_extract_path",
+                [parent, new SqlFragmentExpression($"VARIADIC {Literal("{" + string.Join(",", keys.Take(keys.Count - 1).Select(Element)) + "}")}::text[]", typeof(string), null)],
+                nullable: true, argumentsPropagateNullability: [true, false], typeof(string), Jsonb);
+        return new CaseExpression(
+            new SqlFunctionExpression("jsonb_typeof", [parent], nullable: true, argumentsPropagateNullability: [true], typeof(string), null),
+            [new CaseWhenClause(new SqlFragmentExpression("'object'", typeof(string), null), tested)],
+            value);
     }
+
+    /// <summary>A key as an element of a <c>text[]</c> literal, quoted.</summary>
+    private static string Element(string key) => "\"" + key.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
 
     private static readonly StringTypeMapping Jsonb = new("jsonb", null);
 
