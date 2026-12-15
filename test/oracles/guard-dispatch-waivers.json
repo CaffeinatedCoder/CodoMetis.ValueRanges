@@ -341,5 +341,33 @@
     "arm": "default: new TableWalker(this).Visit(table); break;",
     "verdict": "descends",
     "reason": "A row source with no arm of its own (a function's table, a VALUES from a parameter, raw SQL, a kind nobody has listed) is searched whole by TableWalker, so a length anywhere in it is found; the listed arms are a subquery's projection, both arms of a set operation, a VALUES row by position (seed span-length-not-followed-into-values) and a mapped table, which holds what is stored."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs",
+    "member": "TimestampAtUtc.Kind",
+    "arm": "_ => null",
+    "verdict": "complete",
+    "reason": "Any other store type is no timestamp. A domain over one is not recognized: the model gives its name only, and the pair then fails on the server (42883) or is compared as PostgreSQL does, as before #1026."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs",
+    "member": "TimestampAtUtc.Rewriter.VisitExtension",
+    "arm": "var other => other",
+    "verdict": "descends",
+    "reason": "base.VisitExtension has visited its children. The nodes named are those that bring two values to one type; every other leaves each value as it is declared."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs",
+    "member": "ConvertedElement.Carriers.Visit",
+    "arm": "_ => base.Visit(node)",
+    "verdict": "descends",
+    "reason": "Every part not named is checked by its mapping first and then visited, so a node nobody named refuses a changed value rather than passing it (#1012)."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs",
+    "member": "ConvertedElement.StoredNameFinder.Visit",
+    "arm": "_ => null",
+    "verdict": "descends",
+    "reason": "Only looks for the name to put into the refusal's message; the refusal is already decided."
   }
 ]
