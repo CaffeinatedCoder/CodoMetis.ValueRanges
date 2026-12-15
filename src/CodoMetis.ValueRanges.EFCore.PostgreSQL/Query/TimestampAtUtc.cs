@@ -92,7 +92,9 @@ internal static class TimestampAtUtc
             => value switch
             {
                 // A timestamp less a timestamp is a span, and so is a span with one more or one less; a timestamp with a span is not.
-                SqlBinaryExpression { OperatorType: ExpressionType.Subtract } difference when Of(difference.Left) is not null => Of(difference.Right) is not null,
+                // The left side is asked once: asked again for each kind, a chain of n subtractions would take 2^n steps.
+                SqlBinaryExpression { OperatorType: ExpressionType.Subtract } difference
+                    => IsSpan(difference.Left) ? Of(difference.Right) is null : Kind(difference.Left.TypeMapping) is not null && Of(difference.Right) is not null,
                 SqlBinaryExpression arithmetic                          => IsSpan(arithmetic.Left) && Of(arithmetic.Right) is null,
                 SqlUnaryExpression unary                                => IsSpan(unary.Operand),
                 CaseExpression condition                                => condition.WhenClauses.Any(clause => IsSpan(clause.Result)) || IsSpan(condition.ElseResult),

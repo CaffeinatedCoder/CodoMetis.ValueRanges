@@ -64,6 +64,12 @@ public sealed class TimestamptzOperandParityTests
         ("bound less a span of both", r => (r.Id == 6 ? r.Slot.LowerBound()!.Value : r.Slot.UpperBound()!.Value - (r.Utc.AddHours(1) - r.Slot.LowerBound()!.Value)) == r.Ts),
         ("value less a span and a column", r => r.Utc - (r.Slot.UpperBound()!.Value - r.Slot.LowerBound()!.Value + r.Len) == r.Utc.AddHours(-3)),
         ("value less a span less a column", r => r.Utc - (r.Slot.UpperBound()!.Value - r.Slot.LowerBound()!.Value - r.Len) == r.Utc.AddHours(1)),
+        // A chain this long never ends if each subtraction asks its left side twice.
+        ("span less forty columns", r => r.Slot.UpperBound()!.Value - r.Slot.LowerBound()!.Value
+              - r.Len - r.Len - r.Len - r.Len - r.Len - r.Len - r.Len - r.Len - r.Len - r.Len
+              - r.Len - r.Len - r.Len - r.Len - r.Len - r.Len - r.Len - r.Len - r.Len - r.Len
+              - r.Len - r.Len - r.Len - r.Len - r.Len - r.Len - r.Len - r.Len - r.Len - r.Len
+              - r.Len - r.Len - r.Len - r.Len - r.Len - r.Len - r.Len - r.Len - r.Len - r.Len == r.Utc - r.Utc.AddHours(79)),
         ("value less the longest span", r => r.Utc - new[] { r.Slot.UpperBound()!.Value - r.Slot.LowerBound()!.Value, r.Utc - r.Utc }.Max() == r.Utc.AddHours(-1)),
         ("value less a span from a list", r => new[] { r.Slot.UpperBound()!.Value - r.Slot.LowerBound()!.Value, r.Len }.Any(v => r.Utc - v == r.Utc.AddHours(-1))),
         ("bound less a span from a list", r => r.Id < 6 && new[] { r.Utc.AddHours(1) - r.Slot.LowerBound()!.Value, r.Len }.Any(v => r.Slot.UpperBound()!.Value - v == r.Ts)),
