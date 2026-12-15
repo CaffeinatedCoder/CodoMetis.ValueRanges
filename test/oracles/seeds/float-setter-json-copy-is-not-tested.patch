@@ -3,13 +3,14 @@ Oracles: FiniteFloatOperandParityTests
 Fails: ExecuteUpdate_ThatCopiesAJsonPropertyHoldingANaN_Fails_AndEveryRowStillLoads: Doc.Range = other.Doc.Range, [0,NaN]: the statement ran
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+index 905f5ceb..3a895f27 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-@@ -311,7 +311,6 @@ internal static class FiniteFloatSql
+@@ -333,7 +333,6 @@ internal static class FiniteFloatSql
                  SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var value] } function
                      when Written(value, sql, typeMappingSource) is var tested && !ReferenceEquals(tested, value)
                      => function.Update(function.Instance, [tested]),
 -                JsonScalarExpression element when Copied(element, sql, typeMappingSource) is { } tested => tested,
-                 _ => Part(base.VisitExtension(node))
+                 _ => Part(node, base.VisitExtension(node))
              };
  

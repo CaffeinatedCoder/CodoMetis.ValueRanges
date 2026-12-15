@@ -16,6 +16,7 @@ public sealed partial class LastDateRefusalTests
     // Each test's own rows in last_date_document_copy: the first copies into the third.
     private const int CopiesThatRun        = 100;
     private const int CopiesThatAreRefused = 200;
+    private const int CopiesReach          = 600;
 
     [TestMethod]
     public async Task ExecuteUpdate_ThatCopiesADocumentOrPartThatLoads_Runs_AndCopiesItAsItIs()
@@ -116,6 +117,168 @@ public sealed partial class LastDateRefusalTests
         }
     }
 
+    /// <summary>
+    /// Every setter form a JSON document copy is tested in, with a range past the last day in each part of the source
+    /// row, under each state of the rows that may keep a write from reaching row 3 (#1002): the statement is refused
+    /// exactly where the row it would leave does not load, and where a merged setter's base holds the range in the part
+    /// the second setter writes over, which the guard tests as part of the base, whole, as it tests a part setter's value
+    /// whole where a later setter writes over a part of it.
+    /// </summary>
+    /// <remarks>
+    /// The reference is the statement itself, run with a finite marker where the range goes, which every guard
+    /// passes: the JSON functions do not look at the text, so the statement with the range and no guard leaves that
+    /// row with the range where the marker is. The refusal is owed where the marker reached row 3, that row loads, and
+    /// it does not load with the range in its place. Where the marker row does not load, the statement breaks the row
+    /// whatever the value, and the cell is not asked.
+    /// </remarks>
+    [TestMethod]
+    public async Task ExecuteUpdate_ThatCopiesADocumentOrPart_IsRefusedExactlyWhereTheWriteReachesTheRow()
+    {
+        await using var fixture = await DateCopyFixture.Create(CopiesReach);
+        var third = fixture.Third;
+        const string marker = "[2031-07-17,2031-07-20)";
+        const string past   = "[2026-01-01,10000-01-01)";
+        var one   = fixture.Id(1).ToString(CultureInfo.InvariantCulture);
+        var three = fixture.Id(3).ToString(CultureInfo.InvariantCulture);
+
+        var forms = new (string Name, Func<Task<int>> Update)[]
+        {
+            ("Maybe = other.Maybe", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Maybe, x => x.O.Maybe))),
+            ("Maybe.Items = other.Maybe.Items", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Maybe!.Items, x => x.O.Maybe!.Items))),
+            ("Maybe.Inner.Deep = other.Maybe.Inner.Deep", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Maybe!.Inner.Deep, x => x.O.Maybe!.Inner.Deep))),
+            ("Maybe = other.Maybe, then Maybe.Items = other.Doc.Items", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Maybe, x => x.O.Maybe).SetProperty(x => x.R.Maybe!.Items, x => x.O.Doc.Items))),
+            ("Maybe = other.Maybe, then Maybe.Inner.Deep = other.Doc.Inner.Deep", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Maybe, x => x.O.Maybe).SetProperty(x => x.R.Maybe!.Inner.Deep, x => x.O.Doc.Inner.Deep))),
+            // A chain whose earlier setter writes beside the parent, which the reach test looks past, and one whose
+            // earlier setter writes the parent itself, which decides it.
+            ("Maybe.Items = other.Maybe.Items, then Maybe.Inner.Deep = other.Maybe.Inner.Deep", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Maybe!.Items, x => x.O.Maybe!.Items).SetProperty(x => x.R.Maybe!.Inner.Deep, x => x.O.Maybe!.Inner.Deep))),
+            ("Maybe.Inner = other.Doc.Inner, then Maybe.Inner.Deep = other.Maybe.Inner.Deep", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Maybe!.Inner, x => x.O.Doc.Inner).SetProperty(x => x.R.Maybe!.Inner.Deep, x => x.O.Maybe!.Inner.Deep)))
+        };
+
+        // Where in row 1 the range sits; Inner is renamed "in" in JSON.
+        var places = new (string Name, string Column, string[] Keys)[]
+        {
+            ("other.Maybe.Items[2]", "Maybe", ["Items", "2", "Day"]),
+            ("other.Maybe.Day", "Maybe", ["Day"]),
+            ("other.Maybe.Inner.Deep", "Maybe", ["in", "Deep", "Day"]),
+            ("other.Doc.Items[2]", "Doc", ["Items", "2", "Day"]),
+            ("other.Doc.Inner.Deep", "Doc", ["in", "Deep", "Day"])
+        };
+
+        // What keeps a write from reaching row 3: row 3 holds the target, row 1 the source and a merged setter's base.
+        // EF Core 11 writes a renamed parent under its JSON name, so the 10.x line's state of a row that holds it under
+        // the other name only is not here.
+        var states = new (string Name, string Sql)[]
+        {
+            ("none", ""),
+            ("row 3's Maybe NULL", $"""UPDATE last_date_document_copy SET "Maybe" = NULL WHERE "Id" = {three}"""),
+            ("row 1's Maybe NULL", $"""UPDATE last_date_document_copy SET "Maybe" = NULL WHERE "Id" = {one}"""),
+            ("row 3's Maybe a JSON null", $"""UPDATE last_date_document_copy SET "Maybe" = 'null' WHERE "Id" = {three}"""),
+            ("row 1's Maybe a JSON null", $"""UPDATE last_date_document_copy SET "Maybe" = 'null' WHERE "Id" = {one}"""),
+            ("row 1's copied parts a JSON null",
+             $$"""UPDATE last_date_document_copy SET "Maybe" = "Maybe" || '{"Items": null}' || jsonb_build_object('in', "Maybe" -> 'in' || '{"Deep": null}'), "Doc" = "Doc" || '{"Items": null}' || jsonb_build_object('in', "Doc" -> 'in' || '{"Deep": null}') WHERE "Id" = {{one}}"""),
+            ("row 3's Maybe without the parent", $"""UPDATE last_date_document_copy SET "Maybe" = "Maybe" - 'in' WHERE "Id" = {three}"""),
+            ("row 1's Maybe without the parent", $"""UPDATE last_date_document_copy SET "Maybe" = "Maybe" - 'in' WHERE "Id" = {one}"""),
+            ("row 3's parent a JSON null", $$"""UPDATE last_date_document_copy SET "Maybe" = "Maybe" || '{"in": null}' WHERE "Id" = {{three}}"""),
+            ("row 1's parent a JSON null", $$"""UPDATE last_date_document_copy SET "Maybe" = "Maybe" || '{"in": null}' WHERE "Id" = {{one}}"""),
+            ("row 3's parent a string", $$"""UPDATE last_date_document_copy SET "Maybe" = "Maybe" || '{"in": "x"}' WHERE "Id" = {{three}}"""),
+            ("row 1's parent a string", $$"""UPDATE last_date_document_copy SET "Maybe" = "Maybe" || '{"in": "x"}' WHERE "Id" = {{one}}""")
+        };
+
+        var cells = new List<string>();
+        var (asked, owed, wholeBase, notAsked) = (0, 0, 0, 0);
+        foreach (var form in forms)
+        foreach (var place in places)
+        foreach (var state in states)
+        {
+            var name = $"{form.Name}; past the last day in {place.Name}; {state.Name}";
+
+            // The reference: the marker where the range goes.
+            await Prepare(marker);
+            var reference = await Outcome(form.Update);
+            var reached   = reference == "ran" && await fixture.Text(3, $"strpos(\"Maybe\"::text, '{marker}') > 0") == "true";
+            if (reference == "ran" && !await Loads())
+            {
+                notAsked++;
+                continue;
+            }
+
+            var breaks = false;
+            if (reached)
+            {
+                await fixture.Sql($"UPDATE last_date_document_copy SET \"Maybe\" = replace(\"Maybe\"::text, '{marker}', '{past}')::jsonb WHERE \"Id\" = {three}");
+                breaks = !await Loads();
+            }
+
+            await Prepare(past);
+
+            // A merged setter's base is tested whole, the part the second setter writes over included, so the range
+            // there is refused wherever the base holds it, although it never reaches the row.
+            var overwritten = (form.Name, place.Name) is ("Maybe = other.Maybe, then Maybe.Items = other.Doc.Items", "other.Maybe.Items[2]")
+                                                       or ("Maybe = other.Maybe, then Maybe.Inner.Deep = other.Doc.Inner.Deep", "other.Maybe.Inner.Deep");
+            var inBase = overwritten && await fixture.Text(1, string.Concat("coalesce(\"Maybe\" #>> '{{", string.Join(",", place.Keys), "}}' = '", past, "', false)")) == "true";
+
+            // A part setter's value is tested whole where it reaches the row, the part a later setter writes over included.
+            if (form.Name == "Maybe.Inner = other.Doc.Inner, then Maybe.Inner.Deep = other.Maybe.Inner.Deep" && place.Name == "other.Doc.Inner.Deep")
+                inBase = await fixture.Text(3, "coalesce(jsonb_typeof(\"Maybe\"), '') = 'object'") == "true"
+                      && await fixture.Text(1, string.Concat("coalesce(\"Doc\" #>> '{{", string.Join(",", place.Keys), "}}' = '", past, "', false)")) == "true";
+
+            var actual = await Outcome(form.Update);
+            asked++;
+            var expected = reference != "ran" ? "an error" : breaks || inBase ? "refused" : "ran";
+            if (breaks) owed++;
+            if (inBase) wholeBase++;
+            var agrees = expected switch
+            {
+                "an error" => actual != "ran",
+                _          => actual == expected
+            };
+            if (!agrees)
+                cells.Add($"{name}: {actual}, where {(inBase ? "a value tested whole holds it in the part written over" : expected == "refused" ? "the row would not load" : expected == "ran" ? "the row loads" : $"the row is not written ({reference})")}");
+
+            async Task Prepare(string text)
+            {
+                await fixture.Restore();
+                await fixture.Poison(place.Column, place.Keys, text);
+                if (state.Sql.Length > 0) await fixture.Sql(state.Sql);
+            }
+        }
+
+        Console.WriteLine($"Reach sweep: {asked} cells asked, {owed} owed a refusal, {wholeBase} refused as tested whole, {notAsked} not asked");
+        Assert.IsTrue(owed > 0 && wholeBase > 0 && asked - owed - wholeBase > 0, $"the sweep asked {asked} cells, {owed} of them owed a refusal, {wholeBase} refused by the base");
+        Assert.AreEqual(0, cells.Count, string.Join(Environment.NewLine, [$"{cells.Count} of {asked} cells ({owed} owed a refusal, {wholeBase} refused by the base, {notAsked} not asked):", .. cells]));
+
+        async Task<string> Outcome(Func<Task<int>> update)
+        {
+            try
+            {
+                await update();
+                return "ran";
+            }
+            catch (PostgresException raised) when (raised.SqlState == PostgresErrorCodes.InvalidTextRepresentation && raised.MessageText.Contains("cannot reach past the last day with Npgsql.DisableDateTimeInfinityConversions set; ExecuteUpdate would store", StringComparison.Ordinal))
+            {
+                return "refused";
+            }
+            catch (PostgresException raised)
+            {
+                return $"failed ({raised.SqlState}: {raised.MessageText})";
+            }
+        }
+
+        async Task<bool> Loads()
+        {
+            try
+            {
+                await using var read = new DateCopyContext();
+                await read.Rows.AsNoTracking().SingleAsync(r => r.Id == fixture.Id(3));
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+    }
+
     private sealed class DateCopyFixture : IAsyncDisposable
     {
         private readonly int _first;
@@ -158,8 +321,12 @@ public sealed partial class LastDateRefusalTests
         public async Task Restore()
         {
             foreach (var statement in _saved)
-                await _context.Database.ExecuteSqlRawAsync(statement.Replace("{", "{{", StringComparison.Ordinal).Replace("}", "}}", StringComparison.Ordinal));
+                await Sql(statement);
         }
+
+        /// <summary>Runs <paramref name="statement"/> as it is written, braces included.</summary>
+        public Task<int> Sql(string statement)
+            => _context.Database.ExecuteSqlRawAsync(statement.Replace("{", "{{", StringComparison.Ordinal).Replace("}", "}}", StringComparison.Ordinal));
 
         /// <summary>Another tool writes <paramref name="text"/> at <paramref name="keys"/> of the first row's column.</summary>
         public Task Poison(string column, string[] keys, string text)
@@ -200,7 +367,7 @@ public sealed partial class LastDateRefusalTests
             new DateCopyItem { Day = DateRange.CreateFinite(Start, DateOnly.MaxValue, true, true) },
             new DateCopyItem { Day = DateRange.CreateUnboundedEnd(Start, true) }
         ],
-        Inner = new DateCopyInner { Day = DateRange.CreateFinite(Start.AddDays(-n), DateOnly.MaxValue, true, true) }
+        Inner = new DateCopyInner { Day = DateRange.CreateFinite(Start.AddDays(-n), DateOnly.MaxValue, true, true), Deep = new DateCopyItem { Day = DateRange.CreateFinite(Start, Start.AddDays(n + 2), true, true) } }
     };
 
     public sealed class DateCopyRow
@@ -231,6 +398,9 @@ public sealed partial class LastDateRefusalTests
     public sealed class DateCopyInner
     {
         public DateRange Day { get; set; } = DateRange.Empty;
+
+        /// <summary>A complex property under a renamed one: a part two keys deep, <c>'{in,Deep}'</c>.</summary>
+        public DateCopyItem Deep { get; set; } = new();
     }
 
     public sealed class DateCopyItem
@@ -274,7 +444,7 @@ public sealed partial class LastDateRefusalTests
 
                 // The nested complex property and its range are renamed in JSON, so a path made from the CLR names misses them.
                 static void Body(Microsoft.EntityFrameworkCore.Metadata.Builders.ComplexPropertyBuilder<DateCopyBody> body)
-                    => body.ComplexProperty(b => b.Inner, inner => { inner.HasJsonPropertyName("in"); inner.Property(i => i.Day).HasJsonPropertyName("d"); });
+                    => body.ComplexProperty(b => b.Inner, inner => { inner.HasJsonPropertyName("in"); inner.Property(i => i.Day).HasJsonPropertyName("d"); inner.ComplexProperty(i => i.Deep); });
             });
     }
 }

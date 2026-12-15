@@ -844,5 +844,11 @@
     "needs": [
       "docker"
     ]
+  },
+  {
+    "class": "JsonPartReachSqlTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests",
+    "kind": "claim",
+    "against": "the SQL of the reach test a JSON part copy is asked under (#1002), without a database: a parent whose JSON name needs quoting is named as Npgsql names it in its own path, a string literal with only a single quote doubled"
   }
 ]

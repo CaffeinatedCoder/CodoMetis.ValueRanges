@@ -135,16 +135,16 @@
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs",
     "member": "FiniteFloatSql.Serialized.VisitExtension",
-    "arm": "_ => Part(base.VisitExtension(node))",
+    "arm": "_ => Part(node, base.VisitExtension(node))",
     "verdict": "descends",
     "reason": "Walks every child for a to_jsonb of a float range, range set or set and a copied JSON element of one; the node itself is then tested by Part where it is a jsonb_set of a complex part holding one (#920)."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs",
     "member": "FiniteFloatSql.Serialized.Part",
-    "arm": "node is SqlFunctionExpression { Arguments: [_, _, var value, ..] } function && JsonDocumentCopy.Into(function) is var (_, path) && Documented(target, path, value, sql, typeMappingSource) is { } tested ? … : node",
+    "arm": "node is SqlFunctionExpression { Arguments: [_, _, var value, ..] } function && JsonDocumentCopy.Into(function) is var (_, path) && original is SqlFunctionExpression built && JsonDocumentCopy.Into(built) is var (into, _) && Documented(target, path, value, sql, typeMappingSource, into) is { } tested ? … : node",
     "verdict": "complete",
-    "reason": "A node that is not a jsonb_set or jsonb_set_lax writes no part, and its children were walked already. A part whose keys hold no float range, range set or set in the target's model is either a scalar property, whose value the to_jsonb and copied-element arms test, or a complex part that holds nothing to test. A target that is not the JSON column of a complex property is an owned JSON type, which EF Core refuses in ExecuteUpdate (docs/efcore.md); a target column that is not jsonb or json is refused by JsonDocumentCopy.Refused (#920, PR #957)."
+    "reason": "A node that is not a jsonb_set or jsonb_set_lax writes no part, and its children were walked already. A part whose keys hold no float range, range set or set in the target's model is either a scalar property, whose value the to_jsonb and copied-element arms test, or a complex part that holds nothing to test. A target that is not the JSON column of a complex property is an owned JSON type, which EF Core refuses in ExecuteUpdate (docs/efcore.md); a target column that is not jsonb or json is refused by JsonDocumentCopy.Refused (#920, PR #957). The node as EF Core built it is the original of the visited one, so it is the same jsonb_set and the base it hands over is the one the part is written into (#1002)."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs",
@@ -170,16 +170,16 @@
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs",
     "member": "LastDateUpdateRefusal.Serialized.VisitExtension",
-    "arm": "_ => Part(base.VisitExtension(node))",
+    "arm": "_ => Part(node, base.VisitExtension(node))",
     "verdict": "descends",
     "reason": "Walks every child for a to_jsonb of a date range and a copied JSON element of one; the node itself is then tested by Part where it is a jsonb_set of a complex part holding one (#920)."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs",
     "member": "LastDateUpdateRefusal.Serialized.Part",
-    "arm": "node is SqlFunctionExpression { Arguments: [_, _, var value, ..] } function && JsonDocumentCopy.Into(function) is var (_, path) && Documented(target, path, value) is { } tested ? … : node",
+    "arm": "node is SqlFunctionExpression { Arguments: [_, _, var value, ..] } function && JsonDocumentCopy.Into(function) is var (_, path) && original is SqlFunctionExpression built && JsonDocumentCopy.Into(built) is var (into, _) && Documented(target, path, value, into) is { } tested ? … : node",
     "verdict": "complete",
-    "reason": "A node that is not a jsonb_set or jsonb_set_lax writes no part, and its children were walked already. A part whose keys hold no date range or range set of a refused element type in the target's model is either a scalar property, whose value the to_jsonb and copied-element arms test, or a complex part that holds nothing to test. A target that is not the JSON column of a complex property is an owned JSON type, which EF Core refuses in ExecuteUpdate (docs/efcore.md); a target column that is not jsonb or json is refused by JsonDocumentCopy.Refused (#920, PR #957)."
+    "reason": "A node that is not a jsonb_set or jsonb_set_lax writes no part, and its children were walked already. A part whose keys hold no date range or range set of a refused element type in the target's model is either a scalar property, whose value the to_jsonb and copied-element arms test, or a complex part that holds nothing to test. A target that is not the JSON column of a complex property is an owned JSON type, which EF Core refuses in ExecuteUpdate (docs/efcore.md); a target column that is not jsonb or json is refused by JsonDocumentCopy.Refused (#920, PR #957). The node as EF Core built it is the original of the visited one, so it is the same jsonb_set and the base it hands over is the one the part is written into (#1002)."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs",

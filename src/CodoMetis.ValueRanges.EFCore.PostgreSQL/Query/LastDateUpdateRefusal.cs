@@ -188,17 +188,19 @@ internal static class LastDateUpdateRefusal
                 SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var range] } function when Tested(range) is var tested && !ReferenceEquals(tested, range)
                     => function.Update(function.Instance, [tested]),
                 JsonScalarExpression element when Copied(element) is { } tested => tested,
-                _ => Part(base.VisitExtension(node))
+                _ => Part(node, base.VisitExtension(node))
             };
 
         /// <summary>
         /// A complex property or collection a <c>jsonb_set</c> writes, tested where it holds a date range (#920). The
-        /// setter's target decides the paths, whatever document the chain starts from.
+        /// setter's target decides the paths, whatever document the chain starts from. The test is asked only where the
+        /// part reaches the row, which the base as EF Core built it decides (#1002).
         /// </summary>
-        private Expression Part(Expression node)
+        private Expression Part(Expression original, Expression node)
             => node is SqlFunctionExpression { Arguments: [_, _, var value, ..] } function
             && JsonDocumentCopy.Into(function) is var (_, path)
-            && Documented(target, path, value) is { } tested
+            && original is SqlFunctionExpression built && JsonDocumentCopy.Into(built) is var (into, _)
+            && Documented(target, path, value, into) is { } tested
                 ? function.Update(function.Instance, [.. function.Arguments.Select((argument, index) => index == 2 ? tested : argument)])
                 : node;
     }
@@ -210,13 +212,14 @@ internal static class LastDateUpdateRefusal
     /// PostgreSQL's <c>to_jsonb</c> writes and which no such type loads. The value is written as it is when it passes.
     /// The message names the property's type and quotes the element, as that copy's does.
     /// </summary>
-    private static SqlExpression? Documented(ColumnExpression target, IReadOnlyList<string> keys, SqlExpression value)
+    private static SqlExpression? Documented(ColumnExpression target, IReadOnlyList<string> keys, SqlExpression value, SqlExpression? into = null)
         => JsonDocumentCopy.Refused(
             target, keys, value,
             (type, _) => Pattern(type) is { } pattern ? (_, text) => JsonDocumentCopy.Matches(text, pattern) : null,
             Refusal,
             message => new SqlUnaryExpression(ExpressionType.Convert, message, typeof(DateRange), new StringTypeMapping("daterange", null)),
-            "vrd");
+            "vrd",
+            into);
 
     /// <summary>The text test for a date range or range set type of a refused element type; <see langword="null"/> for any other type.</summary>
     private static string? Pattern(Type type)

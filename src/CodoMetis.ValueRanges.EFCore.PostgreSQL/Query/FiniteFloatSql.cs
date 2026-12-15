@@ -334,17 +334,19 @@ internal static class FiniteFloatSql
                     when Written(value, sql, typeMappingSource) is var tested && !ReferenceEquals(tested, value)
                     => function.Update(function.Instance, [tested]),
                 JsonScalarExpression element when Copied(element, sql, typeMappingSource) is { } tested => tested,
-                _ => Part(base.VisitExtension(node))
+                _ => Part(node, base.VisitExtension(node))
             };
 
         /// <summary>
         /// A complex property or collection a <c>jsonb_set</c> writes, tested where it holds a float (#920). The setter's
-        /// target decides the paths, whatever document the chain starts from.
+        /// target decides the paths, whatever document the chain starts from. The test is asked only where the part
+        /// reaches the row, which the base as EF Core built it decides (#1002).
         /// </summary>
-        private Expression Part(Expression node)
+        private Expression Part(Expression original, Expression node)
             => node is SqlFunctionExpression { Arguments: [_, _, var value, ..] } function
             && JsonDocumentCopy.Into(function) is var (_, path)
-            && Documented(target, path, value, sql, typeMappingSource) is { } tested
+            && original is SqlFunctionExpression built && JsonDocumentCopy.Into(built) is var (into, _)
+            && Documented(target, path, value, sql, typeMappingSource, into) is { } tested
                 ? function.Update(function.Instance, [.. function.Arguments.Select((argument, index) => index == 2 ? tested : argument)])
                 : node;
     }
@@ -357,7 +359,7 @@ internal static class FiniteFloatSql
     /// as it is when it passes. The message names the property's type and quotes the element, as that copy's does.
     /// </summary>
     private static SqlExpression? Documented(
-        ColumnExpression target, IReadOnlyList<string> keys, SqlExpression value, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
+        ColumnExpression target, IReadOnlyList<string> keys, SqlExpression value, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource, SqlExpression? into = null)
     {
         var plain = Plain("double precision", typeMappingSource)!;
         return JsonDocumentCopy.Refused(
@@ -367,7 +369,8 @@ internal static class FiniteFloatSql
                 : null,
             Refusal,
             message => new SqlUnaryExpression(ExpressionType.Convert, message, typeof(double), plain),
-            "vrf");
+            "vrf",
+            into);
     }
 
     private const string Refusal = "holds finite numbers only; ExecuteUpdate would store ";

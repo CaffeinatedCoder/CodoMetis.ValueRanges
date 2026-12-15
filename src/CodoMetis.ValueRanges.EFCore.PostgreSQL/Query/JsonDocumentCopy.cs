@@ -130,6 +130,15 @@ internal static class JsonDocumentCopy
         return FiniteFloatSql.StoredType(mapping) is { } stored && FiniteFloatSql.PassesThrough(mapping.Converter, stored) ? stored : null;
     }
 
+    /// <summary>
+    /// A JSON path as a SQL string literal. A path whose keys hold a backslash, which <see cref="Quoted"/> writes for a
+    /// <c>"</c> or a <c>\</c> in a key, is an escape string, <c>E'…'</c>, with each backslash doubled: a plain
+    /// <c>'…'</c> reads its backslashes as escapes with <c>standard_conforming_strings</c> off, and every whole copy of
+    /// such a document failed there with 42601 (#1002).
+    /// </summary>
+    private static string PathLiteral(string path)
+        => path.Contains('\\', StringComparison.Ordinal) ? "E'" + path.Replace("\\", "\\\\", StringComparison.Ordinal) + "'" : "'" + path + "'";
+
     /// <summary>A key in a JSON path, quoted, inside a SQL string literal.</summary>
     private static string Quoted(string key) => "\"" + key.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("'", "''") + "\"";
 
@@ -158,6 +167,15 @@ internal static class JsonDocumentCopy
     /// The subquery's alias is <paramref name="alias"/> and a number, past EF Core's alias pass: EF Core's own are a
     /// letter and a number, and a subquery's alias is its own scope, so two setters' tests may share one.
     /// </para>
+    /// <para>
+    /// A part a <c>jsonb_set</c> writes into <paramref name="into"/> reaches the row only where the parent of its keys
+    /// there is a JSON object: <c>jsonb_set</c> creates the last key alone, so on a NULL base the result is NULL, and a
+    /// parent that is missing, a JSON null or a string leaves the base as it was (#1002). The test is asked only there,
+    /// so no subquery runs where the part cannot land: <c>CASE jsonb_typeof(jsonb_extract_path(into, VARIADIC
+    /// ARRAY['k1',…]::text[])) WHEN 'object' THEN … ELSE value END</c>. A key list with an array index is tested as it
+    /// is. The keys are string literals with only <c>'</c> doubled, as Npgsql writes a path it cannot write as
+    /// <c>'{k1,k2}'</c>, so they read as its own path does under every <c>standard_conforming_strings</c>.
+    /// </para>
     /// </remarks>
     public static SqlExpression? Refused(
         ColumnExpression target,
@@ -166,7 +184,8 @@ internal static class JsonDocumentCopy
         Func<Type, IProperty, Func<SqlExpression, SqlExpression, SqlExpression>?> refuses,
         string refusal,
         Func<SqlExpression, SqlExpression> raise,
-        string alias)
+        string alias,
+        SqlExpression? into = null)
     {
         var paths = Paths(target, keys, _ => true).Where(found => refuses(found.Written, found.Property) is not null).ToList();
         if (paths.Count == 0) return null;
@@ -191,7 +210,19 @@ internal static class JsonDocumentCopy
                 new SqlUnaryExpression(ExpressionType.NotEqual, element, typeof(bool), Bool),
                 new SqlFunctionExpression(serialize, [raise(message)], nullable: true, argumentsPropagateNullability: [true], value.Type, value.TypeMapping));
         }).ToList();
-        return new CaseExpression(clauses, value);
+        var tested = new CaseExpression(clauses, value);
+        if (into is null || keys.Count == 0 || keys.Any(key => int.TryParse(key, out _))) return tested;
+
+        var parent = into.TypeMapping?.StoreType == "json" ? new SqlUnaryExpression(ExpressionType.Convert, into, typeof(string), Jsonb) : into;
+        if (keys.Count > 1)
+            parent = new SqlFunctionExpression(
+                "jsonb_extract_path",
+                [parent, new SqlFragmentExpression($"VARIADIC ARRAY[{string.Join(",", keys.Take(keys.Count - 1).Select(Literal))}]::text[]", typeof(string), null)],
+                nullable: true, argumentsPropagateNullability: [true, false], typeof(string), Jsonb);
+        return new CaseExpression(
+            new SqlFunctionExpression("jsonb_typeof", [parent], nullable: true, argumentsPropagateNullability: [true], typeof(string), Text),
+            [new CaseWhenClause(new SqlFragmentExpression("'object'", typeof(string), Text), tested)],
+            value);
     }
 
     /// <summary>
@@ -213,7 +244,7 @@ internal static class JsonDocumentCopy
             nullable: true, argumentsPropagateNullability: [false, false], typeof(string), Text);
         var select = new SelectExpression(
             alias: null,
-            tables: [new TableValuedFunctionExpression(alias, "jsonb_path_query", [document, new SqlFragmentExpression($"'{path}'::jsonpath", typeof(string), null)])],
+            tables: [new TableValuedFunctionExpression(alias, "jsonb_path_query", [document, new SqlFragmentExpression($"{PathLiteral(path)}::jsonpath", typeof(string), null)])],
             predicate: refused(found, text),
             groupBy: [],
             having: null,
