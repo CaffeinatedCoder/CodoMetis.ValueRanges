@@ -1365,8 +1365,10 @@ Good to know:
   memory.** `Where(b => b.Opening.Length!.Value.TotalHours > 8)` returns the same `double` as
   memory, to the last bit. That covers `TotalDays`, `TotalHours`, `TotalMinutes`, `TotalSeconds` and
   `TotalMilliseconds` on a `TimeSpan`, and those and `TotalTicks` and `TotalNanoseconds` on a
-  `Duration`. It also covers a length you add a `TimeSpan` to first. On a `TimeSpan` column that is no
-  length, Npgsql's own translation runs, which can differ in the last bit.
+  `Duration`. It also covers a length you add a `TimeSpan` to first, and one that reaches the member
+  through a `Union` or `Concat`, an inline collection such as `new[] { b.Buffer, b.Opening.Length!.Value }`,
+  a subquery or a `GroupBy` key. On a `TimeSpan` column that never holds a length, Npgsql's own
+  translation runs, which can differ in the last bit.
 - **`Clamp` clamps in the database as it does in memory, on every range type.** A value inside the
   range comes back as it is, and one outside comes back as the bound it passes, even an exclusive
   one. The empty range gives `null`, and so does a `null` range or value.

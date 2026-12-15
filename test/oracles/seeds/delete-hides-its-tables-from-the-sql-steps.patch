@@ -3,15 +3,15 @@ Oracles: StatementGuardParityTests, SqlGuardGridTests
 Fails: every ExecuteDelete over a joined subquery whose step builds a placeholder or refuses (42883, or rows deleted where the SELECT refuses), and every ExecuteDelete over a stored NaN in a float column (22P02)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs
-index 3ec12347..01847998 100644
+index 893de910..b44be62f 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs
-@@ -102,7 +102,7 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
+@@ -103,7 +103,7 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
                              FiniteFloatSql.Setters(
                                  LastDateUpdateRefusal.Check(
                                      FloatLengthWidening.Retype(
--                                        FiniteFloatSql.Columns(SpanLength.Check(Statement.Known(DeleteStatement.Open(inner.Process(queryExpression, parametersDecorator)))), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource),
-+                                        FiniteFloatSql.Columns(SpanLength.Check(inner.Process(queryExpression, parametersDecorator)), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource),
+-                                        FiniteFloatSql.Columns(SpanLength.Check(Statement.Known(DeleteStatement.Open(inner.Process(queryExpression, parametersDecorator))), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource),
++                                        FiniteFloatSql.Columns(SpanLength.Check(inner.Process(queryExpression, parametersDecorator), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource),
                                          Dependencies.TypeMappingSource),
                                      parametersDecorator),
                                  Dependencies.SqlExpressionFactory,

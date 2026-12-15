@@ -319,7 +319,7 @@
     "member": "SpanLength.LengthFinder.Visit",
     "arm": "if (Found is not null || node is not SqlExpression sql || !IsSpan(sql.Type)) return node;",
     "verdict": "decided",
-    "reason": "A length is rejected where it is scaled as a span (#967). Past a node that is not a span, a predicate or a number such as TotalSeconds, the value is a bool or a number: Total* of a length runs as memory computes it, and arithmetic on that number is PostgreSQL's for any column (docs/efcore.md#what-runs-where; LengthArithmeticParityTests judges it against a column holding memory's number). Found stops a search that has its answer."
+    "reason": "A length is rejected where it is scaled as a span (#967). Past a node that is not a span, a predicate or a number such as TotalSeconds, the value is a bool or a number, not a length: the guide's 'TotalHours and the other Total* members of a length run in the database as they do in memory' covers the number, and arithmetic on it is PostgreSQL's as for any number, which LengthArithmeticParityTests judges against a column holding memory's value. Found stops a search that has its answer."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SpanLength.cs",

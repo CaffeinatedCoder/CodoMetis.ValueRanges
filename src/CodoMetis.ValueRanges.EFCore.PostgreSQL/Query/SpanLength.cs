@@ -194,12 +194,60 @@ internal static class SpanLength
     /// it unchanged otherwise. Runs from <see cref="ValueRangesParameterBasedSqlProcessorFactory"/>, where the tables of
     /// the command are known, before any SQL is written.
     /// </summary>
-    public static Expression Check(Expression queryExpression)
+    public static Expression Check(Expression queryExpression, ISqlExpressionFactory sql, IRelationalTypeMappingSource mappings)
     {
         var tables = new TableFinder();
         tables.Visit(queryExpression);
         new ScalingFinder(tables.ByAlias).Visit(queryExpression);
-        return queryExpression;
+        return new TotalsRewriter(tables.ByAlias, sql, mappings).Visit(queryExpression);
+    }
+
+    /// <summary>
+    /// Computes as memory does a <c>Total*</c> member that Npgsql translated because the member translator could not see
+    /// the length (#967 review): one read through a column whose row source has another span first, a <c>VALUES</c>
+    /// row, a <c>UNION</c> arm, a <c>CASE</c> branch of a subquery or a <c>GROUP BY</c> key.
+    /// </summary>
+    /// <remarks>
+    /// Npgsql writes a <see cref="TimeSpan"/>'s and a <c>Duration</c>'s <c>TotalDays</c>, <c>TotalHours</c>,
+    /// <c>TotalMinutes</c> and <c>TotalMilliseconds</c> as <c>date_part('epoch', x) / k</c> with k 86400, 3600, 60 and
+    /// 0.001, and <c>TotalSeconds</c> as <c>date_part('epoch', x)</c> (EFCore.PG v11.0.0,
+    /// <c>NpgsqlTimeSpanMemberTranslator</c> and <c>NpgsqlNodaTimeMemberTranslatorPlugin</c>). Where <c>x</c> reaches a
+    /// length, here, where the command's row sources are known, the shape is replaced by <see cref="Total"/>, which is
+    /// exact for any span the value may also hold. Any other <c>date_part</c> is left as it is.
+    /// </remarks>
+    private sealed class TotalsRewriter(
+        IReadOnlyDictionary<string, List<TableExpressionBase>> tables, ISqlExpressionFactory sql, IRelationalTypeMappingSource mappings)
+        : ExpressionVisitor
+    {
+        protected override Expression VisitExtension(Expression node)
+        {
+            if (node is SqlBinaryExpression { OperatorType: ExpressionType.Divide, Right: SqlConstantExpression { Value: double divisor } } divide
+             && Epoch(divide.Left) is { } divided && Member(divisor) is { } name && Exact(divided, name, divide.Type) is { } total)
+                return total;
+
+            if (Epoch(node) is { } seconds && Exact(seconds, nameof(TimeSpan.TotalSeconds), node.Type) is { } totalSeconds)
+                return totalSeconds;
+
+            return base.VisitExtension(node);
+        }
+
+        private static SqlExpression? Epoch(Expression node)
+            => node is SqlFunctionExpression { Name: "date_part", Arguments: [SqlConstantExpression { Value: "epoch" }, var span] } ? span : null;
+
+        private static string? Member(double divisor)
+            => divisor switch
+            {
+                86400 => nameof(TimeSpan.TotalDays),
+                3600  => nameof(TimeSpan.TotalHours),
+                60    => nameof(TimeSpan.TotalMinutes),
+                0.001 => nameof(TimeSpan.TotalMilliseconds),
+                _     => null
+            };
+
+        private SqlExpression? Exact(SqlExpression span, string name, Type type)
+            => Reached(span, tables) is { } mark && mark.Totals.Find(name) is { } total
+                   ? Total((SqlExpression)Visit(span), total, type, sql, mappings)
+                   : null;
     }
 
     private sealed class ScalingFinder(IReadOnlyDictionary<string, List<TableExpressionBase>> tables) : ExpressionVisitor

@@ -3,10 +3,10 @@ Oracles: RepeatedExecutionProbeTests
 Fails: every captured operand and list after its first execution, wherever the first value was NULL or empty and a later one is not, and the other way
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs
-index 3ec12347..2e393c3c 100644
+index 893de910..75f53405 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs
-@@ -94,15 +94,17 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
+@@ -95,15 +95,17 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
          // Npgsql's processor has made a DELETE its own node, which shows a visitor neither its table nor its USING items:
          // every step gets EF Core's node back, and the provider its own after the last one (#849).
          // A root of any other kind is refused before the steps run, so none of them passes it unseen (#871).
@@ -21,12 +21,12 @@ index 3ec12347..2e393c3c 100644
                              FiniteFloatSql.Setters(
                                  LastDateUpdateRefusal.Check(
                                      FloatLengthWidening.Retype(
--                                        FiniteFloatSql.Columns(SpanLength.Check(Statement.Known(DeleteStatement.Open(inner.Process(queryExpression, parametersDecorator)))), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource),
-+                                        FiniteFloatSql.Columns(SpanLength.Check(Statement.Known(DeleteStatement.Open(inner.Process(query, parametersDecorator)))), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource),
+-                                        FiniteFloatSql.Columns(SpanLength.Check(Statement.Known(DeleteStatement.Open(inner.Process(queryExpression, parametersDecorator))), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource),
++                                        FiniteFloatSql.Columns(SpanLength.Check(Statement.Known(DeleteStatement.Open(inner.Process(query, parametersDecorator))), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource),
                                          Dependencies.TypeMappingSource),
                                      parametersDecorator),
                                  Dependencies.SqlExpressionFactory,
-@@ -111,6 +113,6 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
+@@ -112,6 +114,6 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
                          Dependencies.TypeMappingSource),
                      Dependencies.SqlExpressionFactory),
                  Dependencies.SqlExpressionFactory,

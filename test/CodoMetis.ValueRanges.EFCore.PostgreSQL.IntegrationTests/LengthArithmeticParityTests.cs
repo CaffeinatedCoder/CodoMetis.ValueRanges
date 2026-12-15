@@ -357,6 +357,18 @@ public sealed class LengthArithmeticParityTests
         yield return Of("new[] { r.Slot.Length, r.Local.Length }.Max().TotalHours", r => new[] { r.Slot.Length!.Value, r.Local.Length!.Value }.Max().TotalHours);
         yield return Of("new[] { r.Slot.Length, r.Local.Length }.OrderBy(x => x).Last().TotalHours",
                         r => new[] { r.Slot.Length!.Value, r.Local.Length!.Value }.OrderBy(x => x).Last().TotalHours);
+        // Total* of a length read back from a VALUES row whose first row is a plain column: the column takes that row's
+        // mapping, so the length is found by following it (#967 review).
+        yield return Of("new[] { r.Stored, r.Local.Length }.OrderBy(x => x).Last().TotalHours",
+                        r => new[] { r.Stored, r.Local.Length!.Value }.OrderBy(x => x).Last().TotalHours);
+        yield return Of("new[] { r.Stored, r.Offset.Length }.Where(x => x >= Zero).Max().TotalMinutes",
+                        r => new[] { r.Stored, r.Offset.Length!.Value }.Where(x => x >= TimeSpan.Zero).Max().TotalMinutes);
+        yield return Of("new[] { r.Local.Length, r.Stored }.OrderBy(x => x).Last().TotalDays",
+                        r => new[] { r.Local.Length!.Value, r.Stored }.OrderBy(x => x).Last().TotalDays);
+        yield return Of("new[] { r.StoredDuration, r.Window.Length }.OrderBy(x => x).Last().TotalHours",
+                        r => new[] { r.StoredDuration, r.Window!.Length!.Value }.OrderBy(x => x).Last().TotalHours, nodaTime: true);
+        yield return Of("new[] { r.StoredDuration, r.Window.Length }.OrderBy(x => x).Last().TotalSeconds",
+                        r => new[] { r.StoredDuration, r.Window!.Length!.Value }.OrderBy(x => x).Last().TotalSeconds, nodaTime: true);
         yield return Of("(r.Missing ?? r.Window.Length).TotalSeconds", r => (r.MissingDuration ?? r.Window!.Length!.Value).TotalSeconds, nodaTime: true);
     }
 
@@ -402,6 +414,91 @@ public sealed class LengthArithmeticParityTests
 
         Candidates.Verdict(Oracle, failures, "Arithmetic over a translated Length against memory over the loaded rows",
                            method: nameof(ArithmeticOverALength_AnswersWhatMemoryAnswers_OrDoesNotRun));
+    }
+
+    /// <summary>
+    /// <c>Total*</c> of a length that reaches it through a column of a row source: both arms of a <c>Union</c> and a
+    /// <c>Concat</c>, in both orders, a subquery's projection, behind a <c>CASE</c> whose first branch is a plain column,
+    /// and a <c>GroupBy</c> key. The column takes the mapping of the first arm, row or branch, so the length is found by
+    /// following it into the row source (#967 review). Compared with memory as multisets, bit for bit.
+    /// </summary>
+    [TestMethod]
+    [DataRow(false, DisplayName = "without the NodaTime package")]
+    [DataRow(true, DisplayName = "with the NodaTime package")]
+    public async Task TotalsOfALengthThroughAColumn_AnswerWhatMemoryAnswers(bool nodaTime)
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await Seed();
+
+        await using var db = new ScaleContext(connectionString, nodaTime);
+        var loaded = await db.Rows.AsNoTracking().OrderBy(r => r.Id).ToListAsync();
+        var rows   = db.Rows.AsNoTracking();
+
+        var failures = new List<string>();
+        var compared = 0;
+
+        async Task Agree(string name, IQueryable<double> query, IEnumerable<double> memory)
+        {
+            List<double> server;
+            try { server = await query.ToListAsync(); }
+            catch (Exception e) { failures.Add($"{name}: {e.GetType().Name}: {e.Message.Split('\n')[0]}"); return; }
+
+            var expected = memory.Select(BitConverter.DoubleToInt64Bits).Order().ToList();
+            var actual   = server.Select(BitConverter.DoubleToInt64Bits).Order().ToList();
+            compared++;
+            if (expected.SequenceEqual(actual)) return;
+
+            var missing = expected.Except(actual).Take(2).Select(b => BitConverter.Int64BitsToDouble(b).ToString("R", CultureInfo.InvariantCulture));
+            var extra   = actual.Except(expected).Take(2).Select(b => BitConverter.Int64BitsToDouble(b).ToString("R", CultureInfo.InvariantCulture));
+            failures.Add($"{name}: {expected.Count} values in memory, {actual.Count} in the database; memory has {string.Join(", ", missing)}, the database {string.Join(", ", extra)}");
+        }
+
+        var lengths = loaded.Select(r => r.Local.Length!.Value).ToList();
+        var stored  = loaded.Select(r => r.Stored).ToList();
+
+        await Agree("Stored.Union(Local.Length).TotalHours",
+                    rows.Select(r => r.Stored).Union(rows.Select(r => r.Local.Length!.Value)).Select(x => x.TotalHours),
+                    stored.Union(lengths).Select(x => x.TotalHours));
+        await Agree("Local.Length.Union(Stored).TotalHours",
+                    rows.Select(r => r.Local.Length!.Value).Union(rows.Select(r => r.Stored)).Select(x => x.TotalHours),
+                    lengths.Union(stored).Select(x => x.TotalHours));
+        await Agree("Stored.Concat(Local.Length).TotalMinutes",
+                    rows.Select(r => r.Stored).Concat(rows.Select(r => r.Local.Length!.Value)).Select(x => x.TotalMinutes),
+                    stored.Concat(lengths).Select(x => x.TotalMinutes));
+        await Agree("Local.Length.Concat(Stored).TotalDays",
+                    rows.Select(r => r.Local.Length!.Value).Concat(rows.Select(r => r.Stored)).Select(x => x.TotalDays),
+                    lengths.Concat(stored).Select(x => x.TotalDays));
+        await Agree("Select(Local.Length).Distinct().TotalMilliseconds",
+                    rows.Select(r => new { r.Id, L = r.Local.Length!.Value }).Distinct().Select(x => x.L.TotalMilliseconds),
+                    loaded.Select(r => r.Local.Length!.Value.TotalMilliseconds));
+        await Agree("Select(Id % 2 == 0 ? Stored : Offset.Length).Distinct().TotalHours",
+                    rows.Select(r => new { r.Id, L = r.Id % 2 == 0 ? r.Stored : r.Offset.Length!.Value }).Distinct().Select(x => x.L.TotalHours),
+                    loaded.Select(r => (r.Id % 2 == 0 ? r.Stored : r.Offset.Length!.Value).TotalHours));
+        await Agree("GroupBy(Local.Length).Key.TotalHours",
+                    rows.GroupBy(r => r.Local.Length!.Value).Select(g => g.Key.TotalHours),
+                    lengths.Distinct().Select(x => x.TotalHours));
+        await Agree("GroupBy(Id % 2 == 0 ? Stored : Local.Length).Key.TotalSeconds",
+                    rows.GroupBy(r => r.Id % 2 == 0 ? r.Stored : r.Local.Length!.Value).Select(g => g.Key.TotalSeconds),
+                    loaded.Select(r => r.Id % 2 == 0 ? r.Stored : r.Local.Length!.Value).Distinct().Select(x => x.TotalSeconds));
+
+        if (nodaTime)
+        {
+            var windows   = loaded.Select(r => r.Window!.Length!.Value).ToList();
+            var durations = loaded.Select(r => r.StoredDuration).ToList();
+            await Agree("StoredDuration.Union(Window.Length).TotalHours",
+                        rows.Select(r => r.StoredDuration).Union(rows.Select(r => r.Window!.Length!.Value)).Select(x => x.TotalHours),
+                        durations.Union(windows).Select(x => x.TotalHours));
+            await Agree("StoredDuration.Concat(Window.Length).TotalSeconds",
+                        rows.Select(r => r.StoredDuration).Concat(rows.Select(r => r.Window!.Length!.Value)).Select(x => x.TotalSeconds),
+                        durations.Concat(windows).Select(x => x.TotalSeconds));
+            await Agree("GroupBy(Window.Length).Key.TotalMinutes",
+                        rows.GroupBy(r => r.Window!.Length!.Value).Select(g => g.Key.TotalMinutes),
+                        windows.Distinct().Select(x => x.TotalMinutes));
+        }
+
+        Assert.IsGreaterThan(0, compared, "No query ran.");
+        Candidates.Verdict(Oracle, failures, "Total* of a length reached through a column, against memory",
+                           method: nameof(TotalsOfALengthThroughAColumn_AnswerWhatMemoryAnswers));
     }
 
     private enum Context
