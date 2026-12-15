@@ -1149,8 +1149,9 @@ the last day, the statement fails (`PostgresException`, `22P02`) and the row sta
 range it computes that starts after the last day, and so does a range that ends past the last day in a
 property inside a JSON column, copied into another one or inside a whole document copied, which 10.x
 and the 11.0.0 previews wrote. That includes a column declared `json` and a JSON column filled from
-part of another, as in `SetProperty(x => x.R.Doc, x => x.Other.Outer.Inner)`. With
-`b.Last` holding 9999-12-31, both of these
+part of another, as in `SetProperty(x => x.R.Doc, x => x.Other.Outer.Inner)`. A part written into a
+document that is `NULL`, or below a key the document doesn't hold as an object, never reaches the row,
+so the statement runs. With `b.Last` holding 9999-12-31, both of these
 store `[10000-01-01,)` in 10.x and in the 11.0.0 previews, and fail in 11.0.0:
 
 ```csharp
@@ -2110,7 +2111,9 @@ from a property inside a JSON column that it copies into another, as in
 `SetProperty(x => x.R.Doc.Range, x => x.Other.Doc.Range)`, or inside a whole document or collection
 that it copies, as in `SetProperty(x => x.R.Doc, x => x.Other.Doc)` or
 `SetProperty(x => x.R.Doc, x => x.Other.Outer.Inner)`, a column declared `json` included. 10.x and the
-11.0.0 previews wrote that copy, and the row no longer loaded. A column of a type of your own that a
+11.0.0 previews wrote that copy, and the row no longer loaded. A part written into a document that is
+`NULL`, or below a key the document doesn't hold as an object, never reaches the row, so PostgreSQL
+leaves the row as it was and the statement runs. A column of a type of your own that a
 value converter stores as a float range or set is tested in the same way. A query over such a column
 still runs, in PostgreSQL's order (see
 [Keep NaN and infinity out of a float column](efcore.md#keep-nan-and-infinity-out-of-a-float-column)).
