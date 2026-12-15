@@ -131,7 +131,8 @@ public sealed class MigrationScaffoldTests
                 DesignTimeServices(context).GetRequiredService<IMigrationsScaffolder>()
                     .RemoveMigration(directory, rootNamespace: "Consumer", force: true, language: "C#", dryRun: false);
 
-            Assert.AreEqual(snapshotOne, File.ReadAllText(snapshotFile), "The snapshot is not the one of the first migration.");
+            // EF Core 10 writes the table of a snapshot it rebuilds as ToTable("T", (string)null); the model is the same.
+            Assert.AreEqual(Normalized(snapshotOne), Normalized(File.ReadAllText(snapshotFile)), "The snapshot is not the one of the first migration.");
 
             var restored = CompileMigrations(directory);
             using var again = new JsonContext(mapRange, withNote: true, restored);
@@ -214,6 +215,8 @@ public sealed class MigrationScaffoldTests
         Assert.AreEqual("Empty", empty.Member.Name);
         Assert.AreEqual(System.Linq.Expressions.ExpressionType.NewArrayInit, set.GenerateCodeLiteral(new[] { finite }).NodeType);
     }
+
+    private static string Normalized(string snapshot) => snapshot.Replace(", (string)null)", ")");
 
     private static Assembly Add(string directory, string name, bool withNote, bool mapRange, Assembly? migrations)
     {
