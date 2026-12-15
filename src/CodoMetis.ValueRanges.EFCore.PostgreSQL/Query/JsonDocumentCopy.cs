@@ -174,8 +174,10 @@ internal static class JsonDocumentCopy
     /// A part a <c>jsonb_set</c> writes into <paramref name="into"/> reaches the row only where the parent of its keys
     /// there is a JSON object: <c>jsonb_set</c> creates the last key alone, so on a NULL base the result is NULL, and a
     /// parent that is missing, a JSON null or a string leaves the base as it was (#992). The test is asked only there:
-    /// <c>CASE jsonb_typeof(jsonb_extract_path(into, VARIADIC '{parent}'::text[])) WHEN 'object' THEN … ELSE value
-    /// END</c>. A key list with an array index is tested as it is.
+    /// <c>CASE jsonb_typeof(jsonb_extract_path(into, VARIADIC ARRAY['k1',…]::text[])) WHEN 'object' THEN … ELSE value
+    /// END</c>. A key list with an array index is tested as it is. The keys are string literals with only <c>'</c>
+    /// doubled, as Npgsql writes a path it cannot write as <c>'{k1,k2}'</c>, so they read as its own path does under
+    /// every <c>standard_conforming_strings</c> (#1002).
     /// </para>
     /// </remarks>
     public static SqlExpression? Refused(
@@ -225,7 +227,7 @@ internal static class JsonDocumentCopy
         if (keys.Count > 1)
             parent = new SqlFunctionExpression(
                 "jsonb_extract_path",
-                [parent, new SqlFragmentExpression($"VARIADIC {Literal("{" + string.Join(",", keys.Take(keys.Count - 1).Select(Element)) + "}")}::text[]", typeof(string), null)],
+                [parent, new SqlFragmentExpression($"VARIADIC ARRAY[{string.Join(",", keys.Take(keys.Count - 1).Select(Literal))}]::text[]", typeof(string), null)],
                 nullable: true, argumentsPropagateNullability: [true, false], typeof(string), Jsonb);
         return new CaseExpression(
             new SqlFunctionExpression("jsonb_typeof", [parent], nullable: true, argumentsPropagateNullability: [true], typeof(string), null),
@@ -233,14 +235,20 @@ internal static class JsonDocumentCopy
             value);
     }
 
-    /// <summary>A key as an element of a <c>text[]</c> literal, quoted.</summary>
-    private static string Element(string key) => "\"" + key.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
-
     private static readonly StringTypeMapping Jsonb = new("jsonb", null);
 
     /// <summary><c>'&lt;path&gt; ? (@ like_regex "&lt;pattern&gt;" flag "i")'::jsonpath</c>.</summary>
     private static SqlFragmentExpression Filter(string path, string pattern)
-        => new($"'{path} ? (@ like_regex \"{pattern.Replace("\\", "\\\\")}\" flag \"i\")'::jsonpath", typeof(string), null);
+        => new($"{PathLiteral($"{path} ? (@ like_regex \"{pattern.Replace("\\", "\\\\")}\" flag \"i\")")}::jsonpath", typeof(string), null);
+
+    /// <summary>
+    /// A JSON path, its single quotes already doubled, as a SQL string literal. A path that holds a backslash, which
+    /// <see cref="Quoted"/> writes for a <c>"</c> or a <c>\</c> in a key, is an escape string, <c>E'…'</c>, with each
+    /// backslash doubled: a plain <c>'…'</c> reads its backslashes as escapes with <c>standard_conforming_strings</c>
+    /// off, and every whole copy of such a document failed there with 42601 (#1002).
+    /// </summary>
+    private static string PathLiteral(string path)
+        => path.Contains('\\', StringComparison.Ordinal) ? "E'" + path.Replace("\\", "\\\\", StringComparison.Ordinal) + "'" : "'" + path + "'";
 
     /// <summary><paramref name="text"/> as a SQL string literal.</summary>
     private static string Literal(string text) => "'" + text.Replace("'", "''") + "'";
