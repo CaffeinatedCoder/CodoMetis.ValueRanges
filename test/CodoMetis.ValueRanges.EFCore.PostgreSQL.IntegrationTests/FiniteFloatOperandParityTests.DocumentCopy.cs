@@ -589,19 +589,36 @@ public sealed partial class FiniteFloatOperandParityTests
 
         // A float range, range set and set a value converter stores as its own text: the document holds no float range
         // there, and copying the property alone runs, stores the source's text and loads, as in 10.7.0 (#1005, #1007).
-        foreach (var (name, key, update) in new (string, string, Func<Task<int>>)[]
-                 {
-                     ("Doc.Conv = other.Doc.Conv, a Float64Range converted to text", "Conv", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Conv, x => x.O.Doc.Conv))),
-                     ("Doc.ConvBands = other.Doc.ConvBands, a range set converted to text", "ConvBands", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.ConvBands, x => x.O.Doc.ConvBands))),
-                     ("Doc.ConvSet = other.Doc.ConvSet, a Float64Set converted to text", "ConvSet", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.ConvSet, x => x.O.Doc.ConvSet)))
-                 })
+        // Row 3 copies from row 1 through each row source EF Core 10 translates for it: the other side of a join, which
+        // EF Core copies as JSON, and a scalar subquery, which it reads as the converter's text. A derived table carries no
+        // model on its columns, so the guard follows each to the table column it projects. EF Core 10 translates no
+        // ExecuteUpdate whose other side is a Concat or Union of rows, a GroupBy, a LeftJoin or a SelectMany, so a set
+        // operation is reached through the property projected in a scalar subquery; Distinct does not run over these rows,
+        // whose JDoc is json, which has no equality operator (42883). A Float64Set from a scalar subquery is left out: the
+        // value set guard refuses to_jsonb of a value set inside a JSON column by its CLR type, converter or not, as 10.7.0
+        // did.
+        var rows = fixture.Rows;
+        var converted = new (string Form, Func<string, Task<int>> Copy)[]
         {
+            ("over a join", key => ConvertedCopy(rows, rows, key)),
+            ("through a filtered subquery", key => ConvertedCopy(rows, rows.Where(o => o.Id == 1), key)),
+            ("through a subquery of a subquery", key => ConvertedCopy(rows, rows.OrderBy(o => o.Id).Take(5).Where(o => o.Id < 3), key)),
+            ("from a scalar subquery", key => ConvertedScalar(rows, rows.Where(o => o.Id == 1), rows.Where(o => o.Id > 3), key)),
+            ("from a scalar subquery of a subquery", key => ConvertedScalar(rows, rows.OrderBy(o => o.Id).Take(5).Where(o => o.Id == 1), rows.Where(o => o.Id > 3), key)),
+            ("from a Concat of the property, in a scalar subquery", key => ConvertedScalar(rows, rows.Where(o => o.Id == 1), rows.Where(o => o.Id > 3), key, concatenated: true))
+        };
+
+        foreach (var (form, copy) in converted)
+        foreach (var (key, type) in new[] { ("Conv", "a Float64Range"), ("ConvBands", "a range set"), ("ConvSet", "a Float64Set") })
+        {
+            if (key == "ConvSet" && form.StartsWith("from a", StringComparison.Ordinal)) continue;
+            var name = $"Doc.{key} = other.Doc.{key} {form}, {type} converted to text";
             statements++;
             await fixture.Restore();
             string outcome;
             try
             {
-                await update();
+                await copy(key);
                 await using var read = fixture.Context();
                 var written = await read.Rows.AsNoTracking().SingleAsync(r => r.Id == 3);
                 outcome = await fixture.Text(1, $"\"Doc\" -> '{key}'") == await fixture.Text(3, $"\"Doc\" -> '{key}'") ? "ran; row 3 loads as row 1's" : "ran; row 3 holds other text";
@@ -615,10 +632,73 @@ public sealed partial class FiniteFloatOperandParityTests
                 failures.Add($"{name} | the source's own text | {outcome} | expected ran; row 3 loads as row 1's");
         }
 
+        // The control: a Float64Range without a converter that holds a NaN is still refused, through every form.
+        foreach (var (form, copy) in converted)
+        {
+            statements++;
+            await fixture.Restore();
+            await fixture.PoisonJson("Doc", ["Range"], "\"[0,NaN]\"");
+            string outcome;
+            try
+            {
+                await copy("Range");
+                outcome = "ran";
+            }
+            catch (PostgresException raised) when (raised.SqlState == PostgresErrorCodes.InvalidTextRepresentation
+                                                && raised.MessageText.Contains("Float64Range holds finite numbers only; ExecuteUpdate would store", StringComparison.Ordinal))
+            {
+                outcome = "refused";
+            }
+            catch (Exception raised)
+            {
+                outcome = $"failed: {raised.GetType().Name} {raised.Message.Split('\n')[0]}";
+            }
+
+            if (outcome != "refused")
+                failures.Add($"Doc.Range = other.Doc.Range {form} | [0,NaN] | {outcome} | expected refused");
+        }
+
         Console.WriteLine($"Float document copy grid: {statements} statements, {failures.Count} disagreements");
         Assert.IsEmpty(failures, $"{failures.Count} of {statements} copies:\n{string.Join("\n", failures)}");
 
         static string Json(object? value) => System.Text.Json.JsonSerializer.Serialize(value);
+    }
+
+    /// <summary>
+    /// Row 3 copies the converted property <paramref name="key"/> from row 1 among <paramref name="others"/>, over a join;
+    /// any other key copies <c>Doc.Range</c>, which has no converter.
+    /// </summary>
+    private static Task<int> ConvertedCopy(IQueryable<CopyRow> rows, IQueryable<CopyRow> others, string key)
+    {
+        var third = rows.Join(others, r => r.Id % 3 + 1, o => o.Id, (r, o) => new CopyPair { R = r, O = o }).Where(x => x.R.Id == 3);
+        return key switch
+        {
+            "Conv"      => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Conv, x => x.O.Doc.Conv)),
+            "ConvBands" => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.ConvBands, x => x.O.Doc.ConvBands)),
+            "ConvSet"   => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.ConvSet, x => x.O.Doc.ConvSet)),
+            _           => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Range, x => x.O.Doc.Range))
+        };
+    }
+
+    /// <summary>
+    /// Row 3 copies the converted property <paramref name="key"/> of the first row of <paramref name="source"/>, read in a
+    /// scalar subquery, or of <paramref name="source"/> and then <paramref name="rest"/> projected through a Concat; any
+    /// other key copies <c>Doc.Range</c>, which has no converter.
+    /// </summary>
+    private static Task<int> ConvertedScalar(IQueryable<CopyRow> rows, IQueryable<CopyRow> source, IQueryable<CopyRow> rest, string key, bool concatenated = false)
+    {
+        var third = rows.Where(r => r.Id == 3);
+        return (key, concatenated) switch
+        {
+            ("Conv", false)      => third.ExecuteUpdateAsync(s => s.SetProperty(r => r.Doc.Conv, r => source.Select(o => o.Doc.Conv).First() ?? Float64Range.Empty)),
+            ("Conv", true)       => third.ExecuteUpdateAsync(s => s.SetProperty(r => r.Doc.Conv, r => source.Select(o => o.Doc.Conv).Concat(rest.Select(o => o.Doc.Conv)).First() ?? Float64Range.Empty)),
+            ("ConvBands", false) => third.ExecuteUpdateAsync(s => s.SetProperty(r => r.Doc.ConvBands, r => source.Select(o => o.Doc.ConvBands).First() ?? RangeSet<Float64Range, double>.Empty)),
+            ("ConvBands", true)  => third.ExecuteUpdateAsync(s => s.SetProperty(r => r.Doc.ConvBands, r => source.Select(o => o.Doc.ConvBands).Concat(rest.Select(o => o.Doc.ConvBands)).First() ?? RangeSet<Float64Range, double>.Empty)),
+            ("ConvSet", false)   => third.ExecuteUpdateAsync(s => s.SetProperty(r => r.Doc.ConvSet, r => source.Select(o => o.Doc.ConvSet).First() ?? Float64Set.Empty)),
+            ("ConvSet", true)    => third.ExecuteUpdateAsync(s => s.SetProperty(r => r.Doc.ConvSet, r => source.Select(o => o.Doc.ConvSet).Concat(rest.Select(o => o.Doc.ConvSet)).First() ?? Float64Set.Empty)),
+            (_, false)           => third.ExecuteUpdateAsync(s => s.SetProperty(r => r.Doc.Range, r => source.Select(o => o.Doc.Range).First() ?? Float64Range.Empty)),
+            (_, true)            => third.ExecuteUpdateAsync(s => s.SetProperty(r => r.Doc.Range, r => source.Select(o => o.Doc.Range).Concat(rest.Select(o => o.Doc.Range)).First() ?? Float64Range.Empty))
+        };
     }
 
     private sealed class Fixture : IAsyncDisposable
@@ -673,6 +753,9 @@ public sealed partial class FiniteFloatOperandParityTests
 
         /// <summary>A context to read rows with: it leaves out JDoc, which EF Core 10 cannot read.</summary>
         public CopyContext Context() => new CopyReadContext(_connectionString);
+
+        /// <summary>The rows, for a copy through another row source than <see cref="Third"/>'s.</summary>
+        public IQueryable<CopyRow> Rows => _context.Rows;
 
         /// <summary>Row 3, which copies from row 1.</summary>
         public IQueryable<CopyPair> Third

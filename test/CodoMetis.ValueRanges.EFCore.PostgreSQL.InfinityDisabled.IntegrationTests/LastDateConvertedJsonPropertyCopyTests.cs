@@ -38,18 +38,34 @@ public sealed class LastDateConvertedJsonPropertyCopyTests
         }
 
         await using var context = new CopyContext();
-        var first = context.Rows.Join(context.Rows, r => r.Id + 1, o => o.Id, (r, o) => new CopyPair { R = r, O = o }).Where(x => x.R.Id == 1);
+        var rows  = context.Rows;
+        var saved = await Text(context, 1, "Doc");
         var failures = new List<string>();
 
-        foreach (var (name, key, update) in new (string, string, Func<Task<int>>)[]
-                 {
-                     ("Doc.Conv = other.Doc.Conv, a DateRange converted to text", "Conv", () => first.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Conv, x => x.O.Doc.Conv))),
-                     ("Doc.ConvSet = other.Doc.ConvSet, a range set converted to text", "ConvSet", () => first.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.ConvSet, x => x.O.Doc.ConvSet)))
-                 })
+        // Row 1 copies from row 2, through each row source EF Core 10 translates for it: the other side of a join, which
+        // EF Core copies as JSON, and a scalar subquery, which it reads as the converter's text. A derived table carries no
+        // model on its columns, so the guard follows each to the table column it projects (#1005; #1007 on main). EF Core
+        // 10 translates no ExecuteUpdate whose other side is a Concat or Union of rows, a GroupBy, a LeftJoin or a
+        // SelectMany, so a set operation is reached through the property projected in a scalar subquery.
+        var forms = new (string Form, Func<string, Task<int>> Copy)[]
         {
+            ("over a join", key => Copy(rows, rows, key)),
+            ("through a filtered subquery", key => Copy(rows, rows.Where(o => o.Id == 2), key)),
+            ("through a subquery of a subquery", key => Copy(rows, rows.OrderBy(o => o.Id).Take(5).Where(o => o.Id > 1), key)),
+            ("through Distinct", key => Copy(rows, rows.Where(o => o.Id == 2).Distinct(), key)),
+            ("from a scalar subquery", key => Scalar(rows, rows.Where(o => o.Id == 2), key)),
+            ("from a scalar subquery of a subquery", key => Scalar(rows, rows.OrderBy(o => o.Id).Take(5).Where(o => o.Id == 2), key)),
+            ("from a Concat of the property, in a scalar subquery", key => Concatenated(rows, key))
+        };
+
+        foreach (var (form, copy) in forms)
+        foreach (var key in new[] { "Conv", "ConvSet" })
+        {
+            var name = $"Doc.{key} = other.Doc.{key} {form}";
             try
             {
-                Assert.AreEqual(1, await update(), name);
+                await context.Database.ExecuteSqlRawAsync("UPDATE last_date_converted_json SET \"Doc\" = CAST({0} AS jsonb) WHERE \"Id\" = 1", saved);
+                Assert.AreEqual(1, await copy(key), name);
                 var (source, written) = (await Text(context, 2, key), await Text(context, 1, key));
                 await using var read = new CopyContext();
                 await read.Rows.AsNoTracking().SingleAsync(r => r.Id == 1);
@@ -61,23 +77,71 @@ public sealed class LastDateConvertedJsonPropertyCopyTests
             }
         }
 
-        // The control: a date range without a converter that another tool stored past the last day is refused.
+        // The control: a date range without a converter that another tool stored past the last day is refused, through
+        // every form.
         await context.Database.ExecuteSqlRawAsync(
             "UPDATE last_date_converted_json SET \"Doc\" = jsonb_set(\"Doc\", '{{Plain}}', '\"[2026-01-01,10000-01-01)\"') WHERE \"Id\" = 2");
-        try
+        foreach (var (form, copy) in forms)
         {
-            await first.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Plain, x => x.O.Doc.Plain));
-            failures.Add("Doc.Plain = other.Doc.Plain, past the last day: ran");
-        }
-        catch (PostgresException raised) when (raised.SqlState == PostgresErrorCodes.InvalidTextRepresentation && raised.MessageText.Contains("cannot reach past the last day", StringComparison.Ordinal))
-        {
+            try
+            {
+                await copy("Plain");
+                failures.Add($"Doc.Plain = other.Doc.Plain {form}, past the last day: ran");
+            }
+            catch (PostgresException raised) when (raised.SqlState == PostgresErrorCodes.InvalidTextRepresentation && raised.MessageText.Contains("cannot reach past the last day", StringComparison.Ordinal))
+            {
+            }
+            catch (Exception raised)
+            {
+                failures.Add($"Doc.Plain = other.Doc.Plain {form}, past the last day: {raised.GetType().Name} {raised.Message.Split('\n')[0]}");
+            }
         }
 
         Assert.IsEmpty(failures, string.Join("\n", failures));
     }
 
+    /// <summary>Row 1 copies the property <paramref name="key"/> from row 2 among <paramref name="others"/>, over a join.</summary>
+    private static Task<int> Copy(IQueryable<CopyRow> rows, IQueryable<CopyRow> others, string key)
+    {
+        var first = rows.Join(others, r => r.Id + 1, o => o.Id, (r, o) => new CopyPair { R = r, O = o }).Where(x => x.R.Id == 1);
+        return key switch
+        {
+            "Conv"    => first.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Conv, x => x.O.Doc.Conv)),
+            "ConvSet" => first.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.ConvSet, x => x.O.Doc.ConvSet)),
+            _         => first.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Plain, x => x.O.Doc.Plain))
+        };
+    }
+
+    /// <summary>
+    /// Row 1 copies the property <paramref name="key"/> of the first row of <paramref name="others"/>, read in a scalar
+    /// subquery, with a fallback the guard refuses a nullable value to a required property without.
+    /// </summary>
+    private static Task<int> Scalar(IQueryable<CopyRow> rows, IQueryable<CopyRow> others, string key)
+    {
+        var first = rows.Where(r => r.Id == 1);
+        return key switch
+        {
+            "Conv"    => first.ExecuteUpdateAsync(s => s.SetProperty(r => r.Doc.Conv, r => others.Select(o => o.Doc.Conv).First() ?? DateRange.Empty)),
+            "ConvSet" => first.ExecuteUpdateAsync(s => s.SetProperty(r => r.Doc.ConvSet, r => others.Select(o => o.Doc.ConvSet).First() ?? RangeSet<DateRange, DateOnly>.Empty)),
+            _         => first.ExecuteUpdateAsync(s => s.SetProperty(r => r.Doc.Plain, r => others.Select(o => o.Doc.Plain).First() ?? DateRange.Empty))
+        };
+    }
+
+    /// <summary>Row 1 copies the property <paramref name="key"/> of row 2, projected through a Concat in a scalar subquery.</summary>
+    private static Task<int> Concatenated(IQueryable<CopyRow> rows, string key)
+    {
+        var first = rows.Where(r => r.Id == 1);
+        var (two, rest) = (rows.Where(o => o.Id == 2), rows.Where(o => o.Id > 2));
+        return key switch
+        {
+            "Conv"    => first.ExecuteUpdateAsync(s => s.SetProperty(r => r.Doc.Conv, r => two.Select(o => o.Doc.Conv).Concat(rest.Select(o => o.Doc.Conv)).First() ?? DateRange.Empty)),
+            "ConvSet" => first.ExecuteUpdateAsync(s => s.SetProperty(r => r.Doc.ConvSet, r => two.Select(o => o.Doc.ConvSet).Concat(rest.Select(o => o.Doc.ConvSet)).First() ?? RangeSet<DateRange, DateOnly>.Empty)),
+            _         => first.ExecuteUpdateAsync(s => s.SetProperty(r => r.Doc.Plain, r => two.Select(o => o.Doc.Plain).Concat(rest.Select(o => o.Doc.Plain)).First() ?? DateRange.Empty))
+        };
+    }
+
     private static Task<string> Text(CopyContext context, int id, string key)
-        => context.Database.SqlQueryRaw<string>(string.Concat("SELECT (\"Doc\" -> '", key, "')::text AS \"Value\" FROM last_date_converted_json WHERE \"Id\" = ", id.ToString(System.Globalization.CultureInfo.InvariantCulture))).SingleAsync();
+        => context.Database.SqlQueryRaw<string>(string.Concat("SELECT (", key == "Doc" ? "\"Doc\"" : "\"Doc\" -> '" + key + "'", ")::text AS \"Value\" FROM last_date_converted_json WHERE \"Id\" = ", id.ToString(System.Globalization.CultureInfo.InvariantCulture))).SingleAsync();
 
     public sealed class CopyRow
     {
