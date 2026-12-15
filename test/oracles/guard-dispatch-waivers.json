@@ -65,9 +65,9 @@
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs",
     "member": "ValueSetSqlGuard.Walker.JsonSetter",
-    "arm": "no else: if (Unwrap(serialized) is JsonScalarExpression copied && (IsSet(copied) || RangeTypeRegistry.TryGetByClrType(copied.Type, out _, out _)) && MayBeNull(copied, []) && TargetIsNullable(column, named ?? segments) is not true)",
+    "arm": "no else: if (CopiedAsStored(serialized) is { } copied && (IsSet(copied) || RangeTypeRegistry.TryGetByClrType(copied.Type, out _, out _)) && MayBeNull(copied, []) && TargetIsNullable(column, named ?? segments) is not true)",
     "verdict": "descends",
-    "reason": "The refusal of a copied document property that may be null into a required one; otherwise the walk goes on into the serialized value."
+    "reason": "The refusal of a copied document property, bare or behind the last-day test (#939), that may be null into a required one; otherwise the walk goes on into the serialized value."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs",
@@ -163,9 +163,9 @@
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs",
     "member": "LastDateUpdateRefusal.Check",
-    "arm": "if (!LastDateRefusal.Any || expression is not UpdateExpression update) return expression;",
+    "arm": "if (!LastDateRefusal.AnyTestedInSql || expression is not UpdateExpression update) return expression;",
     "verdict": "complete",
-    "reason": "With the conversions on, LastDateRefusal.Any is false and nothing can be stored unreadable. Statement.Known refuses, before any step runs, a root that is not a SELECT, an UPDATE or a DELETE as DeleteStatement.Open gives it (#871), so a statement that is not an UPDATE writes nothing."
+    "reason": "With no date range type tested in SQL (LastDateRefusal.AnyTestedInSql false), nothing a statement computes can be stored past the last day; since #939 that holds in both modes of Npgsql's infinity conversions. Statement.Known refuses, before any step runs, a root that is not a SELECT, an UPDATE or a DELETE as DeleteStatement.Open gives it (#871), so a statement that is not an UPDATE writes nothing."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs",
@@ -296,9 +296,9 @@
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs",
     "member": "LastDateUpdateRefusal.Tested",
-    "arm": "if (Unwrapped(value) is SqlConstantExpression or SqlParameterExpression && ReadEarly(value) || HeldDateElement(value) is not { } element || !LastDateRefusal.Covers(element)) return value;",
+    "arm": "if (Unwrapped(value) is SqlConstantExpression or SqlParameterExpression && ReadEarly(value) || HeldDateElement(value) is not { } element || !LastDateRefusal.TestedInSql(element)) return value;",
     "verdict": "complete",
-    "reason": "Decides by what the value's mapping writes into the column (#919, PR #929): NpgsqlRange<T>, or a list of them, over a refused element type is tested whatever the column type is called. What passes writes something else, text holding the library's literal, which loads (#896), or no date range at all; and a bare value the early check read (ReadEarly mirrors Written)."
+    "reason": "Decides by what the value's mapping writes into the column (#919, PR #929): NpgsqlRange<T>, or a list of them, over a refused element type is tested whatever the column type is called. What passes writes something else, text holding the library's literal, which loads (#896), or no date range at all; and a bare value the early check read (ReadEarly mirrors Written); and an element type LastDateRefusal does not test in SQL (#939), which has no last day the statement can move past."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs",
@@ -306,5 +306,12 @@
     "arm": "_ => documented(value)",
     "verdict": "fails-closed",
     "reason": "Any value that is not a bound parameter or constant (serialized from memory, whose types refuse what the guards test) or a jsonb_set chain is tested by every path of the target's model that holds a guarded type, and a column held as neither jsonb nor json is refused by name (Refused). A document that holds no such path has nothing to test."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs",
+    "member": "ValueSetSqlGuard.Walker.CopiedAsStored",
+    "arm": "_ => null",
+    "verdict": "descends",
+    "reason": "Any other value is not a property copied as it is stored, so the null refusal does not apply to it; JsonSetter then walks into it, and a to_jsonb of a set, range or range set inside it is refused or tested there (#787, #939)."
   }
 ]
