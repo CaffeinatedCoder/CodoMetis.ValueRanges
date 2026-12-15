@@ -1,0 +1,19 @@
+Seed: the value set guard's statement dispatch keeps its throwing default but walks every other root through a base-type label narrowed by a when, case Expression other when other.CanReduce == false, which is a default for every node EF Core builds (the check of PR #874's review fixes)
+Oracles: GuardDispatchConventionTests
+Fails: EveryPassingArm_OfAGuardsKindDispatch_IsWaivedWithAReason, naming ValueSetSqlGuard.Walker.Root `case Expression other when other.CanReduce == false: Visit(other); break;`
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+index 71e07f79..de31ffc2 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+@@ -224,6 +224,10 @@ internal static class ValueSetSqlGuard
+                     Select(delete.SelectExpression);
+                     break;
+ 
++                case Expression other when other.CanReduce == false:
++                    Visit(other);
++                    break;
++
+                 // Statement.Known refused any other root before the steps ran (#871).
+                 default:
+                     throw new InvalidOperationException($"The value set guard does not know the statement '{expression.GetType().Name}'. This is a bug in CodoMetis.ValueRanges.");

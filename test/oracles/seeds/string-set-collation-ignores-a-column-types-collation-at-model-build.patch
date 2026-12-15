@@ -3,15 +3,15 @@ Oracles: StringSetCollationTests
 Fails: AColumnTypeThatDeclaresACollation_CountsAsTheColumnsCollation (no exception), ACollationSpelledAsPostgreSqlAllows_IsRefusedOnATableColumnAndAJsonElement (the table column)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Infrastructure/StringSetCollation.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Infrastructure/StringSetCollation.cs
-index 4dd37507..432f218b 100644
+index 54209fd1..fd1bbeee 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Infrastructure/StringSetCollation.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Infrastructure/StringSetCollation.cs
-@@ -390,7 +390,7 @@ internal sealed class StringSetCollationConvention : IModelFinalizingConvention
+@@ -395,7 +395,7 @@ internal sealed class StringSetCollationConvention : IModelFinalizingConvention
          foreach (var property in type.GetDeclaredProperties())
          {
              // UseCollation, or a column type that declares one, HasColumnType("text COLLATE \"ci\"") (#905).
 -            if ((property.GetCollation() ?? StringSetCollation.OfStoreType(property.GetColumnType())) is not { } collation)
 +            if (property.GetCollation() is not { } collation)
-                 continue;
- 
-             // A value from this column compared with a string set compares under its collation too, and the query
+             {
+                 // A PostgreSQL enum the model declares, HasPostgresEnum or MapEnum, carries no collation: compared with a
+                 // string set it is cast to text, which takes the database default. Named so, the guard doesn't take its

@@ -3,21 +3,20 @@ Oracles: GuardDispatchConventionTests
 Fails: EveryPassingArm_OfAGuardsKindDispatch_IsWaivedWithAReason, naming ValueSetSqlGuard.Walker.Collatable `_ => false`
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
-index e0ea22a8..2a768973 100644
+index 71e07f79..f2fba8a4 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
-@@ -493,9 +493,11 @@ internal static class ValueSetSqlGuard
+@@ -501,7 +501,12 @@ internal static class ValueSetSqlGuard
+         private static bool Collatable(SqlExpression? expression)
              => expression is not null
-             && (Held(expression) is var held && (held == typeof(string) || held == typeof(string[]))
-              || StringSetCollation.IsStringSet(expression.Type)
--             || expression.TypeMapping?.StoreType is { } store
--                && (store.StartsWith("text", StringComparison.Ordinal) || store.StartsWith("character", StringComparison.Ordinal)
--                 || store.StartsWith("varchar", StringComparison.Ordinal)));
+             && (Held(expression) is var held && (held == typeof(string) || typeof(IEnumerable<string>).IsAssignableFrom(held))
+-             || StringSetCollation.IsStringSet(expression.Type));
++             || StringSetCollation.IsStringSet(expression.Type)
 +             || expression.TypeMapping?.StoreType switch
 +                {
 +                    "text" or "character varying" or "varchar" => true,
 +                    _                                          => false
 +                });
  
-         /// <summary>The property a column maps, <c>Post.Owner</c>, or the column's name where it maps none.</summary>
-         private static string Named(ColumnExpression column)
+         /// <summary>
+         /// The property a column maps, <c>Post.Owner</c>, the property of a JSON document a column definition list reads,
