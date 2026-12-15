@@ -63,7 +63,9 @@ public sealed partial class SqlGuardGridTests
                                         + "its cells are SqlGuardGridLastDay, run here by SqlGuardGridLastDayTests and in the infinity-disabled "
                                         + "project by SqlGuardGridInfinityDisabledTests",
         ["DeleteStatement.Open"]  = "not a guard: the rebuild of Npgsql's DELETE, which every ExecuteDelete cell goes through",
-        ["DeleteStatement.Close"] = "not a guard: the rebuild of Npgsql's DELETE, which every ExecuteDelete cell goes through"
+        ["DeleteStatement.Close"] = "not a guard: the rebuild of Npgsql's DELETE, which every ExecuteDelete cell goes through",
+        ["SpanLength.Check"]      = "rejects a scaled TimeSpan or Duration length, which no float or string value of this grid reaches: "
+                                  + "LengthArithmeticParityTests sweeps it, and StatementGuardParityTests asks it in every statement"
     };
 
     private static readonly string[] Statements = ["SELECT", "ExecuteUpdate", "ExecuteDelete"];

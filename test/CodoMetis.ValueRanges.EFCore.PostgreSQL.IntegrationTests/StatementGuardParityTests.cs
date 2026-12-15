@@ -119,6 +119,9 @@ public sealed class StatementGuardParityTests
         yield return new("MultirangeCount.Expand", "Bands.Count == 2", _ => r => r.Bands.Count == 2);
         yield return new("SetElementSubquery.Expand", "Weights.Values.Any(w => w > Id + @p)", p => r => r.Weights.Values.Any(w => w > r.Id + p));
         yield return new("SetElementSubquery.Expand", "Weights.Values.Count(w => w > 1) == 1", _ => r => r.Weights.Values.Count(w => w > 1) == 1);
+        // A scaled span length is rejected in every statement, as in the SELECT (#967).
+        yield return new("SpanLength.Check", "Stay.Length * (Plain + @p) > 1h", p => r => r.Stay.Length!.Value * (r.Plain + p) > TimeSpan.FromHours(1));
+        yield return new("SpanLength.Check", "Stay.Length / Id > 1h", _ => r => r.Stay.Length!.Value / r.Id > TimeSpan.FromHours(1));
     }
 
     /// <summary>The ordering column of an empty list, <c>_ord</c>, is written as the integer it is for a list with elements.</summary>
@@ -449,6 +452,9 @@ public sealed class StatementGuardParityTests
         public string Owner { get; set; } = "";
 
         public int Note { get; set; }
+
+        /// <summary>An hour on every row: only the rejection of its scaled length is asked.</summary>
+        public DateTimeRange Stay { get; set; } = DateTimeRange.CreateFinite(new DateTime(2026, 1, 1, 9, 0, 0), new DateTime(2026, 1, 1, 10, 0, 0), true, false);
 
         public GuardDoc Doc { get; set; } = new();
     }

@@ -141,6 +141,12 @@ internal sealed class ValueRangesMemberTranslator(
     {
         if (instance is null) return null;
 
+        // A Total* member of a span computed from a length: as memory computes it (#967).
+        if (member is PropertyInfo { DeclaringType: { } spanType }
+         && SpanLength.Reached(instance) is { } span && span.Totals.ClrType == spanType
+         && span.Totals.Find(member.Name) is { } total)
+            return SpanLength.Total(instance, total, returnType, sqlExpressionFactory, typeMappingSource);
+
         if (member is PropertyInfo { Name: nameof(IReadOnlyCollection<>.Count) }
          && CountedSet(instance, member.DeclaringType) is { } setDefinition)
             return RangeSetCount(instance, setDefinition);
@@ -220,7 +226,8 @@ internal sealed class ValueRangesMemberTranslator(
     /// </remarks>
     private SqlExpression TimeLength(SqlExpression isEmpty, SqlExpression lower, SqlExpression upper)
     {
-        var interval = typeMappingSource.FindMapping(typeof(TimeSpan))!;
+        // Marked as a length, so its totals are exact and a scaling is refused (SpanLength, #967).
+        var interval = SpanLength.Marked(typeMappingSource.FindMapping(typeof(TimeSpan))!, SpanTotals.TimeSpan, nameof(TimeRange));
 
         return sqlExpressionFactory.Case(
             [new CaseWhenClause(isEmpty, sqlExpressionFactory.Constant(TimeSpan.Zero, typeof(TimeSpan?), interval))],
@@ -281,6 +288,7 @@ internal sealed class ValueRangesMemberTranslator(
         var range    = sqlExpressionFactory.ApplyTypeMapping(Unwrap(instance), definition.RangeTypeMapping);
         var element  = definition.ElementTypeMapping ?? typeMappingSource.FindMapping(definition.ElementClrType, definition.ElementStoreType)!;
         var interval = typeMappingSource.FindMapping(length.ResultClrType)!;
+        if (length.Totals is { } totals) interval = SpanLength.Marked(interval, totals, definition.RangeClrType.Name);
         var result   = typeof(Nullable<>).MakeGenericType(length.ResultClrType);
         var elementType = typeof(Nullable<>).MakeGenericType(definition.ElementClrType);
 

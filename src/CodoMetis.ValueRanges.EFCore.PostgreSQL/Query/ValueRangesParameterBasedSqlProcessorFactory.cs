@@ -90,6 +90,7 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
         // mapped table stores it, tested if it is computed (#827). It runs first, so no later step meets the placeholder.
         // A value compared with a float length through a widening conversion is typed as the length meets it, so NaN is
         // refused there too (#734).
+        // A query that multiplies or divides a TimeSpan or Duration length is refused before any SQL is written (#967).
         // Npgsql's processor has made a DELETE its own node, which shows a visitor neither its table nor its USING items:
         // every step gets EF Core's node back, and the provider its own after the last one (#849).
         public override Expression Process(Expression queryExpression, ParametersCacheDecorator parametersDecorator)
@@ -100,7 +101,7 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
                             FiniteFloatSql.Setters(
                                 LastDateUpdateRefusal.Check(
                                     FloatLengthWidening.Retype(
-                                        FiniteFloatSql.Columns(DeleteStatement.Open(inner.Process(queryExpression, parametersDecorator)), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource),
+                                        FiniteFloatSql.Columns(SpanLength.Check(DeleteStatement.Open(inner.Process(queryExpression, parametersDecorator))), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource),
                                         Dependencies.TypeMappingSource),
                                     parametersDecorator),
                                 Dependencies.SqlExpressionFactory,

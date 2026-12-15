@@ -96,14 +96,16 @@ public sealed class RangeSplitQuestionTranslationTests
     }
 
     [TestMethod]
-    public void ALengthScaledByANumber_Throws_AsNpgsqlMapsTheNumberAsAnInterval()
+    public void ALengthScaledByANumber_Throws_BeforeAnySqlIsWritten()
     {
-        // docs/efcore.md says so (#771). When npgsql/efcore.pg#4189 is fixed this fails: drop the doc's bullet and this test.
-        var asStep   = Assert.Throws<InvalidCastException>(() => Sql(db => db.Bookings.Where(b => b.OpeningHours.Split(b.OpeningHours.Length!.Value / 2).Any()).Select(b => b.Id)));
-        var inFilter = Assert.Throws<InvalidCastException>(() => Sql(db => db.Bookings.Where(b => b.LocalTime.Length!.Value * 0.5 > TimeSpan.FromHours(1)).Select(b => b.Id)));
+        // docs/efcore.md says so (#771, #967): PostgreSQL scales an interval at the microsecond, so it is refused here,
+        // ahead of Npgsql's InvalidCastException for the constant (npgsql/efcore.pg#4189).
+        var asStep   = Assert.Throws<InvalidOperationException>(() => Sql(db => db.Bookings.Where(b => b.OpeningHours.Split(b.OpeningHours.Length!.Value / 2).Any()).Select(b => b.Id)));
+        var inFilter = Assert.Throws<InvalidOperationException>(() => Sql(db => db.Bookings.Where(b => b.LocalTime.Length!.Value * 0.5 > TimeSpan.FromHours(1)).Select(b => b.Id)));
 
-        StringAssert.Contains(asStep.Message, "'System.Double' to type 'System.TimeSpan'");
-        StringAssert.Contains(inFilter.Message, "'System.Double' to type 'System.TimeSpan'");
+        StringAssert.Contains(asStep.Message, "TimeRange.Length is divided in a query");
+        StringAssert.Contains(inFilter.Message, "DateTimeRange.Length is multiplied in a query");
+        StringAssert.Contains(inFilter.Message, "scale the TimeSpan in memory");
     }
 
     [TestMethod]
