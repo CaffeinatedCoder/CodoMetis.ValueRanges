@@ -262,6 +262,13 @@ public static class NpgsqlValueRangesNodaTimeDbContextOptionsBuilderExtensions
         StoredInfinityPartRewriter.RegisterStoreValue<LocalDateTime>(NodaStoreTemporal.Truncate);
         StoredInfinityPartRewriter.RegisterStoreValue<Instant>(NodaStoreTemporal.Truncate);
 
+        // What a value converter on an operand's column is asked to read (#1012). A YearMonth keeps the first of a month only.
+        ConvertedElement.RegisterSamples(new LocalDate(2026, 1, 1), new LocalDate(2026, 3, 1), new LocalDate(2024, 2, 29));
+        ConvertedElement.RegisterSamples(new LocalDateTime(2026, 1, 1, 1, 2, 3), new LocalDateTime(2026, 7, 1, 13, 30));
+        ConvertedElement.RegisterSamples(Duration.FromHours(1), Duration.FromSeconds(90));
+        ConvertedElement.RegisterSamples(new LocalTime(1, 2, 3), new LocalTime(13, 30));
+        ConvertedElement.RegisterSamples(Instant.FromUtc(2026, 1, 1, 1, 2, 3), Instant.FromUtc(2026, 7, 1, 13, 30));
+
         return optionsBuilder.UseNodaTime().UseValueRanges();
     }
 }

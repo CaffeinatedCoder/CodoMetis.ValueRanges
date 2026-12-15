@@ -582,9 +582,11 @@ internal static class FiniteFloatSql
     /// and its middle type argument read, without naming it in code.
     /// </remarks>
     internal static bool PassesThrough(Microsoft.EntityFrameworkCore.Storage.ValueConversion.ValueConverter? converter, Type stored)
-        => converter?.GetType() is { IsGenericType: true } composed
-        && composed.GetGenericTypeDefinition().FullName == ComposedConverter
-        && composed.GetGenericArguments() is [_, var middle, _] && middle == stored;
+        => IsComposed(converter) && converter!.GetType().GetGenericArguments() is [_, var middle, _] && middle == stored;
+
+    /// <summary>Whether EF Core built <paramref name="converter"/> from a property's converter and its mapping's own.</summary>
+    internal static bool IsComposed(Microsoft.EntityFrameworkCore.Storage.ValueConversion.ValueConverter? converter)
+        => converter?.GetType() is { IsGenericType: true } type && type.GetGenericTypeDefinition().FullName == ComposedConverter;
 
     /// <summary>The converter EF Core builds when it composes a property's converter with its mapping's own.</summary>
     private const string ComposedConverter = "Microsoft.EntityFrameworkCore.Storage.ValueConversion.Internal.CompositeValueConverter`3";

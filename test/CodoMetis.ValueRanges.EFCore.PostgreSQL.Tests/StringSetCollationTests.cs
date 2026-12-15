@@ -497,9 +497,9 @@ public sealed class StringSetCollationTests
         ["UseCollation(\"C\") on a domain", Form.Owner(o => o.HasColumnType("ci_text").UseCollation("C")), false],
         ["UseCollation(\"C\") on a domain, a StringSet<T> element", Form.Key(k => k.HasColumnType("ci_text").UseCollation("C")), false],
         ["a domain with COLLATE \"C\" in its column type", Form.Owner(o => o.HasColumnType("ci_text COLLATE \"C\"")), false],
-        // Not text in the column: the converter writes a number or a date, which carries no collation.
-        ["a string converted to integer", Form.Owner(o => o.HasConversion(v => int.Parse(v), v => v.ToString()).HasColumnType("integer")), false],
-        ["a string converted to date", Form.Owner(o => o.HasConversion(v => DateOnly.Parse(v), v => v.ToString()).HasColumnType("date")), false],
+        // Not text in the column: the converter writes a number or a uuid, which carries no collation.
+        ["a string converted to integer", Form.Owner(o => o.HasConversion<int>().HasColumnType("integer")), false],
+        ["a string converted to uuid", Form.Owner(o => o.HasConversion<Guid>().HasColumnType("uuid")), false],
         // An extension's text type, in whatever schema it was installed.
         ["public.citext", Form.Owner(o => o.HasColumnType("public.citext")), false],
         // Refused, because the model cannot tell it from a domain with a nondeterministic collation (the maintainer's

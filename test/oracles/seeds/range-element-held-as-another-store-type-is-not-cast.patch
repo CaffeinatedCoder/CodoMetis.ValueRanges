@@ -6,7 +6,7 @@ diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethod
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs
 @@ -987,7 +987,7 @@ internal sealed class ValueRangesMethodCallTranslator(
-             sqlExpressionFactory.ApplyTypeMapping(Unwrap(expression), ElementMapping(definition)),
+             sqlExpressionFactory.ApplyTypeMapping(ConvertedElement.Require(Unwrap(expression), ElementMapping(definition)), ElementMapping(definition)),
              definition.ElementStoreType, sqlExpressionFactory, typeMappingSource);
  
 -        return NeedsExplicitCast(mapped, definition) || HeldAsAnotherStoreType(mapped, definition)

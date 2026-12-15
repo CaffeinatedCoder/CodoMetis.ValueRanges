@@ -850,5 +850,14 @@
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests",
     "kind": "claim",
     "against": "the SQL of the reach test a JSON part copy is asked under (#1002), without a database: a parent whose JSON name needs quoting is named as Npgsql names it in its own path, a string literal with only a single quote doubled"
+  },
+  {
+    "class": "ConvertedElementParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "memory over the loaded row, for an element operand whose column has a value converter (#1012): range, range set and value set operations, Clamp, a factory, a calendar year and the steps of Values and Split, the column bare and in any place of an expression (either operand of a sum or ??, an arm of a condition, a function, a cast, a subquery, a JSON property), under two sessions × converters that keep the value (EF Core's own, to UTC, rounded, lower-cased, a wrapper's and YearMonth's to the stored primitive), which answer as memory does, and converters that change it (cents, times 10, reversed text, a date as MM/dd/yyyy), which are refused naming the column, also in ExecuteUpdate and ExecuteDelete",
+    "needs": [
+      "docker"
+    ]
   }
 ]

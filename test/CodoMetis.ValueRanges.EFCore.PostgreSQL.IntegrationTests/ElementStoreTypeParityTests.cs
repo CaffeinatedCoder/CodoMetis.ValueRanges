@@ -105,6 +105,8 @@ public sealed class ElementStoreTypeParityTests
                     differences.Add($"{label}: {name}: answered [{string.Join(",", answered)}], where it must fail as before");
                 }
                 catch (PostgresException error) when (error.SqlState == PostgresErrorCodes.UndefinedFunction) { }
+                // Text a converter of the consumer's own writes is refused before it reaches the server (#1012).
+                catch (InvalidOperationException error) when (error.Message.Contains("is stored through a value converter", StringComparison.Ordinal)) { }
             }
 
             foreach (var (name, update, check) in new (string, Func<Task<int>>, Func<ElementRow, ElementRow, string?>)[]
