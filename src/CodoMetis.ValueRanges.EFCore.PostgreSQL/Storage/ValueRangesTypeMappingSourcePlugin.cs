@@ -22,8 +22,19 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Storage;
 /// of a diff: the Down of every <c>migrations add</c> after the first (#561). The built-in store types
 /// stay the provider's.
 /// </remarks>
-public sealed class ValueRangesTypeMappingSourcePlugin(INpgsqlSingletonOptions npgsqlOptions) : IRelationalTypeMappingSourcePlugin
+public sealed class ValueRangesTypeMappingSourcePlugin : IRelationalTypeMappingSourcePlugin
 {
+    private readonly INpgsqlSingletonOptions? _npgsqlOptions;
+
+    /// <summary>Creates the plugin without the provider's options: it then never steps aside for a <c>MapRange</c> call.</summary>
+    public ValueRangesTypeMappingSourcePlugin()
+    {
+    }
+
+    /// <summary>Creates the plugin the way EF Core's service provider does, knowing the consumer's <c>MapRange</c> calls.</summary>
+    /// <param name="npgsqlOptions">The provider's singleton options.</param>
+    public ValueRangesTypeMappingSourcePlugin(INpgsqlSingletonOptions npgsqlOptions) => _npgsqlOptions = npgsqlOptions;
+
     // The range and multirange types PostgreSQL ships, which Npgsql maps with NpgsqlRange<T> itself.
     private static readonly FrozenSet<string> ProviderStoreTypes = new[]
     {
@@ -83,5 +94,5 @@ public sealed class ValueRangesTypeMappingSourcePlugin(INpgsqlSingletonOptions n
     }
 
     private bool StepsAside(Type elementType)
-        => npgsqlOptions.UserRangeDefinitions.Any(user => user.SubtypeClrType == elementType);
+        => _npgsqlOptions?.UserRangeDefinitions.Any(user => user.SubtypeClrType == elementType) == true;
 }
