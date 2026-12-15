@@ -111,10 +111,17 @@ internal static class FiniteFloatSql
     /// holds what a mapped table stores, and by the column tested as a computed operand is everywhere else.
     /// </summary>
     public static Expression Columns(Expression expression, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
+        => new ColumnDecider(TablesOf(expression), sql, typeMappingSource).Visit(expression);
+
+    /// <summary>
+    /// The row sources of the command <paramref name="expression"/> by alias, the target of an <c>UPDATE</c> or a
+    /// <c>DELETE</c> included, so a column of a derived table can be followed to what it projects.
+    /// </summary>
+    internal static Dictionary<string, List<TableExpressionBase>> TablesOf(Expression expression)
     {
         var tables = new Tables();
         tables.Visit(expression);
-        return new ColumnDecider(tables.ByAlias, sql, typeMappingSource).Visit(expression);
+        return tables.ByAlias;
     }
 
     /// <summary>The row sources of a command by alias, which EF Core keeps unique over the whole command.</summary>
@@ -305,8 +312,9 @@ internal static class FiniteFloatSql
     {
         if (expression is not UpdateExpression update) return expression;
 
+        var tables  = TablesOf(update);
         var setters = update.ColumnValueSetters
-                            .Select(setter => setter.Value is { } value && (SqlExpression)new Serialized(setter.Column, sql, typeMappingSource).Visit(value) is var visited
+                            .Select(setter => setter.Value is { } value && (SqlExpression)new Serialized(setter.Column, tables, sql, typeMappingSource).Visit(value) is var visited
                                                   ? setter with { Value = JsonDocumentCopy.Whole(setter.Column, visited, (document, overwritten) => Documented(setter.Column, [], document, sql, typeMappingSource, overwritten))
                                                                        ?? Written(visited, sql, typeMappingSource) }
                                                   : setter)
@@ -321,7 +329,9 @@ internal static class FiniteFloatSql
     /// setter as <c>jsonb_set</c>, <c>jsonb_set_lax</c> or with <c>COALESCE(…, 'null'::jsonb)</c> around the value,
     /// by its version and the server version set; <c>to_jsonb</c> is in each of them.
     /// </summary>
-    private sealed class Serialized(ColumnExpression target, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource) : ExpressionVisitor
+    private sealed class Serialized(
+        ColumnExpression target, IReadOnlyDictionary<string, List<TableExpressionBase>> tables, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
+        : ExpressionVisitor
     {
         protected override Expression VisitExtension(Expression node)
             => node switch
@@ -329,7 +339,7 @@ internal static class FiniteFloatSql
                 SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var value] } function
                     when Written(value, sql, typeMappingSource) is var tested && !ReferenceEquals(tested, value)
                     => function.Update(function.Instance, [tested]),
-                JsonScalarExpression element when Copied(element, sql, typeMappingSource) is { } tested => tested,
+                JsonScalarExpression element when Copied(element, tables, sql, typeMappingSource) is { } tested => tested,
                 _ => Part(node, base.VisitExtension(node))
             };
 
@@ -460,13 +470,14 @@ internal static class FiniteFloatSql
     /// property and of the document around it refuse the same texts with the same message. The element is written as
     /// it is when it passes.
     /// </summary>
-    private static SqlExpression? Copied(JsonScalarExpression element, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
+    private static SqlExpression? Copied(
+        JsonScalarExpression element, IReadOnlyDictionary<string, List<TableExpressionBase>> tables, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
     {
         // A property whose value converter writes text of its own holds no float range there, so it is copied as it is,
         // as a whole-document copy leaves it (#1005).
         if (element.TypeMapping?.StoreType is not ("jsonb" or "json")
          || StoreTypeOf(element.Type, typeMappingSource) is not { } storeType
-         || JsonDocumentCopy.HeldAsText(element))
+         || JsonDocumentCopy.HeldAsText(element, tables))
             return null;
 
         var text    = typeMappingSource.FindMapping(typeof(string), "text")!;

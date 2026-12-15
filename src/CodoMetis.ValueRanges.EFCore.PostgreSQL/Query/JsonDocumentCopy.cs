@@ -167,27 +167,94 @@ internal static class JsonDocumentCopy
     /// Whether the property a copy of one JSON property reads, <c>o."Doc" -&gt; 'Conv'</c>, has a mapping whose value
     /// converter writes text of its own: the document holds that text and no range, range set or set literal the guards
     /// could read, as a whole-document copy decides by <see cref="WrittenAs"/> (#1005). The property is found through the
-    /// model of the source's JSON column; where the column carries none, as a derived table's, it is not known, and the
-    /// element is tested as before. A property without a converter, and one converted to anything but text, is tested.
+    /// model of the table column the source's JSON column reads (<see cref="Stored"/>), on every path, and must be
+    /// converted to text on each. Where one path is not known, the element is tested as before. A property without a
+    /// converter, and one converted to anything but text, is tested.
     /// </summary>
-    internal static bool HeldAsText(JsonScalarExpression element)
-        => PropertyAt(element) is { } property
-        && property.FindTypeMapping() is RelationalTypeMapping { Converter: { } converter }
-        && (Nullable.GetUnderlyingType(converter.ProviderClrType) ?? converter.ProviderClrType) == typeof(string);
+    internal static bool HeldAsText(JsonScalarExpression element, IReadOnlyDictionary<string, List<TableExpressionBase>> tables)
+        => element.Json is ColumnExpression column
+        && element.Path.Count > 0
+        && Stored(column, tables, []) is { Count: > 0 } stored
+        && stored.All(source => PropertyAt(source, element.Path) is { } property
+                             && property.FindTypeMapping() is RelationalTypeMapping { Converter: { } converter }
+                             && (Nullable.GetUnderlyingType(converter.ProviderClrType) ?? converter.ProviderClrType) == typeof(string));
 
-    /// <summary>The property of the source's model that <paramref name="element"/> reads, by its JSON path.</summary>
-    private static IProperty? PropertyAt(JsonScalarExpression element)
+    /// <summary>
+    /// The table columns <paramref name="column"/> holds on every path; <see langword="null"/> where one path is not
+    /// known, which the caller takes for "not held as text" and tests.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A column of a table carries its model (<see cref="ColumnExpression.Column"/>). A column of a derived table does
+    /// not: EF Core 10 copies from a filtered, limited or distinct other side of a join as <c>l1.c -&gt; 'Conv'</c> over
+    /// <c>(SELECT l0."Doc" AS c FROM … AS l0 WHERE …) AS l1</c> (#1005). It is followed through the command's row
+    /// sources by its table alias (<paramref name="tables"/>, which EF Core keeps unique over the command) to the
+    /// projection of that alias's <c>SELECT</c> with the column's name, and on from there, through both arms of a set
+    /// operation. A projection that is not a bare column (<see cref="Bare"/>), a source of any other kind, and an alias
+    /// the command does not show end the walk with <see langword="null"/>: such a column is tested, never passed.
+    /// </para>
+    /// <para>
+    /// A column already being followed adds nothing, as in <c>FiniteFloatSql</c>'s <c>Stored</c>: the other paths are
+    /// still asked, and an empty result is not known either.
+    /// </para>
+    /// </remarks>
+    private static List<ColumnExpression>? Stored(
+        ColumnExpression column, IReadOnlyDictionary<string, List<TableExpressionBase>> tables, HashSet<(string, string)> seen)
     {
-        if (element.Json is not ColumnExpression { Column: { } container } column || element.Path.Count == 0) return null;
+        if (column.Column is not null) return [column];
+        if (!seen.Add((column.TableAlias, column.Name))) return [];
+        if (!tables.TryGetValue(column.TableAlias, out var sources) || sources.Count == 0) return null;
+
+        var found = new List<ColumnExpression>();
+        foreach (var source in sources)
+        {
+            IReadOnlyList<SelectExpression>? selects = source switch
+            {
+                SelectExpression select     => [select],
+                SetOperationBase operation  => [operation.Source1, operation.Source2],
+                _                           => null
+            };
+            if (selects is null) return null;
+
+            foreach (var select in selects)
+            {
+                if (Bare(select.Projection.FirstOrDefault(projection => projection.Alias == column.Name)?.Expression) is not { } projected
+                 || Stored(projected, tables, seen) is not { } inner)
+                    return null;
+                found.AddRange(inner);
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>
+    /// The column a projection passes on as it is: a bare column, or the whole JSON column, which EF Core 10 projects as a
+    /// <see cref="JsonScalarExpression"/> with no path. <see langword="null"/> for anything else, a part of a document
+    /// included.
+    /// </summary>
+    private static ColumnExpression? Bare(SqlExpression? projected)
+        => projected switch
+        {
+            ColumnExpression column                                    => column,
+            JsonScalarExpression { Json: ColumnExpression json, Path.Count: 0 } => json,
+            _                                                          => null
+        };
+
+    /// <summary>The property of the model of the table column <paramref name="stored"/> at <paramref name="path"/>.</summary>
+    private static IProperty? PropertyAt(ColumnExpression stored, IReadOnlyList<PathSegment> path)
+    {
+        // The container is matched by the table column's own name, not by the expression's alias (#1005, as #1007 on main).
+        if (stored.Column is not { } container || path.Count == 0) return null;
 
         var type = container.Table.ComplexTypeMappings
                             .Select(mapping => mapping.TypeBase)
                             .OfType<IComplexType>()
-                            .FirstOrDefault(complex => complex.ComplexProperty.DeclaringType is IEntityType && complex.GetContainerColumnName() == column.Name);
+                            .FirstOrDefault(complex => complex.ComplexProperty.DeclaringType is IEntityType && complex.GetContainerColumnName() == container.Name);
         if (type is null) return null;
 
         var collection = type.ComplexProperty.IsCollection;
-        foreach (var segment in element.Path.Take(element.Path.Count - 1))
+        foreach (var segment in path.Take(path.Count - 1))
         {
             if (segment.PropertyName is not { } key)
             {
@@ -200,7 +267,7 @@ internal static class JsonDocumentCopy
             collection = next.IsCollection;
         }
 
-        return collection || element.Path[^1].PropertyName is not { } name
+        return collection || path[^1].PropertyName is not { } name
             ? null
             : type.GetProperties().FirstOrDefault(property => (property.GetJsonPropertyName() ?? property.Name) == name);
     }

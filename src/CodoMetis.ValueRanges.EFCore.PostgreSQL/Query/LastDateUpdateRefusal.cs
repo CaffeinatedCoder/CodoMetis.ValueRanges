@@ -85,8 +85,9 @@ internal static class LastDateUpdateRefusal
                 written.Visit(setter.Value);
         }
 
+        var tables  = FiniteFloatSql.TablesOf(update);
         var setters = update.ColumnValueSetters
-                            .Select(setter => setter.Value is { } value && (SqlExpression)new Serialized(setter.Column).Visit(value) is var visited
+                            .Select(setter => setter.Value is { } value && (SqlExpression)new Serialized(setter.Column, tables).Visit(value) is var visited
                                                   ? setter with { Value = JsonDocumentCopy.Whole(setter.Column, visited, (document, overwritten) => Documented(setter.Column, [], document, overwritten)) ?? Tested(visited) }
                                                   : setter)
                             .ToList();
@@ -195,14 +196,14 @@ internal static class LastDateUpdateRefusal
     }
 
     /// <summary>Tests the range a setter serializes into a JSON document, <c>to_jsonb(range)</c>, as one written to a column.</summary>
-    private sealed class Serialized(ColumnExpression target) : ExpressionVisitor
+    private sealed class Serialized(ColumnExpression target, IReadOnlyDictionary<string, List<TableExpressionBase>> tables) : ExpressionVisitor
     {
         protected override Expression VisitExtension(Expression node)
             => node switch
             {
                 SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var range] } function when Tested(range) is var tested && !ReferenceEquals(tested, range)
                     => function.Update(function.Instance, [tested]),
-                JsonScalarExpression element when Copied(element) is { } tested => tested,
+                JsonScalarExpression element when Copied(element, tables) is { } tested => tested,
                 _ => Part(node, base.VisitExtension(node))
             };
 
@@ -258,13 +259,13 @@ internal static class LastDateUpdateRefusal
     /// which loads, was refused. Only PostgreSQL's <c>to_jsonb</c> writes a five-digit year into a document, and for a
     /// month type an exclusive <c>infinity)</c>; only text that holds one is cast and tested as a column.
     /// </remarks>
-    private static SqlExpression? Copied(JsonScalarExpression element)
+    private static SqlExpression? Copied(JsonScalarExpression element, IReadOnlyDictionary<string, List<TableExpressionBase>> tables)
     {
         // A property whose value converter writes text of its own holds no date range there, so it is copied as it is,
         // as a whole-document copy leaves it (#1005).
         if (element.TypeMapping?.StoreType is not ("jsonb" or "json")
          || !RangeTypeRegistry.TryGetByClrType(element.Type, out var definition, out var isSet)
-         || JsonDocumentCopy.HeldAsText(element))
+         || JsonDocumentCopy.HeldAsText(element, tables))
             return null;
 
         var mapping = isSet ? definition.RangeSetTypeMapping : definition.RangeTypeMapping;
