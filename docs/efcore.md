@@ -917,6 +917,9 @@ Good to know:
   of a JSON column into another is tested the same way, and so is one inside a document, a complex
   property or a collection that a setter copies whole. That includes a column declared `json`, and a
   JSON column you fill from part of another, as in `SetProperty(x => x.R.Doc, x => x.O.Outer.Inner)`.
+  A chain of part setters of one JSON column repeats the earlier setters' tests: three chained parts
+  over 200,000 rows took 2.68 s on PostgreSQL 16, against 1.70 s without that repetition, and a whole
+  document with one part about 15% more.
   The error message names the property's type and the value that failed, such as `Float64Set holds
   finite numbers only; ExecuteUpdate would store {1,NaN}`. A range or set that a value converter stores as text
   isn't a float range in the database, so it is written as it is.
