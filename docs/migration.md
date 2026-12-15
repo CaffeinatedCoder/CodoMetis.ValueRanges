@@ -917,6 +917,9 @@ Some queries return different rows, and the compiler can't show you where, so ch
   The value's column or `EF.Functions.Collate` gave the comparison its collation, so `Contains(g.Owner)`
   matched `{A}` for `"a"` on a case-insensitive `Owner`
   ([details](#check-string-set-columns-with-a-collation)).
+- **EF Core: a string set compared with a value of a domain over text throws.** Any domain, also one
+  with no collation of its own, since the model can't see a domain's collation. Give the column
+  `UseCollation("C")` to make it run ([details](#check-string-set-columns-with-a-collation)).
 - **EF Core: a date bound at an exclusive infinity reads in a query as the row loads.** On
   `[2026-01-01,infinity)`, `UpperBound()` returned 9999-12-31 in a query and 9999-12-30 in memory
   ([details](#check-date-bounds-at-an-exclusive-infinity-in-queries)).
@@ -1708,6 +1711,26 @@ record which kind your function is, so every such comparison throws.
   use a GIN index on it for that comparison.
 - **Or load the function's values first.** A value your code passes in has no collation, and the
   comparison can use the index.
+
+A column whose type is a domain over text, `HasColumnType("ci_text")`, takes the domain's collation,
+and your model doesn't show it. With `CREATE DOMAIN ci_text AS text COLLATE case_insensitive`, `Owner`
+of that type holding `"ALICE"` and `Members` holding `{alice}`:
+
+| Query | Memory | 11.0.0-preview.5 | 11.0.0 |
+|---|---|---|---|
+| `Where(g => g.Members.Contains(g.Owner))` | no match | matched | throws |
+| `ExecuteUpdate(… g => g.Members.Remove(g.Owner))` | — | stored `{}` | throws |
+
+From 11.0.0 the comparison throws `InvalidOperationException`, naming the property and the column type.
+It throws for every domain over text, also one with no collation of its own or a byte-order one, such
+as `CREATE DOMAIN email AS text`. That one answered as memory does, but the model can't tell it from
+the first. A `StringSet<TElement>` element stored as text in such a column throws too, and so does a
+PostgreSQL enum type mapped to a string, whose name the model can't tell from a domain's.
+
+- **Give the column a collation that compares bytes in your model.** `UseCollation("C")` on the
+  property, or `HasColumnType("email COLLATE \"C\"")`. Either one also sets the column's collation in
+  the table, so it compares as memory does.
+- **Or collate the value in the query.** `g.Members.Contains(EF.Functions.Collate(g.Owner, "C"))`.
 
 ### Check date bounds at an exclusive infinity in queries
 
