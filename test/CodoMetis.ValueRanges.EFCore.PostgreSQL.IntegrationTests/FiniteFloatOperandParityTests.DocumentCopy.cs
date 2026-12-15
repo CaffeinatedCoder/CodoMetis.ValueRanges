@@ -594,9 +594,9 @@ public sealed partial class FiniteFloatOperandParityTests
         // model on its columns, so the guard follows each to the table column it projects. EF Core 10 translates no
         // ExecuteUpdate whose other side is a Concat or Union of rows, a GroupBy, a LeftJoin or a SelectMany, so a set
         // operation is reached through the property projected in a scalar subquery; Distinct does not run over these rows,
-        // whose JDoc is json, which has no equality operator (42883). A Float64Set from a scalar subquery is left out: the
-        // value set guard refuses to_jsonb of a value set inside a JSON column by its CLR type, converter or not, as 10.7.0
-        // did.
+        // whose JDoc is json, which has no equality operator (42883). A Float64Set from a scalar subquery is the
+        // converter's text there, which to_jsonb writes as a JSON string: the value set guard no longer refuses it by its
+        // CLR type (#1025).
         var rows = fixture.Rows;
         var converted = new (string Form, Func<string, Task<int>> Copy)[]
         {
@@ -611,7 +611,6 @@ public sealed partial class FiniteFloatOperandParityTests
         foreach (var (form, copy) in converted)
         foreach (var (key, type) in new[] { ("Conv", "a Float64Range"), ("ConvBands", "a range set"), ("ConvSet", "a Float64Set") })
         {
-            if (key == "ConvSet" && form.StartsWith("from a", StringComparison.Ordinal)) continue;
             var name = $"Doc.{key} = other.Doc.{key} {form}, {type} converted to text";
             statements++;
             await fixture.Restore();

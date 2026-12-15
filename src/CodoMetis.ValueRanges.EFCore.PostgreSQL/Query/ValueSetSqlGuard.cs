@@ -538,17 +538,17 @@ internal static class ValueSetSqlGuard
                 // in r => r.Id > 0 ? null : r.Doc.Period (#774, the port of #732), or read from a nullable column or a
                 // subquery that may find no row (#787). Npgsql EF 10.0.3 and later store it through jsonb_set_lax or a
                 // COALESCE to 'null'::jsonb. On a nullable property that is the update asked for; on one that is not
-                // nullable the row would no longer load. A NULL constant never gets that far (42804), and a value set is
-                // refused below in any case.
+                // nullable the row would no longer load. A NULL constant never gets that far (42804). So does a value set a
+                // converter writes as text (#1025); a value set written as its array is refused below in any case.
                 case SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var serialized] }
                     when Unwrap(serialized) is var maybe and not SqlConstantExpression
-                      && !IsSet(maybe) && RangeTypeRegistry.TryGetByClrType(maybe.Type, out _, out _) && MayBeNull(maybe, []):
+                      && !WritesSetArray(maybe) && (IsSet(maybe) || RangeTypeRegistry.TryGetByClrType(maybe.Type, out _, out _)) && MayBeNull(maybe, []):
                     if (TargetIsNullable(column, segments) is not true) throw Refusal.MayBeNullIntoRequired(column.Name, path);
                     break;
 
                 // A null value set — a constant or a null parameter, which the provider's processing has
                 // inlined as NULL by now — gets its own message: it is refused, but not for the JSON array.
-                case SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var serialized] } when IsSet(Unwrap(serialized)):
+                case SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var serialized] } when WritesSetArray(Unwrap(serialized)):
                     throw Unwrap(serialized) is SqlConstantExpression { Value: null }
                         ? Refusal.NullJsonSetter(column.Name, path)
                         : Refusal.JsonSetter(column.Name, path);
@@ -708,6 +708,23 @@ internal static class ValueSetSqlGuard
                     return ChildCollector.Of(value).OfType<SqlExpression>().Any(operand => MayBeNull(operand, known));
             }
         }
+
+        /// <summary>
+        /// Whether <paramref name="value"/> is a value set its mapping writes as the set's PostgreSQL array, which
+        /// <c>to_jsonb</c> turns into a JSON array where the document holds the set's literal string: one whose mapping
+        /// writes a set's literal (<see cref="JsonDocumentCopy.WrittenAs(RelationalTypeMapping, Type)"/>), the set's own
+        /// or the library's mapping a converter of the consumer's goes through, whatever its CLR type; and any value of
+        /// a set type, unless its mapping's value converter writes text (#1025). Only that is a positive pass: the
+        /// document then holds the converter's text, which <c>to_jsonb</c> writes as a JSON string. A set with no
+        /// mapping, or one of a class nobody has listed, is refused as before.
+        /// </summary>
+        private static bool WritesSetArray(SqlExpression value)
+            => value.TypeMapping is { } mapping && JsonDocumentCopy.WrittenAs(mapping, value.Type) is { } written && SetTypeRegistry.TryGetByClrType(written, out _)
+            || IsSet(value) && !WritesText(value.TypeMapping);
+
+        /// <summary>Whether <paramref name="mapping"/> has a value converter that writes text.</summary>
+        private static bool WritesText(RelationalTypeMapping? mapping)
+            => mapping?.Converter is { } converter && (Nullable.GetUnderlyingType(converter.ProviderClrType) ?? converter.ProviderClrType) == typeof(string);
 
         private static SqlExpression Unwrap(SqlExpression expression)
             => expression is SqlUnaryExpression { OperatorType: ExpressionType.Convert } convert ? Unwrap(convert.Operand) : expression;

@@ -496,6 +496,20 @@
     ]
   },
   {
+    "id": "E26-executeupdate-set-in-json-refused-unless-converted",
+    "source": "docs/efcore.md#put-a-range-or-set-inside-a-json-column",
+    "quote": "A value set a value converter stores as text of its own runs: `to_jsonb` writes the converter's text, which is what the document holds",
+    "claim": "ExecuteUpdate setting a value set property inside a JSON document whose value converter writes text is not refused, from a parameter or a scalar subquery, and the row then holds the source's text and loads; the plain value set beside it stays refused (#1025).",
+    "oracle": "exception",
+    "surfaces": [
+      "*Set.From"
+    ],
+    "heldBy": [
+      "ExecuteUpdateGuardTests",
+      "FiniteFloatOperandParityTests"
+    ]
+  },
+  {
     "id": "E27-executeupdate-maybe-null-is-refused",
     "source": "docs/efcore.md#put-a-range-or-set-inside-a-json-column",
     "quote": "A value that can be `null` on some row is refused the same way: a nullable column, a nullable property of a document, a property inside a nullable part of one, or a subquery that may find no row. Give it a fallback, as in `r => r.MaybePeriod ?? DateRange.Empty`",

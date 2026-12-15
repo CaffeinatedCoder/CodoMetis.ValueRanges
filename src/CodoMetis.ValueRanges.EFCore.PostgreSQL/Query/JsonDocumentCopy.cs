@@ -23,7 +23,7 @@ internal static class JsonDocumentCopy
 {
     /// <summary>
     /// The JSON paths, from a copied value, of every property inside it whose mapping writes the literal of a type
-    /// <paramref name="wanted"/> accepts (<see cref="WrittenAs"/>), with that type, through nested complex properties
+    /// <paramref name="wanted"/> accepts (<see cref="WrittenAs(IProperty)"/>), with that type, through nested complex properties
     /// and complex collections. The value is what a setter writes at
     /// <paramref name="keys"/> of the JSON column <paramref name="target"/>: the whole column for no keys
     /// (<c>r.Doc = o.Doc</c>), or the part <c>jsonb_set</c> replaces (<c>r.Doc.Items = o.Doc.Items</c>). The target
@@ -151,10 +151,16 @@ internal static class JsonDocumentCopy
     /// does not say what the document holds, its mapping does.
     /// </summary>
     internal static Type? WrittenAs(IProperty property)
-    {
-        if (property.FindTypeMapping() is not RelationalTypeMapping mapping) return null;
+        => property.FindTypeMapping() is RelationalTypeMapping mapping ? WrittenAs(mapping, property.ClrType) : null;
 
-        var type = Nullable.GetUnderlyingType(property.ClrType) ?? property.ClrType;
+    /// <summary>
+    /// The range, range set or set type whose literal <paramref name="mapping"/> writes for a value of
+    /// <paramref name="clrType"/>, as <see cref="WrittenAs(IProperty)"/> decides it for a property: a setter's value
+    /// carries the mapping of the property it was read from or is written to (#1025).
+    /// </summary>
+    internal static Type? WrittenAs(RelationalTypeMapping mapping, Type clrType)
+    {
+        var type = Nullable.GetUnderlyingType(clrType) ?? clrType;
         var own  = Internal.RangeTypeRegistry.TryGetByClrType(type, out var ranges, out var isSet) ? (isSet ? ranges.RangeSetTypeMapping : ranges.RangeTypeMapping)
                  : Internal.SetTypeRegistry.TryGetByClrType(type, out var sets) ? sets.SetTypeMapping
                  : null;
@@ -166,7 +172,7 @@ internal static class JsonDocumentCopy
     /// <summary>
     /// Whether the property a copy of one JSON property reads, <c>o."Doc" -&gt; 'Conv'</c>, has a mapping whose value
     /// converter writes text of its own: the document holds that text and no range, range set or set literal the guards
-    /// could read, as a whole-document copy decides by <see cref="WrittenAs"/> (#1005). The property is found through the
+    /// could read, as a whole-document copy decides by <see cref="WrittenAs(IProperty)"/> (#1005). The property is found through the
     /// model of the table column the source's JSON column reads (<see cref="Stored"/>), on every path, and must be
     /// converted to text on each. Where one path is not known, the element is tested as before. A property without a
     /// converter, and one converted to anything but text, is tested.
