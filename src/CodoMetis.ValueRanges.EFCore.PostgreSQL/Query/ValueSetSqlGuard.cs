@@ -587,15 +587,16 @@ internal static class ValueSetSqlGuard
 
                 // A range or range set that is NULL on some row writes JSON null there: behind a CASE that can give NULL, as
                 // in r => r.Id > 0 ? null : r.Doc.Period (#732), or read from a nullable column or a subquery that may
-                // find no row (#787). A value set is refused below in any case.
+                // find no row (#787). So does a value set a converter writes as text (#1025). A value set written as its
+                // array is refused below in any case.
                 case SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var serialized] }
                     when Unwrap(serialized) is var maybe and not SqlConstantExpression
-                      && !IsSet(maybe) && RangeTypeRegistry.TryGetByClrType(maybe.Type, out _, out _) && MayBeNull(maybe, []):
+                      && !WritesSetArray(maybe) && (IsSet(maybe) || RangeTypeRegistry.TryGetByClrType(maybe.Type, out _, out _)) && MayBeNull(maybe, []):
                     if (TargetIsNullable(column, segments) is not true) throw Refusal.MayBeNullIntoRequired(column.Name, path);
                     break;
 
-                // Any other value set is the JSON array the document can't hold.
-                case SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var serialized] } when IsSet(Unwrap(serialized)):
+                // Any other value set written as its array is the JSON array the document can't hold.
+                case SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var serialized] } when WritesSetArray(Unwrap(serialized)):
                     throw Refusal.JsonSetter(column.Name, path);
 
                 default:
@@ -742,6 +743,19 @@ internal static class ValueSetSqlGuard
                     return ChildCollector.Of(value).OfType<SqlExpression>().Any(operand => MayBeNull(operand, known));
             }
         }
+
+        /// <summary>
+        /// Whether <paramref name="value"/> is a value set its mapping writes as the set's PostgreSQL array, which
+        /// <c>to_jsonb</c> turns into a JSON array where the document holds the set's literal string: the set's own
+        /// mapping, or the library's mapping a converter of the consumer's goes through (<see cref="JsonDocumentCopy.WrittenAs(RelationalTypeMapping, Type)"/>).
+        /// A set a value converter writes as text of its own is not one: the document holds that text, which
+        /// <c>to_jsonb</c> writes as a JSON string (#1025). A value without a mapping is decided by its CLR type, so a
+        /// set is refused.
+        /// </summary>
+        private static bool WritesSetArray(SqlExpression value)
+            => value.TypeMapping is { } mapping
+                   ? JsonDocumentCopy.WrittenAs(mapping, value.Type) is { } written && SetTypeRegistry.TryGetByClrType(written, out _)
+                   : IsSet(value);
 
         private static SqlExpression Unwrap(SqlExpression expression)
             => expression is SqlUnaryExpression { OperatorType: ExpressionType.Convert } convert ? Unwrap(convert.Operand) : expression;
