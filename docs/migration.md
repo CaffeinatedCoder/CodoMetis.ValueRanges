@@ -2034,7 +2034,7 @@ The database sees what the column stores. With money kept in cents,
 | `Where(r => r.Prices.Contains(r.Amount))` | matches | no match | throws `InvalidOperationException` |
 | `Where(r => r.Levels.Contains(r.Level))`, an `int` stored times 10 | matches | no match | throws `InvalidOperationException` |
 
-The message names the column. Load the rows and ask the question in memory, or store the column
+The message names the column; from `ExecuteUpdate` it is the inner exception's. Load the rows and ask the question in memory, or store the column
 without the converter.
 
 These converters still work:

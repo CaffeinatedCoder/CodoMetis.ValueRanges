@@ -5,7 +5,7 @@ namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests;
 /// <summary>
 /// A computed float operand is tested by what its mapping holds: a number as it is, text cast first (#850). One that
 /// holds neither was returned untested (#871); PostgreSQL's range operators take no coercion, so it failed on the
-/// server with 42883 (#881). It is refused when the query is translated, naming its store type.
+/// server with 42883 (#881). It is refused when the query is translated, naming its column and what the converter writes (#1012).
 /// </summary>
 [TestClass]
 public sealed class FiniteFloatOperandKindTests
@@ -22,7 +22,8 @@ public sealed class FiniteFloatOperandKindTests
                  })
         {
             var e = Assert.ThrowsExactly<InvalidOperationException>(() => query().ToQueryString(), what);
-            StringAssert.Contains(e.Message, "held as 'bytea'", what);
+            // Since #1012 the converter is asked first, and its message names the column and what it writes.
+            StringAssert.Contains(e.Message, "The column 'Raw' is stored through a value converter", what);
             StringAssert.Contains(e.Message, "Byte[]", what);
         }
 

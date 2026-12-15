@@ -256,8 +256,10 @@ public abstract class SqlGuardGridLastDay
     /// </summary>
     private static readonly (System.Text.RegularExpressions.Regex Line, string Reason)[] CannotWrite =
     [
-        (new(@"\| PostgreSQL 42883: (operator does not exist: date <= text|function daterange\(text, unknown, unknown\) does not exist) \| over (LastText|LocalLastText) "),
+        (new(@"\| PostgreSQL 42883: (operator does not exist: date <= text|function daterange\(text, unknown, unknown\) does not exist) \| over LastText "),
          "a date held as text is not cast into a date element on purpose (#893): text reads by DateStyle, so a date range factory or the last-day check over it fails with 42883; the guide does not say so yet (#922)"),
+        (new(@"\| InvalidOperationException: The following 'ExecuteUpdate' or 'ExecuteDelete' expression could not be translated.*\| over LocalLastText "),
+         "a LocalDate written as text by a converter of the consumer's own is refused as a range's bound in translation, before any guard (#1012)"),
         (new(@"^\(control: no guard\) \| Copied = v \| .*\| PostgreSQL 42804: column ""Copied"" is of type date but expression is of type text \| over LastText "),
          "EF Core writes a value converted to text into a date column as text: the control shows it, no guard is involved"),
         (new(@"^LastDateUpdateRefusal\.Check \| (Months|MonthsBlocked) = .*\| InvalidOperationException: The following 'ExecuteUpdate' or 'ExecuteDelete' expression could not be translated.*\| over Month "),
@@ -637,7 +639,7 @@ public abstract class SqlGuardGridLastDay
             rows.ToTable("DayRows");
             rows.Property(r => r.Id).ValueGeneratedNever();
             rows.ComplexProperty(r => r.Doc, doc => doc.ToJson());
-            rows.Property(r => r.LastText).HasConversion(v => v.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), v => DateOnly.ParseExact(v, "yyyy-MM-dd", CultureInfo.InvariantCulture));
+            rows.Property(r => r.LastText).HasConversion<string>().HasColumnType("text");
             rows.Property(r => r.LocalLastText).HasConversion(
                 v => v.ToString("uuuu-MM-dd", CultureInfo.InvariantCulture),
                 v => LocalDate.FromDateOnly(DateOnly.ParseExact(v, "yyyy-MM-dd", CultureInfo.InvariantCulture)));

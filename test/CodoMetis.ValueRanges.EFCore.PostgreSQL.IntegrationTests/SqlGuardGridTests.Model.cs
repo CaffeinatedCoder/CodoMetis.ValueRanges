@@ -291,6 +291,11 @@ public sealed partial class SqlGuardGridTests
         public override int GetHashCode() => Values.Length;
     }
 
+    private sealed class UnhintedCast<T> : CastingConverter<T, decimal>
+    {
+        public override ConverterMappingHints? MappingHints => null;
+    }
+
     internal sealed class GridContext(string connectionString) : DbContext
     {
         public DbSet<GridRow> Rows => Set<GridRow>();
@@ -381,13 +386,13 @@ public sealed partial class SqlGuardGridTests
         private static void Values<T>(EntityTypeBuilder<T> entity) where T : class
         {
             entity.Property<double>(nameof(GridValues.AsText)).HasConversion<string>();
-            // Without the mapping hints of EF Core's own converter, numeric(38,17), which holds no infinity.
-            entity.Property<double>(nameof(GridValues.AsNumeric)).HasConversion(new ValueConverter<double, decimal>(v => (decimal)v, v => (double)v)).HasColumnType("numeric");
+            // EF Core's own converter without its mapping hints, numeric(38,17), which holds no infinity.
+            entity.Property<double>(nameof(GridValues.AsNumeric)).HasConversion(new UnhintedCast<double>()).HasColumnType("numeric");
             entity.Property<double>(nameof(GridValues.AsFloat)).HasColumnType("float");
             entity.Property<double>(nameof(GridValues.AsFloat53)).HasColumnType("float(53)");
             entity.Property<double>(nameof(GridValues.AsDomain)).HasColumnType("grid_float8");
             entity.Property<float>(nameof(GridValues.SmallText)).HasConversion<string>();
-            entity.Property<float>(nameof(GridValues.SmallNumeric)).HasConversion(new ValueConverter<float, decimal>(v => (decimal)v, v => (float)v)).HasColumnType("numeric");
+            entity.Property<float>(nameof(GridValues.SmallNumeric)).HasConversion(new UnhintedCast<float>()).HasColumnType("numeric");
             entity.Property<float>(nameof(GridValues.SmallFloat4)).HasColumnType("float4");
             entity.Property<float>(nameof(GridValues.SmallDomain)).HasColumnType("grid_float4");
             entity.Property<Measure64>(nameof(GridValues.Level)).HasConversion(v => v.Value, v => new Measure64(v));

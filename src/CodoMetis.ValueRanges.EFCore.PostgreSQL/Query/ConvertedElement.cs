@@ -88,7 +88,7 @@ internal static class ConvertedElement
             return;
 
         throw new InvalidOperationException(
-            $"{Name(operand)} is stored through a value converter from {converter.ModelClrType.Name} to {converter.ProviderClrType.Name} that "
+            $"{Name(operand, converter)} is stored through a value converter from {converter.ModelClrType.Name} to {converter.ProviderClrType.Name} that "
           + "does not keep the value as the range or set holds it. The database would compare what the column stores, where memory compares "
           + "what the converter reads, and answer differently without an error. Read the rows and ask the question in memory, or store the "
           + "column without that converter (#1012).");
@@ -99,14 +99,20 @@ internal static class ConvertedElement
         => mapping.GetType().Assembly.GetName().Name?.StartsWith("CodoMetis.ValueRanges.", StringComparison.Ordinal) == true
         && !FiniteFloatSql.IsComposed(mapping.Converter);
 
+    /// <summary>One of EF Core's own converters that keep the value, or one derived from it, as to set other mapping hints.</summary>
     private static bool BuiltIn(ValueConverter converter)
     {
-        var type = converter.GetType();
-        if (type.IsGenericType) type = type.GetGenericTypeDefinition();
+        for (var type = converter.GetType(); type is not null; type = type.BaseType)
+        {
+            var definition = type.IsGenericType ? type.GetGenericTypeDefinition() : type;
+            if (ValueKeeping.Contains(definition)) return true;
 
-        // PostgreSQL prints a whole number and a numeric as .NET does, and a float not always.
-        return ValueKeeping.Contains(type)
-            || type == typeof(StringToNumberConverter<>) && Underlying(converter.ProviderClrType) is var number && number != typeof(double) && number != typeof(float);
+            // PostgreSQL prints a whole number and a numeric as .NET does, and a float not always.
+            if (definition == typeof(StringToNumberConverter<>))
+                return Underlying(converter.ProviderClrType) is var number && number != typeof(double) && number != typeof(float);
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -147,15 +153,15 @@ internal static class ConvertedElement
 
     private static Type Underlying(Type type) => Nullable.GetUnderlyingType(type) ?? type;
 
-    private static string Name(SqlExpression operand)
+    private static string Name(SqlExpression operand, ValueConverter converter)
     {
-        var finder = new StoredNameFinder();
+        var finder = new StoredNameFinder(converter);
         finder.Visit(operand);
         return finder.Found is { } name ? $"The column '{name}'" : "An operand";
     }
 
-    /// <summary>The first column, or property of a JSON document, an operand reads.</summary>
-    private sealed class StoredNameFinder : ExpressionVisitor
+    /// <summary>The first column, or property of a JSON document, an operand reads through <paramref name="converter"/>.</summary>
+    private sealed class StoredNameFinder(ValueConverter converter) : ExpressionVisitor
     {
         public string? Found { get; private set; }
 
@@ -164,9 +170,10 @@ internal static class ConvertedElement
             if (Found is not null) return node;
             Found = node switch
             {
-                ColumnExpression column                                          => column.Name,
-                JsonScalarExpression { Path: [.., { PropertyName: { } name }] } => name,
-                _                                                                => null
+                SqlExpression { TypeMapping.Converter: var other } when other != converter => null,
+                ColumnExpression column                                                   => column.Name,
+                JsonScalarExpression { Path: [.., { PropertyName: { } name }] }           => name,
+                _                                                                         => null
             };
             return Found is null ? base.Visit(node) : node;
         }
