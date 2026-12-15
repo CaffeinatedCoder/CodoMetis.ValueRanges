@@ -196,6 +196,12 @@ internal static class ValueSetSqlGuard
         /// </summary>
         private readonly Dictionary<string, (string Name, bool Explicit)> _collatedSources = [];
 
+        /// <summary>
+        /// The property each column of a JSON column definition list reads, <c>jsonb_to_recordset(g."Members") AS
+        /// ("Typed" ci_text)</c>, by the list's alias and the column's name, for the message that refuses it.
+        /// </summary>
+        private readonly Dictionary<(string Table, string Column), string> _jsonProperties = [];
+
         public void Root(Expression expression)
         {
             switch (expression)
@@ -291,10 +297,13 @@ internal static class ValueSetSqlGuard
                     // A column definition list gives a column the collation its type declares, whatever the arguments
                     // carry: jsonb_to_recordset(g."Members") AS ("Name" text COLLATE "ci"), which Npgsql writes for a
                     // property of a JSON column whose column type says COLLATE (#905).
-                    if (table is PgTableValuedFunctionExpression { Alias: { } listed, ColumnInfos: { } columns })
+                    if (table is PgTableValuedFunctionExpression { Alias: { } listed, ColumnInfos: { } columns } function)
                         foreach (var column in columns)
+                        {
                             if (StringSetCollation.OfStoreType(column.TypeMapping?.StoreType) is { } declared)
                                 _collatedColumns[(listed, column.Name)] = (declared, false);
+                            _jsonProperties[(listed, column.Name)] = JsonProperty(function.Arguments.FirstOrDefault(), column.Name);
+                        }
                     break;
             }
         }
@@ -403,7 +412,7 @@ internal static class ValueSetSqlGuard
                     throw Refusal.Collation(own);
 
             if (Collation(operands) is { Name: var name } && !StringSetCollation.ComparesBytes(name))
-                throw StringSetCollation.OfUnknownTextType(name) is var (storeType, column) ? Refusal.UnknownTextType(storeType, column) : Refusal.ElementCollation(name);
+                throw StringSetCollation.OfUnknownTextType(name) is var (storeType, column, json) ? Refusal.UnknownTextType(storeType, column, json) : Refusal.ElementCollation(name);
         }
 
         /// <summary>
@@ -480,28 +489,52 @@ internal static class ValueSetSqlGuard
                  // A text column whose type is not one of PostgreSQL's own text types, a domain over text, may carry a
                  // collation the model does not show: CREATE DOMAIN ci_text AS text COLLATE ci keeps it through the
                  // ARRAY[x]::text[] the operators are written with (#914). Unknown, so refused unless collated explicitly.
-                 : Collatable(column) && StringSetCollation.UnknownTextType(column.TypeMapping?.StoreType, Named(column)) is { } unknown ? (unknown, false)
+                 : Collatable(column) && StringSetCollation.UnknownTextType(column.TypeMapping?.StoreType, Named(column), InJson(column)) is { } unknown ? (unknown, false)
                  : null;
         }
 
         /// <summary>
-        /// Text, or a set or array of it: what carries a collation. Decided by what the mapping writes (#871): a
-        /// <c>StringSet&lt;T&gt;</c> element converted to text is text in the column, and a string converted to a
-        /// number or a date is not.
+        /// Text, or a set or array of it: what carries a collation. Decided by what the mapping writes (#871), never by
+        /// a store type's name: a <c>StringSet&lt;T&gt;</c> element converted to text is text in the column, and a
+        /// string converted to a number or a date is not.
         /// </summary>
         private static bool Collatable(SqlExpression? expression)
             => expression is not null
-            && (Held(expression) is var held && (held == typeof(string) || held == typeof(string[]))
-             || StringSetCollation.IsStringSet(expression.Type)
-             || expression.TypeMapping?.StoreType is { } store
-                && (store.StartsWith("text", StringComparison.Ordinal) || store.StartsWith("character", StringComparison.Ordinal)
-                 || store.StartsWith("varchar", StringComparison.Ordinal)));
+            && (Held(expression) is var held && (held == typeof(string) || typeof(IEnumerable<string>).IsAssignableFrom(held))
+             || StringSetCollation.IsStringSet(expression.Type));
 
-        /// <summary>The property a column maps, <c>Post.Owner</c>, or the column's name where it maps none.</summary>
-        private static string Named(ColumnExpression column)
+        /// <summary>
+        /// The property a column maps, <c>Post.Owner</c>, the property of a JSON document a column definition list reads,
+        /// or the column's name where it is neither.
+        /// </summary>
+        private string Named(ColumnExpression column)
             => column.Column?.PropertyMappings.FirstOrDefault()?.Property is { } property
                 ? property.DeclaringType.DisplayName() + "." + property.Name
+                : _jsonProperties.TryGetValue((column.TableAlias, column.Name), out var read) ? read
                 : column.Name;
+
+        /// <summary>Whether a column is read from a JSON document through a column definition list.</summary>
+        private bool InJson(ColumnExpression column) => _jsonProperties.ContainsKey((column.TableAlias, column.Name));
+
+        /// <summary>
+        /// The property of the JSON column <paramref name="document"/> that a column definition list reads as
+        /// <paramref name="key"/>, <c>DomainMember.Typed</c>: of an owned type or a complex type mapped to that column.
+        /// The key itself, quoted as a JSON property, where the document is not a mapped JSON column.
+        /// </summary>
+        private static string JsonProperty(Expression? document, string key)
+        {
+            if (document is ColumnExpression { Column: { } container })
+            {
+                var types = container.Table.EntityTypeMappings.Select(mapping => mapping.TypeBase)
+                                     .Concat(container.Table.ComplexTypeMappings.Select(mapping => mapping.TypeBase))
+                                     .Where(type => type.GetContainerColumnName() == container.Name);
+                foreach (var type in types)
+                    if (type.GetProperties().FirstOrDefault(property => (property.GetJsonPropertyName() ?? property.Name) == key) is { } property)
+                        return type.DisplayName() + "." + property.Name;
+            }
+
+            return $"the JSON property \"{key}\"";
+        }
 
         /// <summary>The CLR type the expression's mapping writes into the column; its own type where it has no mapping.</summary>
         private static Type Held(SqlExpression expression)
@@ -1285,13 +1318,20 @@ internal static class ValueSetSqlGuard
           + "which compares ordinally, and Remove in ExecuteUpdate would delete elements memory keeps. Collate the value "
           + "with EF.Functions.Collate(value, \"C\"), or compare in memory.");
 
-        public static InvalidOperationException UnknownTextType(string storeType, string? column) => new(
-            $"A string set cannot be compared with {(column is null ? "a value" : $"'{column}'")}, whose column type '{storeType}' is not "
-          + "one of PostgreSQL's text types. A domain over text can carry a collation the model does not show, and PostgreSQL "
-          + "compares under it, so under a case- or accent-insensitive one Contains, the subset operators, == and Remove would "
-          + "answer differently from memory, which compares ordinally. Give the column a collation that compares bytes in the "
-          + $"model, HasColumnType(\"{storeType} COLLATE \\\"C\\\"\") or UseCollation(\"C\"), or collate the value with "
-          + "EF.Functions.Collate(value, \"C\") (docs/efcore.md#store-a-value-set-in-an-array-column).");
+        public static InvalidOperationException UnknownTextType(string storeType, string? column, bool json) => new(
+            $"A string set cannot be compared with {(column is null ? "a value" : column.StartsWith("the ", StringComparison.Ordinal) ? column : $"'{column}'")}, "
+          + $"whose column type '{storeType}' is not one of PostgreSQL's text types. A domain over text can carry a collation the "
+          + "model does not show, and PostgreSQL compares under it, so under a case- or accent-insensitive one Contains, the "
+          + "subset operators, == and Remove would answer differently from memory, which compares ordinally. "
+          + (json
+              // Npgsql reads a JSON property through a column definition list, which takes the column type and not UseCollation.
+              ? $"Give the property a column type that compares bytes, HasColumnType(\"{storeType} COLLATE \\\"C\\\"\"), "
+              : $"Give the column a collation that compares bytes, HasColumnType(\"{storeType} COLLATE \\\"C\\\"\") or UseCollation(\"C\"), "
+              + "and apply the migration that changes the column, ")
+          + "or collate the value with EF.Functions.Collate(value, \"C\"). "
+          + $"If '{storeType}' is a PostgreSQL enum type, declare it in the model with HasPostgresEnum or MapEnum instead: an enum "
+          + "has no collation, so the comparison runs, and it takes neither of those "
+          + "(docs/efcore.md#store-a-value-set-in-an-array-column).");
 
         public static InvalidOperationException NullIntoRequired(string column, string? path) => new(
             $"'ExecuteUpdate' cannot set '{column}{(path is null ? "" : "." + path)}' inside a JSON column to null: the "

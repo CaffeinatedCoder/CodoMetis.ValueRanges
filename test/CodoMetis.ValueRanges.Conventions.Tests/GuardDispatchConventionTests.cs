@@ -179,7 +179,7 @@ public sealed class GuardDispatchConventionTests
                             foreach (var section in statement.Sections)
                             {
                                 var passing = section.Labels.Where(label => label is DefaultSwitchLabelSyntax
-                                                                         || label is CasePatternSwitchLabelSyntax { WhenClause: null } pattern && Passing(pattern.Pattern)
+                                                                         || label is CasePatternSwitchLabelSyntax pattern && Passing(pattern.Pattern)
                                                                          || label is CaseSwitchLabelSyntax constant && IsOtherKind(constant.Value)).ToList();
                                 hasDefault |= section.Labels.Any(label => label is DefaultSwitchLabelSyntax
                                                                         || label is CasePatternSwitchLabelSyntax { WhenClause: null, Pattern: DiscardPatternSyntax or VarPatternSyntax });

@@ -30,9 +30,9 @@
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs",
     "member": "ValueSetSqlGuard.Walker.Table",
-    "arm": "default: var inputs = ChildCollector.Of(table).ToList(); foreach (var child in inputs) Visit(child); if (table.Alias is { } source && Collation(inputs.OfType<SqlExpression>().Where(Collatable)) is { } taken) _collatedSources[source] = taken; if (table is PgTableValuedFunctionExpression { Alias: { } listed, ColumnInfos: { } columns }) foreach (var column in columns) if (StringSetCollation.OfStoreType(column.TypeMapping?.StoreType) is { } declared) _collatedColumns[(listed, column.Name)] = (declared, false); break;",
+    "arm": "default: var inputs = ChildCollector.Of(table).ToList(); foreach (var child in inputs) Visit(child); if (table.Alias is { } source && Collation(inputs.OfType<SqlExpression>().Where(Collatable)) is { } taken) _collatedSources[source] = taken; if (table is PgTableValuedFunctionExpression { Alias: { } listed, ColumnInfos: { } columns } function) foreach (var column in columns) { if (StringSetCollation.OfStoreType(column.TypeMapping?.StoreType) is { } declared) _collatedColumns[(listed, column.Name)] = (declared, false); _jsonProperties[(listed, column.Name)] = JsonProperty(function.Arguments.FirstOrDefault(), column.Name); } break;",
     "verdict": "decided",
-    "reason": "A table-valued function or provider source takes the collation of its text arguments, as a scalar function's result does, also for a function mapped to an entity (#829, the owner's decision on #854). A column definition list's own COLLATE is read too, jsonb_to_recordset(…) AS (\"Typed\" text COLLATE \"ci\") (#905), and a column whose type is not a text type of PostgreSQL's own is refused as of unknown collation (#914)."
+    "reason": "A table-valued function or provider source takes the collation of its text arguments, as a scalar function's result does, also for a function mapped to an entity (#829, the owner's decision on #854). A column definition list's own COLLATE is read too, jsonb_to_recordset(…) AS (\"Typed\" text COLLATE \"ci\") (#905) and names the property it reads for a refusal, and a column whose type is not a text type of PostgreSQL's own is refused as of unknown collation (#914)."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs",

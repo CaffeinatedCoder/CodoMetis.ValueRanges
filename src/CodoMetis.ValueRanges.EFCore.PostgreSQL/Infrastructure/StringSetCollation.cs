@@ -283,13 +283,13 @@ internal static class StringSetCollation
     /// 'x'</c>) is the type <c>text</c>, as PostgreSQL reads it. A column type that declares a byte-order collation
     /// compares bytes whatever its type's own collation is.
     /// </remarks>
-    public static string? UnknownTextType(string? storeType, string? column = null)
+    public static string? UnknownTextType(string? storeType, string? column = null, bool json = false)
     {
         if (storeType is null) return null;
         if (OfStoreType(storeType) is { } declared && ComparesBytes(declared)) return null;
         return TypeName(storeType) is { } name && (BuiltInText.Contains(name) || ExtensionText.Contains(name[(name.LastIndexOf('.') + 1)..]))
             ? null
-            : UnknownTextTypeMarker + storeType + "\0" + column;
+            : UnknownTextTypeMarker + storeType + "\0" + column + "\0" + (json ? "json" : "");
     }
 
     /// <summary>The extension types Npgsql maps a string to, which an extension installs in a schema of its choosing.</summary>
@@ -300,7 +300,7 @@ internal static class StringSetCollation
     /// <c>pg_catalog</c> kept (<c>character varying</c>, <c>public.ci_text</c>); <see langword="null"/> where none
     /// can be read. It ends at a type modifier, <c>(</c> or <c>[</c>, and at the first word of a column constraint.
     /// </summary>
-    private static string? TypeName(string storeType)
+    internal static string? TypeName(string storeType)
     {
         var words = new List<string>();
         var at = 0;
@@ -324,15 +324,14 @@ internal static class StringSetCollation
     ];
 
     /// <summary>
-    /// The store type and the column <see cref="UnknownTextType"/> stood for, or <see langword="null"/> for a collation
+    /// The store type, the column and whether it is read from a JSON document, as <see cref="UnknownTextType"/> recorded them, or <see langword="null"/> for a collation
     /// name.
     /// </summary>
-    public static (string StoreType, string? Column)? OfUnknownTextType(string collation)
+    public static (string StoreType, string? Column, bool Json)? OfUnknownTextType(string collation)
     {
         if (!collation.StartsWith(UnknownTextTypeMarker, StringComparison.Ordinal)) return null;
-        var rest = collation[UnknownTextTypeMarker.Length..];
-        var split = rest.LastIndexOf('\0');
-        return split < 0 ? (rest, null) : (rest[..split], rest[(split + 1)..] is { Length: > 0 } column ? column : null);
+        var parts = collation[UnknownTextTypeMarker.Length..].Split('\0');
+        return (parts[0], parts.Length > 1 && parts[1].Length > 0 ? parts[1] : null, parts.Length > 2 && parts[2] == "json");
     }
 
     // No collation can be named with a NUL character, so the marker never meets a real one.
@@ -382,6 +381,12 @@ internal sealed class StringSetCollationConvention : IModelFinalizingConvention
             Check(entityType);
     }
 
+    /// <summary>Whether <paramref name="columnType"/> names an enum type the model declares, with or without its schema.</summary>
+    private static bool IsDeclaredEnum(IReadOnlyModel model, string? columnType)
+        => columnType is not null
+        && StringSetCollation.TypeName(columnType) is { } name
+        && model.GetPostgresEnums().Any(declared => name == declared.Name || name == $"{declared.Schema ?? "public"}.{declared.Name}");
+
     private static void Check(IConventionTypeBase type)
     {
         // Inside a JSON document a set is its literal, which no collation reads.
@@ -391,7 +396,14 @@ internal sealed class StringSetCollationConvention : IModelFinalizingConvention
         {
             // UseCollation, or a column type that declares one, HasColumnType("text COLLATE \"ci\"") (#905).
             if ((property.GetCollation() ?? StringSetCollation.OfStoreType(property.GetColumnType())) is not { } collation)
+            {
+                // A PostgreSQL enum the model declares, HasPostgresEnum or MapEnum, carries no collation: compared with a
+                // string set it is cast to text, which takes the database default. Named so, the guard doesn't take its
+                // type for a domain over text, whose collation it can't see (the review of PR #874).
+                if (!StringSetCollation.IsStringSet(property.ClrType) && IsDeclaredEnum(type.Model, property.GetColumnType()))
+                    property.Builder.HasAnnotation(StringSetCollation.ElementAnnotation, "default");
                 continue;
+            }
 
             // A value from this column compared with a string set compares under its collation too, and the query
             // guard has only the read-optimized model, which keeps no collation (#507). A byte-order one is named as
