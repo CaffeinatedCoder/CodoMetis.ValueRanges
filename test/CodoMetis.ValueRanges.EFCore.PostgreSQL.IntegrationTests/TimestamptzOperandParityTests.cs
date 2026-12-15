@@ -69,7 +69,7 @@ public sealed class TimestamptzOperandParityTests
               - r.Len - r.Len - r.Len - r.Len - r.Len - r.Len - r.Len - r.Len - r.Len - r.Len
               - r.Len - r.Len - r.Len - r.Len - r.Len - r.Len - r.Len - r.Len - r.Len - r.Len
               - r.Len - r.Len - r.Len - r.Len - r.Len - r.Len - r.Len - r.Len - r.Len - r.Len
-              - r.Len - r.Len - r.Len - r.Len - r.Len - r.Len - r.Len - r.Len - r.Len - r.Len == r.Utc - r.Utc.AddHours(79)),
+              - r.Len - r.Len - r.Len - r.Len - r.Len - r.Len - r.Len - r.Len - r.Len - r.Len == r.Ts - r.Ts.AddHours(79)),
         ("value less the longest span", r => r.Utc - new[] { r.Slot.UpperBound()!.Value - r.Slot.LowerBound()!.Value, r.Utc - r.Utc }.Max() == r.Utc.AddHours(-1)),
         ("value less a span from a list", r => new[] { r.Slot.UpperBound()!.Value - r.Slot.LowerBound()!.Value, r.Len }.Any(v => r.Utc - v == r.Utc.AddHours(-1))),
         ("bound less a span from a list", r => r.Id < 6 && new[] { r.Utc.AddHours(1) - r.Slot.LowerBound()!.Value, r.Len }.Any(v => r.Slot.UpperBound()!.Value - v == r.Ts)),
