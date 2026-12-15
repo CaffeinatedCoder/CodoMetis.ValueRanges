@@ -394,9 +394,9 @@
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs",
-    "member": "TimestampAtUtc.Kind",
-    "arm": "_ => Kind(value.TypeMapping)",
+    "member": "TimestampAtUtc.Kinds.IsSpan",
+    "arm": "_ => false",
     "verdict": "complete",
-    "reason": "Every other expression is of the type its mapping names. The difference of two timestamps is not, and neither is what passes one on, which the arms above name; a span taken for a timestamp fails on the server (timezone(unknown, interval) does not exist)."
+    "reason": "Every other expression is of the type its mapping names. A span is made by a subtraction only, and the arms above follow it through what passes one on; one that is missed fails on the server (timezone(unknown, interval) does not exist)."
   }
 ]
