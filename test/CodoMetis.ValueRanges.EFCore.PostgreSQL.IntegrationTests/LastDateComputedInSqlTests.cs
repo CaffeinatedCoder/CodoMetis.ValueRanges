@@ -36,6 +36,8 @@ public sealed class LastDateComputedInSqlTests
     private const int CopiedFrom    = 3;
     private const int CopiedInto    = 4;
     private const int StoredByOther = 5;
+    private const int PartTarget    = 6;
+    private const int PartSource    = 7;
 
     /// <summary>
     /// A range the statement computes that ends on the last day, or starts after it, fails the statement in a column,
@@ -217,6 +219,53 @@ public sealed class LastDateComputedInSqlTests
         AssertRanges(before, await read.Rows.AsNoTracking().SingleAsync(r => r.Id == StoredByOther), "the row changed");
     }
 
+    /// <summary>
+    /// A date range or range set copied from a property of one JSON document into another, <c>R.Doc.Day = O.Doc.Day</c>,
+    /// is written as EF Core reads it, so a document another writer stored past the last day spread its unloadable
+    /// text into a row that loaded. The copy fails (<c>22P02</c>) and the target still loads; a copy of text that loads,
+    /// the last day as <c>infinity</c>, is written byte for byte.
+    /// </summary>
+    [TestMethod]
+    public async Task ExecuteUpdate_ThatCopiesAJsonPropertyPastTheLastDay_Fails_AndTheTargetStillLoads()
+    {
+        ContainerLifecycle.RequireDatabase();
+        await LastDateComputedContext.EnsureTable();
+        var before = await Seed(PartTarget);
+        await Seed(PartSource);
+
+        await using var context = new LastDateComputedContext();
+        await context.Database.ExecuteSqlAsync(
+            $$"""UPDATE last_date_computed SET "Doc" = jsonb_set(jsonb_set("Doc", '{Day}', '"[2026-01-01,10000-01-01)"'), '{Days}', '"{[2026-01-01,10000-01-01)}"') WHERE "Id" = {{PartSource}}""");
+
+        var pairs = context.Rows.Where(r => r.Id == PartTarget)
+                           .Join(context.Rows.Where(o => o.Id == PartSource), r => 1, o => 1, (r, o) => new LastDateComputedPair { R = r, O = o });
+        foreach (var (name, setters) in new (string, Action<UpdateSettersBuilder<LastDateComputedPair>>)[]
+                 {
+                     ("R.Doc.Day = O.Doc.Day", u => u.SetProperty(x => x.R.Doc.Day, x => x.O.Doc.Day)),
+                     ("R.Doc.Days = O.Doc.Days", u => u.SetProperty(x => x.R.Doc.Days, x => x.O.Doc.Days)),
+                 })
+        {
+            var raised = await Assert.ThrowsAsync<PostgresException>(() => pairs.ExecuteUpdateAsync(setters), name);
+            Assert.AreEqual(PostgresErrorCodes.InvalidTextRepresentation, raised.SqlState, name);
+            StringAssert.Contains(raised.MessageText, "10000-01-01", name);
+        }
+
+        await using (var read = new LastDateComputedContext())
+            AssertRanges(before, await read.Rows.AsNoTracking().SingleAsync(r => r.Id == PartTarget), "the row changed");
+
+        // Text that loads is copied as it is.
+        await context.Database.ExecuteSqlAsync(
+            $$"""UPDATE last_date_computed SET "Doc" = jsonb_set(jsonb_set("Doc", '{Day}', '"[2026-01-01,infinity]"'), '{Days}', '"{[2026-01-01,infinity]}"') WHERE "Id" = {{PartSource}}""");
+        Assert.AreEqual(1, await pairs.ExecuteUpdateAsync(u => u.SetProperty(x => x.R.Doc.Day, x => x.O.Doc.Day).SetProperty(x => x.R.Doc.Days, x => x.O.Doc.Days)));
+
+        await using var reread = new LastDateComputedContext();
+        var copied = await reread.Database.SqlQuery<string>($"""SELECT concat("Doc" ->> 'Day', ' ', "Doc" ->> 'Days') AS "Value" FROM last_date_computed WHERE "Id" = {PartTarget}""").SingleAsync();
+        Assert.AreEqual("[2026-01-01,infinity] {[2026-01-01,infinity]}", copied);
+        var loaded = await reread.Rows.AsNoTracking().SingleAsync(r => r.Id == PartTarget);
+        Assert.AreEqual(DateRange.CreateFinite(Start, DateOnly.MaxValue, true, true), loaded.Doc.Day);
+        Assert.AreEqual(RangeSet<DateRange, DateOnly>.From([DateRange.CreateFinite(Start, DateOnly.MaxValue, true, true)]), loaded.Doc.Days);
+    }
+
     private const string RepairSection = "### End date ranges a statement computes before the last day";
 
     private static readonly (int Id, string Period, string Blocked, string Doc, DateRange Expected, RangeSet<DateRange, DateOnly> ExpectedSet)[] StoredRows =
@@ -234,6 +283,10 @@ public sealed class LastDateComputedInSqlTests
          RangeSet<DateRange, DateOnly>.From([DateRange.CreateFinite(new DateOnly(2026, 1, 1), new DateOnly(2026, 1, 5), true, true), DateRange.CreateFinite(DateOnly.MaxValue, DateOnly.MaxValue, true, true)])),
         (14, "[infinity,)", "{[2026-01-01,)}", "[2026-01-01,9999-12-31]",
          DateRange.CreateUnboundedEnd(DateOnly.MaxValue, true), RangeSet<DateRange, DateOnly>.From([DateRange.CreateUnboundedEnd(new DateOnly(2026, 1, 1), true)])),
+        // A set that holds the last day as sent, [infinity,infinity], beside a range past the last day that doesn't hold it.
+        (15, "[2026-01-01,2026-01-08)", "{[2026-01-01,2026-01-08),[10000-01-01,10000-01-05),[infinity,infinity]}", "[2026-01-01,2026-01-08)",
+         DateRange.CreateFinite(new DateOnly(2026, 1, 1), new DateOnly(2026, 1, 7), true, true),
+         RangeSet<DateRange, DateOnly>.From([DateRange.CreateFinite(new DateOnly(2026, 1, 1), new DateOnly(2026, 1, 7), true, true), DateRange.CreateFinite(DateOnly.MaxValue, DateOnly.MaxValue, true, true)])),
     ];
 
     /// <summary>
@@ -252,13 +305,13 @@ public sealed class LastDateComputedInSqlTests
             await db.Database.ExecuteSqlAsync(
                 $"INSERT INTO bookings_computed VALUES ({row.Id}, {row.Period}::daterange, {row.Blocked}::datemultirange, jsonb_build_object('Period', {row.Doc}::text))");
 
-        foreach (var id in new[] { 11, 12 })
+        foreach (var id in new[] { 11, 12, 15 })
             await Assert.ThrowsAsync<Exception>(() => db.Bookings.AsNoTracking().SingleAsync(b => b.Id == id), $"{id} loaded before the repair");
         var untouched = await Documents(db);
 
         var statements = RepairStatements();
         Assert.AreEqual(2, await db.Database.ExecuteSqlRawAsync(Escaped(statements[0])), "period");
-        Assert.AreEqual(2, await db.Database.ExecuteSqlRawAsync(Escaped(statements[1])), "blocked");
+        Assert.AreEqual(3, await db.Database.ExecuteSqlRawAsync(Escaped(statements[1])), "blocked");
         Assert.AreEqual(2, await db.Database.ExecuteSqlRawAsync(Escaped(statements[2])), "doc");
         foreach (var statement in statements)
             Assert.AreEqual(0, await db.Database.ExecuteSqlRawAsync(Escaped(statement)), "a second run");
