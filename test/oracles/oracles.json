@@ -264,6 +264,15 @@
     ]
   },
   {
+    "class": "LastDateComputedInSqlTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "exception",
+    "against": "loading the row, with the infinity conversions on: ExecuteUpdate of a DateRange, a LocalDateRange and their range sets, in a column and a property inside a JSON column, built in SQL from a date the statement computes as 9999-12-31 or a date column another tool stored as 9999-12-31, refused with 22P02 and the row unchanged; and the last day sent as infinity, copies of it and YearMonthSet.ToRangeSet() over 9999-12 written and loaded equal to memory",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
     "class": "LastDateDomainRefusalTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTests",
     "kind": "exception",
