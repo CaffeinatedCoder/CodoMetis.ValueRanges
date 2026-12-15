@@ -808,5 +808,14 @@
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTests",
     "kind": "differential",
     "against": "memory over the same rows, with Npgsql.DisableDateTimeInfinityConversions set: every ExecuteUpdate setter that writes a DateRange, LocalDateRange, YearMonthRange or a range set of them, from a column, a computed value, a scalar subquery, a parameter and a constant, through date, nullable range, text, consumer-type and JSON mappings and a whole JSON document, from its own row, a joined row and a joined subquery's row, over dates only and over a last day and a range another tool stored past it; written as memory builds it and read back, or refused where the guide says the value reaches past the last day; the date families discovered from the core and NodaTime assemblies"
+  },
+  {
+    "class": "LastDateConvertedUpdateGridTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTests",
+    "kind": "differential",
+    "against": "the row read back, with Npgsql.DisableDateTimeInfinityConversions set (#910): an ExecuteUpdate value that is not a range type of the library but is stored as a date range (a class, a record struct, a nullable struct, a list converted to a range set, NpgsqlRange<DateOnly> and its array, a class converted to NpgsqlRange in a domain) × a parameter, EF.Constant, a CASE arm taken and not taken, null × a column, a nullable column, a domain and a multirange; one ending on the last day is refused before the statement runs, one ending earlier is written and reads back as sent, and no statement leaves a row that does not load",
+    "needs": [
+      "docker"
+    ]
   }
 ]
