@@ -3,10 +3,10 @@ Oracles: FiniteFloatOperandParityTests
 Fails: AValueThatArrivesAsAColumnOfAListOrASubquery_Fails_WhereItIsNotFinite
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-index 5b29562a..a6a243dc 100644
+index 5f93c354..fd246fc0 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-@@ -174,7 +174,7 @@ internal static class FiniteFloatSql
+@@ -165,7 +165,7 @@ internal static class FiniteFloatSql
                  TableValuedFunctionExpression { StoreFunction: not null } => true,
                  // A nested set operation is among its arm's own tables and is followed from there.
                  SelectExpression or SetOperationBase => RowSources.Of(source, column.Name) is { } projected && projected.All(value => Passes(value, seen)),

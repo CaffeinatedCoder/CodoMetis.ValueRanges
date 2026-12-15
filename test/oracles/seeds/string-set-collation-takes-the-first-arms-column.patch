@@ -4,10 +4,10 @@ Fails: AColumnOfASetOperation_TakesTheCollationOfBothArms_InEitherOrder: Union, 
 History: #1017
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
-index 4bd47f47..a6b3e033 100644
+index 5c77688c..43b165f5 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
-@@ -485,8 +485,8 @@ internal static class ValueSetSqlGuard
+@@ -534,8 +534,8 @@ internal static class ValueSetSqlGuard
  
              // A column of a derived table carries the table column its first arm reads, and that one's collation; what the
              // source derived from both arms is asked first (#1017).

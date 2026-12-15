@@ -580,6 +580,10 @@ public sealed class LengthArithmeticParityTests
                 string? why = null;
                 try { _ = query.ToQueryString(); disposition = Disposition.Runs; }
                 catch (Exception e) when (e is not AssertFailedException) { (disposition, why) = Classify(Unwrap(e)); }
+                // A list, two arms or rows hold the length beside another span, and the message does not say which was scaled.
+                if (disposition == Disposition.Refused && (carrier.Contains("array", StringComparison.Ordinal) || carrier == "Concat, last")
+                 && why?.Contains("read from a list or a set operation that holds", StringComparison.Ordinal) != true)
+                    failures.Add($"{typeof(T).Name} {op} through {carrier}: the message names the length alone: {why}");
                 if (disposition != (refused ? Disposition.Refused : Disposition.Runs))
                     failures.Add($"{typeof(T).Name} {op} through {carrier}, {(refused ? "a length" : "a stored span")}: {disposition} {why}");
             }
@@ -632,6 +636,13 @@ public sealed class LengthArithmeticParityTests
         Carriers(r => r.Slot.Length!.Value, r => r.Stored, q => [("/", q.Select(x => x.Span / x.Factor)), ("*", q.Select(x => x.Span * x.Factor))]);
         if (nodaTime)
             Carriers(r => r.Window!.Length!.Value, r => r.StoredDuration, q => [("/", q.Select(x => x.Span / x.Factor)), ("*", q.Select(x => x.Span * x.Factor)), ("/ in a filter", q.Where(x => x.Span / x.Factor > DurationPivot))]);
+
+        // A stored span in a list beside a length is refused with it; as a column of its own it runs.
+        var mixed = rows.Select(r => new { r.Id, r.Factor, r.Stored, Spans = new[] { r.Stored, r.Local.Length!.Value } }).Distinct();
+        var e = Assert.ThrowsExactly<InvalidOperationException>(() => mixed.Select(x => x.Spans[0] / x.Factor).ToQueryString());
+        StringAssert.StartsWith(e.Message, "A TimeSpan read from a list or a set operation that holds DateTimeRange.Length is divided in a query");
+        StringAssert.Contains(e.Message, "project it as a column of its own");
+        _ = mixed.Select(x => x.Stored / x.Factor).ToQueryString();
 
         Assert.IsGreaterThan(0, judged, "No query was judged.");
         Assert.IsEmpty(failures, $"{failures.Count} of {judged}:{Environment.NewLine}{string.Join(Environment.NewLine, failures)}");

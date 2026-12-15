@@ -288,13 +288,6 @@
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs",
-    "member": "FiniteFloatSql.RealConstants.VisitExtension",
-    "arm": "_ => base.VisitExtension(node)",
-    "verdict": "descends",
-    "reason": "Walks every child for a float constant. The arms above it keep what is below a conversion to a type that is not a float (#927) and a constant that is cast to real or float4 already, by this step or by Npgsql in the first row of a VALUES (#1016); under any other store type name the constant is typed again, which is the same value."
-  },
-  {
-    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs",
     "member": "FiniteFloatSql.Written",
     "arm": "no else: if (RangeTypeRegistry.TryGetByClrType(type, out var ranges, out var isSet) && HeldAs(value, isSet ? ranges.MultirangeStoreType : ranges.RangeStoreType) && Plain(ranges.ElementStoreType, typeMappingSource) is { } bound)",
     "verdict": "complete",
@@ -411,13 +404,6 @@
     "member": "RowSources.Of",
     "arm": "_ => null",
     "verdict": "fails-closed",
-    "reason": "Says 'not known' and decides nothing; each caller has its own answer for it. SpanLength searches the whole source for a length, FloatLengthWidening counts every value in it, the column decider of FiniteFloatSql takes it for not stored and tests the column, and OperandColumns types nothing there: a list bound as a parameter is real already, and no query reaches a float through unnest of an array another query builds, which EF Core does not translate (#1014, #1016)."
-  },
-  {
-    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs",
-    "member": "FiniteFloatSql.RealSources.VisitExtension",
-    "arm": "var other => other",
-    "verdict": "complete",
-    "reason": "Not a decision about whether a value is tested: the node's children were visited, and the float constants of a SELECT, a set operation and a VALUES that an operand reads are typed real, as RealConstants types those in the operand (#1016). These are the sources RowSources.Of follows; the operand is tested by ColumnDecider afterwards, whatever this step did."
+    "reason": "Says 'not known' and decides nothing; each caller has its own answer for it. SpanLength searches the whole source for a length, FloatLengthWidening counts every value in it, and the column decider of FiniteFloatSql takes it for not stored and tests the column (#1014)."
   }
 ]

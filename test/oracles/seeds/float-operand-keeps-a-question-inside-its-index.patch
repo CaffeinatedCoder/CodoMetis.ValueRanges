@@ -4,10 +4,10 @@ Fails: AStoredValueFromAnyMappedSource_Answers_AndAListTheQueryBuildsIsTested: S
 History: #1018
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-index 5b29562a..5dbe60c0 100644
+index 5f93c354..9303f73f 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-@@ -137,7 +137,6 @@ internal static class FiniteFloatSql
+@@ -128,7 +128,6 @@ internal static class FiniteFloatSql
                  return base.VisitExtension(node);
  
              // An operand holds operands of its own, r."Values"[CASE WHEN r."Score" @> … THEN 1 ELSE 0 END + 1] (#1018).

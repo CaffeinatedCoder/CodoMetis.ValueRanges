@@ -4,10 +4,10 @@ Fails: Stored.Union(Local.Length).TotalHours, Stored.Concat(Local.Length).TotalM
 History: #967 review (PR #993)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SpanLength.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SpanLength.cs
-index ff273330..9f738f07 100644
+index 86f83a84..7e066a76 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SpanLength.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SpanLength.cs
-@@ -180,7 +180,7 @@ internal static class SpanLength
+@@ -199,7 +199,7 @@ internal static class SpanLength
      {
          var tables = RowSources.ByAlias(queryExpression);
          new ScalingFinder(tables).Visit(queryExpression);

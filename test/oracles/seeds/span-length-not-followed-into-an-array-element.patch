@@ -4,7 +4,7 @@ Fails: ALengthScaledThroughARowSource_IsRefused_AndAStoredSpanIsNot: every array
 History: #1014
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SpanLength.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SpanLength.cs
-index ff273330..e78345ad 100644
+index 86f83a84..725b0390 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SpanLength.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SpanLength.cs
 @@ -77,8 +77,7 @@ internal static class SpanLength

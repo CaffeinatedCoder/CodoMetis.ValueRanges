@@ -69,36 +69,6 @@ public sealed class FiniteFloatOperandKindTests
     }
 
     /// <summary>
-    /// A <c>float</c> constant in a row source is typed <c>real</c> only where it is written as a number and its neighbours
-    /// do not give it a type (#1016): one beside a property stored as text is text, and one beside a column takes the
-    /// column's type.
-    /// </summary>
-    [TestMethod]
-    public void AFloatConstantBesideAValueWithATypeOfItsOwn_IsLeftAsItIs()
-    {
-        using var context = new BytesContext();
-        var readings = context.Readings;
-
-        foreach (var (what, query, typed) in new (string, IQueryable, string?)[]
-                 {
-                     ("beside text, in a list", readings.Where(r => new[] { r.SmallText, 0.5f }.Any(x => r.Score.Contains(x))), null),
-                     ("beside a column, in a list", readings.Where(r => new[] { r.Small, 0.5f }.Any(x => r.Score.Contains(x))), null),
-                     ("beside a column, in an arm",
-                      readings.Select(r => new { r.Score, V = r.Small }).Concat(readings.Select(r => new { r.Score, V = 0.5f })).Where(x => x.Score.Contains(x.V)), null),
-                     ("computed with a column", readings.Where(r => new[] { r.Small, r.Small + 0.5f }.Any(x => r.Score.Contains(x))), "(r.\"Small\" + 0.5::float4)"),
-                     // Npgsql types the first row of a list of constants, which gives the others its type.
-                     ("constants only, in a list", readings.Where(r => new[] { 0.5f, 0.25f }.Any(x => r.Score.Contains(x))), "(VALUES (0.5::real), (0.25))"),
-                     ("a constant only, in a projection", readings.Select(r => new { r.Score, V = 0.5f }).Distinct().OrderBy(x => x.V).Take(5).Where(x => x.Score.Contains(x.V)), "0.5::float4 AS \"V\""),
-                     ("read by no float range", readings.Where(r => new[] { r.Small, r.Small + 0.5f }.Any(x => x > 1)), null)
-                 })
-        {
-            var sql = query.ToQueryString();
-            if (typed is null) Assert.IsFalse(sql.Contains("0.5::float4", StringComparison.Ordinal) || sql.Contains("'0.5'::float4", StringComparison.Ordinal), $"{what}: {sql}");
-            else StringAssert.Contains(sql, typed, what);
-        }
-    }
-
-    /// <summary>
     /// A placeholder no step replaced is refused when the command is built, by name, and not sent (#1018). A function of
     /// the consumer's under such a name stands for one a step missed.
     /// </summary>
@@ -138,10 +108,6 @@ public sealed class FiniteFloatOperandKindTests
 
         public double Spare2 { get; set; }
 
-        public float Small { get; set; }
-
-        public float SmallText { get; set; }
-
         public double[] Values { get; set; } = [];
 
         public float[] Singles { get; set; } = [];
@@ -163,7 +129,6 @@ public sealed class FiniteFloatOperandKindTests
             foreach (var bytes in new System.Linq.Expressions.Expression<Func<Reading, double>>[] { r => r.Raw, r => r.Spare })
                 modelBuilder.Entity<Reading>().Property(bytes).HasConversion(v => BitConverter.GetBytes(v), v => BitConverter.ToDouble(v));
             modelBuilder.Entity<Reading>().Property(r => r.Text).HasConversion<string>();
-            modelBuilder.Entity<Reading>().Property(r => r.SmallText).HasConversion<string>();
         }
     }
 }

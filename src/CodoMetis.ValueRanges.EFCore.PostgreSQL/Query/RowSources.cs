@@ -5,7 +5,7 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 
 /// <summary>
 /// Where a column of a command comes from: the row sources by alias, and for a column of one the expressions it is
-/// computed from. A step that judges or retypes a value where it is used follows a column with it (#1014, #1016).
+/// computed from. A step that judges or retypes a value where it is used follows a column with it (#1014).
 /// </summary>
 /// <remarks>
 /// It decides nothing. What a mapped table's column, raw SQL, a function's table or a source nobody has listed means is

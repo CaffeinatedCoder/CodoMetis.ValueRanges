@@ -3,13 +3,13 @@ Oracles: FiniteFloatOperandParityTests
 Fails: AFloatComputedInAQuery_IsComputedInReal_ForEveryTargetAndEveryConstantForm: Float64Range, literal
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-index 5b29562a..4d0749de 100644
+index b6811078..360f977d 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-@@ -227,7 +227,7 @@ internal static class FiniteFloatSql
+@@ -235,7 +235,7 @@ internal static class FiniteFloatSql
              // A float computed inside a double operand is typed the same way before it widens (#927).
              case Kind.Number:
-                 var float4 = Float4(typeMappingSource);
+                 var float4 = typeMappingSource.FindMapping(typeof(float), "float4")!;
 -                operand = new RealConstants(float4).Visit(operand) as SqlExpression ?? operand;
 +                if (plain.ClrType == typeof(float)) operand = new RealConstants(float4).Visit(operand) as SqlExpression ?? operand;
                  if (plain.ClrType == typeof(float)) operand = new SqlUnaryExpression(ExpressionType.Convert, operand, plain.ClrType, float4);

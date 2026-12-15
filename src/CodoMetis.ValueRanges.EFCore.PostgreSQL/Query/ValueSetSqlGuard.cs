@@ -187,8 +187,11 @@ internal static class ValueSetSqlGuard
     /// </summary>
     private sealed class Walker
     {
-        /// <summary>Subquery and set-operation columns that project a collated string, by table alias and column name.</summary>
-        private readonly Dictionary<(string Table, string Column), (string Name, bool Explicit)> _collatedColumns = [];
+        /// <summary>
+        /// Subquery and set-operation columns that project a collated string, by table alias and column name;
+        /// <see langword="null"/> for one PostgreSQL gives no collation (<see cref="Differ"/>).
+        /// </summary>
+        private readonly Dictionary<(string Table, string Column), (string Name, bool Explicit)?> _collatedColumns = [];
 
         /// <summary>
         /// The collation every text column of a row source takes from the source's own text inputs, by alias: a
@@ -249,13 +252,13 @@ internal static class ValueSetSqlGuard
             {
                 case SelectExpression subquery:
                     Select(subquery);
-                    RegisterCollations(subquery.Alias, subquery, subquery);
+                    RegisterCollations(subquery.Alias, subquery, subquery, concat: false);
                     break;
 
                 case SetOperationBase setOperation:
                     Select(setOperation.Source1);
                     Select(setOperation.Source2);
-                    RegisterCollations(setOperation.Alias, setOperation.Source1, setOperation.Source2);
+                    RegisterCollations(setOperation.Alias, setOperation.Source1, setOperation.Source2, concat: setOperation is UnionExpression { IsDistinct: false });
                     break;
 
                 case PredicateJoinExpressionBase join:
@@ -308,12 +311,58 @@ internal static class ValueSetSqlGuard
             }
         }
 
-        private void RegisterCollations(string? alias, SelectExpression first, SelectExpression second)
+        private void RegisterCollations(string? alias, SelectExpression first, SelectExpression second, bool concat)
         {
             if (alias is null) return;
             for (var i = 0; i < first.Projection.Count; i++)
-                if (Collation([first.Projection[i].Expression, second.Projection[i].Expression]) is { } collation)
+            {
+                var (one, other) = (first.Projection[i].Expression, second.Projection[i].Expression);
+                var differ = concat && Differ(first, one, second, other);
+                var collation = !differ ? Collation([one, other])
+                              : (IsNested(first), IsNested(second)) switch
+                                {
+                                    (false, false) => null,
+                                    (true, false)  => Collation(one),
+                                    (false, true)  => Collation(other),
+                                    (true, true)   => Collation([one, other])
+                                };
+
+                // A column with none keeps none through a further subquery, where it still names a table column's collation.
+                if (collation is not null || differ || HasNone(one) || HasNone(other))
                     _collatedColumns[(alias, first.Projection[i].Alias)] = collation;
+            }
+        }
+
+        private bool HasNone(SqlExpression arm)
+            => arm is ColumnExpression column && _collatedColumns.TryGetValue((column.TableAlias, column.Name), out var derived) && derived is null;
+
+        /// <summary>
+        /// Whether an arm is a set operation itself, written beside the other arm. Its column's collation wins over the other
+        /// arm's column, as measured on PostgreSQL 16: <c>a UNION ALL (b UNION ALL c)</c> compares under the one of <c>b</c>
+        /// and <c>c</c>.
+        /// </summary>
+        private static bool IsNested(SelectExpression arm)
+            => arm is { Tables: [SetOperationBase], IsDistinct: false, Predicate: null, GroupBy: [], Having: null, Orderings: [], Limit: null, Offset: null };
+
+        /// <summary>
+        /// Whether the arms of a <c>UNION ALL</c> are columns of different collations and neither says <c>COLLATE</c>
+        /// (#1017). PostgreSQL then gives the column no collation, and compares it by its bytes. Only a byte-order
+        /// collation beside one that is not is known to differ; two other names may be one collation, so they are refused.
+        /// A <c>UNION</c>, an <c>INTERSECT</c> and an <c>EXCEPT</c> of the two fail on the server (<c>42P21</c>).
+        /// </summary>
+        private bool Differ(SelectExpression first, SqlExpression one, SelectExpression second, SqlExpression other)
+        {
+            return Implicit(first, one) is { } left && Implicit(second, other) is { } right
+                && StringSetCollation.ComparesBytes(left) != StringSetCollation.ComparesBytes(right);
+
+            // An explicit collation ends at a subquery, whose column is a column like another. It may still win outside a nested
+            // set operation, since the arms are written side by side.
+            // "default" gives way to any other collation, and a type of unknown collation may have that one.
+            string? Implicit(SelectExpression arm, SqlExpression value)
+                => Collation(value) is { } found && (!found.Explicit || value is ColumnExpression && !IsNested(arm)) && found.Name != "default"
+                && StringSetCollation.OfUnknownTextType(found.Name) is null
+                       ? found.Name
+                       : null;
         }
 
         /// <summary>Walks one expression, checking each comparison of a string set on the way.</summary>

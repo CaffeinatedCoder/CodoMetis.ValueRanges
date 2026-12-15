@@ -4,7 +4,7 @@ Fails: new[] { r.Stored, r.Local.Length }.OrderBy(x => x).First() / r.Factor and
 History: #967, found by GuardDispatchConventionTests (#874) flagging the switch with no default
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/RowSources.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/RowSources.cs
-index ba034f82..7887d8ae 100644
+index df2d1df9..8533101b 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/RowSources.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/RowSources.cs
 @@ -38,7 +38,7 @@ internal static class RowSources

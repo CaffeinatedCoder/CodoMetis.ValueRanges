@@ -134,18 +134,58 @@ public sealed class StringSetCollationIntegrationTests
             StringAssert.Contains(e.Message, "'case_insensitive'", $"{op}, COLLATE {order}");
         }
 
+        // Neither says COLLATE: a third arm that is case-insensitive again gives its collation to the column.
+        var twice = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => login.Concat(owner).Concat(owner).Where(x => x.Members.Contains(x.Name)).ToListAsync());
+        StringAssert.Contains(twice.Message, "'case_insensitive'");
+
         // The other way round: an explicit "C" beside a case-insensitive column.
         foreach (var (what, query, memory) in new[]
                  {
                      ("Union, C last", owner.Union(loginC), owners.Union(logins)), ("Union, C first", loginC.Union(owner), logins.Union(owners)),
                      ("Concat, C last", owner.Concat(loginC), owners.Concat(logins)), ("Concat, C first", loginC.Concat(owner), logins.Concat(owners)),
                      ("Intersect, C last", owner.Intersect(loginC), owners.Intersect(logins)), ("Intersect, C first", loginC.Intersect(owner), logins.Intersect(owners)),
-                     ("Except, C last", owner.Except(loginC), owners.Except(logins)), ("Except, C first", loginC.Except(owner), logins.Except(owners))
+                     ("Except, C last", owner.Except(loginC), owners.Except(logins)), ("Except, C first", loginC.Except(owner), logins.Except(owners)),
+                     // Two columns and no COLLATE: the column of a UNION ALL has no collation then, and compares bytes.
+                     ("Concat, implicit, ci last", login.Concat(owner), logins.Concat(owners)), ("Concat, implicit, ci first", owner.Concat(login), owners.Concat(logins)),
+                     ("Concat, implicit, limited, ci last", login.Concat(owner).OrderBy(x => x.Id).Take(50), logins.Concat(owners)),
+                     ("Concat, implicit, limited, ci first", owner.Concat(login).OrderBy(x => x.Id).Take(50), owners.Concat(logins)),
+                     ("Concat of three, C last", owner.Concat(login).Concat(login), owners.Concat(logins).Concat(logins))
                  })
             Assert.AreEqual(
                 string.Join(", ", memory.Where(x => x.Members.Contains(x.Name)).Select(x => $"{x.Id} {x.Name}").Order(StringComparer.Ordinal)),
                 string.Join(", ", (await query.Where(x => x.Members.Contains(x.Name)).ToListAsync()).Select(x => $"{x.Id} {x.Name}").Order(StringComparer.Ordinal)),
                 what);
+
+        // Three arms, every choice of a "C" column, a case-insensitive one and the two COLLATEs, nested left and right: what is
+        // not rejected answers as memory does, or PostgreSQL finds no collation and says so.
+        var arms = new[] { ("login", login, logins), ("owner", owner, owners), ("COLLATE C", loginC, logins), ("COLLATE ci", loginCi, logins) };
+        var ran  = 0;
+        foreach (var (one, a, inA) in arms)
+        foreach (var (two, b, inB) in arms)
+        foreach (var (three, c, inC) in arms)
+        foreach (var (nested, query) in new[] { ("left", a.Concat(b).Concat(c)), ("right", a.Concat(b.Concat(c))), ("left, limited", a.Concat(b).OrderBy(x => x.Id).Take(50).Concat(c)), ("right, limited", a.Concat(b.Concat(c).OrderBy(x => x.Id).Take(50))) })
+        {
+            string answer;
+            try { answer = string.Join(", ", (await query.Where(x => x.Members.Contains(x.Name)).ToListAsync()).Select(x => $"{x.Id} {x.Name}").Order(StringComparer.Ordinal)); }
+            catch (InvalidOperationException e)
+            {
+                StringAssert.Contains(e.Message, "'case_insensitive'");
+                continue;
+            }
+            catch (PostgresException e) when (e.SqlState is "42P21" or "42P22") { continue; }
+
+            ran++;
+            Assert.AreEqual(
+                string.Join(", ", inA.Concat(inB).Concat(inC).Where(x => x.Members.Contains(x.Name)).Select(x => $"{x.Id} {x.Name}").Order(StringComparer.Ordinal)),
+                answer, $"{one}, {two}, {three}, nested {nested}");
+        }
+
+        Assert.IsGreaterThan(80, ran, "Too few combinations ran to judge by.");
+
+        // A set operation compares under it too, and stores what memory builds.
+        Assert.AreEqual(
+            string.Join(", ", logins.Concat(owners).Select(x => x.Members.Add(x.Name).ToString()).Order(StringComparer.Ordinal)),
+            string.Join(", ", (await login.Concat(owner).Select(x => x.Members.Add(x.Name)).ToListAsync()).Select(x => x.ToString()).Order(StringComparer.Ordinal)));
     }
 
     /// <summary>

@@ -86,11 +86,14 @@ internal static class SpanLength
     /// <paramref name="tables"/> are known. An array or a list is one value: a length anywhere in it is reached.
     /// </summary>
     public static Mark? Reached(SqlExpression? value, IReadOnlyDictionary<string, List<TableExpressionBase>>? tables = null)
+        => Search(value, tables)?.Found;
+
+    private static LengthFinder? Search(SqlExpression? value, IReadOnlyDictionary<string, List<TableExpressionBase>>? tables)
     {
         if (value is null || !IsSpan(value.Type)) return null;
         var finder = new LengthFinder(tables);
         finder.Visit(value);
-        return finder.Found;
+        return finder.Found is null ? null : finder;
     }
 
     /// <summary>Walks the nodes typed as a span, and the columns that hold one, for a marked mapping.</summary>
@@ -113,6 +116,9 @@ internal static class SpanLength
         }
 
         public Mark? Found { get; private set; }
+
+        /// <summary>Whether the length is one of several values the searched one may be: of a list, or of an arm or a row.</summary>
+        public bool Among { get; private set; }
 
         public override Expression? Visit(Expression? node)
         {
@@ -139,7 +145,17 @@ internal static class SpanLength
                 return node;
             }
 
-            return base.Visit(node);
+            return SpanTypes.ContainsKey(Nullable.GetUnderlyingType(sql.Type) ?? sql.Type) ? base.Visit(node) : OneOf(() => base.Visit(node));
+        }
+
+        /// <summary>Searches what holds several values, so a length found there is only one of them.</summary>
+        private Expression? OneOf(Func<Expression?> search)
+        {
+            var outside = Among;
+            Among = true;
+            var searched = search();
+            if (Found is null) Among = outside;
+            return searched;
         }
 
         private void Follow(ColumnExpression column)
@@ -154,7 +170,10 @@ internal static class SpanLength
                 // Of a function's table, a VALUES from a parameter, raw SQL, a kind nobody has listed, which part the column
                 // comes from is its own to know, so a length anywhere in it counts.
                 if (RowSources.Of(table, column.Name) is { } computed)
-                    foreach (var value in computed) Visit(value);
+                {
+                    if (computed.Count == 1) Visit(computed[0]);
+                    else OneOf(() => { foreach (var value in computed) Visit(value); return null; });
+                }
                 else new TableWalker(this).Visit(table);
             }
         }
@@ -238,20 +257,23 @@ internal static class SpanLength
         protected override Expression VisitExtension(Expression node)
         {
             if (node is SqlBinaryExpression { OperatorType: ExpressionType.Multiply or ExpressionType.Divide or ExpressionType.Modulo } binary
-             && (Reached(binary.Left, tables) ?? Reached(binary.Right, tables)) is { } mark)
-                throw Scaled(mark, binary.OperatorType);
+             && (Search(binary.Left, tables) ?? Search(binary.Right, tables)) is { Found: { } mark, Among: var among })
+                throw Scaled(mark, among, binary.OperatorType);
 
             return base.VisitExtension(node);
         }
     }
 
-    private static InvalidOperationException Scaled(Mark mark, ExpressionType op)
+    private static InvalidOperationException Scaled(Mark mark, bool among, ExpressionType op)
     {
         var span = mark.Totals.ClrType.Name;
         var verb = op == ExpressionType.Multiply ? "multiplied" : "divided";
         return new InvalidOperationException(
-            $"{mark.RangeName}.Length is {verb} in a query. PostgreSQL scales an interval at the microsecond and does not stop "
-          + $"where a {span} overflows, so the answer would differ from memory without an error. Read the length and scale "
+            (among ? $"A {span} read from a list or a set operation that holds {mark.RangeName}.Length" : $"{mark.RangeName}.Length")
+          + $" is {verb} in a query. PostgreSQL scales an interval at the microsecond and does not stop "
+          + $"where a {span} overflows, so the answer would differ from memory without an error. "
+          + (among ? $"To scale a {span} that is no length, project it as a column of its own. " : "")
+          + $"Read the length and scale "
           + $"the {span} in memory, or compare the length with a {span} scaled the other way, "
           + $"as in 'Length > limit * 2' for 'Length / 2 > limit' (#967).");
     }

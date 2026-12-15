@@ -1405,7 +1405,10 @@ Good to know:
   multiplies or divides a length throws (`InvalidOperationException`) before any SQL is sent. That
   holds for a constant, a captured value and a column alike, as in `Length!.Value / 2`,
   `Length!.Value * r.Factor` or a `Split` step such as `b.Opening.Split(b.Opening.Length!.Value / 2)`.
-  It holds in a filter, a `Select` and an `ExecuteUpdate` setter. PostgreSQL scales an `interval` at
+  It holds in a filter, a `Select` and an `ExecuteUpdate` setter. A list a query projects counts as one
+  value: after `Select(b => new { b.Factor, Spans = new[] { b.Buffer, b.Opening.Length!.Value } })`, both
+  `x.Spans[0] / x.Factor` and `x.Spans[1] / x.Factor` throw. To scale `b.Buffer`, project it as its own
+  column, `new { b.Factor, b.Buffer, … }`. PostgreSQL scales an `interval` at
   the microsecond, where .NET computes ticks in `double`, and it returns a value where a `TimeSpan`
   overflows. So the query would answer differently from memory without an error. In a filter, move
   the number to the other side: `Length > TimeSpan.FromHours(2)` instead of
