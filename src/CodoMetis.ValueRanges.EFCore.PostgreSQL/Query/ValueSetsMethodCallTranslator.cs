@@ -358,7 +358,7 @@ internal sealed class ValueSetsMethodCallTranslator(
     private SqlExpression ApplyElementMapping(SqlExpression expression, ISetTypeDefinition definition)
         // A float element that is computed keeps the mapping it has, so the finite check runs in SQL (#827).
         => FiniteFloatSql.Operand(
-            sqlExpressionFactory.ApplyTypeMapping(Unwrap(expression), ElementMapping(definition)),
+            sqlExpressionFactory.ApplyTypeMapping(ConvertedElement.Require(Unwrap(expression), ElementMapping(definition)), ElementMapping(definition)),
             definition.ElementStoreType, sqlExpressionFactory, typeMappingSource);
 
     private RelationalTypeMapping? ElementMapping(ISetTypeDefinition definition)

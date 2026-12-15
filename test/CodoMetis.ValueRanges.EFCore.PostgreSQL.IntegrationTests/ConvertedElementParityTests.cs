@@ -1,0 +1,213 @@
+using System.Globalization;
+using System.Linq.Expressions;
+using CodoMetis.ValueRanges.Conventions.Tests;
+using CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests.Composition;
+using Microsoft.EntityFrameworkCore;
+using NodaTime;
+using Npgsql;
+
+namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
+
+/// <summary>
+/// An element operand whose column goes through a value converter answers as memory does or is refused in translation
+/// (#1012). The database sees the stored value only, so <c>Price.Contains(r.Amount)</c> over money kept in cents compared
+/// 125 with <c>[1,2)</c>, without an error.
+/// </summary>
+/// <remarks>
+/// The answer is compared in a default session and in one with another <c>DateStyle</c> and <c>TimeZone</c>: a date a
+/// converter of the consumer's own writes as <c>MM/dd/yyyy</c> was read by the session's <c>DateStyle</c> in a set.
+/// </remarks>
+[TestClass]
+public sealed class ConvertedElementParityTests
+{
+    private static readonly string[] Sessions = ["", "-c DateStyle=German -c TimeZone=Europe/Berlin"];
+
+    private static IEnumerable<(string Name, Expression<Func<ConvertedRow, bool>> Where)> Accepted() =>
+    [
+        ("DateTimeOffset to UTC, range", r => r.Window.Contains(r.Utc)),
+        ("DateTimeOffset to UTC, set", r => r.Moments.Contains(r.Utc)),
+        ("DateTimeOffset to UTC, factory", r => DateTimeOffsetRange.CreateUnboundedEnd(r.Utc, true).Overlaps(r.Window)),
+        ("DateTime with its kind specified on read", r => r.Shift.Contains(r.Clock)),
+        ("string lower-cased on write", r => r.Tags.Contains(r.Lower)),
+        ("decimal rounded on write", r => r.Price.Contains(r.Rounded)),
+        ("wrapper over int", r => r.Codes.Contains(r.Code)),
+        ("wrapper over int, Add", r => r.Codes.Add(r.Code).Count == 2),
+        ("wrapper over Guid", r => r.Tenants.Contains(r.Tenant)),
+        ("wrapper over string", r => r.Keys.Contains(r.Key)),
+        ("YearMonth as the first day, range", r => r.Months.Contains(r.Month)),
+        ("YearMonth as the first day, set", r => r.MonthSet.Contains(r.Month)),
+        ("built-in: double as decimal", r => r.Score.Contains(r.AsNumeric)),
+        ("built-in: decimal as text", r => r.Price.Contains(r.AmountText)),
+        ("built-in: DateOnly as text, set", r => r.Days.Contains(r.DayIso)),
+        ("built-in: Guid as text, set", r => r.Ids.Contains(r.GuidText)),
+        ("built-in: string as int, set", r => r.Tags.Contains(r.NumberText)),
+        ("no converter", r => r.Levels.Contains(r.Plain))
+    ];
+
+    private static IEnumerable<(string Name, Expression<Func<ConvertedRow, bool>> Where)> Refused() =>
+    [
+        ("cents, range", r => r.Price.Contains(r.Cents)),
+        ("cents, range set", r => r.Prices.Contains(r.Cents)),
+        ("cents, set", r => r.Amounts.Contains(r.Cents)),
+        ("cents, set Add", r => r.Amounts.Add(r.Cents).Count == 1),
+        ("cents, set Remove", r => r.Amounts.Remove(r.Cents).Count == 1),
+        ("cents, Clamp", r => r.Price.Clamp(r.Cents) == 1.25m),
+        ("cents, factory", r => DecimalRange.CreateFinite(r.Cents, 5m, true, false).Contains(2m)),
+        ("cents, computed", r => r.Price.Contains(r.Cents + 1m)),
+        ("cents, coalesced", r => r.Price.Contains(r.MaybeCents ?? 1m)),
+        ("cents, converted to double", r => r.Score.Contains((double)r.Cents)),
+        ("int stored times 10, range", r => r.Levels.Contains(r.Scaled)),
+        ("int stored times 10, calendar year", r => DateRange.Year(r.Scaled).IsEmpty()),
+        ("int stored times 10, step of Values", r => r.Levels.Values(r.Scaled).Count() == 1),
+        ("int stored times 10, step of Split", r => r.Levels.Split(r.Scaled).Count() == 1),
+        ("wrapper stored times 10", r => r.Codes.Contains(r.ScaledCode)),
+        ("date as MM/dd/yyyy text, set", r => r.Days.Contains(r.DayUs)),
+        ("date as MM/dd/yyyy text, range", r => r.Stay.Contains(r.DayUs)),
+        ("string reversed", r => r.Tags.Contains(r.Reversed))
+    ];
+
+    [TestMethod]
+    public async Task AConvertedElement_AnswersAsMemoryDoes_OrIsRefused()
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await CompositionDatabase.Create("converted_elements");
+        await using (var seed = new ConvertedContext(connectionString))
+        {
+            await seed.Database.EnsureCreatedAsync();
+            seed.Rows.Add(new ConvertedRow { Id = 1 });
+            await seed.SaveChangesAsync();
+        }
+
+        var differences = new List<string>();
+        foreach (var options in Sessions)
+        {
+            await using var context = new ConvertedContext(new NpgsqlConnectionStringBuilder(connectionString) { Options = options }.ConnectionString);
+            var row = await context.Rows.AsNoTracking().SingleAsync();
+
+            foreach (var (name, where) in Accepted())
+            {
+                Assert.IsTrue(where.Compile()(row), $"{name}: the row is made to match");
+                try { if (await context.Rows.CountAsync(where) != 1) differences.Add($"[{options}] {name}: no row, where memory matches"); }
+                catch (Exception error) { differences.Add($"[{options}] {name}: {error.GetType().Name} {error.Message.Split('\n')[0]}"); }
+            }
+
+            foreach (var (name, where) in Refused())
+            {
+                try { differences.Add($"[{options}] {name}: answered {await context.Rows.CountAsync(where)}, where it must be refused"); }
+                catch (InvalidOperationException error) when (error.Message.Contains("value converter", StringComparison.Ordinal) && error.Message.Contains("column '", StringComparison.Ordinal)) { }
+                catch (Exception error) { differences.Add($"[{options}] {name}: {error.GetType().Name} {error.Message.Split('\n')[0]}"); }
+            }
+        }
+
+        Assert.IsEmpty(differences, string.Join(Environment.NewLine, differences));
+    }
+
+    [TestMethod]
+    public async Task AConvertedElement_IsRefusedInExecuteUpdateAndExecuteDelete_BeforeAnyRowChanges()
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await CompositionDatabase.Create("converted_elements_write");
+        await using var context = new ConvertedContext(connectionString);
+        await context.Database.EnsureCreatedAsync();
+        context.Rows.Add(new ConvertedRow { Id = 1 });
+        await context.SaveChangesAsync();
+        context.ChangeTracker.Clear();
+
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => context.Rows.Where(r => !r.Price.Contains(r.Cents)).ExecuteDeleteAsync());
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+            () => context.Rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Price, r => DecimalRange.CreateUnboundedEnd(r.Cents, true))));
+        await context.Rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Codes, r => r.Codes.Add(r.Code)));
+
+        var row = await context.Rows.AsNoTracking().SingleAsync();
+        Assert.AreEqual(new ConvertedRow().Price, row.Price);
+        Assert.AreEqual(new ConvertedRow().Codes, row.Codes);
+    }
+
+    private static SmallCode CodeOf(int value) => SmallCode.Parse(value.ToString(CultureInfo.InvariantCulture), null);
+
+    private static int ValueOf(SmallCode code) => int.Parse(code.ToString(null, CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
+
+    private static string Reverse(string value) => new([.. value.Reverse()]);
+
+    public sealed class ConvertedRow
+    {
+        private static readonly Guid Some = new("0f8fad5b-d9cb-469f-a165-70867728950e");
+
+        public int Id { get; set; }
+        public DecimalRange Price { get; set; } = DecimalRange.CreateFinite(1m, 2m, true, false);
+        public DecimalRangeSet Prices { get; set; } = DecimalRangeSet.From([DecimalRange.CreateFinite(1m, 2m, true, false)]);
+        public DecimalSet Amounts { get; set; } = DecimalSet.From([1.25m]);
+        public decimal Cents { get; set; } = 1.25m;
+        public decimal? MaybeCents { get; set; } = 1.25m;
+        public decimal Rounded { get; set; } = 1.25m;
+        public decimal AmountText { get; set; } = 1.25m;
+        public Float64Range Score { get; set; } = Float64Range.CreateFinite(0, 10, true, true);
+        public double AsNumeric { get; set; } = 1.5;
+        public Int32Range Levels { get; set; } = Int32Range.CreateFinite(1, 10, true, false);
+        public int Scaled { get; set; } = 5;
+        public int Plain { get; set; } = 5;
+        public DateTimeOffsetRange Window { get; set; } = DateTimeOffsetRange.CreateFinite(new(2026, 1, 1, 10, 0, 0, TimeSpan.Zero), new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero), true, false);
+        public DateTimeOffsetSet Moments { get; set; } = DateTimeOffsetSet.From([new(2026, 1, 1, 11, 30, 0, TimeSpan.Zero)]);
+        public DateTimeOffset Utc { get; set; } = new(2026, 1, 1, 12, 30, 0, TimeSpan.FromHours(1));
+        public DateTimeRange Shift { get; set; } = DateTimeRange.CreateFinite(new(2026, 1, 1, 8, 0, 0), new(2026, 1, 1, 16, 0, 0), true, false);
+        public DateTime Clock { get; set; } = new(2026, 1, 1, 9, 0, 0);
+        public StringSet Tags { get; set; } = StringSet.From(["a", "ab", "7"]);
+        public string Lower { get; set; } = "A";
+        public string Reversed { get; set; } = "ab";
+        public string NumberText { get; set; } = "7";
+        public Int32Set<SmallCode> Codes { get; set; } = Int32Set<SmallCode>.From([CodeOf(5), CodeOf(7)]);
+        public SmallCode Code { get; set; } = CodeOf(5);
+        public SmallCode ScaledCode { get; set; } = CodeOf(5);
+        public GuidSet<TenantId> Tenants { get; set; } = GuidSet<TenantId>.From([TenantId.Parse(Some.ToString(), null)]);
+        public TenantId Tenant { get; set; } = TenantId.Parse(Some.ToString(), null);
+        public StringSet<TextKey> Keys { get; set; } = StringSet<TextKey>.From([TextKey.Parse("k", null)]);
+        public TextKey Key { get; set; } = TextKey.Parse("k", null);
+        public GuidSet Ids { get; set; } = GuidSet.From([Some]);
+        public Guid GuidText { get; set; } = Some;
+        public DateSet Days { get; set; } = DateSet.From([new DateOnly(2026, 3, 7)]);
+        public DateRange Stay { get; set; } = DateRange.CreateFinite(new(2026, 3, 1), new(2026, 4, 1), true, false);
+        public DateOnly DayUs { get; set; } = new(2026, 3, 7);
+        public DateOnly DayIso { get; set; } = new(2026, 3, 7);
+        public YearMonthRange Months { get; set; } = YearMonthRange.CreateFinite(new YearMonth(2026, 1), new YearMonth(2026, 6), true, true);
+        public YearMonthSet MonthSet { get; set; } = YearMonthSet.From([new YearMonth(2026, 3)]);
+        public YearMonth Month { get; set; } = new(2026, 3);
+    }
+
+    private sealed class ConvertedContext(string connectionString) : DbContext
+    {
+        public DbSet<ConvertedRow> Rows => Set<ConvertedRow>();
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+            => optionsBuilder.UseNpgsql(
+                connectionString,
+                npgsql => npgsql.UseValueRangesNodaTime().ConfigureDataSource(dataSource => dataSource.EnableUnmappedTypes()));
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.HasPostgresRange("float8range", "double precision");
+            var rows = modelBuilder.Entity<ConvertedRow>();
+            rows.Property(r => r.Id).ValueGeneratedNever();
+            rows.Property(r => r.Cents).HasConversion(v => (long)(v * 100m), v => v / 100m);
+            rows.Property(r => r.MaybeCents).HasConversion(v => (long)(v!.Value * 100m), v => v / 100m);
+            rows.Property(r => r.Rounded).HasConversion(v => Math.Round(v, 2), v => v);
+            rows.Property(r => r.AmountText).HasConversion<string>();
+            rows.Property(r => r.AsNumeric).HasConversion<decimal>();
+            rows.Property(r => r.Scaled).HasConversion(v => v * 10, v => v / 10);
+            rows.Property(r => r.Utc).HasConversion(v => v.ToUniversalTime(), v => v);
+            rows.Property(r => r.Clock).HasColumnType("timestamp").HasConversion(v => v, v => DateTime.SpecifyKind(v, DateTimeKind.Local));
+            rows.Property(r => r.Lower).HasConversion(v => v.ToLowerInvariant(), v => v);
+            rows.Property(r => r.Reversed).HasConversion(v => Reverse(v), v => Reverse(v));
+            rows.Property(r => r.NumberText).HasConversion<int>();
+            rows.Property(r => r.Code).HasConversion(v => ValueOf(v), v => CodeOf(v));
+            rows.Property(r => r.ScaledCode).HasConversion(v => ValueOf(v) * 10, v => CodeOf(v / 10));
+            rows.Property(r => r.Tenant).HasConversion(v => Guid.Parse(v.ToString(null, null)), v => TenantId.Parse(v.ToString(), null));
+            rows.Property(r => r.Key).HasConversion(v => v.ToString(null, null), v => TextKey.Parse(v, null));
+            rows.Property(r => r.GuidText).HasConversion<string>();
+            rows.Property(r => r.DayUs).HasConversion(
+                v => v.ToString("MM/dd/yyyy", CultureInfo.InvariantCulture),
+                v => DateOnly.ParseExact(v, "MM/dd/yyyy", CultureInfo.InvariantCulture));
+            rows.Property(r => r.DayIso).HasConversion<string>();
+            rows.Property(r => r.Month).HasConversion(v => v.OnDayOfMonth(1), v => v.ToYearMonth());
+        }
+    }
+}

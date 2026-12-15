@@ -1034,6 +1034,9 @@ release already made:
   of a range ending on `DateOnly.MaxValue` matches as in memory, where 10.x matched no row, and `Year`
   no longer fails the query
   ([details](#check-date-parts-of-bounds-at-the-date-extremes-in-queries)).
+- **EF Core: a value from a column whose value converter changes it.** Compared with a range or a set, it
+  fails the query, where 10.7.0 compared the stored value
+  ([details](#check-value-converters-on-columns-you-compare-with-a-range-or-set)).
 
 If you upgrade from an earlier 10.x, also read the "Changed answers" sections of the releases after
 yours.
@@ -2016,6 +2019,34 @@ db.Bookings.Select(b => b.BlockedDays).AsEnumerable().Select(days => days.ToDate
 ```
 
 A `Where` doesn't change an answer: before, a filter over these failed to translate.
+
+### Check value converters on columns you compare with a range or set
+
+Check EF Core queries that pass a column with a value converter of your own to a range, a range set or a
+value set, as in `r.Price.Contains(r.Amount)`, `Clamp`, `Add` or `CreateFinite`.
+
+The database sees what the column stores. With money kept in cents,
+`HasConversion(v => (long)(v * 100m), v => v / 100m)`, an `Amount` of 1.25 is stored as 125:
+
+| Query, with `Price` = `[1,2)` and `Prices` = `{1.25,3}` | Memory | 10.x | Now |
+|---|---|---|---|
+| `Where(r => r.Price.Contains(r.Amount))` | matches | fails with `42883` | throws `InvalidOperationException` |
+| `Where(r => r.Prices.Contains(r.Amount))` | matches | no match | throws `InvalidOperationException` |
+| `Where(r => r.Levels.Contains(r.Level))`, an `int` stored times 10 | matches | no match | throws `InvalidOperationException` |
+
+The message names the column. Load the rows and ask the question in memory, or store the column
+without the converter.
+
+These converters still work:
+
+- **EF Core's own** between numbers, text and `Guid`, such as `HasConversion<string>()`.
+- **Yours, when it stores the type the range or set stores and reads back what is stored.** Examples are
+  `v => v.ToUniversalTime()` on a `DateTimeOffset` and `v => v.Value` on an ID type. The plugin reads a few
+  sample values through the converter to find out.
+
+A converter of yours that stores another type is refused even where it keeps the value, such as a
+`DateTimeOffset` stored as a `DateTime` or a date stored as text. For a date or time as text, use
+`HasConversion<string>()`.
 
 ### Check questions about a set's elements in a final `Select`
 

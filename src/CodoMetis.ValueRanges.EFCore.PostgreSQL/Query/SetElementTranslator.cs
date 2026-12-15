@@ -52,7 +52,7 @@ internal sealed class SetElementTranslator(ISqlExpressionFactory sqlExpressionFa
             SqlExpression[] operands = arguments switch
             {
                 [var of]           => [sqlExpressionFactory.ApplyTypeMapping(of, series.SetTypeMapping)],
-                [var of, var step] => [sqlExpressionFactory.ApplyTypeMapping(of, series.SetTypeMapping), sqlExpressionFactory.ApplyDefaultTypeMapping(step)],
+                [var of, var step] => [sqlExpressionFactory.ApplyTypeMapping(of, series.SetTypeMapping), sqlExpressionFactory.ApplyDefaultTypeMapping(ConvertedElement.Require(step, null))],
                 _                  => throw MissingArm.For(method)
             };
             return new SqlFunctionExpression(
@@ -73,7 +73,7 @@ internal sealed class SetElementTranslator(ISqlExpressionFactory sqlExpressionFa
             [
                 sqlExpressionFactory.ApplyTypeMapping(whole, pieces.SetTypeMapping),
                 pieces.Range!.SplitStep is not { } split
-                    ? sqlExpressionFactory.ApplyDefaultTypeMapping(step)
+                    ? sqlExpressionFactory.ApplyDefaultTypeMapping(ConvertedElement.Require(step, null))
                     : step is SqlConstantExpression or SqlParameterExpression
                         ? sqlExpressionFactory.ApplyTypeMapping(step, (RelationalTypeMapping)typeMappingSource.FindMapping(split.Units.ProviderClrType)!.WithComposedConverter(split.Units))
                         : Units(sqlExpressionFactory.ApplyDefaultTypeMapping(step), split)

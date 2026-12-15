@@ -1301,6 +1301,17 @@ Good to know:
   `db.Bookings.Select(b => b.Tags).AsEnumerable().Select(tags => tags.Values.Any(…))`. EF Core can't
   run a lambda in memory inside a query, so `Values.ToArray().Any(…)` fails too. A NULL set column answers
   `false` to `Any` and `All`, and `null` to `Count`, as it does for `Contains`.
+- **A value you compare with a range or set can come from a column with a value converter, if the
+  converter keeps the value.** `HasConversion<string>()`, `HasConversion<decimal>()` and EF Core's other
+  conversions between numbers, text and `Guid` work, and so does a converter that stores the same type
+  and reads back what is stored, such as `v => v.ToUniversalTime()` or an ID type's `v => v.Value`. The
+  database only sees what the column stores. So when money is kept in cents,
+  `r.Price.Contains(r.Amount)` would compare 125 with `[1,2)`, and the query throws
+  (`InvalidOperationException`) before any SQL is sent. The message names the column. That holds for
+  ranges, range sets and value sets, in a filter, a `Select`, `ExecuteUpdate` and `ExecuteDelete`, and for
+  a year or a step you read from a column. The plugin recognizes your own converter by reading a few
+  sample values through it, so one that changes only rare values isn't noticed. EF Core translates a
+  comparison such as `r.Price.LowerBound() == r.Amount` itself, and there the stored value is compared.
 - **`Length` on `Int32Range` and `Int64Range` counts in the database as it does in memory.** `[1,10]`
   measures 10, the empty range 0, and a range unbounded on either side `null`. An `Int64Range` whose
   count is larger than `long.MaxValue` measures `null` too, so you can filter and sort by `Length`.
