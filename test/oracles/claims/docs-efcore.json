@@ -2300,16 +2300,34 @@
   {
     "id": "E99-scaled-timespan-length-throws",
     "source": "docs/efcore.md#what-runs-where",
-    "quote": "`Length!.Value / 2` and `Length!.Value * 0.5` throw (`InvalidCastException`) when the query is turned into SQL",
-    "claim": "A TimeSpan Length multiplied or divided by a number in a query throws InvalidCastException while the SQL is generated, in a filter and as a Split step, because Npgsql maps the number as an interval (npgsql/efcore.pg#4189); a Length plus a TimeSpan as a Split step runs as SQL.",
+    "quote": "A query that multiplies or divides a length throws (`InvalidOperationException`) before any SQL is sent.",
+    "claim": "A TimeSpan or Duration Length multiplied or divided by anything (a constant, a captured value, a column of any numeric type, an expression, another span), in either order, directly or through a sum, a CASE or a COALESCE, throws InvalidOperationException before any SQL is sent, in a filter, a projection, an ExecuteUpdate setter and as a Split step; a Length plus a TimeSpan runs as SQL.",
     "oracle": "exception",
     "surfaces": [
       "TimeRange.Length",
       "DateTimeRange.Length",
-      "DateTimeOffsetRange.Length"
+      "DateTimeOffsetRange.Length",
+      "InstantRange.Length"
     ],
     "heldBy": [
+      "LengthArithmeticParityTests",
       "RangeSplitQuestionTranslationTests"
+    ]
+  },
+  {
+    "id": "E99-span-length-totals-exact",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "`Where(b => b.Opening.Length!.Value.TotalHours > 8)` returns the same `double` as memory, to the last bit.",
+    "claim": "TotalDays, TotalHours, TotalMinutes, TotalSeconds and TotalMilliseconds of a TimeSpan Length, and those and TotalTicks and TotalNanoseconds of a Duration Length, also of a length a span is added to or subtracted from, and of one that reaches the member through a column (a Union or Concat arm in either order, a VALUES row of an inline collection, a subquery projection behind a CASE, a GroupBy key), run as SQL and return the double memory computes, bit for bit, in a filter, a projection and an ExecuteUpdate setter; where such a column holds a length, as after a Union, TotalSeconds divided by the constant 3600, 60, 86400 or 0.001 runs as TotalHours, TotalMinutes, TotalDays or TotalMilliseconds (1 or 2 of the sweep's 20 values differ from memory's division in the last bit), and divided by a captured value it stays the division.",
+    "oracle": "differential",
+    "surfaces": [
+      "TimeRange.Length",
+      "DateTimeRange.Length",
+      "DateTimeOffsetRange.Length",
+      "InstantRange.Length"
+    ],
+    "heldBy": [
+      "LengthArithmeticParityTests"
     ]
   },
   {

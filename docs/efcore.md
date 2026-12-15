@@ -1366,14 +1366,26 @@ Good to know:
   microseconds, so the length itself is exact. But
   `Length == TimeSpan.FromTicks(306000000015)` is true in the database for a length of
   `08:30:00.000001`, and false in memory.
-- **Scale a `TimeSpan` length by a number in memory, not in a query.** `Length!.Value / 2` and
-  `Length!.Value * 0.5` throw (`InvalidCastException`) when the query is turned into SQL, as part of a
-  filter, a `Select` or a `Split` step such as `b.Opening.Split(b.Opening.Length!.Value / 2)`. Npgsql
-  gives the number the `interval` mapping, which happens with any `TimeSpan` column, not only a length
-  ([npgsql/efcore.pg#4189](https://github.com/npgsql/efcore.pg/issues/4189)). In a filter, move the
-  number to the other side: `Length > TimeSpan.FromHours(2)` instead of `Length / 2 > TimeSpan.FromHours(1)`.
-  Adding or subtracting a `TimeSpan`, as in `Split(b.Opening.Length!.Value + TimeSpan.FromHours(1))`,
-  runs as SQL.
+- **Scale a `TimeSpan` or `Duration` length by a number in memory, not in a query.** A query that
+  multiplies or divides a length throws (`InvalidOperationException`) before any SQL is sent. That
+  holds for a constant, a captured value and a column alike, as in `Length!.Value / 2`,
+  `Length!.Value * r.Factor` or a `Split` step such as `b.Opening.Split(b.Opening.Length!.Value / 2)`.
+  It holds in a filter, a `Select` and an `ExecuteUpdate` setter. PostgreSQL scales an `interval` at
+  the microsecond, where .NET computes ticks in `double`, and it returns a value where a `TimeSpan`
+  overflows. So the query would answer differently from memory without an error. In a filter, move
+  the number to the other side: `Length > TimeSpan.FromHours(2)` instead of
+  `Length / 2 > TimeSpan.FromHours(1)`. Adding or subtracting a `TimeSpan`, as in
+  `Split(b.Opening.Length!.Value + TimeSpan.FromHours(1))`, runs as SQL.
+- **`TotalHours` and the other `Total*` members of a length run in the database as they do in
+  memory.** `Where(b => b.Opening.Length!.Value.TotalHours > 8)` returns the same `double` as
+  memory, to the last bit. That covers `TotalDays`, `TotalHours`, `TotalMinutes`, `TotalSeconds` and
+  `TotalMilliseconds` on a `TimeSpan`, and those and `TotalTicks` and `TotalNanoseconds` on a
+  `Duration`. It also covers a length you add a `TimeSpan` to first, and one that reaches the member
+  through a `Union` or `Concat`, an inline collection such as `new[] { b.Buffer, b.Opening.Length!.Value }`,
+  a subquery or a `GroupBy` key. Where such a column holds a length, as after a `Union`, `TotalSeconds / 3600.0`
+  with a constant divisor runs as `TotalHours`, and likewise 60, 86400 and 0.001, which can differ from memory's
+  division in the last bit. Divide by a variable to keep your division. On a `TimeSpan` column that never holds a
+  length, Npgsql's own translation runs, which can differ in the last bit.
 - **`Clamp` clamps in the database as it does in memory, on every range type.** A value inside the
   range comes back as it is, and one outside comes back as the bound it passes, even an exclusive
   one. The empty range gives `null`, and so does a `null` range or value.

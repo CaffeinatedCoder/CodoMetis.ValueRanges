@@ -1,0 +1,18 @@
+Seed: the length's member translator stays behind Npgsql's NodaTime plugin, registered first by UseNodaTime(), which takes Duration.TotalDays and rounds twice
+Oracles: LengthArithmeticParityTests
+Fails: r.Window.Length.TotalDays [Select] and the other Duration totals: differs in the last bit on 23 to 103 rows of 391
+History: #967
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Infrastructure/NpgsqlValueRangesServiceCollectionExtensions.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Infrastructure/NpgsqlValueRangesServiceCollectionExtensions.cs
+index 5cae5b8d..f4070a9e 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Infrastructure/NpgsqlValueRangesServiceCollectionExtensions.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Infrastructure/NpgsqlValueRangesServiceCollectionExtensions.cs
+@@ -44,7 +44,7 @@ public static class NpgsqlValueRangesServiceCollectionExtensions
+         // The length's member translator goes ahead of every other plugin's, so the Total* members of a Duration length are
+         // its own, where Npgsql's NodaTime plugin, registered first by UseNodaTime(), would round them twice (#967). It
+         // answers only for the members it knows, so going first takes nothing else from another plugin.
+-        MoveFirst<IMemberTranslatorPlugin, ValueRangesMemberTranslatorPlugin>(serviceCollection);
++
+ 
+         // No plugin seam exists after translation, so the final-SQL check decorates the provider's
+         // parameter-based processor rather than replacing it.

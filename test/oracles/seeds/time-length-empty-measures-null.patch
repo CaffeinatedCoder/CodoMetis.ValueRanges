@@ -3,11 +3,11 @@ Oracles: ContinuousLengthParityTests
 Fails: every Hours.Length call on the empty rows: server NULL, rule (c) 00:00:00
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
-index 64cd889..2a3286c 100644
+index 42a74615..e66cb45b 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
-@@ -142,7 +142,7 @@ internal sealed class ValueRangesMemberTranslator(
-         var interval = typeMappingSource.FindMapping(typeof(TimeSpan))!;
+@@ -230,7 +230,7 @@ internal sealed class ValueRangesMemberTranslator(
+         var interval = SpanLength.Marked(typeMappingSource.FindMapping(typeof(TimeSpan))!, SpanTotals.TimeSpan, nameof(TimeRange));
  
          return sqlExpressionFactory.Case(
 -            [new CaseWhenClause(isEmpty, sqlExpressionFactory.Constant(TimeSpan.Zero, typeof(TimeSpan?), interval))],

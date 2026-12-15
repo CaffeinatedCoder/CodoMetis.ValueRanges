@@ -48,4 +48,9 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
 /// <c>YearMonthRange</c>, #691); a row whose bounds are not first days of a month measures NULL, since memory refuses
 /// to load it.
 /// </param>
-internal sealed record ElapsedLength(Type ResultClrType, object? FirstMeasured, object? LastMeasured = null, bool InMonths = false);
+/// <param name="Totals">
+/// For a length that is a span, a <see cref="TimeSpan"/> or a <c>Duration</c>: how memory computes its <c>Total*</c>
+/// members, which SQL then computes the same way over the length (#967). <see langword="null"/> for a count of days or
+/// months.
+/// </param>
+internal sealed record ElapsedLength(Type ResultClrType, object? FirstMeasured, object? LastMeasured = null, bool InMonths = false, SpanTotals? Totals = null);

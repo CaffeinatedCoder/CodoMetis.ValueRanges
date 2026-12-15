@@ -65,6 +65,8 @@ public sealed partial class SqlGuardGridTests
                                         + "project by SqlGuardGridInfinityDisabledTests",
         ["DeleteStatement.Open"]  = "not a guard: the rebuild of Npgsql's DELETE, which every ExecuteDelete cell goes through",
         ["DeleteStatement.Close"] = "not a guard: the rebuild of Npgsql's DELETE, which every ExecuteDelete cell goes through",
+        ["SpanLength.Check"]      = "rejects a scaled TimeSpan or Duration length, which no float or string value of this grid reaches: "
+                                  + "LengthArithmeticParityTests sweeps it, and StatementGuardParityTests asks it in every statement",
         ["Statement.Known"]       = "refuses a statement root other than a SELECT, an UPDATE or a DELETE, which EF Core 11 does not send: "
                                   + "every cell of the grid goes through it, and StatementKindRefusalTests hands it an unknown root (#871)"
     };

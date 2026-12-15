@@ -1,0 +1,18 @@
+Seed: a Total* member of a length that Npgsql translated, because the length reached it through a column whose row source has another span first, is left as date_part('epoch', x) / k, which rounds twice
+Oracles: LengthArithmeticParityTests
+Fails: Stored.Union(Local.Length).TotalHours, Stored.Concat(Local.Length).TotalMinutes, the CASE subquery and GroupBy forms, and new[] { r.Stored, r.Local.Length }.OrderBy(x => x).Last().TotalHours: the last bit differs
+History: #967 review (PR #993)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SpanLength.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SpanLength.cs
+index a3d06e90..0e3ab21e 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SpanLength.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SpanLength.cs
+@@ -199,7 +199,7 @@ internal static class SpanLength
+         var tables = new TableFinder();
+         tables.Visit(queryExpression);
+         new ScalingFinder(tables.ByAlias).Visit(queryExpression);
+-        return new TotalsRewriter(tables.ByAlias, sql, mappings).Visit(queryExpression);
++        return queryExpression;
+     }
+ 
+     /// <summary>

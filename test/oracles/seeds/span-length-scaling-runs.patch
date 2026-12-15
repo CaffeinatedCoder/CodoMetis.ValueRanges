@@ -1,0 +1,18 @@
+Seed: a query that multiplies or divides a TimeSpan or Duration Length runs, as it did before #967
+Oracles: LengthArithmeticParityTests
+Fails: every scaling form by a double column or expression, in a projection, a filter and a setter, now Runs where it must not; the constants throw Npgsql's InvalidCastException instead (Upstream), which passes
+History: #967, found by verifying the refusal inventory (R23)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs
+index 7cac468f..de62f8e2 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs
+@@ -106,7 +106,7 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
+                                 FiniteFloatSql.Setters(
+                                     LastDateUpdateRefusal.Check(
+                                         FloatLengthWidening.Retype(
+-                                            FiniteFloatSql.Columns(SpanLength.Check(Statement.Known(DeleteStatement.Open(inner.Process(queryExpression, parametersDecorator))), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource),
++                                            FiniteFloatSql.Columns(Statement.Known(DeleteStatement.Open(inner.Process(queryExpression, parametersDecorator))), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource),
+                                             Dependencies.TypeMappingSource),
+                                         parametersDecorator),
+                                     Dependencies.SqlExpressionFactory,

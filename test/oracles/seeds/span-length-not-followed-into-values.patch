@@ -1,0 +1,30 @@
+Seed: the search for a span length follows a column into a subquery and a set operation only, so a length read back from a VALUES row, as an inline collection builds one, is not found
+Oracles: LengthArithmeticParityTests
+Fails: new[] { r.Stored, r.Local.Length }.OrderBy(x => x).First() / r.Factor and the Where(…).Max() form run where they must not (Max() alone is GREATEST, which needs no VALUES)
+History: #967, found by GuardDispatchConventionTests (#874) flagging the switch with no default
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SpanLength.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SpanLength.cs
+index b2007a52..b7e6e9b0 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SpanLength.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SpanLength.cs
+@@ -153,20 +153,6 @@ internal static class SpanLength
+                         Project(operation.Source1, column.Name);
+                         Project(operation.Source2, column.Name);
+                         break;
+-                    case ValuesExpression { RowValues: { } rows } values:
+-                        var position = values.ColumnNames.ToList().IndexOf(column.Name);
+-                        foreach (var row in rows)
+-                            if (position >= 0 && position < row.Values.Count) Visit(row.Values[position]);
+-                            else new TableWalker(this).Visit(row);
+-                        break;
+-                    case TableExpression:
+-                        // A mapped table's column holds what is stored, which is no length.
+-                        break;
+-                    default:
+-                        // A function's table, a VALUES from a parameter, raw SQL, a kind nobody has listed: which part of it
+-                        // the column comes from is its own to know, so a length anywhere in it counts.
+-                        new TableWalker(this).Visit(table);
+-                        break;
+                 }
+             }
+         }

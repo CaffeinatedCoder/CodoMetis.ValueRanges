@@ -1,0 +1,18 @@
+Seed: the member translator leaves TotalDays and the other Total* members of a span Length to Npgsql
+Oracles: LengthArithmeticParityTests
+Fails: r.Window.Length.TotalTicks and TotalNanoseconds no longer run as SQL (Npgsql has no translation for them); the other totals Npgsql writes as date_part('epoch', x) / k, which SpanLength.Check then computes as memory does
+History: #967
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
+index 42a74615..03ef5d61 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
+@@ -144,7 +144,7 @@ internal sealed class ValueRangesMemberTranslator(
+         // A Total* member of a span computed from a length: as memory computes it (#967).
+         if (member is PropertyInfo { DeclaringType: { } spanType }
+          && SpanLength.Reached(instance) is { } span && span.Totals.ClrType == spanType
+-         && span.Totals.Find(member.Name) is { } total)
++         && span.Totals.Find(member.Name) is { } total && false)
+             return SpanLength.Total(instance, total, returnType, sqlExpressionFactory, typeMappingSource);
+ 
+         if (member is PropertyInfo { Name: nameof(IReadOnlyCollection<>.Count) }
