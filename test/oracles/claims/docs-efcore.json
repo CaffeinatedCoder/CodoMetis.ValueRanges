@@ -1673,8 +1673,8 @@
   {
     "id": "E99-float-constant-in-real-arithmetic-is-real",
     "source": "docs/efcore.md#float64range-and-the-custom-float8range-type",
-    "quote": "A `float` constant in such a value, as in `r.Small + 0.1f`, is sent as `real`, so the database computes it as .NET does.",
-    "claim": "Float32Range.Contains, Float32Set.Contains and a Float32Range factory over r.Small + 0.1f, r.Small + 0.3f and r.Small * 0.1f, for values a search found one ulp apart when computed in double precision, answer what memory answers with a bound and an element at the value memory computes and one ulp above it.",
+    "quote": "A `float` constant in such a value, as in `r.Small + 0.1f` or `r.Small + EF.Constant(k)`, is sent as `real`, also when the value goes to a `double` range or set, so the database computes it as .NET does.",
+    "claim": "Float32Range.Contains, Float32Set.Contains and a Float32Range factory over r.Small + 0.1f, r.Small + 0.3f and r.Small * 0.1f, for values a search found one ulp apart when computed in double precision, answer what memory answers with a bound and an element at the value memory computes and one ulp above it. A sweep of twelve constants in four magnitude bands, 400 float operands each, the four operators and the constant alone, written as a literal and as EF.Constant, answers what memory answers through Float32Range, Float32Set, Float64Range and Float64Set, each holding exactly the value memory computes (#927).",
     "oracle": "differential",
     "surfaces": [
       "RangeExtensions.Contains",

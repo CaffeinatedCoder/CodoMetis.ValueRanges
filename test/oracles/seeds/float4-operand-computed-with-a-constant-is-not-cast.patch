@@ -3,15 +3,18 @@ Oracles: FiniteFloatOperandParityTests, SqlGuardGridTests
 Fails: AFloatComputedWithAConstant_AnswersAsMemoryDoes_AndANaNIsStillTested: Ratio.Contains(Small + 0): 42883
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+index b6811078..116f147e 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-@@ -232,9 +232,6 @@ internal static class FiniteFloatSql
-             // @> double precision does not exist (#884). Cast, so both branches of the CASE are real. The mapping is
+@@ -233,11 +233,6 @@ internal static class FiniteFloatSql
              // named float4: the SQL generator drops a cast to the store type the operand's mapping names already, and
              // the operand's says real, which is what EF Core believes and PostgreSQL does not compute.
--            case Kind.Number when plain.ClrType == typeof(float):
+             // A float computed inside a double operand is typed the same way before it widens (#927).
+-            case Kind.Number:
 -                var float4 = typeMappingSource.FindMapping(typeof(float), "float4")!;
--                operand = new SqlUnaryExpression(ExpressionType.Convert, new RealConstants(float4).Visit(operand) as SqlExpression ?? operand, plain.ClrType, float4); break;
+-                operand = new RealConstants(float4).Visit(operand) as SqlExpression ?? operand;
+-                if (plain.ClrType == typeof(float)) operand = new SqlUnaryExpression(ExpressionType.Convert, operand, plain.ClrType, float4);
+-                break;
          }
  
          return sql.Case(

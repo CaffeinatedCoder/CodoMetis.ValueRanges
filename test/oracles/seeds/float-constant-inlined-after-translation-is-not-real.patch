@@ -1,0 +1,17 @@
+Seed: a float EF.Constant is not typed real where it is written, and EF Core inlines it after translation as a bare literal, so PostgreSQL computes r."Small" + k in double precision and a Float32Range or Float32Set answers one ulp away from memory
+Oracles: FiniteFloatOperandParityTests
+Fails: AFloatComputedInAQuery_IsComputedInReal_ForEveryTargetAndEveryConstantForm: Float32Range, EF.Constant
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+index b6811078..f9d5c786 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+@@ -258,7 +258,7 @@ internal static class FiniteFloatSql
+     {
+         protected override Expression VisitExtension(Expression node)
+             => node is SqlConstantExpression { Value: float }
+-                    or SqlParameterExpression { TranslationMode: Microsoft.EntityFrameworkCore.ParameterTranslationMode.Constant }
++                    or SqlParameterExpression { TranslationMode: Microsoft.EntityFrameworkCore.ParameterTranslationMode.MultipleParameters }
+                && (Nullable.GetUnderlyingType(node.Type) ?? node.Type) == typeof(float)
+                 ? new SqlUnaryExpression(ExpressionType.Convert, (SqlExpression)node, typeof(float), float4)
+                 : base.VisitExtension(node);
