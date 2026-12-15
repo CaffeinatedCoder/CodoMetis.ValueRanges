@@ -1309,9 +1309,12 @@ Good to know:
   `r.Price.Contains(r.Amount)` would compare 125 with `[1,2)`, and the query throws
   (`InvalidOperationException`) before any SQL is sent. The message names the column. That holds for
   ranges, range sets and value sets, in a filter, a `Select`, `ExecuteUpdate` and `ExecuteDelete`, and for
-  a year or a step you read from a column. The plugin recognizes your own converter by reading a few
-  sample values through it, so one that changes only rare values isn't noticed. EF Core translates a
-  comparison such as `r.Price.LowerBound() == r.Amount` itself, and there the stored value is compared.
+  a year or a step you read from a column, also where the column is part of an expression such as
+  `r.Base + r.Amount`. The plugin recognizes your own converter by reading a few sample values through
+  it. One that changes only rare values isn't noticed, and one that rejects every sample is refused,
+  unless it makes a type of your own. EF Core handles two cases itself, and uses the stored value there:
+  a comparison such as `r.Price.LowerBound() == r.Amount`, and a column that a `Concat` or `Union` of two
+  queries builds from columns with different converters.
 - **`Length` on `Int32Range` and `Int64Range` counts in the database as it does in memory.** `[1,10]`
   measures 10, the empty range 0, and a range unbounded on either side `null`. An `Int64Range` whose
   count is larger than `long.MaxValue` measures `null` too, so you can filter and sort by `Length`.

@@ -76,8 +76,9 @@ internal sealed class SetElementTranslator(ISqlExpressionFactory sqlExpressionFa
                     ? sqlExpressionFactory.ApplyDefaultTypeMapping(ConvertedElement.Require(step, null))
                     : step is SqlConstantExpression or SqlParameterExpression
                         ? sqlExpressionFactory.ApplyTypeMapping(step, (RelationalTypeMapping)typeMappingSource.FindMapping(split.Units.ProviderClrType)!.WithComposedConverter(split.Units))
-                        : Units(sqlExpressionFactory.ApplyDefaultTypeMapping(step), split)
-                          ?? throw SetElements.Untranslated()
+                        : Units(sqlExpressionFactory.ApplyDefaultTypeMapping(step), split) is { } units && ConvertedElement.Require(step, null) is not null
+                            ? units
+                            : throw SetElements.Untranslated()
             ];
             return new SqlFunctionExpression(
                 SetElementSubquery.PiecesPlaceholder, operands, nullable: true, argumentsPropagateNullability: [false, false],

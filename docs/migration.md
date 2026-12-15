@@ -2045,8 +2045,9 @@ These converters still work:
   sample values through the converter to find out.
 
 A converter of yours that stores another type is refused even where it keeps the value, such as a
-`DateTimeOffset` stored as a `DateTime` or a date stored as text. For a date or time as text, use
-`HasConversion<string>()`.
+`DateTimeOffset` stored as a `DateTime`, a `LocalDate` stored as a `DateOnly`, or a date stored as text.
+For a `DateOnly` or a `DateTime` as text, use `HasConversion<string>()`. For NodaTime types, remove the
+converter: `UseNodaTime()` maps them.
 
 ### Check questions about a set's elements in a final `Select`
 

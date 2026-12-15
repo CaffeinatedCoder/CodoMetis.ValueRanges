@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore.Query.SqlExpressions;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -20,8 +21,11 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// which no wrapper column could be compared with a set of its own type.
 /// </para>
 /// <para>
+/// Every part of an operand that carries the value is asked (<see cref="Carriers"/>).
+/// </para>
+/// <para>
 /// Samples show that a converter changes values, never that it does not: one that changes only a value outside them
-/// passes. What a converter of the consumer's own writes as another type is refused without asking, also where the
+/// passes, and one of a plain element's own type that reads none of them is refused. What a converter of the consumer's own writes as another type is refused without asking, also where the
 /// cast would read it back: PostgreSQL reads text by the session's <c>DateStyle</c> and <c>TimeZone</c>.
 /// </para>
 /// </remarks>
@@ -37,9 +41,11 @@ internal static class ConvertedElement
         [typeof(double)]         = [1d, 2.5d, 10d, 250d, 100_000d, -3d],
         [typeof(float)]          = [1f, 2.5f, 10f, 250f, 100_000f, -3f],
         // Four letters and "QUJD" are Base64, so a converter that decodes reads them as something else.
-        [typeof(string)]         = ["a", "Ab", "abcd", "QUJD", "1", "user@example.com"],
+        [typeof(string)]         = ["a", "Ab", "abcd", "QUJD", "1", "EUR", "en-US", "user@example.com"],
         [typeof(Guid)]           = [new Guid("0f8fad5b-d9cb-469f-a165-70867728950e"), new Guid("7c9e6679-7425-40de-944b-e07fc1f90ae7")],
         [typeof(DateOnly)]       = [new DateOnly(2026, 1, 1), new DateOnly(2026, 3, 1), new DateOnly(2024, 2, 29)],
+        // A step of Split; no element is one.
+        [typeof(TimeSpan)]       = [TimeSpan.FromHours(1), TimeSpan.FromSeconds(90)],
         [typeof(TimeOnly)]       = [new TimeOnly(1, 2, 3), new TimeOnly(13, 30)],
         [typeof(DateTime)]       = [new DateTime(2026, 1, 1, 1, 2, 3), new DateTime(2026, 7, 1, 13, 30, 0)],
         [typeof(DateTimeOffset)] = [new DateTimeOffset(2026, 1, 1, 1, 2, 3, TimeSpan.Zero), new DateTimeOffset(2026, 7, 1, 13, 30, 0, TimeSpan.Zero)]
@@ -48,6 +54,7 @@ internal static class ConvertedElement
     private static readonly HashSet<Type> ValueKeeping =
     [
         typeof(CastingConverter<,>),
+        typeof(EnumToNumberConverter<,>),
         typeof(NumberToStringConverter<>),
         typeof(GuidToStringConverter),
         typeof(StringToGuidConverter),
@@ -64,32 +71,60 @@ internal static class ConvertedElement
     }
 
     /// <summary>
-    /// <paramref name="operand"/>, or an <see cref="InvalidOperationException"/> naming its column when its converter
+    /// <paramref name="operand"/>, or an <see cref="InvalidOperationException"/> naming the column whose converter
     /// changes the value. <paramref name="element"/> is the mapping the range or set holds an element with.
     /// </summary>
     public static SqlExpression Require(SqlExpression operand, RelationalTypeMapping? element)
     {
-        Check(operand, element);
+        new Carriers(operand, element).Visit(operand);
+        return operand;
+    }
 
-        // (double)r.Amount: the cast has a mapping of its own, and what it casts is still the stored value.
-        for (var inner = operand; inner is SqlUnaryExpression { OperatorType: ExpressionType.Convert } cast;)
+    /// <summary>
+    /// Checks every part of an operand that carries its value: EF Core gives a sum, a <c>CASE</c> or a function the mapping
+    /// of its first operand and a cast one without a converter, so <c>r.Zero + r.Scaled</c> shows nothing from the outside.
+    /// </summary>
+    private sealed class Carriers(SqlExpression operand, RelationalTypeMapping? element) : ExpressionVisitor
+    {
+        public override Expression? Visit(Expression? node)
         {
-            inner = cast.Operand;
-            if (inner.TypeMapping?.Converter is { } converter && Samples.ContainsKey(Underlying(converter.ModelClrType)))
-                Check(inner, null);
+            // A test picks a value and is not one; EF Core compares its converted column by what it stores.
+            if (node is SqlExpression sql)
+            {
+                if (Underlying(sql.Type) == typeof(bool)) return node;
+                Check(sql, Underlying(sql.Type) == Underlying(operand.Type) ? element : null);
+            }
+
+            return node switch
+            {
+                // How many rows there are does not depend on what a column holds.
+                SqlFunctionExpression { Name: "count" } => node,
+                // Of a subquery the projected value alone; its filter, joins and order are EF Core's own.
+                ScalarSubqueryExpression { Subquery: var select } => Projected(select, node),
+                _                                                  => base.Visit(node)
+            };
         }
 
-        return operand;
+        private Expression Projected(SelectExpression select, Expression node)
+        {
+            foreach (var projection in select.Projection) Visit(projection.Expression);
+            return node;
+        }
     }
 
     private static void Check(SqlExpression operand, RelationalTypeMapping? element)
     {
-        if (operand.TypeMapping is not { Converter: { } converter } mapping || IsOwn(mapping) || BuiltIn(converter) || Keeps(converter, element))
-            return;
+        if (operand.TypeMapping is not { Converter: { } converter } mapping || IsOwn(mapping) || BuiltIn(converter)) return;
+
+        // Behind a cast or a function a part has a type of its own: a wrapper's, or a range's whose bound is read, says
+        // nothing here that the samples could be compared with.
+        var model = Underlying(converter.ModelClrType);
+        if (element is null && !(model.IsEnum && IsNumber(Underlying(converter.ProviderClrType))) && !Samples.ContainsKey(model)) return;
+        if (Keeps(converter, element)) return;
 
         throw new InvalidOperationException(
             $"{Name(operand, converter)} is stored through a value converter from {converter.ModelClrType.Name} to {converter.ProviderClrType.Name} that "
-          + "does not keep the value as the range or set holds it. The database would compare what the column stores, where memory compares "
+          + "changes the value, or that cannot be shown to keep it. The database would compare what the column stores, where memory compares "
           + "what the converter reads, and answer differently without an error. Read the rows and ask the question in memory, or store the "
           + "column without that converter (#1012).");
     }
@@ -123,6 +158,13 @@ internal static class ConvertedElement
     {
         var own    = element?.Converter;
         var stored = Underlying(converter.ProviderClrType);
+        var model  = Underlying(converter.ModelClrType);
+
+        // HasConversion<uint>() is two of EF Core's casts in one converter that names neither, and an enum is read as its
+        // number: both are compared as numbers, over samples that fit the smallest type.
+        if (own is null && IsNumber(stored) && (model.IsEnum || IsNumber(model) && FiniteFloatSql.IsComposed(converter)))
+            return SmallNumbers.All(number => ReadsNumber(converter, stored, number));
+
         if (stored != Underlying(own?.ProviderClrType ?? element?.ClrType ?? converter.ModelClrType)) return false;
 
         if (!Samples.TryGetValue(stored, out var samples)) return true;
@@ -148,8 +190,25 @@ internal static class ConvertedElement
         }
 
         // A wrapper may reject every sample. A plain element has nothing to reject: a converter that reads none decodes.
-        return read || Underlying(converter.ModelClrType) != stored;
+        return read || model != stored;
     }
+
+    private static readonly int[] SmallNumbers = [1, 2, 10, 100];
+
+    private static bool ReadsNumber(ValueConverter converter, Type stored, int number)
+    {
+        try
+        {
+            var loaded = converter.ConvertFromProvider(Convert.ChangeType(number, stored, CultureInfo.InvariantCulture));
+            return loaded is not null && Convert.ToDecimal(loaded, CultureInfo.InvariantCulture) == number;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    private static bool IsNumber(Type type) => !type.IsEnum && Type.GetTypeCode(type) is >= TypeCode.SByte and <= TypeCode.Decimal;
 
     private static Type Underlying(Type type) => Nullable.GetUnderlyingType(type) ?? type;
 
