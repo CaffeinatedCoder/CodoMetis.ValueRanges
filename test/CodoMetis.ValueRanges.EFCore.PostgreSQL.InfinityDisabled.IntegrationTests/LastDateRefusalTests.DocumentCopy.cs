@@ -88,6 +88,7 @@ public sealed partial class LastDateRefusalTests
         Func<Task<int>> items = () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Items, x => x.O.Doc.Items));
         Func<Task<int>> inner = () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Inner, x => x.O.Doc.Inner));
         Func<Task<int>> maybe = () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Items, x => x.O.Maybe!.Items));
+        Func<Task<int>> outerPart = () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Outer.Inner, x => x.O.Outer.Inner));
         Func<Task<int>> merged      = () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Doc).SetProperty(x => x.R.Doc.Day, x => x.O.Doc.Day));
         Func<Task<int>> mergedOuter = () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Outer.Inner).SetProperty(x => x.R.Doc.Day, x => x.O.Doc.Day));
         Func<Task<int>> outerItems  = () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Outer.Inner).SetProperty(x => x.R.Doc.Items, x => x.O.Doc.Items));
@@ -109,7 +110,8 @@ public sealed partial class LastDateRefusalTests
                      ("Doc = other.Doc, then Doc.Day, the base's third item", "Doc", ["Items", "2", "Day"], past, "DateRange", merged),
                      ("Doc = other.Outer.Inner, then Doc.Day, the base's third item", "Outer", ["Inner", "Items", "2", "Day"], past, "DateRange", mergedOuter),
                      ("Doc = other.Outer.Inner, then Doc.Items, the copied part's third item", "Doc", ["Items", "2", "Day"], past, "DateRange", outerItems),
-                     ("Doc.Items = other.Maybe.Items, a part that may be null, the third item", "Maybe", ["Items", "2", "Day"], past, "DateRange", maybe)
+                     ("Doc.Items = other.Maybe.Items, a part that may be null, the third item", "Maybe", ["Items", "2", "Day"], past, "DateRange", maybe),
+                     ("Outer.Inner = other.Outer.Inner, its third item (a part under a key the root does not have)", "Outer", ["Inner", "Items", "2", "Day"], past, "DateRange", outerPart)
                  })
         {
             if (!fixture.ReadsRenamedComplexProperties && name.StartsWith("Doc.Inner", StringComparison.Ordinal)) continue;
