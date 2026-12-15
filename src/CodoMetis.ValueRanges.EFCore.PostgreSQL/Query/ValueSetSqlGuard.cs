@@ -746,16 +746,20 @@ internal static class ValueSetSqlGuard
 
         /// <summary>
         /// Whether <paramref name="value"/> is a value set its mapping writes as the set's PostgreSQL array, which
-        /// <c>to_jsonb</c> turns into a JSON array where the document holds the set's literal string: the set's own
-        /// mapping, or the library's mapping a converter of the consumer's goes through (<see cref="JsonDocumentCopy.WrittenAs(RelationalTypeMapping, Type)"/>).
-        /// A set a value converter writes as text of its own is not one: the document holds that text, which
-        /// <c>to_jsonb</c> writes as a JSON string (#1025). A value without a mapping is decided by its CLR type, so a
-        /// set is refused.
+        /// <c>to_jsonb</c> turns into a JSON array where the document holds the set's literal string: one whose mapping
+        /// writes a set's literal (<see cref="JsonDocumentCopy.WrittenAs(RelationalTypeMapping, Type)"/>), the set's own
+        /// or the library's mapping a converter of the consumer's goes through, whatever its CLR type; and any value of
+        /// a set type, unless its mapping's value converter writes text (#1025). Only that is a positive pass: the
+        /// document then holds the converter's text, which <c>to_jsonb</c> writes as a JSON string. A set with no
+        /// mapping, or one of a class nobody has listed, is refused as before.
         /// </summary>
         private static bool WritesSetArray(SqlExpression value)
-            => value.TypeMapping is { } mapping
-                   ? JsonDocumentCopy.WrittenAs(mapping, value.Type) is { } written && SetTypeRegistry.TryGetByClrType(written, out _)
-                   : IsSet(value);
+            => value.TypeMapping is { } mapping && JsonDocumentCopy.WrittenAs(mapping, value.Type) is { } written && SetTypeRegistry.TryGetByClrType(written, out _)
+            || IsSet(value) && !WritesText(value.TypeMapping);
+
+        /// <summary>Whether <paramref name="mapping"/> has a value converter that writes text.</summary>
+        private static bool WritesText(RelationalTypeMapping? mapping)
+            => mapping?.Converter is { } converter && (Nullable.GetUnderlyingType(converter.ProviderClrType) ?? converter.ProviderClrType) == typeof(string);
 
         private static SqlExpression Unwrap(SqlExpression expression)
             => expression is SqlUnaryExpression { OperatorType: ExpressionType.Convert } convert ? Unwrap(convert.Operand) : expression;

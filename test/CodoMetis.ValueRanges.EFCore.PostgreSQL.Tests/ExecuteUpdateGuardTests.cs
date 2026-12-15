@@ -25,6 +25,9 @@ public sealed class UpdateDoc
     /// <summary>A value set a value converter stores as text of its own (#1025).</summary>
     public StringSet ConvTags { get; set; } = StringSet.Empty;
 
+    /// <summary>A type of the consumer's that a value converter stores through the library's set mapping (#1025).</summary>
+    public UpdateTagList ListedTags { get; set; } = new(StringSet.Empty);
+
     public DateTimeRange Period { get; set; } = DateTimeRange.Empty;
     public DateTimeRange Other { get; set; } = DateTimeRange.Empty;
     public DateTimeRange? MaybePeriod { get; set; }
@@ -37,6 +40,9 @@ public sealed class UpdateDoc
     public UpdateNested Nested { get; set; } = new();
     public UpdateNested? MaybeNested { get; set; }
 }
+
+/// <summary>A type of the consumer's that wraps a value set, stored through a value converter to the set.</summary>
+public sealed record UpdateTagList(StringSet Tags);
 
 public sealed class UpdateNested
 {
@@ -63,6 +69,7 @@ public sealed class UpdateTestContext(params IInterceptor[] interceptors) : DbCo
             doc.ComplexProperty(d => d.Nested);
             doc.ComplexProperty(d => d.MaybeNested);
             doc.Property(d => d.ConvTags).HasConversion(v => "T" + v.ToString(), t => StringSet.Parse(t.Substring(1), null));
+            doc.Property(d => d.ListedTags).HasConversion(v => v.Tags, t => new UpdateTagList(t));
         });
         modelBuilder.Entity<UpdateRow>().ComplexProperty(r => r.MaybeDoc, doc =>
         {
@@ -134,6 +141,29 @@ public sealed class ExecuteUpdateGuardTests
             s => s.SetProperty(r => r.Doc.Tags, r => plain.Rows.Where(o => o.Id == r.Id + 1).Select(o => o.Doc.Tags).First() ?? StringSet.Empty)));
         StringAssert.Contains(refusal.Message, "'Doc.Tags' inside a JSON column.");
         StringAssert.Contains(refusal.Message, ArrayReason);
+    }
+
+    /// <summary>
+    /// A type of the consumer's whose value converter goes through the library's set mapping is written as the set's
+    /// array, which <c>to_jsonb</c> turns into a JSON array where the document holds the set's literal: it is refused as
+    /// a set is, although its CLR type is not one (#1025). A parameter of it is not asked here: EF Core 11 fails to
+    /// serialize it before any SQL is built (<c>InvalidCastException</c>, <c>string[]</c> to <c>StringSet</c>).
+    /// </summary>
+    [TestMethod]
+    public void ATypeAConverterStoresThroughASetMapping_InsideAJsonColumn_IsRefused()
+    {
+        var listed = new UpdateTagList(StringSet.From("a"));
+        foreach (var (name, update) in new (string, Action<UpdateTestContext>)[]
+                 {
+                     ("a scalar subquery", c => c.Rows.ExecuteUpdate(
+                         s => s.SetProperty(r => r.Doc.ListedTags, r => c.Rows.Where(o => o.Id == r.Id + 1).Select(o => o.Doc.ListedTags).First() ?? listed)))
+                 })
+        {
+            using var context = new UpdateTestContext(new StopBeforeTheCommand());
+            var refusal = Assert.ThrowsExactly<InvalidOperationException>(() => update(context), name);
+            StringAssert.Contains(refusal.Message, "'Doc.ListedTags' inside a JSON column.", name);
+            StringAssert.Contains(refusal.Message, ArrayReason, name);
+        }
     }
 
     // -- Null gets its own message (#57, #327); what PostgreSQL does with each is measured in ExecuteUpdateJsonTests --
