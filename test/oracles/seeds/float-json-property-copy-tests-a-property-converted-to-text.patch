@@ -3,14 +3,15 @@ Oracles: FiniteFloatOperandParityTests
 Fails: ExecuteUpdate_ThatCopiesADocumentOrPart_IsRefusedExactlyWhereTheSourceDoesNotLoad: Doc.Conv, Doc.ConvBands and Doc.ConvSet = the other row's: failed: 22P02 ... would store R[1,2)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+index 5bfbf778..ae3058c2 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-@@ -465,8 +465,7 @@ internal static class FiniteFloatSql
+@@ -476,8 +476,7 @@ internal static class FiniteFloatSql
          // A property whose value converter writes text of its own holds no float range there, so it is copied as it is,
          // as a whole-document copy leaves it (#1005).
          if (element.TypeMapping?.StoreType is not ("jsonb" or "json")
 -         || StoreTypeOf(element.Type, typeMappingSource) is not { } storeType
--         || JsonDocumentCopy.HeldAsText(element))
+-         || JsonDocumentCopy.HeldAsText(element, tables))
 +         || StoreTypeOf(element.Type, typeMappingSource) is not { } storeType)
              return null;
  
