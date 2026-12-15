@@ -78,12 +78,17 @@ internal static class JsonDocumentCopy
         return type.GetProperties().FirstOrDefault(property => (property.GetJsonPropertyName() ?? property.Name) == name);
     }
 
-    /// <summary>The complex property stored in the JSON column <paramref name="column"/>, declared on an entity type.</summary>
+    /// <summary>
+    /// The complex property stored in the JSON column <paramref name="column"/> reads, declared on an entity type. The
+    /// column is matched by the table column it reads, not by its alias, which EF Core renames where a subquery
+    /// projects it, as the other side of a <c>Join</c> (#1007).
+    /// </summary>
     private static IComplexType? Stored(ColumnExpression column)
-        => column.Column?.Table.ComplexTypeMappings
-                 .Select(mapping => mapping.TypeBase)
-                 .OfType<IComplexType>()
-                 .FirstOrDefault(complex => complex.ComplexProperty.DeclaringType is IEntityType && complex.GetContainerColumnName() == column.Name);
+        => column.Column is not { } read ? null
+         : read.Table.ComplexTypeMappings
+               .Select(mapping => mapping.TypeBase)
+               .OfType<IComplexType>()
+               .FirstOrDefault(complex => complex.ComplexProperty.DeclaringType is IEntityType && complex.GetContainerColumnName() == read.Name);
 
     /// <summary>
     /// The document a <c>jsonb_set(base, '{keys}', value)</c> writes into and the keys it writes at;
