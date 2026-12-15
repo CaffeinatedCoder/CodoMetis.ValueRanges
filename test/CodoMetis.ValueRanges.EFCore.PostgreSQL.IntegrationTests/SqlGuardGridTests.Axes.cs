@@ -214,6 +214,11 @@ public sealed partial class SqlGuardGridTests
         new("a table-valued function mapped to a table's entity", Kind.Stored, true,
             (t, _) => t == typeof(string) ? FunctionOwnedByOf() : Generic(nameof(FunctionEntityOf), t), (d, id, t) => [Stored(d, id, t)], NoJson),
         new("a navigation with a query filter", Kind.Stored, true, (t, _) => Generic(nameof(NavigationOf), t), (d, id, t) => [Stored(d, id, t)]),
+        // PostgreSQL reads a property of a JSON collection through jsonb_to_recordset's column list, typed as the
+        // property's column type, where a single JSON property is read with ->> as text (#971). The grid asks a string
+        // of it; a float of a JSON collection is not one of the float guards' cells here.
+        new(JsonCollectionSource, Kind.Stored, true, (t, _) => t == typeof(string) ? JsonCollectionOf() : null, (d, id, t) => [Stored(d, id, t)],
+            m => m.Json ? null : "a JSON collection holds the document's properties, not the table's columns"),
         new("EF.Functions.Collate(column, case-insensitive)", Kind.Computed, true,
             (t, _) => t == typeof(string) ? CollatedOf("grid_case_insensitive") : null, (_, id, _) => [OwnerOf(id)]),
         new("EF.Functions.Collate(column, C)", Kind.Computed, true,
@@ -318,6 +323,10 @@ public sealed partial class SqlGuardGridTests
 
     private static Expression<Func<GridContext, GridRow, bool>> NavigationOf<T>() => (c, r) => r.Children.Any(h => M.Q(r, M.V<T>(h)));
 
+    private const string JsonCollectionSource = "an element of a JSON collection (Any)";
+
+    private static Expression<Func<GridContext, GridRow, bool>> JsonCollectionOf() => (c, r) => r.Docs.Any(d => M.Q(r, M.V<string>(d)));
+
     private static Expression<Func<GridContext, GridRow, bool>> CollatedOf(string collation)
         => (c, r) => M.Q(r, EF.Functions.Collate(M.V<string>(r), collation));
 
@@ -356,7 +365,10 @@ public sealed partial class SqlGuardGridTests
                     var source = Visit(node.Arguments[0]);
                     while (source is UnaryExpression { NodeType: ExpressionType.Convert, Type: var type, Operand: var operand } && type == typeof(object)) source = operand;
                     var path = mapping?.Path ?? throw new InvalidOperationException("a template that reads a column has no mapping");
-                    return path.Split('.').Aggregate(source, Expression.Property);
+                    // An element of the JSON collection is a document itself: a JSON mapping's path is read from below Doc.
+                    var steps = path.Split('.');
+                    if (source.Type == typeof(GridDoc) && steps[0] == nameof(GridRow.Doc)) steps = steps[1..];
+                    return steps.Aggregate(source, Expression.Property);
 
                 case nameof(M.K):
                     return Expression.Constant(Finite(node.Type), node.Type);
