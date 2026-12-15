@@ -1264,13 +1264,11 @@ and no row changes. A part of a copied document that another setter of the same 
 as `Doc.Items` in `SetProperty(x => x.R.Doc, x => x.Other.Outer.Inner).SetProperty(x => x.R.Doc.Items,
 x => x.Other.Doc.Items)`, never reaches the row and isn't tested.
 
-One kind of copy worked in 10.7.0 and fails now, on EF Core 10.0.0 to 10.0.3 only. Those versions
-write a complex property or collection that you renamed with `HasJsonPropertyName` under its JSON name
-and read it under its CLR name, so they never read what is stored under the JSON name: it loads as
-`null`. Where another tool stored a `NaN` there, 10.7.0 copied the document, or the part holding it,
-and the row loaded without that property. The copy is tested under the JSON name, so it now fails,
-whether it copies a whole document, a part, or a document together with another setter. From EF Core
-10.0.4 on, the property is read, and the copied row would not load. Repair the stored value.
+A complex property or collection that you renamed with `HasJsonPropertyName` is tested under the name
+EF Core reads it under. EF Core 10.0.0 writes it under its JSON name, but reads it, and copies it, under
+its CLR name. So on 10.0.0 a `NaN` under the CLR name fails the copy, and one under the JSON name, which
+10.0.0 never reads, is copied as it was in 10.7.0, and the row loads. From EF Core 10.0.1 on, the JSON
+name is read and tested.
 
 ### Check float values computed with a constant
 
@@ -1422,9 +1420,9 @@ whole document or collection that it copies, as in `SetProperty(x => x.R.Doc, x 
 copied a range past the last day that another tool stored there, and the row no longer loaded. Now the
 statement fails (`PostgresException`, `22P02`). A part of a copied document that another setter of the
 same statement writes over never reaches the row and isn't tested. A document this library wrote, such as one ending on
-`9999-12-31]`, at `infinity]` or holding a year before 1, is copied as it is. On EF Core 10.0.0 to 10.0.3 a range
-under the JSON name of a renamed complex property is tested too, although those versions don't read it
-([Check float values a query computes](#check-float-values-a-query-computes)).
+`9999-12-31]`, at `infinity]` or holding a year before 1, is copied as it is. A range inside a complex
+property renamed with `HasJsonPropertyName` is tested under the name EF Core reads it under, the CLR
+name on EF Core 10.0.0 ([Check float values a query computes](#check-float-values-a-query-computes)).
 
 A type of your own that a value converter writes into a date range or range set column is checked the
 same way, whether the converter writes a `DateRange`, a range set, or Npgsql's `NpgsqlRange<DateOnly>`

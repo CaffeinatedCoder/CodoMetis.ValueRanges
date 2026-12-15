@@ -1,0 +1,16 @@
+Seed: a renamed complex property or collection is looked for under the name it is written under, so on EF Core 10.0.0, which reads and copies it under its CLR name, a NaN or a range past the last day there is copied untested and the row no longer loads, and one under the JSON name, which 10.0.0 never reads, is refused
+Oracles: FiniteFloatOperandParityTests, LastDateRefusalTests
+Fails: ExecuteUpdate_ThatCopiesARenamedPart_IsRefusedExactlyUnderTheNameEfCoreReads (both classes): every cell under the CLR name, the statement ran (8); every one under the JSON name but the part copy, refused where the row would load (6). At the floor only: EF Core 10.0.1 and later write and read the same name
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
+@@ -147,7 +147,7 @@ internal static class JsonDocumentCopy
+     /// The complex type's name follows each of these, so no EF Core version is compared: a value under the name the
+     /// property writes but EF Core never reads cannot keep the row from loading, and is not tested.
+     /// </remarks>
+-    private static string Key(IComplexProperty complex) => complex.ComplexType.GetJsonPropertyName() ?? complex.Name;
++    private static string Key(IComplexProperty complex) => complex.GetJsonPropertyName() ?? complex.Name;
+ 
+     /// <summary>A key in a JSON path, quoted, inside a SQL string literal.</summary>
+     private static string Quoted(string key) => "\"" + key.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("'", "''") + "\"";
