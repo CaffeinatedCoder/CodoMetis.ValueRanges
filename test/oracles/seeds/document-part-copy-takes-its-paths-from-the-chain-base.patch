@@ -3,32 +3,36 @@ Oracles: FiniteFloatOperandParityTests, LastDateRefusalTests
 Fails: ExecuteUpdate_ThatCopiesADocumentOrPartWithOneElementNotFinite_Fails_NamingItsTypeAndQuotingIt: Doc.Range, then Doc.Items, the third item: the statement ran; ExecuteUpdate_ThatCopiesADocumentOrPartWithOneRangePastTheLastDay_Fails_NamingItsTypeAndQuotingIt: Doc.Day, then Doc.Items, the third item: the statement ran
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+index 92ebd236..2ad197cc 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-@@ -322,8 +322,9 @@ internal static class FiniteFloatSql
+@@ -340,9 +340,10 @@ internal static class FiniteFloatSql
          /// </summary>
-         private Expression Part(Expression node)
+         private Expression Part(Expression original, Expression node)
              => node is SqlFunctionExpression { Arguments: [_, _, var value, ..] } function
 -            && JsonDocumentCopy.Into(function) is var (_, path)
--            && Documented(target, path, value, sql, typeMappingSource) is { } tested
 +            && JsonDocumentCopy.Into(function) is var (@base, path)
 +            && @base is ColumnExpression column && target is not null
-+            && Documented(column, path, value, sql, typeMappingSource) is { } tested
+             && original is SqlFunctionExpression built && JsonDocumentCopy.Into(built) is var (into, _)
+-            && Documented(target, path, value, sql, typeMappingSource, into: into) is { } tested
++            && Documented(column, path, value, sql, typeMappingSource, into: into) is { } tested
                  ? function.Update(function.Instance, [.. function.Arguments.Select((argument, index) => index == 2 ? tested : argument)])
                  : node;
      }
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+index a1370df6..ab255dcd 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-@@ -162,8 +162,9 @@ internal static class LastDateUpdateRefusal
+@@ -177,9 +177,10 @@ internal static class LastDateUpdateRefusal
          /// </summary>
-         private Expression Part(Expression node)
+         private Expression Part(Expression original, Expression node)
              => node is SqlFunctionExpression { Arguments: [_, _, var value, ..] } function
 -            && JsonDocumentCopy.Into(function) is var (_, path)
--            && Documented(target, path, value) is { } tested
 +            && JsonDocumentCopy.Into(function) is var (@base, path)
 +            && @base is ColumnExpression column && target is not null
-+            && Documented(column, path, value) is { } tested
+             && original is SqlFunctionExpression built && JsonDocumentCopy.Into(built) is var (into, _)
+-            && Documented(target, path, value, into: into) is { } tested
++            && Documented(column, path, value, into: into) is { } tested
                  ? function.Update(function.Instance, [.. function.Arguments.Select((argument, index) => index == 2 ? tested : argument)])
                  : node;
      }

@@ -1,0 +1,21 @@
+Seed: the reach test looks at the part's own key instead of its parent, base #> '{k1..kn}', so a part whose key holds an array or is missing is never tested, and a NaN or a range past the last day it copies is written into a row that no longer loads (#992)
+Oracles: FiniteFloatOperandParityTests, LastDateRefusalTests
+Fails: ExecuteUpdate_ThatCopiesADocumentOrPart_IsRefusedExactlyWhereTheWriteReachesTheRow (both classes): the statement ran where the row would not load
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
+index c6a01093..d2900c1e 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
+@@ -224,10 +224,10 @@ internal static class JsonDocumentCopy
+         if (into is null || keys.Count == 0 || keys.Any(key => int.TryParse(key, out _))) return tested;
+ 
+         var parent = into.TypeMapping?.StoreType == "json" ? new SqlUnaryExpression(ExpressionType.Convert, into, typeof(string), Jsonb) : into;
+-        if (keys.Count > 1)
++        if (keys.Count > 0)
+             parent = new SqlFunctionExpression(
+                 "jsonb_extract_path",
+-                [parent, new SqlFragmentExpression($"VARIADIC ARRAY[{string.Join(",", keys.Take(keys.Count - 1).Select(Literal))}]::text[]", typeof(string), null)],
++                [parent, new SqlFragmentExpression($"VARIADIC ARRAY[{string.Join(",", keys.Select(Literal))}]::text[]", typeof(string), null)],
+                 nullable: true, argumentsPropagateNullability: [true, false], typeof(string), Jsonb);
+         return new CaseExpression(
+             new SqlFunctionExpression("jsonb_typeof", [parent], nullable: true, argumentsPropagateNullability: [true], typeof(string), null),

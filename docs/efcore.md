@@ -523,7 +523,10 @@ Good to know:
   in `ExecuteUpdate` too. To compare such a value as memory does, write
   `g.Members.Contains(EF.Functions.Collate(g.Owner, "C"))`. A collation the column type declares,
   `HasColumnType("text COLLATE \"ci\"")`, counts as the column's, also for a property inside a JSON
-  column, which PostgreSQL reads under it.
+  column, which PostgreSQL reads under it. A collation that a domain brings is not seen: a column typed
+  with a domain such as `CREATE DOMAIN ci_text AS text COLLATE "ci"` is compared under the domain's
+  collation, without an error, so write `EF.Functions.Collate(g.Owner, "C")` there yourself. From
+  11.0.0 on, a query that compares a string set with a domain-typed column is refused.
 - **Plain arrays keep their own mapping.** `T[]` and `List<T>` properties keep their native Npgsql
   mapping, and both can sit next to value sets in one model. Scaffolding a database gives you plain
   arrays, because choosing a set type is a decision you make in your model.
@@ -914,6 +917,9 @@ Good to know:
   of a JSON column into another is tested the same way, and so is one inside a document, a complex
   property or a collection that a setter copies whole. That includes a column declared `json`, and a
   JSON column you fill from part of another, as in `SetProperty(x => x.R.Doc, x => x.O.Outer.Inner)`.
+  A chain of part setters of one JSON column repeats the earlier setters' tests: three chained parts
+  over 200,000 rows took 2.68 s on PostgreSQL 16, against 1.70 s without that repetition, and a whole
+  document with one part about 15% more.
   The error message names the property's type and the value that failed, such as `Float64Set holds
   finite numbers only; ExecuteUpdate would store {1,NaN}`. A range or set that a value converter stores as text
   isn't a float range in the database, so it is written as it is.
