@@ -97,8 +97,11 @@ internal static class ConvertedElement
 
             return node switch
             {
-                // How many rows there are does not depend on what a column holds.
-                SqlFunctionExpression { Name: "count" } => node,
+                // How many rows there are does not depend on what a column holds, nor does a position in an array that EF
+                // Core converts with it, nor what an aggregate orders by.
+                SqlFunctionExpression { Name: "count" or "array_position" } or OrderingExpression => node,
+                // A function the consumer mapped is SQL of their own, written for what the column stores.
+                SqlFunctionExpression { IsBuiltIn: false } => node,
                 // Of a subquery the projected value alone; its filter, joins and order are EF Core's own.
                 ScalarSubqueryExpression { Subquery: var select } => Projected(select, node),
                 _                                                  => base.Visit(node)
@@ -161,8 +164,11 @@ internal static class ConvertedElement
         var model  = Underlying(converter.ModelClrType);
 
         // HasConversion<uint>() is two of EF Core's casts in one converter that names neither, and an enum is read as its
-        // number: both are compared as numbers, over samples that fit the smallest type.
-        if (own is null && IsNumber(stored) && (model.IsEnum || IsNumber(model) && FiniteFloatSql.IsComposed(converter)))
+        // number: both are compared as numbers, over samples that fit the smallest type. An enum's are its own values,
+        // since a converter may take no other.
+        if (own is null && IsNumber(stored) && model.IsEnum)
+            return Enum.GetValuesAsUnderlyingType(model).Cast<object>().Take(16).All(number => ReadsNumber(converter, stored, number));
+        if (IsNumber(stored) && IsNumber(model) && FiniteFloatSql.IsComposed(converter))
             return SmallNumbers.All(number => ReadsNumber(converter, stored, number));
 
         if (stored != Underlying(own?.ProviderClrType ?? element?.ClrType ?? converter.ModelClrType)) return false;
@@ -195,12 +201,12 @@ internal static class ConvertedElement
 
     private static readonly int[] SmallNumbers = [1, 2, 10, 100];
 
-    private static bool ReadsNumber(ValueConverter converter, Type stored, int number)
+    private static bool ReadsNumber(ValueConverter converter, Type stored, object number)
     {
         try
         {
             var loaded = converter.ConvertFromProvider(Convert.ChangeType(number, stored, CultureInfo.InvariantCulture));
-            return loaded is not null && Convert.ToDecimal(loaded, CultureInfo.InvariantCulture) == number;
+            return loaded is not null && Convert.ToDecimal(loaded, CultureInfo.InvariantCulture) == Convert.ToDecimal(number, CultureInfo.InvariantCulture);
         }
         catch (Exception)
         {
