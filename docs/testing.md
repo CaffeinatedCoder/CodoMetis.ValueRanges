@@ -10,6 +10,27 @@ dotnet test --filter "FullyQualifiedName~Contains_FiniteRange"  # Single method
 
 Tests run in parallel at the **method level** (`MSTestSettings.cs`). No shared state between tests.
 
+## Running tests as an agent
+
+Agent sessions build and test through `tools/verdict.sh` (#994), not through `dotnet build` or `dotnet test` directly. The script pins the CLI to English, sets `CI=true` (a missing database fails a test instead of leaving it inconclusive) and the OrbStack `DOCKER_HOST` when that socket exists and the variable is unset, writes the full log to `verdict-last.log` in the worktree's git directory, and prints about 15 lines. A pass needs exit code 0 *and* a `.trx` that counted tests; a build needs exit code 0 and no `error CODE:` line.
+
+| Command | Runs |
+|---|---|
+| `tools/verdict.sh build` | `dotnet build` of the solution |
+| `tools/verdict.sh fast` | build, then the conventions project and the two EF translation projects (no database); stops at the first failure |
+| `tools/verdict.sh test <project> [--filter <expr>] [--pg 16\|18] [--ef-float <ef> <npgsql>]` | one test project: a folder under `test/` or `unit`, `nodatime`, `conventions`, `ef`, `efnodatime`, `schemakit`, `aspnet`, `integration`, `infinity` |
+| `tools/verdict.sh touched <class>...` | those integration classes, found by name, on PostgreSQL 16 (`--pg 18` to change it); an unknown class is a usage error |
+| `tools/verdict.sh seeds <name>...` | `dotnet run tools/oracles.cs seeds <name>` for each name; there is no "all" |
+| `tools/verdict.sh full --i-am-the-gate` | both integration projects; refused without the flag |
+
+The load rules, set by the maintainer on 2026-12-16 because several sessions ran full integration suites and seed proofs on one machine at once:
+
+- **No full integration run locally.** CI runs both integration projects on PostgreSQL 16 and 18 for every push. Locally: build, conventions, EF translation, the integration classes the change touches on PostgreSQL 16, and seeds by name.
+- **One test process at a time.** An integration project passes `-- MSTest.Parallelize.Workers=4`, and every run that starts containers or a seed run (`test` of an integration project, `touched`, `seeds`, `full`) first takes a lock directory, `~/.cache/valueranges-verdict/lock`, shared by every worktree and session. It records the holder's pid, start time and command; a lock whose holder is gone is taken over; a waiter prints `waiting for pid …, <command>, in <worktree>, for N min` and keeps waiting (`VERDICT_LOCK_TIMEOUT`, default an hour). Run it in the background when a wait is likely.
+- **The full seed proof runs once, before the tag.**
+
+`tools/hooks/bash-guard.sh` is the `PreToolUse` hook that refuses the raw `dotnet build`, `dotnet test` and `dotnet run tools/oracles.cs seeds`. It is registered in `.claude/settings.json` and does nothing until switched on: `touch ~/.cache/valueranges-verdict/guard-on` binds every session on the machine at once (`rm` it to lift), or start a session with `VALUERANGES_VERDICT_GUARD=1`. `VerdictScriptTests` (conventions) holds the script and the hook against a fake `dotnet`: exit codes, the verdict of a failed build and a failed test, a run that counted nothing, the lock's release on failure, the wait and the takeover.
+
 ## Organization
 
 One test file per operation, named `Range[Operation]Tests.cs`:
