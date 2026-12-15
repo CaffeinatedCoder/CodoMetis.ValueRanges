@@ -150,6 +150,9 @@ public sealed partial class SqlGuardGridTests
 
         public GridDoc Doc { get; set; } = new();
 
+        /// <summary>A JSON collection of documents, which PostgreSQL reads through <c>jsonb_to_recordset</c>'s column list (#971).</summary>
+        public List<GridDoc> Docs { get; set; } = [];
+
         public List<GridChild> Children { get; set; } = [];
     }
 
@@ -330,6 +333,7 @@ public sealed partial class SqlGuardGridTests
             rows.ToTable("GridRows");
             rows.Property(r => r.Id).ValueGeneratedNever();
             rows.ComplexProperty(r => r.Doc, doc => { doc.ToJson(); doc.Property(d => d.OwnerTyped).HasColumnType(CaseInsensitiveText); });
+            rows.ComplexCollection(r => r.Docs, docs => { docs.ToJson(); docs.Property(d => d.OwnerTyped).Metadata.SetColumnType(CaseInsensitiveText); });
             rows.HasMany(r => r.Children).WithOne().HasForeignKey(c => c.GridRowId);
             rows.Property(r => r.RangeText).HasConversion(v => v.ToString(), v => Float64Range.Parse(v, null));
             rows.Property(r => r.RangeSame).HasConversion(v => v, v => v).HasColumnType("float8range");
@@ -468,6 +472,7 @@ public sealed partial class SqlGuardGridTests
             SetText       = Float64Set.From([id, 7.0]),
             SetCustom     = new Bag([id, 7.0]),
             Doc           = new GridDoc { Own = x, Small = (float)x, Owner = OwnerOf(id), OwnerTyped = OwnerOf(id), Range = Float64Range.CreateFinite(id, id + 1, true, true), Set = Float64Set.From([id, 7.0]), Tags = TagsOf(id) },
+            Docs          = [new GridDoc { Own = id, Small = id, Owner = OwnerOf(id), OwnerTyped = OwnerOf(id), Range = Float64Range.CreateFinite(id, id + 1, true, true), Set = Float64Set.From([id, 7.0]), Tags = TagsOf(id) }],
             Arr           = [x],
             SmallArr      = [(float)x]
         };
