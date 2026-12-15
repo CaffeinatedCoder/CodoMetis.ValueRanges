@@ -264,6 +264,15 @@
     ]
   },
   {
+    "class": "LastDateComputedInSqlTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "exception",
+    "against": "loading the row, with the infinity conversions on: ExecuteUpdate of a DateRange, a LocalDateRange and their range sets, in a column and a property inside a JSON column, built in SQL from a date the statement computes as 9999-12-31 or a date column another tool stored as 9999-12-31, refused with 22P02 and the row unchanged; and the last day sent as infinity, copies of it and YearMonthSet.ToRangeSet() over 9999-12 written and loaded equal to memory",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
     "class": "LastDateDomainRefusalTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTests",
     "kind": "exception",
@@ -777,9 +786,18 @@
     "against": "memory over the same rows (the rows the question selects, or its exception as the guard's refusal), and PostgreSQL's order where the guide gives stored data that answer, for every step of the SQL processor read from its source × SELECT, an ExecuteUpdate filter and an ExecuteDelete on the table, joined to a table and inside a joined subquery × 22 value sources (a column, a computed value, a parameter and a constant bare and of the other float type, a captured list, a list the query builds, an array column's element, elements and slice, a scalar subquery, three set-operation arms, a TPC type's own column, three table-valued functions, a navigation with a query filter, EF.Functions.Collate) × 21 column mappings (the family's own store type, converters to text, numeric and from a consumer's type, the aliases float, float(53) and float4, domains, a JSON property, collations), over numbers and over a NaN and -Infinity another tool stored; and every ExecuteUpdate setter that writes a float range, range set, set or string set from those sources and from nine range and set mappings, from its own row, a joined row and a joined subquery's row, read back; the float and string families discovered from the core assembly"
   },
   {
+    "class": "SqlGuardGridLastDayTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "memory over the same rows, with Npgsql's infinity conversions on (#939): the cells of SqlGuardGridInfinityDisabledTests, shared through SqlGuardGridLastDay, where a last day the code passes in is sent as infinity and written, and a date read from a row another tool stored as 9999-12-31 is refused when the statement runs; read back, or refused where the guide says the value reaches past the last day",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
     "class": "SqlGuardGridInfinityDisabledTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTests",
     "kind": "differential",
-    "against": "memory over the same rows, with Npgsql.DisableDateTimeInfinityConversions set: every ExecuteUpdate setter that writes a DateRange, LocalDateRange, YearMonthRange or a range set of them, from a column, a computed value, a scalar subquery, a parameter and a constant, through date, text, consumer-type and JSON mappings, from its own row, a joined row and a joined subquery's row, over dates only and over a last day and a range another tool stored past it; written as memory builds it and read back, or refused where the guide says the value reaches past the last day; the date families discovered from the core and NodaTime assemblies"
+    "against": "memory over the same rows, with Npgsql.DisableDateTimeInfinityConversions set: every ExecuteUpdate setter that writes a DateRange, LocalDateRange, YearMonthRange or a range set of them, from a column, a computed value, a scalar subquery, a parameter and a constant, through date, nullable range, text, consumer-type and JSON mappings and a whole JSON document, from its own row, a joined row and a joined subquery's row, over dates only and over a last day and a range another tool stored past it; written as memory builds it and read back, or refused where the guide says the value reaches past the last day; the date families discovered from the core and NodaTime assemblies"
   }
 ]

@@ -1,0 +1,16 @@
+Seed: with infinity conversions on, a date range or range set ExecuteUpdate copies from one JSON property into another is written as EF Core reads it, so a document holding [2026-01-01,10000-01-01) spreads into a row that loaded
+Oracles: LastDateComputedInSqlTests, SqlGuardGridLastDayTests
+Fails: ExecuteUpdate_ThatCopiesAJsonPropertyPastTheLastDay_Fails_AndTheTargetStillLoads: no exception
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+index d13d0873..3e895913 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+@@ -218,6 +218,7 @@ internal static class LastDateUpdateRefusal
+     /// </remarks>
+     private static SqlExpression? Copied(JsonScalarExpression element)
+     {
++        if (StoreTemporal.InfinityConversions) return null;
+         if (element.TypeMapping?.StoreType is not ("jsonb" or "json")
+          || !RangeTypeRegistry.TryGetByClrType(element.Type, out var definition, out var isSet))
+             return null;

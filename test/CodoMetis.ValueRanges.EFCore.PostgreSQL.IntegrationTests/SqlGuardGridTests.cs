@@ -60,8 +60,9 @@ public sealed partial class SqlGuardGridTests
     /// <summary>Steps of the processor no question of this grid depends on, with the reason.</summary>
     private static readonly Dictionary<string, string> NotAGuardHere = new(StringComparer.Ordinal)
     {
-        ["LastDateUpdateRefusal.Check"] = "registers only where Npgsql.DisableDateTimeInfinityConversions is set, which is per process: "
-                                        + "its cells are SqlGuardGridInfinityDisabledTests, in the infinity-disabled project",
+        ["LastDateUpdateRefusal.Check"] = "tests date range setters, with Npgsql's infinity conversions on and off (#939), which is per process: "
+                                        + "its cells are SqlGuardGridLastDay, run here by SqlGuardGridLastDayTests and in the infinity-disabled "
+                                        + "project by SqlGuardGridInfinityDisabledTests",
         ["DeleteStatement.Open"]  = "not a guard: the rebuild of Npgsql's DELETE, which every ExecuteDelete cell goes through",
         ["DeleteStatement.Close"] = "not a guard: the rebuild of Npgsql's DELETE, which every ExecuteDelete cell goes through",
         ["Statement.Known"]       = "refuses a statement root other than a SELECT, an UPDATE or a DELETE, which EF Core 11 does not send: "
