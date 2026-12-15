@@ -36,6 +36,7 @@ public sealed partial class SqlGuardGridTests
         Write<double, Float64Range>("FiniteFloatSql.Setters", "Target = Float64Range.CreateUnboundedEnd(v)", r => r.Target, (r, v) => Float64Range.CreateUnboundedEnd(v, true)),
         Write<float, Float32Range>("FiniteFloatSql.Setters", "TargetRatio = Float32Range.CreateUnboundedEnd(v)", r => r.TargetRatio, (r, v) => Float32Range.CreateUnboundedEnd(v, true)),
         Write<double, Float64Range>("FiniteFloatSql.Setters", "Doc.Range = Float64Range.CreateUnboundedEnd(v)", r => r.Doc.Range, (r, v) => Float64Range.CreateUnboundedEnd(v, true)),
+        Write<double, Float64Range>("JsonRangeText.Rewrite", "Doc.Range = Float64Range.CreateUnboundedStart(v)", r => r.Doc.Range, (r, v) => Float64Range.CreateUnboundedStart(v, true)),
         Write<double, Float64Set>("FiniteFloatSql.Setters", "TargetWeights = Weights.Add(v)", r => r.TargetWeights, (r, v) => r.Weights.Add(v)),
         Write<Measure64, Float64Set<Measure64>>("FiniteFloatSql.Setters", "Wrapped = Wrapped.Add(v)", r => r.Wrapped, (r, v) => r.Wrapped.Add(v)),
         Write<string, StringSet>("ValueSetSqlGuard.Check", "Tags = Tags.Add(v)", r => r.Tags, (r, v) => r.Tags.Add(v)),

@@ -874,6 +874,11 @@ Some queries return different rows, and the compiler can't show you where, so ch
   column.** A `null` behind a condition, a nullable column or a nullable property of the document wrote
   JSON `null`, and the row no longer loaded
   ([details](#check-executeupdate-setters-that-can-write-null-into-a-range-inside-a-json-column)).
+- **EF Core: `ExecuteUpdate` writes a date or timestamp range into a JSON column as ISO text,
+  whatever the connection's `DateStyle` and `TimeZone`.** Under a `DateStyle` such as `German, DMY`
+  it wrote `[02.01.2026,05.03.2026)`, and the row no longer loaded. A float range now fails while
+  `extra_float_digits` is below 1 where a bound would be stored rounded
+  ([details](#check-ranges-executeupdate-wrote-into-a-json-column-under-another-datestyle)).
 - **EF Core: a bound tested for `null` in a query selects the rows memory selects.**
   `LowerBound() == null` selected no rows of a required column, and `?? fallback` lost its fallback
   ([details](#check-bound-comparisons-with-null-in-queries)).
@@ -991,6 +996,9 @@ release already made:
 - **Partly new: a nullable column or property that `ExecuteUpdate` copies into a range inside a JSON
   column.** 10.7.0 rejects only a `null` behind a condition
   ([details](#check-executeupdate-setters-that-can-write-null-into-a-range-inside-a-json-column)).
+- **A range `ExecuteUpdate` writes into a JSON column under another `DateStyle`, `TimeZone` or
+  `extra_float_digits`**
+  ([details](#check-ranges-executeupdate-wrote-into-a-json-column-under-another-datestyle)).
 - **A `null` range in `Intersect`, `Gap`, `Merge`, `Union` and `Except`.** They throw
   `ArgumentNullException`, where some calls returned a range
   ([details](#guard-the-combining-methods-against-a-null-range)).
@@ -1352,6 +1360,63 @@ WHERE jsonb_typeof("Terms" -> 'Period') = 'null';
 ```
 
 For a range set, the empty value is `'"{}"'`.
+
+### Check ranges `ExecuteUpdate` wrote into a JSON column under another `DateStyle`
+
+This applies only if you set a range or range set inside a JSON column (`ToJson()`) with
+`ExecuteUpdate`, and your database or role declares output settings of its own, such as:
+
+```sql
+ALTER DATABASE app SET DateStyle = 'German, DMY';
+```
+
+Npgsql sends none of these settings, so every connection gets them. Until 11.0.0 `ExecuteUpdate`
+wrote the range as PostgreSQL printed it under them:
+
+| The setting | What was stored | What happened |
+|---|---|---|
+| `DateStyle` other than `ISO` (`German`, `SQL`, `Postgres`) | `[02.01.2026,05.03.2026)` | the row no longer loaded (`LiteralFormatException`), and another session read other dates |
+| `TimeZone` other than UTC | `["2026-01-02 10:00:00+01",…)` | the same instants with other offsets; the row loaded |
+| `extra_float_digits` below 1 | `[0.3,3.33333333333333e+299)` | the row loaded as other numbers |
+
+Now a date or timestamp range is stored as PostgreSQL prints it under `DateStyle = ISO` and
+`TimeZone = UTC`, whatever the connection's own settings are. A float range or range set fails
+(`PostgresException`, `22P02`) while `extra_float_digits` is below 1, but only where one of its
+bounds would be printed as another number. Set `extra_float_digits` to 1 or more for that
+connection, or write the value with `SaveChanges`.
+
+Rows written the old way under another `DateStyle` don't load. You can repair a date range with
+this statement. It finds the documents whose `Period` holds a non-ISO date and writes each bound as
+ISO text:
+
+```sql
+UPDATE "Contracts" AS c SET "Terms" = jsonb_set(c."Terms", '{Period}', to_jsonb(concat(
+    CASE WHEN lower_inc(p) THEN '[' ELSE '(' END,
+    CASE WHEN to_jsonb(lower(p)) #>> '{}' LIKE '% %' THEN concat('"', to_jsonb(lower(p)) #>> '{}', '"')
+         ELSE to_jsonb(lower(p)) #>> '{}' END, ',',
+    CASE WHEN to_jsonb(upper(p)) #>> '{}' LIKE '% %' THEN concat('"', to_jsonb(upper(p)) #>> '{}', '"')
+         ELSE to_jsonb(upper(p)) #>> '{}' END,
+    CASE WHEN upper_inc(p) THEN ']' ELSE ')' END)))
+FROM (SELECT "Id", ("Terms" ->> 'Period')::daterange AS p FROM "Contracts"
+      WHERE "Terms" ->> 'Period' ~ '(^|[[(,"])[0-9]{2}[./-]|[A-Z][a-z]{2} ') AS old
+WHERE c."Id" = old."Id";
+```
+
+The cast reads the stored text in the order the session's `DateStyle` names, so run the statement
+after the `SET` for the `DateStyle` that wrote the rows:
+
+| Rows written under | Run first |
+|---|---|
+| `German, DMY`, `German, MDY`, `German, YMD`, `SQL, DMY`, `Postgres, DMY` | `SET DateStyle = 'ISO, DMY';` |
+| `SQL, MDY`, `SQL, YMD`, `Postgres, MDY`, `Postgres, YMD` | `SET DateStyle = 'ISO, MDY';` |
+
+`German` prints the day first whatever order it names, and `SQL` and `Postgres` print it first only
+under `DMY`. Read under the other order, `02.01.2026` becomes the first of February without an
+error. `to_jsonb` of a single date prints ISO under every `DateStyle`.
+
+For a timestamp range, or a range set, write the value again from its source with `SaveChanges` or
+`ExecuteUpdate`. A float value stored rounded can't be repaired from the document either: write it
+again from its source.
 
 ### Recompile calls to `RangeAgg` and `RangeIntersectAgg` over ranges
 
