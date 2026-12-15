@@ -403,7 +403,7 @@ internal static class ValueSetSqlGuard
                     throw Refusal.Collation(own);
 
             if (Collation(operands) is { Name: var name } && !StringSetCollation.ComparesBytes(name))
-                throw StringSetCollation.OfUnknownTextType(name) is { } storeType ? Refusal.UnknownTextType(storeType) : Refusal.ElementCollation(name);
+                throw StringSetCollation.OfUnknownTextType(name) is var (storeType, column) ? Refusal.UnknownTextType(storeType, column) : Refusal.ElementCollation(name);
         }
 
         /// <summary>
@@ -480,17 +480,32 @@ internal static class ValueSetSqlGuard
                  // A text column whose type is not one of PostgreSQL's own text types, a domain over text, may carry a
                  // collation the model does not show: CREATE DOMAIN ci_text AS text COLLATE ci keeps it through the
                  // ARRAY[x]::text[] the operators are written with (#914). Unknown, so refused unless collated explicitly.
-                 : Collatable(column) && StringSetCollation.UnknownTextType(column.TypeMapping?.StoreType) is { } unknown ? (unknown, false)
+                 : Collatable(column) && StringSetCollation.UnknownTextType(column.TypeMapping?.StoreType, Named(column)) is { } unknown ? (unknown, false)
                  : null;
         }
 
-        /// <summary>Text, or a set or array of it: what carries a collation.</summary>
+        /// <summary>
+        /// Text, or a set or array of it: what carries a collation. Decided by what the mapping writes (#871): a
+        /// <c>StringSet&lt;T&gt;</c> element converted to text is text in the column, and a string converted to a
+        /// number or a date is not.
+        /// </summary>
         private static bool Collatable(SqlExpression? expression)
             => expression is not null
-            && (expression.Type == typeof(string) || expression.Type == typeof(string[]) || StringSetCollation.IsStringSet(expression.Type)
+            && (Held(expression) is var held && (held == typeof(string) || held == typeof(string[]))
+             || StringSetCollation.IsStringSet(expression.Type)
              || expression.TypeMapping?.StoreType is { } store
                 && (store.StartsWith("text", StringComparison.Ordinal) || store.StartsWith("character", StringComparison.Ordinal)
                  || store.StartsWith("varchar", StringComparison.Ordinal)));
+
+        /// <summary>The property a column maps, <c>Post.Owner</c>, or the column's name where it maps none.</summary>
+        private static string Named(ColumnExpression column)
+            => column.Column?.PropertyMappings.FirstOrDefault()?.Property is { } property
+                ? property.DeclaringType.DisplayName() + "." + property.Name
+                : column.Name;
+
+        /// <summary>The CLR type the expression's mapping writes into the column; its own type where it has no mapping.</summary>
+        private static Type Held(SqlExpression expression)
+            => expression.TypeMapping?.Converter?.ProviderClrType ?? expression.TypeMapping?.ClrType ?? expression.Type;
 
         /// <summary>
         /// Refuses <c>to_jsonb(set)</c> (or <c>to_json</c>) inside an <c>UPDATE</c> setter, naming the
@@ -1270,11 +1285,13 @@ internal static class ValueSetSqlGuard
           + "which compares ordinally, and Remove in ExecuteUpdate would delete elements memory keeps. Collate the value "
           + "with EF.Functions.Collate(value, \"C\"), or compare in memory.");
 
-        public static InvalidOperationException UnknownTextType(string storeType) => new(
-            $"A string set cannot be compared with a value of the column type '{storeType}', which is not one of PostgreSQL's "
-          + "text types. A domain over text can carry a collation the model does not show, and PostgreSQL compares under it, "
-          + "so under a case- or accent-insensitive one Contains, the subset operators, == and Remove would answer "
-          + "differently from memory. Collate the value with EF.Functions.Collate(value, \"C\"), or map the column as text.");
+        public static InvalidOperationException UnknownTextType(string storeType, string? column) => new(
+            $"A string set cannot be compared with {(column is null ? "a value" : $"'{column}'")}, whose column type '{storeType}' is not "
+          + "one of PostgreSQL's text types. A domain over text can carry a collation the model does not show, and PostgreSQL "
+          + "compares under it, so under a case- or accent-insensitive one Contains, the subset operators, == and Remove would "
+          + "answer differently from memory, which compares ordinally. Give the column a collation that compares bytes in the "
+          + $"model, HasColumnType(\"{storeType} COLLATE \\\"C\\\"\") or UseCollation(\"C\"), or collate the value with "
+          + "EF.Functions.Collate(value, \"C\") (docs/efcore.md#store-a-value-set-in-an-array-column).");
 
         public static InvalidOperationException NullIntoRequired(string column, string? path) => new(
             $"'ExecuteUpdate' cannot set '{column}{(path is null ? "" : "." + path)}' inside a JSON column to null: the "

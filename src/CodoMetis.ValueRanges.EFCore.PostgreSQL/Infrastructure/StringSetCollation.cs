@@ -283,12 +283,17 @@ internal static class StringSetCollation
     /// 'x'</c>) is the type <c>text</c>, as PostgreSQL reads it. A column type that declares a byte-order collation
     /// compares bytes whatever its type's own collation is.
     /// </remarks>
-    public static string? UnknownTextType(string? storeType)
+    public static string? UnknownTextType(string? storeType, string? column = null)
     {
         if (storeType is null) return null;
         if (OfStoreType(storeType) is { } declared && ComparesBytes(declared)) return null;
-        return TypeName(storeType) is { } name && BuiltInText.Contains(name) ? null : UnknownTextTypeMarker + storeType;
+        return TypeName(storeType) is { } name && (BuiltInText.Contains(name) || ExtensionText.Contains(name[(name.LastIndexOf('.') + 1)..]))
+            ? null
+            : UnknownTextTypeMarker + storeType + "\0" + column;
     }
+
+    /// <summary>The extension types Npgsql maps a string to, which an extension installs in a schema of its choosing.</summary>
+    private static readonly HashSet<string> ExtensionText = ["citext", "ltree", "lquery", "ltxtquery"];
 
     /// <summary>
     /// The name of the type a store type begins with, its words joined by one space, a schema other than
@@ -318,9 +323,17 @@ internal static class StringSetCollation
         "DEFERRABLE", "INITIALLY", "COMPRESSION", "STORAGE", "ARRAY"
     ];
 
-    /// <summary>The store type <see cref="UnknownTextType"/> stood for, or <see langword="null"/> for a collation name.</summary>
-    public static string? OfUnknownTextType(string collation)
-        => collation.StartsWith(UnknownTextTypeMarker, StringComparison.Ordinal) ? collation[UnknownTextTypeMarker.Length..] : null;
+    /// <summary>
+    /// The store type and the column <see cref="UnknownTextType"/> stood for, or <see langword="null"/> for a collation
+    /// name.
+    /// </summary>
+    public static (string StoreType, string? Column)? OfUnknownTextType(string collation)
+    {
+        if (!collation.StartsWith(UnknownTextTypeMarker, StringComparison.Ordinal)) return null;
+        var rest = collation[UnknownTextTypeMarker.Length..];
+        var split = rest.LastIndexOf('\0');
+        return split < 0 ? (rest, null) : (rest[..split], rest[(split + 1)..] is { Length: > 0 } column ? column : null);
+    }
 
     // No collation can be named with a NUL character, so the marker never meets a real one.
     private const string UnknownTextTypeMarker = "\0type:";
@@ -377,17 +390,20 @@ internal sealed class StringSetCollationConvention : IModelFinalizingConvention
         foreach (var property in type.GetDeclaredProperties())
         {
             // UseCollation, or a column type that declares one, HasColumnType("text COLLATE \"ci\"") (#905).
-            if ((property.GetCollation() ?? StringSetCollation.OfStoreType(property.GetColumnType())) is not { } collation
-             || StringSetCollation.ComparesBytes(collation))
+            if ((property.GetCollation() ?? StringSetCollation.OfStoreType(property.GetColumnType())) is not { } collation)
                 continue;
 
             // A value from this column compared with a string set compares under its collation too, and the query
-            // guard has only the read-optimized model, which keeps no collation (#507).
+            // guard has only the read-optimized model, which keeps no collation (#507). A byte-order one is named as
+            // well: it overrides a domain's own, UseCollation("C") on a column of a domain the guard would refuse (#914).
             if (!StringSetCollation.IsStringSet(property.ClrType))
             {
                 property.Builder.HasAnnotation(StringSetCollation.ElementAnnotation, collation);
                 continue;
             }
+
+            if (StringSetCollation.ComparesBytes(collation))
+                continue;
 
             // A collation the column type declares can't be changed to "C" there: Npgsql maps a string set to text[]
             // only, not to text[] COLLATE "C" (#915).
