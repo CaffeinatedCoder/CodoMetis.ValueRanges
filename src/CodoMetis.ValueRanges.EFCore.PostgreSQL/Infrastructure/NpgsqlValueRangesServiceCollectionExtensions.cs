@@ -41,25 +41,12 @@ public static class NpgsqlValueRangesServiceCollectionExtensions
            .TryAdd<IEvaluatableExpressionFilterPlugin, ArraySpanConversionFilterPlugin>()
            .TryAdd<IConventionSetPlugin, ValueRangesConventionSetPlugin>();
 
-        // The length's member translator goes ahead of every other plugin's, so the Total* members of a Duration length are
-        // its own, where Npgsql's NodaTime plugin, registered first by UseNodaTime(), would round them twice (#967). It
-        // answers only for the members it knows, so going first takes nothing else from another plugin.
-        MoveFirst<IMemberTranslatorPlugin, ValueRangesMemberTranslatorPlugin>(serviceCollection);
-
         // No plugin seam exists after translation, so the final-SQL check decorates the provider's
-        // parameter-based processor rather than replacing it.
+        // parameter-based processor rather than replacing it. It also computes the Total* members of a length as memory
+        // does where another translator wrote them (SpanLength.Check): Npgsql's NodaTime plugin, registered first by
+        // UseNodaTime(), takes Duration's ahead of this package's member translator and rounds twice (#967, #1008).
         ValueRangesParameterBasedSqlProcessorFactory.Decorate(serviceCollection);
 
         return serviceCollection;
-    }
-
-    private static void MoveFirst<TService, TImplementation>(IServiceCollection services)
-    {
-        var ours  = services.LastOrDefault(d => d.ServiceType == typeof(TService) && d.ImplementationType == typeof(TImplementation));
-        var first = services.FirstOrDefault(d => d.ServiceType == typeof(TService));
-        if (ours is null || first is null || ReferenceEquals(ours, first)) return;
-
-        services.Remove(ours);
-        services.Insert(services.IndexOf(first), ours);
     }
 }
