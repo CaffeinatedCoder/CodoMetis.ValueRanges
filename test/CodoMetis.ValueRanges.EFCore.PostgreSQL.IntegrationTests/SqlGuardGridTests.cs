@@ -43,8 +43,9 @@ namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
 /// function do (#853); a float length compared with a <c>NaN</c> the application hands over is refused, and with any
 /// other in PostgreSQL's order ("Compare a float length with a number or an infinity, not with NaN"); a string set
 /// compared with a value under a case-insensitive collation is refused ("The value you compare with a string set
-/// brings its collation too"), every column of a mapped table-valued function taking its arguments' (#854), and a
-/// domain's collation is not seen ("A column that something outside your model gave a collation can't be checked").
+/// brings its collation too"), every column of a mapped table-valued function taking its arguments' (#854), and so is
+/// one compared with a column whose type is a domain over text ("A column type that isn't one of PostgreSQL's own, such
+/// as a domain over text, can carry a collation your model doesn't show", #914).
 /// </para>
 /// <para>
 /// <b>Cells that cannot exist</b> are recorded, not left out: a source with no form for a value type or a mapping the
@@ -63,7 +64,9 @@ public sealed partial class SqlGuardGridTests
                                         + "its cells are SqlGuardGridLastDay, run here by SqlGuardGridLastDayTests and in the infinity-disabled "
                                         + "project by SqlGuardGridInfinityDisabledTests",
         ["DeleteStatement.Open"]  = "not a guard: the rebuild of Npgsql's DELETE, which every ExecuteDelete cell goes through",
-        ["DeleteStatement.Close"] = "not a guard: the rebuild of Npgsql's DELETE, which every ExecuteDelete cell goes through"
+        ["DeleteStatement.Close"] = "not a guard: the rebuild of Npgsql's DELETE, which every ExecuteDelete cell goes through",
+        ["Statement.Known"]       = "refuses a statement root other than a SELECT, an UPDATE or a DELETE, which EF Core 11 does not send: "
+                                  + "every cell of the grid goes through it, and StatementKindRefusalTests hands it an unknown root (#871)"
     };
 
     private static readonly string[] Statements = ["SELECT", "ExecuteUpdate", "ExecuteDelete"];
@@ -326,13 +329,12 @@ public sealed partial class SqlGuardGridTests
                 return Collation(source, cell.Mapping) switch
                 {
                     Collated.Refused   => new(Refused, null, "compared under a case-insensitive collation"),
-                    Collated.Unchecked => new(Memory()!, Postgres(question.Postgres), "a domain's collation is not seen"),
                     _                  => new(Memory()!, null, "memory")
                 };
         }
     }
 
-    internal enum Collated { Exactly, Refused, Unchecked }
+    internal enum Collated { Exactly, Refused }
 
     /// <summary>The collation a string value brings, as the documentation and #854's decision give it.</summary>
     internal static Collated Collation(Source source, Mapping? mapping)
@@ -354,7 +356,8 @@ public sealed partial class SqlGuardGridTests
                 // ->>, as text under no collation, so it compares as memory does.
                 nameof(GridValues.OwnerTyped) => Collated.Refused,
                 "Doc.OwnerTyped"              => Collated.Exactly,
-                nameof(GridValues.OwnerDomain) => Collated.Unchecked,
+                // A domain's collation is in the database, not in the model, so the guard refuses it (#914).
+                nameof(GridValues.OwnerDomain) => Collated.Refused,
                 _                              => Collated.Exactly
             }
         };

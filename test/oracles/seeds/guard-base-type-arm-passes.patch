@@ -1,0 +1,18 @@
+Seed: the value set guard's statement dispatch keeps its throwing default but answers every other root with a base-type arm, case Expression other: break, which is a default by another name (the review of PR #874; the #849 shape)
+Oracles: GuardDispatchConventionTests
+Fails: EveryPassingArm_OfAGuardsKindDispatch_IsWaivedWithAReason, naming ValueSetSqlGuard.Walker.Root `case Expression other: break;`
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+index e0ea22a8..63eb4b2c 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+@@ -218,6 +218,9 @@ internal static class ValueSetSqlGuard
+                     Select(delete.SelectExpression);
+                     break;
+ 
++                case Expression other:
++                    break;
++
+                 // Statement.Known refused any other root before the steps ran (#871).
+                 default:
+                     throw new InvalidOperationException($"The value set guard does not know the statement '{expression.GetType().Name}'. This is a bug in CodoMetis.ValueRanges.");

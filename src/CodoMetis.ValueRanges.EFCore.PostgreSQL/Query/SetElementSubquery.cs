@@ -103,13 +103,16 @@ internal static class SetElementSubquery
                     (table, element, folds) = (series.Table, series.Value, series.HasSentinels);
                     break;
 
-                default:
+                case SetElementKind.ValueSet or SetElementKind.RangeSet:
                     var x      = new ColumnExpression("x", alias, source.ElementClrType, source.ElementTypeMapping, nullable: source.Kind == SetElementKind.ValueSet);
                     var array  = (SqlExpression)Visit(set);
                     if (source.FirstCopies)
                         array = FirstCopies(array, source);
                     (table, element, folds) = (new PgUnnestExpression(alias, array, x.Name, withOrdinality: false), x, source.Kind == SetElementKind.ValueSet);
                     break;
+
+                default:
+                    throw new InvalidOperationException($"{placeholder.Name} over {set.Type} has a source of kind {source.Kind}, which it cannot read. This is a bug in CodoMetis.ValueRanges.");
             }
 
             var named  = new ElementNamer(depth, element).Visit(predicate);
