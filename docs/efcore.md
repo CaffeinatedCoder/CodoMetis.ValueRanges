@@ -255,6 +255,14 @@ column:
   you wrote, because `DateTimeOffset` equality compares instants.
 - **A single value you pass is converted the same way.** `range.Contains(dto)` takes a
   `DateTimeOffset` with any offset, and `range.Contains(dt)` takes a `DateTime` of any `Kind`.
+- **A `DateTime` column with a time zone is read as its UTC time.** Npgsql stores a `DateTime` property as
+  `timestamp with time zone` unless you map it otherwise. When you compare one with a `DateTimeRange` or a
+  `DateTimeSet`, the query converts it with `AT TIME ZONE 'UTC'`. So `r.Wall.Contains(r.CreatedAt)`,
+  `r.Times.Add(r.CreatedAt)` and `r.Wall.UpperBound() < DateTime.UtcNow` give memory's answer whatever the
+  session's time zone is. `Clamp` is the exception: it
+  [runs in memory](#what-runs-where) for such a column. Two plain columns, one with a time zone and one
+  without, are Npgsql's own, which refuses most such comparisons (`NotSupportedException`). It also refuses
+  one you compute from a bound, such as `r.Wall.LowerBound()!.Value.AddHours(1) == r.CreatedAt`.
 - **`DateTime.MaxValue` becomes `infinity`.** By default Npgsql maps `DateTime.MinValue` and
   `MaxValue` to PostgreSQL's `-infinity` and `infinity`. So a *finite* bound of `DateTime.MaxValue`
   becomes an explicit `infinity` bound in the database. That is still different from an
