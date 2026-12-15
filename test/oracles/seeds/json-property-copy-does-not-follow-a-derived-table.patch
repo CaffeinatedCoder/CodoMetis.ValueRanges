@@ -1,0 +1,16 @@
+Seed: a copy of one JSON property whose source column carries no model, as EF Core 11 reads a GroupBy other side of a join through two derived tables, finds nothing, so a property a value converter stores as text is tested and refused with 22P02 where the same copy from the table runs
+Oracles: LastDateRefusalTests, LastDateComputedInSqlTests, FiniteFloatOperandParityTests
+Fails: ExecuteUpdate_ThatCopiesOnePropertyAConverterStoresAsText_Runs_AndCopiesItsTextAsItIs: Doc.Conv from a GroupBy: 22P02 malformed range literal; ExecuteUpdate_ThatCopiesAJsonPropertyAConverterStoresAsText_Runs_AndCopiesItsTextAsItIs: R.Doc.Conv from a GroupBy: 22P02 malformed range literal; ExecuteUpdate_ThatCopiesADocumentOrPart_IsRefusedExactlyWhereTheSourceDoesNotLoad: Doc.Conv, Doc.ConvBands and Doc.ConvSet from a GroupBy: refused
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
+index b4b8fa92..8e48e970 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
+@@ -92,6 +92,7 @@ internal static class JsonDocumentCopy
+         ColumnExpression column, IReadOnlyDictionary<string, List<TableExpressionBase>> tables, HashSet<(string, string)> seen)
+     {
+         if (column.Column is { } read) return [read];
++        if (column.Column is null) return null;
+         if (!seen.Add((column.TableAlias, column.Name))) return [];
+         if (!tables.TryGetValue(column.TableAlias, out var sources) || sources.Count == 0) return null;
+ 
