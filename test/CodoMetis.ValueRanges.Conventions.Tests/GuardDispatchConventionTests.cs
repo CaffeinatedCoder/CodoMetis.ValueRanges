@@ -183,7 +183,7 @@ public sealed class GuardDispatchConventionTests
                                                                          || label is CaseSwitchLabelSyntax constant && IsOtherKind(constant.Value)).ToList();
                                 hasDefault |= section.Labels.Any(label => label is DefaultSwitchLabelSyntax
                                                                         || label is CasePatternSwitchLabelSyntax { WhenClause: null, Pattern: DiscardPatternSyntax or VarPatternSyntax });
-                                if (passing.Count == 0 || section.Statements.Any(Throws) || !narrowed && section.Statements.All(Descends)) continue;
+                                if (passing.Count == 0 || Throws(section.Statements) || !narrowed && section.Statements.All(Descends)) continue;
                                 arms.Add(Arm(file, section, string.Join(" ", passing.Select(label => label.ToString().Trim())) + " " + string.Join(" ", section.Statements.Select(Text))));
                             }
 
@@ -273,16 +273,34 @@ public sealed class GuardDispatchConventionTests
                    .Any(constant => constant.Expression is LiteralExpressionSyntax literal && literal.IsKind(SyntaxKind.StringLiteralExpression))
             || test is CaseSwitchLabelSyntax { Value: LiteralExpressionSyntax label } && label.IsKind(SyntaxKind.StringLiteralExpression);
 
-        /// <summary>The discard, a bare <c>var</c>, or the arm of a kind named Other or Unknown.</summary>
+        /// <summary>
+        /// The discard, a bare <c>var</c>, the arm of a kind named Other or Unknown, or a type every node of a guard's
+        /// dispatch is, <c>case Expression other:</c>, which is a default by another name (the review of PR #874).
+        /// </summary>
         private static bool Passing(PatternSyntax pattern)
             => pattern is DiscardPatternSyntax or VarPatternSyntax
-            || pattern is ConstantPatternSyntax { Expression: var constant } && IsOtherKind(constant);
+            || pattern is ConstantPatternSyntax { Expression: var constant } && IsOtherKind(constant)
+            || pattern is DeclarationPatternSyntax { Type: var declared } && IsEveryNode(declared)
+            || pattern is TypePatternSyntax { Type: var typed } && IsEveryNode(typed)
+            || pattern is ConstantPatternSyntax { Expression: IdentifierNameSyntax named } && IsEveryNode(named);
+
+        /// <summary>The base types a guard dispatches over, which match every node it can be handed.</summary>
+        private static bool IsEveryNode(TypeSyntax type)
+            => type.ToString() is "object" or "Expression" or "SqlExpression" or "TableExpressionBase" or "SyntaxNode";
 
         private static bool IsOtherKind(ExpressionSyntax constant)
             => constant is MemberAccessExpressionSyntax { Name.Identifier.Text: "Other" or "Unknown" or "Unrecognized" };
 
-        private static bool Throws(StatementSyntax statement)
-            => statement is ThrowStatementSyntax || statement.DescendantNodes().OfType<ThrowStatementSyntax>().Any();
+        /// <summary>
+        /// A section that leaves only by throwing: it holds a <c>throw</c> and no <c>return</c>, <c>break</c>,
+        /// <c>continue</c>, <c>goto</c> or <c>yield</c> outside a lambda or local function. A <c>throw</c> behind
+        /// <c>if (…) return operand;</c> does not make the section fail closed (the review of PR #874).
+        /// </summary>
+        private static bool Throws(SyntaxList<StatementSyntax> statements)
+            => statements.Any(statement => statement.DescendantNodesAndSelf().OfType<ThrowStatementSyntax>().Any())
+            && !statements.Any(statement => statement
+                   .DescendantNodesAndSelf(node => node is not (AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax))
+                   .Any(node => node is ReturnStatementSyntax or BreakStatementSyntax or ContinueStatementSyntax or GotoStatementSyntax or YieldStatementSyntax));
 
         private static bool Descends(StatementSyntax statement)
             => statement is ReturnStatementSyntax { Expression: { } returned } && IsBaseVisit(returned);
