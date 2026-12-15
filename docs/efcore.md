@@ -1258,10 +1258,14 @@ Good to know:
   `UpperBound()` or `Clamp` of a range, from a bound of a range set, or from an element of a set or of
   `Values()`, the plugin answers it as memory does: `r.Stay.UpperBound()!.Value.Month` of a range ending
   on `DateOnly.MaxValue` is 12. A plain date column is Npgsql's, and still reads nothing from an
-  infinity. Two answers differ from memory: a step past the first or last value, such as
-  `DateOnly.MaxValue.AddDays(1)`, which throws in memory, is the extreme itself in the database, and a
-  time finer than a microsecond, such as the `TimeOfDay` of `DateTime.MaxValue`, is read to the
-  microsecond, as every stored time is.
+  infinity. A step past the first or last value, such as `DateOnly.MaxValue.AddDays(1)`, which throws
+  in memory, gives that value in the database, and a step after it goes on from there:
+  `AddDays(n).Day` is 31 for any `n` past the end. The same holds with
+  `Npgsql.DisableDateTimeInfinityConversions` set. A time finer than a microsecond, such as the
+  `TimeOfDay` of `DateTime.MaxValue`, is read to the microsecond, as every stored time is. The rewritten
+  part costs time on a scan: over 200,000 date ranges on PostgreSQL 16, `UpperBound()!.Value.Month == 12`
+  took 21 ms where it took 15 ms before, and `UpperBound()!.Value.AddDays(n) > day` 30 ms where it took
+  10 ms.
 - **A question about a range's pieces runs in the database.** Write
   `b.Opening.Split(TimeSpan.FromMinutes(30)).Count(slot => slot.Overlaps(lunch))`, `Split(7).Any(…)` or
   `Split(1m).All(…)` on a range column and PostgreSQL cuts the range with `generate_series`. Each piece

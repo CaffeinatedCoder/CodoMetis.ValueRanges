@@ -24,18 +24,28 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// its month, day and weekday are NULL, its year is <c>Infinity</c>, which fails a cast to <c>integer</c> (<c>22003</c>),
 /// <c>DayNumber</c> fails (<c>22008</c>), and <c>infinity - 1 day</c> is <c>infinity</c>. Yet the stored infinity stands
 /// for a known value, whose parts memory answers: 9999-12-31 is in December. So a part becomes
-/// <c>value == max ? atMax : value == min ? atMin : part(value)</c>, which EF Core translates to a <c>CASE</c> whose last
-/// arm is the SQL the part had before. An arm is memory's answer at that extreme as a constant, at the store's resolution,
-/// where every argument of the part is a constant; otherwise the part of the finite value the infinity stands for, which
-/// the server computes (<c>DATE '9999-12-31' + @n</c>, <see cref="Finite{T}"/>). No arm is written where memory throws
-/// (<c>DateOnly.MaxValue.AddDays(1)</c>), where memory's answer is itself an extreme, which the infinity already reads as
-/// (<c>DateTimeOffset.MaxValue.DateTime</c>), or where the store type does not reach the value (NodaTime's first values).
+/// <c>isfinite(value) ? part(value) : value == max ? atMax : value == min ? atMin : part(value)</c>, which EF Core
+/// translates to a <c>CASE</c> whose first arm is the SQL the part had before and whose last serves a NULL value. An arm
+/// is memory's answer at that extreme as a constant, at the store's resolution, where every argument of the part is a
+/// constant; otherwise the part of the finite value the infinity stands for, which the server computes
+/// (<c>DATE '9999-12-31' + @n</c>, <see cref="Finite{T}"/>). No arm is written where memory's answer is itself an
+/// extreme, which the infinity already reads as (<c>DateTimeOffset.MaxValue.DateTime</c>), or where the store type does
+/// not reach the value (NodaTime's first values).
+/// </para>
+/// <para>
+/// <b>A step past the domain.</b> Where memory throws because a step leaves the type's domain
+/// (<c>DateOnly.MaxValue.AddDays(1)</c>), the documented answer is the extreme, from which a later step goes on: the
+/// constant arm computes it so (<see cref="Saturating"/>), and in SQL each temporal value a chain computes on the way is
+/// held within the stand-ins (<see cref="Within{T}"/>), with the conversions on and off alike.
 /// </para>
 /// <para>
 /// <b>Landing on an extreme.</b> A part that computes a temporal value from a finite one can land on an extreme:
 /// <c>0001-01-02.AddDays(-1)</c> is the finite <c>0001-01-01</c> on the server, which compares unequal to
 /// <see cref="DateOnly.MinValue"/>, sent as <c>-infinity</c>. Its result is read through <see cref="AsStored{T}"/>, which
-/// makes a finite value that is exactly an extreme the infinity that extreme is stored as.
+/// makes a finite value at or past an extreme the infinity that extreme is stored as: past its stand-in always, on it
+/// where the stand-in is the extreme exactly (9999-12-31) or the value was computed from that extreme, so that
+/// <c>DateTime.MaxValue.AddHours(@n)</c> with <c>n = 0</c> is the extreme again, while a row's own
+/// <c>9999-12-31 23:59:59.999999</c> stays a finite value.
 /// </para>
 /// <para>
 /// <b>The bound's mapping.</b> A bound of a <c>tsrange</c> or <c>tstzrange</c>, a value set's element and <c>Clamp</c>
@@ -54,6 +64,8 @@ internal sealed class StoredInfinityPartRewriter : ExpressionVisitor
     internal static readonly MethodInfo AsProviderValueMethod = Marker(nameof(AsProviderValue));
     internal static readonly MethodInfo FiniteMethod          = Marker(nameof(Finite));
     internal static readonly MethodInfo AsStoredMethod        = Marker(nameof(AsStored));
+    internal static readonly MethodInfo WithinMethod          = Marker(nameof(Within));
+    internal static readonly MethodInfo IsFiniteMethod        = Marker(nameof(IsFinite));
 
     private static MethodInfo Marker(string name)
         => typeof(StoredInfinityPartRewriter).GetMethod(name, BindingFlags.NonPublic | BindingFlags.Static)!;
@@ -64,8 +76,18 @@ internal sealed class StoredInfinityPartRewriter : ExpressionVisitor
     /// <summary>The extreme. In SQL, the finite value of <paramref name="value"/>'s store type that <paramref name="extreme"/> stands for.</summary>
     internal static T Finite<T>(T value, T extreme) => extreme;
 
-    /// <summary>The value, unchanged. In SQL, the value with a finite extreme read as the infinity it is stored as.</summary>
-    internal static T AsStored<T>(T value) => value;
+    /// <summary>
+    /// The value, unchanged. In SQL, the value with a finite value at or past an extreme read as the infinity that extreme
+    /// is stored as: past it, or on it where the stand-in is the extreme exactly, or where the value was computed from
+    /// that extreme (<paramref name="fromMax"/>, <paramref name="fromMin"/>).
+    /// </summary>
+    internal static T AsStored<T>(T value, bool fromMax, bool fromMin) => value;
+
+    /// <summary>The value, unchanged. In SQL, the value held within the finite stand-ins of its type's extremes.</summary>
+    internal static T Within<T>(T value) => value;
+
+    /// <summary>Whether the value is finite. In SQL, <c>isfinite(value)</c>; NULL for NULL.</summary>
+    internal static bool IsFinite<T>(T value) => true;
 
     /// <summary>The store's resolution for an answer, beyond the BCL's: the NodaTime satellite adds its types.</summary>
     private static readonly Dictionary<Type, Func<object, object>> StoreValues = new()
@@ -94,41 +116,44 @@ internal sealed class StoredInfinityPartRewriter : ExpressionVisitor
         => Part(node) ?? base.VisitMethodCall(node);
 
     /// <summary><paramref name="node"/> rewritten when it reads a part of a value taken from one of the places; otherwise <see langword="null"/>.</summary>
+    /// <remarks>
+    /// <c>isfinite(value) ? part(value) : value == max ? atMax : value == min ? atMin : part(value)</c>: a finite row tests
+    /// the value once before its part, and a NULL one reaches the last arm, which is NULL. An arm is memory's answer at
+    /// the extreme, as a constant, where every argument is one; where memory throws because a step leaves the type's
+    /// domain, the answer the guide documents, the extreme, from which later steps go on. Where an argument is not a
+    /// constant, the arm computes the part of the finite stand-in, held in the domain at each step and read as the extreme
+    /// where it comes back to the stand-in or passes it.
+    /// </remarks>
     private Expression? Part(Expression node)
     {
         if (node.Type == typeof(void) || Source(node) is not { } value)
             return null;
 
-        var visited   = Visit(value)!;
-        var rewritten = Chain(node, value, Expression.Call(AsProviderValueMethod.MakeGenericMethod(value.Type), visited));
-        if (!node.Type.IsValueType)
-            return rewritten;
+        var visited = Visit(value)!;
+        var finite  = Chain(node, value, Expression.Call(AsProviderValueMethod.MakeGenericMethod(value.Type), visited), fromMax: false, fromMin: false);
+        if (!node.Type.IsValueType || StoredInfinity.For(value.Type) is not { Infinity: true } extremes)
+            return finite;
 
-        if (StoredInfinity.For(value.Type) is { } extremes)
+        var constant = ConstantArguments(node, value);
+        Expression? Arm(StoredInfinity.Extreme extreme, bool isMax)
         {
-            var constant = ConstantArguments(node, value);
-            foreach (var extreme in new[] { extremes.Min, extremes.Max })
-            {
-                Expression arm;
-                if (constant)
-                {
-                    if (Answer(node, value, extreme.Value) is not { } answer || IsExtreme(answer)) continue;
-                    arm = Expression.Constant(answer, node.Type);
-                }
-                else if (extreme.Text is not null)
-                {
-                    var finite = Expression.Call(FiniteMethod.MakeGenericMethod(value.Type), visited, Expression.Constant(extreme.Value, value.Type));
-                    arm = Chain(node, value, finite);
-                }
-                else continue;
+            if (constant)
+                return Answer(node, value, extreme.Value) is { } answer && !IsExtreme(answer) ? Expression.Constant(answer, node.Type) : null;
 
-                rewritten = Expression.Condition(Expression.Equal(visited, Expression.Constant(extreme.Value, value.Type)), arm, rewritten);
-            }
+            if (extreme.Text is null) return null;
+            var standIn = Expression.Call(FiniteMethod.MakeGenericMethod(value.Type), visited, Expression.Constant(extreme.Value, value.Type));
+            return Chain(node, value, standIn, fromMax: isMax, fromMin: !isMax);
         }
 
-        return StoredInfinity.For(node.Type) is { } results && (results.Min.Exact || results.Max.Exact)
-                   ? Expression.Call(AsStoredMethod.MakeGenericMethod(node.Type), rewritten)
-                   : rewritten;
+        var atMax = Arm(extremes.Max, isMax: true);
+        var atMin = Arm(extremes.Min, isMax: false);
+        if (atMax is null && atMin is null)
+            return finite;
+
+        var rest = finite;
+        if (atMin is not null) rest = Expression.Condition(Expression.Equal(visited, Expression.Constant(extremes.Min.Value, value.Type)), atMin, rest);
+        if (atMax is not null) rest = Expression.Condition(Expression.Equal(visited, Expression.Constant(extremes.Max.Value, value.Type)), atMax, rest);
+        return Expression.Condition(Expression.Call(IsFiniteMethod.MakeGenericMethod(value.Type), visited), finite, rest);
     }
 
     /// <summary>
@@ -155,16 +180,32 @@ internal sealed class StoredInfinityPartRewriter : ExpressionVisitor
         }
     }
 
-    /// <summary><paramref name="node"/> with <paramref name="value"/> replaced, and the arguments of its calls visited.</summary>
-    private Expression Chain(Expression node, Expression value, Expression replacement)
-        => node == value
-               ? replacement
-               : node switch
-               {
-                   MemberExpression member   => member.Update(Chain(member.Expression!, value, replacement)),
-                   MethodCallExpression call => call.Update(Chain(call.Object!, value, replacement), call.Arguments.Select(a => Visit(a)!)),
-                   _                         => throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture, $"'{node}' is not a part of '{value}'."))
-               };
+    /// <summary>
+    /// <paramref name="node"/> with <paramref name="value"/> replaced, the arguments of its calls visited, each temporal
+    /// value on the way held within its type's domain (<see cref="Within{T}"/>), and a temporal result read as the
+    /// extreme it reaches (<see cref="AsStored{T}"/>).
+    /// </summary>
+    private Expression Chain(Expression node, Expression value, Expression replacement, bool fromMax, bool fromMin)
+    {
+        Expression Step(Expression current)
+        {
+            if (current == value) return replacement;
+            Expression built = current switch
+            {
+                MemberExpression member   => member.Update(Step(member.Expression!)),
+                MethodCallExpression call => call.Update(Step(call.Object!), call.Arguments.Select(a => Visit(a)!)),
+                _                         => throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture, $"'{current}' is not a part of '{value}'."))
+            };
+            return current != node && StoredInfinity.For(built.Type) is not null
+                       ? Expression.Call(WithinMethod.MakeGenericMethod(built.Type), built)
+                       : built;
+        }
+
+        var result = Step(node);
+        return StoredInfinity.For(node.Type) is not null
+                   ? Expression.Call(AsStoredMethod.MakeGenericMethod(node.Type), result, Expression.Constant(fromMax), Expression.Constant(fromMin))
+                   : result;
+    }
 
     private static bool ConstantArguments(Expression node, Expression value)
     {
@@ -189,7 +230,7 @@ internal sealed class StoredInfinityPartRewriter : ExpressionVisitor
 
     /// <summary>Whether <paramref name="answer"/> is itself a value Npgsql stores as an infinity, which the server's infinity reads as.</summary>
     private static bool IsExtreme(object answer)
-        => StoredInfinity.For(answer.GetType()) is { } extremes && (Equals(extremes.Min.Value, answer) || Equals(extremes.Max.Value, answer));
+        => StoredInfinity.For(answer.GetType()) is { Infinity: true } extremes && (Equals(extremes.Min.Value, answer) || Equals(extremes.Max.Value, answer));
 
     /// <summary>
     /// Memory's answer for <paramref name="node"/> with <paramref name="value"/> at <paramref name="extreme"/>, at the
@@ -200,18 +241,60 @@ internal sealed class StoredInfinityPartRewriter : ExpressionVisitor
         object? answer;
         try
         {
-            var body = new Replacer(value, Expression.Constant(extreme, value.Type)).Visit(node)!;
+            var body = new Saturating().Visit(new Replacer(value, Expression.Constant(extreme, value.Type)).Visit(node)!)!;
             answer = Expression.Lambda<Func<object?>>(Expression.Convert(body, typeof(object))).Compile(preferInterpretation: true)();
         }
         catch (Exception)
         {
-            // Memory throws at this extreme (DateOnly.MaxValue.AddDays(1)): there is no answer to give it.
+            // A step with no direction to saturate in, or a part that throws for another reason: no arm.
             return null;
         }
 
         if (answer is null) return null;
         lock (StoreValuesLock)
             return StoreValues.TryGetValue(answer.GetType(), out var store) ? store(answer) : answer;
+    }
+
+    /// <summary>
+    /// Makes each step of a temporal value that would leave its type's domain give the extreme in its direction, as the
+    /// database answers it: <c>DateOnly.MaxValue.AddDays(1)</c> is <see cref="DateOnly.MaxValue"/>, and
+    /// <c>.AddDays(1).AddDays(-1)</c> of it 9999-12-30.
+    /// </summary>
+    private sealed class Saturating : ExpressionVisitor
+    {
+        private static readonly MethodInfo SaturateMethod = typeof(Saturating).GetMethod(nameof(Saturate), BindingFlags.NonPublic | BindingFlags.Static)!;
+
+        protected override Expression VisitMethodCall(MethodCallExpression node)
+        {
+            var visited = (MethodCallExpression)base.VisitMethodCall(node);
+            return visited is { Object: { } owner, Arguments: [var step, ..] } && visited.Type == owner.Type
+                && StoredInfinity.For(visited.Type) is { } extremes
+                       ? Expression.Call(SaturateMethod.MakeGenericMethod(visited.Type),
+                           Expression.Lambda(visited), Expression.Convert(step, typeof(object)),
+                           Expression.Constant(extremes.Min.Value, visited.Type), Expression.Constant(extremes.Max.Value, visited.Type))
+                       : visited;
+        }
+
+        private static T Saturate<T>(Func<T> step, object by, T min, T max)
+        {
+            try
+            {
+                return step();
+            }
+            catch (ArgumentException) when (Sign(by) != 0)
+            {
+                return Sign(by) > 0 ? max : min;
+            }
+        }
+
+        private static int Sign(object by) => by switch
+        {
+            int n      => Math.Sign(n),
+            long n     => Math.Sign(n),
+            double n   => Math.Sign(n),
+            TimeSpan n => Math.Sign(n.Ticks),
+            _          => 0
+        };
     }
 
     /// <summary>Whether <paramref name="value"/> is a value taken from one of the places.</summary>

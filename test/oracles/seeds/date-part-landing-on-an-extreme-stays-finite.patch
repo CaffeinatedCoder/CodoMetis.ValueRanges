@@ -1,18 +1,18 @@
-Seed: a temporal value a part computes is not read as the infinity when it lands exactly on an extreme
-Oracles: DatePartExtremeParityTests
-Fails: UpperBound()!.Value.AddDays(-1) of [0001-01-01,0001-01-02] is the finite 0001-01-01, unequal to DateOnly.MinValue sent as -infinity; Clamp(min).AddDays(1) of [9999-12-30,9999-12-31] likewise
+Seed: a temporal value a part computes is not read as the extreme it lands on or passes
+Oracles: DatePartExtremeParityTests, DatePartExtremeInfinityDisabledTests
+Fails: UpperBound()!.Value.AddDays(-1) of [0001-01-01,0001-01-02] is the finite 0001-01-01, unequal to DateOnly.MinValue sent as -infinity; AddDays(2) from 9999-12-30 reads 10000-01-01
 History: #940
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
-index c0cb1c9e..b07cf025 100644
+index e629f44a..b84f2e76 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
-@@ -76,7 +76,7 @@ internal sealed class StoredInfinityPartTranslator(ISqlExpressionFactory sqlExpr
-                               sqlExpressionFactory.Equal(result, Finite(extreme.Text!, type, resultMapping)),
-                               sqlExpressionFactory.Constant(extreme.Value, type, resultMapping)))
-                          .ToList();
--            return clauses.Count == 0 ? result : sqlExpressionFactory.Case(clauses, result);
-+            return result;
-         }
+@@ -77,7 +77,7 @@ internal sealed class StoredInfinityPartTranslator(ISqlExpressionFactory sqlExpr
+ 
+         if (generic == StoredInfinityPartRewriter.AsStoredMethod
+          && arguments is [var stored, SqlConstantExpression { Value: bool fromMax }, SqlConstantExpression { Value: bool fromMin }])
+-            return AsStored(stored, type, fromMax, fromMin);
++            return stored;
  
          throw MissingArm.For(method);
+     }

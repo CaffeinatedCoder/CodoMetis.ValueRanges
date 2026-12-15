@@ -16,7 +16,8 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
 /// <c>LocalDate.MinIsoValue</c>.
 /// </para>
 /// <para>
-/// Nothing is registered with <c>Npgsql.DisableDateTimeInfinityConversions</c> set: then no extreme is an infinity.
+/// With <c>Npgsql.DisableDateTimeInfinityConversions</c> set no extreme is an infinity (<see cref="Extremes.Infinity"/> is
+/// <see langword="false"/>), and the stand-ins are the stored extremes: they still bound the domain a step is held in.
 /// </para>
 /// </remarks>
 internal static class StoredInfinity
@@ -24,8 +25,11 @@ internal static class StoredInfinity
     /// <summary>One extreme: the CLR value Npgsql stores as an infinity, and the finite value of the store type it stands for.</summary>
     internal sealed record Extreme(object Value, string? Text, bool Exact);
 
-    /// <summary>Both extremes of a CLR type stored as one store type.</summary>
-    internal sealed record Extremes(Type ClrType, string StoreType, Extreme Min, Extreme Max);
+    /// <summary>
+    /// Both extremes of a CLR type stored as one store type. <paramref name="Infinity"/> says whether Npgsql stores them as
+    /// infinities in this process; without, they are stored as their finite stand-ins, which bound the domain all the same.
+    /// </summary>
+    internal sealed record Extremes(Type ClrType, string StoreType, Extreme Min, Extreme Max, bool Infinity);
 
     private static readonly Lock RegistrationLock = new();
 
@@ -47,15 +51,13 @@ internal static class StoredInfinity
             new Extreme(DateTimeOffset.MaxValue, "9999-12-31 23:59:59.999999+00", Exact: false));
     }
 
-    /// <summary>Registers the extremes of <paramref name="clrType"/> stored as <paramref name="storeType"/>, while Npgsql stores them as infinities.</summary>
+    /// <summary>Registers the extremes of <paramref name="clrType"/> stored as <paramref name="storeType"/>.</summary>
     internal static void Register(Type clrType, string storeType, Extreme min, Extreme max)
     {
-        if (!StoreTemporal.InfinityConversions) return;
-
         lock (RegistrationLock)
         {
             if (Registered.Any(e => e.ClrType == clrType && e.StoreType == storeType)) return;
-            Registered = [.. Registered, new Extremes(clrType, storeType, min, max)];
+            Registered = [.. Registered, new Extremes(clrType, storeType, min, max, StoreTemporal.InfinityConversions)];
         }
     }
 

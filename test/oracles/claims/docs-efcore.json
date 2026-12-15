@@ -1620,24 +1620,36 @@
     ]
   },
   {
-    "id": "E99-date-parts-past-the-extreme",
+    "id": "E99-date-parts-cost",
     "source": "docs/efcore.md#what-runs-where",
-    "quote": "Two answers differ from memory: a step past the first or last value, such as `DateOnly.MaxValue.AddDays(1)`, which throws in memory, is the extreme itself in the database, and a time finer than a microsecond, such as the `TimeOfDay` of `DateTime.MaxValue`, is read to the microsecond, as every stored time is.",
-    "claim": "A part memory throws for at an extreme gets no arm and answers as before, which DatePartExtremeGrid counts apart as memory throws; answers finer than a microsecond are compared at the store's resolution.",
+    "quote": "The rewritten part costs time on a scan: over 200,000 date ranges on PostgreSQL 16, `UpperBound()!.Value.Month == 12` took 21 ms where it took 15 ms before, and `UpperBound()!.Value.AddDays(n) > day` 30 ms where it took 10 ms.",
+    "claim": "Measured once with EXPLAIN ANALYZE (median of seven runs, sequential scan, no parallel workers) for PR #996; a measurement, not held by a test.",
     "oracle": "claim",
     "surfaces": [
       "RangeExtensions.UpperBound"
     ],
+    "heldBy": []
+  },
+  {
+    "id": "E99-date-parts-past-the-extreme",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "A step past the first or last value, such as `DateOnly.MaxValue.AddDays(1)`, which throws in memory, gives that value in the database, and a step after it goes on from there: `AddDays(n).Day` is 31 for any `n` past the end.",
+    "claim": "Every step past the domain of DateOnly, DateTime, DateTimeOffset, LocalDate, LocalDateTime and Instant read from a place, with a constant or a parameter argument, alone, before a part or in a chain that passes the extreme and comes back, answers in a filter as memory does with each such step saturated at the extreme, which DatePartExtremeGrid asks (Saturating) rather than counting apart, with the conversions on and off.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.UpperBound"
+    ],
     "heldBy": [
-      "DatePartExtremeParityTests"
+      "DatePartExtremeParityTests",
+      "DatePartExtremeInfinityDisabledTests"
     ]
   },
   {
     "id": "E99-date-parts-plain-column-is-npgsqls",
     "source": "docs/efcore.md#what-runs-where",
     "quote": "A plain date column is Npgsql's, and still reads nothing from an infinity.",
-    "claim": "The same parts over a plain date or timestamp column holding an extreme answer as Npgsql translates them (NULL, 22003, 22008); the plugin does not rewrite them. DatePartExtremeParityTests runs that column beside every site as its control and reports it.",
-    "oracle": "claim",
+    "claim": "Every part DatePartExtremeGrid asks of a plain date or timestamp column translates to the same SQL with the plugin as with Npgsql alone (PlainGridDbContext), so the plugin rewrites no plain column.",
+    "oracle": "differential",
     "surfaces": [
       "RangeExtensions.UpperBound"
     ],

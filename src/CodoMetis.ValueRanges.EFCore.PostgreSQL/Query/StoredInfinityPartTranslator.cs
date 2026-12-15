@@ -28,10 +28,17 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 ///     <c>CAST('9999-12-31' AS date)</c>.
 ///   </item>
 ///   <item>
+///     <see cref="StoredInfinityPartRewriter.IsFinite{T}"/>: <c>isfinite(v)</c>, the arm a finite row takes first.
+///   </item>
+///   <item>
+///     <see cref="StoredInfinityPartRewriter.Within{T}"/>: a temporal value a chain computes on the way, held within the
+///     finite stand-ins, so a step past the domain gives its edge and the next step goes on from it.
+///   </item>
+///   <item>
 ///     <see cref="StoredInfinityPartRewriter.AsStored{T}"/>:
-///     <c>CASE WHEN v = CAST('0001-01-01' AS date) THEN '-infinity' WHEN v = CAST('9999-12-31' AS date) THEN 'infinity' ELSE v END</c>,
-///     for each extreme whose finite value is exactly the extreme (<see cref="StoredInfinity.Extreme.Exact"/>), in
-///     <c>v</c>'s store type. Nothing where none is.
+///     <c>CASE WHEN v &gt;= CAST('9999-12-31' AS date) THEN 'infinity' WHEN v &lt;= CAST('0001-01-01' AS date) THEN '-infinity' ELSE v END</c>
+///     in <c>v</c>'s store type: a temporal result past an extreme's stand-in, or on it where the stand-in is the extreme
+///     exactly (<see cref="StoredInfinity.Extreme.Exact"/>) or the result was computed from that extreme, is the extreme.
 ///   </item>
 /// </list>
 /// </remarks>
@@ -61,25 +68,77 @@ internal sealed class StoredInfinityPartTranslator(ISqlExpressionFactory sqlExpr
          && typeMappingSource.FindMapping(type, extremes.StoreType) is { } mapping)
             return Finite(text, type, mapping);
 
-        if (generic == StoredInfinityPartRewriter.AsStoredMethod)
-        {
-            var result = arguments[0];
-            // Npgsql types some results with another CLR type than the member's (DateTimeOffset.DateTime is AT TIME ZONE,
-            // typed as the DateTimeOffset): such a result is never a finite extreme of its own.
-            if (result.Type != type || result.TypeMapping is not { StoreType: var storeType } resultMapping
-             || StoredInfinity.For(type, storeType) is not { } stored)
-                return result;
+        if (generic == StoredInfinityPartRewriter.IsFiniteMethod)
+            return sqlExpressionFactory.Function(
+                "isfinite", [arguments[0]], nullable: true, argumentsPropagateNullability: [true], typeof(bool));
 
-            var clauses = new[] { stored.Min, stored.Max }
-                         .Where(extreme => extreme is { Exact: true, Text: not null })
-                         .Select(extreme => new CaseWhenClause(
-                              sqlExpressionFactory.Equal(result, Finite(extreme.Text!, type, resultMapping)),
-                              sqlExpressionFactory.Constant(extreme.Value, type, resultMapping)))
-                         .ToList();
-            return clauses.Count == 0 ? result : sqlExpressionFactory.Case(clauses, result);
-        }
+        if (generic == StoredInfinityPartRewriter.WithinMethod)
+            return Within(arguments[0], type);
+
+        if (generic == StoredInfinityPartRewriter.AsStoredMethod
+         && arguments is [var stored, SqlConstantExpression { Value: bool fromMax }, SqlConstantExpression { Value: bool fromMin }])
+            return AsStored(stored, type, fromMax, fromMin);
 
         throw MissingArm.For(method);
+    }
+
+    /// <summary>The extremes of <paramref name="value"/>'s CLR type in its store type, where <paramref name="value"/> is typed as that CLR type.</summary>
+    private static StoredInfinity.Extremes? ExtremesOf(SqlExpression value, Type type)
+        => value.Type != type ? null
+         : value.TypeMapping is { StoreType: var storeType } ? StoredInfinity.For(type, storeType)
+         : StoredInfinity.For(type);
+
+    /// <summary>
+    /// <paramref name="value"/>'s mapping, or for a value Npgsql has not typed yet (<c>DateOnly.AddMonths</c> is a
+    /// conversion whose mapping it infers later), the provider's mapping for the store type <paramref name="extremes"/> names.
+    /// </summary>
+    private RelationalTypeMapping? MappingOf(SqlExpression value, Type type, StoredInfinity.Extremes extremes)
+        => value.TypeMapping ?? typeMappingSource.FindMapping(type, extremes.StoreType);
+
+    /// <summary>
+    /// <c>CASE WHEN v &gt; max THEN max WHEN v &lt; min THEN min ELSE v END</c> over the finite stand-ins: a step past the
+    /// domain held at its edge, from which the next step goes on, as memory's documented answer does.
+    /// </summary>
+    private SqlExpression Within(SqlExpression value, Type type)
+    {
+        if (ExtremesOf(value, type) is not { } extremes || MappingOf(value, type, extremes) is not { } mapping)
+            return value;
+
+        value = sqlExpressionFactory.ApplyTypeMapping(value, mapping);
+        var clauses = new List<CaseWhenClause>();
+        if (extremes.Max.Text is { } max)
+            clauses.Add(new CaseWhenClause(sqlExpressionFactory.GreaterThan(value, Finite(max, type, mapping)), Finite(max, type, mapping)));
+        if (extremes.Min.Text is { } min)
+            clauses.Add(new CaseWhenClause(sqlExpressionFactory.LessThan(value, Finite(min, type, mapping)), Finite(min, type, mapping)));
+        return clauses.Count == 0 ? value : sqlExpressionFactory.Case(clauses, value);
+    }
+
+    /// <summary>
+    /// <c>CASE WHEN v &gt;= max THEN 'infinity' WHEN v &lt;= min THEN '-infinity' ELSE v END</c>, where the bound is the
+    /// finite stand-in: past it always, on it where the stand-in is the extreme exactly or the value was computed from
+    /// that extreme. <c>9999-12-31 23:59:59.999999</c> computed from a finite row stays a finite value. With the infinity
+    /// conversions off the extreme is its stand-in, so a value past it is held at it.
+    /// </summary>
+    private SqlExpression AsStored(SqlExpression value, Type type, bool fromMax, bool fromMin)
+    {
+        if (ExtremesOf(value, type) is not { } extremes || MappingOf(value, type, extremes) is not { } mapping)
+            return value;
+
+        value = sqlExpressionFactory.ApplyTypeMapping(value, mapping);
+        var clauses = new List<CaseWhenClause>();
+        if (extremes.Max.Text is { } max)
+            clauses.Add(new CaseWhenClause(
+                extremes.Max.Exact || fromMax
+                    ? sqlExpressionFactory.GreaterThanOrEqual(value, Finite(max, type, mapping))
+                    : sqlExpressionFactory.GreaterThan(value, Finite(max, type, mapping)),
+                extremes.Infinity ? sqlExpressionFactory.Constant(extremes.Max.Value, type, mapping) : Finite(max, type, mapping)));
+        if (extremes.Min.Text is { } min)
+            clauses.Add(new CaseWhenClause(
+                extremes.Min.Exact || fromMin
+                    ? sqlExpressionFactory.LessThanOrEqual(value, Finite(min, type, mapping))
+                    : sqlExpressionFactory.LessThan(value, Finite(min, type, mapping)),
+                extremes.Infinity ? sqlExpressionFactory.Constant(extremes.Min.Value, type, mapping) : Finite(min, type, mapping)));
+        return clauses.Count == 0 ? value : sqlExpressionFactory.Case(clauses, value);
     }
 
     /// <summary><c>CAST('text' AS store type)</c>, typed with <paramref name="mapping"/>.</summary>

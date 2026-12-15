@@ -70,6 +70,36 @@ internal static class DatePartExtremeGrid
     /// <summary>A part whose argument the lambda captures, which EF Core sends as a parameter.</summary>
     private static Part Q<T, TResult>(string name, int n, Func<int, Expression<Func<T, TResult>>> body) => new(name, body(n));
 
+    /// <summary>A part with two captured arguments.</summary>
+    private static Part Q2<T, TResult>(string name, int a, int b, Func<int, int, Expression<Func<T, TResult>>> body) => new(name, body(a, b));
+
+    /// <summary>
+    /// The shifts asked of each BCL type (#940 review): 0, ±1, ±2, a chain that returns to where it started, one that passes
+    /// the extreme and comes back, and a part read after a step, each with constant and with parameter arguments.
+    /// </summary>
+    private static Part[] Shifts<T>(string unit, Func<int, Expression<Func<T, T>>> step, Func<int, int, Expression<Func<T, T>>> chain, Func<int, Expression<Func<T, int>>> read)
+        =>
+        [
+            P($"{unit}(0)", Const(step(0))), Q($"{unit}(@n = 0)", 0, step),
+            P($"{unit}(2)", Const(step(2))), Q($"{unit}(@n = 2)", 2, step),
+            P($"{unit}(-2)", Const(step(-2))), Q($"{unit}(@n = -2)", -2, step),
+            P($"{unit}(1).{unit}(-1)", Const(chain(1, -1))), Q2($"{unit}(@a = 1).{unit}(@b = -1)", 1, -1, chain),
+            P($"{unit}(-1).{unit}(1)", Const(chain(-1, 1))), Q2($"{unit}(@a = -1).{unit}(@b = 1)", -1, 1, chain),
+            P($"{unit}(1).part", Const(read(1))), Q($"{unit}(@n = 1).part", 1, read),
+            P($"{unit}(-1).part", Const(read(-1))), Q($"{unit}(@n = -1).part", -1, read),
+        ];
+
+    /// <summary><paramref name="lambda"/> with its captured arguments written as constants, as a literal in the source is.</summary>
+    private static Expression<TDelegate> Const<TDelegate>(Expression<TDelegate> lambda) => (Expression<TDelegate>)new Constants().Visit(lambda)!;
+
+    private sealed class Constants : ExpressionVisitor
+    {
+        protected override Expression VisitMember(MemberExpression node)
+            => node.Expression is ConstantExpression { Value: { } closure } && node.Member is FieldInfo field
+                   ? Expression.Constant(field.GetValue(closure), node.Type)
+                   : base.VisitMember(node);
+    }
+
     /// <summary>
     /// The element types whose extremes Npgsql writes as <c>-infinity</c> / <c>infinity</c>, with the arithmetic Npgsql
     /// translates on each (<c>NpgsqlDateTimeMethodTranslator</c>, <c>NpgsqlNodaTimeMethodCallTranslator</c>).
@@ -90,6 +120,7 @@ internal static class DatePartExtremeGrid
                 Q<DateOnly, DateOnly>("AddDays(@n = 1)", 1, n => d => d.AddDays(n)),
                 Q<DateOnly, DateOnly>("AddDays(@n = -1)", -1, n => d => d.AddDays(n)),
                 Q<DateOnly, int>("AddDays(@n = -1).Day", -1, n => d => d.AddDays(n).Day),
+                .. Shifts<DateOnly>("AddDays", n => d => d.AddDays(n), (a, b) => d => d.AddDays(a).AddDays(b), n => d => d.AddDays(n).Day),
             ]),
         new(typeof(DateTime), typeof(DateTimeRange), typeof(DateTimeRangeSet), typeof(DateTimeSet),
             DateTime.MinValue, DateTime.MaxValue, new DateTime(2026, 3, 15, 10, 30, 15, 123).AddTicks(4560),
@@ -103,6 +134,8 @@ internal static class DatePartExtremeGrid
                 P<DateTime, DateTime>("AddYears(1)", d => d.AddYears(1)),
                 Q<DateTime, DateTime>("AddHours(@n = 1)", 1, n => d => d.AddHours(n)),
                 Q<DateTime, DateTime>("AddHours(@n = -1)", -1, n => d => d.AddHours(n)),
+                .. Shifts<DateTime>("AddHours", n => d => d.AddHours(n), (a, b) => d => d.AddHours(a).AddHours(b), n => d => d.AddHours(n).Hour),
+                Q<DateTime, DateTime>("AddDays(@n = 0)", 0, n => d => d.AddDays(n)),
             ]),
         new(typeof(DateTimeOffset), typeof(DateTimeOffsetRange), typeof(DateTimeOffsetRangeSet), typeof(DateTimeOffsetSet),
             DateTimeOffset.MinValue, DateTimeOffset.MaxValue, new DateTimeOffset(2026, 3, 15, 10, 30, 15, 123, TimeSpan.Zero).AddTicks(4560),
@@ -112,6 +145,8 @@ internal static class DatePartExtremeGrid
                 P<DateTimeOffset, DateTimeOffset>("AddDays(-1)", d => d.AddDays(-1)),
                 P<DateTimeOffset, DateTimeOffset>("AddHours(-1)", d => d.AddHours(-1)),
                 Q<DateTimeOffset, DateTimeOffset>("AddHours(@n = -1)", -1, n => d => d.AddHours(n)),
+                .. Shifts<DateTimeOffset>("AddHours", n => d => d.AddHours(n), (a, b) => d => d.AddHours(a).AddHours(b), n => d => d.AddHours(n).Hour),
+                Q<DateTimeOffset, DateTimeOffset>("AddDays(@n = 0)", 0, n => d => d.AddDays(n)),
             ]),
         new(typeof(LocalDate), typeof(LocalDateRange), typeof(LocalDateRangeSet), typeof(LocalDateSet),
             LocalDate.MinIsoValue, LocalDate.MaxIsoValue, new LocalDate(2026, 3, 15),
@@ -181,10 +216,16 @@ internal static class DatePartExtremeGrid
         public readonly ConcurrentBag<string> Column        = [];
         public int Asked;
 
+        /// <summary>The control questions whose SQL was compared with Npgsql's own.</summary>
+        public int ControlAsked;
+
+        /// <summary>The questions memory throws for, asked for the answer the guide documents.</summary>
+        public int Documented;
+
         /// <summary>Writes what was not asked or not compared, and the control, to the test's output.</summary>
         public void Write(TestContext output)
         {
-            output.WriteLine($"asked {Asked}");
+            output.WriteLine($"asked {Asked}, {Documented} of them for the documented answer where memory throws");
             output.WriteLine($"untranslated: {string.Join(", ", Untranslated.Distinct().Order(StringComparer.Ordinal))}");
             output.WriteLine($"memory throws: {string.Join("; ", MemoryThrows.Order(StringComparer.Ordinal))}");
             output.WriteLine($"rows not written: {string.Join("; ", NotWritten.Order(StringComparer.Ordinal))}");
@@ -285,7 +326,22 @@ internal static class DatePartExtremeGrid
     {
         var type  = context.Type;
         var rows  = await Write(context, type.Element, Pairs(type).SelectMany(p => new[] { (p.Id * 2 - 1, p.From), (p.Id * 2, p.To) }));
-        await Site(context, type.Element, rows, $"column {type.Element.Name}", value => value);
+        await Site(context, type.Element, rows, $"column {type.Element.Name}", value => value, async (predicate, label) =>
+        {
+            // The plugin leaves a plain column to Npgsql: each question translates as it does with no plugin at all.
+            var sql = typeof(DatePartExtremeGrid).GetMethod(nameof(ControlSql), BindingFlags.NonPublic | BindingFlags.Static)!.MakeGenericMethod(type.Element);
+            string Translate(DbContext db)
+            {
+                try { return (string)sql.Invoke(null, [db, predicate])!; }
+                catch (TargetInvocationException exception) { return "throws " + exception.InnerException!.GetType().Name; }
+            }
+
+            await using var with    = context.Open();
+            await using var without = new PlainGridDbContext(context.ConnectionString, context.Database);
+            var (plugin, npgsql) = (Translate(with), Translate(without));
+            Interlocked.Increment(ref outcome.ControlAsked);
+            if (plugin != npgsql) outcome.Failures.Add($"{label}: the control's SQL differs from Npgsql's own:\n{plugin}\n-- without the plugin --\n{npgsql}");
+        });
         foreach (var line in context.Outcome.Failures) outcome.Column.Add(line);
         foreach (var line in context.Outcome.NotWritten) outcome.NotWritten.Add(line);
     }
@@ -335,7 +391,9 @@ internal static class DatePartExtremeGrid
     /// Asks every part of the value <paramref name="site"/> reads from each row's value, in a filter:
     /// <c>part(site(r.Value)) == memory</c> must keep the row.
     /// </summary>
-    private static async Task Site(Context context, Type owner, List<(int Id, object Value)> rows, string label, Func<Expression, Expression> site)
+    private static async Task Site(
+        Context context, Type owner, List<(int Id, object Value)> rows, string label, Func<Expression, Expression> site,
+        Func<LambdaExpression, string, Task>? control = null)
     {
         var row   = Expression.Parameter(typeof(GridRow<>).MakeGenericType(owner), "r");
         var value = Expression.Property(row, nameof(GridRow<object>.Value));
@@ -346,7 +404,7 @@ internal static class DatePartExtremeGrid
 
             foreach (var part in context.Parts)
             {
-                if (!Memory(part, element, out var answer))
+                if (!Memory(part, element, out var answer, out var documented))
                 {
                     context.Outcome.MemoryThrows.Add($"{label}.{part.Name}, row {id} ({loaded})");
                     continue;
@@ -357,8 +415,10 @@ internal static class DatePartExtremeGrid
 
                 var predicate = Expression.Lambda(
                     Expression.AndAlso(Expression.Equal(Expression.Property(row, nameof(GridRow<object>.Id)), Expression.Constant(id)), equal), row);
+                if (control is not null) await control(predicate, $"{label}.{part.Name}, row {id}");
                 Interlocked.Increment(ref context.Outcome.Asked);
-                await Ask(context, owner, predicate, $"{label}.{part.Name}, row {id} ({loaded}): memory {Show(answer)}",
+                if (documented) Interlocked.Increment(ref context.Outcome.Documented);
+                await Ask(context, owner, predicate, $"{label}.{part.Name}, row {id} ({loaded}): {(documented ? "documented" : "memory")} {Show(answer)}",
                           Expression.Lambda(Expression.Convert(body, typeof(object)), row));
             }
         }
@@ -420,12 +480,16 @@ internal static class DatePartExtremeGrid
                         continue;
                     }
 
-                    // Memory's question throws when the part throws for any element (DateOnly.MinValue.AddDays(-1)).
+                    // Memory's question throws when the part throws for any element (DateOnly.MinValue.AddDays(-1)): the
+                    // database's documented answer is then counted over every element.
                     if (elements.Any(e => !Memory(part, e, out _)))
                     {
                         context.Outcome.MemoryThrows.Add($"{label}.{part.Name}, an element of row {id}");
                         continue;
                     }
+
+                    var documented = elements.Any(e => Memory(part, e, out _, out var d) && d);
+                    if (documented) Interlocked.Increment(ref context.Outcome.Documented);
 
                     if (Equal(Inline(part, element), answer) is not { } equal) continue;
                     var question = Expression.Lambda(equal, element);
@@ -482,6 +546,9 @@ internal static class DatePartExtremeGrid
             || inner is NotSupportedException && inner.Message.Contains("only supports microsecond precision", StringComparison.Ordinal);
     }
 
+    private static string ControlSql<T>(DbContext db, LambdaExpression predicate)
+        => db.Set<GridRow<T>>().Where((Expression<Func<GridRow<T>, bool>>)predicate).ToQueryString();
+
     private static async Task<bool> Kept<TOwner>(Context context, LambdaExpression predicate) 
     {
         await using var db = context.Open();
@@ -511,8 +578,16 @@ internal static class DatePartExtremeGrid
 
     // ---- helpers -------------------------------------------------------------------------------------------------
 
-    private static bool Memory(Part part, object element, out object? answer)
+    /// <summary>
+    /// Memory's answer for <paramref name="part"/> of <paramref name="element"/>, or, where memory throws because a step
+    /// leaves the type's domain, the answer the guide documents for the database: the step gives the extreme, and later
+    /// steps go on from it (<c>docs/efcore.md#what-runs-where</c>). The four-argument form says which it is.
+    /// </summary>
+    private static bool Memory(Part part, object element, out object? answer) => Memory(part, element, out answer, out _);
+
+    private static bool Memory(Part part, object element, out object? answer, out bool documented)
     {
+        documented = false;
         try
         {
             answer = part.Body.Compile().DynamicInvoke(element);
@@ -520,8 +595,71 @@ internal static class DatePartExtremeGrid
         }
         catch (TargetInvocationException)
         {
+        }
+
+        try
+        {
+            answer     = ((LambdaExpression)new Saturating().Visit(part.Body)!).Compile().DynamicInvoke(element);
+            documented = true;
+            return true;
+        }
+        catch (TargetInvocationException)
+        {
             answer = null;
             return false;
+        }
+    }
+
+    /// <summary>Makes each <c>Add…</c> step of a BCL temporal value give the extreme where it would leave the type's domain.</summary>
+    private sealed class Saturating : ExpressionVisitor
+    {
+        private static readonly MethodInfo SaturateMethod = typeof(Saturating).GetMethod(nameof(Saturate), BindingFlags.NonPublic | BindingFlags.Static)!;
+
+        protected override Expression VisitMethodCall(MethodCallExpression node)
+        {
+            var visited = (MethodCallExpression)base.VisitMethodCall(node);
+            if (visited is not { Object: { } owner } || Bounds(visited.Type) is not var (min, max))
+                return visited;
+
+            // A step: past the domain in the direction of its argument (Add…, NodaTime's Plus… and Minus).
+            if (visited is { Method.Name: var name, Arguments: [var step] } && visited.Type == owner.Type
+             && (name.StartsWith("Add", StringComparison.Ordinal) || name.StartsWith("Plus", StringComparison.Ordinal) || name == "Minus"))
+            {
+                Expression by = step.Type == typeof(Duration)
+                                    ? Expression.Convert(Expression.Call(step, nameof(Duration.CompareTo), null, Expression.Constant(Duration.Zero)), typeof(double))
+                                    : Expression.Convert(step, typeof(double));
+                if (name == "Minus") by = Expression.Negate(by);
+                return Expression.Call(SaturateMethod.MakeGenericMethod(visited.Type),
+                    Expression.Lambda(visited), by, Expression.Constant(min, visited.Type), Expression.Constant(max, visited.Type));
+            }
+
+            // A conversion to a type that ends before the value does (Instant.MinValue.ToDateTimeUtc()): past the end the
+            // value is on, below or above its type's middle.
+            if (visited.Arguments.Count == 0 && owner.Type != visited.Type && Types.FirstOrDefault(t => t.Element == owner.Type) is { } from)
+                return Expression.Call(SaturateMethod.MakeGenericMethod(visited.Type),
+                    Expression.Lambda(visited),
+                    Expression.Condition(
+                        Expression.LessThan(Expression.Call(Expression.Convert(owner, typeof(IComparable)), nameof(IComparable.CompareTo), null,
+                            Expression.Convert(Expression.Constant(from.Mid), typeof(object))), Expression.Constant(0)),
+                        Expression.Constant(-1.0), Expression.Constant(1.0)),
+                    Expression.Constant(min, visited.Type), Expression.Constant(max, visited.Type));
+
+            return visited;
+        }
+
+        private static (object, object)? Bounds(Type type)
+            => Types.FirstOrDefault(t => t.Element == type) is { } temporal ? (temporal.Min, temporal.Max) : null;
+
+        private static T Saturate<T>(Func<T> step, double by, T min, T max)
+        {
+            try
+            {
+                return step();
+            }
+            catch (Exception exception) when (exception is ArgumentOutOfRangeException or OverflowException or InvalidOperationException)
+            {
+                return by > 0 ? max : min;
+            }
         }
     }
 
@@ -548,13 +686,15 @@ internal static class DatePartExtremeGrid
     /// <summary>
     /// <paramref name="value"/> as the server holds it, to the microsecond (<c>docs/architecture.md#domain-width-and-the-boundary</c>,
     /// Precision): <see cref="DateTime.MaxValue"/>'s <c>TimeOfDay</c>, 23:59:59.9999999, and the 23:59:59.999999 a row one
-    /// day earlier loads are one answer there. The extremes, which the server holds as infinities, stay as they are.
+    /// day earlier loads are one answer there. The extremes stay as they are while the server holds them as infinities; with
+    /// the conversions off it holds them to the microsecond too.
     /// </summary>
     private static object? Stored(object? value) => value switch
     {
         TimeSpan span                                                         => new TimeSpan(span.Ticks / 10 * 10),
         TimeOnly time                                                         => new TimeOnly(time.Ticks / 10 * 10),
-        DateTime time when time != DateTime.MinValue && time != DateTime.MaxValue => new DateTime(time.Ticks / 10 * 10, time.Kind),
+        DateTime time when !InfinityConversions || time != DateTime.MinValue && time != DateTime.MaxValue => new DateTime(time.Ticks / 10 * 10, time.Kind),
+        DateTimeOffset time when !InfinityConversions                         => new DateTimeOffset(time.UtcTicks / 10 * 10, TimeSpan.Zero),
         LocalTime time                                                        => LocalTime.FromTicksSinceMidnight(time.TickOfDay / 10 * 10),
         _                                                                     => value
     };
@@ -619,7 +759,12 @@ internal sealed class GridDbContext(string connectionString, string database) : 
             row.Property(nameof(GridRow<object>.Value)).IsRequired(false);
         }
 
-        // The control: a plain column of each element type, stored as the range stores its bounds.
+        Control(modelBuilder);
+    }
+
+    /// <summary>The control: a plain column of each element type, stored as the range stores its bounds.</summary>
+    internal static void Control(ModelBuilder modelBuilder)
+    {
         foreach (var (element, storeType) in new (Type, string)[]
                  {
                      (typeof(DateOnly), "date"), (typeof(DateTime), "timestamp without time zone"),
@@ -633,4 +778,16 @@ internal sealed class GridDbContext(string connectionString, string database) : 
             row.Property(nameof(GridRow<object>.Value)).HasColumnType(storeType);
         }
     }
+
+}
+
+/// <summary>The control's tables with Npgsql alone, no plugin: what Npgsql translates a plain column's part to.</summary>
+internal sealed class PlainGridDbContext(string connectionString, string database) : DbContext
+{
+    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+        => optionsBuilder.UseNpgsql(
+            new NpgsqlConnectionStringBuilder(connectionString) { Database = database }.ConnectionString,
+            npgsql => npgsql.UseNodaTime());
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder) => GridDbContext.Control(modelBuilder);
 }

@@ -2305,11 +2305,21 @@ last values of `DateTime`, `DateTimeOffset`, `LocalDate`, `LocalDateTime` and `I
 | `Where(r => r.Stay.UpperBound()!.Value.Year == 9999)` | matches | throws `PostgresException` (`22003`) |
 | `Where(r => r.Stay.UpperBound()!.Value.DayNumber > 0)` | matches | throws `PostgresException` (`22008`) |
 
-Now the query answers as memory does. A part of a bound of a `DateTimeRange` or a `DateTimeOffsetRange`
-threw `UnreachableException` on 10.x at every value; now it runs. The SQL of such a query reads the
-part through a `CASE` on the extremes, so an index on the old expression, such as
-`date_part('month', upper("Stay") - 1)`, no longer matches it.
+Now the query answers as memory does. A step past the first or last value, which throws in memory,
+gives that value, and a step after it goes on from there: `UpperBound()!.Value.AddDays(n)` with `n = 1`
+on a range ending on `DateOnly.MaxValue` is `DateOnly.MaxValue`, where 10.x gave it as well, and its
+`Day` is 31, where 10.x matched nothing.
 
-- **With `Npgsql.DisableDateTimeInfinityConversions` set, nothing changes at the extremes.** No value
-  is an infinity there, and the parts answered as memory does already.
+A part of a bound of a `DateTimeRange` or a `DateTimeOffsetRange` threw `UnreachableException` on 10.x
+at every value; now it runs. The SQL of such a query reads the part through a `CASE` on the extremes,
+so an index on the expression 10.x wrote, such as
+`date_part('month', CASE WHEN upper("Stay") = DATE 'infinity' AND NOT (upper_inc("Stay")) THEN DATE '9999-12-30' ELSE upper("Stay") - 1 END)::int`,
+no longer matches it. Build the index on the expression `ToQueryString()` prints now; PostgreSQL uses
+that one.
+
+- **With `Npgsql.DisableDateTimeInfinityConversions` set, the parts of a bound at the extremes answer as
+  before.** No value is an infinity there. Two things change all the same: a part of a
+  `DateTimeRange`, a `DateTimeOffsetRange` or a bare `DateRange` lower bound that threw at every value
+  now runs, and a step past the first or last value gives that value, where it read past it and failed
+  to load or matched nothing.
 - **A plain date column is unchanged.** It is Npgsql's own, and reads nothing from an infinity.
