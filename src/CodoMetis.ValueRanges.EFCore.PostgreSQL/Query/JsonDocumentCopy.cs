@@ -48,7 +48,7 @@ internal static class JsonDocumentCopy
                 continue;
             }
 
-            if (type.GetComplexProperties().FirstOrDefault(property => (property.GetJsonPropertyName() ?? property.Name) == key) is not { } next)
+            if (type.GetComplexProperties().FirstOrDefault(property => Key(property) == key) is not { } next)
                 return [];
             type = next.ComplexType;
             collection = next.IsCollection;
@@ -129,12 +129,25 @@ internal static class JsonDocumentCopy
 
         foreach (var complex in type.GetComplexProperties())
         {
-            var name = complex.GetJsonPropertyName() ?? complex.Name;
+            var name = Key(complex);
             Collect(
                 complex.ComplexType, $"{prefix}.{Quoted(name)}{(complex.IsCollection ? "[*]" : "")}",
                 complex.IsCollection ? [.. keys, name, "*"] : [.. keys, name], wanted, found);
         }
     }
+
+    /// <summary>
+    /// The key EF Core reads <paramref name="complex"/> under, and copies it under in <c>ExecuteUpdate</c>: its complex
+    /// type's JSON name, which is what the query pipeline asks for (#987).
+    /// </summary>
+    /// <remarks>
+    /// EF Core 10.0.0 keeps <c>HasJsonPropertyName</c> on the complex property, writes the JSON under that name, and
+    /// reads and copies it under the complex type's, which is the CLR name there; from 10.0.1 on both are the JSON name
+    /// (dotnet/efcore#37009), unless the app turns its switch <c>Microsoft.EntityFrameworkCore.Issue37009</c> back on.
+    /// The complex type's name follows each of these, so no EF Core version is compared: a value under the name the
+    /// property writes but EF Core never reads cannot keep the row from loading, and is not tested.
+    /// </remarks>
+    private static string Key(IComplexProperty complex) => complex.ComplexType.GetJsonPropertyName() ?? complex.Name;
 
     /// <summary>A key in a JSON path, quoted, inside a SQL string literal.</summary>
     private static string Quoted(string key) => "\"" + key.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("'", "''") + "\"";
