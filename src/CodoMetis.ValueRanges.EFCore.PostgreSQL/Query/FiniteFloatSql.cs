@@ -462,8 +462,11 @@ internal static class FiniteFloatSql
     /// </summary>
     private static SqlExpression? Copied(JsonScalarExpression element, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
     {
+        // A property whose value converter writes text of its own holds no float range there, so it is copied as it is,
+        // as a whole-document copy leaves it (#1005).
         if (element.TypeMapping?.StoreType is not ("jsonb" or "json")
-         || StoreTypeOf(element.Type, typeMappingSource) is not { } storeType)
+         || StoreTypeOf(element.Type, typeMappingSource) is not { } storeType
+         || JsonDocumentCopy.HeldAsText(element))
             return null;
 
         var text    = typeMappingSource.FindMapping(typeof(string), "text")!;

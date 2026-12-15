@@ -260,8 +260,11 @@ internal static class LastDateUpdateRefusal
     /// </remarks>
     private static SqlExpression? Copied(JsonScalarExpression element)
     {
+        // A property whose value converter writes text of its own holds no date range there, so it is copied as it is,
+        // as a whole-document copy leaves it (#1005).
         if (element.TypeMapping?.StoreType is not ("jsonb" or "json")
-         || !RangeTypeRegistry.TryGetByClrType(element.Type, out var definition, out var isSet))
+         || !RangeTypeRegistry.TryGetByClrType(element.Type, out var definition, out var isSet)
+         || JsonDocumentCopy.HeldAsText(element))
             return null;
 
         var mapping = isSet ? definition.RangeSetTypeMapping : definition.RangeTypeMapping;

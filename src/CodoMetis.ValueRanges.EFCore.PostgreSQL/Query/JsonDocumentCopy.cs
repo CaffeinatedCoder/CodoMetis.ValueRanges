@@ -164,6 +164,48 @@ internal static class JsonDocumentCopy
     }
 
     /// <summary>
+    /// Whether the property a copy of one JSON property reads, <c>o."Doc" -&gt; 'Conv'</c>, has a mapping whose value
+    /// converter writes text of its own: the document holds that text and no range, range set or set literal the guards
+    /// could read, as a whole-document copy decides by <see cref="WrittenAs"/> (#1005). The property is found through the
+    /// model of the source's JSON column; where the column carries none, as a derived table's, it is not known, and the
+    /// element is tested as before. A property without a converter, and one converted to anything but text, is tested.
+    /// </summary>
+    internal static bool HeldAsText(JsonScalarExpression element)
+        => PropertyAt(element) is { } property
+        && property.FindTypeMapping() is RelationalTypeMapping { Converter: { } converter }
+        && (Nullable.GetUnderlyingType(converter.ProviderClrType) ?? converter.ProviderClrType) == typeof(string);
+
+    /// <summary>The property of the source's model that <paramref name="element"/> reads, by its JSON path.</summary>
+    private static IProperty? PropertyAt(JsonScalarExpression element)
+    {
+        if (element.Json is not ColumnExpression { Column: { } container } column || element.Path.Count == 0) return null;
+
+        var type = container.Table.ComplexTypeMappings
+                            .Select(mapping => mapping.TypeBase)
+                            .OfType<IComplexType>()
+                            .FirstOrDefault(complex => complex.ComplexProperty.DeclaringType is IEntityType && complex.GetContainerColumnName() == column.Name);
+        if (type is null) return null;
+
+        var collection = type.ComplexProperty.IsCollection;
+        foreach (var segment in element.Path.Take(element.Path.Count - 1))
+        {
+            if (segment.PropertyName is not { } key)
+            {
+                collection = false;
+                continue;
+            }
+
+            if (type.GetComplexProperties().FirstOrDefault(property => Key(property) == key) is not { } next) return null;
+            type = next.ComplexType;
+            collection = next.IsCollection;
+        }
+
+        return collection || element.Path[^1].PropertyName is not { } name
+            ? null
+            : type.GetProperties().FirstOrDefault(property => (property.GetJsonPropertyName() ?? property.Name) == name);
+    }
+
+    /// <summary>
     /// The key EF Core reads <paramref name="complex"/> under, and copies it under in <c>ExecuteUpdate</c>: its complex
     /// type's JSON name, which is what the query pipeline asks for (#987).
     /// </summary>
