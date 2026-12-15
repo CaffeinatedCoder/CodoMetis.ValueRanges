@@ -2226,8 +2226,8 @@
   {
     "id": "E99-string-set-unknown-text-type-refused",
     "source": "docs/efcore.md#store-a-value-set-in-an-array-column",
-    "quote": "A column type that isn't one of PostgreSQL's own, such as a domain over text, can carry a collation your model doesn't show, so comparing a string set with it throws unless you write `EF.Functions.Collate(value, \"C\")` or the column type says `COLLATE \"C\"` itself, `HasColumnType(\"ci_text COLLATE \\\"C\\\"\")`.",
-    "claim": "A string set compared with a value whose column type is not one of PostgreSQL's built-in text types (a domain over text), on a table column or a property of a JSON column, throws InvalidOperationException naming the column type; EF.Functions.Collate(value, \"C\") runs and answers as memory does, and so does a column type that declares a byte-order collation itself (ci_text COLLATE \"C\"), read as PostgreSQL reads a column definition.",
+    "quote": "A text column whose type isn't one of PostgreSQL's own text types, such as a domain over text, can carry a collation your model doesn't show, so comparing a string set with it throws unless the model gives the column a collation that compares bytes, `UseCollation(\"C\")` or `HasColumnType(\"ci_text COLLATE \\\"C\\\"\")`, or you write `EF.Functions.Collate(value, \"C\")`.",
+    "claim": "A string set compared with a value whose mapping writes text into a column whose type is not one of PostgreSQL's built-in text types (a domain over text), a string or a StringSet<T> element, on a table column, a property of a JSON column or a column of a mapped table-valued function, throws InvalidOperationException naming the property and the column type; UseCollation(\"C\"), COLLATE \"C\" in the column type and EF.Functions.Collate(value, \"C\") each run and answer as memory does. A string converted to a number or a date is not text in the column and runs.",
     "oracle": "exception",
     "surfaces": [
       "ValueSetExtensions.Contains",

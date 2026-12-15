@@ -3,14 +3,14 @@ Oracles: StringSetCollationTests, SqlGuardGridTests
 Fails: AValueOfAColumnTypeThatIsNotAPostgreSqlTextType_IsRefusedUnlessCollated (no exception)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
-index 004b6c7c..a403e5dc 100644
+index e0ea22a8..44de4cbe 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
 @@ -480,7 +480,6 @@ internal static class ValueSetSqlGuard
                   // A text column whose type is not one of PostgreSQL's own text types, a domain over text, may carry a
                   // collation the model does not show: CREATE DOMAIN ci_text AS text COLLATE ci keeps it through the
                   // ARRAY[x]::text[] the operators are written with (#914). Unknown, so refused unless collated explicitly.
--                 : Collatable(column) && StringSetCollation.UnknownTextType(column.TypeMapping?.StoreType) is { } unknown ? (unknown, false)
+-                 : Collatable(column) && StringSetCollation.UnknownTextType(column.TypeMapping?.StoreType, Named(column)) is { } unknown ? (unknown, false)
                   : null;
          }
  

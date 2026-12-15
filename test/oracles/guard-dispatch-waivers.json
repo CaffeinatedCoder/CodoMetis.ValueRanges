@@ -46,7 +46,7 @@
     "member": "ValueSetSqlGuard.Walker.Collation",
     "arm": "_ when !Collatable(expression) => null",
     "verdict": "complete",
-    "reason": "An operand that is not text by CLR type or by a text, character or varchar store type carries no collation into the comparison. A string-typed column whose type is not one of PostgreSQL's own text types, a domain over text, does carry one, and is refused by ColumnCollation as of unknown collation (#914); citext without a cast is not comparable with text[] (42883)."
+    "reason": "An operand whose mapping does not write text (Converter?.ProviderClrType ?? ClrType is neither string nor string[], and its store type is not text, character or varchar) carries no collation into the comparison: a string converted to integer or date is not text in the column. A StringSet<T> element converted to text is, and a text column whose type is not one of PostgreSQL's own text types, a domain over text, is refused by ColumnCollation as of unknown collation unless the model gives it a byte-order collation (#914, the review of PR #874). citext without a cast is not comparable with text[] (42883)."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs",
@@ -277,7 +277,7 @@
     "member": "FiniteFloatSql.Tested",
     "arm": "no default: switch (Holds(operand.TypeMapping))",
     "verdict": "fails-closed",
-    "reason": "Kind.Number falls through to the test."
+    "reason": "Every member of Kind has its own handling: Kind.Text and Kind.Number reach the test (a Number that needs no cast falls through to it), and Kind.Other throws naming the store type."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs",
