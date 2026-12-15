@@ -363,7 +363,7 @@
     "class": "MigrationScaffoldTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests",
     "kind": "claim",
-    "against": "the migration the design-time services `dotnet ef migrations add` builds scaffold for a TimeRange model, and the SQL the provider generates from it"
+    "against": "the migration the design-time services `dotnet ef migrations add` builds scaffold for a TimeRange model, and the SQL the provider generates from it; and the tools' own add, add, remove over every custom range and range set in a ToJson() document, with and without MapRange, and the snapshot of a default value and a seed of each, compiled and diffed against the model"
   },
   {
     "class": "CustomRangeCatalogueTests",
@@ -379,12 +379,6 @@
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests",
     "kind": "claim",
     "against": "EF Core's own differ over a model and the snapshot `migrations add` scaffolds for it, compiled and initialized as the tools do, both ways, for a column of every range type whose store type Npgsql alone does not map and of its RangeSet, with and without MapRange; and the type mapping source asked for the provider's type with the custom store type"
-  },
-  {
-    "class": "MigrationScaffoldTests",
-    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests",
-    "kind": "claim",
-    "against": "the migration tools' own scaffolder over a model with every custom range and range set in a ToJson() document, with and without MapRange: add, add, remove restores the first snapshot and the next add is not empty; and over a default value and a seed of each, whose snapshot is compiled and diffed against the model"
   },
   {
     "class": "ProviderTypedCustomRangeTests",
