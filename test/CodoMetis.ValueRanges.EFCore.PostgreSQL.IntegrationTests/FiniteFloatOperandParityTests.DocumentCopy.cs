@@ -145,6 +145,8 @@ public sealed partial class FiniteFloatOperandParityTests
         await using var fixture = await Fixture.Create("float_document_copy_grid");
         var third  = fixture.Third;
         var groups = fixture.ThirdFromGroups;
+        var target = fixture.Rows.Where(r => r.Id == 3);
+        var first  = fixture.Rows.Where(o => o.Id == 1);
 
         string[] doubles = ["NaN", "Infinity", "-Infinity", "1E+400", "-1E+400", "1e-400", "0x1p4", "abc", "5e-324", "1e+39"];
         string[] singles = ["NaN", "Infinity", "1e39", "-1e39", "1e-46", "0x10", "abc", "1e-45", "3.4e+38"];
@@ -180,16 +182,20 @@ public sealed partial class FiniteFloatOperandParityTests
             // A float range, range set and set a value converter stores as its own text, behind a letter: the document holds
             // the converter's text there, which loads, and no float literal, so no copy of it is refused (#972, #1007). The
             // other side is the table, or a GroupBy, which EF Core 11 reads through two derived tables whose columns carry no
-            // model (#1024).
+            // model (#1024). From a scalar subquery the value is the converter's text, which to_jsonb writes as a JSON string:
+            // the set too, which the value set guard refused by its CLR type (#1025).
             ("a Float64Range converted to text", ["Conv"], "R[0,{0})", "Float64Range", ["1.5"],
              [("Doc.Conv = other.Doc.Conv", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Conv, x => x.O.Doc.Conv)), r => r.Doc.Conv),
-              ("Doc.Conv = other.Doc.Conv, from a GroupBy", () => groups.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Conv, x => x.O.Doc.Conv)), r => r.Doc.Conv)], []),
+              ("Doc.Conv = other.Doc.Conv, from a GroupBy", () => groups.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Conv, x => x.O.Doc.Conv)), r => r.Doc.Conv),
+              ("Doc.Conv = other.Doc.Conv, from a scalar subquery", () => target.ExecuteUpdateAsync(s => s.SetProperty(r => r.Doc.Conv, r => first.Select(o => o.Doc.Conv).First() ?? Float64Range.Empty)), r => r.Doc.Conv)], []),
             ("a Float64RangeSet converted to text", ["ConvBands"], "B{{[0,1),[2,{0})}}", "Float64RangeSet", ["2.5"],
              [("Doc.ConvBands = other.Doc.ConvBands", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.ConvBands, x => x.O.Doc.ConvBands)), r => r.Doc.ConvBands),
-              ("Doc.ConvBands = other.Doc.ConvBands, from a GroupBy", () => groups.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.ConvBands, x => x.O.Doc.ConvBands)), r => r.Doc.ConvBands)], []),
+              ("Doc.ConvBands = other.Doc.ConvBands, from a GroupBy", () => groups.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.ConvBands, x => x.O.Doc.ConvBands)), r => r.Doc.ConvBands),
+              ("Doc.ConvBands = other.Doc.ConvBands, from a scalar subquery", () => target.ExecuteUpdateAsync(s => s.SetProperty(r => r.Doc.ConvBands, r => first.Select(o => o.Doc.ConvBands).First() ?? Float64RangeSet.Empty)), r => r.Doc.ConvBands)], []),
             ("a Float64Set converted to text", ["ConvSet"], "S{{1,{0}}}", "Float64Set", ["2.5"],
              [("Doc.ConvSet = other.Doc.ConvSet", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.ConvSet, x => x.O.Doc.ConvSet)), r => r.Doc.ConvSet),
-              ("Doc.ConvSet = other.Doc.ConvSet, from a GroupBy", () => groups.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.ConvSet, x => x.O.Doc.ConvSet)), r => r.Doc.ConvSet)], [])
+              ("Doc.ConvSet = other.Doc.ConvSet, from a GroupBy", () => groups.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.ConvSet, x => x.O.Doc.ConvSet)), r => r.Doc.ConvSet),
+              ("Doc.ConvSet = other.Doc.ConvSet, from a scalar subquery", () => target.ExecuteUpdateAsync(s => s.SetProperty(r => r.Doc.ConvSet, r => first.Select(o => o.Doc.ConvSet).First() ?? Float64Set.Empty)), r => r.Doc.ConvSet)], [])
         };
 
         var failures = new List<string>();
@@ -258,6 +264,10 @@ public sealed partial class FiniteFloatOperandParityTests
                 catch (PostgresException raised)
                 {
                     outcome = $"refused otherwise: {raised.SqlState} {raised.MessageText}";
+                }
+                catch (InvalidOperationException refused)
+                {
+                    outcome = $"refused before it ran: {refused.Message[..Math.Min(80, refused.Message.Length)]}";
                 }
 
                 if (outcome != expected)
@@ -465,6 +475,9 @@ public sealed partial class FiniteFloatOperandParityTests
         /// <summary>Row 3, which copies from row 1.</summary>
         public IQueryable<CopyPair> Third
             => _context.Rows.Join(_context.Rows, r => r.Id % 3 + 1, o => o.Id, (r, o) => new CopyPair { R = r, O = o }).Where(x => x.R.Id == 3);
+
+        /// <summary>The rows, for a setter that reads another row through a scalar subquery.</summary>
+        public IQueryable<CopyRow> Rows => _context.Rows;
 
         /// <summary>Row 3, which copies from row 1 through a <c>GroupBy</c>, which EF Core 11 reads through two derived tables (#1024).</summary>
         public IQueryable<CopyPair> ThirdFromGroups
