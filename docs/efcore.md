@@ -289,6 +289,17 @@ column:
   `[2026-01-01,9999-12-31)`, or leave its end open, `[2026-01-01,)`. A query with such a range still runs.
   Rows an earlier release stored that way are found and repaired with the statements in
   [End date ranges before the last day](migration.md#end-date-ranges-before-the-last-day-when-infinity-conversions-are-off).
+- **With the conversions on, a date range a statement computes can't end on the last day either.** A
+  date you pass is sent as `infinity` when it is the last day, so `[2026-01-01,9999-12-31]` is stored
+  as `[2026-01-01,infinity]` and loads. A date the statement computes, such as `r.Last.AddDays(1)`
+  where `r.Last` is 9999-12-30, is the real 9999-12-31, and PostgreSQL would store
+  `[2026-01-01,10000-01-01)`. `ExecuteUpdate` tests a `DateRange`, `LocalDateRange` or range set it
+  computes when it runs, also for a property inside a JSON column. If the range ends on that day or starts
+  after it, the statement fails (`PostgresException`, `22P02`), the message says the range would store
+  `[2026-01-01,10000-01-01)`, and the row stays as it was. Pass `DateOnly.MaxValue` as a value instead,
+  or leave the end open. A range that ends earlier, a range with an open end and a range that ends at
+  `infinity` are written as before. Rows an earlier release stored that way are found and repaired with
+  the statements in [End date ranges a statement computes before the last day](migration.md#end-date-ranges-a-statement-computes-before-the-last-day).
 
 ## Indexing a range column, and preventing overlaps
 
