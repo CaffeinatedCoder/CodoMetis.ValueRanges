@@ -3,13 +3,13 @@ Oracles: TimestamptzOperandParityTests
 Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/New_York] set Contains: memory [1,2,3], the query [4]
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index 7e2d1b99..31bff4cd 100644
+index a89253dd..376ecac5 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-@@ -27,7 +27,7 @@ internal static class TimestampAtUtc
+@@ -36,7 +36,7 @@ internal static class TimestampAtUtc
      /// <summary><paramref name="value"/> as the element a range or set holds under <paramref name="element"/>.</summary>
      public static SqlExpression Operand(SqlExpression value, RelationalTypeMapping? element, ISqlExpressionFactory sql)
-         => element is not null && Kind(value.TypeMapping) is { } held && Kind(element) is { } wanted && held != wanted
+         => element is not null && Kind(value) is { } held && Kind(element) is { } wanted && held != wanted
 -               ? AtUtc(value, element, sql)
 +               ? value
                 : value;

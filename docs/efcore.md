@@ -265,7 +265,8 @@ column:
   `r.Times.Add(r.CreatedAt)` and `r.Wall.UpperBound() < DateTime.UtcNow` give memory's answer whatever the
   session's time zone is. `Clamp` is the exception: it
   [runs in memory](#what-runs-where) for such a column. Two plain columns, one with a time zone and one
-  without, are Npgsql's own, which refuses most such comparisons (`NotSupportedException`). It also refuses
+  without, are Npgsql's own, which refuses most such comparisons (`NotSupportedException`). In a list or a
+  `Union` the two are converted in UTC when the query also reads a bound or an element. Npgsql also refuses
   one you compute from a bound, such as `r.Wall.LowerBound()!.Value.AddHours(1) == r.CreatedAt`. A column
   declared as a domain over `timestamptz` is still compared in the session's time zone.
 - **`DateTime.MaxValue` becomes `infinity`.** By default Npgsql maps `DateTime.MinValue` and
