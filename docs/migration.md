@@ -1260,7 +1260,9 @@ document or collection that it copies, as in `SetProperty(x => x.R.Doc, x => x.O
 `SetProperty(x => x.R.Doc, x => x.Other.Outer.Inner)`, a column declared `json` included. 10.7.0 wrote a
 `NaN`, an infinity or a number out of range that another tool stored there, and the row no longer
 loaded. Now the statement fails (`PostgresException`, `22P02`, or `22003` for a number out of range)
-and no row changes.
+and no row changes. A part of a copied document that another setter of the same statement writes over,
+as `Doc.Items` in `SetProperty(x => x.R.Doc, x => x.Other.Outer.Inner).SetProperty(x => x.R.Doc.Items,
+x => x.Other.Doc.Items)`, never reaches the row and isn't tested.
 
 ### Check float values computed with a constant
 
@@ -1398,7 +1400,8 @@ column into another, as in `SetProperty(x => x.R.Doc.Period, x => x.Other.Doc.Pe
 whole document or collection that it copies, as in `SetProperty(x => x.R.Doc, x => x.Other.Doc)` or
 `SetProperty(x => x.R.Doc, x => x.Other.Outer.Inner)`, a column declared `json` included. 10.7.0
 copied a range past the last day that another tool stored there, and the row no longer loaded. Now the
-statement fails (`PostgresException`, `22P02`). A document this library wrote, such as one ending on
+statement fails (`PostgresException`, `22P02`). A part of a copied document that another setter of the
+same statement writes over never reaches the row and isn't tested. A document this library wrote, such as one ending on
 `9999-12-31]`, at `infinity]` or holding a year before 1, is copied as it is.
 
 A type of your own that a value converter writes into a date range or range set column is checked the
