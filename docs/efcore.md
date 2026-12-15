@@ -523,7 +523,10 @@ Good to know:
   in `ExecuteUpdate` too. To compare such a value as memory does, write
   `g.Members.Contains(EF.Functions.Collate(g.Owner, "C"))`. A collation the column type declares,
   `HasColumnType("text COLLATE \"ci\"")`, counts as the column's, also for a property inside a JSON
-  column, which PostgreSQL reads under it.
+  column, which PostgreSQL reads under it. A collation that a domain brings is not seen: a column typed
+  with a domain such as `CREATE DOMAIN ci_text AS text COLLATE "ci"` is compared under the domain's
+  collation, without an error, so write `EF.Functions.Collate(g.Owner, "C")` there yourself. From
+  11.0.0 on, a query that compares a string set with a domain-typed column is refused.
 - **Plain arrays keep their own mapping.** `T[]` and `List<T>` properties keep their native Npgsql
   mapping, and both can sit next to value sets in one model. Scaffolding a database gives you plain
   arrays, because choosing a set type is a decision you make in your model.
