@@ -13,8 +13,8 @@ public sealed partial class FiniteFloatOperandParityTests
     /// <c>Float32Set</c> operand. Two forms were left in <c>double precision</c>: a constant written with
     /// <c>EF.Constant</c>, which EF Core inlines after translation, and a <c>float</c> expression handed to a
     /// <c>Float64Range</c>, <c>Float64RangeSet</c> or <c>Float64Set</c>, which .NET computes in <c>float</c> and then
-    /// widens. A <c>float</c> constant converted straight to <c>decimal</c> stays as written: through <c>real</c> it
-    /// keeps six digits where .NET keeps seven.
+    /// widens. A <c>float</c> constant below a conversion to <c>decimal</c> stays as EF Core writes it (the family is
+    /// <see cref="AFloatConstantBelowAConversion_IsTypedRealOnlyWhereDotNetComputesAFloat"/>).
     /// </summary>
     /// <remarks>
     /// <para>
@@ -28,9 +28,12 @@ public sealed partial class FiniteFloatOperandParityTests
     /// <c>ExecuteUpdate</c> stores it through a factory and <c>Add</c>, and the stored rows are compared with memory's.
     /// </para>
     /// <para>
-    /// The constant alone is not asked of a <c>float</c> target: it is a bare constant or parameter there, which the
-    /// operand test never sees and which cannot differ. A captured variable is not part of the sweep: EF Core binds it
-    /// as a <c>real</c> parameter, which PostgreSQL computes with in <c>real</c> already.
+    /// Left out because they cannot fail: the constant alone asked of a <c>float</c> target, a bare constant or
+    /// parameter there, which the operand test never sees; and the literal <c>(decimal)k</c>, which the compiler folds
+    /// into a <c>decimal</c> constant. Counted though it cannot fail: the <c>Float32Range</c> the <c>ExecuteUpdate</c>
+    /// pass stores from the constant alone (its <c>Float64Range</c> and <c>Float64Set</c> can). A captured variable is
+    /// not part of the sweep: EF Core binds it as a <c>real</c> parameter, which PostgreSQL computes with in
+    /// <c>real</c> already.
     /// </para>
     /// </remarks>
     [TestMethod]
@@ -86,9 +89,9 @@ public sealed partial class FiniteFloatOperandParityTests
         var converted = Array.IndexOf(operators, ExpressionType.Convert);
         foreach (var form in new[] { "literal", "EF.Constant" })
         {
-            // (decimal)k: EF Core writes an inlined float converted to decimal as its round-trip text, nine digits,
-            // where .NET keeps seven, outside any range or set too. That form's reference is the value EF Core computes
-            // in a projection: the operand test must not change it, as typing k real did (0.1234567::float4::numeric is
+            // (decimal)k: EF Core writes an inlined float as its shortest round-trip text, which is not the exact decimal
+            // .NET converts it to, outside any range or set too. That form's reference is the value EF Core computes in a
+            // projection: the operand test must not change it, as typing k real did (0.1234567::float4::numeric is
             // 0.123457).
             var reference = rows.ToDictionary(r => r.Id, r => Compute(operators[r.Op], r.Small, constants[r.K]));
             for (var k = 0; k < constants.Length; k++)
@@ -107,7 +110,7 @@ public sealed partial class FiniteFloatOperandParityTests
                 for (var k = 0; k < constants.Length; k++)
                 for (var o = 0; o < operators.Length; o++)
                 {
-                    if (operators[o] == ExpressionType.Constant && !widened) continue;
+                    if (operators[o] == ExpressionType.Constant && !widened || o == converted && form == "literal") continue;
 
                     var (kk, oo) = (k, o);
                     var where    = Lambda<bool>(template, form, operators[o], constants[k], widened);
@@ -139,6 +142,8 @@ public sealed partial class FiniteFloatOperandParityTests
             for (var k = 0; k < constants.Length; k++)
             for (var o = 0; o < operators.Length; o++)
             {
+                if (o == converted && form == "literal") continue;
+
                 var (kk, oo) = (k, o);
                 var ratio    = Lambda<Float32Range>((Expression<Func<SweepRow, float, Float32Range>>)((row, v) => Float32Range.CreateFinite(v, v, true, true)), form, operators[o], constants[k], false);
                 var score    = Lambda<Float64Range>((Expression<Func<SweepRow, double, Float64Range>>)((row, v) => Float64Range.CreateFinite(v, v, true, true)), form, operators[o], constants[k], true);
@@ -150,6 +155,8 @@ public sealed partial class FiniteFloatOperandParityTests
 
             foreach (var row in await context.Rows.AsNoTracking().ToListAsync())
             {
+                if (row.Op == converted && form == "literal") continue;
+
                 var before  = rows[row.Id - 1];
                 var v       = reference[row.Id];
                 var ratio   = Float32Range.CreateFinite(v, v, true, true);
