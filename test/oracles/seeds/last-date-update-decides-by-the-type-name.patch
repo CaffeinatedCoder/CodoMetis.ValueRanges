@@ -1,17 +1,17 @@
 Seed: ExecuteUpdate finds the date range it writes by its CLR type, the type its mapping is for or its store type's name, and compares that name, so a range written into a domain over daterange or a column spelled pg_catalog.daterange is not tested and ends past the last day (#919)
 Oracles: LastDateDomainRefusalTests
-Fails: ARangePastTheLastDay_IsRefusedWhereExecuteUpdateWritesItIntoADomain: Win = @lastDay, in a domain over daterange: no exception
+Fails: ARangePastTheLastDay_IsRefusedWhereExecuteUpdateWritesItIntoADomain: Win = the other row's Win: no exception (a value passed in is read before the statement runs since #910, whatever the seed)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-index d13d0873..2f2c8e41 100644
+index f20a6630..b6a211e7 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-@@ -252,9 +252,12 @@ internal static class LastDateUpdateRefusal
+@@ -274,9 +274,12 @@ internal static class LastDateUpdateRefusal
          // be the column daterange, a domain over it or a type nobody listed. The library's mappings write that, and so
          // do a consumer's converters to its type or to Npgsql's (#867, #891); one that writes text holds the library's
          // literal, which loads (#896). A bare constant or parameter the early check read is left as it is.
 +        var type = FiniteFloatSql.RegisteredType(value);
-         if (Unwrapped(value) is SqlConstantExpression or SqlParameterExpression && ReadEarly(value)
+         if (Unwrapped(value) is SqlConstantExpression or SqlParameterExpression && ReadsEarly(value)
 -         || HeldDateElement(value) is not { } element
 -         || !LastDateRefusal.TestedInSql(element))
 +         || !(RangeTypeRegistry.TryGetByClrType(type, out var definition, out var isSet)

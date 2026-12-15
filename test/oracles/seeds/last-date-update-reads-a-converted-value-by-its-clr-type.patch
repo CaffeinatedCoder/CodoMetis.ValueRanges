@@ -1,0 +1,17 @@
+Seed: the early last-day check reads a constant or parameter only by its CLR type, so a consumer's type a converter stores as a date range ending on the last day reaches the server, which refuses it with 22P02 where InvalidOperationException is promised
+Oracles: SqlGuardGridInfinityDisabledTests, LastDateRefusalTests, LastDateConvertedUpdateGridTests
+Fails: EverySetterCell_WritesWhatMemoryBuilds_OrRefusesPastTheLastDay: copy Span, v = a range parameter and v = a parameter behind a CASE, [LastDay], over RangeCustom: refused by the server; AConsumersTypeStoredAsADateRange_IsTestedWhereExecuteUpdateWritesIt: Copy = @last
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+index f20a6630..63a11288 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+@@ -365,7 +365,7 @@ internal static class LastDateUpdateRefusal
+         => RangeTypeRegistry.TryGetByClrType(value.Type, out var definition, out var isSet)
+             ? FiniteFloatSql.HeldAs(value, isSet ? definition.MultirangeStoreType : definition.RangeStoreType)
+             : value.TypeMapping?.Converter is { } converter
+-                ? LastDateRefusal.Reads(converter.ProviderClrType)
++                ? false && LastDateRefusal.Reads(converter.ProviderClrType)
+                 : LastDateRefusal.Reads(value.Type);
+ 
+     /// <summary>

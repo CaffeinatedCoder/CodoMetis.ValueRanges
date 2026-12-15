@@ -1296,7 +1296,8 @@ public sealed partial class FiniteFloatOperandParityTests
         }
 
         // Another tool stored a NaN, then an infinity, in row 1's document; row 3 copies from row 1.
-        // Text that overflows, 1E+400, does not load either; it fails as the column's own cast does.
+        // Text that overflows, 1E+400, does not load either. A copy into a JSON property refuses it as a NaN, with the
+        // same message as a whole document's copy (#972); a copy into a range column fails as the column's own cast does.
         foreach (var (range, bands, set) in new[] { ("[0,NaN]", "{[0,1],[2,NaN]}", "{1,NaN}"), ("[-Infinity,0]", "{(,0],[1,Infinity]}", "{1,Infinity}"), ("[0,1E+400]", "{[0,1],[2,1E+400]}", "{1,1E+400}") })
         {
             await context.Database.ExecuteSqlAsync(
@@ -1312,7 +1313,7 @@ public sealed partial class FiniteFloatOperandParityTests
             {
                 var what = $"{name}, {range}";
                 var raised = await Assert.ThrowsAsync<PostgresException>(update, $"{what}: the statement ran");
-                if (range.Contains("E+400", StringComparison.Ordinal))
+                if (range.Contains("E+400", StringComparison.Ordinal) && name.StartsWith("RangeOwn", StringComparison.Ordinal))
                 {
                     Assert.AreEqual(PostgresErrorCodes.NumericValueOutOfRange, raised.SqlState, what);
                     continue;

@@ -1778,7 +1778,20 @@
     "id": "E99-float-json-copy-is-tested-in-execute-update",
     "source": "docs/efcore.md#float64range-and-the-custom-float8range-type",
     "quote": "A float range, range set or set copied from one property of a JSON column into another is tested the same way, and so is one inside a document, a complex property or a collection that a setter copies whole.",
-    "claim": "ExecuteUpdate over a join that copies a Float64Range, Float64RangeSet or Float64Set from one row's JSON document into another's writes the value memory has for finite documents, and fails with PostgresException 22P02 naming 'finite numbers only' when the copied element another tool stored holds NaN, Infinity or -Infinity, and with 22003 when its text overflows (1E+400), leaving the row loadable; so does copying such an element into a plain float range column. Copying a whole JSON document, or a complex collection whose items hold a Float64Range, fails the same way when an item or property another tool stored holds NaN or Infinity, and is written as it is otherwise, a string property that spells NaN and Infinity included.",
+    "claim": "ExecuteUpdate over a join that copies a Float64Range, Float64RangeSet or Float64Set from one row's JSON document into another's writes the value memory has for finite documents, and fails with PostgresException 22P02 naming 'finite numbers only' when the copied element another tool stored holds NaN, Infinity or -Infinity, and with the same 22P02 when its text is one the library does not read (1E+400, 0x1p4, a word, #972), leaving the row loadable; copying such an element into a plain float range column fails too, with 22003 for text that overflows. Copying a whole JSON document, or a complex collection whose items hold a Float64Range, fails the same way when an item or property another tool stored holds NaN or Infinity, and is written as it is otherwise, a string property that spells NaN and Infinity included.",
+    "oracle": "claim",
+    "surfaces": [
+      "Float64Range.CreateFinite"
+    ],
+    "heldBy": [
+      "FiniteFloatOperandParityTests"
+    ]
+  },
+  {
+    "id": "E99-float-json-document-copy-copies-a-finite-text-as-it-is",
+    "source": "docs/efcore.md#float64range-and-the-custom-float8range-type",
+    "quote": "Text that holds a finite number, such as the subnormal `5e-324`, is copied as it is.",
+    "claim": "A JSON document copy whose float elements hold finite numbers the library reads, a subnormal 5e-324 or 1e-45 in a real and 1e+39 in a double included, runs, and row 3 loads as row 1's part.",
     "oracle": "claim",
     "surfaces": [
       "Float64Range.CreateFinite"
@@ -1805,6 +1818,32 @@
     "source": "docs/efcore.md#float64range-and-the-custom-float8range-type",
     "quote": "The error message names the property's type and the value that failed, such as `Float64Set holds finite numbers only; ExecuteUpdate would store {1,NaN}`.",
     "claim": "When a copied JSON document or part holds one float range, range set or set that is not finite, the PostgresException message is exactly 'invalid input syntax for type double precision: \"<that property's type> holds finite numbers only; ExecuteUpdate would store <that element's text>\"', naming Float64Set for a set alone and quoting no other part of the document.",
+    "oracle": "claim",
+    "surfaces": [
+      "Float64Set.From"
+    ],
+    "heldBy": [
+      "FiniteFloatOperandParityTests"
+    ]
+  },
+  {
+    "id": "E99-float-json-document-copy-refuses-text-no-float-holds",
+    "source": "docs/efcore.md#float64range-and-the-custom-float8range-type",
+    "quote": "Inside a JSON document another tool can also store text that no float holds, such as `1E+400`, `1e-400`, `1e39` in a `Float32Range`, `0x1p4` or a word, and such a copy fails the same way, at every item of a collection.",
+    "claim": "For every float text another tool can store in a JSON document (NaN, the infinities, overflow and underflow of double and real, C's hexadecimal form, a word, a subnormal, a number above real's range in a double), in a Float64Range, Float64RangeSet, Float64Set, Float32Range or Float32Set at the top, nested or in a collection item, an ExecuteUpdate that copies it whole, from a json column, from a part of another column, merged with a part setter, as the part itself or as the property alone fails with PostgresException 22P02 naming the property's type and quoting the element exactly where a fresh read of the source row fails, and otherwise runs, leaving a row that loads as the source's part.",
+    "oracle": "claim",
+    "surfaces": [
+      "Float32Range.CreateFinite"
+    ],
+    "heldBy": [
+      "FiniteFloatOperandParityTests"
+    ]
+  },
+  {
+    "id": "E99-float-json-document-copy-refuses-what-is-not-a-literal",
+    "source": "docs/efcore.md#float64range-and-the-custom-float8range-type",
+    "quote": "So does a set that holds a NULL or a second dimension, and JSON that isn't a string, unless it is `null` at a nullable property.",
+    "claim": "An ExecuteUpdate that copies a JSON document, a part of one or one property inside it fails with PostgresException 22P02 naming the property's type when a Float64Set or Float32Set there holds {1,NULL}, {1,null} or {{1,2}}, or a float range, range set or set is JSON null at a required property, a JSON array, a number or an object, exactly where a fresh read of the source row fails; JSON null at a nullable Float64Range is copied and the row loads as the source's.",
     "oracle": "claim",
     "surfaces": [
       "Float64Set.From"
@@ -2086,7 +2125,8 @@
       "YearMonthRange.CreateFinite"
     ],
     "heldBy": [
-      "LastDateRefusalTests"
+      "LastDateRefusalTests",
+      "LastDateConvertedUpdateGridTests"
     ]
   },
   {

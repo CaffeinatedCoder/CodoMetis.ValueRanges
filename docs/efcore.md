@@ -1048,6 +1048,13 @@ Good to know:
   of a JSON column into another is tested the same way, and so is one inside a document, a complex
   property or a collection that a setter copies whole. That includes a column declared `json`, and a
   JSON column you fill from part of another, as in `SetProperty(x => x.R.Doc, x => x.O.Outer.Inner)`.
+  Inside a JSON document another tool can also store text that no float holds, such as `1E+400`,
+  `1e-400`, `1e39` in a `Float32Range`, `0x1p4` or a word, and such a copy fails the same way, at every
+  item of a collection. So does a set that holds a NULL or a second dimension, and JSON that isn't a
+  string, unless it is `null` at a nullable property. Text that holds a finite number, such as the subnormal `5e-324`, is copied as it is.
+  Reading every element costs time: copying whole documents over 200,000 rows took 4.05 s on
+  PostgreSQL 16, 2.2 times the 1.84 s it took when only `NaN` and the infinities were looked for, while
+  a copy of one property costs the same as before.
   The error message names the property's type and the value that failed, such as `Float64Set holds
   finite numbers only; ExecuteUpdate would store {1,NaN}`. A range or set that a value converter stores as text
   isn't a float range in the database, so it is written as it is.

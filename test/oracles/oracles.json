@@ -835,5 +835,14 @@
     "needs": [
       "docker"
     ]
+  },
+  {
+    "class": "LastDateConvertedUpdateGridTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTests",
+    "kind": "differential",
+    "against": "the row read back, with Npgsql.DisableDateTimeInfinityConversions set (#910): an ExecuteUpdate value that is not a range type of the library but is stored as a date range (a class, a record struct, a nullable struct, a list converted to a range set, NpgsqlRange<DateOnly> and its array, a class converted to NpgsqlRange in a domain) × a parameter, EF.Constant, a CASE arm taken and not taken, null × a column, a nullable column, a domain and a multirange; one ending on the last day is refused before the statement runs, one ending earlier is written and reads back as sent, and no statement leaves a row that does not load",
+    "needs": [
+      "docker"
+    ]
   }
 ]

@@ -1,0 +1,17 @@
+Seed: a float set's text is tested for a NULL element by looking for another value, so {1,NULL} another tool stored in a document is copied into a row that no longer loads
+Oracles: FiniteFloatOperandParityTests
+Fails: ExecuteUpdate_ThatCopiesADocumentOrPart_IsRefusedExactlyWhereTheSourceDoesNotLoad: {1,NULL} and {1,null} in a Float64Set and a Float32Set: ran; row 3 does not load
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+index f6876551..e373b5f4 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+@@ -426,7 +426,7 @@ internal static class FiniteFloatSql
+             clauses.Add(new(
+                 new SqlUnaryExpression(
+                     ExpressionType.NotEqual,
+-                    new SqlFunctionExpression("array_position", [array, new SqlFragmentExpression("NULL", typeof(object), null)],
++                    new SqlFunctionExpression("array_position", [array, new SqlFragmentExpression("-1e308", typeof(object), null)],
+                                               nullable: true, argumentsPropagateNullability: [true, false], typeof(int), null),
+                     typeof(bool), boolean),
+                 True()));

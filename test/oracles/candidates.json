@@ -28,18 +28,6 @@
     "method": "EveryEntryPoint_ReadsTheLiteralAsPostgresReadsIt"
   },
   {
-    "oracle": "SqlGuardGridInfinityDisabledTests",
-    "row": "| v = a parameter behind a CASE | [LastDay] | refused by the server | over RangeCustom",
-    "family": "a consumer's type a converter stores as a DateRange is refused by the server (22P02), where the guide promises InvalidOperationException before the statement runs",
-    "issue": "#910"
-  },
-  {
-    "oracle": "SqlGuardGridInfinityDisabledTests",
-    "row": "| v = a range parameter | [LastDay] | refused by the server | over RangeCustom",
-    "family": "a consumer's type a converter stores as a DateRange is refused by the server (22P02), where the guide promises InvalidOperationException before the statement runs",
-    "issue": "#910"
-  },
-  {
     "oracle": "DatePartExtremeParityTests",
     "row": "DateTimeOffsetRange.Clamp(min).Second, row 2 (",
     "family": "Npgsql translates DateTime.Second as date_part('second', x)::int, which rounds: 23:59:59.999999 has second 60, where memory says 59, on a plain column too",

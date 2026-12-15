@@ -186,7 +186,7 @@
     "member": "LastDateUpdateRefusal.Written.VisitExtension",
     "arm": "default: return base.VisitExtension(node);",
     "verdict": "fails-closed",
-    "reason": "Reads before the statement runs only a constant, or a parameter of a registered range type, that the setter writes as it is (#877). Everything else falls through unread and is tested by Tested when the statement runs: a value of the consumer's type converted to a date range is refused there (22P02, #867). The opposite case, a parameter read and refused though its column holds text that loads, is #896, not a passing arm."
+    "reason": "Reads before the statement runs only a constant, or a parameter, whose value is a range the refusal reads: a registered range type held as its own store type, a value whose mapping's converter writes one, or Npgsql's range without a converter, a struct of the consumer's own included (ReadsEarly, #910), that the setter writes as it is (#877); Written.Visit descends into a value-typed node only where ReadsEarly holds, and Tested leaves out only what ReadsEarly read. Everything else falls through unread and is tested by Tested when the statement runs: a value computed in SQL, a column of the consumer's type converted to a date range included, is refused there (22P02, #867). The opposite case, a parameter read and refused though its column holds text that loads, is #896, not a passing arm."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs",
@@ -207,7 +207,7 @@
     "member": "LastDateRefusal.Register",
     "arm": "no default: switch (value)",
     "verdict": "complete",
-    "reason": "Decided by the value's runtime CLR type, and nothing else can reach it: the SaveChanges interceptor hands it a property's value, or where the property has a converter, the value its converter writes when that is a type the refusal reads (#872, #873, PR #886); LastDateUpdateRefusal hands it constants and parameters of registered range types."
+    "reason": "Decided by the value's runtime CLR type, and nothing else can reach it: the SaveChanges interceptor hands it a property's value, or where the property has a converter, the value its converter writes when that is a type the refusal reads (#872, #873, PR #886); LastDateUpdateRefusal hands it constants and parameters of registered range types, and of a type whose converter writes one, as the converter writes it (#910)."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SetElementSource.cs",
@@ -296,9 +296,9 @@
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs",
     "member": "LastDateUpdateRefusal.Tested",
-    "arm": "if (Unwrapped(value) is SqlConstantExpression or SqlParameterExpression && ReadEarly(value) || HeldDateElement(value) is not { } element || !LastDateRefusal.TestedInSql(element)) return value;",
+    "arm": "if (Unwrapped(value) is SqlConstantExpression or SqlParameterExpression && ReadsEarly(value) || HeldDateElement(value) is not { } element || !LastDateRefusal.TestedInSql(element)) return value;",
     "verdict": "complete",
-    "reason": "Decides by what the value's mapping writes into the column (#919, PR #929): NpgsqlRange<T>, or a list of them, over a refused element type is tested whatever the column type is called. What passes writes something else, text holding the library's literal, which loads (#896), or no date range at all; and a bare value the early check read (ReadEarly mirrors Written); and an element type LastDateRefusal does not test in SQL (#939), which has no last day the statement can move past."
+    "reason": "Decides by what the value's mapping writes into the column (#919, PR #929): NpgsqlRange<T>, or a list of them, over a refused element type is tested whatever the column type is called. What passes writes something else, text holding the library's literal, which loads (#896), or no date range at all; and a bare value the early check read (ReadsEarly, the predicate Written descends and reads by, #910); and an element type LastDateRefusal does not test in SQL (#939), which has no last day the statement can move past."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs",

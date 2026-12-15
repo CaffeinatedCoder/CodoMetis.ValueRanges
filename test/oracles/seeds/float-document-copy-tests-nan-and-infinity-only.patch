@@ -1,0 +1,17 @@
+Seed: a JSON document copy, and a copy of one property, test a float element's text for NaN and the infinities only, so 1E+400, 1e-400, 1e39 in a real or a word another tool stored is copied into a row that no longer loads
+Oracles: FiniteFloatOperandParityTests
+Fails: ExecuteUpdate_ThatCopiesADocumentOrPart_IsRefusedExactlyWhereTheSourceDoesNotLoad: every overflow, underflow and word: ran; row 3 does not load
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+index f6876551..cb96b593 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+@@ -411,7 +411,7 @@ internal static class FiniteFloatSql
+             new(Kind("null"), nullable ? False() : True()),
+             new(Kind("string", ExpressionType.NotEqual), True()),
+             new(JsonDocumentCopy.Matches(text, "nan|inf|0x"), True()),
+-            new(JsonDocumentCopy.Unreadable(text, storeType), True())
++            new(new SqlFragmentExpression("FALSE", typeof(bool), boolean), True())
+         };
+         if (isValueSet)
+         {

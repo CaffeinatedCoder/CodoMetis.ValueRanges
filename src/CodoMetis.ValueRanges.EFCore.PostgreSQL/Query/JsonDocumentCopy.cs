@@ -8,6 +8,11 @@ using Microsoft.EntityFrameworkCore.Storage;
 
 namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 
+// The SelectExpression constructor that takes its tables is EF Core-internal (EF1001): the test of every element of a
+// copied document is a subquery over jsonb_path_query, built after EF Core's own passes, as ValueSetSqlGuard builds its
+// canonical subqueries (#972).
+#pragma warning disable EF1001
+
 /// <summary>
 /// A JSON document, or a part of one, that an <c>ExecuteUpdate</c> setter copies whole: the JSON column of another row
 /// (<c>r.Doc = o.Doc</c>), or a complex property or collection inside it (<c>r.Doc.Items = o.Doc.Items</c>), which EF
@@ -17,14 +22,14 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 internal static class JsonDocumentCopy
 {
     /// <summary>
-    /// The JSON paths, from a copied value, of every property inside it whose CLR type <paramref name="wanted"/>
-    /// accepts, through nested complex properties and complex collections. The value is what a setter writes at
+    /// The JSON paths, from a copied value, of every property inside it whose mapping writes the literal of a type
+    /// <paramref name="wanted"/> accepts (<see cref="WrittenAs"/>), with that type, through nested complex properties and complex collections. The value is what a setter writes at
     /// <paramref name="keys"/> of the JSON column <paramref name="target"/>: the whole column for no keys
     /// (<c>r.Doc = o.Doc</c>), or the part <c>jsonb_set</c> replaces (<c>r.Doc.Items = o.Doc.Items</c>). The target
     /// says what the value holds, where the value itself may be a derived table's column, which carries no model.
     /// Empty where the target is not a JSON column of a complex property, or the part holds no such property.
     /// </summary>
-    public static IReadOnlyList<(string Path, IProperty Property)> Paths(ColumnExpression target, IReadOnlyList<string> keys, Func<Type, bool> wanted)
+    public static IReadOnlyList<(string Path, IProperty Property, Type Written)> Paths(ColumnExpression target, IReadOnlyList<string> keys, Func<Type, bool> wanted)
     {
         if (target.Column is not { } container) return [];
 
@@ -51,7 +56,7 @@ internal static class JsonDocumentCopy
             collection = next.IsCollection;
         }
 
-        var found = new List<(string, IProperty)>();
+        var found = new List<(string, IProperty, Type)>();
         Collect(type, collection ? "$[*]" : "$", wanted, found);
         return found;
     }
@@ -94,14 +99,35 @@ internal static class JsonDocumentCopy
             _ => documented(value)
         };
 
-    private static void Collect(IComplexType type, string prefix, Func<Type, bool> wanted, List<(string, IProperty)> found)
+    private static void Collect(IComplexType type, string prefix, Func<Type, bool> wanted, List<(string, IProperty, Type)> found)
     {
         foreach (var property in type.GetProperties())
-            if (wanted(property.ClrType))
-                found.Add(($"{prefix}.{Quoted(property.GetJsonPropertyName() ?? property.Name)}", property));
+            if (WrittenAs(property) is { } written && wanted(written))
+                found.Add(($"{prefix}.{Quoted(property.GetJsonPropertyName() ?? property.Name)}", property, written));
 
         foreach (var complex in type.GetComplexProperties())
             Collect(complex.ComplexType, $"{prefix}.{Quoted(complex.GetJsonPropertyName() ?? complex.Name)}{(complex.IsCollection ? "[*]" : "")}", wanted, found);
+    }
+
+    /// <summary>
+    /// The range, range set or set type whose literal a property's mapping writes into a JSON document: the property's
+    /// own type where its mapping is the one the registry holds for that type, or the type the library's mapping is
+    /// for (<see cref="Internal.IStoreTextMapping{T}"/>) where a converter of the consumer's goes through it.
+    /// <see langword="null"/> where the mapping is another, as for a property with a value converter to text, whose
+    /// document holds the converter's text and not a literal the guards could read (#972): the property's CLR type
+    /// does not say what the document holds, its mapping does.
+    /// </summary>
+    internal static Type? WrittenAs(IProperty property)
+    {
+        if (property.FindTypeMapping() is not RelationalTypeMapping mapping) return null;
+
+        var type = Nullable.GetUnderlyingType(property.ClrType) ?? property.ClrType;
+        var own  = Internal.RangeTypeRegistry.TryGetByClrType(type, out var ranges, out var isSet) ? (isSet ? ranges.RangeSetTypeMapping : ranges.RangeTypeMapping)
+                 : Internal.SetTypeRegistry.TryGetByClrType(type, out var sets) ? sets.SetTypeMapping
+                 : null;
+        if (own is not null) return own.GetType() == mapping.GetType() ? type : null;
+
+        return FiniteFloatSql.StoredType(mapping) is { } stored && FiniteFloatSql.PassesThrough(mapping.Converter, stored) ? stored : null;
     }
 
     /// <summary>A key in a JSON path, quoted, inside a SQL string literal.</summary>
@@ -109,32 +135,40 @@ internal static class JsonDocumentCopy
 
     /// <summary>
     /// <paramref name="value"/>, which a setter writes at <paramref name="keys"/> of the JSON column
-    /// <paramref name="target"/>, raising where a property the target's model holds there has text that matches its
-    /// pattern; <see langword="null"/> where the target holds no such property there.
+    /// <paramref name="target"/>, raising where an element of a property the target's model holds there has text that
+    /// <paramref name="refuses"/> refuses; <see langword="null"/> where the target holds no such property there.
     /// </summary>
     /// <remarks>
     /// <para>
-    /// One <c>WHEN</c> per property: <c>jsonb_path_exists(value, '&lt;path&gt; ? (@ like_regex "&lt;pattern&gt;" flag
-    /// "i")')</c>. Its result names the property's own type and quotes the first element that matched, never the
-    /// document, which may hold anything (#920): <paramref name="raise"/> turns <c>'&lt;Type&gt; &lt;refusal&gt;' ||
-    /// element</c> into a cast that fails with it.
+    /// One <c>WHEN</c> per property, over every element its path finds, each item of a collection (<c>[*]</c>) included:
+    /// <c>(SELECT t FROM jsonb_path_query(value, '&lt;path&gt;') AS a, jsonb_extract_path_text(a, VARIADIC '{}') WHERE
+    /// &lt;refused t&gt; LIMIT 1) IS NOT NULL</c>, written with the element's text in place of <c>t</c>. A test that is
+    /// not a pattern, such as whether PostgreSQL reads the text as the property's store type (#972), needs the element
+    /// in SQL, where a <c>jsonpath</c> filter has only its own operators. Its result names the property's own type and
+    /// quotes the first element refused, never the document, which may hold anything (#920): <paramref name="raise"/>
+    /// turns <c>'&lt;Type&gt; &lt;refusal&gt;' || element</c> into a cast that fails with it.
     /// </para>
     /// <para>
-    /// The value is looked at as <c>jsonb</c>, because <c>jsonb_path_exists</c> takes nothing else: a column declared
+    /// The value is looked at as <c>jsonb</c>, because <c>jsonb_path_query</c> takes nothing else: a column declared
     /// <c>json</c> is cast, and the branch that raises is <c>to_json</c> there, so both branches of the <c>CASE</c> are
     /// the value's own type. Npgsql maps a JSON column as one of the two; any other store type is refused, as one this
     /// test cannot be written for, rather than written untested.
+    /// </para>
+    /// <para>
+    /// The subquery's alias is <paramref name="alias"/> and a number, past EF Core's alias pass: EF Core's own are a
+    /// letter and a number, and a subquery's alias is its own scope, so two setters' tests may share one.
     /// </para>
     /// </remarks>
     public static SqlExpression? Refused(
         ColumnExpression target,
         IReadOnlyList<string> keys,
         SqlExpression value,
-        Func<Type, string?> pattern,
+        Func<Type, IProperty, Func<SqlExpression, SqlExpression, SqlExpression>?> refuses,
         string refusal,
-        Func<SqlExpression, SqlExpression> raise)
+        Func<SqlExpression, SqlExpression> raise,
+        string alias)
     {
-        var paths = Paths(target, keys, type => pattern(type) is not null);
+        var paths = Paths(target, keys, _ => true).Where(found => refuses(found.Written, found.Property) is not null).ToList();
         if (paths.Count == 0) return null;
 
         var (document, serialize) = value.TypeMapping?.StoreType switch
@@ -146,32 +180,80 @@ internal static class JsonDocumentCopy
                 $"ExecuteUpdate copies a JSON document into '{target.Name}' as '{other ?? "(no store type)"}', which CodoMetis.ValueRanges cannot test for the ranges and sets it holds. Declare the column jsonb or json."))
         };
 
-        var clauses = paths.Select(found =>
+        var clauses = paths.Select((found, index) =>
         {
-            var filter  = Filter(found.Path, pattern(found.Property.ClrType)!);
-            var element = new SqlFunctionExpression(
-                "jsonb_extract_path_text",
-                [
-                    new SqlFunctionExpression("jsonb_path_query_first", [document, filter], nullable: true, argumentsPropagateNullability: [true, false], typeof(string), null),
-                    new SqlFragmentExpression("VARIADIC '{}'::text[]", typeof(string), null)
-                ],
-                nullable: true, argumentsPropagateNullability: [true, false], typeof(string), null);
+            var element = FirstRefused(document, found.Path, refuses(found.Written, found.Property)!, alias + index.ToString(CultureInfo.InvariantCulture));
             var message = new SqlFunctionExpression(
                 "concat",
                 [new SqlFragmentExpression(Literal($"{found.Property.ClrType.Name} {refusal}"), typeof(string), null), element],
                 nullable: false, argumentsPropagateNullability: [false, false], typeof(string), null);
             return new CaseWhenClause(
-                new SqlFunctionExpression("jsonb_path_exists", [document, filter], nullable: true, argumentsPropagateNullability: [true, false], typeof(bool), null),
+                new SqlUnaryExpression(ExpressionType.NotEqual, element, typeof(bool), Bool),
                 new SqlFunctionExpression(serialize, [raise(message)], nullable: true, argumentsPropagateNullability: [true], value.Type, value.TypeMapping));
         }).ToList();
         return new CaseExpression(clauses, value);
     }
 
+    /// <summary>
+    /// <c>(SELECT COALESCE(jsonb_extract_path_text(a.a, VARIADIC '{}'), a.a::text) FROM jsonb_path_query(document,
+    /// '&lt;path&gt;') AS a WHERE &lt;refused&gt; LIMIT 1)</c>: the first element at <paramref name="path"/> that
+    /// <paramref name="refused"/> refuses, NULL where none is. <paramref name="refused"/> is handed the element and its
+    /// text, which is NULL for a JSON <c>null</c>; the result quotes a string's text and any other element as JSON, so
+    /// a refused JSON <c>null</c> is quoted as <c>null</c>.
+    /// </summary>
+    private static ScalarSubqueryExpression FirstRefused(SqlExpression document, string path, Func<SqlExpression, SqlExpression, SqlExpression> refused, string alias)
+    {
+        var found = new ColumnExpression(alias, alias, typeof(string), Jsonb, nullable: true);
+        var text  = new SqlFunctionExpression(
+            "jsonb_extract_path_text",
+            [found, new SqlFragmentExpression("VARIADIC '{}'::text[]", typeof(string), null)],
+            nullable: true, argumentsPropagateNullability: [true, false], typeof(string), Text);
+        var quoted = new SqlFunctionExpression(
+            "COALESCE", [text, new SqlUnaryExpression(ExpressionType.Convert, found, typeof(string), Text)],
+            nullable: true, argumentsPropagateNullability: [false, false], typeof(string), Text);
+        var select = new SelectExpression(
+            alias: null,
+            tables: [new TableValuedFunctionExpression(alias, "jsonb_path_query", [document, new SqlFragmentExpression($"'{path}'::jsonpath", typeof(string), null)])],
+            predicate: refused(found, text),
+            groupBy: [],
+            having: null,
+            projections: [new ProjectionExpression(quoted, "")],
+            distinct: false,
+            orderings: [],
+            offset: null,
+            limit: new SqlConstantExpression(1, typeof(int), Int),
+            sqlAliasManager: new SqlAliasManager());
+        return new ScalarSubqueryExpression(select);
+    }
+
+    /// <summary><c>regexp_like(text, '&lt;pattern&gt;', 'i')</c>, for the tests the guards hand to <see cref="Refused"/>.</summary>
+    public static SqlExpression Matches(SqlExpression text, string pattern)
+        => new SqlFunctionExpression(
+            "regexp_like", [text, new SqlFragmentExpression(Literal(pattern), typeof(string), null), new SqlFragmentExpression("'i'", typeof(string), null)],
+            nullable: true, argumentsPropagateNullability: [true, false, false], typeof(bool), Bool);
+
+    /// <summary>
+    /// <c>pg_input_is_valid(text, '&lt;storeType&gt;') = FALSE</c>: whether PostgreSQL refuses <paramref name="text"/> as
+    /// a value of <paramref name="storeType"/>, without raising. NULL for a NULL text. PostgreSQL 16 added it, which is
+    /// the lowest server this package supports.
+    /// </summary>
+    public static SqlExpression Unreadable(SqlExpression text, string storeType)
+        => new SqlBinaryExpression(
+            ExpressionType.Equal,
+            new SqlFunctionExpression(
+                "pg_input_is_valid", [text, new SqlFragmentExpression(Literal(storeType), typeof(string), null)],
+                nullable: true, argumentsPropagateNullability: [true, false], typeof(bool), Bool),
+            new SqlFragmentExpression("FALSE", typeof(bool), Bool),
+            typeof(bool),
+            Bool);
+
     private static readonly StringTypeMapping Jsonb = new("jsonb", null);
 
-    /// <summary><c>'&lt;path&gt; ? (@ like_regex "&lt;pattern&gt;" flag "i")'::jsonpath</c>.</summary>
-    private static SqlFragmentExpression Filter(string path, string pattern)
-        => new($"'{path} ? (@ like_regex \"{pattern.Replace("\\", "\\\\")}\" flag \"i\")'::jsonpath", typeof(string), null);
+    private static readonly StringTypeMapping Text = new("text", System.Data.DbType.String);
+
+    private static readonly BoolTypeMapping Bool = new("boolean");
+
+    private static readonly IntTypeMapping Int = new("integer");
 
     /// <summary><paramref name="text"/> as a SQL string literal.</summary>
     private static string Literal(string text) => "'" + text.Replace("'", "''") + "'";
