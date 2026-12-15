@@ -391,5 +391,12 @@
     "arm": "value is PgNewArrayExpression array && ElementOf(target.TypeMapping) is { } wanted && Kind(wanted) is { } zone && Kind(ElementOf(array.TypeMapping)) is { } held && held != zone && FromLibrary(array) ? … : value",
     "verdict": "complete",
     "reason": "Only an array written out, ARRAY[…], can hold a bound: an array column holds what its table stores, and Npgsql refuses an array of both kinds."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs",
+    "member": "TimestampAtUtc.Kind",
+    "arm": "_ => Kind(value.TypeMapping)",
+    "verdict": "complete",
+    "reason": "Every other expression is of the type its mapping names. The difference of two timestamps is not, and neither is what passes one on, which the arms above name; a span taken for a timestamp fails on the server (timezone(unknown, interval) does not exist)."
   }
 ]
