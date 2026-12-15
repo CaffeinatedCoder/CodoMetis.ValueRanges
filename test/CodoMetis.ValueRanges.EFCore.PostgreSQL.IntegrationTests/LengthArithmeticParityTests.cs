@@ -346,6 +346,17 @@ public sealed class LengthArithmeticParityTests
         yield return Scaled("(r.Missing ?? r.Slot.Length) * r.Factor", r => (r.Missing ?? r.Slot.Length!.Value) * r.Factor);
         yield return Of("(r.Id % 2 == 0 ? r.Slot.Length : r.Local.Length).TotalHours", r => (r.Id % 2 == 0 ? r.Slot.Length!.Value : r.Local.Length!.Value).TotalHours);
         yield return Of("(r.Missing ?? r.Offset.Length).TotalDays", r => (r.Missing ?? r.Offset.Length!.Value).TotalDays);
+        // A length in an inline collection: Max() alone is GREATEST(…); a query over the collection reads it back from a
+        // VALUES row, here the second one, whose column takes the first row's mapping.
+        yield return Scaled("new[] { r.Local.Length, r.Stored }.Max() / r.Factor", r => new[] { r.Local.Length!.Value, r.Stored }.Max() / r.Factor);
+        yield return Scaled("new[] { r.Stored, r.Offset.Length }.Max() * r.Factor", r => new[] { r.Stored, r.Offset.Length!.Value }.Max() * r.Factor);
+        yield return Scaled("new[] { r.Stored, r.Local.Length }.OrderBy(x => x).First() / r.Factor",
+                            r => new[] { r.Stored, r.Local.Length!.Value }.OrderBy(x => x).First() / r.Factor);
+        yield return Scaled("new[] { r.Stored, r.Offset.Length }.Where(x => x >= Zero).Max() * r.Factor",
+                            r => new[] { r.Stored, r.Offset.Length!.Value }.Where(x => x >= TimeSpan.Zero).Max() * r.Factor);
+        yield return Of("new[] { r.Slot.Length, r.Local.Length }.Max().TotalHours", r => new[] { r.Slot.Length!.Value, r.Local.Length!.Value }.Max().TotalHours);
+        yield return Of("new[] { r.Slot.Length, r.Local.Length }.OrderBy(x => x).Last().TotalHours",
+                        r => new[] { r.Slot.Length!.Value, r.Local.Length!.Value }.OrderBy(x => x).Last().TotalHours);
         yield return Of("(r.Missing ?? r.Window.Length).TotalSeconds", r => (r.MissingDuration ?? r.Window!.Length!.Value).TotalSeconds, nodaTime: true);
     }
 

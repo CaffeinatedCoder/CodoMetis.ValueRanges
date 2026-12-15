@@ -88,9 +88,23 @@ internal static class SpanLength
     }
 
     /// <summary>Walks the nodes typed as a span, and the columns that hold one, for a marked mapping.</summary>
-    private sealed class LengthFinder(IReadOnlyDictionary<string, List<TableExpressionBase>>? tables) : ExpressionVisitor
+    /// <remarks>
+    /// It stops at a node that is not a span: a predicate, or a number taken from a length such as its
+    /// <c>TotalSeconds</c>, which runs as the number it is (docs/efcore.md#what-runs-where). A column is followed into
+    /// the row source that holds it: a subquery's projection, both arms of a set operation, the position of a
+    /// <c>VALUES</c> row; a mapped table holds what is stored; any other row source is searched whole.
+    /// </remarks>
+    private sealed class LengthFinder : ExpressionVisitor
     {
+        private readonly Dictionary<string, List<TableExpressionBase>> _tables = new(StringComparer.Ordinal);
+
         private readonly HashSet<(string, string)> _followed = [];
+
+        public LengthFinder(IReadOnlyDictionary<string, List<TableExpressionBase>>? tables)
+        {
+            if (tables is not null)
+                foreach (var (alias, list) in tables) _tables[alias] = [.. list];
+        }
 
         public Mark? Found { get; private set; }
 
@@ -110,9 +124,13 @@ internal static class SpanLength
                 return node;
             }
 
-            // A subquery's value is its projection.
+            // A subquery's value is its projection, over its own row sources.
             if (node is ScalarSubqueryExpression { Subquery: var subquery })
             {
+                var tables = new TableFinder();
+                tables.Visit(subquery);
+                foreach (var (alias, list) in tables.ByAlias) _tables.TryAdd(alias, list);
+
                 foreach (var projection in subquery.Projection) Visit(projection.Expression);
                 return node;
             }
@@ -122,8 +140,7 @@ internal static class SpanLength
 
         private void Follow(ColumnExpression column)
         {
-            if (tables is null || !_followed.Add((column.TableAlias, column.Name))
-             || !tables.TryGetValue(column.TableAlias, out var candidates)) return;
+            if (!_followed.Add((column.TableAlias, column.Name)) || !_tables.TryGetValue(column.TableAlias, out var candidates)) return;
 
             foreach (var table in candidates)
             {
@@ -136,6 +153,20 @@ internal static class SpanLength
                         Project(operation.Source1, column.Name);
                         Project(operation.Source2, column.Name);
                         break;
+                    case ValuesExpression { RowValues: { } rows } values:
+                        var position = values.ColumnNames.ToList().IndexOf(column.Name);
+                        foreach (var row in rows)
+                            if (position >= 0 && position < row.Values.Count) Visit(row.Values[position]);
+                            else new TableWalker(this).Visit(row);
+                        break;
+                    case TableExpression:
+                        // A mapped table's column holds what is stored, which is no length.
+                        break;
+                    default:
+                        // A function's table, a VALUES from a parameter, raw SQL, a kind nobody has listed: which part of it
+                        // the column comes from is its own to know, so a length anywhere in it counts.
+                        new TableWalker(this).Visit(table);
+                        break;
                 }
             }
         }
@@ -144,6 +175,17 @@ internal static class SpanLength
         {
             foreach (var projection in select.Projection)
                 if (projection.Alias == column) Visit(projection.Expression);
+        }
+    }
+
+    /// <summary>Hands every span inside a row source to the <see cref="LengthFinder"/>, however deep.</summary>
+    private sealed class TableWalker(LengthFinder finder) : ExpressionVisitor
+    {
+        public override Expression? Visit(Expression? node)
+        {
+            if (finder.Found is not null) return node;
+            if (node is SqlExpression { Type: var type } && IsSpan(type)) finder.Visit(node);
+            return finder.Found is not null ? node : base.Visit(node);
         }
     }
 
