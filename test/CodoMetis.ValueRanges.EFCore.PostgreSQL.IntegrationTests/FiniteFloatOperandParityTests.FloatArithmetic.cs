@@ -89,8 +89,8 @@ public sealed partial class FiniteFloatOperandParityTests
         var converted = Array.IndexOf(operators, ExpressionType.Convert);
         foreach (var form in new[] { "literal", "EF.Constant" })
         {
-            // (decimal)k: EF Core writes an inlined float as its shortest round-trip text, which is not the exact decimal
-            // .NET converts it to, outside any range or set too. That form's reference is the value EF Core computes in a
+            // (decimal)k: EF Core writes an inlined float as its shortest round-trip text, which is not the decimal
+            // .NET converts it to (exact on .NET 11, seven digits on .NET 10), outside any range or set too. That form's reference is the value EF Core computes in a
             // projection: the operand test must not change it, as typing k real did (0.1234567::float4::numeric is
             // 0.123457).
             var reference = rows.ToDictionary(r => r.Id, r => Compute(operators[r.Op], r.Small, constants[r.K]));
@@ -148,8 +148,18 @@ public sealed partial class FiniteFloatOperandParityTests
                 var ratio    = Lambda<Float32Range>((Expression<Func<SweepRow, float, Float32Range>>)((row, v) => Float32Range.CreateFinite(v, v, true, true)), form, operators[o], constants[k], false);
                 var score    = Lambda<Float64Range>((Expression<Func<SweepRow, double, Float64Range>>)((row, v) => Float64Range.CreateFinite(v, v, true, true)), form, operators[o], constants[k], true);
                 var weights  = Lambda<Float64Set>((Expression<Func<SweepRow, double, Float64Set>>)((row, v) => row.Weights.Add(v)), form, operators[o], constants[k], true);
-                await context.Rows.Where(r => r.K == kk && r.Op == oo)
-                             .ExecuteUpdateAsync(s => s.SetProperty(r => r.Ratio, ratio).SetProperty(r => r.Score, score).SetProperty(r => r.Weights, weights));
+                if (operators[o] == ExpressionType.Constant)
+                {
+                    // EF Core 10 reads a setter lambda that mentions no row as a client value and cannot run it as a
+                    // setter, so the bare constant, which never reaches Tested either way, is handed over as that value.
+                    var c = constants[k];
+                    var (constantRatio, constantScore) = (Float32Range.CreateFinite(c, c, true, true), Float64Range.CreateFinite(c, c, true, true));
+                    await context.Rows.Where(r => r.K == kk && r.Op == oo)
+                                 .ExecuteUpdateAsync(s => s.SetProperty(r => r.Ratio, constantRatio).SetProperty(r => r.Score, constantScore).SetProperty(r => r.Weights, weights));
+                }
+                else
+                    await context.Rows.Where(r => r.K == kk && r.Op == oo)
+                                 .ExecuteUpdateAsync(s => s.SetProperty(r => r.Ratio, ratio).SetProperty(r => r.Score, score).SetProperty(r => r.Weights, weights));
                 compared += perConstant;
             }
 

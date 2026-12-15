@@ -28,8 +28,8 @@ public sealed partial class FiniteFloatOperandParityTests
     /// The reference: memory where the chain holds no conversion to a type that is not a float, since there .NET
     /// computes in <c>float</c> and the operand must too. Below any other conversion, the value EF Core computes for the
     /// same expression in a projection: the operand test must not change it. That value is not always memory's (EF
-    /// Core writes a <c>float</c> constant as its shortest round-trip text, which is not the exact <c>decimal</c>
-    /// .NET converts it to, and PostgreSQL rounds where .NET truncates to an integer), but it is the value
+    /// Core writes a <c>float</c> constant as its shortest round-trip text, which is not the <c>decimal</c> .NET
+    /// converts it to: exact on .NET 11, rounded to seven digits on .NET 10, and PostgreSQL rounds where .NET truncates to an integer), but it is the value
     /// <c>main</c> sent, and the guard has no business changing it.
     /// </para>
     /// <para>
