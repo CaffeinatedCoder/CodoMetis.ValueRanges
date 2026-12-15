@@ -2,16 +2,16 @@ Seed: a date range ExecuteUpdate writes is looked up by its CLR type only, not b
 Oracles: LastDateRefusalTests, SqlGuardGridInfinityDisabledTests
 Fails: AConsumersTypeStoredAsADateRange_IsTestedWhereExecuteUpdateWritesIt: Copy = the other row's Span: ran
 
-diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-index 81ea8425..084248ad 100644
---- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-+++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-@@ -299,7 +299,7 @@ internal static class LastDateUpdateRefusal
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs
+index db71593e..cb696eab 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs
+@@ -188,7 +188,7 @@ internal readonly record struct HeldDateRanges(Type Element, DateRangeShape Shap
      /// </remarks>
-     private static Type? HeldDateElement(SqlExpression value)
+     internal static HeldDateRanges? Of(RelationalTypeMapping? mapping, Type clrType)
      {
--        var held = value.TypeMapping is { } mapping ? mapping.Converter?.ProviderClrType ?? mapping.ClrType : value.Type;
-+        var held = value.Type;
+-        var held = mapping is null ? clrType : mapping.Converter?.ProviderClrType ?? mapping.ClrType;
++        var held = clrType;
          held = Nullable.GetUnderlyingType(held) ?? held;
  
-         if (RangeTypeRegistry.TryGetByClrType(held, out var definition, out _)) return definition.ElementClrType;
+         var found = RangeTypeRegistry.TryGetByClrType(held, out var definition, out var isSet)

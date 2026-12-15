@@ -1,17 +1,21 @@
-Seed: the early last-day check reads a constant or parameter only by its CLR type, so a consumer's type a converter stores as a date range ending on the last day reaches the server, which refuses it with 22P02 where InvalidOperationException is promised
+Seed: the early last-day check reads a constant or parameter only by its CLR type, so a consumer's type a converter stores as a date range ending on the last day is written by ExecuteUpdate, since a bare value is left to that check, and the row no longer loads
 Oracles: SqlGuardGridInfinityDisabledTests, LastDateRefusalTests, LastDateConvertedUpdateGridTests
-Fails: EverySetterCell_WritesWhatMemoryBuilds_OrRefusesPastTheLastDay: copy Span, v = a range parameter and v = a parameter behind a CASE, [LastDay], over RangeCustom: refused by the server; AConsumersTypeStoredAsADateRange_IsTestedWhereExecuteUpdateWritesIt: Copy = @last
+Fails: AConsumersTypeStoredAsADateRange_IsTestedWhereExecuteUpdateWritesIt: Copy = @last; EveryConvertedValue_EndingOnTheLastDay_IsRefusedBeforeTheStatementRuns_AndNoRowIsLeftUnreadable: a class, column | a parameter: written; the row does not load
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-index f20a6630..63a11288 100644
+index 9c1ec3a5..3afce181 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-@@ -365,7 +365,7 @@ internal static class LastDateUpdateRefusal
-         => RangeTypeRegistry.TryGetByClrType(value.Type, out var definition, out var isSet)
-             ? FiniteFloatSql.HeldAs(value, isSet ? definition.MultirangeStoreType : definition.RangeStoreType)
-             : value.TypeMapping?.Converter is { } converter
--                ? LastDateRefusal.Reads(converter.ProviderClrType)
-+                ? false && LastDateRefusal.Reads(converter.ProviderClrType)
-                 : LastDateRefusal.Reads(value.Type);
+@@ -113,10 +113,10 @@ internal static class LastDateUpdateRefusal
+                 // moves past the last day, and the row loads (#896). A consumer's type is read as its converter writes it
+                 // (#910), as SaveChanges reads it.
+                 case SqlConstantExpression { Value: { } constant } held:
+-                    if (!_consumed) LastDateRefusal.Check(constant, held.TypeMapping);
++                    if (!_consumed && RangeTypeRegistry.TryGetByClrType(held.Type, out _, out _)) LastDateRefusal.Check(constant, held.TypeMapping);
+                     return node;
  
-     /// <summary>
+-                case SqlParameterExpression parameter when !_consumed && Held(parameter) is { } held && LastDateRefusal.Covers(held.Element):
++                case SqlParameterExpression parameter when !_consumed && RangeTypeRegistry.TryGetByClrType(parameter.Type, out _, out _) && Held(parameter) is { } held && LastDateRefusal.Covers(held.Element):
+                     // By the name the value is recorded under: EF Core renames a parameter it binds under two mappings,
+                     // as one value set into a text and a daterange column, and the second name has no value (#896).
+                     LastDateRefusal.Check(parameters.GetAndDisableCaching().GetValueOrDefault(parameter.InvariantName), parameter.TypeMapping);

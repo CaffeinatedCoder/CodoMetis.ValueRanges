@@ -1,0 +1,18 @@
+Seed: a value passed is refused for its inclusive end on the last day only, so with infinity conversions off an NpgsqlRange<DateOnly> that starts after it, (9999-12-31,), is stored as [10000-01-01,) and the row no longer loads (#1015)
+Oracles: UnloadableDateRangeInfinityDisabledTests
+Fails: EveryDateRange_IsRefusedExactlyWhereItsRowWouldNotLoad: NpgsqlRange<DateOnly> | SaveChanges | (9999-12-31,) | does not load
+History: in 10.7.0 and every 11.0.0 preview, fixed by #1015 for 11.0.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs
+index db71593e..1f0a5664 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs
+@@ -152,7 +152,7 @@ internal static class DateRefusal<T>
+             return " ends inclusively on the last date its type holds. " + sent
+                  + "PostgreSQL stores that end as the day after it, which no .NET date type can read, so the row would save "
+                  + "and never load again. End the range exclusively on that date, or leave its end unbounded.";
+-        if (!range.LowerBoundInfinite && !range.LowerBoundIsInclusive && range.LowerBound.Equals(last))
++        if (range.IsEmpty)
+             return " starts exclusively on the last date its type holds. " + sent
+                  + "PostgreSQL stores that start as the day after it, which no .NET date type can read, so the row would save "
+                  + "and never load again. Start the range inclusively on that date, or store the empty range.";

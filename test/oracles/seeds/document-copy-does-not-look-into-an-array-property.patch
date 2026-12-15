@@ -1,0 +1,17 @@
+Seed: the elements of an array property inside a copied JSON document are not looked at, so a DateRange[] with one range that doesn't load is copied into a row that no longer loads (#976)
+Oracles: UnloadableDateRangeTests, UnloadableDateRangeInfinityDisabledTests
+Fails: EveryDateRange_IsRefusedExactlyWhereItsRowWouldNotLoad: Doc, DateRange[] | copied and the document copied | does not load
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
+index 07c6903c..0cabd9de 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
+@@ -255,7 +255,7 @@ internal static class JsonDocumentCopy
+ 
+     /// <summary>The type whose literal each element of an array property is in the document; <see langword="null"/> for any other property.</summary>
+     private static Type? ElementWrittenAs(IProperty property)
+-        => property.GetElementType() is { } element && element.FindTypeMapping() is RelationalTypeMapping mapping ? WrittenAs(mapping, element.ClrType) : null;
++        => property.GetElementType() is { IsNullable: true } element && element.FindTypeMapping() is RelationalTypeMapping mapping ? WrittenAs(mapping, element.ClrType) : null;
+ 
+     /// <summary>
+     /// The range, range set or set type whose literal <paramref name="mapping"/> writes for a value of

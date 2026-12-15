@@ -3,14 +3,15 @@ Oracles: FiniteFloatOperandParityTests, LastDateRefusalTests
 Fails: ExecuteUpdate_ThatCopiesADocumentOrPartWithOneElementNotFinite_Fails_NamingItsTypeAndQuotingIt: Doc.Inner = other.Doc.Inner, its renamed r: the statement ran; ExecuteUpdate_ThatCopiesADocumentOrPartWithOneRangePastTheLastDay_Fails_NamingItsTypeAndQuotingIt: Doc.Inner = other.Doc.Inner, its renamed d: the statement ran
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
+index 07c6903c..f6fc0291 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
-@@ -37,7 +37,7 @@ internal static class JsonDocumentCopy
+@@ -43,7 +43,7 @@ internal static class JsonDocumentCopy
  
          // Follow the keys to the copied part: a complex property, a complex collection, or an element of one.
          var collection = type.ComplexProperty.IsCollection;
--        foreach (var key in keys)
-+        foreach (var key in Array.Empty<string>())
+-        for (var i = 0; i < keys.Count; i++)
++        for (var i = keys.Count; i < keys.Count; i++)
          {
+             var key = keys[i];
              if (collection && int.TryParse(key, out _))
-             {

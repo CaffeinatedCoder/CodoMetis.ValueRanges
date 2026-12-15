@@ -29,14 +29,23 @@ internal static class JsonDocumentCopy
     /// says what the value holds, where the value itself may be a derived table's column, which carries no model.
     /// Empty where the target is not a JSON column of a complex property, or the part holds no such property.
     /// </summary>
-    public static IReadOnlyList<(string Path, IProperty Property, Type Written)> Paths(ColumnExpression target, IReadOnlyList<string> keys, Func<Type, bool> wanted)
+    /// <param name="target">The JSON column the setter writes.</param>
+    /// <param name="keys">Where in it, no keys for the whole column.</param>
+    /// <param name="wanted">The types looked for.</param>
+    /// <param name="elements">
+    /// Whether the elements of an array property count, each as one value of its type, also where <paramref name="keys"/>
+    /// lead to the array itself (#976).
+    /// </param>
+    public static IReadOnlyList<(string Path, IProperty Property, Type Written)> Paths(
+        ColumnExpression target, IReadOnlyList<string> keys, Func<Type, bool> wanted, bool elements = false)
     {
         if (Stored(target) is not { } type) return [];
 
         // Follow the keys to the copied part: a complex property, a complex collection, or an element of one.
         var collection = type.ComplexProperty.IsCollection;
-        foreach (var key in keys)
+        for (var i = 0; i < keys.Count; i++)
         {
+            var key = keys[i];
             if (collection && int.TryParse(key, out _))
             {
                 collection = false;
@@ -44,13 +53,17 @@ internal static class JsonDocumentCopy
             }
 
             if (type.GetComplexProperties().FirstOrDefault(property => (property.GetJsonPropertyName() ?? property.Name) == key) is not { } next)
-                return [];
+                return elements && i == keys.Count - 1
+                    && type.GetProperties().FirstOrDefault(property => (property.GetJsonPropertyName() ?? property.Name) == key) is { } array
+                    && ElementWrittenAs(array) is { } element && wanted(element)
+                           ? [("$[*]", array, element)]
+                           : [];
             type = next.ComplexType;
             collection = next.IsCollection;
         }
 
         var found = new List<(string, IProperty, Type)>();
-        Collect(type, collection ? "$[*]" : "$", wanted, found);
+        Collect(type, collection ? "$[*]" : "$", wanted, elements, found);
         return found;
     }
 
@@ -217,14 +230,16 @@ internal static class JsonDocumentCopy
             _ => documented(value)
         };
 
-    private static void Collect(IComplexType type, string prefix, Func<Type, bool> wanted, List<(string, IProperty, Type)> found)
+    private static void Collect(IComplexType type, string prefix, Func<Type, bool> wanted, bool elements, List<(string, IProperty, Type)> found)
     {
         foreach (var property in type.GetProperties())
             if (WrittenAs(property) is { } written && wanted(written))
                 found.Add(($"{prefix}.{Quoted(property.GetJsonPropertyName() ?? property.Name)}", property, written));
+            else if (elements && ElementWrittenAs(property) is { } element && wanted(element))
+                found.Add(($"{prefix}.{Quoted(property.GetJsonPropertyName() ?? property.Name)}[*]", property, element));
 
         foreach (var complex in type.GetComplexProperties())
-            Collect(complex.ComplexType, $"{prefix}.{Quoted(complex.GetJsonPropertyName() ?? complex.Name)}{(complex.IsCollection ? "[*]" : "")}", wanted, found);
+            Collect(complex.ComplexType, $"{prefix}.{Quoted(complex.GetJsonPropertyName() ?? complex.Name)}{(complex.IsCollection ? "[*]" : "")}", wanted, elements, found);
     }
 
     /// <summary>
@@ -237,6 +252,10 @@ internal static class JsonDocumentCopy
     /// </summary>
     internal static Type? WrittenAs(IProperty property)
         => property.FindTypeMapping() is RelationalTypeMapping mapping ? WrittenAs(mapping, property.ClrType) : null;
+
+    /// <summary>The type whose literal each element of an array property is in the document; <see langword="null"/> for any other property.</summary>
+    private static Type? ElementWrittenAs(IProperty property)
+        => property.GetElementType() is { } element && element.FindTypeMapping() is RelationalTypeMapping mapping ? WrittenAs(mapping, element.ClrType) : null;
 
     /// <summary>
     /// The range, range set or set type whose literal <paramref name="mapping"/> writes for a value of
@@ -309,9 +328,10 @@ internal static class JsonDocumentCopy
         string refusal,
         Func<SqlExpression, SqlExpression> raise,
         string alias,
-        SqlExpression? into = null)
+        SqlExpression? into = null,
+        bool elements = false)
     {
-        var paths = Paths(target, keys, _ => true).Where(found => refuses(found.Written, found.Property) is not null).ToList();
+        var paths = Paths(target, keys, _ => true, elements).Where(found => refuses(found.Written, found.Property) is not null).ToList();
         if (paths.Count == 0) return null;
 
         var (document, serialize) = value.TypeMapping?.StoreType switch

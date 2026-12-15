@@ -9,9 +9,9 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Storage.Internal.Mapping;
 
 namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 
-// PgBinaryExpression is Npgsql-internal (EF1001): it is the node Npgsql builds for && and @>, which the test of a
-// range that starts after the last day needs (#852), and nothing public builds them. NpgsqlMultirangeTypeMapping is
-// too: it is what tells a multirange from an array of ranges, which the same list of ranges is written as (#975).
+// PgBinaryExpression is Npgsql-internal (EF1001): it is the node Npgsql builds for the * and - of ranges, whose operands
+// are not written as they are (#877). So are PgUnnestExpression and the SelectExpression constructor that takes its
+// tables, the subquery that tests an array range by range (#976).
 #pragma warning disable EF1001
 
 /// <summary>
@@ -40,15 +40,13 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// each execution checks its own value.
 /// </para>
 /// <para>
-/// <b>When the statement runs</b>, the value written into a date range or range set column is tested once more,
-/// <c>CASE WHEN upper(v) &gt; '9999-12-31' OR (v &amp;&amp; '(9999-12-31,)' AND NOT v @&gt; '9999-12-31') THEN
-/// (message || v)::daterange ELSE v END</c>: a range built in SQL from other columns holds no constant to read, and
-/// PostgreSQL has canonicalized it by then, so an inclusive last day shows as an upper bound past it. A range that
-/// starts after the last day, <c>[10000-01-01,)</c>, has no upper bound, so <c>upper</c> is NULL and only the second
-/// test sees it (#852); <c>lower</c> would not do for a range set, whose lower bound is that of its first range, as
-/// in <c>{[a,b),[10000-01-01,)}</c>. The cast fails (<c>22P02</c>) and carries the message. The same test
-/// goes around the range a setter of a property inside a JSON column hands to <c>to_jsonb</c>, which would render
-/// <c>10000-01-01</c> into the document.
+/// <b>When the statement runs</b>, the value written into a date range, range set or array column is tested once more,
+/// <c>CASE WHEN &lt;v does not load&gt; THEN (message || v)::daterange ELSE v END</c> (<see cref="Unloadable"/>, the one
+/// place that says which ranges load): a range built in SQL from other columns holds no constant to read, and
+/// PostgreSQL has canonicalized it by then, so an inclusive last day shows as a bound past it (#710, #852), and a start
+/// computed before 0001-01-01 as a date no <see cref="DateOnly"/> holds (#1019). The cast fails (<c>22P02</c>) and
+/// carries the message. The same test goes around the range a setter of a property inside a JSON column hands to
+/// <c>to_jsonb</c>, which would render <c>10000-01-01</c> or <c>0001-12-31 BC</c> into the document.
 /// </para>
 /// <para>
 /// <c>to_jsonb</c> renders the range as the server canonicalized it, so the document holds <c>10000-01-01</c> as
@@ -56,14 +54,9 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// </para>
 /// <para>
 /// <b>With the conversions on</b> (#939) the last day of a value sent is <c>infinity</c>, so nothing is read before
-/// the statement runs. A date the statement computes is not sent: <c>r.Last + 1</c> is the real 9999-12-31, and an
-/// inclusive end on it is stored as <c>10000-01-01)</c> as with the conversions off. So the test when the statement
-/// runs is there in both modes. With them on it is <c>v &amp;&amp; '[9999-12-31,infinity)' AND NOT v @&gt;
-/// '[9999-12-31,infinity)'</c>: a range that holds a date from the last day on without holding all of them up to
-/// <c>infinity</c> has a bound past the last day. It passes what Npgsql writes, <c>[x,infinity]</c>,
-/// <c>[x,infinity)</c>, <c>[infinity,)</c> and <c>[infinity,infinity]</c>, and an open end, and refuses
-/// <c>[x,10000-01-01)</c> also in a range set whose last range is <c>[infinity,infinity]</c>, where <c>upper</c> is
-/// <c>infinity</c>.
+/// the statement runs, but for an <c>NpgsqlRange&lt;DateTime&gt;</c>, whose last day is sent as a date (#976). A date
+/// the statement computes is not sent: <c>r.Last + 1</c> is the real 9999-12-31, and an inclusive end on it is stored
+/// as <c>10000-01-01)</c> as with the conversions off. So the test when the statement runs is there in both modes.
 /// </para>
 /// </remarks>
 internal static class LastDateUpdateRefusal
@@ -77,18 +70,15 @@ internal static class LastDateUpdateRefusal
         if (!LastDateRefusal.AnyTestedInSql || expression is not UpdateExpression update)
             return expression;
 
-        // A value sent is read only with the conversions off: with them on its last day is sent as infinity (#939).
-        if (LastDateRefusal.Any)
-        {
-            var written = new Written(parameters);
-            foreach (var setter in update.ColumnValueSetters)
-                written.Visit(setter.Value);
-        }
+        // A value sent is read only where its last day is not sent as infinity (#939, LastDateRefusal.Covers).
+        var written = new Written(parameters);
+        foreach (var setter in update.ColumnValueSetters)
+            written.Visit(setter.Value);
 
         var tables  = FiniteFloatSql.TablesOf(update);
         var setters = update.ColumnValueSetters
                             .Select(setter => setter.Value is { } value && (SqlExpression)new Serialized(setter.Column, tables).Visit(value) is var visited
-                                                  ? setter with { Value = JsonDocumentCopy.Whole(setter.Column, visited, document => Documented(setter.Column, [], document)) ?? Tested(visited) }
+                                                  ? setter with { Value = JsonDocumentCopy.Whole(setter.Column, visited, document => Documented(setter.Column, [], document)) ?? Tested(visited, inDocument: false) }
                                                   : setter)
                             .ToList();
         return setters.SequenceEqual(update.ColumnValueSetters) ? update : update.Update(update.SelectExpression, setters);
@@ -111,7 +101,7 @@ internal static class LastDateUpdateRefusal
                 // A range of the library is a class: a value-typed node is a number or a date made of one, such as Count,
                 // unless its mapping writes a date range, as a struct of the consumer's own converted to one, or Npgsql's
                 // NpgsqlRange<DateOnly>, does (#910).
-                SqlExpression { Type.IsValueType: true } value when !_consumed && !ReadsEarly(value) => Consumed(node),
+                SqlExpression { Type.IsValueType: true } value when !_consumed && Held(value) is null => Consumed(node),
                 _ => base.Visit(node)
             };
 
@@ -119,17 +109,17 @@ internal static class LastDateUpdateRefusal
         {
             switch (node)
             {
-                // Only a value the column holds as the range's own store type: a converter to text writes the library's
-                // text, which PostgreSQL never moves past the last day, and the row loads (#896), as Tested decides.
+                // Decided by what the mapping writes: a converter to text writes the library's text, which PostgreSQL never
+                // moves past the last day, and the row loads (#896). A consumer's type is read as its converter writes it
+                // (#910), as SaveChanges reads it.
                 case SqlConstantExpression { Value: { } constant } held:
-                    if (!_consumed && HeldAsARange(held))
-                        LastDateRefusal.Check(Converted(held, constant));
+                    if (!_consumed) LastDateRefusal.Check(constant, held.TypeMapping);
                     return node;
 
-                case SqlParameterExpression parameter when !_consumed && (RangeTypeRegistry.TryGetByClrType(parameter.Type, out _, out _) || ReadsEarly(parameter)) && HeldAsARange(parameter):
+                case SqlParameterExpression parameter when !_consumed && Held(parameter) is { } held && LastDateRefusal.Covers(held.Element):
                     // By the name the value is recorded under: EF Core renames a parameter it binds under two mappings,
                     // as one value set into a text and a daterange column, and the second name has no value (#896).
-                    LastDateRefusal.Check(Converted(parameter, parameters.GetAndDisableCaching().GetValueOrDefault(parameter.InvariantName)));
+                    LastDateRefusal.Check(parameters.GetAndDisableCaching().GetValueOrDefault(parameter.InvariantName), parameter.TypeMapping);
                     return node;
 
                 // An intersection holds no day its other operand lacks, and a difference none of what it takes away.
@@ -145,28 +135,6 @@ internal static class LastDateUpdateRefusal
 
                 default:
                     return base.VisitExtension(node);
-            }
-        }
-
-        private static bool HeldAsARange(SqlExpression value)
-            => !RangeTypeRegistry.TryGetByClrType(value.Type, out var definition, out var isSet)
-            || FiniteFloatSql.HeldAs(value, isSet ? definition.MultirangeStoreType : definition.RangeStoreType);
-
-        /// <summary>
-        /// What <paramref name="value"/> is sent as: a value of a type of the consumer's own that its mapping's converter
-        /// stores as a date range or range set is read as the converter writes it, as <c>SaveChanges</c> reads it (#910).
-        /// A converter that throws is left to throw where EF Core runs it, as there.
-        /// </summary>
-        private static object? Converted(SqlExpression held, object? value)
-        {
-            if (value is null || held.TypeMapping?.Converter is not { } converter || !LastDateRefusal.Reads(converter.ProviderClrType)) return value;
-            try
-            {
-                return converter.ConvertToProvider(value);
-            }
-            catch (Exception)
-            {
-                return null;
             }
         }
 
@@ -186,7 +154,7 @@ internal static class LastDateUpdateRefusal
         protected override Expression VisitExtension(Expression node)
             => node switch
             {
-                SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var range] } function when Tested(range) is var tested && !ReferenceEquals(tested, range)
+                SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var range] } function when Tested(range, inDocument: true) is var tested && !ReferenceEquals(tested, range)
                     => function.Update(function.Instance, [tested]),
                 JsonScalarExpression element when Copied(element, tables) is { } tested => tested,
                 _ => Part(node, base.VisitExtension(node))
@@ -220,15 +188,27 @@ internal static class LastDateUpdateRefusal
             Refusal,
             message => new SqlUnaryExpression(ExpressionType.Convert, message, typeof(DateRange), new StringTypeMapping("daterange", null)),
             "vrd",
-            into);
+            into,
+            // An array's elements too, but not those of one passed, or serialized here: these were tested as ranges (#976).
+            elements: value is not (SqlParameterExpression or SqlConstantExpression or SqlFunctionExpression { Name: "to_jsonb" or "to_json" }));
 
     /// <summary>The text test for a date range or range set type of a refused element type; <see langword="null"/> for any other type.</summary>
     private static string? Pattern(Type type)
         => RangeTypeRegistry.TryGetByClrType(type, out var definition, out _)
         && definition.ElementStoreType == "date"
         && LastDateRefusal.TestedInSql(definition.ElementClrType)
-            ? definition.CoarseUpperBound is null ? "[0-9]{5}" : "[0-9]{5}|infinity[)]"
+            ? LiteralPattern(definition)
             : null;
+
+    /// <summary>
+    /// What only PostgreSQL's <c>to_jsonb</c> writes into a document and the type does not load: a year of five digits; a
+    /// date before 0001-01-01, which it prints with its era, for a type that starts there (#1019); and for a month type
+    /// an exclusive <c>infinity)</c>.
+    /// </summary>
+    private static string LiteralPattern(IRangeTypeDefinition definition)
+        => "[0-9]{5}"
+         + (LastDateRefusal.StartsInYearOne(definition.ElementClrType) ? "| BC" : "")
+         + (definition.CoarseUpperBound is null ? "" : "|infinity[)]");
 
     /// <summary>
     /// A date range or range set a setter copies from a JSON document into another, <c>o."Doc" -&gt; 'Range'</c>: EF Core
@@ -255,11 +235,10 @@ internal static class LastDateUpdateRefusal
         var mapping = isSet ? definition.RangeSetTypeMapping : definition.RangeTypeMapping;
         var text    = new JsonScalarExpression(element.Json, element.Path, typeof(string), new StringTypeMapping("text", System.Data.DbType.String), element.IsNullable);
         var range   = new SqlUnaryExpression(ExpressionType.Convert, text, element.Type, mapping);
-        if (Tested(range) is not CaseExpression { WhenClauses: [var clause] }) return null;
+        if (Tested(range, inDocument: true) is not CaseExpression { WhenClauses: [var clause] }) return null;
 
-        var pattern = definition.CoarseUpperBound is null ? "[0-9]{5}" : "[0-9]{5}|infinity[)]";
         var holdsOne = new SqlFunctionExpression(
-            "regexp_like", [text, new SqlFragmentExpression($"'{pattern}'", typeof(string), null)],
+            "regexp_like", [text, new SqlFragmentExpression($"'{LiteralPattern(definition)}'", typeof(string), null)],
             nullable: true, argumentsPropagateNullability: [true, false], typeof(bool), null);
         var pastTheLastDay = new CaseExpression([new CaseWhenClause(holdsOne, clause.Test)], new SqlFragmentExpression("FALSE", typeof(bool), null));
 
@@ -269,141 +248,124 @@ internal static class LastDateUpdateRefusal
     }
 
     /// <summary>
-    /// <paramref name="value"/>, raising where it is a date range or range set of a refused element type that ends
-    /// past the last day or reaches past it without holding it. A bare constant or parameter was read already and is
-    /// left as it is, and so is a value held as another store type than the range's own, such as a property with a
-    /// value converter to text (#850). A type of the consumer's own that a converter stores as a date range is one
-    /// (#867).
+    /// <paramref name="value"/>, raising where it writes a date range its type does not load again
+    /// (<see cref="Unloadable"/>). A bare constant or parameter is left as it is: what a value passed can store
+    /// unreadable was refused before the statement runs (<see cref="LastDateRefusal.Check"/>).
     /// </summary>
-    private static SqlExpression Tested(SqlExpression value)
+    private static SqlExpression Tested(SqlExpression value, bool inDocument)
     {
         // What the column holds decides, not its type's name (#919): a value whose mapping writes Npgsql's range of a
-        // refused date type, NpgsqlRange<DateOnly>, or a list of them for a multirange, is a date range in the column,
-        // be the column daterange, a domain over it or a type nobody listed. The library's mappings write that, and so
-        // do a consumer's converters to its type or to Npgsql's (#867, #891); one that writes text holds the library's
-        // literal, which loads (#896). A bare constant or parameter the early check read is left as it is.
-        if (Unwrapped(value) is SqlConstantExpression or SqlParameterExpression && ReadsEarly(value)
-         || HeldDateElement(value) is not { } element
-         || !LastDateRefusal.TestedInSql(element))
+        // date type, or a list of them, is a date range in the column, be the column daterange, a domain over it or a
+        // type nobody listed. The library's mappings write that, and so do a consumer's converters to its type or to
+        // Npgsql's (#867, #891); one that writes text holds the library's literal, which loads (#896).
+        if (Held(value) is not { } held
+         || Unwrapped(value) is SqlConstantExpression or SqlParameterExpression && Held(Unwrapped(value)) is not null)
             return value;
 
-        var pastTheLastDay = StoreTemporal.InfinityConversions ? PastTheLastDayBeforeInfinity(value) : PastTheLastDay(value);
         var message = new SqlFunctionExpression(
             "concat",
             [new SqlFragmentExpression($"'{value.Type.Name} {Refusal}'"), value],
             nullable: false, argumentsPropagateNullability: [false, false], typeof(string), null);
 
         return new CaseExpression(
-            [new CaseWhenClause(pastTheLastDay, new SqlUnaryExpression(ExpressionType.Convert, message, value.Type, value.TypeMapping))],
+            [new CaseWhenClause(Unloadable(value, held, inDocument, OfMonths(value)), new SqlUnaryExpression(ExpressionType.Convert, message, value.Type, value.TypeMapping))],
             value);
     }
 
     /// <summary>The text the statement fails with, before the value it would have stored.</summary>
     private static string Refusal
-        => StoreTemporal.InfinityConversions
-            ? "cannot reach past the last day (a date computed in SQL is not sent as infinity); ExecuteUpdate would store "
-            : "cannot reach past the last day with Npgsql.DisableDateTimeInfinityConversions set; ExecuteUpdate would store ";
+        => "cannot reach past the last day or before the first"
+         + (StoreTemporal.InfinityConversions ? " (a date computed in SQL is not sent as infinity)" : " with Npgsql.DisableDateTimeInfinityConversions set")
+         + "; ExecuteUpdate would store ";
 
     /// <summary>
-    /// With the conversions on (#939): <c>v &amp;&amp; '[9999-12-31,infinity)' AND v @&gt; '[9999-12-31,infinity)' = FALSE</c>.
-    /// The finite days from the last day on are held by a readable value either not at all, as by <c>[x,9999-12-31)</c>
-    /// and by <c>[infinity,)</c>, or all of them, as by <c>[x,infinity)</c>, <c>[x,infinity]</c> and <c>[x,)</c>. A value
-    /// that holds some of them has a finite bound past the last day: <c>[x,10000-01-01)</c>, <c>[10000-01-01,)</c>, and
-    /// in a range set <c>{[x,10000-01-01),[infinity,infinity]}</c>, whose <c>upper</c> is <c>infinity</c>.
-    /// </summary>
-    private static SqlExpression PastTheLastDayBeforeInfinity(SqlExpression value)
-    {
-        var finiteTail = new SqlFragmentExpression("'[9999-12-31,infinity)'::daterange");
-        return new SqlBinaryExpression(
-            ExpressionType.AndAlso,
-            new PgBinaryExpression(PgExpressionType.Overlaps, value, finiteTail, typeof(bool), null),
-            // = FALSE rather than NOT: Npgsql writes a NOT from its operand's type mapping, which this has none of.
-            new SqlBinaryExpression(
-                ExpressionType.Equal,
-                new PgBinaryExpression(PgExpressionType.Contains, value, finiteTail, typeof(bool), null),
-                new SqlFragmentExpression("FALSE"),
-                typeof(bool),
-                null),
-            typeof(bool),
-            null);
-    }
-
-    /// <summary>
-    /// With the conversions off: <c>upper(v) &gt; '9999-12-31' OR (v &amp;&amp; '(9999-12-31,)' AND NOT v @&gt; '9999-12-31')</c>.
-    /// </summary>
-    private static SqlExpression PastTheLastDay(SqlExpression value)
-    {
-        // Built without the SQL expression factory: no node here needs a mapping the value does not carry. upper()
-        // of a range set is the upper bound of its last range, and NULL for an open end and for the empty range, so
-        // a value that starts after the last day, [10000-01-01,), passes it: it is the one that overlaps what lies
-        // past the last day without holding the last day (#852). An open end that holds it, [x,), is readable.
-        var lastDay = new SqlFragmentExpression("'9999-12-31'::date");
-        return new SqlBinaryExpression(
-            ExpressionType.OrElse,
-            new SqlBinaryExpression(
-                ExpressionType.GreaterThan,
-                new SqlFunctionExpression("upper", [value], nullable: true, argumentsPropagateNullability: [true], typeof(DateOnly), null),
-                lastDay,
-                typeof(bool),
-                null),
-            new SqlBinaryExpression(
-                ExpressionType.AndAlso,
-                new PgBinaryExpression(PgExpressionType.Overlaps, value, new SqlFragmentExpression("'(9999-12-31,)'::daterange"), typeof(bool), null),
-                // = FALSE rather than NOT: Npgsql writes a NOT from its operand's type mapping, which this has none of.
-                new SqlBinaryExpression(
-                    ExpressionType.Equal,
-                    new PgBinaryExpression(PgExpressionType.Contains, value, lastDay, typeof(bool), null),
-                    new SqlFragmentExpression("FALSE"),
-                    typeof(bool),
-                    null),
-                typeof(bool),
-                null),
-            typeof(bool),
-            null);
-    }
-
-    /// <summary>
-    /// Whether the early check reads <paramref name="value"/>, a constant or parameter, before the statement runs, as
-    /// <c>SaveChanges</c> reads a property (#872, #910): a range type of the library held as its own store type, a value
-    /// whose mapping's converter writes a range or range set of the library or Npgsql's range of a refused date type, or,
-    /// without a converter, Npgsql's range itself or a list of it. <c>Written</c> descends into a value-typed node only
-    /// where this holds, and <c>Tested</c> leaves out of the test in SQL only what it read, so the two never disagree.
-    /// </summary>
-    private static bool ReadsEarly(SqlExpression value)
-        => RangeTypeRegistry.TryGetByClrType(value.Type, out var definition, out var isSet)
-            ? FiniteFloatSql.HeldAs(value, isSet ? definition.MultirangeStoreType : definition.RangeStoreType)
-            : value.TypeMapping?.Converter is { } converter
-                ? LastDateRefusal.Reads(converter.ProviderClrType)
-                : LastDateRefusal.Reads(value.Type);
-
-    /// <summary>
-    /// The element type of the range or multirange <paramref name="value"/>'s mapping writes into the column, or
-    /// <see langword="null"/> where it writes something else, such as text or an array of ranges. A value without a
-    /// mapping is taken for its own type.
+    /// The rule "this date range loads", once for both of its ends and every shape a column holds: a multirange as it is,
+    /// a range as the multirange of it, and an array element by element, <c>EXISTS (SELECT 1 FROM unnest(v) AS vre(x)
+    /// WHERE …)</c>, since ranges merged into one multirange would hide one behind another (#976).
     /// </summary>
     /// <remarks>
-    /// A list of Npgsql's ranges is a multirange only where its mapping is one: Npgsql's multirange mapping, or the
-    /// library's range set mappings, which write a list of them and say so with <c>INpgsqlRangeTypeMapping</c>. An
-    /// array mapping writes the same list into a <c>daterange[]</c> column, which <c>upper</c>, <c>&amp;&amp;</c> and
-    /// <c>@&gt;</c> do not take, so every <c>ExecuteUpdate</c> into one failed with <c>42883</c> (#975). An array of
-    /// ranges is left untested, as it was before #919.
+    /// <para>
+    /// Every bound has to be absent or a date the type holds. What lies outside those dates is two tails, the dates before
+    /// the first and those after the last, and a range whose bounds are all readable holds each tail whole or not at all:
+    /// <c>datemultirange(v) * '{&lt;before&gt;,&lt;after&gt;}'</c> is none, one or both of them, and anything else has a
+    /// bound inside a tail. This sees a bound in the middle of a range set, where <c>lower</c> and <c>upper</c> are its
+    /// outer bounds only (#852), and <c>v</c> stands in the test once.
+    /// </para>
+    /// <para>
+    /// <b>The tails.</b> The last day belongs to the one after it, since <c>[x,9999-12-31)</c> is readable and an
+    /// inclusive end is stored as the day after. With the conversions on, Npgsql reads <c>-infinity</c> and <c>infinity</c>
+    /// as the extremes, so the tails end before them and <c>[x,infinity]</c>, <c>[x,infinity)</c> and
+    /// <c>[infinity,)</c> pass (#939). With them off it reads neither, and the tails are open. A JSON document is read by
+    /// the library, which knows both words whatever the switch says. A month type reads an inclusive <c>infinity]</c>
+    /// only, as the end of 9999-12, so its tail holds <c>infinity</c>. A type that reaches below PostgreSQL's first date,
+    /// 4714-11-24 BC, has no date before its first one, only <c>-infinity</c> where that is not read (#1019).
+    /// </para>
     /// </remarks>
-    private static Type? HeldDateElement(SqlExpression value)
+    private static SqlExpression Unloadable(SqlExpression value, HeldDateRanges held, bool inDocument, bool ofMonths)
     {
-        var held = value.TypeMapping is { } mapping ? mapping.Converter?.ProviderClrType ?? mapping.ClrType : value.Type;
-        held = Nullable.GetUnderlyingType(held) ?? held;
+        if (held.Shape == DateRangeShape.Array) return AnyElement(value, held, inDocument, ofMonths);
 
-        if (RangeTypeRegistry.TryGetByClrType(held, out var definition, out _)) return definition.ElementClrType;
-        if (NpgsqlRangeElement(held) is { } single) return single;
-        if (value.TypeMapping is not (NpgsqlMultirangeTypeMapping or INpgsqlRangeTypeMapping)) return null;
+        var infinities = inDocument || StoreTemporal.InfinityConversions;
+        var before = LastDateRefusal.StartsInYearOne(held.Element) ? (infinities ? "(-infinity,0001-01-01)" : "(,0001-01-01)")
+                   : infinities                                   ? null
+                                                                  : "(,4714-11-24 BC)";
+        var after = !infinities ? "[9999-12-31,)"
+                  : ofMonths    ? "[9999-12-31,infinity]"
+                                : "[9999-12-31,infinity)";
 
-        var listed = held.IsArray ? held.GetElementType()
-                   : held.GetInterfaces().Append(held).FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEnumerable<>))?.GetGenericArguments()[0];
-        return listed is null ? null : NpgsqlRangeElement(listed);
+        var ranges = held.Shape == DateRangeShape.Multirange
+                         ? value
+                         : new SqlFunctionExpression("datemultirange", [value], nullable: true, argumentsPropagateNullability: [true], typeof(string), null);
+        string[] readable = before is null ? ["{}", $"{{{after}}}"] : ["{}", $"{{{before}}}", $"{{{after}}}", $"{{{before},{after}}}"];
+        return new SqlBinaryExpression(
+            ExpressionType.Equal,
+            new InExpression(
+                new SqlFunctionExpression(
+                    "multirange_intersect", [ranges, Literal(readable[^1])], nullable: true, argumentsPropagateNullability: [true, false], typeof(string), null),
+                [.. readable.Select(Literal)],
+                s_bool),
+            // = FALSE rather than NOT: Npgsql writes a NOT from its operand's type mapping.
+            new SqlFragmentExpression("FALSE"),
+            typeof(bool),
+            null);
 
-        static Type? NpgsqlRangeElement(Type type)
-            => type.IsGenericType && type.GetGenericTypeDefinition() == typeof(NpgsqlTypes.NpgsqlRange<>) ? type.GetGenericArguments()[0] : null;
+        static SqlExpression Literal(string multirange) => new SqlFragmentExpression($"'{multirange}'::datemultirange");
     }
+
+    private static readonly BoolTypeMapping s_bool = new("boolean");
+
+    private static readonly IntTypeMapping s_int = new("integer");
+
+    /// <summary>Whether <paramref name="value"/> is a range, a range set or an array of ranges of months.</summary>
+    private static bool OfMonths(SqlExpression value)
+    {
+        var type = FiniteFloatSql.RegisteredType(value);
+        return RangeTypeRegistry.TryGetByClrType(type.IsArray ? type.GetElementType()! : type, out var definition, out _) && definition.CoarseUpperBound is not null;
+    }
+
+    /// <summary><c>EXISTS (SELECT 1 FROM unnest(value) AS vre(x) WHERE &lt;x does not load&gt;)</c>.</summary>
+    /// <remarks>Built past EF Core's alias pass, whose aliases are a letter and a number; a subquery's alias is its own scope.</remarks>
+    private static SqlExpression AnyElement(SqlExpression value, HeldDateRanges held, bool inDocument, bool ofMonths)
+    {
+        var element = new ColumnExpression("x", "vre", typeof(string), null, nullable: true);
+        return new ExistsExpression(
+            new SelectExpression(
+                alias: null,
+                tables: [new PgUnnestExpression("vre", value, element.Name, withOrdinality: false)],
+                predicate: Unloadable(element, held with { Shape = DateRangeShape.Range }, inDocument, ofMonths),
+                groupBy: [],
+                having: null,
+                projections: [new ProjectionExpression(new SqlConstantExpression(1, typeof(int), s_int), "")],
+                distinct: false,
+                orderings: [],
+                offset: null,
+                limit: null,
+                sqlAliasManager: new SqlAliasManager()),
+            s_bool);
+    }
+
+    /// <summary>The date ranges <paramref name="value"/>'s mapping writes, or its own type where it has no mapping.</summary>
+    private static HeldDateRanges? Held(SqlExpression value) => HeldDateRanges.Of(value.TypeMapping, value.Type);
 
     private static SqlExpression Unwrapped(SqlExpression value)
     {

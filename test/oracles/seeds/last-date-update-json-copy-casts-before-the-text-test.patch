@@ -3,11 +3,12 @@ Oracles: LastDateRefusalTests
 Fails: ExecuteUpdate_ThatCopiesALoadableJsonPropertyEndingOnTheLastDay_WritesItByteForByte: Day: 22P02
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+index 9c1ec3a5..d130d7b0 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-@@ -181,7 +181,7 @@ internal static class LastDateUpdateRefusal
+@@ -240,7 +240,7 @@ internal static class LastDateUpdateRefusal
          var holdsOne = new SqlFunctionExpression(
-             "regexp_like", [text, new SqlFragmentExpression($"'{pattern}'", typeof(string), null)],
+             "regexp_like", [text, new SqlFragmentExpression($"'{LiteralPattern(definition)}'", typeof(string), null)],
              nullable: true, argumentsPropagateNullability: [true, false], typeof(bool), null);
 -        var pastTheLastDay = new CaseExpression([new CaseWhenClause(holdsOne, clause.Test)], new SqlFragmentExpression("FALSE", typeof(bool), null));
 +        var pastTheLastDay = new CaseExpression([new CaseWhenClause(holdsOne, clause.Test)], clause.Test);

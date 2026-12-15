@@ -4,35 +4,21 @@ Fails: Days = DateRange.CreateUnboundedEnd(v, false) | v = a column | [LastDay]:
 History: in 10.7.0 and 11.0.0-preview.5, fixed by #861 for 11.0.0
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-index d13d0873..27dedb8e 100644
+index 9c1ec3a5..d04080c1 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-@@ -309,25 +309,9 @@ internal static class LastDateUpdateRefusal
-         // past the last day without holding the last day (#852). An open end that holds it, [x,), is readable.
-         var lastDay = new SqlFragmentExpression("'9999-12-31'::date");
+@@ -317,6 +317,14 @@ internal static class LastDateUpdateRefusal
+                          ? value
+                          : new SqlFunctionExpression("datemultirange", [value], nullable: true, argumentsPropagateNullability: [true], typeof(string), null);
+         string[] readable = before is null ? ["{}", $"{{{after}}}"] : ["{}", $"{{{before}}}", $"{{{after}}}", $"{{{before},{after}}}"];
++        if (!infinities)
++            return new SqlBinaryExpression(
++                ExpressionType.GreaterThan,
++                new SqlFunctionExpression("upper", [value], nullable: true, argumentsPropagateNullability: [true], typeof(DateOnly), null),
++                new SqlFragmentExpression("'9999-12-31'::date"),
++                typeof(bool),
++                null);
++
          return new SqlBinaryExpression(
--            ExpressionType.OrElse,
--            new SqlBinaryExpression(
--                ExpressionType.GreaterThan,
--                new SqlFunctionExpression("upper", [value], nullable: true, argumentsPropagateNullability: [true], typeof(DateOnly), null),
--                lastDay,
--                typeof(bool),
--                null),
--            new SqlBinaryExpression(
--                ExpressionType.AndAlso,
--                new PgBinaryExpression(PgExpressionType.Overlaps, value, new SqlFragmentExpression("'(9999-12-31,)'::daterange"), typeof(bool), null),
--                // = FALSE rather than NOT: Npgsql writes a NOT from its operand's type mapping, which this has none of.
--                new SqlBinaryExpression(
--                    ExpressionType.Equal,
--                    new PgBinaryExpression(PgExpressionType.Contains, value, lastDay, typeof(bool), null),
--                    new SqlFragmentExpression("FALSE"),
--                    typeof(bool),
--                    null),
--                typeof(bool),
--                null),
-+            ExpressionType.GreaterThan,
-+            new SqlFunctionExpression("upper", [value], nullable: true, argumentsPropagateNullability: [true], typeof(DateOnly), null),
-+            lastDay,
-             typeof(bool),
-             null);
-     }
+             ExpressionType.Equal,
+             new InExpression(

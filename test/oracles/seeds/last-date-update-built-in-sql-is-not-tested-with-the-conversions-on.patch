@@ -4,17 +4,14 @@ Fails: ARangeBuiltInSql_PastTheLastDay_FailsWhenTheStatementRuns_AndTheRowStillL
 History: in 10.7.0 and every 11.0.0 preview, fixed by #939 for 11.0.0
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs
-index 72ad8144..3b926275 100644
+index db71593e..e501d8af 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs
-@@ -191,8 +191,9 @@ internal static class LastDateRefusal
-     internal static void RegisterDateType<T>(T last)
+@@ -270,6 +270,7 @@ internal static class LastDateRefusal
+     internal static void RegisterDateType<T>(T last, bool startsInYearOne)
          where T : struct, IComparable<T>, IEquatable<T>
      {
 +        if (StoreTemporal.InfinityConversions) return;
-         s_testedInSql.TryAdd(typeof(T), true);
--        if (!StoreTemporal.InfinityConversions) Register(last);
-+        Register(last);
-     }
+         s_testedInSql.TryAdd(typeof(T), startsInYearOne);
+         if (!StoreTemporal.InfinityConversions) Register(last);
  
-     /// <summary>Refuses a saved range of <typeparamref name="T"/> that ends inclusively on <paramref name="last"/>.</summary>
