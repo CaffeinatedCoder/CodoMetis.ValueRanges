@@ -17,7 +17,7 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Storage;
 /// </summary>
 /// <typeparam name="TRange">The range type the set is composed of.</typeparam>
 /// <typeparam name="T">The element type of the ranges.</typeparam>
-internal sealed class ValueRangeSetTypeMapping<TRange, T> : RelationalTypeMapping, IStoreTextMapping<RangeSet<TRange, T>>
+internal sealed class ValueRangeSetTypeMapping<TRange, T> : RelationalTypeMapping, IStoreTextMapping<RangeSet<TRange, T>>, IMultirangeStoreMapping
     where TRange : class, IRangeFactory<TRange, T>, IRange<T>
     where T : struct, IComparable<T>, IEquatable<T>
 {

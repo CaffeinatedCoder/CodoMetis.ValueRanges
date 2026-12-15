@@ -3,19 +3,15 @@ Oracles: LastDateRefusalTests
 Fails: AConsumersTypeStoredAsADateRange_IsTestedWhereExecuteUpdateWritesIt: Copy = the other row's Span: ran
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-index f5ada263..744cdd72 100644
+index 81ea8425..084248ad 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-@@ -154,10 +154,9 @@ internal static class LastDateUpdateRefusal
-         // that a converter stores as a range was not, and is tested here (#867). So is one a converter writes as
-         // Npgsql's own NpgsqlRange<DateOnly> into a daterange column, which no library type is the CLR type of: the
-         // column's store type says what it holds (#891).
--        var type = FiniteFloatSql.RegisteredType(value);
-+        var type = value.Type;
-         if (Unwrapped(value) is SqlConstantExpression or SqlParameterExpression && RangeTypeRegistry.TryGetByClrType(value.Type, out _, out _)
--         || !(RangeTypeRegistry.TryGetByClrType(type, out var definition, out var isSet)
--              || value.TypeMapping?.StoreType is { } held && RangeTypeRegistry.TryGetByStoreType(held, out definition, out isSet))
-+         || !RangeTypeRegistry.TryGetByClrType(type, out var definition, out var isSet)
-          || !FiniteFloatSql.HeldAs(value, isSet ? definition.MultirangeStoreType : definition.RangeStoreType)
-          || definition.ElementStoreType != "date"
-          || !LastDateRefusal.Covers(definition.ElementClrType))
+@@ -299,7 +299,7 @@ internal static class LastDateUpdateRefusal
+     /// </remarks>
+     private static Type? HeldDateElement(SqlExpression value)
+     {
+-        var held = value.TypeMapping is { } mapping ? mapping.Converter?.ProviderClrType ?? mapping.ClrType : value.Type;
++        var held = value.Type;
+         held = Nullable.GetUnderlyingType(held) ?? held;
+ 
+         if (RangeTypeRegistry.TryGetByClrType(held, out var definition, out _)) return definition.ElementClrType;

@@ -1,0 +1,16 @@
+Seed: ExecuteUpdate reads a list of NpgsqlRange<T> as a multirange whatever its mapping, so a daterange[] column, an array of ranges, is wrapped in upper() and && and every statement into it fails with 42883 (#975)
+Oracles: LastDateArrayColumnTests
+Fails: AWeekAndARangeEndingBeforeTheLastDay_AreWrittenIntoADaterangeArray: [2026-01-01,2026-01-08) Spans = @value: 42883 function upper(daterange[]) does not exist
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+index 81ea8425..9731aee0 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+@@ -304,7 +304,6 @@ internal static class LastDateUpdateRefusal
+ 
+         if (RangeTypeRegistry.TryGetByClrType(held, out var definition, out _)) return definition.ElementClrType;
+         if (NpgsqlRangeElement(held) is { } single) return single;
+-        if (value.TypeMapping is not (NpgsqlMultirangeTypeMapping or IMultirangeStoreMapping)) return null;
+ 
+         var listed = held.IsArray ? held.GetElementType()
+                    : held.GetInterfaces().Append(held).FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEnumerable<>))?.GetGenericArguments()[0];

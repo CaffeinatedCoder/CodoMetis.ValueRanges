@@ -243,6 +243,24 @@
     ]
   },
   {
+    "class": "LastDateDomainRefusalTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTests",
+    "kind": "exception",
+    "against": "ExecuteUpdate of a consumer's type a converter writes as NpgsqlRange<DateOnly> into a domain over daterange or a column spelled pg_catalog.daterange, ending past the last day, with the infinity conversions off; SaveChanges as the control",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
+    "class": "LastDateArrayColumnTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTests",
+    "kind": "exception",
+    "against": "ExecuteUpdate of loadable date ranges into a daterange[] column (a consumer's type converted to NpgsqlRange<DateOnly>[], a plain NpgsqlRange<DateOnly>[], a library DateRange[] copied from another row), written and loaded, with the infinity conversions off; a list of NpgsqlRange<DateOnly> and of NpgsqlRange<LocalDate> in a datemultirange column past the last day refused as the control",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
     "class": "LiteralGrammarParityTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
     "kind": "differential",
