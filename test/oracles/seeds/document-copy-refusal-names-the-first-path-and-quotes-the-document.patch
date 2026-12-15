@@ -1,0 +1,16 @@
+Seed: the refusal of a JSON document copy names the type of the first path the model lists and quotes the whole document, not the element that failed
+Oracles: FiniteFloatOperandParityTests, LastDateRefusalTests
+Fails: ExecuteUpdate_ThatCopiesADocumentOrPartWithOneElementNotFinite_Fails_NamingItsTypeAndQuotingIt: Doc, the Range (the message); ExecuteUpdate_ThatCopiesADocumentOrPartWithOneRangePastTheLastDay_Fails_NamingItsTypeAndQuotingIt: Doc, the Day (the message)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
+@@ -191,7 +191,7 @@ internal static class JsonDocumentCopy
+                 nullable: true, argumentsPropagateNullability: [true, false], typeof(string), null);
+             var message = new SqlFunctionExpression(
+                 "concat",
+-                [new SqlFragmentExpression(Literal($"{LastDateUpdateRefusal.Spelled(found.Property.ClrType)} {refusal}"), typeof(string), null), element],
++                [new SqlFragmentExpression(Literal($"{LastDateUpdateRefusal.Spelled(paths[0].Property.ClrType)} {refusal}"), typeof(string), null), value],
+                 nullable: false, argumentsPropagateNullability: [false, false], typeof(string), null);
+             return new CaseWhenClause(
+                 new SqlFunctionExpression("jsonb_path_exists", [document, filter], nullable: true, argumentsPropagateNullability: [true, false], typeof(bool), null),

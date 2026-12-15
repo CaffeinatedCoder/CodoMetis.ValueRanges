@@ -277,7 +277,12 @@ column:
   database, so `ExecuteUpdate` writes it as it is, and the row loads. A range the statement builds
   from other columns is tested when it runs. If it ends on the last day, the statement fails
   (`PostgresException`, `22P02`) and the row stays as it was, also for a property inside a JSON
-  column. A range copied from one property inside a JSON column into another is tested the same way.
+  column. A range copied from one property inside a JSON column into another is tested the same way,
+  and so is one inside a document, a complex property or a collection that a setter copies whole.
+  That includes a column declared `json`, and a JSON column you fill from part of another, as in
+  `SetProperty(x => x.R.Doc, x => x.O.Outer.Inner)`. The error message names the property's type and
+  the range that failed, such as `DateRange cannot reach past the last day […]; ExecuteUpdate would
+  store [2026-01-01,10000-01-01)`.
   So does one that starts after the last day, as in `DateRange.CreateUnboundedEnd(r.Last, false)`
   or `r.Days.Except(DateRange.CreateFinite(start, r.Last, true, true))` where `r.Last` is 9999-12-31:
   PostgreSQL stores it as `[10000-01-01,)`. End the range exclusively on the last day,
@@ -893,7 +898,11 @@ Good to know:
   tool wrote. If it holds a `NaN` or an infinity, the statement fails (`PostgresException`, `22P02`)
   and no row changes. The same goes for a float range or range set
   you write into a property of a JSON column. A float range, range set or set copied from one property
-  of a JSON column into another is tested the same way. A range or set that a value converter stores as text
+  of a JSON column into another is tested the same way, and so is one inside a document, a complex
+  property or a collection that a setter copies whole. That includes a column declared `json`, and a
+  JSON column you fill from part of another, as in `SetProperty(x => x.R.Doc, x => x.O.Outer.Inner)`.
+  The error message names the property's type and the value that failed, such as `Float64Set holds
+  finite numbers only; ExecuteUpdate would store {1,NaN}`. A range or set that a value converter stores as text
   isn't a float range in the database, so it is written as it is.
 - **`Float32Range` works the same way over `float4range`.** Create it with
   `HasPostgresRange("float4range", "real")`. There is no `subtype_diff` to leave out: `float4mi`

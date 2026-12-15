@@ -1,0 +1,17 @@
+Seed: a part a setter writes over is matched by the first key of its path only, so Outer = other.Outer with Outer.Inner.Items = other.Doc.Items leaves all of Outer.Inner untested and a NaN, or a date past the last day, in its Range or Day is written into a row that no longer loads (#979, found by the review of PR #983)
+Oracles: FiniteFloatOperandParityTests, LastDateRefusalTests
+Fails: ExecuteUpdate_ThatMergesAWholeDocumentWithAPartSetter_LeavesThePartWrittenOverUntested: the statement ran, on both sides
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
+index 909b66a6..bd1506ed 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
+@@ -60,7 +60,7 @@ internal static class JsonDocumentCopy
+         // Only a key list of property names marks a part as written over; one with an array index writes one element,
+         // and the path stands for every element, so it is tested as it is.
+         var over = (overwritten ?? []).Where(written => written.Count > 0 && written.All(key => !int.TryParse(key, out _))).ToList();
+-        return [.. found.Where(path => !over.Any(written => path.Keys.Take(written.Count).SequenceEqual(written)))
++        return [.. found.Where(path => !over.Any(written => path.Keys.Take(1).SequenceEqual(written.Take(1))))
+                         .Select(path => (path.Path, path.Property))];
+     }
+ 

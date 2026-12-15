@@ -1255,10 +1255,22 @@ column](efcore.md#keep-nan-and-infinity-out-of-a-float-column)).
 A `NaN` in such a query is almost always a value computed by mistake, so check it before the query.
 
 `ExecuteUpdate` also tests a float range, range set or set that it copies from a property inside a JSON
-column into another, as in `SetProperty(x => x.R.Doc.Range, x => x.Other.Doc.Range)`. 10.7.0 wrote a
+column into another, as in `SetProperty(x => x.R.Doc.Range, x => x.Other.Doc.Range)`, or inside a whole
+document or collection that it copies, as in `SetProperty(x => x.R.Doc, x => x.Other.Doc)` or
+`SetProperty(x => x.R.Doc, x => x.Other.Outer.Inner)`, a column declared `json` included. 10.7.0 wrote a
 `NaN`, an infinity or a number out of range that another tool stored there, and the row no longer
 loaded. Now the statement fails (`PostgresException`, `22P02`, or `22003` for a number out of range)
-and no row changes.
+and no row changes. A part of a copied document that another setter of the same statement writes over,
+as `Doc.Items` in `SetProperty(x => x.R.Doc, x => x.Other.Outer.Inner).SetProperty(x => x.R.Doc.Items,
+x => x.Other.Doc.Items)`, never reaches the row and isn't tested.
+
+One kind of copy worked in 10.7.0 and fails now, on EF Core 10.0.0 to 10.0.3 only. Those versions
+write a complex property or collection that you renamed with `HasJsonPropertyName` under its JSON name
+and read it under its CLR name, so they never read what is stored under the JSON name: it loads as
+`null`. Where another tool stored a `NaN` there, 10.7.0 copied the document, or the part holding it,
+and the row loaded without that property. The copy is tested under the JSON name, so it now fails,
+whether it copies a whole document, a part, or a document together with another setter. From EF Core
+10.0.4 on, the property is read, and the copied row would not load. Repair the stored value.
 
 ### Check float values computed with a constant
 
@@ -1392,10 +1404,15 @@ await db.Bookings.ExecuteUpdateAsync(s => s.SetProperty(b => b.Blocked, b => b.B
 In memory, the first is empty, and the second is what `Blocked` holds before `start`.
 
 `ExecuteUpdate` also tests a date range or range set that it copies from a property inside a JSON
-column into another, as in `SetProperty(x => x.R.Doc.Period, x => x.Other.Doc.Period)`. 10.7.0 copied
-a range past the last day that another tool stored there, and the row no longer loaded. Now the
-statement fails (`PostgresException`, `22P02`). A document this library wrote, such as one ending on
-`9999-12-31]`, at `infinity]` or holding a year before 1, is copied as it is.
+column into another, as in `SetProperty(x => x.R.Doc.Period, x => x.Other.Doc.Period)`, or inside a
+whole document or collection that it copies, as in `SetProperty(x => x.R.Doc, x => x.Other.Doc)` or
+`SetProperty(x => x.R.Doc, x => x.Other.Outer.Inner)`, a column declared `json` included. 10.7.0
+copied a range past the last day that another tool stored there, and the row no longer loaded. Now the
+statement fails (`PostgresException`, `22P02`). A part of a copied document that another setter of the
+same statement writes over never reaches the row and isn't tested. A document this library wrote, such as one ending on
+`9999-12-31]`, at `infinity]` or holding a year before 1, is copied as it is. On EF Core 10.0.0 to 10.0.3 a range
+under the JSON name of a renamed complex property is tested too, although those versions don't read it
+([Check float values a query computes](#check-float-values-a-query-computes)).
 
 A type of your own that a value converter writes into a date range or range set column is checked the
 same way, whether the converter writes a `DateRange`, a range set, or Npgsql's `NpgsqlRange<DateOnly>`

@@ -1,0 +1,16 @@
+Seed: the base of a whole-document setter merged with a part setter is tested whole, the part that setter writes over included, so Doc = other.Outer.Inner with Doc.Items = other.Doc.Items is refused for a NaN, or a date past the last day, in the base's own items, which never reach the row and which 10.7.0 wrote into a row that loads (#979)
+Oracles: FiniteFloatOperandParityTests, LastDateRefusalTests
+Fails: ExecuteUpdate_ThatMergesAWholeDocumentWithAPartSetter_LeavesThePartWrittenOverUntested: PostgresException 22P02 on both sides
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
+@@ -111,7 +111,7 @@ internal static class JsonDocumentCopy
+             SqlFunctionExpression function when Into(function) is var (@base, keys)
+                 => @base is ColumnExpression column && column.Name == target.Name && column.TableAlias == target.TableAlias
+                        ? null
+-                       : Whole(target, @base, [.. overwritten, keys], documented) is { } tested
++                       : Whole(target, @base, overwritten, documented) is { } tested
+                            ? function.Update(function.Instance, [tested, .. function.Arguments!.Skip(1)])
+                            : null,
+             _ => documented(value, overwritten)

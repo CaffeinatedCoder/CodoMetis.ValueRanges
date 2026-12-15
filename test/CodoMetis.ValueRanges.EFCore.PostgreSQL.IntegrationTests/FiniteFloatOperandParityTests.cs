@@ -28,7 +28,7 @@ namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
 /// </para>
 /// </remarks>
 [TestClass]
-public sealed class FiniteFloatOperandParityTests
+public sealed partial class FiniteFloatOperandParityTests
 {
     private static readonly double[] NotFinite = [double.NaN, double.PositiveInfinity, double.NegativeInfinity];
 
@@ -1209,6 +1209,61 @@ public sealed class FiniteFloatOperandParityTests
     }
 
     /// <summary>
+    /// A setter that copies a whole JSON document, or a complex collection inside one, holding a float range or set:
+    /// EF Core writes the column or the element as it is, and a <c>NaN</c> another tool stored in an item or a property
+    /// was copied into a row that no longer loads (#920). Every case ends with a row that loads; a string property that
+    /// spells NaN or Infinity is not a float and is copied.
+    /// </summary>
+    [TestMethod]
+    public async Task ExecuteUpdate_ThatCopiesAWholeDocumentOrCollectionHoldingANaN_Fails_AndEveryRowStillLoads()
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await CompositionDatabase.Create("finite_float_json_document_copy");
+        await using (var seed = new JsonCopyContext(connectionString))
+        {
+            await seed.Database.EnsureCreatedAsync();
+            for (var id = 1; id <= 3; id++) seed.Rows.Add(JsonCopy(id));
+            await seed.SaveChangesAsync();
+        }
+
+        await using var context = new JsonCopyContext(connectionString);
+        var third = context.Rows.Join(context.Rows, r => r.Id % 3 + 1, o => o.Id, (r, o) => new JsonCopyPair { R = r, O = o }).Where(x => x.R.Id == 3);
+
+        // Finite documents: both copies are written, the note that spells NaN and Infinity with them.
+        await using (var transaction = await context.Database.BeginTransactionAsync())
+        {
+            Assert.AreEqual(1, await third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Items, x => x.O.Doc.Items)), "Doc.Items");
+            Assert.AreEqual(1, await third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Doc)), "Doc");
+            var row = await context.Rows.AsNoTracking().SingleAsync(r => r.Id == 3);
+            Assert.AreEqual(JsonCopy(1).Doc.Range, row.Doc.Range, "Doc.Range");
+            Assert.AreEqual(JsonCopy(1).Doc.Items[0].Range, row.Doc.Items[0].Range, "Doc.Items[0].Range");
+            Assert.AreEqual(JsonCopy(1).Doc.Note, row.Doc.Note, "Doc.Note");
+            await transaction.RollbackAsync();
+        }
+
+        foreach (var (item, set) in new[] { ("[0,NaN]", "{1,NaN}"), ("[-Infinity,0]", "{1,Infinity}") })
+        {
+            await context.Database.ExecuteSqlAsync(
+                $$"""UPDATE "JsonCopyRows" SET "Doc" = jsonb_set(jsonb_set("Doc", '{Items,0,Range}', to_jsonb({{item}}::text)), '{Set}', to_jsonb({{set}}::text)) WHERE "Id" = 1""");
+            foreach (var (name, update) in new (string, Func<Task<int>>)[]
+                     {
+                         ("Doc.Items = other.Doc.Items", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Items, x => x.O.Doc.Items))),
+                         ("Doc = other.Doc", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Doc)))
+                     })
+            {
+                var what   = $"{name}, {item}";
+                var raised = await Assert.ThrowsAsync<PostgresException>(update, $"{what}: the statement ran");
+                Assert.AreEqual(PostgresErrorCodes.InvalidTextRepresentation, raised.SqlState, what);
+                StringAssert.Contains(raised.MessageText, "finite numbers only", what);
+            }
+
+            await using var reread = new JsonCopyContext(connectionString);
+            var row = await reread.Rows.AsNoTracking().SingleAsync(r => r.Id == 3);
+            Assert.AreEqual(JsonCopy(3).Doc.Items[0].Range, row.Doc.Items[0].Range, $"{item}: row 3 changed");
+        }
+    }
+
+    /// <summary>
     /// A setter that copies a float range, range set or set from one JSON property into another is written by EF Core
     /// as the other document's element, <c>jsonb_set(r."Doc", '{Range}', o."Doc" -&gt; 'Range')</c>. The test went
     /// around a value handed to <c>to_jsonb</c> only, so a <c>NaN</c> another tool stored in a document was copied, and
@@ -1287,7 +1342,9 @@ public sealed class FiniteFloatOperandParityTests
         {
             Range = Float64Range.CreateFinite(id, id + 1, true, true),
             Bands = RangeSet<Float64Range, double>.From([Float64Range.CreateFinite(id, id + 1)]),
-            Set   = Float64Set.From([id, 7.0])
+            Set   = Float64Set.From([id, 7.0]),
+            Items = [new JsonCopyItem { Range = Float64Range.CreateFinite(id, id + 1, true, true) }],
+            Note  = $"[NaN, Infinity] are words in row {id}"
         }
     };
 
@@ -1307,6 +1364,16 @@ public sealed class FiniteFloatOperandParityTests
         public RangeSet<Float64Range, double> Bands { get; set; } = RangeSet<Float64Range, double>.Empty;
 
         public Float64Set Set { get; set; } = Float64Set.Empty;
+
+        public List<JsonCopyItem> Items { get; set; } = [];
+
+        /// <summary>A string, which may spell NaN or Infinity and is no float.</summary>
+        public string Note { get; set; } = "";
+    }
+
+    public sealed class JsonCopyItem
+    {
+        public Float64Range Range { get; set; } = Float64Range.Empty;
     }
 
     public sealed class JsonCopyPair

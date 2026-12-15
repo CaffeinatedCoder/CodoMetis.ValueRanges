@@ -1,0 +1,16 @@
+Seed: a whole JSON document a setter copies is not looked into, so with infinity conversions off a date range past the last day another tool stored in it is copied into a row that no longer loads
+Oracles: LastDateRefusalTests
+Fails: ExecuteUpdate_ThatCopiesAWholeJsonDocument_RefusesOnePastTheLastDay_AndCopiesOneThatLoads: Day = [2026-01-01,10000-01-01): ran
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+@@ -72,7 +72,7 @@ internal static class LastDateUpdateRefusal
+ 
+         var setters = update.ColumnValueSetters
+                             .Select(setter => setter.Value is { } value && (SqlExpression)new Serialized(setter.Column).Visit(value) is var visited
+-                                                  ? setter with { Value = JsonDocumentCopy.Whole(setter.Column, visited, (document, overwritten) => Documented(setter.Column, [], document, overwritten)) ?? Tested(visited) }
++                                                  ? setter with { Value = Tested(visited) }
+                                                   : setter)
+                             .ToList();
+         return setters.SequenceEqual(update.ColumnValueSetters) ? update : update.Update(update.SelectExpression, setters);
