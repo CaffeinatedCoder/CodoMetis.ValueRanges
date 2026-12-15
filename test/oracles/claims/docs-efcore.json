@@ -2261,7 +2261,7 @@
     "id": "E99-span-length-totals-exact",
     "source": "docs/efcore.md#what-runs-where",
     "quote": "`Where(b => b.Opening.Length!.Value.TotalHours > 8)` returns the same `double` as memory, to the last bit.",
-    "claim": "TotalDays, TotalHours, TotalMinutes, TotalSeconds and TotalMilliseconds of a TimeSpan Length, and those and TotalTicks and TotalNanoseconds of a Duration Length, also of a length a span is added to or subtracted from, and of one that reaches the member through a column (a Union or Concat arm in either order, a VALUES row of an inline collection, a subquery projection behind a CASE, a GroupBy key), run as SQL and return the double memory computes, bit for bit, in a filter, a projection and an ExecuteUpdate setter.",
+    "claim": "TotalDays, TotalHours, TotalMinutes, TotalSeconds and TotalMilliseconds of a TimeSpan Length, and those and TotalTicks and TotalNanoseconds of a Duration Length, also of a length a span is added to or subtracted from, and of one that reaches the member through a column (a Union or Concat arm in either order, a VALUES row of an inline collection, a subquery projection behind a CASE, a GroupBy key), run as SQL and return the double memory computes, bit for bit, in a filter, a projection and an ExecuteUpdate setter; a TotalSeconds the query divides by 3600, 60, 86400 or 0.001 itself is computed as TotalSeconds and divided, not read as TotalHours, TotalMinutes, TotalDays or TotalMilliseconds.",
     "oracle": "differential",
     "surfaces": [
       "TimeRange.Length",

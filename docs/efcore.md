@@ -1367,7 +1367,8 @@ Good to know:
   `TotalMilliseconds` on a `TimeSpan`, and those and `TotalTicks` and `TotalNanoseconds` on a
   `Duration`. It also covers a length you add a `TimeSpan` to first, and one that reaches the member
   through a `Union` or `Concat`, an inline collection such as `new[] { b.Buffer, b.Opening.Length!.Value }`,
-  a subquery or a `GroupBy` key. On a `TimeSpan` column that never holds a length, Npgsql's own
+  a subquery or a `GroupBy` key. A `TotalSeconds` you divide yourself, as in `TotalSeconds / 3600.0`,
+  stays that division, as in memory. On a `TimeSpan` column that never holds a length, Npgsql's own
   translation runs, which can differ in the last bit.
 - **`Clamp` clamps in the database as it does in memory, on every range type.** A value inside the
   range comes back as it is, and one outside comes back as the bound it passes, even an exclusive

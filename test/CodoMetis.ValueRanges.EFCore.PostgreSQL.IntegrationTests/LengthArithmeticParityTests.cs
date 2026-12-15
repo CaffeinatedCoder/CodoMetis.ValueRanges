@@ -69,7 +69,8 @@ public sealed class LengthArithmeticParityTests
     /// <param name="Scales">Whether it multiplies or divides a span length, and so must not run.</param>
     /// <param name="Twin">The same form over a column holding memory's value, its reference where it runs; memory where null.</param>
     /// <param name="NodaTime">Whether the form needs the NodaTime package.</param>
-    internal sealed record Form(string Name, LambdaExpression Lambda, bool Scales, LambdaExpression? Twin = null, bool NodaTime = false);
+    /// <param name="MustRun">Whether it must run as SQL: a <c>Total*</c> member of a length, which the guide says runs.</param>
+    internal sealed record Form(string Name, LambdaExpression Lambda, bool Scales, LambdaExpression? Twin = null, bool NodaTime = false, bool MustRun = false);
 
     private static readonly TimeSpan Microsecond = TimeSpan.FromMicroseconds(1);
 
@@ -137,6 +138,14 @@ public sealed class LengthArithmeticParityTests
         foreach (var form in OtherForms()) yield return form;
     }
 
+    /// <summary>The <c>Total*</c> members of a <see cref="TimeSpan"/> length that run as SQL (docs/efcore.md#what-runs-where).</summary>
+    private static readonly HashSet<string> SpanTotalsRun =
+        ["_.TotalDays", "_.TotalHours", "_.TotalMinutes", "_.TotalSeconds", "_.TotalMilliseconds"];
+
+    /// <summary>The same for a <see cref="Duration"/> length, where Npgsql translates neither <c>TotalTicks</c> nor <c>TotalNanoseconds</c>.</summary>
+    private static readonly HashSet<string> DurationTotalsRun =
+        ["_.TotalDays", "_.TotalHours", "_.TotalMinutes", "_.TotalSeconds", "_.TotalMilliseconds", "_.TotalTicks", "_.TotalNanoseconds"];
+
     /// <summary>The forms over a <see cref="TimeSpan"/> length; <paramref name="seconds"/> holds memory's <c>TotalSeconds</c>.</summary>
     private static IEnumerable<Form> SpanForms(string range, Expression<Func<ScaleRow, TimeSpan>> length, Expression<Func<ScaleRow, double>> seconds)
     {
@@ -146,7 +155,8 @@ public sealed class LengthArithmeticParityTests
             => new(name.Replace("_", l, StringComparison.Ordinal), Compose(length, form), Scales: true);
 
         Form Of<T>(string name, Expression<Func<TimeSpan, ScaleRow, T>> form)
-            => new(name.Replace("_", l, StringComparison.Ordinal), Compose(length, form), Scales: false);
+            => new(name.Replace("_", l, StringComparison.Ordinal), Compose(length, form), Scales: false,
+                   MustRun: SpanTotalsRun.Contains(name));
 
         Form OfSeconds<T>(string name, Expression<Func<double, ScaleRow, T>> form)
             => new(name.Replace("_", l, StringComparison.Ordinal), Compose(Total(length), form), Scales: false, Twin: Compose(seconds, form));
@@ -226,7 +236,8 @@ public sealed class LengthArithmeticParityTests
             => new(name.Replace("_", l, StringComparison.Ordinal), Compose(length, form), Scales: true, NodaTime: true);
 
         Form Of<T>(string name, Expression<Func<Duration, ScaleRow, T>> form)
-            => new(name.Replace("_", l, StringComparison.Ordinal), Compose(length, form), Scales: false, NodaTime: true);
+            => new(name.Replace("_", l, StringComparison.Ordinal), Compose(length, form), Scales: false, NodaTime: true,
+                   MustRun: DurationTotalsRun.Contains(name));
 
         Form OfSeconds<T>(string name, Expression<Func<double, ScaleRow, T>> form)
             => new(name.Replace("_", l, StringComparison.Ordinal), Compose(Total(length), form), Scales: false, Twin: Compose(seconds, form), NodaTime: true);
@@ -365,6 +376,18 @@ public sealed class LengthArithmeticParityTests
                         r => new[] { r.Stored, r.Offset.Length!.Value }.Where(x => x >= TimeSpan.Zero).Max().TotalMinutes);
         yield return Of("new[] { r.Local.Length, r.Stored }.OrderBy(x => x).Last().TotalDays",
                         r => new[] { r.Local.Length!.Value, r.Stored }.OrderBy(x => x).Last().TotalDays);
+        // TotalSeconds divided by the divisor of another Total* member, through a column: the same tree as Npgsql's
+        // TotalHours, TotalMinutes, TotalDays and TotalMilliseconds (#967 review).
+        yield return Of("new[] { r.Stored, r.Local.Length }.OrderBy(x => x).Last().TotalSeconds / 3600.0",
+                        r => new[] { r.Stored, r.Local.Length!.Value }.OrderBy(x => x).Last().TotalSeconds / 3600.0);
+        yield return Of("new[] { r.Stored, r.Local.Length }.OrderBy(x => x).Last().TotalSeconds / 60.0",
+                        r => new[] { r.Stored, r.Local.Length!.Value }.OrderBy(x => x).Last().TotalSeconds / 60.0);
+        yield return Of("new[] { r.Stored, r.Local.Length }.OrderBy(x => x).Last().TotalSeconds / 86400.0",
+                        r => new[] { r.Stored, r.Local.Length!.Value }.OrderBy(x => x).Last().TotalSeconds / 86400.0);
+        yield return Of("new[] { r.Stored, r.Local.Length }.OrderBy(x => x).Last().TotalSeconds / 0.001",
+                        r => new[] { r.Stored, r.Local.Length!.Value }.OrderBy(x => x).Last().TotalSeconds / 0.001);
+        yield return Of("new[] { r.StoredDuration, r.Window.Length }.OrderBy(x => x).Last().TotalSeconds / 3600.0",
+                        r => new[] { r.StoredDuration, r.Window!.Length!.Value }.OrderBy(x => x).Last().TotalSeconds / 3600.0, nodaTime: true);
         yield return Of("new[] { r.StoredDuration, r.Window.Length }.OrderBy(x => x).Last().TotalHours",
                         r => new[] { r.StoredDuration, r.Window!.Length!.Value }.OrderBy(x => x).Last().TotalHours, nodaTime: true);
         yield return Of("new[] { r.StoredDuration, r.Window.Length }.OrderBy(x => x).Last().TotalSeconds",
@@ -468,6 +491,13 @@ public sealed class LengthArithmeticParityTests
         await Agree("Local.Length.Concat(Stored).TotalDays",
                     rows.Select(r => r.Local.Length!.Value).Concat(rows.Select(r => r.Stored)).Select(x => x.TotalDays),
                     lengths.Concat(stored).Select(x => x.TotalDays));
+        foreach (var (divisor, name) in new[] { (3600.0, "3600.0"), (60.0, "60.0"), (86400.0, "86400.0"), (0.001, "0.001") })
+            await Agree($"Stored.Union(Local.Length).TotalSeconds / {name}",
+                        rows.Select(r => r.Stored).Union(rows.Select(r => r.Local.Length!.Value)).Select(x => x.TotalSeconds / divisor),
+                        stored.Union(lengths).Select(x => x.TotalSeconds / divisor));
+        await Agree("Stored.Union(Local.Length).TotalSeconds / 3600.0, a constant",
+                    rows.Select(r => r.Stored).Union(rows.Select(r => r.Local.Length!.Value)).Select(x => x.TotalSeconds / 3600.0),
+                    stored.Union(lengths).Select(x => x.TotalSeconds / 3600.0));
         await Agree("Select(Local.Length).Distinct().TotalMilliseconds",
                     rows.Select(r => new { r.Id, L = r.Local.Length!.Value }).Distinct().Select(x => x.L.TotalMilliseconds),
                     loaded.Select(r => r.Local.Length!.Value.TotalMilliseconds));
@@ -543,10 +573,12 @@ public sealed class LengthArithmeticParityTests
             var (disposition, why) = Translate(db, lambda, context);
             var wrong = form.Scales
                             ? disposition is Disposition.Runs or Disposition.Failed
-                            : disposition is Disposition.Refused or Disposition.Failed;
+                            : form.MustRun ? disposition is not Disposition.Runs : disposition is Disposition.Refused or Disposition.Failed;
             if (wrong)
                 failures.Add($"{cell}: {disposition}{(why is null ? "" : $" ({why})")}, where a form that "
-                           + (form.Scales ? "scales a length must not run" : "does not scale a length must not be refused"));
+                           + (form.Scales ? "scales a length must not run"
+                              : form.MustRun ? "is a Total* member of a length must run as SQL"
+                              : "does not scale a length must not be refused"));
             if (disposition != Disposition.Runs)
             {
                 report.Add($"{cell}	{disposition}	{why}");

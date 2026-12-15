@@ -1,10 +1,10 @@
-Seed: TotalDays and the other Total* members of a span Length are left to Npgsql, date_part('epoch', x) / 86400.0, which rounds twice where memory rounds once
+Seed: the member translator leaves TotalDays and the other Total* members of a span Length to Npgsql
 Oracles: LengthArithmeticParityTests
-Fails: r.Slot.Length.TotalDays [Select] and the other Total* cells of TimeRange, DateTimeRange and DateTimeOffsetRange: differs in the last bit on 23 to 92 rows of 391
+Fails: r.Window.Length.TotalTicks and TotalNanoseconds no longer run as SQL (Npgsql has no translation for them); the other totals Npgsql writes as date_part('epoch', x) / k, which SpanLength.Check then computes as memory does
 History: #967
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
-index 42a74615..03ef5d61 100644
+index b40689e0..17a62b55 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
 @@ -144,7 +144,7 @@ internal sealed class ValueRangesMemberTranslator(
@@ -15,4 +15,4 @@ index 42a74615..03ef5d61 100644
 +         && span.Totals.Find(member.Name) is { } total && false)
              return SpanLength.Total(instance, total, returnType, sqlExpressionFactory, typeMappingSource);
  
-         if (member is PropertyInfo { Name: nameof(IReadOnlyCollection<>.Count) }
+         // Your own TotalSeconds of any other span: Npgsql's tree, marked, so a division of it is not read as another

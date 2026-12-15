@@ -147,6 +147,11 @@ internal sealed class ValueRangesMemberTranslator(
          && span.Totals.Find(member.Name) is { } total)
             return SpanLength.Total(instance, total, returnType, sqlExpressionFactory, typeMappingSource);
 
+        // Your own TotalSeconds of any other span: Npgsql's tree, marked, so a division of it is not read as another
+        // Total* member where the length is found later, through a column (SpanLength.Seconds, #967 review).
+        if (member is PropertyInfo { Name: nameof(TimeSpan.TotalSeconds), DeclaringType: { } secondsType } && SpanLength.TotalsOf(secondsType) is not null)
+            return SpanLength.Seconds(instance, returnType, sqlExpressionFactory, typeMappingSource);
+
         if (member is PropertyInfo { Name: nameof(IReadOnlyCollection<>.Count) }
          && CountedSet(instance, member.DeclaringType) is { } setDefinition)
             return RangeSetCount(instance, setDefinition);

@@ -1,0 +1,18 @@
+Seed: a TotalSeconds your query asks for itself is left to Npgsql, so its date_part('epoch', x) carries no mark, and TotalSeconds / 3600.0 over a length read through a column is taken for Npgsql's TotalHours
+Oracles: LengthArithmeticParityTests
+Fails: Stored.Union(Local.Length).TotalSeconds / 3600.0, a constant: the database returns TotalHours, which is not memory's TotalSeconds / 3600.0 for 2 of 20 values
+History: #967 review (PR #993)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
+index b40689e0..fb4870af 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
+@@ -149,7 +149,7 @@ internal sealed class ValueRangesMemberTranslator(
+ 
+         // Your own TotalSeconds of any other span: Npgsql's tree, marked, so a division of it is not read as another
+         // Total* member where the length is found later, through a column (SpanLength.Seconds, #967 review).
+-        if (member is PropertyInfo { Name: nameof(TimeSpan.TotalSeconds), DeclaringType: { } secondsType } && SpanLength.TotalsOf(secondsType) is not null)
++        if (member is PropertyInfo { Name: nameof(TimeSpan.TotalSeconds), DeclaringType: { } secondsType } && SpanLength.TotalsOf(secondsType) is not null && false)
+             return SpanLength.Seconds(instance, returnType, sqlExpressionFactory, typeMappingSource);
+ 
+         if (member is PropertyInfo { Name: nameof(IReadOnlyCollection<>.Count) }
