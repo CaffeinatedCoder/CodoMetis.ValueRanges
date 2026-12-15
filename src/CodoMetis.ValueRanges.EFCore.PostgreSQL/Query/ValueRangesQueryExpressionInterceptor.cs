@@ -41,6 +41,10 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// among them, from becoming a cast in SQL — see <see cref="RangeSetConversionRewriter"/>.
 /// </para>
 /// <para>
+/// A ninth answers a part of a temporal value read out of a range, range set or value set at an extreme Npgsql
+/// stores as an infinity as memory does — see <see cref="StoredInfinityPartRewriter"/>.
+/// </para>
+/// <para>
 /// The value set refusals — a server-computed <c>Union</c> consumed by an order- or
 /// multiplicity-sensitive operation, and <c>ExecuteUpdate</c> writing a value set into a JSON
 /// column — are not made here but on the translated SQL, by <see cref="ValueSetSqlGuard"/>: at the
@@ -58,7 +62,7 @@ public sealed class ValueRangesQueryExpressionInterceptor : IQueryExpressionInte
                     RangeComparerRewriter.Instance.Visit(
                         RangeSetConversionRewriter.Instance.Visit(
                             RangeSetContainsRewriter.Instance.Visit(
-                                RangeSetOperatorRewriter.Instance.Visit(SpanFromRewriter.Instance.Visit(SetElementQueryRewriter.Rewrite(queryExpression)))))))),
+                                RangeSetOperatorRewriter.Instance.Visit(SpanFromRewriter.Instance.Visit(StoredInfinityPartRewriter.Rewrite(SetElementQueryRewriter.Rewrite(queryExpression))))))))),
             DefaultCollectionMode(eventData.Context));
 
     private static ParameterTranslationMode DefaultCollectionMode(DbContext? context)
