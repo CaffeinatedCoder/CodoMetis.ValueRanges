@@ -21,6 +21,10 @@ public sealed class UpdateDoc
 {
     public StringSet Tags { get; set; } = StringSet.Empty;
     public StringSet? MaybeTags { get; set; }
+
+    /// <summary>A value set a value converter stores as text of its own (#1025).</summary>
+    public StringSet ConvTags { get; set; } = StringSet.Empty;
+
     public DateTimeRange Period { get; set; } = DateTimeRange.Empty;
     public DateTimeRange Other { get; set; } = DateTimeRange.Empty;
     public DateTimeRange? MaybePeriod { get; set; }
@@ -64,6 +68,7 @@ public sealed class UpdateTestContext(int? postgresMajor = null, params IInterce
             doc.ToJson();
             doc.ComplexProperty(d => d.Nested);
             doc.ComplexProperty(d => d.MaybeNested);
+            doc.Property(d => d.ConvTags).HasConversion(v => "T" + v.ToString(), t => StringSet.Parse(t.Substring(1), null));
         });
         modelBuilder.Entity<UpdateRow>().ComplexProperty(r => r.MaybeDoc, doc =>
         {
@@ -123,6 +128,35 @@ public sealed class ExecuteUpdateGuardTests
             () => context.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.Nested.Flags, StringSet.From("a"))));
 
         StringAssert.Contains(refusal.Message, "'Doc.Nested.Flags'");
+    }
+
+    /// <summary>
+    /// A value set a value converter stores as text of its own is written as that text, which <c>to_jsonb</c> writes as
+    /// a JSON string, the form the document holds: a setter of it is not refused, whatever its value is (#1025). The
+    /// refusal is for the set's PostgreSQL array, which its own mapping binds; the plain set beside it stays refused.
+    /// </summary>
+    [TestMethod]
+    [DataRow(null)]
+    [DataRow(16)]
+    public void AValueSetAConverterStoresAsText_InsideAJsonColumn_IsNotRefused_WhereAPlainOneIs(int? postgresMajor)
+    {
+        var tags = StringSet.From("a");
+        foreach (var (name, update) in new (string, Action<UpdateTestContext>)[]
+                 {
+                     ("a parameter", c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.ConvTags, tags))),
+                     ("a scalar subquery", c => c.Rows.ExecuteUpdate(
+                         s => s.SetProperty(r => r.Doc.ConvTags, r => c.Rows.Where(o => o.Id == r.Id + 1).Select(o => o.Doc.ConvTags).First() ?? StringSet.Empty)))
+                 })
+        {
+            using var context = new UpdateTestContext(postgresMajor, new StopBeforeTheCommand());
+            StringAssert.StartsWith(Assert.ThrowsExactly<InvalidOperationException>(() => update(context), name).Message, "UPDATE", name);
+        }
+
+        using var plain = new UpdateTestContext(postgresMajor, new StopBeforeTheCommand());
+        var refusal = Assert.ThrowsExactly<InvalidOperationException>(() => plain.Rows.ExecuteUpdate(
+            s => s.SetProperty(r => r.Doc.Tags, r => plain.Rows.Where(o => o.Id == r.Id + 1).Select(o => o.Doc.Tags).First() ?? StringSet.Empty)));
+        StringAssert.Contains(refusal.Message, "'Doc.Tags' inside a JSON column.");
+        StringAssert.Contains(refusal.Message, ArrayReason);
     }
 
     // -- Null gets its own message (#57); what PostgreSQL does with each is measured in ExecuteUpdateJsonTests --
@@ -186,7 +220,11 @@ public sealed class ExecuteUpdateGuardTests
             ("required property of a nullable JSON column", "'Doc.Period'", c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.Period, r => r.MaybeDoc!.Period))),
             ("required property of a nullable JSON column, range set", "'Doc.Blocks'", c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.Blocks, r => r.MaybeDoc!.Blocks))),
             ("nested property of a nullable JSON column", "'Doc.Nested.Span'", c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.Nested.Span, r => r.MaybeDoc!.Nested.Span))),
-            ("nullable complex type of a nullable JSON column", "'Doc.Period'", c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.Period, r => r.MaybeDoc!.MaybeNested!.Span)))
+            ("nullable complex type of a nullable JSON column", "'Doc.Period'", c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.Period, r => r.MaybeDoc!.MaybeNested!.Span))),
+            // A value set a converter stores as text is written as that text, not refused as an array (#1025), so a NULL of it
+            // is refused as one of a range is.
+            ("subquery, a value set a converter stores as text", "'Doc.ConvTags'", c => c.Rows.ExecuteUpdate(
+                s => s.SetProperty(r => r.Doc.ConvTags, r => c.Rows.Where(o => o.Id == r.Id + 1).Select(o => o.Doc.ConvTags).FirstOrDefault()!)))
         };
 
         var failures = new List<string>();
