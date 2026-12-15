@@ -266,12 +266,16 @@ internal static class JsonDocumentCopy
     internal static Type? WrittenAs(RelationalTypeMapping mapping, Type clrType)
     {
         var type = Nullable.GetUnderlyingType(clrType) ?? clrType;
-        var own  = Internal.RangeTypeRegistry.TryGetByClrType(type, out var ranges, out var isSet) ? (isSet ? ranges.RangeSetTypeMapping : ranges.RangeTypeMapping)
-                 : Internal.SetTypeRegistry.TryGetByClrType(type, out var sets) ? sets.SetTypeMapping
-                 : null;
-        if (own is not null) return own.GetType() == mapping.GetType() ? type : null;
+        if (Own(type) is { } own) return own.GetType() == mapping.GetType() ? type : null;
 
-        return Composed(mapping) is { } stored && (Internal.RangeTypeRegistry.TryGetByClrType(stored, out _, out _) || Internal.SetTypeRegistry.TryGetByClrType(stored, out _)) ? stored : null;
+        // The middle of a composed converter says what a value passes through; the mapping says what it is stored as. A
+        // converter the consumer composed through a DateRange to text has the same middle and holds its text.
+        return Composed(mapping) is { } stored && Own(stored)?.GetType() == mapping.GetType() ? stored : null;
+
+        static RelationalTypeMapping? Own(Type type)
+            => Internal.RangeTypeRegistry.TryGetByClrType(type, out var ranges, out var isSet) ? (isSet ? ranges.RangeSetTypeMapping : ranges.RangeTypeMapping)
+             : Internal.SetTypeRegistry.TryGetByClrType(type, out var sets) ? sets.SetTypeMapping
+             : null;
     }
 
     /// <summary>
