@@ -1312,7 +1312,9 @@ Good to know:
   a year or a step you read from a column, also where the column is part of an expression such as
   `r.Base + r.Amount`. The plugin recognizes your own converter by reading a few sample values through
   it. One that changes only rare values isn't noticed, and one that rejects every sample is refused,
-  unless it makes a type of your own. EF Core handles two cases itself, and uses the stored value there:
+  unless it makes a type of your own. Two more values aren't checked: an ID type you cast to a number, as in
+  `(int)r.OrderId`, and what you pass to a database function you mapped with `HasDbFunction`, which gets
+  the stored value. EF Core handles two cases itself, and uses the stored value there:
   a comparison such as `r.Price.LowerBound() == r.Amount`, and a column that a `Concat` or `Union` of two
   queries builds from columns with different converters.
 - **`Length` on `Int32Range` and `Int64Range` counts in the database as it does in memory.** `[1,10]`

@@ -45,6 +45,12 @@ public sealed class ConvertedElementParityTests
         ("built-in: int as ushort, set", r => r.Numbers.Contains(r.AsUShort)),
         ("built-in: int as sbyte", r => r.Levels.Contains(r.AsSByte)),
         ("built-in: long as ulong, set", r => r.Longs.Contains(r.AsULong)),
+        ("built-in: double as uint", r => r.Score.Contains(r.DoubleAsUInt)),
+        ("built-in: double as ushort, set", r => r.Doubles.Contains(r.DoubleAsUShort)),
+        ("a function of the consumer's own over a converted column", r => r.Price.Contains(EuroOf(r.Cents))),
+        ("enum whose converter takes its own values only", r => r.Levels.Contains((int)r.StrictFive)),
+        ("a converted column as a sort key only", r => r.Tags.Contains(r.Others.GroupBy(o => o.Zero).Select(g => string.Join(",", g.OrderBy(o => o.Scaled).Select(o => o.Name))).First())),
+        ("a converted column searched in an array", r => r.Levels.Contains(Array.IndexOf(Sought, r.Scaled))),
         ("enum, cast to its number", r => r.Levels.Contains((int)r.Five)),
         ("enum with a converter of its own to its number, cast", r => r.Levels.Contains((int)r.FiveByHand)),
         ("enum stored as text, ToString()", r => r.Tags.Contains(r.FiveText.ToString())),
@@ -103,6 +109,7 @@ public sealed class ConvertedElementParityTests
         await using (var seed = new ConvertedContext(connectionString))
         {
             await seed.Database.EnsureCreatedAsync();
+            await seed.Database.ExecuteSqlRawAsync("CREATE FUNCTION euro_of(cents bigint) RETURNS numeric IMMUTABLE LANGUAGE sql AS 'SELECT cents / 100.0'");
             seed.Rows.Add(new ConvertedRow { Id = 1, Others = [new ConvertedOther()] });
             await seed.SaveChangesAsync();
         }
@@ -188,6 +195,10 @@ public sealed class ConvertedElementParityTests
         public Int64Set Longs { get; set; } = Int64Set.From([5L]);
         public Finger Five { get; set; } = Finger.Little;
         public Finger FiveByHand { get; set; } = Finger.Little;
+        public Finger StrictFive { get; set; } = Finger.Little;
+        public double DoubleAsUInt { get; set; } = 5;
+        public double DoubleAsUShort { get; set; } = 5;
+        public Float64Set Doubles { get; set; } = Float64Set.From([5d]);
         public Finger FiveText { get; set; } = Finger.Little;
         public Finger ScaledFive { get; set; } = Finger.Little;
         public string Currency { get; set; } = "EUR";
@@ -235,7 +246,15 @@ public sealed class ConvertedElementParityTests
         public int Id { get; set; }
         public int Zero { get; set; }
         public int Scaled { get; set; } = 5;
+        public string Name { get; set; } = "a";
     }
+
+    private static readonly int[] Sought = [4, 5, 6];
+
+    /// <summary>The database's own <c>euro_of(bigint)</c>, which reads the cents.</summary>
+    public static decimal EuroOf(decimal amount) => amount;
+
+    private static Finger Defined(int value) => Enum.IsDefined((Finger)value) ? (Finger)value : throw new ArgumentOutOfRangeException(nameof(value));
 
     private static string ThreeLetters(string code) => code.Length == 3 && code.All(char.IsUpper) ? code : throw new FormatException(code);
 
@@ -264,6 +283,10 @@ public sealed class ConvertedElementParityTests
             rows.Property(r => r.AsSByte).HasConversion<sbyte>();
             rows.Property(r => r.AsULong).HasConversion<ulong>();
             rows.Property(r => r.FiveByHand).HasConversion(v => (int)v, v => (Finger)v);
+            rows.Property(r => r.StrictFive).HasConversion(v => (int)v, v => Defined(v));
+            rows.Property(r => r.DoubleAsUInt).HasConversion<uint>();
+            rows.Property(r => r.DoubleAsUShort).HasConversion<ushort>();
+            modelBuilder.HasDbFunction(() => EuroOf(default)).HasName("euro_of");
             rows.Property(r => r.FiveText).HasConversion<string>();
             rows.Property(r => r.ScaledFive).HasConversion(v => (int)v * 10, v => (Finger)(v / 10));
             rows.Property(r => r.Currency).HasConversion(v => v, v => ThreeLetters(v));
