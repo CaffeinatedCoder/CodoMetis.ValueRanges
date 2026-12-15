@@ -771,6 +771,12 @@
     "against": "memory over the same rows (the rows the question selects, or its exception as the guard's refusal), and PostgreSQL's order where the guide gives stored data that answer, for every step of the SQL processor read from its source × SELECT, an ExecuteUpdate filter and an ExecuteDelete on the table, joined to a table and inside a joined subquery × 22 value sources (a column, a computed value, a parameter and a constant bare and of the other float type, a captured list, a list the query builds, an array column's element, elements and slice, a scalar subquery, three set-operation arms, a TPC type's own column, three table-valued functions, a navigation with a query filter, EF.Functions.Collate) × 21 column mappings (the family's own store type, converters to text, numeric and from a consumer's type, the aliases float, float(53) and float4, domains, a JSON property, collations), over numbers and over a NaN and -Infinity another tool stored; and every ExecuteUpdate setter that writes a float range, range set, set or string set from those sources and from nine range and set mappings, from its own row, a joined row and a joined subquery's row, read back; the float and string families discovered from the core assembly"
   },
   {
+    "class": "SessionTextGridTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "PostgreSQL's own text of the same column under ISO, UTC and extra_float_digits = 1, and the row loaded back against the value written, for every discovered range type and its range set × 7 shapes × 8 sources of an ExecuteUpdate setter into a JSON property (a value, a captured variable, EF.Constant, a column, a condition, an operator's result, a joined row's column, a JSON-to-JSON copy as the control) × 13 settings declared on a database of their own (the defaults, five DateStyles, two TimeZones, three extra_float_digits, IntervalStyle, bytea_output)"
+  },
+  {
     "class": "SqlGuardGridInfinityDisabledTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTests",
     "kind": "differential",

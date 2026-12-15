@@ -92,20 +92,24 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
         // refused there too (#734).
         // Npgsql's processor has made a DELETE its own node, which shows a visitor neither its table nor its USING items:
         // every step gets EF Core's node back, and the provider its own after the last one (#849).
+        // A range or range set an ExecuteUpdate writes into a JSON document is printed as under the defaults, whatever the
+        // session's DateStyle, TimeZone or extra_float_digits says (#938). It runs after the guards, which know to_jsonb(range).
         public override Expression Process(Expression queryExpression, ParametersCacheDecorator parametersDecorator)
             => DeleteStatement.Close(SetElementSubquery.Expand(
                 MultirangeCount.Expand(
-                    ValueSetSqlGuard.Check(
-                        EmptyCollectionRewriter.Rewrite(
-                            FiniteFloatSql.Setters(
-                                LastDateUpdateRefusal.Check(
-                                    FloatLengthWidening.Retype(
-                                        FiniteFloatSql.Columns(DeleteStatement.Open(inner.Process(queryExpression, parametersDecorator)), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource),
-                                        Dependencies.TypeMappingSource),
-                                    parametersDecorator),
-                                Dependencies.SqlExpressionFactory,
-                                Dependencies.TypeMappingSource),
-                            Dependencies.SqlExpressionFactory),
+                    JsonRangeText.Rewrite(
+                        ValueSetSqlGuard.Check(
+                            EmptyCollectionRewriter.Rewrite(
+                                FiniteFloatSql.Setters(
+                                    LastDateUpdateRefusal.Check(
+                                        FloatLengthWidening.Retype(
+                                            FiniteFloatSql.Columns(DeleteStatement.Open(inner.Process(queryExpression, parametersDecorator)), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource),
+                                            Dependencies.TypeMappingSource),
+                                        parametersDecorator),
+                                    Dependencies.SqlExpressionFactory,
+                                    Dependencies.TypeMappingSource),
+                                Dependencies.SqlExpressionFactory),
+                            Dependencies.TypeMappingSource),
                         Dependencies.TypeMappingSource),
                     Dependencies.SqlExpressionFactory),
                 Dependencies.SqlExpressionFactory,
