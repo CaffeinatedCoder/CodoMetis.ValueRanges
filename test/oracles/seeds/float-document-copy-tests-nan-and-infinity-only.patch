@@ -3,15 +3,15 @@ Oracles: FiniteFloatOperandParityTests
 Fails: ExecuteUpdate_ThatCopiesADocumentOrPart_IsRefusedExactlyWhereTheSourceDoesNotLoad: every overflow, underflow and word: ran; row 3 does not load
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-index ceee9f3e..c43ae851 100644
+index f6876551..cb96b593 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-@@ -384,7 +384,7 @@ internal static class FiniteFloatSql
-         => new SqlBinaryExpression(
-             ExpressionType.OrElse,
-             JsonDocumentCopy.Matches(text, "nan|inf|0x"),
--            JsonDocumentCopy.Unreadable(text, storeType),
-+            new SqlFragmentExpression("FALSE", typeof(bool), null),
-             typeof(bool),
-             new BoolTypeMapping("boolean"));
- 
+@@ -411,7 +411,7 @@ internal static class FiniteFloatSql
+             new(Kind("null"), nullable ? False() : True()),
+             new(Kind("string", ExpressionType.NotEqual), True()),
+             new(JsonDocumentCopy.Matches(text, "nan|inf|0x"), True()),
+-            new(JsonDocumentCopy.Unreadable(text, storeType), True())
++            new(new SqlFragmentExpression("FALSE", typeof(bool), boolean), True())
+         };
+         if (isValueSet)
+         {

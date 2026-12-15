@@ -3,15 +3,15 @@ Oracles: FiniteFloatOperandParityTests
 Fails: ExecuteUpdate_ThatCopiesADocumentOrPart_IsRefusedExactlyWhereTheSourceDoesNotLoad: Doc.Range = other.Doc.Range and the other property copies with 1E+400: ran; row 3 does not load
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-index ceee9f3e..a824f72b 100644
+index f6876551..23a06b80 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-@@ -420,7 +420,7 @@ internal static class FiniteFloatSql
-         var raise = sql.Function(
+@@ -472,7 +472,7 @@ internal static class FiniteFloatSql
              "to_jsonb", [sql.Convert(message, typeof(double), Plain("double precision", typeMappingSource))],
              nullable: true, argumentsPropagateNullability: [true], element.Type, element.TypeMapping);
--        return sql.Case([new CaseWhenClause(Refused(copied, storeType), raise)], element);
-+        return sql.Case([new CaseWhenClause(JsonDocumentCopy.Matches(copied, "nan|inf|0x"), raise)], element);
+         return sql.Case(
+-            [new CaseWhenClause(Refused(whole, typeOf, copied, storeType, SetTypeRegistry.TryGetByClrType(element.Type, out _), element.IsNullable), raise)], element);
++            [new CaseWhenClause(JsonDocumentCopy.Matches(copied, "nan|inf|0x"), raise)], element);
      }
  
      private static SqlExpression Written(SqlExpression value, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)

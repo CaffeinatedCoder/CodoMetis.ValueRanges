@@ -1,0 +1,17 @@
+Seed: a JSON null at a float range or set that is not nullable passes the document copy's test, so the copied row no longer loads
+Oracles: FiniteFloatOperandParityTests
+Fails: ExecuteUpdate_ThatCopiesADocumentOrPart_IsRefusedExactlyWhereTheSourceDoesNotLoad: null at a Float64Range bound, a set, a collection item: ran; row 3 does not load
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+index f6876551..1b55b73b 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+@@ -408,7 +408,7 @@ internal static class FiniteFloatSql
+         var clauses = new List<CaseWhenClause>
+         {
+             new(new SqlUnaryExpression(ExpressionType.Equal, json, typeof(bool), boolean), False()),
+-            new(Kind("null"), nullable ? False() : True()),
++            new(Kind("null"), False()),
+             new(Kind("string", ExpressionType.NotEqual), True()),
+             new(JsonDocumentCopy.Matches(text, "nan|inf|0x"), True()),
+             new(JsonDocumentCopy.Unreadable(text, storeType), True())

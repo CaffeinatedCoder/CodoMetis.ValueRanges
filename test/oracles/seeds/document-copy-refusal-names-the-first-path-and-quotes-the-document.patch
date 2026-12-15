@@ -3,11 +3,11 @@ Oracles: FiniteFloatOperandParityTests, LastDateRefusalTests
 Fails: ExecuteUpdate_ThatCopiesADocumentOrPartWithOneElementNotFinite_Fails_NamingItsTypeAndQuotingIt: Doc, the Range (the message); ExecuteUpdate_ThatCopiesADocumentOrPartWithOneRangePastTheLastDay_Fails_NamingItsTypeAndQuotingIt: Doc, the Day (the message)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
-index 250675f8..78a4071c 100644
+index c70f4a01..fc22d886 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
-@@ -164,7 +164,7 @@ internal static class JsonDocumentCopy
-             var element = FirstRefused(document, found.Path, refuses(found.Property.ClrType)!, alias + index.ToString(CultureInfo.InvariantCulture));
+@@ -178,7 +178,7 @@ internal static class JsonDocumentCopy
+             var element = FirstRefused(document, found.Path, refuses(found.Written, found.Property)!, alias + index.ToString(CultureInfo.InvariantCulture));
              var message = new SqlFunctionExpression(
                  "concat",
 -                [new SqlFragmentExpression(Literal($"{found.Property.ClrType.Name} {refusal}"), typeof(string), null), element],
