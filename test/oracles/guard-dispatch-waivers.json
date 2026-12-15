@@ -277,7 +277,14 @@
     "member": "FiniteFloatSql.Tested",
     "arm": "no default: switch (Holds(operand.TypeMapping))",
     "verdict": "fails-closed",
-    "reason": "Every member of Kind has its own handling: Kind.Text and Kind.Number reach the test (a Number that needs no cast falls through to it), and Kind.Other throws naming the store type."
+    "reason": "Every member of Kind has its own arm: Kind.Text is cast to the family's type and Kind.Number typed as the family computes it (#884, #927), both then tested; Kind.Other throws naming the store type."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs",
+    "member": "FiniteFloatSql.RealConstants.VisitExtension",
+    "arm": "_ when IsFloat(node) => new SqlUnaryExpression(ExpressionType.Convert, (SqlExpression)node, typeof(float), float4)",
+    "verdict": "complete",
+    "reason": "Not a decision about whether a value is tested: it types a float constant, or a float parameter EF Core inlines, as real inside an operand Tested has already sorted as a number (#894, #927), and Tested raises on the whole operand afterwards. The other arms keep what is below a conversion to a type that is not a float, and descend."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs",
