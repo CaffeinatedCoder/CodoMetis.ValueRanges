@@ -92,6 +92,7 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
         // refused there too (#734).
         // A query that multiplies or divides a TimeSpan or Duration length is refused before any SQL is written, and a Total* of
         // one that Npgsql translated because the length came through a column is computed as memory computes it (#967).
+        // A bound or an element EF Core compared with a timestamptz value is converted in UTC, not in the session's zone (#1026).
         // Npgsql's processor has made a DELETE its own node, which shows a visitor neither its table nor its USING items:
         // every step gets EF Core's node back, and the provider its own after the last one (#849).
         // A root of any other kind is refused before the steps run, so none of them passes it unseen (#871).
@@ -106,7 +107,7 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
                                 FiniteFloatSql.Setters(
                                     LastDateUpdateRefusal.Check(
                                         FloatLengthWidening.Retype(
-                                            FiniteFloatSql.Columns(SpanLength.Check(Statement.Known(DeleteStatement.Open(inner.Process(queryExpression, parametersDecorator))), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource),
+                                            FiniteFloatSql.Columns(SpanLength.Check(TimestampAtUtc.Rewrite(Statement.Known(DeleteStatement.Open(inner.Process(queryExpression, parametersDecorator))), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource),
                                             Dependencies.TypeMappingSource),
                                         parametersDecorator),
                                     Dependencies.SqlExpressionFactory,
