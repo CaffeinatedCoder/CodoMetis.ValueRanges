@@ -1595,6 +1595,63 @@ WHERE CASE WHEN doc #>> '{Period}' ~ '[0-9]{5}'
   which loads as `[2026-01-01,9999-12-31]`, and `[10000-01-01,)` becomes `empty`. A range set keeps a
   last range of `[infinity,infinity]`, the last day as the library stores it.
 
+### Check ranges `ExecuteUpdate` wrote into a JSON column under another `DateStyle`
+
+This applies only if you set a range or range set inside a JSON column (`ToJson()`) with
+`ExecuteUpdate`, and your database or role declares output settings of its own, such as:
+
+```sql
+ALTER DATABASE app SET DateStyle = 'German, DMY';
+```
+
+Npgsql sends none of these settings, so every connection gets them. 10.7.0 wrote the range as PostgreSQL printed it
+under them:
+
+| The setting | What was stored | What happened |
+|---|---|---|
+| `DateStyle` other than `ISO` (`German`, `SQL`, `Postgres`) | `[02.01.2026,05.03.2026)` | the row no longer loaded (`LiteralFormatException`), and another session read other dates |
+| `TimeZone` other than UTC | `["2026-01-02 10:00:00+01",…)` | the same instants with other offsets; the row loaded |
+| `extra_float_digits` below 1 | `[0.3,3.33333333333333e+299)` | the row loaded as other numbers |
+
+10.8.0 stores a date or timestamp range as PostgreSQL prints it under `DateStyle = ISO` and
+`TimeZone = UTC`, whatever the connection's own settings are. A float range or range set fails
+(`PostgresException`, `22P02`) while `extra_float_digits` is below 1, but only where one of its
+bounds would be printed as another number. Set `extra_float_digits` to 1 or more for that
+connection, or write the value with `SaveChanges`.
+
+Rows written the old way under another `DateStyle` don't load. You can repair a date range with
+this statement. It finds the documents whose `Period` holds a non-ISO date and writes each bound as
+ISO text:
+
+```sql
+UPDATE "Contracts" AS c SET "Terms" = jsonb_set(c."Terms", '{Period}', to_jsonb(concat(
+    CASE WHEN lower_inc(p) THEN '[' ELSE '(' END,
+    CASE WHEN to_jsonb(lower(p)) #>> '{}' LIKE '% %' THEN concat('"', to_jsonb(lower(p)) #>> '{}', '"')
+         ELSE to_jsonb(lower(p)) #>> '{}' END, ',',
+    CASE WHEN to_jsonb(upper(p)) #>> '{}' LIKE '% %' THEN concat('"', to_jsonb(upper(p)) #>> '{}', '"')
+         ELSE to_jsonb(upper(p)) #>> '{}' END,
+    CASE WHEN upper_inc(p) THEN ']' ELSE ')' END)))
+FROM (SELECT "Id", ("Terms" ->> 'Period')::daterange AS p FROM "Contracts"
+      WHERE "Terms" ->> 'Period' ~ '(^|[[(,"])[0-9]{2}[./-]|[A-Z][a-z]{2} ') AS old
+WHERE c."Id" = old."Id";
+```
+
+The cast reads the stored text in the order the session's `DateStyle` names, so run the statement
+after the `SET` for the `DateStyle` that wrote the rows:
+
+| Rows written under | Run first |
+|---|---|
+| `German, DMY`, `German, MDY`, `German, YMD`, `SQL, DMY`, `Postgres, DMY` | `SET DateStyle = 'ISO, DMY';` |
+| `SQL, MDY`, `SQL, YMD`, `Postgres, MDY`, `Postgres, YMD` | `SET DateStyle = 'ISO, MDY';` |
+
+`German` prints the day first whatever order it names, and `SQL` and `Postgres` print it first only
+under `DMY`. Read under the other order, `02.01.2026` becomes the first of February without an
+error. `to_jsonb` of a single date prints ISO under every `DateStyle`.
+
+For a timestamp range, or a range set, write the value again from its source with `SaveChanges` or
+`ExecuteUpdate`. A float value stored rounded can't be repaired from the document either: write it
+again from its source.
+
 ### Check string sets compared with a column type that declares a collation
 
 This applies only if you declare a collation in a column type, as in

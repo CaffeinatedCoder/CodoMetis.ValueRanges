@@ -547,5 +547,11 @@
     "needs": [
       "docker"
     ]
+  },
+  {
+    "class": "SessionTextGridTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "PostgreSQL's own text of the same column under ISO, UTC and extra_float_digits = 1, and the row loaded back against the value written, for every discovered range type and its range set × 7 shapes × 8 sources of an ExecuteUpdate setter into a JSON property (a value, a captured variable, EF.Constant, a column, a condition, an operator's result, a joined row's column, a JSON-to-JSON copy as the control) × 13 settings declared on a database of their own (the defaults, five DateStyles, two TimeZones, three extra_float_digits, IntervalStyle, bytea_output)"
   }
 ]
