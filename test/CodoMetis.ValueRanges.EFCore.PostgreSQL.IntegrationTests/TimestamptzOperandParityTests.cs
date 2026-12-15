@@ -62,6 +62,12 @@ public sealed class TimestamptzOperandParityTests
         ("condition over spans", r => (r.Id > 1 ? r.Slot.UpperBound()!.Value - r.Slot.LowerBound()!.Value : r.Utc.AddHours(1) - r.Slot.LowerBound()!.Value) == r.Slot.UpperBound()!.Value - r.Slot.LowerBound()!.Value),
         ("list of spans", r => new[] { r.Slot.UpperBound()!.Value - r.Slot.LowerBound()!.Value, r.Utc.AddHours(1) - r.Slot.LowerBound()!.Value }.Distinct().Count() == 1),
         ("bound less a span of both", r => (r.Id == 6 ? r.Slot.LowerBound()!.Value : r.Slot.UpperBound()!.Value - (r.Utc.AddHours(1) - r.Slot.LowerBound()!.Value)) == r.Ts),
+        ("value less a span and a column", r => r.Utc - (r.Slot.UpperBound()!.Value - r.Slot.LowerBound()!.Value + r.Len) == r.Utc.AddHours(-3)),
+        ("value less a span less a column", r => r.Utc - (r.Slot.UpperBound()!.Value - r.Slot.LowerBound()!.Value - r.Len) == r.Utc.AddHours(1)),
+        ("value less the longest span", r => r.Utc - new[] { r.Slot.UpperBound()!.Value - r.Slot.LowerBound()!.Value, r.Utc - r.Utc }.Max() == r.Utc.AddHours(-1)),
+        ("value less a span from a list", r => new[] { r.Slot.UpperBound()!.Value - r.Slot.LowerBound()!.Value, r.Len }.Any(v => r.Utc - v == r.Utc.AddHours(-1))),
+        ("bound less a span from a list", r => r.Id < 6 && new[] { r.Utc.AddHours(1) - r.Slot.LowerBound()!.Value, r.Len }.Any(v => r.Slot.UpperBound()!.Value - v == r.Ts)),
+        ("bound less a span of both and a column", r => r.Id < 6 && r.Slot.UpperBound()!.Value - (r.Utc.AddHours(1) - r.Slot.LowerBound()!.Value + r.Len) == r.Ts - r.Len),
         ("list of two plain columns against a bound", r => new[] { r.Utc, r.Ts }.Any(v => v == r.Slot.LowerBound())),
         ("list of value, bound and plain column", r => new[] { r.Utc, r.Slot.UpperBound()!.Value, r.Ts }.Any(v => v == r.Slot.LowerBound())),
         ("JSON property == bound", r => r.Doc.At == r.Wall.LowerBound()),
@@ -111,6 +117,8 @@ public sealed class TimestamptzOperandParityTests
         ("bound in Concat, value first", q => q.Where(r => q.Where(x => x.Id == 4).Select(x => x.Utc).Concat(q.Select(x => x.Wall.LowerBound()!.Value)).Contains(r.Utc)).Select(r => r.Id)),
         ("bound in Concat, bound first", q => q.Where(r => q.Where(x => x.Id == 4).Select(x => x.Wall.LowerBound()!.Value).Concat(q.Select(x => x.Utc)).Contains(r.Utc)).Select(r => r.Id)),
         ("bound in Concat of value, bound and plain column", q => q.Where(r => q.Where(x => x.Id == 4).Select(x => x.Utc).Concat(q.Where(x => x.Id == 4).Select(x => x.Wall.LowerBound()!.Value)).Concat(q.Select(x => x.Ts)).Contains(r.Wall.LowerBound()!.Value)).Select(r => r.Id)),
+        ("value less a span from a Concat", q => q.Where(r => q.Where(x => x.Id == 1).Select(x => x.Slot.UpperBound()!.Value - x.Slot.LowerBound()!.Value).Concat(q.Where(x => x.Id == 1).Select(x => x.Len)).Any(v => r.Utc - v == r.Utc.AddHours(-1))).Select(r => r.Id)),
+        ("latest value less longest span", q => q.GroupBy(r => r.Id).Where(g => g.Max(r => r.Utc) - g.Max(r => r.Slot.UpperBound()!.Value - r.Slot.LowerBound()!.Value) == g.Max(r => r.Utc.AddHours(-1))).Select(g => g.Key)),
         ("span in spans", q => q.Where(r => q.Where(x => x.Id < 4).Select(x => x.Utc.AddHours(1) - x.Slot.LowerBound()!.Value).Contains(r.Slot.UpperBound()!.Value - r.Slot.LowerBound()!.Value)).Select(r => r.Id)),
         ("count of Union", q => q.Where(r => q.Select(x => x.Utc).Union(q.Select(x => x.Wall.LowerBound()!.Value)).Count() == r.Id).Select(r => r.Id)),
         ("count of Union, bound first", q => q.Where(r => q.Select(x => x.Wall.LowerBound()!.Value).Union(q.Select(x => x.Utc)).Count() == r.Id).Select(r => r.Id)),
@@ -277,6 +285,7 @@ public sealed class TimestamptzOperandParityTests
 
         public DateTime? MaybeUtc { get; set; }
         public DateTime Moved { get; set; }
+        public TimeSpan Len { get; set; } = TimeSpan.FromHours(2);
         public DateTime[] Utcs { get; set; } = [];
         public ClockDocument Doc { get; set; } = new();
         public DateTimeOffset Moment { get; set; }
