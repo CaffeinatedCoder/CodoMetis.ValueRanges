@@ -1,19 +1,19 @@
-Seed: the rewrite takes a plain temporal column for a place, and changes the SQL Npgsql writes for its parts
+Seed: a part of a plain temporal column is answered as one of a bound is, where the query reads a bound beside it
 Oracles: DatePartExtremeParityTests
-Fails: every control question over a plain column: the control's SQL differs from Npgsql's own
-History: #940, the review of PR #996's mutation
+Fails: every control question of the carrier grid over a plain column: beside a bound its SQL has the CASE on the extremes
+History: #940, the review of PR #996's mutation; moved to where #1011 decides it
 
-diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartRewriter.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartRewriter.cs
-index 4538351f..1f8a2922 100644
---- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartRewriter.cs
-+++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartRewriter.cs
-@@ -289,7 +289,8 @@ internal sealed class StoredInfinityPartRewriter : ExpressionVisitor
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TemporalOrigin.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TemporalOrigin.cs
+index cfb929ec..2f9305b7 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TemporalOrigin.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TemporalOrigin.cs
+@@ -47,8 +47,7 @@ internal static class TemporalOrigin
+     public static SqlExpression Choose(SqlExpression value, bool setOperation, SqlExpression plain, Func<SqlExpression> library, ISqlExpressionFactory sql)
+         => Of(value, column => column.Column is null || setOperation ? Origin.Derived : Origin.Plain) switch
+         {
+-            Origin.Plain   => plain,
+-            Origin.Library => library(),
++            Origin.Plain or Origin.Library => library(),
+             _              => Undecided(value, plain, library(), sql)
+         };
  
-     /// <summary>Whether <paramref name="value"/> is a value taken from one of the places.</summary>
-     private static bool IsPlace(Expression value)
--        => value.Type.IsValueType && Nullable.GetUnderlyingType(value.Type) is null
-+        => value is MemberExpression { Expression: ParameterExpression } && StoredInfinity.For(value.Type) is not null
-+        || value.Type.IsValueType && Nullable.GetUnderlyingType(value.Type) is null
-         && Unwrapped(value) is MethodCallExpression { Method: var method } call
-         && (method.DeclaringType == typeof(RangeExtensions)
-                && method.Name is nameof(RangeExtensions.LowerBound) or nameof(RangeExtensions.UpperBound) or nameof(RangeExtensions.Clamp)

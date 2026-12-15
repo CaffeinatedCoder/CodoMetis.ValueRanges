@@ -1,0 +1,18 @@
+Seed: a derived table's column is taken for a plain one, so a bound that passed a Distinct or a Take is not followed
+Oracles: DatePartExtremeParityTests
+Fails: Distinct() over a projected bound, then Month or Year: no row, 22003 or NULL at DateOnly.MaxValue
+History: #1011, read the infinity through every carrier until 11.0.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TemporalOrigin.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TemporalOrigin.cs
+index cfb929ec..2815b438 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TemporalOrigin.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TemporalOrigin.cs
+@@ -45,7 +45,7 @@ internal static class TemporalOrigin
+     /// table's may hold the other side's values, so it is decided there too.
+     /// </summary>
+     public static SqlExpression Choose(SqlExpression value, bool setOperation, SqlExpression plain, Func<SqlExpression> library, ISqlExpressionFactory sql)
+-        => Of(value, column => column.Column is null || setOperation ? Origin.Derived : Origin.Plain) switch
++        => Of(value, column => setOperation ? Origin.Derived : Origin.Plain) switch
+         {
+             Origin.Plain   => plain,
+             Origin.Library => library(),

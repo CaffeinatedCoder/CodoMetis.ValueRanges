@@ -4,15 +4,15 @@ Fails: UpperBound()!.Value.Month of a range ending on DateOnly.MaxValue keeps no
 History: #940, read the infinity as it is until 11.0.0
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartRewriter.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartRewriter.cs
-index 4538351f..2d9d9e8a 100644
+index 45514e22..c3895fa6 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartRewriter.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartRewriter.cs
-@@ -137,7 +137,7 @@ internal sealed class StoredInfinityPartRewriter : ExpressionVisitor
+@@ -161,7 +161,7 @@ internal sealed class StoredInfinityPartRewriter : ExpressionVisitor
+         var constant = ConstantArguments(node, value);
+         Expression? Arm(StoredInfinity.Extreme extreme, bool isMax)
+         {
+-            if (!extremes.Infinity) return null;
++            if (extremes.StoreType.Length > 0) return null;
+             if (constant)
+                 return Answer(node, value, extreme.Value) is { } answer && !ReadAsTheInfinity(answer, isMax) ? Expression.Constant(answer, node.Type) : null;
  
-         var atMax = Arm(extremes.Max, isMax: true);
-         var atMin = Arm(extremes.Min, isMax: false);
--        if (atMax is null && atMin is null)
-+        if (atMax is null && atMin is null || node.Type.IsValueType)
-             return finite;
- 
-         var rest = finite;

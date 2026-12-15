@@ -1,0 +1,17 @@
+Seed: the parts are wrapped in the query as it is written, before EF Core moves a member into a subquery and adds the query filters
+Oracles: DatePartExtremeParityTests
+Fails: the control of "subquery First()": rows.First().Day.Month beside a bound is read outside the subquery, where EF Core reads it inside
+History: #1011, the first form of its fix
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Infrastructure/NpgsqlValueRangesServiceCollectionExtensions.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Infrastructure/NpgsqlValueRangesServiceCollectionExtensions.cs
+index fcc509e9..cfad7801 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Infrastructure/NpgsqlValueRangesServiceCollectionExtensions.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Infrastructure/NpgsqlValueRangesServiceCollectionExtensions.cs
+@@ -48,7 +48,6 @@ public static class NpgsqlValueRangesServiceCollectionExtensions
+         ValueRangesParameterBasedSqlProcessorFactory.Decorate(serviceCollection);
+ 
+         // A part of a temporal value is wrapped in the query as EF Core translates it, after its own preprocessing (#1011).
+-        ValueRangesQueryTranslationPreprocessorFactory.Decorate(serviceCollection);
+ 
+         return serviceCollection;
+     }
