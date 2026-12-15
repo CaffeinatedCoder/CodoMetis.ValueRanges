@@ -186,7 +186,7 @@
     "member": "LastDateUpdateRefusal.Written.VisitExtension",
     "arm": "default: return base.VisitExtension(node);",
     "verdict": "fails-closed",
-    "reason": "Reads before the statement runs only a constant, or a parameter of a registered range type, that the setter writes as it is (#877). Everything else falls through unread and is tested by Tested when the statement runs: a value of the consumer's type converted to a date range is refused there (22P02, #867). The opposite case, a parameter read and refused though its column holds text that loads, is #896, not a passing arm."
+    "reason": "Reads before the statement runs only a constant, or a parameter of a registered range type or of a type its mapping's converter writes as a date range (#910), that the setter writes as it is (#877). Everything else falls through unread and is tested by Tested when the statement runs: a value computed in SQL, a column of the consumer's type converted to a date range included, is refused there (22P02, #867). The opposite case, a parameter read and refused though its column holds text that loads, is #896, not a passing arm."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs",
@@ -207,7 +207,7 @@
     "member": "LastDateRefusal.Register",
     "arm": "no default: switch (value)",
     "verdict": "complete",
-    "reason": "Decided by the value's runtime CLR type, and nothing else can reach it: the SaveChanges interceptor hands it a property's value, or where the property has a converter, the value its converter writes when that is a type the refusal reads (#872, #873, PR #886); LastDateUpdateRefusal hands it constants and parameters of registered range types."
+    "reason": "Decided by the value's runtime CLR type, and nothing else can reach it: the SaveChanges interceptor hands it a property's value, or where the property has a converter, the value its converter writes when that is a type the refusal reads (#872, #873, PR #886); LastDateUpdateRefusal hands it constants and parameters of registered range types, and of a type whose converter writes one, as the converter writes it (#910)."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SetElementSource.cs",

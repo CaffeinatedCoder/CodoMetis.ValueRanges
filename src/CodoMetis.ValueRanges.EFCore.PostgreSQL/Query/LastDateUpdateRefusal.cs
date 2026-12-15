@@ -26,7 +26,8 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// </para>
 /// <para>
 /// <b>Before the statement runs</b>, every range constant and range parameter in a setter's value that is written
-/// as it is gets checked, wherever it stands: the setter's whole value, a result of a <c>CASE</c>, an operand of a
+/// as it is gets checked, a value of the consumer's own type that a converter stores as a date range included, as the
+/// converter writes it (#910), wherever it stands: the setter's whole value, a result of a <c>CASE</c>, an operand of a
 /// union or a merge (<c>r.Days.Union(range)</c>), the left operand of a difference, a subquery's projection, and the
 /// value a setter of a property inside a JSON column hands to <c>to_jsonb</c> (#731). The setter is visited as a whole
 /// (#828): it was a list of the node kinds such a value may sit under, and a kind that was not on it was let through
@@ -119,13 +120,13 @@ internal static class LastDateUpdateRefusal
                 // text, which PostgreSQL never moves past the last day, and the row loads (#896), as Tested decides.
                 case SqlConstantExpression { Value: { } constant } held:
                     if (!_consumed && HeldAsARange(held))
-                        LastDateRefusal.Check(constant);
+                        LastDateRefusal.Check(Converted(held, constant));
                     return node;
 
-                case SqlParameterExpression parameter when !_consumed && RangeTypeRegistry.TryGetByClrType(parameter.Type, out _, out _) && HeldAsARange(parameter):
+                case SqlParameterExpression parameter when !_consumed && (RangeTypeRegistry.TryGetByClrType(parameter.Type, out _, out _) || ConvertsToARange(parameter)) && HeldAsARange(parameter):
                     // By the name the value is recorded under: EF Core renames a parameter it binds under two mappings,
                     // as one value set into a text and a daterange column, and the second name has no value (#896).
-                    LastDateRefusal.Check(parameters.GetAndDisableCaching().GetValueOrDefault(parameter.InvariantName));
+                    LastDateRefusal.Check(Converted(parameter, parameters.GetAndDisableCaching().GetValueOrDefault(parameter.InvariantName)));
                     return node;
 
                 // An intersection holds no day its other operand lacks, and a difference none of what it takes away.
@@ -147,6 +148,24 @@ internal static class LastDateUpdateRefusal
         private static bool HeldAsARange(SqlExpression value)
             => !RangeTypeRegistry.TryGetByClrType(value.Type, out var definition, out var isSet)
             || FiniteFloatSql.HeldAs(value, isSet ? definition.MultirangeStoreType : definition.RangeStoreType);
+
+        /// <summary>
+        /// What <paramref name="value"/> is sent as: a value of a type of the consumer's own that its mapping's converter
+        /// stores as a date range or range set is read as the converter writes it, as <c>SaveChanges</c> reads it (#910).
+        /// A converter that throws is left to throw where EF Core runs it, as there.
+        /// </summary>
+        private static object? Converted(SqlExpression held, object? value)
+        {
+            if (value is null || held.TypeMapping?.Converter is not { } converter || !LastDateRefusal.Reads(converter.ProviderClrType)) return value;
+            try
+            {
+                return converter.ConvertToProvider(value);
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
 
         private Expression Consumed(Expression node)
         {
@@ -333,10 +352,26 @@ internal static class LastDateUpdateRefusal
             null);
     }
 
-    /// <summary>Whether the early check read <paramref name="value"/>: a range type held as its own store type, as <c>Written</c> decides.</summary>
+    /// <summary>
+    /// Whether the early check read <paramref name="value"/>: a range type held as its own store type, as <c>Written</c>
+    /// decides, or a type of the consumer's own that its mapping's converter stores as a date range (#910).
+    /// </summary>
     private static bool ReadEarly(SqlExpression value)
         => RangeTypeRegistry.TryGetByClrType(value.Type, out var definition, out var isSet)
-        && FiniteFloatSql.HeldAs(value, isSet ? definition.MultirangeStoreType : definition.RangeStoreType);
+            ? FiniteFloatSql.HeldAs(value, isSet ? definition.MultirangeStoreType : definition.RangeStoreType)
+            : ReadsAsARange(value);
+
+    /// <summary>
+    /// Whether the value of <paramref name="value"/>, a constant or parameter, is a range the early check reads: a range
+    /// type of the library, or a value its mapping's converter writes as one, the converter's provider type a range or
+    /// range set of the library, or Npgsql's range of a refused date type (#910, as <c>SaveChanges</c> reads it, #872).
+    /// </summary>
+    private static bool ReadsAsARange(SqlExpression value)
+        => RangeTypeRegistry.TryGetByClrType(value.Type, out _, out _) || ConvertsToARange(value);
+
+    /// <summary>Whether <paramref name="value"/>'s mapping has a converter that writes a range the early check reads.</summary>
+    private static bool ConvertsToARange(SqlExpression value)
+        => value.TypeMapping?.Converter is { } converter && LastDateRefusal.Reads(converter.ProviderClrType);
 
     /// <summary>
     /// The element type of the range or multirange <paramref name="value"/>'s mapping writes into the column, or

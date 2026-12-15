@@ -723,17 +723,22 @@ public sealed partial class LastDateRefusalTests
         Assert.AreEqual(PostgresErrorCodes.InvalidTextRepresentation, raised.SqlState);
         StringAssert.Contains(raised.MessageText, "cannot reach past the last day");
 
-        // A parameter of the type that ends on the last day is refused before the statement runs.
+        // A parameter or constant of the type that ends on the last day is refused before the statement runs, as a
+        // DateRange is: the server's 22P02 also says "last day", so the exception's type is what tells them apart (#910).
         var last = new Window(Start, DateOnly.MaxValue);
-        var refused = await Assert.ThrowsAsync<Exception>(() => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Copy, r => last)), "Copy = @last: ran");
-        for (var inner = refused; inner is not null; inner = inner.InnerException) refused = inner;
-        StringAssert.Contains(refused.Message, "last day");
-
-        // The same for a type whose converter hands over a DateRange it holds, as in #873's ExecuteUpdate half.
         var stay = new Stay(DateRange.CreateFinite(Start, DateOnly.MaxValue, true, true));
-        var held = await Assert.ThrowsAsync<Exception>(() => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Held, stay)), "Held = @stay: ran");
-        for (var inner = held; inner is not null; inner = inner.InnerException) held = inner;
-        StringAssert.Contains(held.Message, "last day");
+        foreach (var (name, update) in new (string, Func<Task<int>>)[]
+                 {
+                     ("Copy = @last", () => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Copy, r => last))),
+                     ("Copy = r.Id > 0 ? @last : r.Copy", () => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Copy, r => r.Id > 0 ? last : r.Copy))),
+                     ("Copy = EF.Constant(last)", () => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Copy, r => EF.Constant(last)))),
+                     // A type whose converter hands over a DateRange it holds, as in #873's ExecuteUpdate half.
+                     ("Held = @stay", () => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Held, stay)))
+                 })
+        {
+            var refused = await Assert.ThrowsAsync<InvalidOperationException>(update, $"{name}: not refused before the statement ran");
+            StringAssert.Contains(refused.Message, "ends inclusively on the last date", name);
+        }
 
         await using var read = new CustomDateContext();
         Assert.AreEqual(window, (await read.Rows.AsNoTracking().Where(r => r.Id == id).Select(r => r.Copy).SingleAsync()), "the row changed");
