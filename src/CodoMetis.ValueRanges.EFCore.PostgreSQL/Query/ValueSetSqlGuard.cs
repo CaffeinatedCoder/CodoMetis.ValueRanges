@@ -516,6 +516,10 @@ internal static class ValueSetSqlGuard
         /// <summary>Whether a column is read from a JSON document through a column definition list.</summary>
         private bool InJson(ColumnExpression column) => _jsonProperties.ContainsKey((column.TableAlias, column.Name));
 
+        /// <summary>The complex types of <paramref name="type"/>, nested ones included.</summary>
+        private static IEnumerable<ITypeBase> Complex(ITypeBase type)
+            => type.GetComplexProperties().SelectMany(complex => Complex(complex.ComplexType).Prepend(complex.ComplexType));
+
         /// <summary>
         /// The property of the JSON column <paramref name="document"/> that a column definition list reads as
         /// <paramref name="key"/>, <c>DomainMember.Typed</c>: of an owned type or a complex type mapped to that column.
@@ -523,11 +527,14 @@ internal static class ValueSetSqlGuard
         /// </summary>
         private static string JsonProperty(Expression? document, string key)
         {
-            if (document is ColumnExpression { Column: { } container })
+            if ((document as ColumnExpression ?? (document as JsonScalarExpression)?.Json as ColumnExpression) is { Column: { } container })
             {
-                var types = container.Table.EntityTypeMappings.Select(mapping => mapping.TypeBase)
-                                     .Concat(container.Table.ComplexTypeMappings.Select(mapping => mapping.TypeBase))
-                                     .Where(type => type.GetContainerColumnName() == container.Name);
+                var model = container.Table.Model.Model;
+                var types = model.GetEntityTypes().Cast<ITypeBase>()
+                                 .Concat(model.GetEntityTypes().SelectMany(Complex))
+                                 .Where(type => type.GetContainerColumnName() == container.Name
+                                             && container.Table.EntityTypeMappings.Any(mapping => mapping.TypeBase == ((type as IComplexType)?.ComplexProperty.DeclaringType ?? type)
+                                                                                               || mapping.TypeBase == (type as IEntityType)?.FindOwnership()?.PrincipalEntityType));
                 foreach (var type in types)
                     if (type.GetProperties().FirstOrDefault(property => (property.GetJsonPropertyName() ?? property.Name) == key) is { } property)
                         return type.DisplayName() + "." + property.Name;

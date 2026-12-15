@@ -408,6 +408,9 @@ public sealed class StringSetCollationTests
                 StringAssert.Contains(e.Message, "HasColumnType(\"ci_text COLLATE \\\"C\\\"\") or UseCollation(\"C\")", what);
                 StringAssert.Contains(e.Message, "EF.Functions.Collate(value, \"C\")", what);
                 StringAssert.Contains(e.Message, "docs/efcore.md#store-a-value-set-in-an-array-column", what);
+                StringAssert.Contains(e.Message, "apply the migration", what);
+                // An enum the model doesn't declare can't be told from a domain, and the remedies above fail on one (42804).
+                StringAssert.Contains(e.Message, "declare it in the model with HasPostgresEnum or MapEnum instead", what);
                 Assert.DoesNotContain("as text", e.Message, what);
             }
 
@@ -418,6 +421,12 @@ public sealed class StringSetCollationTests
         {
             var e = Assert.ThrowsExactly<InvalidOperationException>(() => context.Posts.Where(p => p.Members.Any(m => p.Tags.Contains(m.Typed))).ToQueryString());
             StringAssert.Contains(e.Message, "column type 'ci_text'");
+
+            // A JSON property is read through a column definition list, which takes the column type and not UseCollation:
+            // the message names the property and offers only what runs there (the check of PR #874's fixes).
+            StringAssert.Contains(e.Message, "PostMember.Typed'");
+            StringAssert.Contains(e.Message, "HasColumnType(\"ci_text COLLATE \\\"C\\\"\")");
+            Assert.DoesNotContain("UseCollation", e.Message);
         }
 
         foreach (var builtIn in new[]
@@ -481,7 +490,9 @@ public sealed class StringSetCollationTests
         ["a string on a case-insensitive domain", Form.Owner(o => o.HasColumnType("ci_text")), true],
         ["a StringSet<T> element on a case-insensitive domain", Form.Key(k => k.HasColumnType("ci_text")), true],
         ["a StringSet<T> element on text", Form.Key(k => k.HasColumnType("text")), false],
-        ["a table-valued function's StringSet<T> element column, its argument case-insensitive", Form.FunctionKey, true],
+        ["a table-valued function's StringSet<T> element column, its argument case-insensitive", Form.FunctionKey("text"), true],
+        // Recognized as text by what the mapping writes, not by a store type's name (the check of PR #874's fixes).
+        ["the same, its column typed citext", Form.FunctionKey("citext"), true],
         // The model says the column compares bytes, whatever the domain's own collation is.
         ["UseCollation(\"C\") on a domain", Form.Owner(o => o.HasColumnType("ci_text").UseCollation("C")), false],
         ["UseCollation(\"C\") on a domain, a StringSet<T> element", Form.Key(k => k.HasColumnType("ci_text").UseCollation("C")), false],
@@ -491,10 +502,14 @@ public sealed class StringSetCollationTests
         ["a string converted to date", Form.Owner(o => o.HasConversion(v => DateOnly.Parse(v), v => v.ToString()).HasColumnType("date")), false],
         // An extension's text type, in whatever schema it was installed.
         ["public.citext", Form.Owner(o => o.HasColumnType("public.citext")), false],
-        // Not decided by the maintainer: refused, because the model cannot tell them from a domain with a
-        // nondeterministic collation (the description of PR #874 lists them).
+        // Refused, because the model cannot tell it from a domain with a nondeterministic collation (the maintainer's
+        // decision of 2026-12-15 on PR #874).
         ["a domain over text with no collation", Form.Owner(o => o.HasColumnType("email")), true],
-        ["a PostgreSQL enum type", Form.Owner(o => o.HasColumnType("mood")), true]
+        // An enum has no collation. The model knows the type is one only where it declares it.
+        ["a PostgreSQL enum type the model doesn't declare", Form.Owner(o => o.HasColumnType("mood")), true],
+        ["a PostgreSQL enum type the model declares", Form.Owner(o => o.HasColumnType("mood"), model => model.HasPostgresEnum("mood", ["happy", "sad"])), false],
+        ["the same, its column type schema-qualified", Form.Owner(o => o.HasColumnType("public.mood"), model => model.HasPostgresEnum("mood", ["happy", "sad"])), false],
+        ["an enum the model declares in another schema", Form.Owner(o => o.HasColumnType("mood"), model => model.HasPostgresEnum("moods", "mood", ["happy", "sad"])), true]
     ];
 
     [TestMethod]
@@ -512,23 +527,55 @@ public sealed class StringSetCollationTests
             StringAssert.Contains(query.ToQueryString(), "@> ARRAY[", form);
     }
 
+    /// <summary>
+    /// <c>MapEnum</c> on the provider's options declares the enum in the model as <c>HasPostgresEnum</c> does, so a
+    /// string property on its column runs too (the message names both).
+    /// </summary>
+    [TestMethod]
+    public void AStringOnAnEnumColumnMappedWithMapEnum_IsTranslated()
+    {
+        using var context = new MapEnumContext();
+        StringAssert.Contains(context.Posts.Where(p => p.Tags.Contains(p.Owner)).ToQueryString(), "@> ARRAY[");
+    }
+
+    public enum Mood { Happy, Sad }
+
+    private sealed class MapEnumContext : DbContext
+    {
+        public DbSet<Post> Posts => Set<Post>();
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+            => optionsBuilder.UseNpgsql("Host=localhost;Database=valueranges_tests;Username=postgres", npgsql => npgsql.UseValueRanges().MapEnum<Mood>("mood"));
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.Entity<Post>().ComplexProperty(p => p.Doc, doc => doc.ToJson());
+            modelBuilder.Entity<Post>().Property(p => p.Owner).HasColumnType("mood");
+        }
+    }
+
     public static class Form
     {
         public sealed record Case(Action<ModelBuilder> Configure, Func<CollationContext, IQueryable<Post>> Query);
 
-        public static Case Owner(Action<Microsoft.EntityFrameworkCore.Metadata.Builders.PropertyBuilder<string>> owner)
-            => new(model => owner(model.Entity<Post>().Property(p => p.Owner)), context => context.Posts.Where(p => p.Tags.Contains(p.Owner)));
+        public static Case Owner(Action<Microsoft.EntityFrameworkCore.Metadata.Builders.PropertyBuilder<string>> owner, Action<ModelBuilder>? also = null)
+            => new(model =>
+                   {
+                       owner(model.Entity<Post>().Property(p => p.Owner));
+                       also?.Invoke(model);
+                   },
+                   context => context.Posts.Where(p => p.Tags.Contains(p.Owner)));
 
         public static Case Key(Action<Microsoft.EntityFrameworkCore.Metadata.Builders.PropertyBuilder<TestKey>> key)
             => new(model => key(model.Entity<Post>().Property(p => p.OwnerKey).HasConversion(k => k.ToString(), v => TestKey.Parse(v, null))),
                    context => context.Posts.Where(p => p.Keys.Contains(p.OwnerKey)));
 
-        public static Case FunctionKey
+        public static Case FunctionKey(string columnType)
             => new(model =>
                    {
                        model.Entity<Post>().Property(p => p.Owner).UseCollation("case_insensitive");
                        model.Entity<OwnerName>().HasNoKey().ToTable((string?)null)
-                            .Property(n => n.Key).HasConversion(k => k.ToString(), v => TestKey.Parse(v, null));
+                            .Property(n => n.Key).HasConversion(k => k.ToString(), v => TestKey.Parse(v, null)).HasColumnType(columnType);
                        model.HasDbFunction(typeof(CollationContext).GetMethod(nameof(CollationContext.NamesOf))!).HasName("names_of");
                    },
                    context => context.Posts.Where(p => context.NamesOf(p.Owner).Any(n => p.Keys.Contains(n.Key))));

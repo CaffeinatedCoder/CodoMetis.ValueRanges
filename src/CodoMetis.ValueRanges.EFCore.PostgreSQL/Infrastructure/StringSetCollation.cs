@@ -381,11 +381,13 @@ internal sealed class StringSetCollationConvention : IModelFinalizingConvention
             Check(entityType);
     }
 
-    /// <summary>Whether <paramref name="columnType"/> names an enum type the model declares, with or without its schema.</summary>
+    /// <summary>Whether <paramref name="columnType"/> names an enum type the model declares.</summary>
     private static bool IsDeclaredEnum(IReadOnlyModel model, string? columnType)
         => columnType is not null
         && StringSetCollation.TypeName(columnType) is { } name
-        && model.GetPostgresEnums().Any(declared => name == declared.Name || name == $"{declared.Schema ?? "public"}.{declared.Name}");
+        // An unqualified name only where the enum is declared without a schema: one in another schema is found through
+        // the search path, which the model doesn't know.
+        && model.GetPostgresEnums().Any(declared => declared.Schema is null && name == declared.Name || name == $"{declared.Schema ?? "public"}.{declared.Name}");
 
     private static void Check(IConventionTypeBase type)
     {
