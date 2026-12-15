@@ -56,6 +56,14 @@ public sealed class TimestamptzOperandParityTests
         ("array column Contains a bound", r => r.Utcs.Contains(r.Wall.LowerBound()!.Value)),
         ("array column Contains an element", r => r.Walls.Values.Any(v => r.Utcs.Contains(v))),
         ("position of a bound in an array column", r => Array.IndexOf(r.Utcs, r.Wall.LowerBound()!.Value) == 0),
+        ("value less a span of bounds", r => r.Utc - (r.Slot.UpperBound()!.Value - r.Slot.LowerBound()!.Value) == r.Utc.AddHours(-1)),
+        ("span of bounds == span of both", r => r.Slot.UpperBound()!.Value - r.Slot.LowerBound()!.Value == r.Utc.AddHours(1) - r.Slot.LowerBound()!.Value),
+        ("value less bound == bound less value", r => r.Utc - r.Slot.LowerBound()!.Value == r.Slot.LowerBound()!.Value - r.Utc),
+        ("condition over spans", r => (r.Id > 1 ? r.Slot.UpperBound()!.Value - r.Slot.LowerBound()!.Value : r.Utc.AddHours(1) - r.Slot.LowerBound()!.Value) == r.Slot.UpperBound()!.Value - r.Slot.LowerBound()!.Value),
+        ("list of spans", r => new[] { r.Slot.UpperBound()!.Value - r.Slot.LowerBound()!.Value, r.Utc.AddHours(1) - r.Slot.LowerBound()!.Value }.Distinct().Count() == 1),
+        ("bound less a span of both", r => r.Slot.UpperBound()!.Value - (r.Utc.AddHours(1) - r.Slot.LowerBound()!.Value) == r.Ts),
+        ("list of two plain columns against a bound", r => new[] { r.Utc, r.Ts }.Any(v => v == r.Slot.LowerBound())),
+        ("list of value, bound and plain column", r => new[] { r.Utc, r.Slot.UpperBound()!.Value, r.Ts }.Any(v => v == r.Slot.LowerBound())),
         ("JSON property == bound", r => r.Doc.At == r.Wall.LowerBound()),
         ("pieces of Split", r => r.Slot.Split(TimeSpan.FromMinutes(30)).Count(s => s.LowerBound()!.Value <= r.Utc) == 1),
         ("ranges of a set", r => r.Shifts.Any(s => s.Contains(r.Utc))),
@@ -102,6 +110,8 @@ public sealed class TimestamptzOperandParityTests
         ("value in distinct bounds", q => q.Where(r => q.Select(x => x.Wall.LowerBound()!.Value).Distinct().Contains(r.Utc)).Select(r => r.Id)),
         ("bound in Concat, value first", q => q.Where(r => q.Where(x => x.Id == 4).Select(x => x.Utc).Concat(q.Select(x => x.Wall.LowerBound()!.Value)).Contains(r.Utc)).Select(r => r.Id)),
         ("bound in Concat, bound first", q => q.Where(r => q.Where(x => x.Id == 4).Select(x => x.Wall.LowerBound()!.Value).Concat(q.Select(x => x.Utc)).Contains(r.Utc)).Select(r => r.Id)),
+        ("bound in Concat of value, bound and plain column", q => q.Where(r => q.Where(x => x.Id == 4).Select(x => x.Utc).Concat(q.Where(x => x.Id == 4).Select(x => x.Wall.LowerBound()!.Value)).Concat(q.Select(x => x.Ts)).Contains(r.Wall.LowerBound()!.Value)).Select(r => r.Id)),
+        ("span in spans", q => q.Where(r => q.Where(x => x.Id < 4).Select(x => x.Utc.AddHours(1) - x.Slot.LowerBound()!.Value).Contains(r.Slot.UpperBound()!.Value - r.Slot.LowerBound()!.Value)).Select(r => r.Id)),
         ("count of Union", q => q.Where(r => q.Select(x => x.Utc).Union(q.Select(x => x.Wall.LowerBound()!.Value)).Count() == r.Id).Select(r => r.Id)),
         ("count of Union, bound first", q => q.Where(r => q.Select(x => x.Wall.LowerBound()!.Value).Union(q.Select(x => x.Utc)).Count() == r.Id).Select(r => r.Id)),
         ("count of Intersect", q => q.Where(r => q.Select(x => x.Utc).Intersect(q.Select(x => x.Wall.LowerBound()!.Value)).Count() == r.Id).Select(r => r.Id)),
@@ -157,6 +167,11 @@ public sealed class TimestamptzOperandParityTests
         await context.Database.EnsureCreatedAsync();
         var sql = context.Rows.Where(r => r.Wall.UpperBound() < DateTime.UtcNow).Select(r => r.Id).ToQueryString();
         StringAssert.Contains(sql, "upper(r.\"Wall\") < now() AT TIME ZONE 'UTC'");
+
+        // The column looked up in a subquery of bounds stays bare too.
+        var lookup = context.Rows.Where(r => context.Rows.Select(x => x.Wall.LowerBound()!.Value).Contains(r.Utc)).Select(r => r.Id).ToQueryString();
+        StringAssert.Contains(lookup, "r.\"Utc\" IN (");
+        StringAssert.Contains(lookup, "AT TIME ZONE 'UTC'");
     }
 
     [TestMethod]
@@ -183,6 +198,7 @@ public sealed class TimestamptzOperandParityTests
                 .SetProperty(r => r.Utcs, r => new[] { r.Wall.LowerBound()!.Value })
                 .SetProperty(r => r.Doc.At, r => r.Wall.LowerBound()!.Value)
                 .SetProperty(r => r.Doc.Maybe, r => r.Id > 1 ? r.Wall.LowerBound() : r.Utc)
+                .SetProperty(r => r.MaybeUtc, r => r.Utc - (r.Slot.UpperBound()!.Value - r.Slot.LowerBound()!.Value))
                 .SetProperty(r => r.Moved, r => r.Wall.LowerBound()!.Value));
             var same = await context.Rows.CountAsync(r => r.Id < 4 && r.Doc.At == r.Wall.LowerBound() && r.Doc.At == r.Utc && r.Doc.Maybe == r.Utc);
             if (same != 3) differences.Add($"[{zone}] the JSON property equals its bound and the column in {same} of 3 rows");
@@ -195,6 +211,7 @@ public sealed class TimestamptzOperandParityTests
                 if (row.Open != DateTimeRange.CreateUnboundedEnd(old.Utc, true)) differences.Add($"[{zone}] row {row.Id}: Open holds {row.Open}");
                 if (!row.Utcs.SequenceEqual([old.Wall.LowerBound()!.Value])) differences.Add($"[{zone}] row {row.Id}: Utcs holds {string.Join(" ", row.Utcs)}");
                 if (row.Doc.At != old.Wall.LowerBound() || row.Doc.Maybe != old.Utc) differences.Add($"[{zone}] row {row.Id}: Doc holds {row.Doc.At:O}, {row.Doc.Maybe:O}");
+                if (row.MaybeUtc != old.Utc.AddHours(-1)) differences.Add($"[{zone}] row {row.Id}: MaybeUtc holds {row.MaybeUtc:O}, memory {old.Utc.AddHours(-1):O}");
                 if (row.Moved != old.Wall.LowerBound()) differences.Add($"[{zone}] row {row.Id}: Moved holds {row.Moved:O}, the bound is {old.Wall.LowerBound():O}");
             }
         }
@@ -207,6 +224,7 @@ public sealed class TimestamptzOperandParityTests
     {
         try { return where(row); }
         catch (InvalidOperationException) { return false; }
+        catch (ArgumentOutOfRangeException) { return false; } // A step past the first value, from the row that ends at the last.
     }
 
     private static string In(string connectionString, string zone)
@@ -240,7 +258,7 @@ public sealed class TimestamptzOperandParityTests
             new ClockRow
             {
                 Id = 6, Walls = DateTimeSet.From([DateTime.MaxValue]), Utc = Utc(DateTime.MaxValue.AddHours(-3)), Moved = Utc(Noon), Moment = new DateTimeOffset(Noon, TimeSpan.Zero), Ts = Noon,
-                Wall = DateTimeRange.CreateFinite(Noon, DateTime.MaxValue, true, true), Stamps = DateTimeSet<AuditStamp>.Empty, Stamp = Stamp(Noon)
+                Wall = DateTimeRange.CreateFinite(Noon, DateTime.MaxValue, true, true), Slot = DateTimeRange.CreateFinite(Noon, Noon.AddHours(1), true, false), Stamps = DateTimeSet<AuditStamp>.Empty, Stamp = Stamp(Noon)
             }
         ];
     }

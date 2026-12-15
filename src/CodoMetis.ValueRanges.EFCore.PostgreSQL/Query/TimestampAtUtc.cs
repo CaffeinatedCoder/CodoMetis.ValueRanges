@@ -26,23 +26,42 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// <para>
 /// An operand of a range or set operation is converted where it is mapped (<see cref="Operand"/>). What EF Core builds
 /// itself, a comparison, a list, <c>??</c>, a condition and a setter, is converted in the finished statement
-/// (<see cref="Rewrite"/>), and only where one side comes from the library: a pair of plain columns is Npgsql's own.
+/// (<see cref="Rewrite"/>), and only where one side comes from the library: a pair of plain columns is Npgsql's own. In
+/// a list or a set operation such a pair is converted too where the statement reads a bound or an element, because what
+/// reads the list compares it with one.
 /// </para>
 /// </remarks>
 internal static class TimestampAtUtc
 {
     /// <summary><paramref name="value"/> as the element a range or set holds under <paramref name="element"/>.</summary>
     public static SqlExpression Operand(SqlExpression value, RelationalTypeMapping? element, ISqlExpressionFactory sql)
-        => element is not null && Kind(value.TypeMapping) is { } held && Kind(element) is { } wanted && held != wanted
+        => element is not null && Kind(value) is { } held && Kind(element) is { } wanted && held != wanted
                ? AtUtc(value, element, sql)
                : value;
 
     /// <summary><paramref name="statement"/> with every mixed pair EF Core built over a bound or an element converted in UTC.</summary>
     public static Expression Rewrite(Expression statement, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
-        => new Rewriter(sql, typeMappingSource).Visit(statement);
+        => FromLibrary(statement) ? new Rewriter(sql, typeMappingSource).Visit(statement) : statement;
 
     private static SqlExpression AtUtc(SqlExpression value, RelationalTypeMapping mapping, ISqlExpressionFactory sql)
         => new AtTimeZoneExpression(value, sql.ApplyDefaultTypeMapping(sql.Constant("UTC")), value.Type, mapping);
+
+    /// <summary>
+    /// What kind of timestamp <paramref name="value"/> is. The difference of two is an interval, though Npgsql gives it
+    /// the mapping and the CLR type of its left side, and a condition, a list of fallbacks and a subquery are what they hold.
+    /// </summary>
+    private static bool? Kind(SqlExpression value)
+        => value switch
+        {
+            SqlBinaryExpression { OperatorType: ExpressionType.Subtract } difference when Kind(difference.Left) is not null && Kind(difference.Right) is not null => null,
+            CaseExpression { WhenClauses: [var first, ..] }                        => Kind(first.Result) is null && Span(first.Result) ? null : Kind(value.TypeMapping),
+            SqlFunctionExpression { Name: "COALESCE", Arguments: [var first, ..] } => Kind(first) is null && Span(first) ? null : Kind(value.TypeMapping),
+            ScalarSubqueryExpression { Subquery.Projection: [var only] }           => Kind(only.Expression) is null && Span(only.Expression) ? null : Kind(value.TypeMapping),
+            _                                                                      => Kind(value.TypeMapping)
+        };
+
+    /// <summary>Whether <paramref name="value"/> has a timestamp's mapping and is none.</summary>
+    private static bool Span(SqlExpression value) => Kind(value.TypeMapping) is not null && Kind(value) is null;
 
     /// <summary>Whether a timestamp store type carries a time zone; <see langword="null"/> for any other type.</summary>
     private static bool? Kind(RelationalTypeMapping? mapping)
@@ -70,7 +89,7 @@ internal static class TimestampAtUtc
                 SqlBinaryExpression { OperatorType: ExpressionType.Equal or ExpressionType.NotEqual or ExpressionType.LessThan or ExpressionType.LessThanOrEqual
                                                  or ExpressionType.GreaterThan or ExpressionType.GreaterThanOrEqual or ExpressionType.Subtract } pair => Pair(pair),
                 InExpression { Values: { } values } list       => list.Update(list.Item, null, [.. Like(list.Item, values)], null),
-                InExpression { Subquery: { } rows } membership  => membership.Update(One(rows.Projection[0].Expression, membership.Item), rows, null, null),
+                InExpression { Subquery: { } rows } membership  => Membership(membership, rows),
                 PgAnyExpression any                            => any.Update(Element(any.Array, any.Item), any.Array),
                 PgAllExpression all                            => all.Update(Element(all.Array, all.Item), all.Array),
                 PgBinaryExpression { OperatorType: PgExpressionType.Contains or PgExpressionType.ContainedBy or PgExpressionType.Overlaps } arrays
@@ -78,8 +97,8 @@ internal static class TimestampAtUtc
                 SqlFunctionExpression { Arguments: { } arguments } function => Function(function, arguments),
                 CaseExpression condition                       => Condition(condition),
                 ValuesExpression { RowValues: [var first, ..] rows } values
-                    => values.Update([.. rows.Select(row => row.Update([.. row.Values.Select((value, column) => One(first.Values[column], value))]))]),
-                SetOperationBase operation                     => operation.Update(operation.Source1, Projected(operation.Source1, operation.Source2)),
+                    => values.Update([.. rows.Select(row => row.Update([.. row.Values.Select((value, column) => Converted(first.Values[column], value))]))]),
+                SetOperationBase operation                     => operation.Update(operation.Source1, Projected([.. operation.Source1.Projection.Select(p => p.Expression)], operation.Source2)),
                 UpdateExpression update                        => Setters(update),
                 var other                                      => other
             };
@@ -101,7 +120,7 @@ internal static class TimestampAtUtc
         /// value that reads no column, as <c>now()</c>, is converted instead of the bound, for an index on that.
         /// </summary>
         private (SqlExpression Left, SqlExpression Right) Both(SqlExpression left, SqlExpression right)
-            => (Kind(left.TypeMapping), Kind(right.TypeMapping)) switch
+            => (Kind(left), Kind(right)) switch
             {
                 (false, true) when Mixed(left, right) => ReadsAColumn(right) ? (As(left, right), right) : (left, As(right, left)),
                 (true, false) when Mixed(left, right) => ReadsAColumn(left) ? (left, As(right, left)) : (As(left, right), right),
@@ -129,20 +148,33 @@ internal static class TimestampAtUtc
                 condition.ElseResult is null ? null : converted[^1]);
         }
 
-        /// <summary>The second arm of a set operation, projecting what the first declares.</summary>
-        private SelectExpression Projected(SelectExpression first, SelectExpression second)
+        /// <summary>
+        /// A value looked up in a subquery. The side that holds the bounds is converted, so a column on the other, or one
+        /// the subquery reads, keeps its index.
+        /// </summary>
+        private InExpression Membership(InExpression membership, SelectExpression rows)
         {
-            if (first.Projection.Count != second.Projection.Count) return second;
+            var projected = rows.Projection[0].Expression;
+            if (!Mixed(membership.Item, projected)) return membership;
+            return FromLibrary(membership.Item) || !ReadsAColumn(membership.Item)
+                       ? membership.Update(Converted(projected, membership.Item), rows, null, null)
+                       : membership.Update(membership.Item, Projected([membership.Item], rows), null, null);
+        }
 
-            var projections = second.Projection.Select((projection, index) => projection.Update(One(first.Projection[index].Expression, projection.Expression))).ToList();
-            if (projections.SequenceEqual(second.Projection)) return second;
+        /// <summary><paramref name="select"/>, projecting each value as the kind of timestamp <paramref name="targets"/> has in its place.</summary>
+        private SelectExpression Projected(IReadOnlyList<SqlExpression> targets, SelectExpression select)
+        {
+            if (targets.Count != select.Projection.Count) return select;
+
+            var projections = select.Projection.Select((projection, index) => projection.Update(Converted(targets[index], projection.Expression))).ToList();
+            if (projections.SequenceEqual(select.Projection)) return select;
 
             // SELECT DISTINCT orders by what it projects only.
-            var orderings = second.Orderings.Select(
-                ordering => second.Projection.Select((projection, index) => (projection, index)).FirstOrDefault(p => p.projection.Expression.Equals(ordering.Expression)) is { projection: not null, index: var at }
+            var orderings = select.Orderings.Select(
+                ordering => select.Projection.Select((projection, index) => (projection, index)).FirstOrDefault(p => p.projection.Expression.Equals(ordering.Expression)) is { projection: not null, index: var at }
                                 ? ordering.Update(projections[at].Expression)
                                 : ordering).ToList();
-            return second.Update(second.Tables, second.Predicate, second.GroupBy, second.Having, projections, orderings, second.Offset, second.Limit);
+            return select.Update(select.Tables, select.Predicate, select.GroupBy, select.Having, projections, orderings, select.Offset, select.Limit);
         }
 
         private UpdateExpression Setters(UpdateExpression update)
@@ -162,7 +194,7 @@ internal static class TimestampAtUtc
 
             var written = arguments[2];
             if (JsonDocumentCopy.WrittenTo(column, function) is { } property && Kind(property.GetRelationalTypeMapping()) == true
-             && written is SqlFunctionExpression { Name: "to_jsonb", Arguments: [var scalar] } json && Kind(scalar.TypeMapping) == false && FromLibrary(scalar))
+             && written is SqlFunctionExpression { Name: "to_jsonb", Arguments: [var scalar] } json && Kind(scalar) == false && FromLibrary(scalar))
                 written = json.Update(json.Instance, [AtUtc(scalar, property.GetRelationalTypeMapping(), sql)]);
 
             return function.Update(function.Instance, [Document(column, @base), arguments[1], written, .. arguments.Skip(3)]);
@@ -172,10 +204,10 @@ internal static class TimestampAtUtc
         private IEnumerable<SqlExpression> Like(SqlExpression target, IReadOnlyList<SqlExpression> values)
         {
             var any = FromLibrary(target) || values.Any(FromLibrary);
-            return values.Select(value => any ? Converted(target.TypeMapping, value) : value);
+            return values.Select(value => any ? Converted(target, value) : value);
         }
 
-        private SqlExpression One(SqlExpression target, SqlExpression value) => Mixed(target, value) ? Converted(target.TypeMapping, value) : value;
+        private SqlExpression One(SqlExpression target, SqlExpression value) => Mixed(target, value) ? Converted(target, value) : value;
 
         /// <summary><paramref name="item"/> as an element of <paramref name="array"/>.</summary>
         private SqlExpression Element(SqlExpression array, SqlExpression item)
@@ -191,8 +223,10 @@ internal static class TimestampAtUtc
         private RelationalTypeMapping? ElementOf(RelationalTypeMapping? array)
             => array?.StoreType is { } store && store.EndsWith("[]", StringComparison.Ordinal) ? typeMappingSource.FindMapping(typeof(DateTime), store[..^2]) : null;
 
+        private SqlExpression Converted(SqlExpression target, SqlExpression value) => Kind(target) is null ? value : Converted(target.TypeMapping, value);
+
         private SqlExpression Converted(RelationalTypeMapping? target, SqlExpression value)
-            => Kind(target) is { } wanted && Kind(value.TypeMapping) is { } held && held != wanted ? As(value, target!) : value;
+            => Kind(target) is { } wanted && Kind(value) is { } held && held != wanted ? As(value, target!) : value;
 
         private static bool Mixed(SqlExpression left, SqlExpression right) => FromLibrary(left) || FromLibrary(right);
 
@@ -201,19 +235,19 @@ internal static class TimestampAtUtc
         private SqlExpression As(SqlExpression value, RelationalTypeMapping target)
             => AtUtc(value, typeMappingSource.FindMapping(value.Type, target.StoreType) ?? target, sql);
 
-        private static bool FromLibrary(SqlExpression expression)
-        {
-            var finder = new OwnFinder();
-            finder.Visit(expression);
-            return finder.Found;
-        }
-
         private static bool ReadsAColumn(SqlExpression expression)
         {
             var finder = new ColumnFinder();
             finder.Visit(expression);
             return finder.Found;
         }
+    }
+
+    private static bool FromLibrary(Expression expression)
+    {
+        var finder = new OwnFinder();
+        finder.Visit(expression);
+        return finder.Found;
     }
 
     private sealed class ColumnFinder : ExpressionVisitor
