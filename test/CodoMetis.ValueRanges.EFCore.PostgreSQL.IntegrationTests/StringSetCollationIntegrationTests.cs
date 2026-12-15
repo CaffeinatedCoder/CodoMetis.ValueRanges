@@ -422,6 +422,9 @@ public sealed class StringSetCollationIntegrationTests
                 CREATE DOMAIN ci_text AS text COLLATE case_insensitive;
                 CREATE TABLE "Logins" ("Id" integer PRIMARY KEY, "Allowed" text[] NOT NULL, "Names" text[] NOT NULL,
                                        "Owner" ci_text NOT NULL, "OwnerC" ci_text COLLATE "C" NOT NULL, "NameC" ci_text COLLATE "C" NOT NULL);
+                CREATE TYPE mood AS ENUM ('alice', 'ALICE');
+                CREATE TABLE "Moods" ("Id" integer PRIMARY KEY, "Names" text[] NOT NULL, "Feeling" mood NOT NULL);
+                INSERT INTO "Moods" VALUES (1, ARRAY['alice'], 'ALICE'), (2, ARRAY['alice'], 'alice');
                 """);
             foreach (var (id, owner) in new[] { (1, "ALICE"), (2, "alice") })
                 seed.Logins.Add(new LoginGroup { Id = id, Allowed = allowed, Names = names, Owner = new(owner), OwnerC = new(owner), NameC = owner });
@@ -446,6 +449,10 @@ public sealed class StringSetCollationIntegrationTests
                                       "UseCollation(\"C\") on the domain, a StringSet<T> element");
             CollectionAssert.AreEqual(memory, await context.Logins.Where(l => l.Names.Contains(l.NameC)).OrderBy(l => l.Id).Select(l => l.Id).ToListAsync(),
                                       "UseCollation(\"C\") on the domain, a string");
+
+            // A string on an enum column the model declares: an enum has no collation, and it runs as memory answers.
+            CollectionAssert.AreEqual(memory, await context.Moods.Where(m => m.Names.Contains(m.Feeling)).OrderBy(m => m.Id).Select(m => m.Id).ToListAsync(),
+                                      "a string on a declared enum column");
         }
 
         await using (var reread = new LoginContext(connectionString))
@@ -489,9 +496,21 @@ public sealed class StringSetCollationIntegrationTests
         public string NameC { get; set; } = "";
     }
 
+    public sealed class MoodRow
+    {
+        public int Id { get; set; }
+
+        public StringSet Names { get; set; } = StringSet.Empty;
+
+        /// <summary>HasColumnType("mood"), an enum the model declares with HasPostgresEnum.</summary>
+        public string Feeling { get; set; } = "";
+    }
+
     private sealed class LoginContext(string connectionString) : DbContext
     {
         public DbSet<LoginGroup> Logins => Set<LoginGroup>();
+
+        public DbSet<MoodRow> Moods => Set<MoodRow>();
 
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) => CompositionDatabase.Configure(optionsBuilder, connectionString);
 
@@ -502,6 +521,8 @@ public sealed class StringSetCollationIntegrationTests
             logins.Property(l => l.Owner).HasConversion(l => l.Value, v => new Login(v)).HasColumnType("ci_text");
             logins.Property(l => l.OwnerC).HasConversion(l => l.Value, v => new Login(v)).HasColumnType("ci_text").UseCollation("C");
             logins.Property(l => l.NameC).HasColumnType("ci_text").UseCollation("C");
+            modelBuilder.HasPostgresEnum("mood", ["alice", "ALICE"]);
+            modelBuilder.Entity<MoodRow>().ToTable("Moods").Property(m => m.Feeling).HasColumnType("mood");
         }
     }
 
