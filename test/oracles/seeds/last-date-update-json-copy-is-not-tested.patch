@@ -3,13 +3,14 @@ Oracles: LastDateRefusalTests
 Fails: ExecuteUpdate_ThatCopiesAJsonPropertyPastTheLastDay_Fails_AndTheRowStillLoads: Doc.Day = other.Doc.Day: ran
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+index a1370df6..5157572f 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-@@ -152,7 +152,6 @@ internal static class LastDateUpdateRefusal
+@@ -166,7 +166,6 @@ internal static class LastDateUpdateRefusal
              {
                  SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var range] } function when Tested(range) is var tested && !ReferenceEquals(tested, range)
                      => function.Update(function.Instance, [tested]),
 -                JsonScalarExpression element when Copied(element) is { } tested => tested,
-                 _ => Part(base.VisitExtension(node))
+                 _ => Part(node, base.VisitExtension(node))
              };
  
