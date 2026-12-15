@@ -3,15 +3,15 @@ Oracles: TimestamptzOperandParityTests
 Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/New_York] lower ==: memory [1,2,3], the query [4]
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index a89253dd..547f63d6 100644
+index b3ee8468..89e2d341 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 @@ -41,7 +41,7 @@ internal static class TimestampAtUtc
  
      /// <summary><paramref name="statement"/> with every mixed pair EF Core built over a bound or an element converted in UTC.</summary>
      public static Expression Rewrite(Expression statement, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
--        => FromLibrary(statement) ? new Rewriter(sql, typeMappingSource).Visit(statement) : statement;
-+        => FromLibrary(statement) && sql is null ? new Rewriter(sql, typeMappingSource).Visit(statement) : statement;
+-        => FromLibrary(statement) ? new Rewriter(Kinds.In(statement), sql, typeMappingSource).Visit(statement) : statement;
++        => FromLibrary(statement) && sql is null ? new Rewriter(Kinds.In(statement), sql, typeMappingSource).Visit(statement) : statement;
  
      private static SqlExpression AtUtc(SqlExpression value, RelationalTypeMapping mapping, ISqlExpressionFactory sql)
          => new AtTimeZoneExpression(value, sql.ApplyDefaultTypeMapping(sql.Constant("UTC")), value.Type, mapping);
