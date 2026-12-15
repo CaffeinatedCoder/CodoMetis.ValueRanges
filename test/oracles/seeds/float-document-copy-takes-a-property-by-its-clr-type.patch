@@ -3,15 +3,15 @@ Oracles: FiniteFloatOperandParityTests
 Fails: ExecuteUpdate_ThatCopiesAFiniteDocumentOrPart_Runs_AndTheRowLoadsAsTheCopiedOne: Doc = other.Doc (refused, quoting R[1,2)); ExecuteUpdate_ThatCopiesADocumentOrPart_IsRefusedExactlyWhereTheSourceDoesNotLoad: every whole copy whose source loads
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
-index c70f4a01..660a8b47 100644
+index 1bba23e4..49202be9 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
-@@ -121,7 +121,7 @@ internal static class JsonDocumentCopy
-         && FiniteFloatSql.StoredType(mapping) is { } stored
-         && ((Nullable.GetUnderlyingType(property.ClrType) ?? property.ClrType) == stored || FiniteFloatSql.PassesThrough(mapping.Converter, stored))
-             ? stored
--            : null;
-+            : Internal.RangeTypeRegistry.TryGetByClrType(property.ClrType, out _, out _) ? property.ClrType : null;
+@@ -125,7 +125,7 @@ internal static class JsonDocumentCopy
+         var own  = Internal.RangeTypeRegistry.TryGetByClrType(type, out var ranges, out var isSet) ? (isSet ? ranges.RangeSetTypeMapping : ranges.RangeTypeMapping)
+                  : Internal.SetTypeRegistry.TryGetByClrType(type, out var sets) ? sets.SetTypeMapping
+                  : null;
+-        if (own is not null) return own.GetType() == mapping.GetType() ? type : null;
++        if (own is not null) return type;
  
-     /// <summary>A key in a JSON path, quoted, inside a SQL string literal.</summary>
-     private static string Quoted(string key) => "\"" + key.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("'", "''") + "\"";
+         return FiniteFloatSql.StoredType(mapping) is { } stored && FiniteFloatSql.PassesThrough(mapping.Converter, stored) ? stored : null;
+     }
