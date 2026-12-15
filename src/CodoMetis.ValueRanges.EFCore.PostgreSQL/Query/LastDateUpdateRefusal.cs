@@ -216,9 +216,10 @@ internal static class LastDateUpdateRefusal
         ColumnExpression target, IReadOnlyList<string> keys, SqlExpression value, IReadOnlyList<IReadOnlyList<string>>? overwritten = null, SqlExpression? into = null)
         => JsonDocumentCopy.Refused(
             target, keys, value,
-            Pattern,
+            (type, _) => Pattern(type) is { } pattern ? (_, text) => JsonDocumentCopy.Matches(text, pattern) : null,
             Refusal,
             message => new SqlUnaryExpression(ExpressionType.Convert, message, typeof(DateRange), new StringTypeMapping("daterange", null)),
+            "vrd",
             overwritten,
             into);
 
