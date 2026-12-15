@@ -1,5 +1,6 @@
 using CodoMetis.ValueRanges;
 using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
+using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.NodaTime.Internal;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using NodaTime;
@@ -242,6 +243,24 @@ public static class NpgsqlValueRangesNodaTimeDbContextOptionsBuilderExtensions
             SetTypeRegistry.RegisterFamily(family, factory);
 
         SetTypeRegistry.RegisterRangeBridgeExtensions(typeof(NodaTimeValueSetRangeExtensions));
+
+        // A part read at a stored infinity answers as memory does (#940): the extremes Npgsql stores as infinities, and the
+        // finite value each stands for, where PostgreSQL reaches it (the first values, -9998, are below its 4713 BC) ...
+        StoredInfinity.Register(typeof(LocalDate), "date",
+            new StoredInfinity.Extreme(LocalDate.MinIsoValue, null, Exact: false),
+            new StoredInfinity.Extreme(LocalDate.MaxIsoValue, "9999-12-31", Exact: true));
+        StoredInfinity.Register(typeof(LocalDateTime), "timestamp without time zone",
+            new StoredInfinity.Extreme(LocalDateTime.MinIsoValue, null, Exact: false),
+            new StoredInfinity.Extreme(LocalDateTime.MaxIsoValue, "9999-12-31 23:59:59.999999", Exact: false));
+        StoredInfinity.Register(typeof(Instant), "timestamp with time zone",
+            new StoredInfinity.Extreme(Instant.MinValue, null, Exact: false),
+            new StoredInfinity.Extreme(Instant.MaxValue, "9999-12-31 23:59:59.999999+00", Exact: false));
+
+        // ... and an answer as a constant at the store's resolution: LocalDateTime.MaxIsoValue's TimeOfDay is
+        // 23:59:59.999999999, which a time literal would round to 24:00.
+        StoredInfinityPartRewriter.RegisterStoreValue<LocalTime>(NodaStoreTemporal.Truncate);
+        StoredInfinityPartRewriter.RegisterStoreValue<LocalDateTime>(NodaStoreTemporal.Truncate);
+        StoredInfinityPartRewriter.RegisterStoreValue<Instant>(NodaStoreTemporal.Truncate);
 
         return optionsBuilder.UseNodaTime().UseValueRanges();
     }

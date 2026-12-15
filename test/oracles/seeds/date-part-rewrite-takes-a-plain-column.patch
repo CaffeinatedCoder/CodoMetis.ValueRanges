@@ -1,0 +1,19 @@
+Seed: the rewrite takes a plain temporal column for a place, and changes the SQL Npgsql writes for its parts
+Oracles: DatePartExtremeParityTests
+Fails: every control question over a plain column: the control's SQL differs from Npgsql's own
+History: #940, the review of PR #996's mutation
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartRewriter.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartRewriter.cs
+index 4538351f..1f8a2922 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartRewriter.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartRewriter.cs
+@@ -289,7 +289,8 @@ internal sealed class StoredInfinityPartRewriter : ExpressionVisitor
+ 
+     /// <summary>Whether <paramref name="value"/> is a value taken from one of the places.</summary>
+     private static bool IsPlace(Expression value)
+-        => value.Type.IsValueType && Nullable.GetUnderlyingType(value.Type) is null
++        => value is MemberExpression { Expression: ParameterExpression } && StoredInfinity.For(value.Type) is not null
++        || value.Type.IsValueType && Nullable.GetUnderlyingType(value.Type) is null
+         && Unwrapped(value) is MethodCallExpression { Method: var method } call
+         && (method.DeclaringType == typeof(RangeExtensions)
+                && method.Name is nameof(RangeExtensions.LowerBound) or nameof(RangeExtensions.UpperBound) or nameof(RangeExtensions.Clamp)

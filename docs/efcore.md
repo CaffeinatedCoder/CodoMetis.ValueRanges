@@ -1244,13 +1244,28 @@ Good to know:
   `b.Stay.Values().Any(d => d.DayOfWeek == DayOfWeek.Saturday)`, `Values(7).All(…)` or `Values().Count(…)`
   on a discrete range column and PostgreSQL walks the range with `generate_series`. The rules for a
   set's elements hold here too. A date range lists its first and last date as Npgsql stores them, so
-  `DateOnly.MinValue` is `-infinity` and `DateOnly.MaxValue` is `infinity`. `==` against a date gives the
-  same answer as memory. `Day`, `Month`, `DayOfWeek` and `DayOfYear` read nothing from `-infinity` and
-  `infinity`, so `Count(d => d.Month == 12)` over a range ending on `DateOnly.MaxValue` counts one fewer
-  in the database. `Year` of either makes the query fail (`PostgresException`, `22003`).
+  `DateOnly.MinValue` is `-infinity` and `DateOnly.MaxValue` is `infinity`. A question about them still
+  gives memory's answer: `Count(d => d.Month == 12)` over a range ending on `DateOnly.MaxValue` counts
+  the last day, and `Count(d => d.Year == 9999)` counts every day (see the next point).
   An unbounded range or a step of zero or less fails the query
   (`PostgresException`), where memory throws. Over a range your code passes in, EF Core lists the values
   in memory before the query and sends them as an array.
+- **A part of a date or time read from a range or a set gives memory's answer, at the extremes too.**
+  Npgsql stores the first and last values of `DateOnly`, `DateTime`, `DateTimeOffset`, `LocalDate`,
+  `LocalDateTime` and `Instant` as `-infinity` and `infinity`, and PostgreSQL reads no year or month
+  from those. So where a query reads a part such as `Year`, `Month`, `Day`, `DayOfWeek`, `DayNumber`,
+  `TimeOfDay` or `Date`, or adds to the value with `AddDays` or `AddHours`, from `LowerBound()`,
+  `UpperBound()` or `Clamp` of a range, from a bound of a range set, or from an element of a set or of
+  `Values()`, the plugin answers it as memory does: `r.Stay.UpperBound()!.Value.Month` of a range ending
+  on `DateOnly.MaxValue` is 12. A plain date column is Npgsql's, and still reads nothing from an
+  infinity. A step past the first or last value, such as `DateOnly.MaxValue.AddDays(1)`, which throws
+  in memory, gives that value in the database, and a step after it goes on from there:
+  `AddDays(n).Day` is 31 for any `n` past the end. The same holds with
+  `Npgsql.DisableDateTimeInfinityConversions` set. A time finer than a microsecond, such as the
+  `TimeOfDay` of `DateTime.MaxValue`, is read to the microsecond, as every stored time is. The rewritten
+  part costs time on a scan: over 200,000 date ranges on PostgreSQL 16, `UpperBound()!.Value.Month == 12`
+  took 21 ms where it took 15 ms before, and `UpperBound()!.Value.AddDays(n) > day` 30 ms where it took
+  10 ms.
 - **A question about a range's pieces runs in the database.** Write
   `b.Opening.Split(TimeSpan.FromMinutes(30)).Count(slot => slot.Overlaps(lunch))`, `Split(7).Any(…)` or
   `Split(1m).All(…)` on a range column and PostgreSQL cuts the range with `generate_series`. Each piece
