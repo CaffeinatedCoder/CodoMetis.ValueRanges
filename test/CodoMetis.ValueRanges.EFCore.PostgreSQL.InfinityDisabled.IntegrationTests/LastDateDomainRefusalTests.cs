@@ -47,8 +47,16 @@ public sealed class LastDateDomainRefusalTests
                 StringAssert.Contains(error.MessageText, "cannot reach past the last day", what);
             }
 
-            await Refused(() => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Win, LastDay)), "Win = @lastDay, in a domain over daterange");
-            await Refused(() => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Qualified, LastDay)), "Qualified = @lastDay, pg_catalog.daterange");
+            // A value passed in is read before the statement runs, as SaveChanges reads it, whatever the column's type is
+            // called (#910); a value the statement copies is refused by the server.
+            async Task RefusedBefore(Func<Task> statement, string what)
+            {
+                var error = await Assert.ThrowsAsync<InvalidOperationException>(statement, what);
+                StringAssert.Contains(error.Message, "ends inclusively on the last date", what);
+            }
+
+            await RefusedBefore(() => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Win, LastDay)), "Win = @lastDay, in a domain over daterange");
+            await RefusedBefore(() => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Qualified, LastDay)), "Qualified = @lastDay, pg_catalog.daterange");
 
 #pragma warning disable EF1002 // Literals, never input.
             await context.Database.ExecuteSqlRawAsync(
