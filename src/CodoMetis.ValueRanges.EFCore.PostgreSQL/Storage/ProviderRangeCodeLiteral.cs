@@ -16,7 +16,7 @@ internal static class ProviderRangeCodeLiteral
         where T : struct
     {
         if (range.IsEmpty)
-            return Expression.Property(null, typeof(NpgsqlRange<T>).GetProperty(nameof(NpgsqlRange<>.Empty), typeof(NpgsqlRange<T>))!);
+            return Expression.Field(null, typeof(NpgsqlRange<T>).GetField("Empty")!);
 
         // An infinite bound holds no value: its slot is the default, as the constructor takes it.
         var constructor = typeof(NpgsqlRange<T>).GetConstructor([typeof(T), typeof(bool), typeof(bool), typeof(T), typeof(bool), typeof(bool)])!;
