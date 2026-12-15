@@ -170,7 +170,7 @@ internal static class ConvertedElement
     }
 
     /// <summary>Whether the library itself made <paramref name="mapping"/>: its converter writes what a range or set stores.</summary>
-    private static bool IsOwn(RelationalTypeMapping mapping)
+    internal static bool IsOwn(RelationalTypeMapping mapping)
         => mapping.GetType().Assembly.GetName().Name?.StartsWith("CodoMetis.ValueRanges.", StringComparison.Ordinal) == true
         && !FiniteFloatSql.IsComposed(mapping.Converter);
 
