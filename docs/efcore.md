@@ -262,7 +262,8 @@ column:
   session's time zone is. `Clamp` is the exception: it
   [runs in memory](#what-runs-where) for such a column. Two plain columns, one with a time zone and one
   without, are Npgsql's own, which refuses most such comparisons (`NotSupportedException`). It also refuses
-  one you compute from a bound, such as `r.Wall.LowerBound()!.Value.AddHours(1) == r.CreatedAt`.
+  one you compute from a bound, such as `r.Wall.LowerBound()!.Value.AddHours(1) == r.CreatedAt`. A column
+  declared as a domain over `timestamptz` is still compared in the session's time zone.
 - **`DateTime.MaxValue` becomes `infinity`.** By default Npgsql maps `DateTime.MinValue` and
   `MaxValue` to PostgreSQL's `-infinity` and `infinity`. So a *finite* bound of `DateTime.MaxValue`
   becomes an explicit `infinity` bound in the database. That is still different from an

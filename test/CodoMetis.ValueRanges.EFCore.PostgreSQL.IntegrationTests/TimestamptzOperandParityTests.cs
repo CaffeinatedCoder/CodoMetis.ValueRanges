@@ -49,6 +49,14 @@ public sealed class TimestamptzOperandParityTests
         ("condition over both", r => (r.Id > 0 ? r.Wall.LowerBound()!.Value : r.Utc) == r.Ts),
         ("condition over both, value first", r => (r.Id < 0 ? r.Wall.LowerBound()!.Value : r.Utc) == r.Ts),
         ("in a list with the bound", r => new[] { r.Utc, r.Utc.AddHours(3) }.Contains(r.Wall.LowerBound()!.Value)),
+        ("in a list, value first, through Any", r => new[] { r.Utc, r.Wall.LowerBound()!.Value }.Any(v => v == r.Wall.LowerBound())),
+        ("in a list, bound first, through Any", r => new[] { r.Wall.LowerBound()!.Value, r.Utc.AddHours(3) }.Any(v => v == r.Utc)),
+        ("distinct values of a list", r => new[] { r.Utc, r.Wall.LowerBound()!.Value }.Distinct().Count() == 1),
+        ("set Contains over a list of both", r => new[] { r.Utc.AddDays(-400), r.Wall.LowerBound()!.Value }.Any(v => r.Walls.Contains(v))),
+        ("array column Contains a bound", r => r.Utcs.Contains(r.Wall.LowerBound()!.Value)),
+        ("array column Contains an element", r => r.Walls.Values.Any(v => r.Utcs.Contains(v))),
+        ("position of a bound in an array column", r => Array.IndexOf(r.Utcs, r.Wall.LowerBound()!.Value) == 0),
+        ("JSON property == bound", r => r.Doc.At == r.Wall.LowerBound()),
         ("pieces of Split", r => r.Slot.Split(TimeSpan.FromMinutes(30)).Count(s => s.LowerBound()!.Value <= r.Utc) == 1),
         ("ranges of a set", r => r.Shifts.Any(s => s.Contains(r.Utc))),
         ("control: timestamp column", r => r.Walls.Contains(r.Ts) && r.Wall.LowerBound() == r.Ts)
@@ -85,6 +93,72 @@ public sealed class TimestamptzOperandParityTests
         Assert.IsEmpty(differences, string.Join(Environment.NewLine, differences));
     }
 
+    /// <summary>Questions over more than one row, whose memory is the same LINQ over the loaded rows.</summary>
+    private static IEnumerable<(string Name, Func<IQueryable<ClockRow>, IQueryable<int>> Ids)> Queries() =>
+    [
+        ("value in bounds", q => q.Where(r => q.Select(x => x.Wall.LowerBound()!.Value).Contains(r.Utc)).Select(r => r.Id)),
+        ("bound in values", q => q.Where(r => q.Select(x => x.Utc).Contains(r.Wall.LowerBound()!.Value)).Select(r => r.Id)),
+        ("value not in bounds", q => q.Where(r => !q.Where(x => x.Id < 3).Select(x => x.Wall.LowerBound()!.Value).Contains(r.Utc)).Select(r => r.Id)),
+        ("value in distinct bounds", q => q.Where(r => q.Select(x => x.Wall.LowerBound()!.Value).Distinct().Contains(r.Utc)).Select(r => r.Id)),
+        ("bound in Concat, value first", q => q.Where(r => q.Where(x => x.Id == 4).Select(x => x.Utc).Concat(q.Select(x => x.Wall.LowerBound()!.Value)).Contains(r.Utc)).Select(r => r.Id)),
+        ("bound in Concat, bound first", q => q.Where(r => q.Where(x => x.Id == 4).Select(x => x.Wall.LowerBound()!.Value).Concat(q.Select(x => x.Utc)).Contains(r.Utc)).Select(r => r.Id)),
+        ("count of Union", q => q.Where(r => q.Select(x => x.Utc).Union(q.Select(x => x.Wall.LowerBound()!.Value)).Count() == r.Id).Select(r => r.Id)),
+        ("count of Union, bound first", q => q.Where(r => q.Select(x => x.Wall.LowerBound()!.Value).Union(q.Select(x => x.Utc)).Count() == r.Id).Select(r => r.Id)),
+        ("count of Intersect", q => q.Where(r => q.Select(x => x.Utc).Intersect(q.Select(x => x.Wall.LowerBound()!.Value)).Count() == r.Id).Select(r => r.Id)),
+        ("count of Except", q => q.Where(r => q.Select(x => x.Wall.LowerBound()!.Value).Except(q.Select(x => x.Utc)).Count() == r.Id).Select(r => r.Id))
+    ];
+
+    [TestMethod]
+    public async Task ATimestamptzValue_MeetsBoundsOfOtherRows_InUtc_InEverySession()
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await CompositionDatabase.Create("timestamptz_rows");
+        await using (var seed = new ClockContext(connectionString))
+        {
+            await seed.Database.EnsureCreatedAsync();
+            seed.Rows.AddRange(Rows());
+            await seed.SaveChangesAsync();
+        }
+
+        var differences = new List<string>();
+        foreach (var zone in Zones)
+        {
+            await using var context = new ClockContext(In(connectionString, zone));
+            var rows = await context.Rows.AsNoTracking().ToListAsync();
+            foreach (var (name, ids) in Queries())
+            {
+                var expected = string.Join(",", ids(rows.AsQueryable()).Order());
+                string answered;
+                try { answered = string.Join(",", (await ids(context.Rows).ToListAsync()).Order()); }
+                catch (Exception error) { answered = $"{error.GetBaseException().GetType().Name} {error.GetBaseException().Message.Split('\n')[0]}"; }
+                if (answered != expected) differences.Add($"[{zone}] {name}: memory [{expected}], the query [{answered}]");
+            }
+
+            // Memory cannot run a row comparison; in UTC it is the comparison of its first members.
+            var ordered = string.Join(",", rows.Where(r => r.Wall.LowerBound()!.Value <= r.Utc).Select(r => r.Id).Order());
+            var compared = string.Join(",", (await context.Rows.Where(r => EF.Functions.LessThanOrEqual(ValueTuple.Create(r.Wall.LowerBound()!.Value, 1), ValueTuple.Create(r.Utc, 1))).Select(r => r.Id).ToListAsync()).Order());
+            if (compared != ordered) differences.Add($"[{zone}] row value: memory [{ordered}], the query [{compared}]");
+
+            await using var transaction = await context.Database.BeginTransactionAsync();
+            await context.Rows.Where(r => context.Rows.Where(x => x.Id < 4).Select(x => x.Wall.LowerBound()!.Value).Contains(r.Utc)).ExecuteDeleteAsync();
+            var left = string.Join(",", (await context.Rows.Select(r => r.Id).ToListAsync()).Order());
+            if (left != "4,5,6") differences.Add($"[{zone}] ExecuteDelete left [{left}], memory [4,5,6]");
+            await transaction.RollbackAsync();
+        }
+
+        Assert.IsEmpty(differences, string.Join(Environment.NewLine, differences));
+    }
+
+    [TestMethod]
+    public async Task ABoundComparedWithTheCurrentTime_KeepsAnIndexOnTheBound()
+    {
+        ContainerLifecycle.RequireServer();
+        await using var context = new ClockContext(await CompositionDatabase.Create("timestamptz_index"));
+        await context.Database.EnsureCreatedAsync();
+        var sql = context.Rows.Where(r => r.Wall.UpperBound() < DateTime.UtcNow).Select(r => r.Id).ToQueryString();
+        StringAssert.Contains(sql, "upper(r.\"Wall\") < now() AT TIME ZONE 'UTC'");
+    }
+
     [TestMethod]
     public async Task ExecuteUpdate_StoresTheUtcClockTime_InEverySession()
     {
@@ -106,7 +180,12 @@ public sealed class TimestamptzOperandParityTests
             await context.Rows.Where(r => r.Id < 4).ExecuteUpdateAsync(s => s
                 .SetProperty(r => r.Walls, r => r.Walls.Add(r.Utc))
                 .SetProperty(r => r.Open, r => DateTimeRange.CreateUnboundedEnd(r.Utc, true))
+                .SetProperty(r => r.Utcs, r => new[] { r.Wall.LowerBound()!.Value })
+                .SetProperty(r => r.Doc.At, r => r.Wall.LowerBound()!.Value)
+                .SetProperty(r => r.Doc.Maybe, r => r.Id > 1 ? r.Wall.LowerBound() : r.Utc)
                 .SetProperty(r => r.Moved, r => r.Wall.LowerBound()!.Value));
+            var same = await context.Rows.CountAsync(r => r.Id < 4 && r.Doc.At == r.Wall.LowerBound() && r.Doc.At == r.Utc && r.Doc.Maybe == r.Utc);
+            if (same != 3) differences.Add($"[{zone}] the JSON property equals its bound and the column in {same} of 3 rows");
             var after = await context.Rows.AsNoTracking().OrderBy(r => r.Id).ToListAsync();
             await transaction.RollbackAsync();
 
@@ -114,6 +193,8 @@ public sealed class TimestamptzOperandParityTests
             {
                 if (row.Walls != old.Walls.Add(old.Utc)) differences.Add($"[{zone}] row {row.Id}: Walls holds {row.Walls}, memory {old.Walls.Add(old.Utc)}");
                 if (row.Open != DateTimeRange.CreateUnboundedEnd(old.Utc, true)) differences.Add($"[{zone}] row {row.Id}: Open holds {row.Open}");
+                if (!row.Utcs.SequenceEqual([old.Wall.LowerBound()!.Value])) differences.Add($"[{zone}] row {row.Id}: Utcs holds {string.Join(" ", row.Utcs)}");
+                if (row.Doc.At != old.Wall.LowerBound() || row.Doc.Maybe != old.Utc) differences.Add($"[{zone}] row {row.Id}: Doc holds {row.Doc.At:O}, {row.Doc.Maybe:O}");
                 if (row.Moved != old.Wall.LowerBound()) differences.Add($"[{zone}] row {row.Id}: Moved holds {row.Moved:O}, the bound is {old.Wall.LowerBound():O}");
             }
         }
@@ -143,7 +224,7 @@ public sealed class TimestamptzOperandParityTests
             Moment = new DateTimeOffset(utc, TimeSpan.Zero), Ts = clock, Wall = DateTimeRange.CreateFinite(clock, clock.AddHours(1), true, false),
             Slot = DateTimeRange.CreateFinite(clock, clock.AddHours(1), true, false),
             Shifts = DateTimeRangeSet.From([DateTimeRange.CreateFinite(clock, clock.AddHours(1), true, false)]),
-            Stamps = DateTimeSet<AuditStamp>.From([Stamp(clock)]), Stamp = Stamp(utc)
+            Stamps = DateTimeSet<AuditStamp>.From([Stamp(clock)]), Stamp = Stamp(utc), Utcs = [Utc(utc)], Doc = new ClockDocument { At = Utc(utc) }
         };
 
         return
@@ -179,6 +260,8 @@ public sealed class TimestamptzOperandParityTests
 
         public DateTime? MaybeUtc { get; set; }
         public DateTime Moved { get; set; }
+        public DateTime[] Utcs { get; set; } = [];
+        public ClockDocument Doc { get; set; } = new();
         public DateTimeOffset Moment { get; set; }
 
         /// <summary>A wrapper whose converter stores a UTC <see cref="DateTime"/>.</summary>
@@ -186,6 +269,12 @@ public sealed class TimestamptzOperandParityTests
 
         /// <summary><c>timestamp without time zone</c>.</summary>
         public DateTime Ts { get; set; }
+    }
+
+    public sealed class ClockDocument
+    {
+        public DateTime At { get; set; } = new(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        public DateTime? Maybe { get; set; }
     }
 
     private sealed class ClockContext(string connectionString) : DbContext
@@ -200,6 +289,7 @@ public sealed class TimestamptzOperandParityTests
             var rows = modelBuilder.Entity<ClockRow>();
             rows.Property(r => r.Id).ValueGeneratedNever();
             rows.Property(r => r.Ts).HasColumnType("timestamp without time zone");
+            rows.ComplexProperty(r => r.Doc, doc => doc.ToJson());
             rows.Property(r => r.Stamp).HasConversion(
                 v => DateTime.SpecifyKind(DateTime.Parse(v.ToString("O", null), System.Globalization.CultureInfo.InvariantCulture), DateTimeKind.Utc),
                 v => Stamp(DateTime.SpecifyKind(v, DateTimeKind.Unspecified)));
