@@ -148,5 +148,31 @@
       "StringSetCollationTests",
       "StringSetCollationIntegrationTests"
     ]
+  },
+  {
+    "id": "M32-computed-past-the-last-day-fails-with-the-conversions-on",
+    "source": "docs/migration.md#end-date-ranges-a-statement-computes-before-the-last-day",
+    "quote": "`ExecuteUpdate` now fails (`PostgresException`, `22P02`) when it would store such a `DateRange`, `LocalDateRange` or range set, in a column or in a property inside a JSON column, and the row stays as it was.",
+    "claim": "With Npgsql's infinity conversions on, ExecuteUpdate of a DateRange, LocalDateRange or range set the statement computes past the last day fails with 22P02 in a column and a JSON property, the row unchanged; an exclusive end on a computed 9999-12-31 and the last day passed as a value are written and load.",
+    "oracle": "claim",
+    "surfaces": [
+      "DateRange.CreateFinite"
+    ],
+    "heldBy": [
+      "LastDateComputedInSqlTests"
+    ]
+  },
+  {
+    "id": "M32-stored-computed-past-the-last-day-rewritten-by-the-guide",
+    "source": "docs/migration.md#end-date-ranges-a-statement-computes-before-the-last-day",
+    "quote": "A row already stored that way doesn't load. This statement gives it what memory had: it keeps what lies before the last day, ends a range that holds the last day at `infinity`, as the library stores the last day, and drops what lies after it:",
+    "claim": "With the conversions on, daterange, datemultirange and JSON document values stored as [x,10000-01-01) or [10000-01-01,) (also in a set ending [infinity,infinity]) do not load; the guide's three UPDATE statements, read from the page, touch exactly those rows, a second run touches nothing, and every row then loads with what memory has ([x,9999-12-31] via [x,infinity], or empty); rows that load ([x,infinity], [infinity,), the library's inclusive text) are left as they were, their documents byte for byte.",
+    "oracle": "claim",
+    "surfaces": [
+      "DateRange.CreateUnboundedEnd"
+    ],
+    "heldBy": [
+      "LastDateComputedInSqlTests"
+    ]
   }
 ]

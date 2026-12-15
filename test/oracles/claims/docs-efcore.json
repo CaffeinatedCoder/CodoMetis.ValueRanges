@@ -1889,6 +1889,35 @@
     ]
   },
   {
+    "id": "E99-last-day-computed-in-sql-fails-with-the-conversions-on",
+    "source": "docs/efcore.md#store-timestamp-ranges",
+    "quote": "If the range ends on that day or starts after it, the statement fails (`PostgresException`, `22P02`), the message says the range would store `[2026-01-01,10000-01-01)`, and the row stays as it was.",
+    "claim": "With Npgsql's infinity conversions on, ExecuteUpdate of a DateRange, LocalDateRange, DateRangeSet or LocalDateRangeSet computed in SQL from a date the statement computes as 9999-12-31 (r.Last.AddDays(1)) or from a date column stored as '9999-12-31', ending on it inclusively or starting after it, into a column, a range set column (also one whose last range is [infinity,infinity]) or a property of a JSON column, fails with PostgresException 22P02 'cannot reach past the last day … would store …', and the row is unchanged and loads; a JSON document holding such a range is not copied whole.",
+    "oracle": "claim",
+    "surfaces": [
+      "DateRange.CreateFinite",
+      "LocalDateRange.CreateFinite",
+      "DateRange.CreateUnboundedEnd"
+    ],
+    "heldBy": [
+      "LastDateComputedInSqlTests"
+    ]
+  },
+  {
+    "id": "E99-last-day-computed-in-sql-what-loads-is-written",
+    "source": "docs/efcore.md#store-timestamp-ranges",
+    "quote": "A range that ends earlier, a range with an open end and a range that ends at `infinity` are written as before.",
+    "claim": "With Npgsql's infinity conversions on, ExecuteUpdate writes and loads equal to memory: an exclusive end on a computed 9999-12-31, an open end starting on it, the last day sent as infinity (inclusive end, open end from it, a range set holding [9999-12-31,9999-12-31]), unions with columns holding them, copies of them into another row and a whole JSON document copied, and YearMonthSet.ToRangeSet() over 9999-12.",
+    "oracle": "claim",
+    "surfaces": [
+      "DateRange.CreateFinite",
+      "DateRange.CreateUnboundedEnd"
+    ],
+    "heldBy": [
+      "LastDateComputedInSqlTests"
+    ]
+  },
+  {
     "id": "E99-last-day-json-copy-is-tested-in-execute-update",
     "source": "docs/efcore.md#store-timestamp-ranges",
     "quote": "A range copied from one property inside a JSON column into another is tested the same way, and so is one inside a document, a complex property or a collection that a setter copies whole.",
