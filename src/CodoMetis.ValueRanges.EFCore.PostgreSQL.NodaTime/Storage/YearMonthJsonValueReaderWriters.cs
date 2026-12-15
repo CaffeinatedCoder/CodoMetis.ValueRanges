@@ -4,12 +4,17 @@ using System.Reflection;
 using System.Text.Json;
 using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
 using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.NodaTime.Internal;
+using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Storage;
+using Microsoft.EntityFrameworkCore.Storage.Internal;
 using Microsoft.EntityFrameworkCore.Storage.Json;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using NodaTime;
+using NpgsqlTypes;
 
 namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.NodaTime.Storage;
 
-// EF1001: the core plugin's `EntityFrameworkCore.*.Internal` namespace, which this satellite builds on by design.
+// EF1001: the core plugin's `EntityFrameworkCore.*.Internal` namespace, which this satellite builds on by design,
+// and EF Core's own IJsonConvertedValueReaderWriter, which it asks a mapping's reader/writer for.
 #pragma warning disable EF1001
 
 // The YearMonth types are stored month-aligned (daterange, datemultirange, date[]), so inside an
@@ -24,7 +29,7 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.NodaTime.Storage;
 /// Reads and writes a <see cref="YearMonthRange"/> inside an EF Core JSON column as the
 /// month-aligned <c>daterange</c> literal its column mapping stores, e.g. <c>[2026-01-01,2026-07-01)</c>.
 /// </summary>
-public sealed class YearMonthRangeJsonValueReaderWriter : JsonValueReaderWriter<YearMonthRange>
+public sealed class YearMonthRangeJsonValueReaderWriter : JsonValueReaderWriter<YearMonthRange>, IJsonConvertedValueReaderWriter
 {
     private static readonly PropertyInfo InstanceProperty =
         typeof(YearMonthRangeJsonValueReaderWriter).GetProperty(nameof(Instance))!;
@@ -38,7 +43,7 @@ public sealed class YearMonthRangeJsonValueReaderWriter : JsonValueReaderWriter<
 
     /// <inheritdoc />
     public override YearMonthRange FromJsonTyped(ref Utf8JsonReaderManager manager, object? existingObject = null)
-        => StoreText<LocalDateRange>.ParseDocument(manager.CurrentReader.GetString()!).ToYearMonthRange();
+        => StoreText<LocalDateRange>.ParseDocument(DocumentText.Read<YearMonthRange>(ref manager)).ToYearMonthRange();
 
     /// <inheritdoc />
     public override void ToJsonTyped(Utf8JsonWriter writer, YearMonthRange value)
@@ -46,13 +51,22 @@ public sealed class YearMonthRangeJsonValueReaderWriter : JsonValueReaderWriter<
 
     /// <inheritdoc />
     public override Expression ConstructorExpression => Expression.Property(null, InstanceProperty);
+
+    // What EF Core composes a consumer's converter over (#892, ProviderLiteralJsonValueReaderWriter).
+    private static readonly ValueConverter<YearMonthRange, NpgsqlRange<LocalDate>> ProviderConverter =
+        new(model => YearMonthRangeConversion.ToProvider(model), provider => YearMonthRangeConversion.FromProvider(provider));
+
+    ValueConverter IJsonConvertedValueReaderWriter.Converter => ProviderConverter;
+
+    JsonValueReaderWriter ICompositeJsonValueReaderWriter.InnerReaderWriter
+        => new ProviderLiteralJsonValueReaderWriter<YearMonthRange, NpgsqlRange<LocalDate>>(this, ProviderConverter);
 }
 
 /// <summary>
 /// Reads and writes a <see cref="YearMonthRangeSet"/> inside an
 /// EF Core JSON column as the month-aligned <c>datemultirange</c> literal its column mapping stores.
 /// </summary>
-public sealed class YearMonthRangeSetJsonValueReaderWriter : JsonValueReaderWriter<YearMonthRangeSet>
+public sealed class YearMonthRangeSetJsonValueReaderWriter : JsonValueReaderWriter<YearMonthRangeSet>, IJsonConvertedValueReaderWriter
 {
     private static readonly PropertyInfo InstanceProperty =
         typeof(YearMonthRangeSetJsonValueReaderWriter).GetProperty(nameof(Instance))!;
@@ -67,7 +81,7 @@ public sealed class YearMonthRangeSetJsonValueReaderWriter : JsonValueReaderWrit
     /// <inheritdoc />
     public override YearMonthRangeSet FromJsonTyped(ref Utf8JsonReaderManager manager, object? existingObject = null)
         => YearMonthRangeSet.From(
-               StoreText<LocalDateRangeSet>.ParseDocument(manager.CurrentReader.GetString()!)
+               StoreText<LocalDateRangeSet>.ParseDocument(DocumentText.Read<YearMonthRangeSet>(ref manager))
                                                   .Select(range => range.ToYearMonthRange()));
 
     /// <inheritdoc />
@@ -76,13 +90,22 @@ public sealed class YearMonthRangeSetJsonValueReaderWriter : JsonValueReaderWrit
 
     /// <inheritdoc />
     public override Expression ConstructorExpression => Expression.Property(null, InstanceProperty);
+
+    // What EF Core composes a consumer's converter over (#892, ProviderLiteralJsonValueReaderWriter).
+    private static readonly ValueConverter<YearMonthRangeSet, NpgsqlRange<LocalDate>[]> ProviderConverter =
+        new(model => YearMonthRangeConversion.ToProvider(model), provider => YearMonthRangeConversion.SetFromProvider(provider));
+
+    ValueConverter IJsonConvertedValueReaderWriter.Converter => ProviderConverter;
+
+    JsonValueReaderWriter ICompositeJsonValueReaderWriter.InnerReaderWriter
+        => new ProviderLiteralJsonValueReaderWriter<YearMonthRangeSet, NpgsqlRange<LocalDate>[]>(this, ProviderConverter);
 }
 
 /// <summary>
 /// Reads and writes a <see cref="YearMonthSet"/> inside an EF Core JSON column as the
 /// first-of-month <c>date[]</c> literal its column mapping stores, e.g. <c>{2026-01-01,2026-06-01}</c>.
 /// </summary>
-public sealed class YearMonthSetJsonValueReaderWriter : JsonValueReaderWriter<YearMonthSet>
+public sealed class YearMonthSetJsonValueReaderWriter : JsonValueReaderWriter<YearMonthSet>, IJsonConvertedValueReaderWriter
 {
     private static readonly PropertyInfo InstanceProperty =
         typeof(YearMonthSetJsonValueReaderWriter).GetProperty(nameof(Instance))!;
@@ -97,7 +120,7 @@ public sealed class YearMonthSetJsonValueReaderWriter : JsonValueReaderWriter<Ye
     /// <inheritdoc />
     public override YearMonthSet FromJsonTyped(ref Utf8JsonReaderManager manager, object? existingObject = null)
         => YearMonthSet.From(
-               StoreText<LocalDateSet>.ParseDocument(manager.CurrentReader.GetString()!)
+               StoreText<LocalDateSet>.ParseDocument(DocumentText.Read<YearMonthSet>(ref manager))
                            .Values.Select(YearMonthSetTypeDefinition.FromPrimitive));
 
     /// <inheritdoc />
@@ -107,4 +130,9 @@ public sealed class YearMonthSetJsonValueReaderWriter : JsonValueReaderWriter<Ye
 
     /// <inheritdoc />
     public override Expression ConstructorExpression => Expression.Property(null, InstanceProperty);
+
+    // What EF Core composes a consumer's converter over (#892, ProviderLiteralJsonValueReaderWriter).
+    ValueConverter IJsonConvertedValueReaderWriter.Converter => StoreText<YearMonthSet>.Converter;
+
+    JsonValueReaderWriter ICompositeJsonValueReaderWriter.InnerReaderWriter => StoreText<YearMonthSet>.ProviderDocument(this);
 }

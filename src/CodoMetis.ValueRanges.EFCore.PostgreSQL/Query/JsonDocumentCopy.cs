@@ -36,8 +36,12 @@ internal static class JsonDocumentCopy
     /// Whether the elements of an array property count, each as one value of its type, also where <paramref name="keys"/>
     /// lead to the array itself (#976).
     /// </param>
+    /// <param name="copied">
+    /// Whether <paramref name="keys"/> may lead to one property of the consumer's own type whose converter writes a wanted
+    /// type (#892): the value is that property of another document. The guards find one of the library's types by itself.
+    /// </param>
     public static IReadOnlyList<(string Path, IProperty Property, Type Written)> Paths(
-        ColumnExpression target, IReadOnlyList<string> keys, Func<Type, bool> wanted, bool elements = false)
+        ColumnExpression target, IReadOnlyList<string> keys, Func<Type, bool> wanted, bool elements = false, bool copied = false)
     {
         if (Stored(target) is not { } type) return [];
 
@@ -53,10 +57,12 @@ internal static class JsonDocumentCopy
             }
 
             if (type.GetComplexProperties().FirstOrDefault(property => (property.GetJsonPropertyName() ?? property.Name) == key) is not { } next)
-                return elements && i == keys.Count - 1
-                    && type.GetProperties().FirstOrDefault(property => (property.GetJsonPropertyName() ?? property.Name) == key) is { } array
-                    && ElementWrittenAs(array) is { } element && wanted(element)
-                           ? [("$[*]", array, element)]
+                return i == keys.Count - 1 && type.GetProperties().FirstOrDefault(property => (property.GetJsonPropertyName() ?? property.Name) == key) is { } scalar
+                           ? elements && ElementWrittenAs(scalar) is { } element && wanted(element)
+                                 ? [("$[*]", scalar, element)]
+                           : copied && WrittenAs(scalar) is { } own && own != (Nullable.GetUnderlyingType(scalar.ClrType) ?? scalar.ClrType) && wanted(own)
+                                 ? [("$", scalar, own)]
+                                 : []
                            : [];
             type = next.ComplexType;
             collection = next.IsCollection;
@@ -270,8 +276,21 @@ internal static class JsonDocumentCopy
                  : null;
         if (own is not null) return own.GetType() == mapping.GetType() ? type : null;
 
-        return FiniteFloatSql.StoredType(mapping) is { } stored && FiniteFloatSql.PassesThrough(mapping.Converter, stored) ? stored : null;
+        return Composed(mapping);
     }
+
+    /// <summary>
+    /// The library's type a consumer's converter stores its own type as: the middle of the two converters EF Core composed,
+    /// <c>Stay -&gt; DateRange -&gt; NpgsqlRange&lt;DateOnly&gt;</c>, where that is one the registries hold;
+    /// <see langword="null"/> otherwise, as for a converter to text or to Npgsql's own range. The month types' mappings are
+    /// not <see cref="Internal.IStoreTextMapping{T}"/>, so the converter is asked rather than the mapping (#892).
+    /// </summary>
+    private static Type? Composed(RelationalTypeMapping mapping)
+        => FiniteFloatSql.IsComposed(mapping.Converter)
+        && mapping.Converter!.GetType().GetGenericArguments() is [_, var middle, _]
+        && (Internal.RangeTypeRegistry.TryGetByClrType(middle, out _, out _) || Internal.SetTypeRegistry.TryGetByClrType(middle, out _))
+               ? middle
+               : null;
 
     /// <summary>
     /// A JSON path as a SQL string literal. A path whose keys hold a backslash, which <see cref="Quoted"/> writes for a
@@ -331,7 +350,7 @@ internal static class JsonDocumentCopy
         SqlExpression? into = null,
         bool elements = false)
     {
-        var paths = Paths(target, keys, _ => true, elements).Where(found => refuses(found.Written, found.Property) is not null).ToList();
+        var paths = Paths(target, keys, _ => true, elements, copied: value is JsonScalarExpression).Where(found => refuses(found.Written, found.Property) is not null).ToList();
         if (paths.Count == 0) return null;
 
         var (document, serialize) = value.TypeMapping?.StoreType switch

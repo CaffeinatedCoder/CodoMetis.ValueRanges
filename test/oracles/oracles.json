@@ -291,6 +291,24 @@
     ]
   },
   {
+    "class": "JsonConvertedPropertyTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "the library's own property beside it in the same JSON document (#892, #789): every discovered range, range set and value set type behind a value converter, saved, changed, filtered and set with ExecuteUpdate under DateStyle German, compared by the document's text, the loaded value and whether the statement runs; and JSON null in a required property, refused by one message naming the type",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
+    "class": "LastDateConvertedJsonPropertyTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTests",
+    "kind": "exception",
+    "against": "loading the row, with the infinity conversions off: a DateRange behind a value converter inside a JSON column, saved to the last day, and refused where ExecuteUpdate passes, reads or copies one past it",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
     "class": "LastDateDomainRefusalTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTests",
     "kind": "exception",

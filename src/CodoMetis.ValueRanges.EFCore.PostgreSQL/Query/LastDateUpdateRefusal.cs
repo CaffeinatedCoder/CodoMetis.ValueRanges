@@ -339,7 +339,7 @@ internal static class LastDateUpdateRefusal
     /// <summary>Whether <paramref name="value"/> is a range, a range set or an array of ranges of months.</summary>
     private static bool OfMonths(SqlExpression value)
     {
-        var type = FiniteFloatSql.RegisteredType(value);
+        var type = (value.TypeMapping is { } mapping ? JsonDocumentCopy.WrittenAs(mapping, value.Type) : null) ?? value.Type;
         return RangeTypeRegistry.TryGetByClrType(type.IsArray ? type.GetElementType()! : type, out var definition, out _) && definition.CoarseUpperBound is not null;
     }
 

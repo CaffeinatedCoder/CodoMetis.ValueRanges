@@ -124,6 +124,10 @@ internal sealed class ValueRangeSetTypeMapping<TSet, TRange, T> : RelationalType
     public TSet ParseStoreText(string text)
         => TSet.Parse(text, System.Globalization.CultureInfo.InvariantCulture);
 
+    /// <inheritdoc />
+    public Microsoft.EntityFrameworkCore.Storage.Json.JsonValueReaderWriter ProviderDocument(Microsoft.EntityFrameworkCore.Storage.Json.JsonValueReaderWriter<TSet> literal)
+        => new ProviderLiteralJsonValueReaderWriter<TSet, NpgsqlRange<T>[]>(literal, (ValueConverter<TSet, NpgsqlRange<T>[]>)Converter!);
+
     // Npgsql 11 accepts a WITHOUT OVERLAPS key or a PERIOD foreign key only over a mapping that implements
     // INpgsqlRangeTypeMapping; it checks the mapping, not the store type name (#150). The comparer it asks for
     // orders key values in the update pipeline. Every range type and range set is already IComparable<T> in
