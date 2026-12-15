@@ -18,10 +18,11 @@ namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
 // types 'JsonTypePlaceholder' and 'MemoryStream'), so the rows are read through a context that leaves JDoc out, and
 // JDoc is compared as text. Npgsql's provider reads it from 10.0.4 on.
 //
-// EF Core before 10.0.4 writes a complex property renamed in JSON under its JSON name ("in") and reads it, and copies
-// it in ExecuteUpdate, under its CLR name ("Inner"): it loads as null, and Doc.Inner = other.Doc.Inner sets the column
-// to NULL (23502). The guard looks under the JSON name, as EF Core does from 10.0.4 on; the cases that go through the
-// renamed property are left out where the EF Core under test does not read it back.
+// EF Core 10.0.0 writes a complex property or collection renamed in JSON under its JSON name ("in", "sp") and reads it,
+// and copies it in ExecuteUpdate, under its CLR name ("Inner", "Spans"); from 10.0.1 on it uses the JSON name throughout
+// (dotnet/efcore#37009). The rows here hold each renamed part under both names, as a document another tool wrote may,
+// so every copy loads on either; the sweep at the end poisons one name at a time and holds the guard to the one EF Core
+// reads.
 public sealed partial class FiniteFloatOperandParityTests
 {
     [TestMethod]
@@ -31,7 +32,6 @@ public sealed partial class FiniteFloatOperandParityTests
         var third = fixture.Third;
 
         var one = CopySource(1);
-        var renames = fixture.ReadsRenamedComplexProperties;
         foreach (var (name, update, whole, check) in new (string, Func<Task<int>>, string?, Action<CopyRow>)[]
                  {
                      ("Doc = other.Doc", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Doc)), "\"Doc\"",
@@ -47,14 +47,13 @@ public sealed partial class FiniteFloatOperandParityTests
                      ("Doc = other.Doc, then Doc.Range = other.Doc.Range, merged into one jsonb_set", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Doc).SetProperty(x => x.R.Doc.Range, x => x.O.Doc.Range)), "\"Doc\"",
                       row => Same(one.Doc, row.Doc)),
                      ("Doc = other.Outer.Inner, then Doc.Items = other.Doc.Items", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Outer.Inner).SetProperty(x => x.R.Doc.Items, x => x.O.Doc.Items)), null,
-                      row => { if (renames) Assert.AreEqual(one.Outer.Inner.Inner.R, row.Doc.Inner.R); CollectionAssert.AreEqual(one.Doc.Items.Select(i => i.Range).ToList(), row.Doc.Items.Select(i => i.Range).ToList()); }),
+                      row => { Assert.AreEqual(one.Outer.Inner.Inner.R, row.Doc.Inner.R); CollectionAssert.AreEqual(one.Doc.Items.Select(i => i.Range).ToList(), row.Doc.Items.Select(i => i.Range).ToList()); }),
                      ("Doc.Items = other.Maybe.Items, a part that may be null", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Items, x => x.O.Maybe!.Items)), null,
                       row => CollectionAssert.AreEqual(one.Maybe!.Items.Select(i => i.Range).ToList(), row.Doc.Items.Select(i => i.Range).ToList())),
                      ("Doc.Range, then Doc.Items", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Range, x => x.O.Doc.Range).SetProperty(x => x.R.Doc.Items, x => x.O.Doc.Items)), null,
                       row => { Assert.AreEqual(one.Doc.Range, row.Doc.Range); Assert.AreEqual(one.Doc.Items[2].Range, row.Doc.Items[2].Range); })
                  })
         {
-            if (!renames && name.StartsWith("Doc.Inner", StringComparison.Ordinal)) continue;
             await fixture.Restore();
             Assert.AreEqual(1, await update(), name);
 
@@ -72,7 +71,7 @@ public sealed partial class FiniteFloatOperandParityTests
             Assert.AreEqual(expected.Bands, actual.Bands);
             Assert.AreEqual(expected.Set, actual.Set);
             CollectionAssert.AreEqual(expected.Items.Select(i => i.Range).ToList(), actual.Items.Select(i => i.Range).ToList());
-            if (renames) Assert.AreEqual(expected.Inner.R, actual.Inner.R);
+            Assert.AreEqual(expected.Inner.R, actual.Inner.R);
             Assert.AreEqual(expected.Note, actual.Note);
         }
     }
@@ -90,7 +89,6 @@ public sealed partial class FiniteFloatOperandParityTests
         Func<Task<int>> json  = () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.JDoc, x => x.O.JDoc));
         Func<Task<int>> outer = () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Outer.Inner));
         Func<Task<int>> items = () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Items, x => x.O.Doc.Items));
-        Func<Task<int>> inner = () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Inner, x => x.O.Doc.Inner));
         Func<Task<int>> maybe = () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Items, x => x.O.Maybe!.Items));
         Func<Task<int>> outerPart = () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Outer.Inner, x => x.O.Outer.Inner));
         Func<Task<int>> merged      = () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Doc).SetProperty(x => x.R.Doc.Range, x => x.O.Doc.Range));
@@ -104,12 +102,10 @@ public sealed partial class FiniteFloatOperandParityTests
                      ("Doc, the Bands", "Doc", ["Bands"], "{[0,1],[2,Infinity]}", "RangeSet<Float64Range, Double>", whole),
                      ("Doc, the Set alone", "Doc", ["Set"], "{1,NaN}", "Float64Set", whole),
                      ("Doc, the third item", "Doc", ["Items", "2", "Range"], "[-Infinity,0]", "Float64Range", whole),
-                     ("Doc, the nested in.r", "Doc", ["in", "r"], "[0,NaN]", "Float64Range", whole),
                      ("JDoc (json), the third item", "JDoc", ["Items", "2", "Range"], "[0,NaN]", "Float64Range", json),
                      ("JDoc (json), the Set alone", "JDoc", ["Set"], "{1,Infinity}", "Float64Set", json),
                      ("Doc = other.Outer.Inner, its third item", "Outer", ["Inner", "Items", "2", "Range"], "[0,NaN]", "Float64Range", outer),
                      ("Doc.Items = other.Doc.Items, the third item", "Doc", ["Items", "2", "Range"], "[0,NaN]", "Float64Range", items),
-                     ("Doc.Inner = other.Doc.Inner, its renamed r", "Doc", ["in", "r"], "[0,NaN]", "Float64Range", inner),
                      ("Doc.Range, then Doc.Items, the third item", "Doc", ["Items", "2", "Range"], "[0,NaN]", "Float64Range", two),
                      ("Doc = other.Doc, then Doc.Range, the base's third item", "Doc", ["Items", "2", "Range"], "[0,NaN]", "Float64Range", merged),
                      ("Doc = other.Outer.Inner, then Doc.Range, the base's third item", "Outer", ["Inner", "Items", "2", "Range"], "[0,NaN]", "Float64Range", mergedOuter),
@@ -118,7 +114,6 @@ public sealed partial class FiniteFloatOperandParityTests
                      ("Outer.Inner = other.Outer.Inner, its third item (a part under a key the root does not have)", "Outer", ["Inner", "Items", "2", "Range"], "[0,NaN]", "Float64Range", outerPart)
                  })
         {
-            if (!fixture.ReadsRenamedComplexProperties && name.StartsWith("Doc.Inner", StringComparison.Ordinal)) continue;
             await fixture.Restore();
             await fixture.Poison(column, keys, element);
             var before = await fixture.Text(3, "\"Doc\"::text || \"JDoc\"::text");
@@ -205,6 +200,87 @@ public sealed partial class FiniteFloatOperandParityTests
             await read.Rows.AsNoTracking().SingleAsync(r => r.Id == 3);
     }
 
+    /// <summary>
+    /// A complex property and a complex collection renamed in JSON, each holding a <c>NaN</c> under one of its two
+    /// names, copied whole, as a part, merged with a setter of another part, and merged with a setter of that part
+    /// (#987). The statement is refused exactly where the row would not load: where the <c>NaN</c> is under the name
+    /// the EF Core under test reads, the CLR name on 10.0.0 and the JSON name from 10.0.1 on. Under the other name it
+    /// runs, and the row loads.
+    /// </summary>
+    [TestMethod]
+    public async Task ExecuteUpdate_ThatCopiesARenamedPart_IsRefusedExactlyUnderTheNameEfCoreReads()
+    {
+        await using var fixture = await Fixture.Create("float_document_copy_renamed");
+        Assert.AreEqual(
+            RenamedComplexProperties.EfCoreReadsTheJsonName, fixture.ReadsRenamedComplexProperties,
+            $"EF Core {RenamedComplexProperties.EfCoreVersion} reads a renamed complex property under the other name than dotnet/efcore#37009 says");
+        var third = fixture.Third;
+        var cells = new List<string>();
+
+        foreach (var (target, clr, json, leaf) in new[] { ("a complex property", "Inner", "in", new[] { "r" }), ("a complex collection", "Spans", "sp", ["0", "Range"]) })
+        foreach (var (copy, update) in new (string, Func<Task<int>>)[]
+                 {
+                     ("whole", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Doc))),
+                     ("part", clr == "Inner"
+                         ? () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Inner, x => x.O.Doc.Inner))
+                         : () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Spans, x => x.O.Doc.Spans))),
+                     ("merged with another part", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Doc).SetProperty(x => x.R.Doc.Range, x => x.O.Doc.Range))),
+                     ("merged with this part", clr == "Inner"
+                         ? () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Doc).SetProperty(x => x.R.Doc.Inner, x => x.O.Doc.Inner))
+                         : () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Doc).SetProperty(x => x.R.Doc.Spans, x => x.O.Doc.Spans)))
+                 })
+        foreach (var (under, key) in new[] { ("CLR", clr), ("JSON", json) })
+        {
+            var name  = $"{target}, a NaN under its {under} name, copied {copy}";
+            string[] keys = [key, .. leaf];
+            var read  = (key == json) == fixture.ReadsRenamedComplexProperties;
+            await fixture.Restore();
+            await fixture.Poison("Doc", keys, "[0,NaN]");
+            var before = await fixture.Text(3, "\"Doc\"::text");
+
+            if (read)
+            {
+                try
+                {
+                    await update();
+                    cells.Add($"{name}: the statement ran");
+                    continue;
+                }
+                catch (PostgresException raised) when (raised.SqlState == PostgresErrorCodes.InvalidTextRepresentation)
+                {
+                    Assert.AreEqual("invalid input syntax for type double precision: \"Float64Range holds finite numbers only; ExecuteUpdate would store [0,NaN]\"", raised.MessageText, name);
+                }
+
+                Assert.AreEqual(before, await fixture.Text(3, "\"Doc\"::text"), $"{name}: row 3 changed");
+
+                // The refusal is owed: the value under that name, in row 3, keeps the row from loading.
+                await fixture.Poison("Doc", keys, "[0,NaN]", 3);
+                await using var poisoned = fixture.Context();
+                await Assert.ThrowsAsync<Exception>(() => poisoned.Rows.AsNoTracking().SingleAsync(r => r.Id == 3), $"{name}: a row holding it loads, so the refusal is not owed");
+            }
+            else
+            {
+                try
+                {
+                    Assert.AreEqual(1, await update(), name);
+                }
+                catch (PostgresException raised)
+                {
+                    cells.Add($"{name}: refused ({raised.SqlState}), where the row would load");
+                    continue;
+                }
+
+                // A whole copy carries the NaN along under the name EF Core does not read, and the row loads.
+                if (copy != "part")
+                    Assert.AreEqual("[0,NaN]", await fixture.Text(3, string.Concat("\"Doc\" #>> '{{", string.Join(",", keys), "}}'")), $"{name}: the NaN was not copied");
+                await using var context = fixture.Context();
+                await context.Rows.AsNoTracking().SingleAsync(r => r.Id == 3);
+            }
+        }
+
+        Assert.AreEqual(0, cells.Count, string.Join(Environment.NewLine, ["", .. cells]));
+    }
+
     private sealed class Fixture : IAsyncDisposable
     {
         private readonly string _connectionString;
@@ -231,18 +307,31 @@ public sealed partial class FiniteFloatOperandParityTests
             await using (var read = fixture.Context())
                 fixture.ReadsRenamedComplexProperties = (await read.Rows.AsNoTracking().SingleAsync(r => r.Id == 1)).Doc.Inner is { } inner && inner.R == CopySource(1).Doc.Inner.R;
 
+            // Each renamed part under its CLR name too, as another tool may write it: EF Core 10.0.0 reads that one.
+            await fixture._context.Database.ExecuteSqlRawAsync(
+                """
+                UPDATE "CopyRows" SET
+                    "Doc"   = "Doc" || jsonb_build_object('Inner', "Doc" -> 'in', 'Spans', "Doc" -> 'sp'),
+                    "JDoc"  = CAST(CAST("JDoc" AS jsonb) || jsonb_build_object('Inner', CAST("JDoc" AS jsonb) -> 'in', 'Spans', CAST("JDoc" AS jsonb) -> 'sp') AS json),
+                    "Outer" = jsonb_set("Outer", '{{Inner}}', ("Outer" -> 'Inner') || jsonb_build_object('Inner', "Outer" #> '{{Inner,in}}', 'Spans', "Outer" #> '{{Inner,sp}}')),
+                    "Maybe" = "Maybe" || jsonb_build_object('Inner', "Maybe" -> 'in', 'Spans', "Maybe" -> 'sp')
+                """);
+
             fixture._saved = await fixture._context.Database
                                            .SqlQueryRaw<string>("""SELECT format('UPDATE "CopyRows" SET "Doc" = %L, "JDoc" = %L, "Outer" = %L, "Maybe" = %L WHERE "Id" = %s', "Doc", "JDoc", "Outer", "Maybe", "Id") AS "Value" FROM "CopyRows" """)
                                            .ToListAsync();
             return fixture;
         }
 
-        /// <summary>A context to read rows with: it leaves out JDoc, which EF Core 10 cannot read.</summary>
-        /// <summary>Whether the EF Core under test reads a complex property renamed in JSON back, as 10.0.4 and later do.</summary>
+        /// <summary>
+        /// Whether the EF Core under test reads a complex property renamed in JSON under its JSON name, as 10.0.1 and later
+        /// do, measured on a row EF Core wrote, before the CLR names are added.
+        /// </summary>
         public bool ReadsRenamedComplexProperties { get; private set; }
 
         public string ConnectionString => _connectionString;
 
+        /// <summary>A context to read rows with: it leaves out JDoc, which EF Core 10 cannot read.</summary>
         public CopyContext Context() => new CopyReadContext(_connectionString);
 
         /// <summary>Row 3, which copies from row 1.</summary>
@@ -255,13 +344,13 @@ public sealed partial class FiniteFloatOperandParityTests
                 await _context.Database.ExecuteSqlRawAsync(statement.Replace("{", "{{", StringComparison.Ordinal).Replace("}", "}}", StringComparison.Ordinal));
         }
 
-        /// <summary>Another tool writes <paramref name="text"/> at <paramref name="keys"/> of row 1's column.</summary>
-        public Task Poison(string column, string[] keys, string text)
+        /// <summary>Another tool writes <paramref name="text"/> at <paramref name="keys"/> of row <paramref name="id"/>'s column.</summary>
+        public Task Poison(string column, string[] keys, string text, int id = 1)
         {
             // The column name is one of the model's own; the keys and the text are parameters.
             var statement = string.Concat(
                 "UPDATE \"CopyRows\" SET \"", column, "\" = CAST(jsonb_set(CAST(\"", column, "\" AS jsonb), {0}, to_jsonb(CAST({1} AS text))) AS ",
-                column == "JDoc" ? "json" : "jsonb", ") WHERE \"Id\" = 1");
+                column == "JDoc" ? "json" : "jsonb", ") WHERE \"Id\" = ", id.ToString(System.Globalization.CultureInfo.InvariantCulture));
             return _context.Database.ExecuteSqlRawAsync(statement, keys, text);
         }
 
@@ -295,6 +384,7 @@ public sealed partial class FiniteFloatOperandParityTests
             new CopyItem { Range = Float64Range.CreateFinite(1, 2) }
         ],
         Inner = new CopyInner { R = Float64Range.CreateFinite(-id, id) },
+        Spans = [new CopyItem { Range = Float64Range.CreateFinite(id, id + 2) }],
         Note  = $"NaN and Infinity are words in {id}"
     };
 
@@ -321,6 +411,9 @@ public sealed partial class FiniteFloatOperandParityTests
         public Float64Set Set { get; set; } = Float64Set.Empty;
         public List<CopyItem> Items { get; set; } = [];
         public CopyInner Inner { get; set; } = new();
+
+        /// <summary>A complex collection renamed in JSON.</summary>
+        public List<CopyItem> Spans { get; set; } = [];
 
         /// <summary>A string, which may spell NaN or Infinity and is no float.</summary>
         public string Note { get; set; } = "";
@@ -367,10 +460,30 @@ public sealed partial class FiniteFloatOperandParityTests
             rows.ComplexProperty(r => r.Outer, outer => { outer.ToJson(); outer.ComplexProperty(o => o.Inner, Body); });
             rows.ComplexProperty(r => r.Maybe, maybe => { maybe.ToJson(); Body(maybe); });
 
-            // The nested complex property and its range are renamed in JSON, so a path made from the CLR names misses them.
+            // The nested complex property, its range and a complex collection are renamed in JSON.
             static void Body(Microsoft.EntityFrameworkCore.Metadata.Builders.ComplexPropertyBuilder<CopyBody> body)
-                => body.ComplexProperty(b => b.Inner, inner => { inner.HasJsonPropertyName("in"); inner.Property(i => i.R).HasJsonPropertyName("r"); });
+            {
+                body.ComplexProperty(b => b.Inner, inner => { inner.HasJsonPropertyName("in"); inner.Property(i => i.R).HasJsonPropertyName("r"); });
+                body.ComplexCollection(b => b.Spans, spans => spans.HasJsonPropertyName("sp"));
+            }
         }
+    }
+
+    /// <summary>
+    /// The name EF Core reads a complex property renamed in JSON under: its CLR name on EF Core 10.0.0, and its JSON
+    /// name from 10.0.1 on (dotnet/efcore#37009), unless the app sets that fix's switch back.
+    /// </summary>
+    private static class RenamedComplexProperties
+    {
+        /// <summary>The EF Core Relational version the test host resolved, as <c>major.minor.patch</c>.</summary>
+        public static Version EfCoreVersion { get; } = Version.Parse(
+            (typeof(Microsoft.EntityFrameworkCore.Query.SqlExpressions.SelectExpression).Assembly
+                 .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+                 .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().Single().InformationalVersion).Split('+', '-')[0]);
+
+        public static bool EfCoreReadsTheJsonName
+            => EfCoreVersion >= new Version(10, 0, 1)
+            && !(AppContext.TryGetSwitch("Microsoft.EntityFrameworkCore.Issue37009", out var legacy) && legacy);
     }
 
     /// <summary><see cref="CopyContext"/> without JDoc, a type of its own so that EF Core caches its model apart.</summary>
