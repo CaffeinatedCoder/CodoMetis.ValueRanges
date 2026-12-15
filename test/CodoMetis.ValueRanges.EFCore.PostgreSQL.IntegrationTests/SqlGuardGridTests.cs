@@ -59,8 +59,9 @@ public sealed partial class SqlGuardGridTests
     /// <summary>Steps of the processor no question of this grid depends on, with the reason.</summary>
     private static readonly Dictionary<string, string> NotAGuardHere = new(StringComparer.Ordinal)
     {
-        ["LastDateUpdateRefusal.Check"] = "registers only where Npgsql.DisableDateTimeInfinityConversions is set, which is per process: "
-                                        + "its cells are SqlGuardGridInfinityDisabledTests, in the infinity-disabled project",
+        ["LastDateUpdateRefusal.Check"] = "tests date range setters, with Npgsql's infinity conversions on and off (#939), which is per process: "
+                                        + "its cells are SqlGuardGridLastDay, run here by SqlGuardGridLastDayTests and in the infinity-disabled "
+                                        + "project by SqlGuardGridInfinityDisabledTests",
         ["DeleteStatement.Open"]  = "not a guard: the rebuild of Npgsql's DELETE, which every ExecuteDelete cell goes through",
         ["DeleteStatement.Close"] = "not a guard: the rebuild of Npgsql's DELETE, which every ExecuteDelete cell goes through"
     };
@@ -339,6 +340,11 @@ public sealed partial class SqlGuardGridTests
         {
             "EF.Functions.Collate(column, case-insensitive)" => Collated.Refused,
             "EF.Functions.Collate(column, C)"                => Collated.Exactly,
+            // "A collation the column type declares … counts as the column's, also for a property inside a JSON column,
+            // which PostgreSQL reads under it" (#905): an element of a JSON collection is read through jsonb_to_recordset's
+            // column list, which declares the column type, so the property typed text COLLATE case-insensitive is refused
+            // there (#971).
+            JsonCollectionSource when mapping?.Path == "Doc.OwnerTyped" => Collated.Refused,
             _ => mapping?.Path switch
             {
                 nameof(GridValues.OwnerCi)     => Collated.Refused,

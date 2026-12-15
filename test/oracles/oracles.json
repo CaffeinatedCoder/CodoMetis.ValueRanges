@@ -264,6 +264,15 @@
     ]
   },
   {
+    "class": "LastDateComputedInSqlTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "exception",
+    "against": "loading the row, with the infinity conversions on: ExecuteUpdate of a DateRange, a LocalDateRange and their range sets, in a column and a property inside a JSON column, built in SQL from a date the statement computes as 9999-12-31 or a date column another tool stored as 9999-12-31, refused with 22P02 and the row unchanged; and the last day sent as infinity, copies of it and YearMonthSet.ToRangeSet() over 9999-12 written and loaded equal to memory",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
     "class": "LastDateDomainRefusalTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTests",
     "kind": "exception",
@@ -774,12 +783,24 @@
     "class": "SessionTextGridTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
     "kind": "differential",
-    "against": "PostgreSQL's own text of the same column under ISO, UTC and extra_float_digits = 1, and the row loaded back against the value written, for every discovered range type and its range set × 7 shapes × 8 sources of an ExecuteUpdate setter into a JSON property (a value, a captured variable, EF.Constant, a column, a condition, an operator's result, a joined row's column, a JSON-to-JSON copy as the control) × 13 settings declared on a database of their own (the defaults, five DateStyles, two TimeZones, three extra_float_digits, IntervalStyle, bytea_output)"
+    "against": "PostgreSQL's own text of the same column under ISO, UTC and extra_float_digits = 1, and the row loaded back against the value written, for every discovered range type and its range set × 7 shapes × 8 sources of an ExecuteUpdate setter into a JSON property (a value, a captured variable, EF.Constant, a column, a condition, an operator's result, a joined row's column, a JSON-to-JSON copy as the control) × 13 settings declared on a database of their own (the defaults, five DateStyles, two TimeZones, three extra_float_digits, IntervalStyle, bytea_output)",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
+    "class": "SqlGuardGridLastDayTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "memory over the same rows, with Npgsql's infinity conversions on (#939): the cells of SqlGuardGridInfinityDisabledTests, shared through SqlGuardGridLastDay, where a last day the code passes in is sent as infinity and written, and a date read from a row another tool stored as 9999-12-31 is refused when the statement runs; read back, or refused where the guide says the value reaches past the last day",
+    "needs": [
+      "docker"
+    ]
   },
   {
     "class": "SqlGuardGridInfinityDisabledTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTests",
     "kind": "differential",
-    "against": "memory over the same rows, with Npgsql.DisableDateTimeInfinityConversions set: every ExecuteUpdate setter that writes a DateRange, LocalDateRange, YearMonthRange or a range set of them, from a column, a computed value, a scalar subquery, a parameter and a constant, through date, text, consumer-type and JSON mappings, from its own row, a joined row and a joined subquery's row, over dates only and over a last day and a range another tool stored past it; written as memory builds it and read back, or refused where the guide says the value reaches past the last day; the date families discovered from the core and NodaTime assemblies"
+    "against": "memory over the same rows, with Npgsql.DisableDateTimeInfinityConversions set: every ExecuteUpdate setter that writes a DateRange, LocalDateRange, YearMonthRange or a range set of them, from a column, a computed value, a scalar subquery, a parameter and a constant, through date, nullable range, text, consumer-type and JSON mappings and a whole JSON document, from its own row, a joined row and a joined subquery's row, over dates only and over a last day and a range another tool stored past it; written as memory builds it and read back, or refused where the guide says the value reaches past the last day; the date families discovered from the core and NodaTime assemblies"
   }
 ]

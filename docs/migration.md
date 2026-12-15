@@ -970,6 +970,9 @@ Some queries return different rows, and the compiler can't show you where, so ch
   ([details](#rewrite-json-documents-that-hold-a-nodatime-date-before-year-1)).
 - **A number too large for its element type in a literal throws `LiteralFormatException`.** It threw
   a bare `OverflowException` ([details](#catch-formatexception-for-a-number-too-large-in-a-literal)).
+- **EF Core: `ExecuteUpdate` fails for a date range it computes past the last day while infinity
+  conversions are on.** 10.x and the 11.0.0 previews stored it, and the row no longer loaded
+  ([details](#end-date-ranges-a-statement-computes-before-the-last-day)).
 
 Most of these also shipped in a 10.x minor. The sections "Changed answers in 10.2.0" to "Changed
 answers in 10.7.0" above list them by release, and "Changes in 10.7.0" lists one more. If you
@@ -983,6 +986,9 @@ release already made:
 - **A date range that ends on the last day or starts after it,** when infinity conversions are off,
   and the statements that rewrite rows 10.x stored that way
   ([details](#end-date-ranges-before-the-last-day-when-infinity-conversions-are-off)).
+- **A date range that `ExecuteUpdate` computes past the last day,** when infinity conversions are on,
+  and the statements that rewrite rows 10.x stored that way
+  ([details](#end-date-ranges-a-statement-computes-before-the-last-day)).
 - **Partly new: a nullable column or property that `ExecuteUpdate` copies into a range inside a JSON
   column.** 10.7.0 rejects only a `null` behind a condition
   ([details](#check-executeupdate-setters-that-can-write-null-into-a-range-inside-a-json-column)).
@@ -1241,6 +1247,71 @@ WHERE CASE WHEN doc #>> '{Months}' ~ '[0-9]{5}|infinity\)'
 - **A document without the property, or with `null` there, is left alone,** and so is one that holds
   a year before 1, such as `[9999-01-01 BC,2026-01-01]` for `LocalDate.MinIsoValue`, which PostgreSQL
   can't read as a date.
+
+### End date ranges a statement computes before the last day
+
+This applies while Npgsql's infinity conversions are on, which is the default. A date you pass is
+sent as `infinity` when it is the last day, and a range that ends on it is stored as
+`[2026-01-01,infinity]` and loads. A date the statement computes is not sent. It is a date like any
+other, and PostgreSQL stores an inclusive end on 9999-12-31 as the day after it, `10000-01-01`, which no
+.NET date type holds. `ExecuteUpdate` now fails (`PostgresException`, `22P02`) when it would store such a
+`DateRange`, `LocalDateRange` or range set, in a column or in a property inside a JSON column, and the row
+stays as it was. 10.x and the 11.0.0 previews stored it, and every read of the row threw:
+
+```csharp
+// b.Last holds 9999-12-30
+await db.Bookings.ExecuteUpdateAsync(s => s.SetProperty(
+    b => b.Period, b => DateRange.CreateFinite(b.Start, b.Last.AddDays(1), true, true)));   // 11.0.0: fails
+```
+
+So does a range that starts after the last day, such as `DateRange.CreateUnboundedEnd(b.Last.AddDays(1), false)`,
+and a range built from a date column that another tool filled with `'9999-12-31'` rather than
+`infinity`. In memory the first is `[2026-01-01,9999-12-31]`. To store that, pass the last day as a
+value, `DateRange.CreateFinite(b.Start, DateOnly.MaxValue, true, true)`, or leave the end open,
+`DateRange.CreateUnboundedEnd(b.Start)`. An exclusive end on a computed 9999-12-31 is written as before,
+and so is everything that loads.
+
+A row already stored that way doesn't load. This statement gives it what memory had: it keeps what lies
+before the last day, ends a range that holds the last day at `infinity`, as the library stores the last
+day, and drops what lies after it:
+
+```sql
+UPDATE bookings
+SET period = period * '(,9999-12-31)'::daterange
+    + CASE WHEN period @> '9999-12-31'::date THEN '[9999-12-31,infinity]'::daterange ELSE 'empty' END
+WHERE period && '[9999-12-31,infinity)'::daterange AND NOT period @> '[9999-12-31,infinity)'::daterange;
+```
+
+A range set column takes the same statement with multirange literals, and a property inside a JSON
+column is rewritten where its text holds a year of five digits, which only PostgreSQL writes there:
+
+```sql
+UPDATE bookings
+SET blocked = blocked * '{(,9999-12-31)}'::datemultirange
+    + CASE WHEN blocked @> '9999-12-31'::date THEN '{[9999-12-31,infinity]}'::datemultirange ELSE '{}' END
+    + CASE WHEN blocked @> 'infinity'::date AND NOT blocked @> '[10000-01-01,infinity)'::daterange
+           THEN '{[infinity,infinity]}'::datemultirange ELSE '{}' END
+WHERE blocked && '[9999-12-31,infinity)'::daterange AND NOT blocked @> '[9999-12-31,infinity)'::daterange;
+```
+
+```sql
+UPDATE bookings
+SET doc = jsonb_set(doc, '{Period}', to_jsonb(((doc #>> '{Period}')::daterange * '(,9999-12-31)'::daterange
+    + CASE WHEN (doc #>> '{Period}')::daterange @> '9999-12-31'::date THEN '[9999-12-31,infinity]'::daterange ELSE 'empty' END)::text))
+WHERE CASE WHEN doc #>> '{Period}' ~ '[0-9]{5}'
+      THEN (doc #>> '{Period}')::daterange && '[9999-12-31,infinity)'::daterange
+       AND NOT (doc #>> '{Period}')::daterange @> '[9999-12-31,infinity)'::daterange
+      ELSE false END;
+```
+
+- **Run them for every `daterange` and `datemultirange` column, and every date range property of a
+  JSON column, that holds a `DateRange`, `LocalDateRange` or a range set of them.** Replace `bookings`,
+  `period`, `blocked`, `doc` and `Period` with your names. The `WHERE` clause of the first two is the test
+  `ExecuteUpdate` now makes. A range that ends at `infinity` or has an open end loads and is left alone.
+  For a range set property of a JSON column, write `datemultirange` and the literals of the second.
+- **What you get is what memory had.** `[2026-01-01,10000-01-01)` becomes `[2026-01-01,infinity]`,
+  which loads as `[2026-01-01,9999-12-31]`, and `[10000-01-01,)` becomes `empty`. A range set keeps a
+  last range of `[infinity,infinity]`, the last day as the library stores it.
 
 ### Check `ExecuteUpdate` setters that can write `null` into a range inside a JSON column
 
@@ -2003,12 +2074,24 @@ A `NaN` in such a query is almost always a value computed by mistake, so check i
 Npgsql writes a `float` constant such as `0.1f` as a bare `0.1`, which PostgreSQL types as `numeric`.
 So `r.Small + 0.1f` was computed in `double precision` and rounded once to `real`, where .NET adds
 in `float`. For some values the two are one ulp apart, and a value at the bound answered the other way.
-Now the constant is typed `real` (`CAST(0.1 AS float4)`), and PostgreSQL computes as .NET does:
+Now the constant is typed `real` (`0.1::float4`), and PostgreSQL computes as .NET does:
 
 | Query, with `Small = 0.14932491f` and `Lights = {0.24932492}` | Before | Now |
 |---|---|---|
 | `Where(r => r.Lights.Contains(r.Small + 0.1f))` | no row | the row, as memory answers |
 | `Where(r => r.Ratio.Contains(r.Small + 0.1f))`, on a `Float32Range` | fails with `42883` | answers as memory does |
+
+The same goes for two more forms. A constant you write with `EF.Constant` was sent bare, so the
+database computed `r.Small + EF.Constant(k)` in `double precision` for any float range, range set or
+set, one ulp away for some values. A `float` value you hand to a `Float64Range`, `Float64RangeSet` or
+`Float64Set` is computed by .NET in `float` and then widened to `double`, while the database computed it
+in `double precision`, which gives another `double` for almost every value. A value you convert to
+`decimal` or an integer on the way is computed as before, as EF Core writes it:
+
+| Query | Before | Now |
+|---|---|---|
+| `Where(r => r.Score.Contains(r.Small + 0.011305857f))`, with `Small = 0.079958126f` and `Score = [0.09126397967338562, 0.09126397967338562]` | no row | the row, as memory answers |
+| `Where(r => r.Ratio.Contains(r.Small + EF.Constant(k)))`, with `Small = 0.09224757f`, `k = 0.011305857f` and `Ratio = [0.10355343, 0.10355343]` | no row | the row, as memory answers |
 
 A parameter in the same place, `r.Small + offset`, was already sent as `real`.
 
