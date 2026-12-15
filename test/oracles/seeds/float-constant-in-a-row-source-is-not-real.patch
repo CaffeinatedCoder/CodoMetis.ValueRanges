@@ -1,0 +1,18 @@
+Seed: a float constant is typed real inside the operand only, so where the operand is a column the sum in its row source, VALUES (r."Small" + 0.1), an array element, a projection, an arm of a set operation or a GroupBy key, is computed in double precision
+Oracles: FiniteFloatOperandParityTests
+Fails: AFloatComputedBehindARowSource_IsComputedInReal_ForEveryCarrierAndTarget: every carrier over every target; AnExecuteUpdateThatReadsAComputedFloatFromARowSource_StoresWhatMemoryComputes
+History: #1016
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+index 5b29562a..eaa15805 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+@@ -116,7 +116,7 @@ internal static class FiniteFloatSql
+         // A float constant an operand reads from a row source is real there, as it is in the operand itself (#1016).
+         var operands = new OperandColumns(tables);
+         operands.Visit(expression);
+-        var typed = operands.Read.Count == 0 ? expression : new RealSources(operands.Read, new RealConstants(Float4(typeMappingSource))).Visit(expression);
++        var typed = expression;
+ 
+         return new ColumnDecider(tables, sql, typeMappingSource).Visit(typed);
+     }

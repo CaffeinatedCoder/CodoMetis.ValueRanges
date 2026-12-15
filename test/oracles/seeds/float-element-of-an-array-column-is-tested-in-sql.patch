@@ -3,9 +3,10 @@ Oracles: FiniteFloatOperandParityTests, SqlGuardGridTests
 Fails: AStoredValueFromAnyMappedSource_Answers_AndAListTheQueryBuildsIsTested: Values.Any(v => Score.Contains(v))
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+index 5b29562a..f1e1455d 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-@@ -179,7 +179,7 @@ internal static class FiniteFloatSql
+@@ -169,7 +169,7 @@ internal static class FiniteFloatSql
                  TableExpression or FromSqlExpression => true,
                  // The element of an array column; unnest of a parameter or of an array the query builds is a list.
                  PgUnnestExpression { Array: var array } unnest
@@ -13,4 +14,4 @@ diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 +                    => false,
                  // An entity mapped to a table-valued function; a built-in one, such as generate_series, is computed.
                  TableValuedFunctionExpression { StoreFunction: not null } => true,
-                 SelectExpression select              => Passes(select, column.Name, seen),
+                 // A nested set operation is among its arm's own tables and is followed from there.

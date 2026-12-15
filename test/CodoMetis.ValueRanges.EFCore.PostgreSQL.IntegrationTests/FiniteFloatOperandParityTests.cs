@@ -982,6 +982,8 @@ public sealed partial class FiniteFloatOperandParityTests
                       animals.Where(a => context.Dogs.Select(d => d.Weight).Concat(context.Cats.Select(c => 20.0))
                                                 .Count(w => a.Score.Contains(w)) > 0).Select(a => a.Id), "1,2,3,4"),
                      ("Score.Contains(Values[0])", readings.Where(r => r.Score.Contains(r.Values[0])).Select(r => r.Id), "1,2"),
+                     // The index asks a float question of its own, whose placeholder was sent (#1018).
+                     ("Score.Contains(Values[Score.Contains(Plain) ? 1 : 0])", readings.Where(r => r.Score.Contains(r.Values[r.Score.Contains(r.Plain) ? 1 : 0])).Select(r => r.Id), "1"),
                      ("Values.Any(v => Score.Contains(v))", readings.Where(r => r.Values.Any(v => r.Score.Contains(v))).Select(r => r.Id), "1,2"),
                      ("Values.Count(v => Score.Contains(v)) == 2", readings.Where(r => r.Values.Count(v => r.Score.Contains(v)) == 2).Select(r => r.Id), "1"),
                      ("a table-valued function", context.ReadingsFrom(1).Where(r => r.Score.Contains(r.Plain)).Select(r => r.Id), "1,2"),

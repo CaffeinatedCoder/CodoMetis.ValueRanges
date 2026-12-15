@@ -70,7 +70,9 @@ public sealed partial class SqlGuardGridTests
         ["TimestampAtUtc.Rewrite"] = "converts a range's bound or a set's element beside a timestamptz value, which no float or string value of "
                                   + "this grid reaches: TimestamptzOperandParityTests sweeps it, and StatementGuardParityTests asks it in every statement (#1026)",
         ["Statement.Known"]       = "refuses a statement root other than a SELECT, an UPDATE or a DELETE, which EF Core 11 does not send: "
-                                  + "every cell of the grid goes through it, and StatementKindRefusalTests hands it an unknown root (#871)"
+                                  + "every cell of the grid goes through it, and StatementKindRefusalTests hands it an unknown root (#871)",
+        ["Placeholder.Refuse"]    = "refuses a placeholder that every step missed, which no query should reach: every cell of the grid goes through "
+                                  + "it, and FiniteFloatOperandKindTests hands it one (#1018)"
     };
 
     private static readonly string[] Statements = ["SELECT", "ExecuteUpdate", "ExecuteDelete"];

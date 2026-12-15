@@ -3,15 +3,15 @@ Oracles: FiniteFloatOperandParityTests
 Fails: AFloatComputedInAQuery_IsComputedInReal_ForEveryTargetAndEveryConstantForm: Float32Range, EF.Constant
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-index 84a8514a..4c3b0391 100644
+index 5b29562a..436c4eb8 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-@@ -269,7 +269,7 @@ internal static class FiniteFloatSql
- 
-         private static bool IsFloat(Expression node)
+@@ -267,7 +267,7 @@ internal static class FiniteFloatSql
+         /// </summary>
+         public static bool IsFloat(Expression node)
              => node is SqlConstantExpression { Value: float }
 -                    or SqlParameterExpression { TranslationMode: Microsoft.EntityFrameworkCore.ParameterTranslationMode.Constant }
 +                    or SqlParameterExpression { TranslationMode: Microsoft.EntityFrameworkCore.ParameterTranslationMode.MultipleParameters }
-             && (Nullable.GetUnderlyingType(node.Type) ?? node.Type) == typeof(float);
+             && (Nullable.GetUnderlyingType(node.Type) ?? node.Type) == typeof(float)
+             && Holds(((SqlExpression)node).TypeMapping) is Kind.Number;
  
-         private static bool FloatType(Type type) => (Nullable.GetUnderlyingType(type) ?? type) is var t && (t == typeof(float) || t == typeof(double));

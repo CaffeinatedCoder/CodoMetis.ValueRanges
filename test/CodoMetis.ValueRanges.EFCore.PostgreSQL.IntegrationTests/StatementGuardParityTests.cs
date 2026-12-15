@@ -62,7 +62,9 @@ public sealed class StatementGuardParityTests
         ["DeleteStatement.Open"]  = "not a guard: the rebuild of Npgsql's DELETE this sweep holds",
         ["DeleteStatement.Close"] = "not a guard: the rebuild of Npgsql's DELETE this sweep holds",
         ["Statement.Known"]       = "refuses a root that is not a SELECT, an UPDATE or a DELETE, which no statement EF Core 11 sends reaches; "
-                                  + "StatementKindRefusalTests hands it one (#871), and every question here passes through it"
+                                  + "StatementKindRefusalTests hands it one (#871), and every question here passes through it",
+        ["Placeholder.Refuse"]    = "refuses a placeholder every step missed, which no question here leaves; FiniteFloatOperandKindTests "
+                                  + "hands it one (#1018), and every question here passes through it"
     };
 
     private static readonly double[] Values = [double.NaN, 1.5];

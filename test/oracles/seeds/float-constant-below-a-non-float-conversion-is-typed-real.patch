@@ -3,14 +3,14 @@ Oracles: FiniteFloatOperandParityTests
 Fails: AFloatConstantBelowAConversion_IsTypedRealOnlyWhereDotNetComputesAFloat: Float32Range.Contains, literal, (decimal)(k + Small)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-index a2f289d8..6416091a 100644
+index 5b29562a..04e275fd 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-@@ -262,7 +262,6 @@ internal static class FiniteFloatSql
+@@ -254,7 +254,6 @@ internal static class FiniteFloatSql
          protected override Expression VisitExtension(Expression node)
              => node switch
              {
 -                SqlUnaryExpression { OperatorType: ExpressionType.Convert } when !FloatType(node.Type) => node,
+                 // Typed already: by this step, or by Npgsql in the first row of a VALUES, (0.25::real), (0.5).
+                 SqlUnaryExpression { OperatorType: ExpressionType.Convert, TypeMapping.StoreType: "real" or "float4", Operand: var typed } when IsFloat(typed) => node,
                  _ when IsFloat(node) => new SqlUnaryExpression(ExpressionType.Convert, (SqlExpression)node, typeof(float), float4),
-                 _                    => base.VisitExtension(node)
-             };

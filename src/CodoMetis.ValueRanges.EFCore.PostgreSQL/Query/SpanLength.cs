@@ -72,12 +72,18 @@ internal static class SpanLength
             return copy;
         });
 
-    private static bool IsSpan(Type type) => SpanTypes.ContainsKey(Nullable.GetUnderlyingType(type) ?? type);
+    /// <summary>
+    /// Whether a value of <paramref name="type"/> is a span or holds them, as an array or a list does: an element of a
+    /// projected array, <c>s0."Spans"[2]</c>, is reached through the array (#1014).
+    /// </summary>
+    private static bool IsSpan(Type type)
+        => SpanTypes.ContainsKey(type)
+        || (type.IsArray ? type.GetElementType() : type.GenericTypeArguments is [var only] ? only : null) is { } held && IsSpan(held);
 
     /// <summary>
     /// The length <paramref name="value"/> is computed from, where it is a span computed from one, or
     /// <see langword="null"/>. A column is followed into the subquery that projects it where
-    /// <paramref name="tables"/> are known.
+    /// <paramref name="tables"/> are known. An array or a list is one value: a length anywhere in it is reached.
     /// </summary>
     public static Mark? Reached(SqlExpression? value, IReadOnlyDictionary<string, List<TableExpressionBase>>? tables = null)
     {
@@ -127,9 +133,7 @@ internal static class SpanLength
             // A subquery's value is its projection, over its own row sources.
             if (node is ScalarSubqueryExpression { Subquery: var subquery })
             {
-                var tables = new TableFinder();
-                tables.Visit(subquery);
-                foreach (var (alias, list) in tables.ByAlias) _tables.TryAdd(alias, list);
+                foreach (var (alias, list) in RowSources.ByAlias(subquery)) _tables.TryAdd(alias, list);
 
                 foreach (var projection in subquery.Projection) Visit(projection.Expression);
                 return node;
@@ -144,37 +148,15 @@ internal static class SpanLength
 
             foreach (var table in candidates)
             {
-                switch (table)
-                {
-                    case SelectExpression select:
-                        Project(select, column.Name);
-                        break;
-                    case SetOperationBase operation:
-                        Project(operation.Source1, column.Name);
-                        Project(operation.Source2, column.Name);
-                        break;
-                    case ValuesExpression { RowValues: { } rows } values:
-                        var position = values.ColumnNames.ToList().IndexOf(column.Name);
-                        foreach (var row in rows)
-                            if (position >= 0 && position < row.Values.Count) Visit(row.Values[position]);
-                            else new TableWalker(this).Visit(row);
-                        break;
-                    case TableExpression:
-                        // A mapped table's column holds what is stored, which is no length.
-                        break;
-                    default:
-                        // A function's table, a VALUES from a parameter, raw SQL, a kind nobody has listed: which part of it
-                        // the column comes from is its own to know, so a length anywhere in it counts.
-                        new TableWalker(this).Visit(table);
-                        break;
-                }
-            }
-        }
+                // A mapped table's column holds what is stored, which is no length.
+                if (table is TableExpression) continue;
 
-        private void Project(SelectExpression select, string column)
-        {
-            foreach (var projection in select.Projection)
-                if (projection.Alias == column) Visit(projection.Expression);
+                // Of a function's table, a VALUES from a parameter, raw SQL, a kind nobody has listed, which part the column
+                // comes from is its own to know, so a length anywhere in it counts.
+                if (RowSources.Of(table, column.Name) is { } computed)
+                    foreach (var value in computed) Visit(value);
+                else new TableWalker(this).Visit(table);
+            }
         }
     }
 
@@ -196,10 +178,9 @@ internal static class SpanLength
     /// </summary>
     public static Expression Check(Expression queryExpression, ISqlExpressionFactory sql, IRelationalTypeMappingSource mappings)
     {
-        var tables = new TableFinder();
-        tables.Visit(queryExpression);
-        new ScalingFinder(tables.ByAlias).Visit(queryExpression);
-        return new TotalsRewriter(tables.ByAlias, sql, mappings).Visit(queryExpression);
+        var tables = RowSources.ByAlias(queryExpression);
+        new ScalingFinder(tables).Visit(queryExpression);
+        return new TotalsRewriter(tables, sql, mappings).Visit(queryExpression);
     }
 
     /// <summary>
@@ -259,23 +240,6 @@ internal static class SpanLength
             if (node is SqlBinaryExpression { OperatorType: ExpressionType.Multiply or ExpressionType.Divide or ExpressionType.Modulo } binary
              && (Reached(binary.Left, tables) ?? Reached(binary.Right, tables)) is { } mark)
                 throw Scaled(mark, binary.OperatorType);
-
-            return base.VisitExtension(node);
-        }
-    }
-
-    /// <summary>The tables of a command by alias, which EF Core keeps unique over the whole command.</summary>
-    private sealed class TableFinder : ExpressionVisitor
-    {
-        public Dictionary<string, List<TableExpressionBase>> ByAlias { get; } = new(StringComparer.Ordinal);
-
-        protected override Expression VisitExtension(Expression node)
-        {
-            if (node is TableExpressionBase { Alias: { } alias } table and not JoinExpressionBase)
-            {
-                if (!ByAlias.TryGetValue(alias, out var list)) ByAlias.Add(alias, list = []);
-                list.Add(table);
-            }
 
             return base.VisitExtension(node);
         }

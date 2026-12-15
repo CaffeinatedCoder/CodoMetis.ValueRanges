@@ -116,6 +116,46 @@ public sealed class StringSetCollationTests
         StringAssert.Contains(context.Posts.Where(p => p.Tags.Contains(p.Plain)).ToQueryString(), "@> ARRAY[p.\"Plain\"]");
     }
 
+    /// <summary>
+    /// A set operation's column takes the collation PostgreSQL derives from both arms, whichever comes first and whatever
+    /// the first arm's own column is mapped with (#1017): <c>COLLATE "ci"</c> in one arm wins over the <c>"C"</c> of the
+    /// other arm's column. With the mapped column first, its collation was taken for the whole.
+    /// </summary>
+    [TestMethod]
+    public void AColumnOfASetOperation_TakesTheCollationOfBothArms_InEitherOrder()
+    {
+        using var context = new CollationContext(model =>
+        {
+            model.Entity<Post>().Property(p => p.Owner).UseCollation("case_insensitive");
+            model.Entity<Post>().Property(p => p.Plain).UseCollation("C");
+        });
+
+        var bytes = context.Posts.Select(p => new { p.Id, p.Tags, Name = p.Plain });
+        var explicitly = context.Posts.Select(p => new { p.Id, p.Tags, Name = EF.Functions.Collate(p.Plain, "case_insensitive") });
+        var mapped = context.Posts.Select(p => new { p.Id, p.Tags, Name = p.Owner });
+        var computed = context.Posts.Select(p => new { p.Id, p.Tags, Name = p.Owner + "!" });
+
+        foreach (var (arm, other) in new[] { ("COLLATE", explicitly), ("a mapped column", mapped), ("a concatenation", computed) })
+        foreach (var (first, second, order) in new[] { (bytes, other, "last"), (other, bytes, "first") })
+        foreach (var (op, combined) in new[]
+                 {
+                     ("Union", first.Union(second)), ("Concat", first.Concat(second)), ("Intersect", first.Intersect(second)), ("Except", first.Except(second)),
+                     ("Concat, limited", first.Concat(second).OrderBy(r => r.Id).Take(5)), ("Concat of three", bytes.Concat(first.Concat(second)))
+                 })
+        {
+            var what = $"{op}, {arm} {order}";
+            var e = Assert.ThrowsExactly<InvalidOperationException>(() => combined.Where(r => r.Tags.Contains(r.Name)).ToQueryString(), what);
+            StringAssert.Contains(e.Message, "with a value under the collation 'case_insensitive'", what);
+            Assert.ThrowsExactly<InvalidOperationException>(() => combined.Select(r => r.Tags.Remove(r.Name)).ToQueryString(), $"{what}, Remove");
+
+            // Collated "C" where it is used, it compares as memory does.
+            StringAssert.Contains(combined.Where(r => r.Tags.Contains(EF.Functions.Collate(r.Name, "C"))).ToQueryString(), "COLLATE \"C\"]", what);
+        }
+
+        // Two arms that compare bytes run.
+        StringAssert.Contains(bytes.Concat(bytes).Where(r => r.Tags.Contains(r.Name)).ToQueryString(), "@> ARRAY[");
+    }
+
     [TestMethod]
     public void AnElementReadFromAList_TakesItsCollationWithIt()
     {

@@ -288,6 +288,13 @@
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs",
+    "member": "FiniteFloatSql.RealConstants.VisitExtension",
+    "arm": "_ => base.VisitExtension(node)",
+    "verdict": "descends",
+    "reason": "Walks every child for a float constant. The arms above it keep what is below a conversion to a type that is not a float (#927) and a constant that is cast to real or float4 already, by this step or by Npgsql in the first row of a VALUES (#1016); under any other store type name the constant is typed again, which is the same value."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs",
     "member": "FiniteFloatSql.Written",
     "arm": "no else: if (RangeTypeRegistry.TryGetByClrType(type, out var ranges, out var isSet) && HeldAs(value, isSet ? ranges.MultirangeStoreType : ranges.RangeStoreType) && Plain(ranges.ElementStoreType, typeMappingSource) is { } bound)",
     "verdict": "complete",
@@ -334,13 +341,6 @@
     "arm": "if (Found is not null || node is not SqlExpression sql || !IsSpan(sql.Type)) return node;",
     "verdict": "decided",
     "reason": "A length is rejected where it is scaled as a span (#967). Past a node that is not a span, a predicate or a number such as TotalSeconds, the value is a bool or a number, not a length: the guide's 'TotalHours and the other Total* members of a length run in the database as they do in memory' covers the number, and arithmetic on it is PostgreSQL's as for any number, which LengthArithmeticParityTests judges against a column holding memory's value. Found stops a search that has its answer."
-  },
-  {
-    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SpanLength.cs",
-    "member": "SpanLength.LengthFinder.Follow",
-    "arm": "default: new TableWalker(this).Visit(table); break;",
-    "verdict": "descends",
-    "reason": "A row source with no arm of its own (a function's table, a VALUES from a parameter, raw SQL, a kind nobody has listed) is searched whole by TableWalker, so a length anywhere in it is found; the listed arms are a subquery's projection, both arms of a set operation, a VALUES row by position (seed span-length-not-followed-into-values) and a mapped table, which holds what is stored."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs",
@@ -405,5 +405,19 @@
     "arm": "no default: switch (node)",
     "verdict": "descends",
     "reason": "Only collects the derived columns that hold a span; every node is then visited. The sources named are the ones that name a column for an expression; a table holds what its mapping says."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/RowSources.cs",
+    "member": "RowSources.Of",
+    "arm": "_ => null",
+    "verdict": "fails-closed",
+    "reason": "Says 'not known' and decides nothing; each caller has its own answer for it. SpanLength searches the whole source for a length, FloatLengthWidening counts every value in it, the column decider of FiniteFloatSql takes it for not stored and tests the column, and OperandColumns types nothing there: a list bound as a parameter is real already, and no query reaches a float through unnest of an array another query builds, which EF Core does not translate (#1014, #1016)."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs",
+    "member": "FiniteFloatSql.RealSources.VisitExtension",
+    "arm": "var other => other",
+    "verdict": "complete",
+    "reason": "Not a decision about whether a value is tested: the node's children were visited, and the float constants of a SELECT, a set operation and a VALUES that an operand reads are typed real, as RealConstants types those in the operand (#1016). These are the sources RowSources.Of follows; the operand is tested by ColumnDecider afterwards, whatever this step did."
   }
 ]

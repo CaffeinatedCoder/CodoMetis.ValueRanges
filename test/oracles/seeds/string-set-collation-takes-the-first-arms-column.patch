@@ -1,0 +1,20 @@
+Seed: a column of a set operation takes the collation its first arm's column is mapped with, before the one PostgreSQL derives from both arms, so a second arm under a case-insensitive collation is compared with a string set without a word
+Oracles: StringSetCollationTests
+Fails: AColumnOfASetOperation_TakesTheCollationOfBothArms_InEitherOrder: Union, COLLATE last
+History: #1017
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+index 4bd47f47..a6b3e033 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+@@ -485,8 +485,8 @@ internal static class ValueSetSqlGuard
+ 
+             // A column of a derived table carries the table column its first arm reads, and that one's collation; what the
+             // source derived from both arms is asked first (#1017).
+-            return _collatedColumns.TryGetValue((column.TableAlias, column.Name), out var derived) ? derived
+-                 : mapped is not null ? (mapped, false)
++            return mapped is not null ? (mapped, false)
++                 : _collatedColumns.TryGetValue((column.TableAlias, column.Name), out var derived) ? derived
+                  : Collatable(column) && _collatedSources.TryGetValue(column.TableAlias, out var source) ? source
+                  // A text column whose type is not one of PostgreSQL's own text types, a domain over text, may carry a
+                  // collation the model does not show: CREATE DOMAIN ci_text AS text COLLATE ci keeps it through the

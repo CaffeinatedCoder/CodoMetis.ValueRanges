@@ -3,11 +3,12 @@ Oracles: FiniteFloatOperandParityTests
 Fails: AValueThatArrivesAsAColumnOfAListOrASubquery_Fails_WhereItIsNotFinite: Select(Plain).Concat(Select(Plain + @p)).Count(t => Score.Contains(t)) > 0, value NaN: ran
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+index 5b29562a..672883d9 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-@@ -149,7 +149,7 @@ internal static class FiniteFloatSql
-             if (node is not SqlFunctionExpression { Name: ColumnOperand, Arguments: [var operand] })
-                 return base.VisitExtension(node);
+@@ -139,7 +139,7 @@ internal static class FiniteFloatSql
+             // An operand holds operands of its own, r."Values"[CASE WHEN r."Score" @> … THEN 1 ELSE 0 END + 1] (#1018).
+             operand = (SqlExpression)Visit(operand);
  
 -            if (Bare(operand) is ColumnExpression column && Stored(column, []))
 +            if (Bare(operand) is ColumnExpression column && (column.Column is not null || Stored(column, [])))

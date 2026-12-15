@@ -1847,6 +1847,11 @@ this query matched the row where memory finds no match. Since 11.0.0 it throws
 |---|---|---|---|
 | `Where(g => new[] { g.Owner }.Any(n => g.Members.Contains(n)))` | no match | matched | throws |
 
+A value that comes through a `Concat`, `Union`, `Intersect` or `Except` takes the collation of both sides,
+whichever comes first. Up to 10.7.0 a first side whose column has a collation of its own, `UseCollation("C")`,
+hid the second side's, so such a query ran and matched as the second side's collation compares. Since 11.0.0
+it throws `InvalidOperationException` as well.
+
 A column of a table-valued function you map to an entity with `HasDbFunction` counts too. With
 `Owner` under a case-insensitive collation, `NamesOf(g.Owner).Any(n => g.Members.Contains(n.Name))`
 ran in 10.7.0 and 11.0.0-preview.5. From 11.0.0 it throws `InvalidOperationException` and names the
@@ -2225,6 +2230,13 @@ in `double precision`, which gives another `double` for almost every value. A va
 |---|---|---|
 | `Where(r => r.Score.Contains(r.Small + 0.011305857f))`, with `Small = 0.079958126f` and `Score = [0.09126397967338562, 0.09126397967338562]` | no row | the row, as memory answers |
 | `Where(r => r.Ratio.Contains(r.Small + EF.Constant(k)))`, with `Small = 0.09224757f`, `k = 0.011305857f` and `Ratio = [0.10355343, 0.10355343]` | no row | the row, as memory answers |
+
+The same holds where the query puts the sum somewhere else first: in a list it builds, an element of an
+array it projects, an inner query, one side of a `Concat` or a `GroupBy` key:
+
+| Query, with `Small = -0.1f` and `Lights = {0}` | Before | Now |
+|---|---|---|
+| `Where(r => new[] { r.Small + 0.1f, r.Small }.Any(x => r.Lights.Contains(x)))` | no row | the row, as memory answers |
 
 A parameter in the same place, `r.Small + offset`, was already sent as `real`.
 

@@ -110,43 +110,23 @@ internal static class FiniteFloatSql
     /// holds what a mapped table stores, and by the column tested as a computed operand is everywhere else.
     /// </summary>
     public static Expression Columns(Expression expression, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
-        => new ColumnDecider(TablesOf(expression), sql, typeMappingSource).Visit(expression);
+    {
+        var tables = TablesOf(expression);
+
+        // A float constant an operand reads from a row source is real there, as it is in the operand itself (#1016).
+        var operands = new OperandColumns(tables);
+        operands.Visit(expression);
+        var typed = operands.Read.Count == 0 ? expression : new RealSources(operands.Read, new RealConstants(Float4(typeMappingSource))).Visit(expression);
+
+        return new ColumnDecider(tables, sql, typeMappingSource).Visit(typed);
+    }
 
     /// <summary>
     /// The row sources of the command <paramref name="expression"/> by alias, the target of an <c>UPDATE</c> or a
     /// <c>DELETE</c> included, so a column of a derived table can be followed to what it projects.
     /// </summary>
     internal static Dictionary<string, List<TableExpressionBase>> TablesOf(Expression expression)
-    {
-        var tables = new Tables();
-        tables.Visit(expression);
-        return tables.ByAlias;
-    }
-
-    /// <summary>The row sources of a command by alias, which EF Core keeps unique over the whole command.</summary>
-    private sealed class Tables : ExpressionVisitor
-    {
-        public Dictionary<string, List<TableExpressionBase>> ByAlias { get; } = new(StringComparer.Ordinal);
-
-        protected override Expression VisitExtension(Expression node)
-        {
-            // The target of an UPDATE or a DELETE is not among the children its expression shows a visitor.
-            if (node is UpdateExpression { Table: var updated }) Add(updated);
-            if (node is DeleteExpression { Table: var deleted }) Add(deleted);
-
-            // A join carries its table's alias; the table itself is visited below it.
-            if (node is TableExpressionBase table and not JoinExpressionBase) Add(table);
-
-            return base.VisitExtension(node);
-        }
-
-        private void Add(TableExpressionBase table)
-        {
-            if (table.Alias is not { } alias) return;
-            if (!ByAlias.TryGetValue(alias, out var tables)) ByAlias.Add(alias, tables = []);
-            if (!tables.Contains(table)) tables.Add(table);
-        }
-    }
+        => RowSources.ByAlias(expression);
 
     private sealed class ColumnDecider(
         Dictionary<string, List<TableExpressionBase>> tables, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource) : ExpressionVisitor
@@ -155,6 +135,9 @@ internal static class FiniteFloatSql
         {
             if (node is not SqlFunctionExpression { Name: ColumnOperand, Arguments: [var operand] })
                 return base.VisitExtension(node);
+
+            // An operand holds operands of its own, r."Values"[CASE WHEN r."Score" @> … THEN 1 ELSE 0 END + 1] (#1018).
+            operand = (SqlExpression)Visit(operand);
 
             if (Bare(operand) is ColumnExpression column && Stored(column, []))
                 return operand;
@@ -189,20 +172,18 @@ internal static class FiniteFloatSql
                     => column.Name == unnest.ColumnName && Bare(array) is ColumnExpression arrayColumn && Stored(arrayColumn, seen),
                 // An entity mapped to a table-valued function; a built-in one, such as generate_series, is computed.
                 TableValuedFunctionExpression { StoreFunction: not null } => true,
-                SelectExpression select              => Passes(select, column.Name, seen),
-                SetOperationBase operation           => Arms(operation).All(arm => Passes(arm, column.Name, seen)),
+                // A nested set operation is among its arm's own tables and is followed from there.
+                SelectExpression or SetOperationBase => RowSources.Of(source, column.Name) is { } projected && projected.All(value => Passes(value, seen)),
                 _                                    => false
             });
         }
 
         /// <summary>
-        /// Whether <paramref name="select"/> passes on a stored value as <paramref name="name"/>, or adds one that is
-        /// not a value the guard is for: a NULL, as in the arm of a TPC type that lacks the property, or a finite
-        /// constant.
+        /// Whether <paramref name="projected"/> passes on a stored value, or is one that is not a value the guard is for: a
+        /// NULL, as in the arm of a TPC type that lacks the property, or a finite constant.
         /// </summary>
-        private bool Passes(SelectExpression select, string name, HashSet<(string, string)> seen)
-            => select.Projection.FirstOrDefault(projection => projection.Alias == name)?.Expression is { } projected
-            && Bare(projected) switch
+        private bool Passes(SqlExpression projected, HashSet<(string, string)> seen)
+            => Bare(projected) switch
                {
                    ColumnExpression inner                       => Stored(inner, seen),
                    SqlConstantExpression { Value: null }        => true,
@@ -210,9 +191,6 @@ internal static class FiniteFloatSql
                    SqlConstantExpression { Value: float value }  => float.IsFinite(value),
                    _                                            => false
                };
-
-        /// <summary>The arms of a set operation; a nested one is among its own tables and is followed from there.</summary>
-        private static IEnumerable<SelectExpression> Arms(SetOperationBase operation) => [operation.Source1, operation.Source2];
     }
 
     /// <summary>
@@ -248,7 +226,7 @@ internal static class FiniteFloatSql
             // the operand's says real, which is what EF Core believes and PostgreSQL does not compute.
             // A float computed inside a double operand is typed the same way before it widens (#927).
             case Kind.Number:
-                var float4 = typeMappingSource.FindMapping(typeof(float), "float4")!;
+                var float4 = Float4(typeMappingSource);
                 operand = new RealConstants(float4).Visit(operand) as SqlExpression ?? operand;
                 if (plain.ClrType == typeof(float)) operand = new SqlUnaryExpression(ExpressionType.Convert, operand, plain.ClrType, float4);
                 break;
@@ -277,16 +255,119 @@ internal static class FiniteFloatSql
             => node switch
             {
                 SqlUnaryExpression { OperatorType: ExpressionType.Convert } when !FloatType(node.Type) => node,
+                // Typed already: by this step, or by Npgsql in the first row of a VALUES, (0.25::real), (0.5).
+                SqlUnaryExpression { OperatorType: ExpressionType.Convert, TypeMapping.StoreType: "real" or "float4", Operand: var typed } when IsFloat(typed) => node,
                 _ when IsFloat(node) => new SqlUnaryExpression(ExpressionType.Convert, (SqlExpression)node, typeof(float), float4),
                 _                    => base.VisitExtension(node)
             };
 
-        private static bool IsFloat(Expression node)
+        /// <summary>
+        /// Whether EF Core writes <paramref name="node"/> as a bare number .NET holds as a <c>float</c>. One that took the
+        /// mapping of a property stored as text is written as text, beside values that are text (#1016).
+        /// </summary>
+        public static bool IsFloat(Expression node)
             => node is SqlConstantExpression { Value: float }
                     or SqlParameterExpression { TranslationMode: Microsoft.EntityFrameworkCore.ParameterTranslationMode.Constant }
-            && (Nullable.GetUnderlyingType(node.Type) ?? node.Type) == typeof(float);
+            && (Nullable.GetUnderlyingType(node.Type) ?? node.Type) == typeof(float)
+            && Holds(((SqlExpression)node).TypeMapping) is Kind.Number;
 
-        private static bool FloatType(Type type) => (Nullable.GetUnderlyingType(type) ?? type) is var t && (t == typeof(float) || t == typeof(double));
+        public static bool FloatType(Type type) => (Nullable.GetUnderlyingType(type) ?? type) is var t && (t == typeof(float) || t == typeof(double));
+    }
+
+    /// <summary>The mapping a cast to <c>real</c> is written with (see <see cref="Tested"/>).</summary>
+    private static RelationalTypeMapping Float4(IRelationalTypeMappingSource typeMappingSource) => typeMappingSource.FindMapping(typeof(float), "float4")!;
+
+    /// <summary>
+    /// The columns the operands of the float ranges and sets read, directly or through the row source of another one
+    /// (#1016): <c>v."Value"</c> over <c>VALUES (r."Small" + 0.1)</c>. One of a mapped table is among them and computes nothing.
+    /// </summary>
+    private sealed class OperandColumns(Dictionary<string, List<TableExpressionBase>> tables) : ExpressionVisitor
+    {
+        private bool _inOperand;
+
+        public HashSet<(string Table, string Column)> Read { get; } = [];
+
+        protected override Expression VisitExtension(Expression node)
+        {
+            switch (node)
+            {
+                // What is below it is not typed inside the operand either (see RealConstants).
+                case SqlUnaryExpression { OperatorType: ExpressionType.Convert } when _inOperand && !RealConstants.FloatType(node.Type):
+                    _inOperand = false;
+                    base.VisitExtension(node);
+                    _inOperand = true;
+                    return node;
+
+                case SqlFunctionExpression or CaseExpression when !_inOperand && IsDecided((SqlExpression)node):
+                    _inOperand = true;
+                    base.VisitExtension(node);
+                    _inOperand = false;
+                    return node;
+
+                case ColumnExpression column when _inOperand:
+                    if (Read.Add((column.TableAlias, column.Name)) && tables.TryGetValue(column.TableAlias, out var sources))
+                        foreach (var source in sources)
+                            foreach (var value in RowSources.Of(source, column.Name) ?? []) Visit(value);
+                    return node;
+
+                default:
+                    return base.VisitExtension(node);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Types the <c>float</c> constants of every column in <paramref name="read"/> as <c>real</c>, in the row source that
+    /// computes it.
+    /// </summary>
+    private sealed class RealSources(HashSet<(string Table, string Column)> read, RealConstants real) : ExpressionVisitor
+    {
+        protected override Expression VisitExtension(Expression node)
+            => base.VisitExtension(node) switch
+            {
+                SelectExpression { Alias: { } alias } select => Projected(select, at => Read(alias, select, at) ? Real([Value(select, at)])[0] : Value(select, at)),
+                SetOperationBase operation                   => Arms(operation),
+                ValuesExpression { RowValues: { } rows } values => Rows(values, rows),
+                var other => other
+            };
+
+        private SetOperationBase Arms(SetOperationBase operation)
+        {
+            var columns = operation.Source1.Projection
+                                   .Select((_, at) => (IReadOnlyList<SqlExpression>)[Value(operation.Source1, at), Value(operation.Source2, at)])
+                                   .Select((arms, at) => Read(operation.Alias, operation.Source1, at) ? Real(arms) : arms).ToList();
+            return operation.Update(Projected(operation.Source1, at => columns[at][0]), Projected(operation.Source2, at => columns[at][1]));
+        }
+
+        private ValuesExpression Rows(ValuesExpression values, IReadOnlyList<RowValueExpression> rows)
+        {
+            var columns = values.ColumnNames
+                                .Select((name, at) => (Read: read.Contains((values.Alias, name)), Values: (IReadOnlyList<SqlExpression>)[.. rows.Select(row => row.Values[at])]))
+                                .Select(column => column.Read ? Real(column.Values) : column.Values).ToList();
+            return values.Update([.. rows.Select((row, index) => row.Update([.. columns.Select(column => column[index])]))]);
+        }
+
+        /// <summary>
+        /// The values one column takes. A constant alone beside a value that has a type of its own takes that one,
+        /// <c>real</c> beside a <c>real</c> column, so it is left as it is; a column of constants only would be <c>numeric</c>.
+        /// </summary>
+        private IReadOnlyList<SqlExpression> Real(IReadOnlyList<SqlExpression> values)
+        {
+            var typed = values.Any(value => !RealConstants.IsFloat(value) && value is not SqlConstantExpression { Value: null });
+            return [.. values.Select(value => typed && RealConstants.IsFloat(value) ? value : (SqlExpression)real.Visit(value))];
+        }
+
+        private bool Read(string alias, SelectExpression names, int at) => read.Contains((alias, names.Projection[at].Alias));
+
+        private static SqlExpression Value(SelectExpression select, int at) => select.Projection[at].Expression;
+
+        private static SelectExpression Projected(SelectExpression select, Func<int, SqlExpression> value)
+        {
+            var projections = select.Projection.Select((projection, at) => projection.Update(value(at))).ToList();
+            return projections.SequenceEqual(select.Projection)
+                       ? select
+                       : select.Update(select.Tables, select.Predicate, select.GroupBy, select.Having, projections, select.Orderings, select.Offset, select.Limit);
+        }
     }
 
     private enum Kind { Number, Text, Other }

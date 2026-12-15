@@ -483,8 +483,10 @@ internal static class ValueSetSqlGuard
             // which annotates the property; in a column definition list, jsonb_to_recordset(…) AS ("Typed" text COLLATE
             // "ci"), by Table. Reading the column's store type here as well saw nothing either of them misses (#916).
 
-            return mapped is not null ? (mapped, false)
-                 : _collatedColumns.TryGetValue((column.TableAlias, column.Name), out var derived) ? derived
+            // A column of a derived table carries the table column its first arm reads, and that one's collation; what the
+            // source derived from both arms is asked first (#1017).
+            return _collatedColumns.TryGetValue((column.TableAlias, column.Name), out var derived) ? derived
+                 : mapped is not null ? (mapped, false)
                  : Collatable(column) && _collatedSources.TryGetValue(column.TableAlias, out var source) ? source
                  // A text column whose type is not one of PostgreSQL's own text types, a domain over text, may carry a
                  // collation the model does not show: CREATE DOMAIN ci_text AS text COLLATE ci keeps it through the
