@@ -1,0 +1,317 @@
+[
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DeleteStatement.cs",
+    "member": "DeleteStatement.Open",
+    "arm": "expression is PgDeleteExpression delete ? … : expression",
+    "verdict": "complete",
+    "reason": "Translates one node, Npgsql's DELETE, into EF Core's for the steps; any other root is each step's to decide (see the statement holes)."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DeleteStatement.cs",
+    "member": "DeleteStatement.Close",
+    "arm": "if (expression is not DeleteExpression delete) return expression;",
+    "verdict": "complete",
+    "reason": "The inverse of Open: only a DELETE that Open made is given back as Npgsql's node, and a changed one is refused below."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs",
+    "member": "ValueSetSqlGuard.JsonNull.Constant",
+    "arm": "_ => null",
+    "verdict": "complete",
+    "reason": "Only a constant NULL, behind conversions, is rewritten to 'null'::jsonb; a NULL computed per row is what jsonb_set_lax handles (measured on 16.15 and 18.1, #800), and the Walker has already judged the null."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs",
+    "member": "ValueSetSqlGuard.CardinalityComparedWithZero",
+    "arm": "_ => null",
+    "verdict": "complete",
+    "reason": "Not IsEmpty: the caller then compares the comparison as an equality, which is the general arm."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs",
+    "member": "ValueSetSqlGuard.Walker.Table",
+    "arm": "default: var inputs = ChildCollector.Of(table).ToList(); foreach (var child in inputs) Visit(child); if (table.Alias is { } source && Collation(inputs.OfType<SqlExpression>().Where(Collatable)) is { } taken) _collatedSources[source] = taken; if (table is PgTableValuedFunctionExpression { Alias: { } listed, ColumnInfos: { } columns } function) foreach (var column in columns) { if (StringSetCollation.OfStoreType(column.TypeMapping?.StoreType) is { } declared) _collatedColumns[(listed, column.Name)] = (declared, false); _jsonProperties[(listed, column.Name)] = JsonProperty(function.Arguments.FirstOrDefault(), column.Name); } break;",
+    "verdict": "decided",
+    "reason": "A table-valued function or provider source takes the collation of its text arguments, as a scalar function's result does, also for a function mapped to an entity (#829, the owner's decision on #854). A column definition list's own COLLATE is read too, jsonb_to_recordset(…) AS (\"Typed\" text COLLATE \"ci\") (#905) and names the property it reads for a refusal, and a column whose type is not a text type of PostgreSQL's own is refused as of unknown collation (#914)."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs",
+    "member": "ValueSetSqlGuard.Walker.Visit",
+    "arm": "default: if (expression is SqlExpression || expression.NodeType == ExpressionType.Extension) foreach (var child in ChildCollector.Of(expression)) Visit(child); return;",
+    "verdict": "descends",
+    "reason": "Walks every child ChildCollector sees, which is every child the node's VisitChildren shows; a node with no arm compares nothing itself."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs",
+    "member": "ValueSetSqlGuard.Walker.Collation",
+    "arm": "_ when !Collatable(expression) => null",
+    "verdict": "complete",
+    "reason": "An operand whose mapping does not write text (Converter?.ProviderClrType ?? ClrType is neither string nor string[], and its store type is not text, character or varchar) carries no collation into the comparison: a string converted to integer or date is not text in the column. A StringSet<T> element converted to text is, and a text column whose type is not one of PostgreSQL's own text types, a domain over text, is refused by ColumnCollation as of unknown collation unless the model gives it a byte-order collation (#914, the review of PR #874). citext without a cast is not comparable with text[] (42883)."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs",
+    "member": "ValueSetSqlGuard.Walker.Collation",
+    "arm": "_ => Collation(ChildCollector.Of(expression).OfType<SqlExpression>().Where(Collatable))",
+    "verdict": "descends",
+    "reason": "Any other text node takes the collation of its text inputs, as a function does (#829)."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs",
+    "member": "ValueSetSqlGuard.Walker.JsonSetter",
+    "arm": "default: foreach (var child in ChildCollector.Of(value)) if (child is SqlExpression sql) JsonSetter(column, sql, path, segments); break;",
+    "verdict": "descends",
+    "reason": "Walks every child of a setter's value for a to_jsonb of a set, range or range set."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs",
+    "member": "ValueSetSqlGuard.Walker.JsonSetter",
+    "arm": "no else: if (CopiedAsStored(serialized) is { } copied && (IsSet(copied) || RangeTypeRegistry.TryGetByClrType(copied.Type, out _, out _)) && MayBeNull(copied, []) && TargetIsNullable(column, named ?? segments) is not true)",
+    "verdict": "descends",
+    "reason": "The refusal of a copied document property, bare or behind the last-day test (#939), that may be null into a required one; otherwise the walk goes on into the serialized value."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs",
+    "member": "ValueSetSqlGuard.Walker.MayBeNull",
+    "arm": "default: return ChildCollector.Of(value).OfType<SqlExpression>().Any(operand => MayBeNull(operand, known));",
+    "verdict": "fails-closed",
+    "reason": "Any other node is NULL where an operand is: the answer that refuses a write into a required JSON property."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs",
+    "member": "ValueSetSqlGuard.Walker.Unwrap",
+    "arm": "expression is SqlUnaryExpression { OperatorType: ExpressionType.Convert } convert ? … : expression",
+    "verdict": "complete",
+    "reason": "Strips a conversion; not a decision about the value."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs",
+    "member": "ValueSetSqlGuard.CanonicalExpander.Multiset",
+    "arm": "_ => (SqlExpression)Visit(expression)",
+    "verdict": "fails-closed",
+    "reason": "Builds the canonical form, which is right for every consumer; only the cheaper multiset form needs a consumer known to ignore order and repeats."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs",
+    "member": "ValueSetSqlGuard.CanonicalExpander.Builds",
+    "arm": "_ => BridgeUse.In(link, bridge)",
+    "verdict": "descends",
+    "reason": "A link that is not a nested chain counts only if it uses the bridge outside a skippable branch, which BridgeUse decides."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs",
+    "member": "ValueSetSqlGuard.CanonicalExpander.BridgeUse.Visit",
+    "arm": "if (node is SqlUnaryExpression { OperatorType: ExpressionType.Equal or ExpressionType.NotEqual } test && test.Operand.Equals(bridge)) return node;",
+    "verdict": "complete",
+    "reason": "A null test of the bridge does not build it (#736)."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs",
+    "member": "ValueSetSqlGuard.CanonicalExpander.BridgeUse.Visit",
+    "arm": "if (node is not SqlExpression or SqlBinaryExpression { OperatorType: ExpressionType.AndAlso or ExpressionType.OrElse } or CaseExpression or SqlFunctionExpression { Name: \"COALESCE\" }) return node;",
+    "verdict": "fails-closed",
+    "reason": "A use that may be skipped (a subquery, AND, OR, CASE, COALESCE) does not count, so the null test builds the bridge itself rather than rely on it."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/EmptyCollectionRewriter.cs",
+    "member": "EmptyCollectionRewriter.Visitor.VisitExtension",
+    "arm": "projection is { Alias: \"_ord\", Expression: SqlConstantExpression { Value: null } constant } && HoldsAPluginType(constant) ? … : projection",
+    "verdict": "complete",
+    "reason": "A rewrite of EF Core's empty-collection root only: an _ord column of a plugin type gets a typed 0; nothing else is the rewrite's."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs",
+    "member": "FiniteFloatSql.ColumnDecider.Stored",
+    "arm": "_ => false",
+    "verdict": "fails-closed",
+    "reason": "A source the guard does not know is not taken for stored, so the column is tested."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs",
+    "member": "FiniteFloatSql.Setters",
+    "arm": "if (expression is not UpdateExpression update) return expression;",
+    "verdict": "complete",
+    "reason": "Statement.Known refuses, before any step runs, a root that is not a SELECT, an UPDATE or a DELETE as DeleteStatement.Open gives it (#871), so a statement that is not an UPDATE writes nothing."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs",
+    "member": "FiniteFloatSql.Serialized.VisitExtension",
+    "arm": "_ => Part(base.VisitExtension(node))",
+    "verdict": "descends",
+    "reason": "Walks every child for a to_jsonb of a float range, range set or set and a copied JSON element of one; the node itself is then tested by Part where it is a jsonb_set of a complex part holding one (#920)."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs",
+    "member": "FiniteFloatSql.Serialized.Part",
+    "arm": "node is SqlFunctionExpression { Arguments: [_, _, var value, ..] } function && JsonDocumentCopy.Into(function) is var (_, path) && Documented(target, path, value, sql, typeMappingSource) is { } tested ? … : node",
+    "verdict": "complete",
+    "reason": "A node that is not a jsonb_set or jsonb_set_lax writes no part, and its children were walked already. A part whose keys hold no float range, range set or set in the target's model is either a scalar property, whose value the to_jsonb and copied-element arms test, or a complex part that holds nothing to test. A target that is not the JSON column of a complex property is an owned JSON type, which EF Core refuses in ExecuteUpdate (docs/efcore.md); a target column that is not jsonb or json is refused by JsonDocumentCopy.Refused (#920, PR #957)."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs",
+    "member": "FiniteFloatSql.Written",
+    "arm": "if (Bare(value) is SqlParameterExpression or SqlConstantExpression) return value;",
+    "verdict": "complete",
+    "reason": "A Float64Range, Float32Range or float set cannot hold NaN or an infinity in memory (the core types refuse them), so a bound or inlined one is finite."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs",
+    "member": "FiniteFloatSql.Plain",
+    "arm": "_ => null",
+    "verdict": "complete",
+    "reason": "The element store types come from the library's own range and set definitions (RangeTypeRegistry, SetTypeRegistry), where double precision and real are the only finite-only families."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs",
+    "member": "LastDateUpdateRefusal.Check",
+    "arm": "if (!LastDateRefusal.AnyTestedInSql || expression is not UpdateExpression update) return expression;",
+    "verdict": "complete",
+    "reason": "With no date range type tested in SQL (LastDateRefusal.AnyTestedInSql false), nothing a statement computes can be stored past the last day; since #939 that holds in both modes of Npgsql's infinity conversions. Statement.Known refuses, before any step runs, a root that is not a SELECT, an UPDATE or a DELETE as DeleteStatement.Open gives it (#871), so a statement that is not an UPDATE writes nothing."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs",
+    "member": "LastDateUpdateRefusal.Serialized.VisitExtension",
+    "arm": "_ => Part(base.VisitExtension(node))",
+    "verdict": "descends",
+    "reason": "Walks every child for a to_jsonb of a date range and a copied JSON element of one; the node itself is then tested by Part where it is a jsonb_set of a complex part holding one (#920)."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs",
+    "member": "LastDateUpdateRefusal.Serialized.Part",
+    "arm": "node is SqlFunctionExpression { Arguments: [_, _, var value, ..] } function && JsonDocumentCopy.Into(function) is var (_, path) && Documented(target, path, value) is { } tested ? … : node",
+    "verdict": "complete",
+    "reason": "A node that is not a jsonb_set or jsonb_set_lax writes no part, and its children were walked already. A part whose keys hold no date range or range set of a refused element type in the target's model is either a scalar property, whose value the to_jsonb and copied-element arms test, or a complex part that holds nothing to test. A target that is not the JSON column of a complex property is an owned JSON type, which EF Core refuses in ExecuteUpdate (docs/efcore.md); a target column that is not jsonb or json is refused by JsonDocumentCopy.Refused (#920, PR #957)."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs",
+    "member": "LastDateUpdateRefusal.Written.VisitExtension",
+    "arm": "default: return base.VisitExtension(node);",
+    "verdict": "fails-closed",
+    "reason": "Reads before the statement runs only a constant, or a parameter of a registered range type, that the setter writes as it is (#877). Everything else falls through unread and is tested by Tested when the statement runs: a value of the consumer's type converted to a date range is refused there (22P02, #867). The opposite case, a parameter read and refused though its column holds text that loads, is #896, not a passing arm."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs",
+    "member": "FloatLengthWidening.ReachFinder.Follow",
+    "arm": "default: walker.VisitAll(table); break;",
+    "verdict": "fails-closed",
+    "reason": "A row source nobody listed counts every value in it as reaching the length."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs",
+    "member": "FloatLengthWidening.SourceWalker.Visit",
+    "arm": "if (node is SqlExpression { Type: var type } && (Nullable.GetUnderlyingType(type) ?? type) == typeof(bool)) return node;",
+    "verdict": "complete",
+    "reason": "A boolean is not a value compared with a length: a predicate inside it is visited as its own comparison."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs",
+    "member": "LastDateRefusal.Register",
+    "arm": "no default: switch (value)",
+    "verdict": "complete",
+    "reason": "Decided by the value's runtime CLR type, and nothing else can reach it: the SaveChanges interceptor hands it a property's value, or where the property has a converter, the value its converter writes when that is a type the refusal reads (#872, #873, PR #886); LastDateUpdateRefusal hands it constants and parameters of registered range types."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SetElementSource.cs",
+    "member": "SetElementSource.TryResolve",
+    "arm": "no else: if (SetTypeRegistry.TryGetByClrType(setType, out var set))",
+    "verdict": "fails-closed",
+    "reason": "Falls through to return false: the translators then decline, so EF Core refuses the query as untranslatable, and SetElementSubquery throws naming the type."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SetElementSource.cs",
+    "member": "SetElementSource.TryResolve",
+    "arm": "no else: if (RangeTypeRegistry.TryGetByClrType(setType, out var range, out var isSet) && isSet)",
+    "verdict": "fails-closed",
+    "reason": "Falls through to return false: the translators then decline, so EF Core refuses the query as untranslatable, and SetElementSubquery throws naming the type."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SetElementSource.cs",
+    "member": "SetElementSource.TryResolve",
+    "arm": "no else: if (setType.IsGenericType && setType.GetGenericTypeDefinition() == typeof(SeriesOf<,>) && RangeTypeRegistry.TryGetByClrType(setType.GetGenericArguments()[0], out var discrete, out var discreteIsSet) && !discreteIsSet)",
+    "verdict": "fails-closed",
+    "reason": "Falls through to return false: the translators then decline, so EF Core refuses the query as untranslatable, and SetElementSubquery throws naming the type."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SetElementSource.cs",
+    "member": "SetElementSource.TryResolve",
+    "arm": "no else: if (setType.IsGenericType && setType.GetGenericTypeDefinition() == typeof(PiecesOf<>) && RangeTypeRegistry.TryGetByClrType(setType.GetGenericArguments()[0], out var split, out var splitIsSet) && !splitIsSet)",
+    "verdict": "fails-closed",
+    "reason": "Falls through to return false: the translators then decline, so EF Core refuses the query as untranslatable, and SetElementSubquery throws naming the type."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/RangeSplit.cs",
+    "member": "RangeSplit.Discrete",
+    "arm": "_ => next",
+    "verdict": "complete",
+    "reason": "Only an integer or bigint sum can overflow its type; any other element adds in its own type (a date adds the interval RangeSeries keeps inside PostgreSQL's timestamps)."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/RangeSplit.cs",
+    "member": "RangeSplit.Continuous",
+    "arm": "var store => (range.ElementClrType, store)",
+    "verdict": "complete",
+    "reason": "Only time maps onto another timeline (a timestamp on 2000-01-01); every other element is its own."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs",
+    "member": "RangeProviderConversion.RequireLoadable",
+    "arm": "_ => (T?)null",
+    "verdict": "complete",
+    "reason": "Empty, Infinite, UnboundedEnd and an exclusive end have no inclusive end to refuse."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs",
+    "member": "FiniteFloatSql.Operand",
+    "arm": "if (Plain(elementStoreType, typeMappingSource) is not { } plain || operand is SqlParameterExpression or SqlConstantExpression || IsDecided(operand)) return operand;",
+    "verdict": "complete",
+    "reason": "Not a float family (Plain is null: the element store type is the library's own definition), a bare parameter or constant (it carries the element mapping, whose converter refuses NaN and the infinities before the query runs; one behind a conversion is tested, #851), or already decided."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs",
+    "member": "FiniteFloatSql.ColumnDecider.Passes",
+    "arm": "_ => false",
+    "verdict": "fails-closed",
+    "reason": "An arm that adds anything but a stored column, a NULL or a finite constant is not taken for stored, so the column is tested."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs",
+    "member": "FiniteFloatSql.Tested",
+    "arm": "no default: switch (Holds(operand.TypeMapping))",
+    "verdict": "fails-closed",
+    "reason": "Every member of Kind has its own arm: Kind.Text is cast to the family's type and Kind.Number typed as the family computes it (#884, #927), both then tested; Kind.Other throws naming the store type."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs",
+    "member": "FiniteFloatSql.RealConstants.VisitExtension",
+    "arm": "_ when IsFloat(node) => new SqlUnaryExpression(ExpressionType.Convert, (SqlExpression)node, typeof(float), float4)",
+    "verdict": "complete",
+    "reason": "Not a decision about whether a value is tested: it types a float constant, or a float parameter EF Core inlines, as real inside an operand Tested has already sorted as a number (#894, #927), and Tested raises on the whole operand afterwards. The other arms keep what is below a conversion to a type that is not a float, and descend."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs",
+    "member": "FiniteFloatSql.Written",
+    "arm": "no else: if (RangeTypeRegistry.TryGetByClrType(type, out var ranges, out var isSet) && HeldAs(value, isSet ? ranges.MultirangeStoreType : ranges.RangeStoreType) && Plain(ranges.ElementStoreType, typeMappingSource) is { } bound)",
+    "verdict": "complete",
+    "reason": "What passes is a value that is not a float range, range set or set as the column holds it. RegisteredType reads the type the library's mapping is for, so a consumer's type converted to one is tested (#867), and Npgsql's own NpgsqlRange<double> is not the library's to refuse, since it loads a NaN (#883). HeldAs compares names, but the library maps its float types to float8range, float4range and their multiranges and arrays only, so a domain cannot hold one (as for dates, #919); a value held as text is a stored column copied or a bound one, finite by construction."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs",
+    "member": "LastDateUpdateRefusal.Tested",
+    "arm": "if (Unwrapped(value) is SqlConstantExpression or SqlParameterExpression && ReadEarly(value) || HeldDateElement(value) is not { } element || !LastDateRefusal.TestedInSql(element)) return value;",
+    "verdict": "complete",
+    "reason": "Decides by what the value's mapping writes into the column (#919, PR #929): NpgsqlRange<T>, or a list of them, over a refused element type is tested whatever the column type is called. What passes writes something else, text holding the library's literal, which loads (#896), or no date range at all; and a bare value the early check read (ReadEarly mirrors Written); and an element type LastDateRefusal does not test in SQL (#939), which has no last day the statement can move past."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs",
+    "member": "JsonDocumentCopy.Whole",
+    "arm": "_ => documented(value)",
+    "verdict": "fails-closed",
+    "reason": "Any value that is not a bound parameter or constant (serialized from memory, whose types refuse what the guards test) or a jsonb_set chain is tested by every path of the target's model that holds a guarded type, and a column held as neither jsonb nor json is refused by name (Refused). A document that holds no such path has nothing to test."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs",
+    "member": "ValueSetSqlGuard.Walker.CopiedAsStored",
+    "arm": "_ => null",
+    "verdict": "descends",
+    "reason": "Any other value is not a property copied as it is stored, so the null refusal does not apply to it; JsonSetter then walks into it, and a to_jsonb of a set, range or range set inside it is refused or tested there (#787, #939)."
+  }
+]

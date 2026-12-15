@@ -344,6 +344,225 @@ public sealed class StringSetCollationIntegrationTests
     }
 
     /// <summary>
+    /// A column typed as a domain over text with a case-insensitive collation compares under it: <c>{alice} @&gt; {ALICE}</c>
+    /// was true, where memory answers false, on a table column and a JSON element (#914). Refused now, in a query, an
+    /// <c>ExecuteUpdate</c> and a joined <c>ExecuteDelete</c>; collated "C" it answers as memory does.
+    /// </summary>
+    [TestMethod]
+    public async Task AColumnTypedAsACollatedDomain_IsRejected_AndRunsUnderC()
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await CompositionDatabase.Create("collation_domain");
+        var allowed = StringSet.From("alice");
+
+        await using (var seed = new DomainContext(connectionString))
+        {
+            await seed.Database.ExecuteSqlRawAsync(
+                """
+                CREATE COLLATION IF NOT EXISTS case_insensitive (provider = icu, locale = 'und-u-ks-level2', deterministic = false);
+                CREATE DOMAIN ci_text AS text COLLATE case_insensitive;
+                CREATE TABLE "Groups" ("Id" integer PRIMARY KEY, "Allowed" text[] NOT NULL, "Owner" ci_text NOT NULL, "Members" jsonb NOT NULL);
+                """);
+            seed.Groups.Add(new DomainGroup { Id = 1, Allowed = allowed, Owner = "ALICE", Members = [new DomainMember { Typed = "ALICE" }] });
+            seed.Groups.Add(new DomainGroup { Id = 2, Allowed = allowed, Owner = "alice", Members = [new DomainMember { Typed = "alice" }] });
+            await seed.SaveChangesAsync();
+        }
+
+        await using (var context = new DomainContext(connectionString))
+        {
+            async Task Rejected(Func<Task> statement, string what)
+            {
+                var e = await Assert.ThrowsExactlyAsync<InvalidOperationException>(statement, what);
+                StringAssert.Contains(e.Message, "column type 'ci_text'", what);
+            }
+
+            // What PostgreSQL does: the domain's collation survives the ::text[] cast, and folds case.
+            Assert.IsTrue(await context.Database.SqlQuery<bool>(
+                              $"""SELECT g."Allowed" @> ARRAY[g."Owner"]::text[] AS "Value" FROM "Groups" g WHERE g."Id" = 1""").SingleAsync(),
+                          "the domain's collation folds case");
+
+            var byOwner = context.Groups.Where(g => g.Allowed.Contains(g.Owner));
+            await Rejected(() => byOwner.Select(g => g.Id).ToListAsync(), "Allowed.Contains(Owner)");
+            await Rejected(() => context.Groups.Where(g => g.Members.Any(m => g.Allowed.Contains(m.Typed))).Select(g => g.Id).ToListAsync(), "a JSON element");
+            await Rejected(() => byOwner.ExecuteUpdateAsync(s => s.SetProperty(g => g.Allowed, StringSet.Empty)), "ExecuteUpdate");
+            await Rejected(() => context.Groups.Join(byOwner, g => g.Id, h => h.Id, (g, h) => g).ExecuteDeleteAsync(), "a joined ExecuteDelete");
+
+            int[] expected = [2];
+            CollectionAssert.AreEqual(expected,
+                await context.Groups.Where(g => g.Allowed.Contains(EF.Functions.Collate(g.Owner, "C"))).OrderBy(g => g.Id).Select(g => g.Id).ToListAsync(),
+                "Collate(Owner, \"C\")");
+        }
+
+        await using (var reread = new DomainContext(connectionString))
+            Assert.AreEqual(2, await reread.Groups.CountAsync(g => g.Allowed.Count == 1), "each statement was rejected, so both rows are there and unchanged");
+
+        await using var connection = new NpgsqlConnection(connectionString);
+        NpgsqlConnection.ClearPool(connection);
+    }
+
+    /// <summary>
+    /// The same domain under a <c>StringSet&lt;T&gt;</c> element converted to text, which the guard took for uncollated
+    /// because its CLR type is not <c>string</c> (the review of PR #874): <c>{alice} @&gt; {ALICE}</c> was true and
+    /// <c>Remove</c> emptied the set. Refused now. <c>UseCollation("C")</c> on a column of the domain, for a string and
+    /// for an element, tells the model the column compares bytes, and answers as memory does.
+    /// </summary>
+    [TestMethod]
+    public async Task AStringSetElementColumnOnACollatedDomain_IsRejected_AndUseCollationCRunsAsMemory()
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await CompositionDatabase.Create("collation_wrapper_domain");
+        var allowed = StringSet<Login>.From([new Login("alice")]);
+        var names = StringSet.From("alice");
+
+        await using (var seed = new LoginContext(connectionString))
+        {
+            await seed.Database.ExecuteSqlRawAsync(
+                """
+                CREATE COLLATION IF NOT EXISTS case_insensitive (provider = icu, locale = 'und-u-ks-level2', deterministic = false);
+                CREATE DOMAIN ci_text AS text COLLATE case_insensitive;
+                CREATE TABLE "Logins" ("Id" integer PRIMARY KEY, "Allowed" text[] NOT NULL, "Names" text[] NOT NULL,
+                                       "Owner" ci_text NOT NULL, "OwnerC" ci_text COLLATE "C" NOT NULL, "NameC" ci_text COLLATE "C" NOT NULL);
+                CREATE TYPE mood AS ENUM ('alice', 'ALICE');
+                CREATE TABLE "Moods" ("Id" integer PRIMARY KEY, "Names" text[] NOT NULL, "Feeling" mood NOT NULL);
+                INSERT INTO "Moods" VALUES (1, ARRAY['alice'], 'ALICE'), (2, ARRAY['alice'], 'alice');
+                """);
+            foreach (var (id, owner) in new[] { (1, "ALICE"), (2, "alice") })
+                seed.Logins.Add(new LoginGroup { Id = id, Allowed = allowed, Names = names, Owner = new(owner), OwnerC = new(owner), NameC = owner });
+            await seed.SaveChangesAsync();
+        }
+
+        await using (var context = new LoginContext(connectionString))
+        {
+            // What PostgreSQL does: the domain's collation folds case for the element column.
+            Assert.IsTrue(await context.Database.SqlQuery<bool>(
+                              $"""SELECT l."Allowed" @> ARRAY[l."Owner"]::text[] AS "Value" FROM "Logins" l WHERE l."Id" = 1""").SingleAsync(),
+                          "the domain's collation folds case");
+
+            var e = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+                () => context.Logins.Where(l => l.Allowed.Contains(l.Owner)).Select(l => l.Id).ToListAsync());
+            StringAssert.Contains(e.Message, "'LoginGroup.Owner', whose column type 'ci_text'");
+            await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+                () => context.Logins.ExecuteUpdateAsync(s => s.SetProperty(l => l.Allowed, l => l.Allowed.Remove(l.Owner))), "Remove in ExecuteUpdate");
+
+            int[] memory = [2];
+            CollectionAssert.AreEqual(memory, await context.Logins.Where(l => l.Allowed.Contains(l.OwnerC)).OrderBy(l => l.Id).Select(l => l.Id).ToListAsync(),
+                                      "UseCollation(\"C\") on the domain, a StringSet<T> element");
+            CollectionAssert.AreEqual(memory, await context.Logins.Where(l => l.Names.Contains(l.NameC)).OrderBy(l => l.Id).Select(l => l.Id).ToListAsync(),
+                                      "UseCollation(\"C\") on the domain, a string");
+
+            // A string on an enum column the model declares: an enum has no collation, and it runs as memory answers.
+            CollectionAssert.AreEqual(memory, await context.Moods.Where(m => m.Names.Contains(m.Feeling)).OrderBy(m => m.Id).Select(m => m.Id).ToListAsync(),
+                                      "a string on a declared enum column");
+        }
+
+        await using (var reread = new LoginContext(connectionString))
+            Assert.AreEqual(2, await reread.Logins.CountAsync(l => l.Allowed.Count == 1), "Remove was rejected, so both sets are unchanged");
+
+        await using var connection = new NpgsqlConnection(connectionString);
+        NpgsqlConnection.ClearPool(connection);
+    }
+
+    /// <summary>A login that keeps its case, as a <c>StringSet&lt;T&gt;</c> element.</summary>
+    public readonly record struct Login(string Value) : IFormattable, IParsable<Login>
+    {
+        public static Login Parse(string s, IFormatProvider? provider) => new(s);
+
+        public static bool TryParse(string? s, IFormatProvider? provider, out Login result)
+        {
+            result = new(s ?? "");
+            return s is not null;
+        }
+
+        public string ToString(string? format, IFormatProvider? formatProvider) => Value;
+
+        public override string ToString() => Value;
+    }
+
+    public sealed class LoginGroup
+    {
+        public int Id { get; set; }
+
+        public StringSet<Login> Allowed { get; set; } = StringSet<Login>.Empty;
+
+        public StringSet Names { get; set; } = StringSet.Empty;
+
+        /// <summary>HasColumnType("ci_text").</summary>
+        public Login Owner { get; set; }
+
+        /// <summary>HasColumnType("ci_text"), UseCollation("C").</summary>
+        public Login OwnerC { get; set; }
+
+        /// <summary>HasColumnType("ci_text"), UseCollation("C").</summary>
+        public string NameC { get; set; } = "";
+    }
+
+    public sealed class MoodRow
+    {
+        public int Id { get; set; }
+
+        public StringSet Names { get; set; } = StringSet.Empty;
+
+        /// <summary>HasColumnType("mood"), an enum the model declares with HasPostgresEnum.</summary>
+        public string Feeling { get; set; } = "";
+    }
+
+    private sealed class LoginContext(string connectionString) : DbContext
+    {
+        public DbSet<LoginGroup> Logins => Set<LoginGroup>();
+
+        public DbSet<MoodRow> Moods => Set<MoodRow>();
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) => CompositionDatabase.Configure(optionsBuilder, connectionString);
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            var logins = modelBuilder.Entity<LoginGroup>();
+            logins.Property(l => l.Id).ValueGeneratedNever();
+            logins.Property(l => l.Owner).HasConversion(l => l.Value, v => new Login(v)).HasColumnType("ci_text");
+            logins.Property(l => l.OwnerC).HasConversion(l => l.Value, v => new Login(v)).HasColumnType("ci_text").UseCollation("C");
+            logins.Property(l => l.NameC).HasColumnType("ci_text").UseCollation("C");
+            modelBuilder.HasPostgresEnum("mood", ["alice", "ALICE"]);
+            modelBuilder.Entity<MoodRow>().ToTable("Moods").Property(m => m.Feeling).HasColumnType("mood");
+        }
+    }
+
+    public sealed class DomainGroup
+    {
+        public int Id { get; set; }
+
+        public StringSet Allowed { get; set; } = StringSet.Empty;
+
+        /// <summary>HasColumnType("ci_text"), a domain over text with a case-insensitive collation.</summary>
+        public string Owner { get; set; } = "";
+
+        public List<DomainMember> Members { get; set; } = [];
+    }
+
+    public sealed class DomainMember
+    {
+        /// <summary>HasColumnType("ci_text").</summary>
+        public string Typed { get; set; } = "";
+    }
+
+    private sealed class DomainContext(string connectionString) : DbContext
+    {
+        public DbSet<DomainGroup> Groups => Set<DomainGroup>();
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) => CompositionDatabase.Configure(optionsBuilder, connectionString);
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.Entity<DomainGroup>().Property(g => g.Id).ValueGeneratedNever();
+            modelBuilder.Entity<DomainGroup>().Property(g => g.Owner).HasColumnType("ci_text");
+            modelBuilder.Entity<DomainGroup>().OwnsMany(g => g.Members, members =>
+            {
+                members.ToJson();
+                members.Property(m => m.Typed).HasColumnType("ci_text");
+            });
+        }
+    }
+
+    /// <summary>
     /// The read-optimized model a query runs on keeps no collation, so the convention names a collated column's on its
     /// property; a compiled model carries that annotation too, or the guard would see no collation at all.
     /// </summary>

@@ -1,0 +1,20 @@
+Seed: the value set guard walks a statement root it does not know by the children it shows, as it walked Npgsql's DELETE before #849, instead of refusing it
+Oracles: GuardDispatchConventionTests
+Fails: EveryPassingArm_OfAGuardsKindDispatch_IsWaivedWithAReason, naming ValueSetSqlGuard.Walker.Root `default: Visit(expression); break;`
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+index 7f3db8b2..1f7e6519 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+@@ -218,9 +218,9 @@ internal static class ValueSetSqlGuard
+                     Select(delete.SelectExpression);
+                     break;
+ 
+-                // Statement.Known refused any other root before the steps ran (#871).
+                 default:
+-                    throw new InvalidOperationException($"The value set guard does not know the statement '{expression.GetType().Name}'. This is a bug in CodoMetis.ValueRanges.");
++                    Visit(expression);
++                    break;
+             }
+         }
+ 

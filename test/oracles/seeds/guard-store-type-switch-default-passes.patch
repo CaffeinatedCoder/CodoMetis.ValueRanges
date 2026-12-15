@@ -1,0 +1,22 @@
+Seed: the collation walk sorts an operand by its store type name, and a name it does not list (character(n), varchar(n), a text domain) is taken for one that carries no collation
+Oracles: GuardDispatchConventionTests
+Fails: EveryPassingArm_OfAGuardsKindDispatch_IsWaivedWithAReason, naming ValueSetSqlGuard.Walker.Collatable `_ => false`
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+index 71e07f79..f2fba8a4 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+@@ -501,7 +501,12 @@ internal static class ValueSetSqlGuard
+         private static bool Collatable(SqlExpression? expression)
+             => expression is not null
+             && (Held(expression) is var held && (held == typeof(string) || typeof(IEnumerable<string>).IsAssignableFrom(held))
+-             || StringSetCollation.IsStringSet(expression.Type));
++             || StringSetCollation.IsStringSet(expression.Type)
++             || expression.TypeMapping?.StoreType switch
++                {
++                    "text" or "character varying" or "varchar" => true,
++                    _                                          => false
++                });
+ 
+         /// <summary>
+         /// The property a column maps, <c>Post.Owner</c>, the property of a JSON document a column definition list reads,

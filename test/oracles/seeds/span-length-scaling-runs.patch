@@ -4,15 +4,15 @@ Fails: every scaling form by a double column or expression, in a projection, a f
 History: #967, found by verifying the refusal inventory (R23)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs
-index 180adc50..294a9319 100644
+index 3ec12347..f522d438 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs
-@@ -101,7 +101,7 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
+@@ -102,7 +102,7 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
                              FiniteFloatSql.Setters(
                                  LastDateUpdateRefusal.Check(
                                      FloatLengthWidening.Retype(
--                                        FiniteFloatSql.Columns(SpanLength.Check(DeleteStatement.Open(inner.Process(queryExpression, parametersDecorator))), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource),
-+                                        FiniteFloatSql.Columns(DeleteStatement.Open(inner.Process(queryExpression, parametersDecorator)), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource),
+-                                        FiniteFloatSql.Columns(SpanLength.Check(Statement.Known(DeleteStatement.Open(inner.Process(queryExpression, parametersDecorator)))), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource),
++                                        FiniteFloatSql.Columns(Statement.Known(DeleteStatement.Open(inner.Process(queryExpression, parametersDecorator))), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource),
                                          Dependencies.TypeMappingSource),
                                      parametersDecorator),
                                  Dependencies.SqlExpressionFactory,

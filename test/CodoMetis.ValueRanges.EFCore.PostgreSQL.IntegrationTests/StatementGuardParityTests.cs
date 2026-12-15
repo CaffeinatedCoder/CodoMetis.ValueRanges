@@ -57,7 +57,9 @@ public sealed class StatementGuardParityTests
           + "(the InfinityDisabled project); it reads UPDATE setters only, and an UpdateExpression reaches the steps as EF Core built it, "
           + "which the joined setter questions here hold for the other setter steps",
         ["DeleteStatement.Open"]  = "not a guard: the rebuild of Npgsql's DELETE this sweep holds",
-        ["DeleteStatement.Close"] = "not a guard: the rebuild of Npgsql's DELETE this sweep holds"
+        ["DeleteStatement.Close"] = "not a guard: the rebuild of Npgsql's DELETE this sweep holds",
+        ["Statement.Known"]       = "refuses a root that is not a SELECT, an UPDATE or a DELETE, which no statement EF Core 11 sends reaches; "
+                                  + "StatementKindRefusalTests hands it one (#871), and every question here passes through it"
     };
 
     private static readonly double[] Values = [double.NaN, 1.5];

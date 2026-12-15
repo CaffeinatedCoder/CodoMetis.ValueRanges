@@ -1,0 +1,24 @@
+Seed: a guard sorts a computed float operand by what its mapping holds, and the arm for a mapping that holds neither a number nor text (Kind.Other) returns the operand untested (the first form of the #850 fix in PR #864)
+Oracles: GuardDispatchConventionTests
+Fails: EveryPassingArm_OfAGuardsKindDispatch_IsWaivedWithAReason, naming FiniteFloatSql.Tested `case Kind.Other: return operand;`
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+index 26026031..8055201d 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+@@ -225,14 +225,7 @@ internal static class FiniteFloatSql
+         switch (Holds(operand.TypeMapping))
+         {
+             case Kind.Text:  operand = sql.Convert(operand, plain.ClrType, plain); break;
+-            // Neither a number nor text: the test can't read it, and PostgreSQL's range operators take no coercion,
+-            // so the query would fail on the server anyway (#881). Refused here by what was not recognized (#871).
+-            case Kind.Other:
+-                throw new InvalidOperationException(
+-                    "A " + (plain.ClrType == typeof(float) ? "Float32Range" : "Float64Range") + " or float set operand is held as '"
+-                  + (operand.TypeMapping?.StoreType ?? "?") + "' (" + (operand.TypeMapping?.Converter?.ProviderClrType ?? operand.Type).Name
+-                  + "), which is neither a number nor text, so whether it is finite can't be tested. Compare a value stored as a "
+-                  + "number: map the property to double precision or real, or convert it to double in the query.");
++            case Kind.Other: return operand;
+ 
+             // A float computed with a constant, r."Small" + 0, is double precision in PostgreSQL, which computes
+             // real + integer as one; the range operators and constructors take no implicit coercion, so float4range
