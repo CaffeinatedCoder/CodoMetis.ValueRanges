@@ -246,6 +246,155 @@ public sealed partial class FiniteFloatOperandParityTests
         static string Json(object? value) => System.Text.Json.JsonSerializer.Serialize(value);
     }
 
+    /// <summary>
+    /// Every setter form a JSON document copy is tested in, with a <c>NaN</c> in each part of the source row, under
+    /// each state of the rows that may keep a write from reaching row 3 (#1002): the statement is refused exactly where
+    /// the row it would leave does not load, and where a merged setter's base holds the <c>NaN</c> in the part the
+    /// second setter writes over, which the guard tests as part of the base, whole.
+    /// </summary>
+    /// <remarks>
+    /// The reference is the statement itself, run with a finite marker where the <c>NaN</c> goes, which every guard
+    /// passes: the JSON functions do not look at the text, so the statement with the <c>NaN</c> and no guard leaves
+    /// that row with the <c>NaN</c> where the marker is. The refusal is owed where the marker reached row 3, that row
+    /// loads, and it does not load with the <c>NaN</c> in its place. Where the marker row does not load, the statement
+    /// breaks the row whatever the value, and the cell is not asked.
+    /// </remarks>
+    [TestMethod]
+    public async Task ExecuteUpdate_ThatCopiesADocumentOrPart_IsRefusedExactlyWhereTheWriteReachesTheRow()
+    {
+        await using var fixture = await Fixture.Create("float_document_copy_reach");
+        var third = fixture.Third;
+        const string marker = "[0,424242.5]";
+        const string nan    = "[0,NaN]";
+
+        var forms = new (string Name, Func<Task<int>> Update)[]
+        {
+            ("Maybe = other.Maybe", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Maybe, x => x.O.Maybe))),
+            ("Maybe.Items = other.Maybe.Items", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Maybe!.Items, x => x.O.Maybe!.Items))),
+            ("Maybe.Inner.Deep = other.Maybe.Inner.Deep", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Maybe!.Inner.Deep, x => x.O.Maybe!.Inner.Deep))),
+            ("Maybe = other.Maybe, then Maybe.Items = other.Doc.Items", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Maybe, x => x.O.Maybe).SetProperty(x => x.R.Maybe!.Items, x => x.O.Doc.Items))),
+            ("Maybe = other.Maybe, then Maybe.Inner.Deep = other.Doc.Inner.Deep", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Maybe, x => x.O.Maybe).SetProperty(x => x.R.Maybe!.Inner.Deep, x => x.O.Doc.Inner.Deep)))
+        };
+
+        // Where in row 1 the NaN sits; Inner is renamed "in" in JSON.
+        var places = new (string Name, string Column, string[] Keys)[]
+        {
+            ("other.Maybe.Items[2]", "Maybe", ["Items", "2", "Range"]),
+            ("other.Maybe.Range", "Maybe", ["Range"]),
+            ("other.Maybe.Inner.Deep", "Maybe", ["in", "Deep", "Range"]),
+            ("other.Doc.Items[2]", "Doc", ["Items", "2", "Range"]),
+            ("other.Doc.Inner.Deep", "Doc", ["in", "Deep", "Range"])
+        };
+
+        // What keeps a write from reaching row 3: row 3 holds the target, row 1 the source and a merged setter's base.
+        // EF Core 11 writes a renamed parent under its JSON name, so the 10.x line's state of a row that holds it under
+        // the other name only is not here.
+        var states = new (string Name, string Sql)[]
+        {
+            ("none", ""),
+            ("row 3's Maybe NULL", """UPDATE "CopyRows" SET "Maybe" = NULL WHERE "Id" = 3"""),
+            ("row 1's Maybe NULL", """UPDATE "CopyRows" SET "Maybe" = NULL WHERE "Id" = 1"""),
+            ("row 3's Maybe a JSON null", """UPDATE "CopyRows" SET "Maybe" = 'null' WHERE "Id" = 3"""),
+            ("row 1's Maybe a JSON null", """UPDATE "CopyRows" SET "Maybe" = 'null' WHERE "Id" = 1"""),
+            ("row 1's copied parts a JSON null",
+             """UPDATE "CopyRows" SET "Maybe" = "Maybe" || '{"Items": null}' || jsonb_build_object('in', "Maybe" -> 'in' || '{"Deep": null}'), "Doc" = "Doc" || '{"Items": null}' || jsonb_build_object('in', "Doc" -> 'in' || '{"Deep": null}') WHERE "Id" = 1"""),
+            ("row 3's Maybe without the parent", """UPDATE "CopyRows" SET "Maybe" = "Maybe" - 'in' WHERE "Id" = 3"""),
+            ("row 1's Maybe without the parent", """UPDATE "CopyRows" SET "Maybe" = "Maybe" - 'in' WHERE "Id" = 1"""),
+            ("row 3's parent a JSON null", """UPDATE "CopyRows" SET "Maybe" = "Maybe" || '{"in": null}' WHERE "Id" = 3"""),
+            ("row 1's parent a JSON null", """UPDATE "CopyRows" SET "Maybe" = "Maybe" || '{"in": null}' WHERE "Id" = 1"""),
+            ("row 3's parent a string", """UPDATE "CopyRows" SET "Maybe" = "Maybe" || '{"in": "x"}' WHERE "Id" = 3"""),
+            ("row 1's parent a string", """UPDATE "CopyRows" SET "Maybe" = "Maybe" || '{"in": "x"}' WHERE "Id" = 1""")
+        };
+
+        var cells = new List<string>();
+        var (asked, owed, wholeBase, notAsked) = (0, 0, 0, 0);
+        foreach (var form in forms)
+        foreach (var place in places)
+        foreach (var state in states)
+        {
+            var name = $"{form.Name}; NaN in {place.Name}; {state.Name}";
+
+            // The reference: the marker where the NaN goes.
+            await Prepare(marker);
+            var reference = await Outcome(form.Update);
+            var reached   = reference == "ran" && await fixture.Text(3, $"strpos(\"Maybe\"::text, '{marker}') > 0") == "true";
+            if (reference == "ran" && !await Loads())
+            {
+                notAsked++;
+                continue;
+            }
+
+            var breaks = false;
+            if (reached)
+            {
+                await fixture.Sql($"UPDATE \"CopyRows\" SET \"Maybe\" = replace(\"Maybe\"::text, '{marker}', '{nan}')::jsonb WHERE \"Id\" = 3");
+                breaks = !await Loads();
+            }
+
+            await Prepare(nan);
+
+            // A merged setter's base is tested whole, the part the second setter writes over included, so the NaN there
+            // is refused wherever the base holds it, although it never reaches the row.
+            var overwritten = (form.Name, place.Name) is ("Maybe = other.Maybe, then Maybe.Items = other.Doc.Items", "other.Maybe.Items[2]")
+                                                       or ("Maybe = other.Maybe, then Maybe.Inner.Deep = other.Doc.Inner.Deep", "other.Maybe.Inner.Deep");
+            var inBase = overwritten && await fixture.Text(1, string.Concat("coalesce(\"Maybe\" #>> '{{", string.Join(",", place.Keys), "}}' = '", nan, "', false)")) == "true";
+
+            var actual = await Outcome(form.Update);
+            asked++;
+            var expected = reference != "ran" ? "an error" : breaks || inBase ? "refused" : "ran";
+            if (breaks) owed++;
+            if (inBase) wholeBase++;
+            var agrees = expected switch
+            {
+                "an error" => actual != "ran",
+                _          => actual == expected
+            };
+            if (!agrees)
+                cells.Add($"{name}: {actual}, where {(inBase ? "the base holds it in the part written over" : expected == "refused" ? "the row would not load" : expected == "ran" ? "the row loads" : $"the row is not written ({reference})")}");
+
+            async Task Prepare(string text)
+            {
+                await fixture.Restore();
+                await fixture.Poison(place.Column, place.Keys, text);
+                if (state.Sql.Length > 0) await fixture.Sql(state.Sql);
+            }
+        }
+
+        Assert.IsTrue(owed > 0 && wholeBase > 0 && asked - owed - wholeBase > 0, $"the sweep asked {asked} cells, {owed} of them owed a refusal, {wholeBase} refused by the base");
+        Assert.AreEqual(0, cells.Count, string.Join(Environment.NewLine, [$"{cells.Count} of {asked} cells ({owed} owed a refusal, {wholeBase} refused by the base, {notAsked} not asked):", .. cells]));
+
+        async Task<string> Outcome(Func<Task<int>> update)
+        {
+            try
+            {
+                await update();
+                return "ran";
+            }
+            catch (PostgresException raised) when (raised.SqlState == PostgresErrorCodes.InvalidTextRepresentation && raised.MessageText.Contains("holds finite numbers only; ExecuteUpdate would store", StringComparison.Ordinal))
+            {
+                return "refused";
+            }
+            catch (PostgresException raised)
+            {
+                return $"failed ({raised.SqlState}: {raised.MessageText})";
+            }
+        }
+
+        async Task<bool> Loads()
+        {
+            try
+            {
+                await using var read = fixture.Context();
+                await read.Rows.AsNoTracking().SingleAsync(r => r.Id == 3);
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+    }
+
     private sealed class Fixture : IAsyncDisposable
     {
         private readonly string _connectionString;
@@ -284,8 +433,12 @@ public sealed partial class FiniteFloatOperandParityTests
         public async Task Restore()
         {
             foreach (var statement in _saved)
-                await _context.Database.ExecuteSqlRawAsync(statement.Replace("{", "{{", StringComparison.Ordinal).Replace("}", "}}", StringComparison.Ordinal));
+                await Sql(statement);
         }
+
+        /// <summary>Runs <paramref name="statement"/> as it is written, braces included.</summary>
+        public Task<int> Sql(string statement)
+            => _context.Database.ExecuteSqlRawAsync(statement.Replace("{", "{{", StringComparison.Ordinal).Replace("}", "}}", StringComparison.Ordinal));
 
         /// <summary>Another tool writes <paramref name="text"/> at <paramref name="keys"/> of row 1's column.</summary>
         public Task Poison(string column, string[] keys, string text)
@@ -339,7 +492,7 @@ public sealed partial class FiniteFloatOperandParityTests
             new CopyItem { Range = Float64Range.CreateFinite(0, 1), Small = Float32Range.CreateFinite(0, 1) },
             new CopyItem { Range = Float64Range.CreateFinite(1, 2), Small = Float32Range.CreateFinite(1, 2) }
         ],
-        Inner = new CopyInner { R = Float64Range.CreateFinite(-id, id) },
+        Inner = new CopyInner { R = Float64Range.CreateFinite(-id, id), Deep = new CopyItem { Range = Float64Range.CreateFinite(id, id + 3), Small = Float32Range.CreateFinite(id, id + 3) } },
         Note  = $"NaN and Infinity are words in {id}"
     };
 
@@ -382,6 +535,9 @@ public sealed partial class FiniteFloatOperandParityTests
     public sealed class CopyInner
     {
         public Float64Range R { get; set; } = Float64Range.Empty;
+
+        /// <summary>A complex property under a renamed one: a part two keys deep, <c>'{in,Deep}'</c>.</summary>
+        public CopyItem Deep { get; set; } = new();
     }
 
     public sealed class CopyItem
@@ -420,7 +576,7 @@ public sealed partial class FiniteFloatOperandParityTests
             // The nested complex property and its range are renamed in JSON, so a path made from the CLR names misses them.
             static void Body(Microsoft.EntityFrameworkCore.Metadata.Builders.ComplexPropertyBuilder<CopyBody> body)
             {
-                body.ComplexProperty(b => b.Inner, inner => { inner.HasJsonPropertyName("in"); inner.Property(i => i.R).HasJsonPropertyName("r"); });
+                body.ComplexProperty(b => b.Inner, inner => { inner.HasJsonPropertyName("in"); inner.Property(i => i.R).HasJsonPropertyName("r"); inner.ComplexProperty(i => i.Deep); });
                 body.Property(b => b.Conv).HasConversion(v => "R" + v.ToString(), v => Float64Range.Parse(v.Substring(1), null));
             }
         }
