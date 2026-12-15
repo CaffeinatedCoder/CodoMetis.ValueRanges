@@ -158,6 +158,13 @@ internal static class JsonDocumentCopy
     /// The subquery's alias is <paramref name="alias"/> and a number, past EF Core's alias pass: EF Core's own are a
     /// letter and a number, and a subquery's alias is its own scope, so two setters' tests may share one.
     /// </para>
+    /// <para>
+    /// A part a <c>jsonb_set</c> writes into <paramref name="into"/> reaches the row only where the parent of its keys
+    /// there is a JSON object: <c>jsonb_set</c> creates the last key alone, so on a NULL base the result is NULL, and a
+    /// parent that is missing, a JSON null or a string leaves the base as it was (#1002). The test is asked only there,
+    /// so no subquery runs where the part cannot land: <c>CASE jsonb_typeof(jsonb_extract_path(into, VARIADIC
+    /// '{parent}'::text[])) WHEN 'object' THEN … ELSE value END</c>. A key list with an array index is tested as it is.
+    /// </para>
     /// </remarks>
     public static SqlExpression? Refused(
         ColumnExpression target,
@@ -166,7 +173,8 @@ internal static class JsonDocumentCopy
         Func<Type, IProperty, Func<SqlExpression, SqlExpression, SqlExpression>?> refuses,
         string refusal,
         Func<SqlExpression, SqlExpression> raise,
-        string alias)
+        string alias,
+        SqlExpression? into = null)
     {
         var paths = Paths(target, keys, _ => true).Where(found => refuses(found.Written, found.Property) is not null).ToList();
         if (paths.Count == 0) return null;
@@ -191,8 +199,23 @@ internal static class JsonDocumentCopy
                 new SqlUnaryExpression(ExpressionType.NotEqual, element, typeof(bool), Bool),
                 new SqlFunctionExpression(serialize, [raise(message)], nullable: true, argumentsPropagateNullability: [true], value.Type, value.TypeMapping));
         }).ToList();
-        return new CaseExpression(clauses, value);
+        var tested = new CaseExpression(clauses, value);
+        if (into is null || keys.Count == 0 || keys.Any(key => int.TryParse(key, out _))) return tested;
+
+        var parent = into.TypeMapping?.StoreType == "json" ? new SqlUnaryExpression(ExpressionType.Convert, into, typeof(string), Jsonb) : into;
+        if (keys.Count > 1)
+            parent = new SqlFunctionExpression(
+                "jsonb_extract_path",
+                [parent, new SqlFragmentExpression($"VARIADIC {Literal("{" + string.Join(",", keys.Take(keys.Count - 1).Select(Element)) + "}")}::text[]", typeof(string), null)],
+                nullable: true, argumentsPropagateNullability: [true, false], typeof(string), Jsonb);
+        return new CaseExpression(
+            new SqlFunctionExpression("jsonb_typeof", [parent], nullable: true, argumentsPropagateNullability: [true], typeof(string), Text),
+            [new CaseWhenClause(new SqlFragmentExpression("'object'", typeof(string), Text), tested)],
+            value);
     }
+
+    /// <summary>A key as an element of a <c>text[]</c> literal, quoted.</summary>
+    private static string Element(string key) => "\"" + key.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
 
     /// <summary>
     /// <c>(SELECT COALESCE(jsonb_extract_path_text(a.a, VARIADIC '{}'), a.a::text) FROM jsonb_path_query(document,
