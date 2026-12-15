@@ -1054,7 +1054,9 @@ Good to know:
   string, unless it is `null` at a nullable property. Text that holds a finite number, such as the subnormal `5e-324`, is copied as it is.
   Reading every element costs time: copying whole documents over 200,000 rows took 4.05 s on
   PostgreSQL 16, 2.2 times the 1.84 s it took when only `NaN` and the infinities were looked for, while
-  a copy of one property costs the same as before.
+  a copy of one property costs the same as before. A chain of part setters of one JSON column repeats
+  the earlier setters' tests: three chained parts over 200,000 rows took about 8.7 s, against 2.8 s
+  without that repetition, and a whole document with one part about 17% more.
   The error message names the property's type and the value that failed, such as `Float64Set holds
   finite numbers only; ExecuteUpdate would store {1,NaN}`. A range or set that a value converter stores as text
   isn't a float range in the database, so it is written as it is.

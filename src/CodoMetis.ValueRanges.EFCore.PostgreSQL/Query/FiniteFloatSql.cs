@@ -330,7 +330,6 @@ internal static class FiniteFloatSql
         protected override Expression VisitExtension(Expression node)
             => node switch
             {
-                SqlBinaryExpression reach when JsonDocumentCopy.IsReach(reach) => reach,
                 SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var value] } function
                     when Written(value, sql, typeMappingSource) is var tested && !ReferenceEquals(tested, value)
                     => function.Update(function.Instance, [tested]),

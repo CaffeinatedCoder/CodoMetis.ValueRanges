@@ -308,13 +308,6 @@
     "reason": "Any value that is not a bound parameter or constant (serialized from memory, whose types refuse what the guards test) or a jsonb_set chain is tested by every path of the target's model that holds a guarded type, and a column held as neither jsonb nor json is refused by name (Refused). A document that holds no such path has nothing to test."
   },
   {
-    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs",
-    "member": "JsonDocumentCopy.AsBuilt",
-    "arm": "_ => document",
-    "verdict": "complete",
-    "reason": "Builds no test: it gives back the document a jsonb_set chain writes, for the reach test of a part only (#1002). A test Refused wrote is replaced by the value it tests and a jsonb_set is followed into its base and value; anything else is the document as EF Core built it, and the guards test it where it is written, not here."
-  },
-  {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs",
     "member": "ValueSetSqlGuard.Walker.CopiedAsStored",
     "arm": "_ => null",
