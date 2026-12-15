@@ -774,6 +774,12 @@
     "against": "the SELECT of the same filter (the rows it answers or the error it raises), for ExecuteUpdate and ExecuteDelete, on the table, on a table joined to it and inside a subquery joined to it, for a question per step of the SQL processor read from its source, with a NaN and a number, over rows of numbers and rows holding a stored NaN and -Infinity, and for a step no answer shows (EmptyCollectionRewriter) the SQL each statement sends; and an ExecuteUpdate setter reading a joined row against the same setter reading its own"
   },
   {
+    "class": "GuardDispatchConventionTests",
+    "project": "CodoMetis.ValueRanges.Conventions.Tests",
+    "kind": "silent-default",
+    "against": "the rule that a guard fails closed (#871): every passing arm of a kind dispatch in the SQL processor's steps, the SaveChanges interceptor and what they call, found by parsing the EF Core packages, against its listed verdict and reason in guard-dispatch-waivers.json"
+  },
+  {
     "class": "SqlGuardGridTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
     "kind": "differential",

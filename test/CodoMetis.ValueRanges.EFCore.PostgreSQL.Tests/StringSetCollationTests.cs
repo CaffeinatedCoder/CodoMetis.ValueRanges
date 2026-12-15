@@ -381,11 +381,214 @@ public sealed class StringSetCollationTests
             });
     }
 
+    /// <summary>
+    /// A value of a column type that is not one of PostgreSQL's text types, a domain over text, may carry a collation the
+    /// model can't show: <c>CREATE DOMAIN ci_text AS text COLLATE ci</c> keeps it through the <c>ARRAY[x]::text[]</c> the
+    /// operators are written with, and a string set compared with it answered under it (#914). Refused, on a table
+    /// column and a JSON element alike, unless it is collated explicitly; PostgreSQL's own types run.
+    /// </summary>
+    [TestMethod]
+    public void AValueOfAColumnTypeThatIsNotAPostgreSqlTextType_IsRefusedUnlessCollated()
+    {
+        using (var context = new CollationContext(model => model.Entity<Post>().Property(p => p.Owner).HasColumnType("ci_text")))
+        {
+            foreach (var (what, query) in new (string, Func<IQueryable<Post>>)[]
+                     {
+                         ("Contains", () => context.Posts.Where(p => p.Tags.Contains(p.Owner))),
+                         ("Remove", () => context.Posts.Where(p => p.Tags.Remove(p.Owner).Count == 0)),
+                         ("Contains(Owner + \"!\")", () => context.Posts.Where(p => p.Tags.Contains(p.Owner + "!")))
+                     })
+            {
+                var e = Assert.ThrowsExactly<InvalidOperationException>(() => query().ToQueryString(), what);
+                StringAssert.Contains(e.Message, "column type 'ci_text'", what);
+
+                // The message names the property and the model changes that make the column compare bytes: "map the
+                // column as text" would bring the domain's collation back unseen (the review of PR #874).
+                StringAssert.Contains(e.Message, "'Post.Owner'", what);
+                StringAssert.Contains(e.Message, "HasColumnType(\"ci_text COLLATE \\\"C\\\"\") or UseCollation(\"C\")", what);
+                StringAssert.Contains(e.Message, "EF.Functions.Collate(value, \"C\")", what);
+                StringAssert.Contains(e.Message, "docs/efcore.md#store-a-value-set-in-an-array-column", what);
+                StringAssert.Contains(e.Message, "apply the migration", what);
+                // An enum the model doesn't declare can't be told from a domain, and the remedies above fail on one (42804).
+                StringAssert.Contains(e.Message, "declare it in the model with HasPostgresEnum or MapEnum instead", what);
+                Assert.DoesNotContain("as text", e.Message, what);
+            }
+
+            StringAssert.Contains(context.Posts.Where(p => p.Tags.Contains(EF.Functions.Collate(p.Owner, "C"))).ToQueryString(), "COLLATE \"C\"");
+        }
+
+        using (var context = new JsonMembersContext("ci_text"))
+        {
+            var e = Assert.ThrowsExactly<InvalidOperationException>(() => context.Posts.Where(p => p.Members.Any(m => p.Tags.Contains(m.Typed))).ToQueryString());
+            StringAssert.Contains(e.Message, "column type 'ci_text'");
+
+            // A JSON property is read through a column definition list, which takes the column type and not UseCollation:
+            // the message names the property and offers only what runs there (the check of PR #874's fixes).
+            StringAssert.Contains(e.Message, "PostMember.Typed'");
+            StringAssert.Contains(e.Message, "HasColumnType(\"ci_text COLLATE \\\"C\\\"\")");
+            Assert.DoesNotContain("UseCollation", e.Message);
+        }
+
+        foreach (var builtIn in new[]
+                 {
+                     "text", "character varying(20)", "varchar(10)", "character(3)", "citext", "TEXT", "pg_catalog.text", "jsonb",
+                     "text /* x */ COLLATE \"C\"", "text\nCOLLATE \"C\"", "\"text\" COLLATE \"C\"", "text DEFAULT ('x' COLLATE ci)",
+                     "text GENERATED ALWAYS AS (upper(\"Name\")) STORED", "ci_text COLLATE \"C\""
+                 })
+        {
+            using var context = new CollationContext(model => model.Entity<Post>().Property(p => p.Owner).HasColumnType(builtIn));
+            StringAssert.Contains(context.Posts.Where(p => p.Tags.Contains(p.Owner)).ToQueryString(), "@> ARRAY[p.\"Owner\"]", builtIn);
+        }
+    }
+
+    [TestMethod]
+    [DataRow("ci_text", true)]
+    [DataRow("public.ci_text", true)]
+    [DataRow("my_text(20)", true)]
+    [DataRow("text", false)]
+    [DataRow("character varying(20)", false)]
+    [DataRow("text[]", false)]
+    [DataRow("text COLLATE \"ci\"", false)]
+    [DataRow("citext", false)]
+    [DataRow(null, false)]
+    // Read as PostgreSQL reads a column definition, not by its first space (the review of #958 on PR #874): each of
+    // these is the type text, under a byte-order collation or none, and 11.0.0-preview.5 answered it as memory does.
+    [DataRow("text /* x */ COLLATE \"C\"", false)]
+    [DataRow("text\nCOLLATE \"C\"", false)]
+    [DataRow("text\r\nCOLLATE \"C\"", false)]
+    [DataRow("text\tCOLLATE \"C\"", false)]
+    [DataRow("\"text\" COLLATE \"C\"", false)]
+    [DataRow("text COLLATE\"C\"", false)]
+    [DataRow("text DEFAULT 'x' COLLATE \"C\"", false)]
+    [DataRow("text DEFAULT ('x' COLLATE ci)", false)]
+    [DataRow("text GENERATED ALWAYS AS (upper(\"Name\")) STORED", false)]
+    [DataRow("text NOT NULL", false)]
+    [DataRow("text -- a comment\n", false)]
+    [DataRow("pg_catalog.\"text\"", false)]
+    [DataRow("national character varying(5)", false)]
+    [DataRow("\"char\"", false)]
+    [DataRow("text ARRAY", false)]
+    // A domain stays unknown however it is spelled, unless the column type collates it by bytes itself.
+    [DataRow("ci_text /* text */", true)]
+    [DataRow("\"ci_text\" DEFAULT 'text'", true)]
+    [DataRow("ci_text\nCOLLATE \"ci\"", true)]
+    [DataRow("public . ci_text", true)]
+    [DataRow("\"TEXT\"", true)]
+    [DataRow("ci_text COLLATE \"C\"", false)]
+    [DataRow("ci_text COLLATE pg_catalog.\"C\"", false)]
+    public void AColumnTypeIsATextTypeOfPostgreSqlsOwn_OrUnknown(string? storeType, bool unknown)
+        => Assert.AreEqual(unknown, CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Infrastructure.StringSetCollation.UnknownTextType(storeType) is not null);
+
+    /// <summary>
+    /// The column forms the review of PR #874 probed, each with the answer it must give: refused where the column may
+    /// compare under a collation the model does not show, and translated where the model shows it compares bytes or
+    /// the value is not text in the column. Decided by what the mapping writes (#871), not by the property's CLR type.
+    /// </summary>
+    public static IEnumerable<object[]> ColumnForms =>
+    [
+        // A domain over text with a nondeterministic collation: the #914 case, a string property and a wrapper element.
+        ["a string on a case-insensitive domain", Form.Owner(o => o.HasColumnType("ci_text")), true],
+        ["a StringSet<T> element on a case-insensitive domain", Form.Key(k => k.HasColumnType("ci_text")), true],
+        ["a StringSet<T> element on text", Form.Key(k => k.HasColumnType("text")), false],
+        ["a table-valued function's StringSet<T> element column, its argument case-insensitive", Form.FunctionKey("text"), true],
+        // Recognized as text by what the mapping writes, not by a store type's name (the check of PR #874's fixes).
+        ["the same, its column typed citext", Form.FunctionKey("citext"), true],
+        // The model says the column compares bytes, whatever the domain's own collation is.
+        ["UseCollation(\"C\") on a domain", Form.Owner(o => o.HasColumnType("ci_text").UseCollation("C")), false],
+        ["UseCollation(\"C\") on a domain, a StringSet<T> element", Form.Key(k => k.HasColumnType("ci_text").UseCollation("C")), false],
+        ["a domain with COLLATE \"C\" in its column type", Form.Owner(o => o.HasColumnType("ci_text COLLATE \"C\"")), false],
+        // Not text in the column: the converter writes a number or a date, which carries no collation.
+        ["a string converted to integer", Form.Owner(o => o.HasConversion(v => int.Parse(v), v => v.ToString()).HasColumnType("integer")), false],
+        ["a string converted to date", Form.Owner(o => o.HasConversion(v => DateOnly.Parse(v), v => v.ToString()).HasColumnType("date")), false],
+        // An extension's text type, in whatever schema it was installed.
+        ["public.citext", Form.Owner(o => o.HasColumnType("public.citext")), false],
+        // Refused, because the model cannot tell it from a domain with a nondeterministic collation (the maintainer's
+        // decision of 2026-12-15 on PR #874).
+        ["a domain over text with no collation", Form.Owner(o => o.HasColumnType("email")), true],
+        // An enum has no collation. The model knows the type is one only where it declares it.
+        ["a PostgreSQL enum type the model doesn't declare", Form.Owner(o => o.HasColumnType("mood")), true],
+        ["a PostgreSQL enum type the model declares", Form.Owner(o => o.HasColumnType("mood"), model => model.HasPostgresEnum("mood", ["happy", "sad"])), false],
+        ["the same, its column type schema-qualified", Form.Owner(o => o.HasColumnType("public.mood"), model => model.HasPostgresEnum("mood", ["happy", "sad"])), false],
+        ["an enum the model declares in another schema", Form.Owner(o => o.HasColumnType("mood"), model => model.HasPostgresEnum("moods", "mood", ["happy", "sad"])), true]
+    ];
+
+    [TestMethod]
+    [DynamicData(nameof(ColumnForms))]
+    public void AColumnForm_IsRefusedOrTranslated_AsItsCollationIsKnown(string form, Form.Case setup, bool refused)
+    {
+        using var context = new CollationContext(setup.Configure);
+        var query = setup.Query(context);
+        if (refused)
+        {
+            var e = Assert.ThrowsExactly<InvalidOperationException>(() => query.ToQueryString(), form);
+            StringAssert.Contains(e.Message, "cannot be compared", form);
+        }
+        else
+            StringAssert.Contains(query.ToQueryString(), "@> ARRAY[", form);
+    }
+
+    /// <summary>
+    /// <c>MapEnum</c> on the provider's options declares the enum in the model as <c>HasPostgresEnum</c> does, so a
+    /// string property on its column runs too (the message names both).
+    /// </summary>
+    [TestMethod]
+    public void AStringOnAnEnumColumnMappedWithMapEnum_IsTranslated()
+    {
+        using var context = new MapEnumContext();
+        StringAssert.Contains(context.Posts.Where(p => p.Tags.Contains(p.Owner)).ToQueryString(), "@> ARRAY[");
+    }
+
+    public enum Mood { Happy, Sad }
+
+    private sealed class MapEnumContext : DbContext
+    {
+        public DbSet<Post> Posts => Set<Post>();
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+            => optionsBuilder.UseNpgsql("Host=localhost;Database=valueranges_tests;Username=postgres", npgsql => npgsql.UseValueRanges().MapEnum<Mood>("mood"));
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.Entity<Post>().ComplexProperty(p => p.Doc, doc => doc.ToJson());
+            modelBuilder.Entity<Post>().Property(p => p.Owner).HasColumnType("mood");
+        }
+    }
+
+    public static class Form
+    {
+        public sealed record Case(Action<ModelBuilder> Configure, Func<CollationContext, IQueryable<Post>> Query);
+
+        public static Case Owner(Action<Microsoft.EntityFrameworkCore.Metadata.Builders.PropertyBuilder<string>> owner, Action<ModelBuilder>? also = null)
+            => new(model =>
+                   {
+                       owner(model.Entity<Post>().Property(p => p.Owner));
+                       also?.Invoke(model);
+                   },
+                   context => context.Posts.Where(p => p.Tags.Contains(p.Owner)));
+
+        public static Case Key(Action<Microsoft.EntityFrameworkCore.Metadata.Builders.PropertyBuilder<TestKey>> key)
+            => new(model => key(model.Entity<Post>().Property(p => p.OwnerKey).HasConversion(k => k.ToString(), v => TestKey.Parse(v, null))),
+                   context => context.Posts.Where(p => p.Keys.Contains(p.OwnerKey)));
+
+        public static Case FunctionKey(string columnType)
+            => new(model =>
+                   {
+                       model.Entity<Post>().Property(p => p.Owner).UseCollation("case_insensitive");
+                       model.Entity<OwnerName>().HasNoKey().ToTable((string?)null)
+                            .Property(n => n.Key).HasConversion(k => k.ToString(), v => TestKey.Parse(v, null)).HasColumnType(columnType);
+                       model.HasDbFunction(typeof(CollationContext).GetMethod(nameof(CollationContext.NamesOf))!).HasName("names_of");
+                   },
+                   context => context.Posts.Where(p => context.NamesOf(p.Owner).Any(n => p.Keys.Contains(n.Key))));
+    }
+
     public sealed class OwnerName
     {
         public string Name { get; set; } = "";
 
         public int Position { get; set; }
+
+        [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+        public TestKey Key { get; set; }
     }
 
     public sealed class SingleName
@@ -412,6 +615,9 @@ public sealed class StringSetCollationTests
 
         public StringSet<TestKey> Keys { get; set; } = StringSet<TestKey>.Empty;
 
+        [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+        public TestKey OwnerKey { get; set; }
+
         public PostDoc Doc { get; set; } = new();
 
         public string[] Aliases { get; set; } = [];
@@ -426,7 +632,7 @@ public sealed class StringSetCollationTests
         public List<string> Names { get; set; } = [];
     }
 
-    private sealed class CollationContext(Action<ModelBuilder> configure) : DbContext
+    public sealed class CollationContext(Action<ModelBuilder> configure) : DbContext
     {
         public DbSet<Post> Posts => Set<Post>();
 
