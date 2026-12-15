@@ -3,24 +3,26 @@ Oracles: FiniteFloatOperandParityTests, LastDateRefusalTests
 Fails: ExecuteUpdate_ThatCopiesADocumentOrPartWithOneElementNotFinite_Fails_NamingItsTypeAndQuotingIt: Doc.Items = other.Maybe.Items, a part that may be null, the third item: the statement ran; ExecuteUpdate_ThatCopiesADocumentOrPartWithOneRangePastTheLastDay_Fails_NamingItsTypeAndQuotingIt: the same
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+index 905f5ceb..7282ab3c 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-@@ -319,6 +319,7 @@ internal static class FiniteFloatSql
+@@ -344,6 +344,7 @@ internal static class FiniteFloatSql
          /// </summary>
-         private Expression Part(Expression node)
+         private Expression Part(Expression original, Expression node)
              => node is SqlFunctionExpression { Arguments: [_, _, var value, ..] } function
 +            && function.Name == "jsonb_set"
              && JsonDocumentCopy.Into(function) is var (_, path)
-             && Documented(target, path, value, sql, typeMappingSource) is { } tested
-                 ? function.Update(function.Instance, [.. function.Arguments.Select((argument, index) => index == 2 ? tested : argument)])
+             && original is SqlFunctionExpression built && JsonDocumentCopy.Into(built) is var (into, _)
+             && Documented(target, path, value, sql, typeMappingSource, into) is { } tested
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+index 3c8c6e30..1a41f400 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-@@ -160,6 +160,7 @@ internal static class LastDateUpdateRefusal
+@@ -198,6 +198,7 @@ internal static class LastDateUpdateRefusal
          /// </summary>
-         private Expression Part(Expression node)
+         private Expression Part(Expression original, Expression node)
              => node is SqlFunctionExpression { Arguments: [_, _, var value, ..] } function
 +            && function.Name == "jsonb_set"
              && JsonDocumentCopy.Into(function) is var (_, path)
-             && Documented(target, path, value) is { } tested
-                 ? function.Update(function.Instance, [.. function.Arguments.Select((argument, index) => index == 2 ? tested : argument)])
+             && original is SqlFunctionExpression built && JsonDocumentCopy.Into(built) is var (into, _)
+             && Documented(target, path, value, into) is { } tested
