@@ -1281,6 +1281,8 @@ column is rewritten where its text holds a year of five digits, which only Postg
 UPDATE bookings
 SET blocked = blocked * '{(,9999-12-31)}'::datemultirange
     + CASE WHEN blocked @> '9999-12-31'::date THEN '{[9999-12-31,infinity]}'::datemultirange ELSE '{}' END
+    + CASE WHEN blocked @> 'infinity'::date AND NOT blocked @> '[10000-01-01,infinity)'::daterange
+           THEN '{[infinity,infinity]}'::datemultirange ELSE '{}' END
 WHERE blocked && '[9999-12-31,infinity)'::daterange AND NOT blocked @> '[9999-12-31,infinity)'::daterange;
 ```
 
@@ -1300,7 +1302,8 @@ WHERE CASE WHEN doc #>> '{Period}' ~ '[0-9]{5}'
   `ExecuteUpdate` now makes. A range that ends at `infinity` or has an open end loads and is left alone.
   For a range set property of a JSON column, write `datemultirange` and the literals of the second.
 - **What you get is what memory had.** `[2026-01-01,10000-01-01)` becomes `[2026-01-01,infinity]`,
-  which loads as `[2026-01-01,9999-12-31]`, and `[10000-01-01,)` becomes `empty`.
+  which loads as `[2026-01-01,9999-12-31]`, and `[10000-01-01,)` becomes `empty`. A range set keeps a
+  last range of `[infinity,infinity]`, the last day as the library stores it.
 
 ### Check `ExecuteUpdate` setters that can write `null` into a range inside a JSON column
 
