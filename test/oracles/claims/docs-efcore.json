@@ -2302,6 +2302,21 @@
     ]
   },
   {
+    "id": "E99-string-set-unknown-text-type-refused",
+    "source": "docs/efcore.md#store-a-value-set-in-an-array-column",
+    "quote": "A text column whose type isn't one of PostgreSQL's own text types, such as a domain over text, can carry a collation your model doesn't show, so comparing a string set with it throws. To make it run, give the column a collation that compares bytes, `UseCollation(\"C\")` or `HasColumnType(\"ci_text COLLATE \\\"C\\\"\")`, and apply the migration that changes it, or write `EF.Functions.Collate(value, \"C\")`. For a property inside a JSON column only the column type and `EF.Functions.Collate` work, because PostgreSQL reads the property as its column type says. A PostgreSQL enum type runs once your model declares it, with `HasPostgresEnum` or `MapEnum`.",
+    "claim": "A string set compared with a value whose mapping writes text into a column whose type is not one of PostgreSQL's built-in text types (a domain over text), a string or a StringSet<T> element, on a table column, a property of a JSON column or a column of a mapped table-valued function, throws InvalidOperationException naming the property and the column type. On a table column UseCollation(\"C\"), COLLATE \"C\" in the column type and EF.Functions.Collate(value, \"C\") each run and answer as memory does; on a JSON property only COLLATE \"C\" in the column type and EF.Functions.Collate do. A column type that names an enum the model declares (HasPostgresEnum, MapEnum) runs, and a string converted to a number or a date is not text in the column and runs.",
+    "oracle": "exception",
+    "surfaces": [
+      "ValueSetExtensions.Contains",
+      "ValueSetExtensions.Remove"
+    ],
+    "heldBy": [
+      "StringSetCollationTests",
+      "StringSetCollationIntegrationTests"
+    ]
+  },
+  {
     "id": "E99-time-length-compared-at-the-microsecond",
     "source": "docs/efcore.md#what-runs-where",
     "quote": "But `Length == TimeSpan.FromTicks(306000000015)` is true in the database for a length of `08:30:00.000001`, and false in memory.",
