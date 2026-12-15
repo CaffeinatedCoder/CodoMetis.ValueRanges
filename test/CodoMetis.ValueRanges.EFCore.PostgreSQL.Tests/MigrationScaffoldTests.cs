@@ -10,6 +10,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Migrations.Design;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests;
@@ -156,6 +157,26 @@ public sealed class MigrationScaffoldTests
                                                                                          .ConfigureDataSource(dataSource => dataSource.EnableUnmappedTypes()));
 
         protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.Entity<PlainRangeRow>();
+    }
+
+    /// <summary>
+    /// The C# a default or a seed is scaffolded as is a constructor call for a range with bounds, the <c>Empty</c> field for
+    /// the empty one, and an array of them for a set (#858). An empty range is also what #857 leaves pending, which is
+    /// why the model-level test above leaves it out.
+    /// </summary>
+    [TestMethod]
+    public void TheProviderMappings_WriteACodeLiteral_ForAFiniteAnEmptyAndASetOfRanges()
+    {
+        using var context = new TimeRangeMigrationContext();
+        var source = context.GetService<IRelationalTypeMappingSource>();
+        var range  = source.FindMapping(typeof(NpgsqlTypes.NpgsqlRange<TimeOnly>), "timerange")!;
+        var set    = source.FindMapping(typeof(NpgsqlTypes.NpgsqlRange<TimeOnly>[]), "timemultirange")!;
+        var finite = new NpgsqlTypes.NpgsqlRange<TimeOnly>(new TimeOnly(8, 0), new TimeOnly(17, 0));
+
+        Assert.AreEqual(System.Linq.Expressions.ExpressionType.New, range.GenerateCodeLiteral(finite).NodeType);
+        var empty = (System.Linq.Expressions.MemberExpression)range.GenerateCodeLiteral(NpgsqlTypes.NpgsqlRange<TimeOnly>.Empty);
+        Assert.AreEqual("Empty", empty.Member.Name);
+        Assert.AreEqual(System.Linq.Expressions.ExpressionType.NewArrayInit, set.GenerateCodeLiteral(new[] { finite }).NodeType);
     }
 
     private static Assembly Add(string directory, string name, bool withNote, bool mapRange, Assembly? migrations)
