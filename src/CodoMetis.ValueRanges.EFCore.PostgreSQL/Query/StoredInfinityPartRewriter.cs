@@ -12,11 +12,13 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// <remarks>
 /// <para>
 /// <b>The places.</b> A query takes such a value from <c>LowerBound()</c>, <c>UpperBound()</c> and <c>Clamp(…)</c> of a
-/// range (through <c>.Value</c>, a cast or <c>GetValueOrDefault()</c>), from <c>LowerBound()</c> and <c>UpperBound()</c>
-/// of a range set, and from an element of a value set or a value of a range's <c>Values()</c> in a question over them,
-/// which <see cref="SetElementQueryRewriter"/> has made <see cref="SetElements.Element{TSet,T}"/> by the time this runs.
-/// A part is a property or method of that value, or a chain of them: <c>Month</c>, <c>Date.Year</c>, <c>InUtc().Day</c>,
-/// <c>AddDays(n)</c>. A plain temporal column is none of these places, and is left to Npgsql.
+/// range, from <c>LowerBound()</c> and <c>UpperBound()</c> of a range set, and from an element of a value set or a value of a
+/// range's <c>Values()</c> in a question over them, which <see cref="SetElementQueryRewriter"/> has made
+/// <see cref="SetElements.Element{TSet,T}"/> by the time this runs. In a query that has one, every part of every temporal
+/// value is wrapped (<see cref="PartOf{T,TPart}"/>), because what carries the value from its place to the part, a
+/// projection, <c>??</c>, a subquery, shows only in its SQL (#1011): <see cref="TemporalOrigin"/> reads it there, and a
+/// plain temporal column gets the part Npgsql writes. A part is a property or method of the value, or a chain of them:
+/// <c>Month</c>, <c>Date.Year</c>, <c>InUtc().Day</c>, <c>AddDays(n)</c>.
 /// </para>
 /// <para>
 /// <b>At a stored infinity.</b> While its infinity conversions are on, Npgsql writes <see cref="DateOnly.MaxValue"/> and
@@ -24,12 +26,12 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// its month, day and weekday are NULL, its year is <c>Infinity</c>, which fails a cast to <c>integer</c> (<c>22003</c>),
 /// <c>DayNumber</c> fails (<c>22008</c>), and <c>infinity - 1 day</c> is <c>infinity</c>. Yet the stored infinity stands
 /// for a known value, whose parts memory answers: 9999-12-31 is in December. So a part becomes
-/// <c>isfinite(value) ? part(value) : value == max ? atMax : value == min ? atMin : part(value)</c>, which EF Core
-/// translates to a <c>CASE</c> whose first arm is the SQL the part had before and whose last serves a NULL value. An arm
+/// <c>isfinite(value) ? part(value) : value == max ? atMax : value == min ? atMin : part(value)</c>, a <c>CASE</c>
+/// whose first arm is the SQL the part had before and whose last serves a NULL value. An arm
 /// is memory's answer at that extreme as a constant, at the store's resolution, where every argument of the part is a
 /// constant; otherwise the part of the finite value the infinity stands for, which the server computes
-/// (<c>DATE '9999-12-31' + @n</c>, <see cref="Finite{T}"/>). No arm is written where memory's answer is itself an
-/// extreme, which the infinity already reads as (<c>DateTimeOffset.MaxValue.DateTime</c>), or where the store type does
+/// (<c>DATE '9999-12-31' + @n</c>, <see cref="Finite{T}"/>). No arm is written where memory's answer is the
+/// extreme on the same side, which the infinity already reads as (<c>DateTimeOffset.MaxValue.DateTime</c>), or where the store type does
 /// not reach the value (NodaTime's first values).
 /// </para>
 /// <para>
