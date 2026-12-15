@@ -1048,6 +1048,9 @@ Good to know:
   of a JSON column into another is tested the same way, and so is one inside a document, a complex
   property or a collection that a setter copies whole. That includes a column declared `json`, and a
   JSON column you fill from part of another, as in `SetProperty(x => x.R.Doc, x => x.O.Outer.Inner)`.
+  Inside a JSON document another tool can also store text that no float holds, such as `1E+400`,
+  `1e-400`, `1e39` in a `Float32Range`, `0x1p4` or a word, and such a copy fails the same way, at every
+  item of a collection. Text that holds a finite number, such as the subnormal `5e-324`, is copied as it is.
   The error message names the property's type and the value that failed, such as `Float64Set holds
   finite numbers only; ExecuteUpdate would store {1,NaN}`. A range or set that a value converter stores as text
   isn't a float range in the database, so it is written as it is.

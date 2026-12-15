@@ -63,6 +63,8 @@ public sealed partial class FiniteFloatOperandParityTests
             CollectionAssert.AreEqual(expected.Items.Select(i => i.Range).ToList(), actual.Items.Select(i => i.Range).ToList());
             Assert.AreEqual(expected.Inner.R, actual.Inner.R);
             Assert.AreEqual(expected.Note, actual.Note);
+            Assert.AreEqual(expected.Small, actual.Small);
+            Assert.AreEqual(expected.SmallSet, actual.SmallSet);
         }
     }
 
@@ -120,6 +122,116 @@ public sealed partial class FiniteFloatOperandParityTests
             await using var read = fixture.Context();
             await read.Rows.AsNoTracking().SingleAsync(r => r.Id == 3);
         }
+    }
+
+    /// <summary>
+    /// The family of #972: every float text another tool can store in a JSON document × where it sits × how a setter
+    /// copies it. The reference is the source row: a copy is refused exactly where a fresh read of row 1 fails, and runs
+    /// where it loads, leaving row 3 holding what row 1 loads.
+    /// </summary>
+    /// <remarks>
+    /// The texts are those <c>float8in</c> and <c>float4in</c> refuse (overflow, underflow to zero, a word) and those
+    /// they read and the library does not (<c>NaN</c>, the infinities, C's hexadecimal form), beside texts both read
+    /// (a subnormal, a number above <c>real</c>'s range in a <c>double</c>), measured on PostgreSQL 16. A number family
+    /// other than the floats is not tested by these guards, so it is not in the grid.
+    /// </remarks>
+    [TestMethod]
+    public async Task ExecuteUpdate_ThatCopiesADocumentOrPart_IsRefusedExactlyWhereTheSourceDoesNotLoad()
+    {
+        await using var fixture = await Fixture.Create("float_document_copy_grid");
+        var third = fixture.Third;
+
+        string[] doubles = ["NaN", "Infinity", "-Infinity", "1E+400", "-1E+400", "1e-400", "0x1p4", "abc", "5e-324", "1e+39"];
+        string[] singles = ["NaN", "Infinity", "1e39", "-1e39", "1e-46", "0x10", "abc", "1e-45", "3.4e+38"];
+
+        var placements = new (string Name, string[] Keys, string Template, string Type, string[] Texts, (string, Func<Task<int>>, Func<CopyRow, object?>)[] Parts)[]
+        {
+            ("a Float64Range bound", ["Range"], "[0,{0}]", "Float64Range", doubles,
+             [("Doc.Range = other.Doc.Range", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Range, x => x.O.Doc.Range)), r => r.Doc.Range)]),
+            ("a Float64RangeSet member", ["Bands"], "{{[0,1],[2,{0}]}}", "Float64RangeSet", doubles,
+             [("Doc.Bands = other.Doc.Bands", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Bands, x => x.O.Doc.Bands)), r => r.Doc.Bands)]),
+            ("a Float64Set element", ["Set"], "{{1,{0}}}", "Float64Set", doubles,
+             [("Doc.Set = other.Doc.Set", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Set, x => x.O.Doc.Set)), r => r.Doc.Set)]),
+            ("a nested, renamed Float64Range", ["in", "r"], "[0,{0}]", "Float64Range", doubles,
+             [("Doc.Inner = other.Doc.Inner", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Inner, x => x.O.Doc.Inner)), r => r.Doc.Inner),
+              ("Doc.Inner.R = other.Doc.Inner.R", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Inner.R, x => x.O.Doc.Inner.R)), r => r.Doc.Inner.R)]),
+            ("a collection item's Float64Range", ["Items", "2", "Range"], "[0,{0}]", "Float64Range", doubles,
+             [("Doc.Items = other.Doc.Items", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Items, x => x.O.Doc.Items)), r => r.Doc.Items)]),
+            ("a Float32Range bound", ["Small"], "[0,{0}]", "Float32Range", singles,
+             [("Doc.Small = other.Doc.Small", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Small, x => x.O.Doc.Small)), r => r.Doc.Small)]),
+            ("a Float32Set element", ["SmallSet"], "{{1,{0}}}", "Float32Set", singles,
+             [("Doc.SmallSet = other.Doc.SmallSet", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.SmallSet, x => x.O.Doc.SmallSet)), r => r.Doc.SmallSet)]),
+            ("a collection item's Float32Range", ["Items", "2", "Small"], "[0,{0}]", "Float32Range", singles,
+             [("Doc.Items = other.Doc.Items", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Items, x => x.O.Doc.Items)), r => r.Doc.Items)])
+        };
+
+        var failures = new List<string>();
+        var statements = 0;
+        foreach (var placement in placements)
+        foreach (var text in placement.Texts)
+        {
+            var element = string.Format(System.Globalization.CultureInfo.InvariantCulture, placement.Template, text);
+
+            // Each form: the column another tool writes into, the keys there, the copy, and what it copies from row 1 into row 3.
+            var forms = new List<(string Name, string Column, string[] Keys, Func<Task<int>> Update, Func<CopyRow, object?> From, Func<CopyRow, object?> Into)>
+            {
+                ("Doc = other.Doc", "Doc", placement.Keys, () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Doc)), r => r.Doc, r => r.Doc),
+                ("JDoc = other.JDoc (json)", "JDoc", placement.Keys, () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.JDoc, x => x.O.JDoc)), r => r.JDoc, r => r.JDoc),
+                ("Doc = other.Outer.Inner", "Outer", ["Inner", .. placement.Keys], () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Outer.Inner)), r => r.Outer.Inner, r => r.Doc),
+                ("Doc = other.Doc, then Doc.Range = other.Doc.Range (merged)", "Doc", placement.Keys,
+                 () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Doc).SetProperty(x => x.R.Doc.Range, x => x.O.Doc.Range)), r => r.Doc, r => r.Doc)
+            };
+            foreach (var (name, update, part) in placement.Parts)
+                forms.Add((name, "Doc", placement.Keys, update, part, part));
+            if (placement.Keys[0] == "Items")
+                forms.Add(("Doc.Items = other.Maybe.Items", "Maybe", placement.Keys, () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Items, x => x.O.Maybe!.Items)), r => r.Maybe!.Items, r => r.Doc.Items));
+
+            foreach (var form in forms)
+            {
+                statements++;
+                await fixture.Restore();
+                await fixture.Poison(form.Column, form.Keys, element);
+
+                // What loads is established by loading it: a fresh read of the source row.
+                CopyRow? source;
+                await using (var read = fixture.Context())
+                {
+                    try { source = await read.Rows.AsNoTracking().SingleAsync(r => r.Id == 1); }
+                    catch (Exception) { source = null; }
+                }
+
+                var expected = source is null ? "refused" : "ran; row 3 loads as row 1's";
+                string outcome;
+                try
+                {
+                    await form.Update();
+                    await using var read = fixture.Context();
+                    CopyRow? written;
+                    try { written = await read.Rows.AsNoTracking().SingleAsync(r => r.Id == 3); }
+                    catch (Exception) { written = null; }
+                    outcome = written is null ? "ran; row 3 does not load"
+                            : source is not null && Json(form.From(source)) == Json(form.Into(written)) ? "ran; row 3 loads as row 1's"
+                            : "ran; row 3 loads something else";
+                }
+                catch (PostgresException raised) when (raised.SqlState == PostgresErrorCodes.InvalidTextRepresentation
+                                                    && raised.MessageText == $"invalid input syntax for type double precision: \"{placement.Type} holds finite numbers only; ExecuteUpdate would store {element}\"")
+                {
+                    outcome = "refused";
+                }
+                catch (PostgresException raised)
+                {
+                    outcome = $"refused otherwise: {raised.SqlState} {raised.MessageText}";
+                }
+
+                if (outcome != expected)
+                    failures.Add($"{form.Name} | {placement.Name} | {element} | {outcome} | expected {expected}");
+            }
+        }
+
+        Console.WriteLine($"Float document copy grid: {statements} statements, {failures.Count} disagreements");
+        Assert.IsEmpty(failures, $"{failures.Count} of {statements} copies:\n{string.Join("\n", failures)}");
+
+        static string Json(object? value) => System.Text.Json.JsonSerializer.Serialize(value);
     }
 
     private sealed class Fixture : IAsyncDisposable
@@ -196,11 +308,13 @@ public sealed partial class FiniteFloatOperandParityTests
         Range = Float64Range.CreateFinite(id, id + 1, true, true),
         Bands = Float64RangeSet.From([Float64Range.CreateFinite(id, id + 1)]),
         Set   = Float64Set.From([id, 7.0]),
+        Small    = Float32Range.CreateFinite(id, id + 1, true, true),
+        SmallSet = Float32Set.From([id, 7f]),
         Items =
         [
-            new CopyItem { Range = Float64Range.CreateFinite(id, id + 1, true, true) },
-            new CopyItem { Range = Float64Range.CreateFinite(0, 1) },
-            new CopyItem { Range = Float64Range.CreateFinite(1, 2) }
+            new CopyItem { Range = Float64Range.CreateFinite(id, id + 1, true, true), Small = Float32Range.CreateFinite(id, id + 1) },
+            new CopyItem { Range = Float64Range.CreateFinite(0, 1), Small = Float32Range.CreateFinite(0, 1) },
+            new CopyItem { Range = Float64Range.CreateFinite(1, 2), Small = Float32Range.CreateFinite(1, 2) }
         ],
         Inner = new CopyInner { R = Float64Range.CreateFinite(-id, id) },
         Note  = $"NaN and Infinity are words in {id}"
@@ -227,6 +341,8 @@ public sealed partial class FiniteFloatOperandParityTests
         public Float64Range Range { get; set; } = Float64Range.Empty;
         public Float64RangeSet Bands { get; set; } = Float64RangeSet.Empty;
         public Float64Set Set { get; set; } = Float64Set.Empty;
+        public Float32Range Small { get; set; } = Float32Range.Empty;
+        public Float32Set SmallSet { get; set; } = Float32Set.Empty;
         public List<CopyItem> Items { get; set; } = [];
         public CopyInner Inner { get; set; } = new();
 
@@ -242,6 +358,7 @@ public sealed partial class FiniteFloatOperandParityTests
     public sealed class CopyItem
     {
         public Float64Range Range { get; set; } = Float64Range.Empty;
+        public Float32Range Small { get; set; } = Float32Range.Empty;
     }
 
     public sealed class CopyPair
@@ -262,6 +379,7 @@ public sealed partial class FiniteFloatOperandParityTests
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             modelBuilder.HasPostgresRange("float8range", "double precision");
+            modelBuilder.HasPostgresRange("float4range", "real");
             var rows = modelBuilder.Entity<CopyRow>();
             rows.ToTable("CopyRows");
             rows.Property(r => r.Id).ValueGeneratedNever();

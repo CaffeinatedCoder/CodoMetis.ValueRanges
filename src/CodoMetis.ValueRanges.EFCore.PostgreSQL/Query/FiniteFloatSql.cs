@@ -351,10 +351,10 @@ internal static class FiniteFloatSql
 
     /// <summary>
     /// A JSON document, or a complex property or collection inside one, that a setter copies whole, <c>r.Doc =
-    /// o.Doc</c> or <c>r.Doc.Items = o.Doc.Items</c> (#920): every float range, range set and set it holds is looked
-    /// at by its JSON path, and a <c>NaN</c> or an infinity another tool stored in one raises, as a copy of the property
-    /// alone does (#880). The text test is the guide's for a range set; the value is written as it is when it passes.
-    /// The message names the property's type and quotes the element, as that copy's does.
+    /// o.Doc</c> or <c>r.Doc.Items = o.Doc.Items</c> (#920): every element of every float range, range set and set it
+    /// holds is looked at by its JSON path, each item of a collection included, and one whose text the library would
+    /// not read (<see cref="Refused"/>) raises, as a copy of the property alone does (#880, #972). The value is written
+    /// as it is when it passes. The message names the property's type and quotes the element, as that copy's does.
     /// </summary>
     private static SqlExpression? Documented(
         ColumnExpression target, IReadOnlyList<string> keys, SqlExpression value, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
@@ -362,43 +362,65 @@ internal static class FiniteFloatSql
         var plain = Plain("double precision", typeMappingSource)!;
         return JsonDocumentCopy.Refused(
             target, keys, value,
-            type => FloatFamily(type, typeMappingSource) ? "(nan|inf)" : null,
-            "holds finite numbers only; ExecuteUpdate would store ",
-            message => new SqlUnaryExpression(ExpressionType.Convert, message, typeof(double), plain));
+            type => StoreTypeOf(type, typeMappingSource) is { } storeType ? text => Refused(text, storeType) : null,
+            Refusal,
+            message => new SqlUnaryExpression(ExpressionType.Convert, message, typeof(double), plain),
+            "vrf");
     }
 
-    /// <summary>Whether <paramref name="type"/> is a float range, range set or set.</summary>
-    private static bool FloatFamily(Type type, IRelationalTypeMappingSource typeMappingSource)
-        => RangeTypeRegistry.TryGetByClrType(type, out var ranges, out _) && Plain(ranges.ElementStoreType, typeMappingSource) is not null
-        || SetTypeRegistry.TryGetByClrType(type, out var sets) && Plain(sets.ElementStoreType, typeMappingSource) is not null;
+    private const string Refusal = "holds finite numbers only; ExecuteUpdate would store ";
+
+    /// <summary>
+    /// Whether the text of a float range, range set or set in a JSON document is one the library refuses to read, so a
+    /// row that holds it no longer loads (#972): text that spells <c>NaN</c>, an infinity or C's hexadecimal form
+    /// (<c>0x1p4</c>), which PostgreSQL reads and the library does not, or text PostgreSQL does not read as
+    /// <paramref name="storeType"/> either: a number that overflows the element type or rounds to zero from non-zero
+    /// digits (<c>1E+400</c>, <c>1e-400</c>, <c>1e39</c> in a <c>real</c>), a word, an inverted range. The library's
+    /// float grammar refuses exactly these and reads the rest as PostgreSQL does (<c>FloatLiteral</c>), measured on
+    /// PostgreSQL 16 for every text <c>LiteralCorpusProbeTests</c> generates. A finite float never prints the three
+    /// letter pairs.
+    /// </summary>
+    private static SqlExpression Refused(SqlExpression text, string storeType)
+        => new SqlBinaryExpression(
+            ExpressionType.OrElse,
+            JsonDocumentCopy.Matches(text, "nan|inf|0x"),
+            JsonDocumentCopy.Unreadable(text, storeType),
+            typeof(bool),
+            new BoolTypeMapping("boolean"));
+
+    /// <summary>
+    /// The store type of a float range (its range type), range set (its multirange type) or set (its array type), as
+    /// <c>pg_input_is_valid</c> takes it; <see langword="null"/> for any other type.
+    /// </summary>
+    private static string? StoreTypeOf(Type type, IRelationalTypeMappingSource typeMappingSource)
+        => RangeTypeRegistry.TryGetByClrType(type, out var ranges, out var isSet) && Plain(ranges.ElementStoreType, typeMappingSource) is not null
+               ? isSet ? ranges.MultirangeStoreType : ranges.RangeStoreType
+         : SetTypeRegistry.TryGetByClrType(type, out var sets) && Plain(sets.ElementStoreType, typeMappingSource) is not null
+               ? sets.ArrayStoreType
+               : null;
 
     /// <summary>
     /// A float range, range set or set a setter copies from a JSON document into another, <c>o."Doc" -&gt; 'Range'</c>:
     /// EF Core writes the element as it is, so there is no value to hand to <see cref="Written"/>, and a <c>NaN</c>
     /// another tool stored in the document was copied into a row that no longer loads (#880). The element's text
-    /// (<c>-&gt;&gt;</c>) is cast to the family's type and tested as <see cref="Written"/> tests a column, so text that
-    /// overflows, <c>1E+400</c>, fails as the column's cast does; the element is written as it is when it passes.
+    /// (<c>-&gt;&gt;</c>) is tested as a whole document's elements are (<see cref="Refused"/>, #972), so a copy of one
+    /// property and of the document around it refuse the same texts with the same message. The element is written as
+    /// it is when it passes.
     /// </summary>
     private static SqlExpression? Copied(JsonScalarExpression element, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
     {
-        if (element.TypeMapping?.StoreType is not ("jsonb" or "json")) return null;
-
-        RelationalTypeMapping family;
-        if (RangeTypeRegistry.TryGetByClrType(element.Type, out var ranges, out var isSet) && Plain(ranges.ElementStoreType, typeMappingSource) is not null)
-            family = isSet ? ranges.RangeSetTypeMapping : ranges.RangeTypeMapping;
-        else if (SetTypeRegistry.TryGetByClrType(element.Type, out var sets) && Plain(sets.ElementStoreType, typeMappingSource) is not null)
-            family = sets.SetTypeMapping;
-        else
+        if (element.TypeMapping?.StoreType is not ("jsonb" or "json")
+         || StoreTypeOf(element.Type, typeMappingSource) is not { } storeType)
             return null;
 
-        var text  = typeMappingSource.FindMapping(typeof(string), "text")!;
-        var value = new SqlUnaryExpression(
-            ExpressionType.Convert, new JsonScalarExpression(element.Json, element.Path, typeof(string), text, element.IsNullable), family.ClrType, family);
-        if (Written(value, sql, typeMappingSource) is not CaseExpression { WhenClauses: [var clause] }) return null;
-
+        var text    = typeMappingSource.FindMapping(typeof(string), "text")!;
+        var copied  = new JsonScalarExpression(element.Json, element.Path, typeof(string), text, element.IsNullable);
+        var message = sql.Function(
+            "concat", [sql.Constant($"{element.Type.Name} {Refusal}", text), copied], nullable: false, argumentsPropagateNullability: [false, false], typeof(string), text);
         var raise = sql.Function(
-            "to_jsonb", [clause.Result], nullable: true, argumentsPropagateNullability: [true], element.Type, element.TypeMapping);
-        return sql.Case([new CaseWhenClause(clause.Test, raise)], element);
+            "to_jsonb", [sql.Convert(message, typeof(double), Plain("double precision", typeMappingSource))],
+            nullable: true, argumentsPropagateNullability: [true], element.Type, element.TypeMapping);
+        return sql.Case([new CaseWhenClause(Refused(copied, storeType), raise)], element);
     }
 
     private static SqlExpression Written(SqlExpression value, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
