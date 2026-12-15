@@ -201,7 +201,7 @@ internal static class LastDateUpdateRefusal
         => RangeTypeRegistry.TryGetByClrType(type, out var definition, out _)
         && definition.ElementStoreType == "date"
         && LastDateRefusal.TestedInSql(definition.ElementClrType)
-            ? definition.CoarseUpperBound is null ? "[0-9]{5}" : @"[0-9]{5}|infinity\)"
+            ? definition.CoarseUpperBound is null ? "[0-9]{5}" : "[0-9]{5}|infinity[)]"
             : null;
 
     /// <summary>
@@ -227,7 +227,7 @@ internal static class LastDateUpdateRefusal
         var range   = new SqlUnaryExpression(ExpressionType.Convert, text, element.Type, mapping);
         if (Tested(range) is not CaseExpression { WhenClauses: [var clause] }) return null;
 
-        var pattern = definition.CoarseUpperBound is null ? "[0-9]{5}" : @"[0-9]{5}|infinity\)";
+        var pattern = definition.CoarseUpperBound is null ? "[0-9]{5}" : "[0-9]{5}|infinity[)]";
         var holdsOne = new SqlFunctionExpression(
             "regexp_like", [text, new SqlFragmentExpression($"'{pattern}'", typeof(string), null)],
             nullable: true, argumentsPropagateNullability: [true, false], typeof(bool), null);

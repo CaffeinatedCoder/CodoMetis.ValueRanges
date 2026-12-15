@@ -56,6 +56,9 @@ public sealed class StatementGuardParityTests
             "registers a check only where Npgsql.DisableDateTimeInfinityConversions is set, which is per process "
           + "(the InfinityDisabled project); it reads UPDATE setters only, and an UpdateExpression reaches the steps as EF Core built it, "
           + "which the joined setter questions here hold for the other setter steps",
+        ["JsonRangeText.Rewrite"] =
+            "changes no answer under the session this sweep runs in, and only the text of an UPDATE setter into a JSON document: "
+          + "SessionTextGridTests holds it under each setting, from the row's own columns and a joined row's",
         ["DeleteStatement.Open"]  = "not a guard: the rebuild of Npgsql's DELETE this sweep holds",
         ["DeleteStatement.Close"] = "not a guard: the rebuild of Npgsql's DELETE this sweep holds",
         ["Statement.Known"]       = "refuses a root that is not a SELECT, an UPDATE or a DELETE, which no statement EF Core 11 sends reaches; "

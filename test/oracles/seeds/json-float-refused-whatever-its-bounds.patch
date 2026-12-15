@@ -1,0 +1,17 @@
+Seed: a float range or range set is refused under an extra_float_digits below 1 whatever its bounds, also empty, (,) and one whose every bound reads back as itself
+Oracles: SessionTextGridTests
+Fails: ExecuteUpdate_StoresTheSameText_WhateverTheSessionSays under extra_float_digits 0, -3 and -15: the empty, (,) and [lower,earlier) alone cells, the statement failed with 22P02 where nothing is printed as another number
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonRangeText.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonRangeText.cs
+index e96a2217..697c5a68 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonRangeText.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonRangeText.cs
+@@ -254,7 +254,7 @@ internal static class JsonRangeText
+             var raise   = new SqlUnaryExpression(ExpressionType.Convert, Concat([message, setting]), value.Type, value.TypeMapping);
+ 
+             return new CaseExpression(
+-                [new CaseWhenClause(And(rounding, changed), function.Update(function.Instance, [raise]))],
++                [new CaseWhenClause(rounding, function.Update(function.Instance, [raise]))],
+                 function.Update(function.Instance, [value]));
+         }
+ 

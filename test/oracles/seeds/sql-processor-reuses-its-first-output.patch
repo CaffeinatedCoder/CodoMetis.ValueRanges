@@ -3,30 +3,31 @@ Oracles: RepeatedExecutionProbeTests
 Fails: every captured operand and list after its first execution, wherever the first value was NULL or empty and a later one is not, and the other way
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs
-index 893de910..75f53405 100644
+index 7cac468f..7cd7f6ad 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs
-@@ -95,15 +95,17 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
-         // Npgsql's processor has made a DELETE its own node, which shows a visitor neither its table nor its USING items:
-         // every step gets EF Core's node back, and the provider its own after the last one (#849).
+@@ -97,8 +97,10 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
          // A root of any other kind is refused before the steps run, so none of them passes it unseen (#871).
+         // A range or range set an ExecuteUpdate writes into a JSON document is printed as under the defaults, whatever the
+         // session's DateStyle, TimeZone or extra_float_digits says (#938). It runs after the guards, which know to_jsonb(range).
 +        private readonly System.Collections.Concurrent.ConcurrentDictionary<Expression, Expression> _processed = new(ReferenceEqualityComparer.Instance);
 +
          public override Expression Process(Expression queryExpression, ParametersCacheDecorator parametersDecorator)
 -            => DeleteStatement.Close(SetElementSubquery.Expand(
 +            => _processed.GetOrAdd(queryExpression, query => DeleteStatement.Close(SetElementSubquery.Expand(
                  MultirangeCount.Expand(
-                     ValueSetSqlGuard.Check(
-                         EmptyCollectionRewriter.Rewrite(
-                             FiniteFloatSql.Setters(
-                                 LastDateUpdateRefusal.Check(
-                                     FloatLengthWidening.Retype(
--                                        FiniteFloatSql.Columns(SpanLength.Check(Statement.Known(DeleteStatement.Open(inner.Process(queryExpression, parametersDecorator))), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource),
-+                                        FiniteFloatSql.Columns(SpanLength.Check(Statement.Known(DeleteStatement.Open(inner.Process(query, parametersDecorator))), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource),
-                                         Dependencies.TypeMappingSource),
-                                     parametersDecorator),
-                                 Dependencies.SqlExpressionFactory,
-@@ -112,6 +114,6 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
+                     JsonRangeText.Rewrite(
+                         ValueSetSqlGuard.Check(
+@@ -106,7 +108,7 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
+                                 FiniteFloatSql.Setters(
+                                     LastDateUpdateRefusal.Check(
+                                         FloatLengthWidening.Retype(
+-                                            FiniteFloatSql.Columns(SpanLength.Check(Statement.Known(DeleteStatement.Open(inner.Process(queryExpression, parametersDecorator))), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource),
++                                            FiniteFloatSql.Columns(SpanLength.Check(Statement.Known(DeleteStatement.Open(inner.Process(query, parametersDecorator))), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource),
+                                             Dependencies.TypeMappingSource),
+                                         parametersDecorator),
+                                     Dependencies.SqlExpressionFactory,
+@@ -116,6 +118,6 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
                          Dependencies.TypeMappingSource),
                      Dependencies.SqlExpressionFactory),
                  Dependencies.SqlExpressionFactory,
