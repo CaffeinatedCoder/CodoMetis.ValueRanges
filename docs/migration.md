@@ -1457,9 +1457,11 @@ So does `ExecuteUpdate`, before the statement runs, for such a value you pass or
 10.7.0 wrote it, and the row no longer loaded. As for a `DateRange`, the value is read whether or not a
 row takes the arm of a condition it stands in, so `r => r.Id < 0 ? last : r.Window`, which ran in 10.7.0
 and changed nothing, now throws too. A value the statement copies from another column fails when it
-runs (`PostgresException`, `22P02`). A range that a converter stores as text is written as it is, and loads. An array of ranges, a
-`daterange[]` column, is the exception: `SaveChanges` and `ExecuteUpdate` refuse such a range you pass,
-and `ExecuteUpdate` writes one it copies from another row as 10.7.0 did, a row that then doesn't load.
+runs (`PostgresException`, `22P02`). A range that a converter stores as text is written as it is, and loads. Each range of
+an array, a `daterange[]` column, is checked as well. `SaveChanges` and `ExecuteUpdate` refuse such a
+range you pass, and where `ExecuteUpdate` copies the array from another column, the statement fails when
+it runs. An `NpgsqlRange<DateOnly>` that starts after the last day, `(9999-12-31,)`, is refused too.
+PostgreSQL stores it as `[10000-01-01,)`.
 
 PostgreSQL stores such a range past 9999-12-31, and no .NET date type holds a later date, so the row
 was saved and every read of it threw. A property inside a JSON column that `SaveChanges` wrote
@@ -1582,6 +1584,14 @@ value, `DateRange.CreateFinite(b.Start, DateOnly.MaxValue, true, true)`, or leav
 `DateRange.CreateUnboundedEnd(b.Start)`. An exclusive end on a computed 9999-12-31 is written as before,
 and so is everything that loads.
 
+A type of your own that a value converter stores as Npgsql's `NpgsqlRange<DateTime>` in a `daterange`
+column is checked as well, by `SaveChanges` too. Npgsql sends `DateTime.MaxValue` as `infinity`, but
+midnight on 9999-12-31 as that day. 10.7.0 saved an inclusive end there as `10000-01-01)`, and the row
+no longer loaded. It now throws `InvalidOperationException`.
+
+Each range of an array, a `daterange[]` column or an array inside a JSON document, is tested as well when
+`ExecuteUpdate` copies it. 10.7.0 wrote it.
+
 A row already stored that way doesn't load. This statement gives it what memory had: it keeps what lies
 before the last day, ends a range that holds the last day at `infinity`, as the library stores the last
 day, and drops what lies after it:
@@ -1623,6 +1633,29 @@ WHERE CASE WHEN doc #>> '{Period}' ~ '[0-9]{5}'
 - **What you get is what memory had.** `[2026-01-01,10000-01-01)` becomes `[2026-01-01,infinity]`,
   which loads as `[2026-01-01,9999-12-31]`, and `[10000-01-01,)` becomes `empty`. A range set keeps a
   last range of `[infinity,infinity]`, the last day as the library stores it.
+
+### Start date ranges a statement computes on 0001-01-01 or later
+
+PostgreSQL's dates go back to 4713 BC, and `DateOnly` starts in year 1. `ExecuteUpdate` now fails
+(`PostgresException`, `22P02`) when a `DateRange` or `RangeSet<DateRange, DateOnly>` it computes or
+copies has a bound before 0001-01-01, and the row stays as it was. 10.7.0 stored it, and every read of
+the row threw:
+
+```csharp
+// b.Day holds 0001-01-02
+await db.Bookings.ExecuteUpdateAsync(s => s.SetProperty(
+    b => b.Period, b => DateRange.CreateUnboundedEnd(b.Day.AddDays(-2))));   // 10.7.0: stored, and the row never loaded again; 10.8.0: fails
+```
+
+It applies to a column, an array and a property inside a JSON column, with the infinity conversions on
+or off. A `LocalDateRange` holds those dates and is written as before. A row already stored that way
+doesn't load. This statement cuts its range at 0001-01-01, and leaves a range that loads alone:
+
+```sql
+UPDATE bookings
+SET period = period * '[0001-01-01,)'::daterange
+WHERE period && '(-infinity,0001-01-01)'::daterange AND NOT period @> '(-infinity,0001-01-01)'::daterange;
+```
 
 ### Check ranges `ExecuteUpdate` wrote into a JSON column under another `DateStyle`
 

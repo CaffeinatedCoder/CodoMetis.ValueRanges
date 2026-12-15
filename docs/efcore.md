@@ -287,6 +287,9 @@ column:
   or `r.Days.Except(DateRange.CreateFinite(start, r.Last, true, true))` where `r.Last` is 9999-12-31:
   PostgreSQL stores it as `[10000-01-01,)`. End the range exclusively on the last day,
   `[2026-01-01,9999-12-31)`, or leave its end open, `[2026-01-01,)`. A query with such a range still runs.
+  Npgsql's own `NpgsqlRange<DateOnly>` can also start after the last day: `(9999-12-31,)` is stored as
+  `[10000-01-01,)`, so `SaveChanges` and `ExecuteUpdate` throw the same exception for it. A `DateRange`
+  with those bounds is empty, and is written as `empty`.
   Rows an earlier release stored that way are found and repaired with the statements in
   [End date ranges before the last day](migration.md#end-date-ranges-before-the-last-day-when-infinity-conversions-are-off).
 - **With the conversions on, a date range a statement computes can't end on the last day either.** A
@@ -300,6 +303,20 @@ column:
   or leave the end open. A range that ends earlier, a range with an open end and a range that ends at
   `infinity` are written as before. Rows an earlier release stored that way are found and repaired with
   the statements in [End date ranges a statement computes before the last day](migration.md#end-date-ranges-a-statement-computes-before-the-last-day).
+- **A date range a statement computes can't start before 0001-01-01.** PostgreSQL's dates go back to
+  4713 BC, and `DateOnly` starts in year 1. So `DateRange.CreateUnboundedEnd(r.Day.AddDays(-2))`, where
+  `r.Day` is 0001-01-02, would store `["0001-12-31 BC",)`, which no `DateOnly` holds. The statement
+  fails the same way (`PostgresException`, `22P02`), and the row stays as it was. In memory `AddDays`
+  throws. A `LocalDateRange` holds those dates, so it is written. This doesn't depend on the infinity
+  conversions.
+- **Each range of an array is tested too.** `ExecuteUpdate` fails for a `daterange[]` column, or an array
+  inside a JSON document, when one range in the value it copies or computes wouldn't load. The same holds
+  for an array or list of range sets, such as a `RangeSet<DateRange, DateOnly>[]` in a `datemultirange[]`
+  column.
+- **A `daterange` column you read as `NpgsqlRange<DateTime>` follows the same rules.** Npgsql sends only
+  `DateTime.MaxValue` as `infinity`. An inclusive end at any other time on 9999-12-31 is sent as that
+  day, so `SaveChanges` and `ExecuteUpdate` throw `InvalidOperationException` for it with the
+  conversions on or off.
 
 ## Indexing a range column, and preventing overlaps
 
