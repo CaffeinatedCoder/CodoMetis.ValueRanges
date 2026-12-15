@@ -3,14 +3,14 @@ Oracles: LastDateComputedInSqlTests, SqlGuardGridLastDayTests
 Fails: ExecuteUpdate_ThatCopiesAJsonPropertyPastTheLastDay_Fails_AndTheTargetStillLoads: no exception
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-index d13d0873..3e895913 100644
+index a2114ae8..1e49bd2f 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-@@ -218,6 +218,7 @@ internal static class LastDateUpdateRefusal
+@@ -246,6 +246,7 @@ internal static class LastDateUpdateRefusal
      /// </remarks>
      private static SqlExpression? Copied(JsonScalarExpression element)
      {
 +        if (StoreTemporal.InfinityConversions) return null;
          if (element.TypeMapping?.StoreType is not ("jsonb" or "json")
-          || !RangeTypeRegistry.TryGetByClrType(element.Type, out var definition, out var isSet))
-             return null;
+          || !RangeTypeRegistry.TryGetByClrType(element.Type, out var definition, out var isSet)
+          || JsonDocumentCopy.PropertyAt(element) is { } property && JsonDocumentCopy.WrittenAs(property) is null)

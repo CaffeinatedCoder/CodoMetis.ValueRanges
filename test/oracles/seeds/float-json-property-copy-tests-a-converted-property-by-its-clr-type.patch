@@ -1,0 +1,18 @@
+Seed: the copy of one JSON property is tested by the property's CLR type, so a float range, range set or set a value converter stores as its own text is refused although the row it leaves loads
+Oracles: FiniteFloatOperandParityTests
+Fails: ExecuteUpdate_ThatCopiesADocumentOrPart_IsRefusedExactlyWhereTheSourceDoesNotLoad: Doc.Conv, Doc.ConvBands and Doc.ConvSet = other's, converted to text: refused
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+index 4e96ca18..7c3236a1 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+@@ -461,8 +461,7 @@ internal static class FiniteFloatSql
+     private static SqlExpression? Copied(JsonScalarExpression element, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
+     {
+         if (element.TypeMapping?.StoreType is not ("jsonb" or "json")
+-         || StoreTypeOf(element.Type, typeMappingSource) is not { } storeType
+-         || JsonDocumentCopy.PropertyAt(element) is { } property && JsonDocumentCopy.WrittenAs(property) is null)
++         || StoreTypeOf(element.Type, typeMappingSource) is not { } storeType)
+             return null;
+ 
+         var text    = typeMappingSource.FindMapping(typeof(string), "text")!;

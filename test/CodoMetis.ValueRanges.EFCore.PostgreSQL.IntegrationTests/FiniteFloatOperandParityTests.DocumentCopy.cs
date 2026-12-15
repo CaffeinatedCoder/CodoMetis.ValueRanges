@@ -67,6 +67,8 @@ public sealed partial class FiniteFloatOperandParityTests
             Assert.AreEqual(expected.SmallSet, actual.SmallSet);
             Assert.AreEqual(expected.MaybeRange, actual.MaybeRange);
             Assert.AreEqual(expected.Conv, actual.Conv);
+            Assert.AreEqual(expected.ConvBands, actual.ConvBands);
+            Assert.AreEqual(expected.ConvSet, actual.ConvSet);
         }
     }
 
@@ -172,7 +174,16 @@ public sealed partial class FiniteFloatOperandParityTests
              [("Doc.Items = other.Doc.Items", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Items, x => x.O.Doc.Items)), r => r.Doc.Items)], ["null"]),
             ("a nullable Float64Range", ["MaybeRange"], "[0,{0}]", "Float64Range", ["NaN", "1E+400", "0x1p4", "1"],
              [("Doc.MaybeRange = other.Doc.MaybeRange", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.MaybeRange, x => x.O.Doc.MaybeRange)), r => r.Doc.MaybeRange)],
-             ["null", "[0, 1]"])
+             ["null", "[0, 1]"]),
+
+            // A float range, range set and set a value converter stores as its own text, behind a letter: the document holds
+            // the converter's text there, which loads, and no float literal, so no copy of it is refused (#972, #1007).
+            ("a Float64Range converted to text", ["Conv"], "R[0,{0})", "Float64Range", ["1.5"],
+             [("Doc.Conv = other.Doc.Conv", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Conv, x => x.O.Doc.Conv)), r => r.Doc.Conv)], []),
+            ("a Float64RangeSet converted to text", ["ConvBands"], "B{{[0,1),[2,{0})}}", "Float64RangeSet", ["2.5"],
+             [("Doc.ConvBands = other.Doc.ConvBands", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.ConvBands, x => x.O.Doc.ConvBands)), r => r.Doc.ConvBands)], []),
+            ("a Float64Set converted to text", ["ConvSet"], "S{{1,{0}}}", "Float64Set", ["2.5"],
+             [("Doc.ConvSet = other.Doc.ConvSet", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.ConvSet, x => x.O.Doc.ConvSet)), r => r.Doc.ConvSet)], [])
         };
 
         var failures = new List<string>();
@@ -224,6 +235,14 @@ public sealed partial class FiniteFloatOperandParityTests
                     outcome = written is null ? "ran; row 3 does not load"
                             : source is not null && Json(form.From(source)) == Json(form.Into(written)) ? "ran; row 3 loads as row 1's"
                             : "ran; row 3 loads something else";
+
+                    // A copy that runs writes the text it copies, as it is.
+                    var into = form.Name.StartsWith("JDoc", StringComparison.Ordinal) ? "JDoc" : "Doc";
+                    if (outcome == "ran; row 3 loads as row 1's"
+                     && await fixture.Text(1, string.Concat("\"", form.Column, "\"::jsonb #>> '{{", string.Join(",", form.Keys), "}}'")) is var copied
+                     && await fixture.Text(3, string.Concat("\"", into, "\"::jsonb #>> '{{", string.Join(",", placement.Keys), "}}'")) is var held
+                     && copied != held)
+                        outcome = $"ran; row 3 holds {held} where row 1 holds {copied}";
                 }
                 catch (PostgresException raised) when (raised.SqlState == PostgresErrorCodes.InvalidTextRepresentation
                                                     && raised.MessageText == $"invalid input syntax for type double precision: \"{placement.Type} holds finite numbers only; ExecuteUpdate would store {element}\"")
@@ -497,6 +516,8 @@ public sealed partial class FiniteFloatOperandParityTests
         SmallSet = Float32Set.From([id, 7f]),
         MaybeRange = id == 2 ? null : Float64Range.CreateFinite(-id, 0),
         Conv     = Float64Range.CreateFinite(id, id + 1),
+        ConvBands = Float64RangeSet.From([Float64Range.CreateFinite(id, id + 1)]),
+        ConvSet  = Float64Set.From([id, 7.0]),
         Items =
         [
             new CopyItem { Range = Float64Range.CreateFinite(id, id + 1, true, true), Small = Float32Range.CreateFinite(id, id + 1) },
@@ -536,6 +557,12 @@ public sealed partial class FiniteFloatOperandParityTests
 
         /// <summary>A float range a value converter stores as its own text: the document holds no float range there (#972).</summary>
         public Float64Range Conv { get; set; } = Float64Range.Empty;
+
+        /// <summary>A float range set a value converter stores as its own text (#1007).</summary>
+        public Float64RangeSet ConvBands { get; set; } = Float64RangeSet.Empty;
+
+        /// <summary>A float set a value converter stores as its own text (#1007).</summary>
+        public Float64Set ConvSet { get; set; } = Float64Set.Empty;
         public List<CopyItem> Items { get; set; } = [];
         public CopyInner Inner { get; set; } = new();
 
@@ -589,6 +616,8 @@ public sealed partial class FiniteFloatOperandParityTests
             {
                 body.ComplexProperty(b => b.Inner, inner => { inner.HasJsonPropertyName("in"); inner.Property(i => i.R).HasJsonPropertyName("r"); inner.ComplexProperty(i => i.Deep); });
                 body.Property(b => b.Conv).HasConversion(v => "R" + v.ToString(), v => Float64Range.Parse(v.Substring(1), null));
+                body.Property(b => b.ConvBands).HasConversion(v => "B" + v.ToString(), v => Float64RangeSet.Parse(v.Substring(1), null));
+                body.Property(b => b.ConvSet).HasConversion(v => "S" + v.ToString(), v => Float64Set.Parse(v.Substring(1), null));
             }
         }
     }

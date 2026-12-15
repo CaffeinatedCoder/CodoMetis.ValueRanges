@@ -17,6 +17,7 @@ public sealed partial class LastDateRefusalTests
     private const int CopiesThatRun        = 100;
     private const int CopiesThatAreRefused = 200;
     private const int CopiesReach          = 600;
+    private const int CopiesOfConverted    = 700;
 
     [TestMethod]
     public async Task ExecuteUpdate_ThatCopiesADocumentOrPartThatLoads_Runs_AndCopiesItAsItIs()
@@ -62,6 +63,36 @@ public sealed partial class LastDateRefusalTests
             Assert.AreEqual(expected.Month, actual.Month);
             CollectionAssert.AreEqual(expected.Items.Select(i => i.Day).ToList(), actual.Items.Select(i => i.Day).ToList());
             Assert.AreEqual(expected.Inner.Day, actual.Inner.Day);
+        }
+    }
+
+    /// <summary>
+    /// A date range or range set a value converter stores as text of its own, ISO 8601's basic form behind a letter
+    /// (<c>R[20260102,99991231]</c>), copied as one property: the document holds the converter's text, which loads, and
+    /// no range literal, so the copy runs and writes that text as it is (#1007).
+    /// </summary>
+    [TestMethod]
+    public async Task ExecuteUpdate_ThatCopiesOnePropertyAConverterStoresAsText_Runs_AndCopiesItsTextAsItIs()
+    {
+        await using var fixture = await DateCopyFixture.Create(CopiesOfConverted);
+        var third = fixture.Third;
+        var one   = DateCopySource(1);
+
+        foreach (var (name, key, update, check) in new (string, string, Func<Task<int>>, Action<DateCopyRow>)[]
+                 {
+                     ("Doc.Conv = other.Doc.Conv", "Conv", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Conv, x => x.O.Doc.Conv)),
+                      row => Assert.AreEqual(one.Doc.Conv, row.Doc.Conv)),
+                     ("Doc.ConvDays = other.Doc.ConvDays", "ConvDays", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.ConvDays, x => x.O.Doc.ConvDays)),
+                      row => Assert.AreEqual(one.Doc.ConvDays, row.Doc.ConvDays))
+                 })
+        {
+            await fixture.Restore();
+            Assert.AreEqual(1, await update(), name);
+
+            var text = string.Concat("\"Doc\" ->> '", key, "'");
+            Assert.AreEqual(await fixture.Text(1, text), await fixture.Text(3, text), $"{name}: not copied as it is");
+            await using var read = new DateCopyContext();
+            check(await read.Rows.AsNoTracking().SingleAsync(r => r.Id == fixture.Id(3)));
         }
     }
 
@@ -367,8 +398,17 @@ public sealed partial class LastDateRefusalTests
             new DateCopyItem { Day = DateRange.CreateFinite(Start, DateOnly.MaxValue, true, true) },
             new DateCopyItem { Day = DateRange.CreateUnboundedEnd(Start, true) }
         ],
-        Inner = new DateCopyInner { Day = DateRange.CreateFinite(Start.AddDays(-n), DateOnly.MaxValue, true, true), Deep = new DateCopyItem { Day = DateRange.CreateFinite(Start, Start.AddDays(n + 2), true, true) } }
+        Inner = new DateCopyInner { Day = DateRange.CreateFinite(Start.AddDays(-n), DateOnly.MaxValue, true, true), Deep = new DateCopyItem { Day = DateRange.CreateFinite(Start, Start.AddDays(n + 2), true, true) } },
+        Conv  = DateRange.CreateFinite(Start.AddDays(n), DateOnly.MaxValue, true, true),
+        ConvDays = DateRangeSet.From([DateRange.CreateFinite(Start, Start.AddDays(n), true, true), DateRange.CreateFinite(new DateOnly(2030, 1, 1), DateOnly.MaxValue, true, true)])
     };
+
+    /// <summary>A range's literal in ISO 8601's basic form behind a letter, <c>R[20260102,99991231]</c>: a converter's text of its own.</summary>
+    private static string BasicText(string literal) => "R" + literal.Replace("-", "", StringComparison.Ordinal);
+
+    /// <summary>The literal <see cref="BasicText"/> wrote.</summary>
+    private static string FromBasicText(string text)
+        => System.Text.RegularExpressions.Regex.Replace(text[1..], "([0-9]{4})([0-9]{2})([0-9]{2})", "$1-$2-$3");
 
     public sealed class DateCopyRow
     {
@@ -393,6 +433,12 @@ public sealed partial class LastDateRefusalTests
         public YearMonthRange Month { get; set; } = YearMonthRange.Empty;
         public List<DateCopyItem> Items { get; set; } = [];
         public DateCopyInner Inner { get; set; } = new();
+
+        /// <summary>A date range a value converter stores as text of its own (<see cref="BasicText"/>, #1007).</summary>
+        public DateRange Conv { get; set; } = DateRange.Empty;
+
+        /// <summary>A date range set a value converter stores as text of its own (<see cref="BasicText"/>, #1007).</summary>
+        public DateRangeSet ConvDays { get; set; } = DateRangeSet.Empty;
     }
 
     public sealed class DateCopyInner
@@ -444,7 +490,11 @@ public sealed partial class LastDateRefusalTests
 
                 // The nested complex property and its range are renamed in JSON, so a path made from the CLR names misses them.
                 static void Body(Microsoft.EntityFrameworkCore.Metadata.Builders.ComplexPropertyBuilder<DateCopyBody> body)
-                    => body.ComplexProperty(b => b.Inner, inner => { inner.HasJsonPropertyName("in"); inner.Property(i => i.Day).HasJsonPropertyName("d"); inner.ComplexProperty(i => i.Deep); });
+                {
+                    body.ComplexProperty(b => b.Inner, inner => { inner.HasJsonPropertyName("in"); inner.Property(i => i.Day).HasJsonPropertyName("d"); inner.ComplexProperty(i => i.Deep); });
+                    body.Property(b => b.Conv).HasConversion(v => BasicText(v.ToString()), t => DateRange.Parse(FromBasicText(t), null));
+                    body.Property(b => b.ConvDays).HasConversion(v => BasicText(v.ToString()), t => DateRangeSet.Parse(FromBasicText(t), null));
+                }
             });
     }
 }
