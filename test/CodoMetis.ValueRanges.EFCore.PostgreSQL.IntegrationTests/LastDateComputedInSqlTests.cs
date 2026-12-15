@@ -272,36 +272,42 @@ public sealed class LastDateComputedInSqlTests
     /// <summary>
     /// A date range or range set a value converter stores as text of its own, ISO 8601's basic form behind a letter
     /// (<c>R[20260101,99991231]</c>), copied as one property: the document holds the converter's text, which loads, and
-    /// no range literal, so the copy runs and writes that text as it is (#1007).
+    /// no range literal, so the copy runs and writes that text as it is (#1007). The other side is the table, or a
+    /// <c>GroupBy</c>, which EF Core 11 reads through two derived tables whose columns carry no model (#1024).
     /// </summary>
     [TestMethod]
     public async Task ExecuteUpdate_ThatCopiesAJsonPropertyAConverterStoresAsText_Runs_AndCopiesItsTextAsItIs()
     {
         ContainerLifecycle.RequireDatabase();
         await LastDateComputedContext.EnsureTable();
-        await Seed(ConvertedInto);
         var source = await Seed(ConvertedFrom, DateRange.CreateFinite(Start, DateOnly.MaxValue, true, true));
 
         await using var context = new LastDateComputedContext();
-        var pairs = context.Rows.Where(r => r.Id == ConvertedInto)
-                           .Join(context.Rows.Where(o => o.Id == ConvertedFrom), r => 1, o => 1, (r, o) => new LastDateComputedPair { R = r, O = o });
-        foreach (var (name, key, setters) in new (string, string, Action<UpdateSettersBuilder<LastDateComputedPair>>)[]
+        var into   = context.Rows.Where(r => r.Id == ConvertedInto);
+        var others = context.Rows.Where(o => o.Id == ConvertedFrom);
+        foreach (var (form, pairs) in new (string, IQueryable<LastDateComputedPair>)[]
                  {
-                     ("R.Doc.Conv = O.Doc.Conv", "Conv", u => u.SetProperty(x => x.R.Doc.Conv, x => x.O.Doc.Conv)),
-                     ("R.Doc.ConvDays = O.Doc.ConvDays", "ConvDays", u => u.SetProperty(x => x.R.Doc.ConvDays, x => x.O.Doc.ConvDays)),
+                     ("over a join", into.Join(others, r => 1, o => 1, (r, o) => new LastDateComputedPair { R = r, O = o })),
+                     ("from a GroupBy", into.Join(others.GroupBy(o => o.Id).Select(g => g.OrderBy(o => o.Id).First()), r => 1, o => 1, (r, o) => new LastDateComputedPair { R = r, O = o }))
+                 })
+        foreach (var (property, key, setters, held) in new (string, string, Action<UpdateSettersBuilder<LastDateComputedPair>>, Func<LastDateComputedDocument, object>)[]
+                 {
+                     ("R.Doc.Conv = O.Doc.Conv", "Conv", u => u.SetProperty(x => x.R.Doc.Conv, x => x.O.Doc.Conv), doc => doc.Conv),
+                     ("R.Doc.ConvDays = O.Doc.ConvDays", "ConvDays", u => u.SetProperty(x => x.R.Doc.ConvDays, x => x.O.Doc.ConvDays), doc => doc.ConvDays),
                  })
         {
+            var name = $"{property} {form}";
+            await Seed(ConvertedInto);
             Assert.AreEqual(1, await pairs.ExecuteUpdateAsync(setters), name);
             var copied = await context.Database.SqlQuery<string>(
                 $"""SELECT string_agg("Doc" ->> {key}, ' ' ORDER BY "Id") AS "Value" FROM last_date_computed WHERE "Id" IN ({ConvertedInto}, {ConvertedFrom})""").SingleAsync();
             var texts = copied.Split(' ');
             Assert.AreEqual(texts[1], texts[0], $"{name}: not copied as it is");
-        }
 
-        await using var read = new LastDateComputedContext();
-        var loaded = await read.Rows.AsNoTracking().SingleAsync(r => r.Id == ConvertedInto);
-        Assert.AreEqual(source.Doc.Conv, loaded.Doc.Conv);
-        Assert.AreEqual(source.Doc.ConvDays, loaded.Doc.ConvDays);
+            await using var read = new LastDateComputedContext();
+            var loaded = await read.Rows.AsNoTracking().SingleAsync(r => r.Id == ConvertedInto);
+            Assert.AreEqual(held(source.Doc), held(loaded.Doc), name);
+        }
     }
 
     private const string RepairSection = "### End date ranges a statement computes before the last day";

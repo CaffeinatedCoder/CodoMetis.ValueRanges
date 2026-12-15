@@ -69,16 +69,17 @@ public sealed partial class LastDateRefusalTests
     /// <summary>
     /// A date range or range set a value converter stores as text of its own, ISO 8601's basic form behind a letter
     /// (<c>R[20260102,99991231]</c>), copied as one property: the document holds the converter's text, which loads, and
-    /// no range literal, so the copy runs and writes that text as it is (#1007).
+    /// no range literal, so the copy runs and writes that text as it is (#1007). The other side is the table, or a
+    /// <c>GroupBy</c>, which EF Core 11 reads through two derived tables whose columns carry no model (#1024).
     /// </summary>
     [TestMethod]
     public async Task ExecuteUpdate_ThatCopiesOnePropertyAConverterStoresAsText_Runs_AndCopiesItsTextAsItIs()
     {
         await using var fixture = await DateCopyFixture.Create(CopiesOfConverted);
-        var third = fixture.Third;
-        var one   = DateCopySource(1);
+        var one = DateCopySource(1);
 
-        foreach (var (name, key, update, check) in new (string, string, Func<Task<int>>, Action<DateCopyRow>)[]
+        foreach (var (form, third) in new[] { ("over a join", fixture.Third), ("from a GroupBy", fixture.ThirdFromGroups) })
+        foreach (var (property, key, update, check) in new (string, string, Func<Task<int>>, Action<DateCopyRow>)[]
                  {
                      ("Doc.Conv = other.Doc.Conv", "Conv", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Conv, x => x.O.Doc.Conv)),
                       row => Assert.AreEqual(one.Doc.Conv, row.Doc.Conv)),
@@ -86,6 +87,7 @@ public sealed partial class LastDateRefusalTests
                       row => Assert.AreEqual(one.Doc.ConvDays, row.Doc.ConvDays))
                  })
         {
+            var name = $"{property} {form}";
             await fixture.Restore();
             Assert.AreEqual(1, await update(), name);
 
@@ -348,6 +350,14 @@ public sealed partial class LastDateRefusalTests
         /// <summary>The third row, which copies from the first.</summary>
         public IQueryable<DateCopyPair> Third
             => _context.Rows.Where(r => r.Id == Id(3)).Join(_context.Rows.Where(o => o.Id == Id(1)), r => 1, o => 1, (r, o) => new DateCopyPair { R = r, O = o });
+
+        /// <summary>
+        /// The third row, copying from the first through a <c>GroupBy</c>, which EF Core 11 reads through two derived
+        /// tables (#1024).
+        /// </summary>
+        public IQueryable<DateCopyPair> ThirdFromGroups
+            => _context.Rows.Where(r => r.Id == Id(3))
+                       .Join(_context.Rows.Where(o => o.Id == Id(1)).GroupBy(o => o.Id).Select(g => g.OrderBy(o => o.Id).First()), r => 1, o => 1, (r, o) => new DateCopyPair { R = r, O = o });
 
         public async Task Restore()
         {
