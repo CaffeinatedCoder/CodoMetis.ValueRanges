@@ -253,15 +253,26 @@ internal static class FiniteFloatSql
     /// real</c> in <c>float4</c>, as .NET does. The mapping is named <c>float4</c> so the cast is written (see
     /// <see cref="Tested"/>). So is a <c>float</c> parameter EF Core inlines after translation, <c>EF.Constant(k)</c>,
     /// and a <c>float</c> a <c>double</c> operand computes before it widens, <c>(double)(r.Small + 0.1f)</c> (#927).
+    /// A <c>float</c> converted straight to a type that is not a float, <c>(decimal)EF.Constant(k)</c>, is left as it
+    /// is: .NET converts it to seven digits and PostgreSQL reads the literal's text alike, where <c>real</c> to
+    /// <c>numeric</c> keeps six.
     /// </summary>
     private sealed class RealConstants(RelationalTypeMapping float4) : ExpressionVisitor
     {
         protected override Expression VisitExtension(Expression node)
+            => node switch
+            {
+                SqlUnaryExpression { OperatorType: ExpressionType.Convert, Operand: var inner } when IsFloat(inner) && !FloatType(node.Type) => node,
+                _ when IsFloat(node) => new SqlUnaryExpression(ExpressionType.Convert, (SqlExpression)node, typeof(float), float4),
+                _                    => base.VisitExtension(node)
+            };
+
+        private static bool IsFloat(Expression node)
             => node is SqlConstantExpression { Value: float }
                     or SqlParameterExpression { TranslationMode: Microsoft.EntityFrameworkCore.ParameterTranslationMode.Constant }
-               && (Nullable.GetUnderlyingType(node.Type) ?? node.Type) == typeof(float)
-                ? new SqlUnaryExpression(ExpressionType.Convert, (SqlExpression)node, typeof(float), float4)
-                : base.VisitExtension(node);
+            && (Nullable.GetUnderlyingType(node.Type) ?? node.Type) == typeof(float);
+
+        private static bool FloatType(Type type) => (Nullable.GetUnderlyingType(type) ?? type) is var t && (t == typeof(float) || t == typeof(double));
     }
 
     private enum Kind { Number, Text, Other }

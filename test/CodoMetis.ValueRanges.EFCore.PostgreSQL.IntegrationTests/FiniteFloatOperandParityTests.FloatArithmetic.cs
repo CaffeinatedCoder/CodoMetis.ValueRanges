@@ -13,14 +13,25 @@ public sealed partial class FiniteFloatOperandParityTests
     /// <c>Float32Set</c> operand. Two forms were left in <c>double precision</c>: a constant written with
     /// <c>EF.Constant</c>, which EF Core inlines after translation, and a <c>float</c> expression handed to a
     /// <c>Float64Range</c>, <c>Float64RangeSet</c> or <c>Float64Set</c>, which .NET computes in <c>float</c> and then
-    /// widens.
+    /// widens. A <c>float</c> constant converted straight to <c>decimal</c> stays as written: through <c>real</c> it
+    /// keeps six digits where .NET keeps seven.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// The sweep: twelve constants, three in each magnitude band (0.1, 1, 10, 100) and of both signs; for each, 400
-    /// <c>float</c> operands in the same band; the four operators, and the constant alone, which a <c>double</c> target
-    /// widens. Each row's range and range set are the singleton at the value memory computes, and its set holds that
-    /// value alone, so a query answers every row exactly when it computes what memory does. A captured variable is not
-    /// part of it: EF Core binds it as a <c>real</c> parameter, which PostgreSQL computes with in <c>real</c> already.
+    /// <c>float</c> operands in the same band; the four operators, the constant alone, which a <c>double</c> target
+    /// widens, and <c>(float)(r.Dec + (decimal)k)</c> over an unconstrained <c>numeric</c> column, whose reference is
+    /// the value EF Core computes for it in a projection (see the comment there). Each row's range and
+    /// range set are the singleton at the value memory computes, and its set holds that value alone, so a query
+    /// answers every row exactly when it computes what memory does. The value goes to <c>Contains</c> on each of the
+    /// six types, to <c>Overlaps</c> and <c>==</c> with a factory, and to <c>Float64Set.Add</c>; and
+    /// <c>ExecuteUpdate</c> stores it through a factory and <c>Add</c>, and the stored rows are compared with memory's.
+    /// </para>
+    /// <para>
+    /// The constant alone is not asked of a <c>float</c> target: it is a bare constant or parameter there, which the
+    /// operand test never sees and which cannot differ. A captured variable is not part of the sweep: EF Core binds it
+    /// as a <c>real</c> parameter, which PostgreSQL computes with in <c>real</c> already.
+    /// </para>
     /// </remarks>
     [TestMethod]
     public async Task AFloatComputedInAQuery_IsComputedInReal_ForEveryTargetAndEveryConstantForm()
@@ -34,8 +45,8 @@ public sealed partial class FiniteFloatOperandParityTests
             constants[i] = (float)((i % 2 == 0 ? 1 : -1) * Math.Pow(10, i / 3 - 1) * (0.1 + 0.9 * random.NextDouble()));
 
         const int perConstant = 400;
-        // Constant: the constant alone, which a double target widens.
-        var operators = new[] { ExpressionType.Add, ExpressionType.Subtract, ExpressionType.Multiply, ExpressionType.Divide, ExpressionType.Constant };
+        // Constant: the constant alone, which a double target widens. Convert: (float)(r.Dec + (decimal)k).
+        var operators = new[] { ExpressionType.Add, ExpressionType.Subtract, ExpressionType.Multiply, ExpressionType.Divide, ExpressionType.Constant, ExpressionType.Convert };
         var rows      = new List<SweepRow>();
         for (var k = 0; k < constants.Length; k++)
         for (var o = 0; o < operators.Length; o++)
@@ -50,6 +61,7 @@ public sealed partial class FiniteFloatOperandParityTests
                 K       = k,
                 Op      = o,
                 Small   = small,
+                Dec     = (decimal)small,
                 Ratio   = Float32Range.CreateFinite(memory, memory, true, true),
                 Ratios  = Float32RangeSet.From([Float32Range.CreateFinite(memory, memory, true, true)]),
                 Lights  = Float32Set.From([memory]),
@@ -71,33 +83,84 @@ public sealed partial class FiniteFloatOperandParityTests
         var mismatches = new Dictionary<string, int>(StringComparer.Ordinal);
         var examples   = new List<string>();
         var compared   = 0;
+        var converted = Array.IndexOf(operators, ExpressionType.Convert);
         foreach (var form in new[] { "literal", "EF.Constant" })
-        foreach (var target in new[] { "Float32Range", "Float32RangeSet", "Float32Set", "Float64Range", "Float64RangeSet", "Float64Set" })
         {
-            var key = $"{target}, {form}";
-            mismatches[key] = 0;
+            // (decimal)k: EF Core writes an inlined float converted to decimal as its round-trip text, nine digits,
+            // where .NET keeps seven, outside any range or set too. That form's reference is the value EF Core computes
+            // in a projection: the operand test must not change it, as typing k real did (0.1234567::float4::numeric is
+            // 0.123457).
+            var reference = rows.ToDictionary(r => r.Id, r => Compute(operators[r.Op], r.Small, constants[r.K]));
+            for (var k = 0; k < constants.Length; k++)
+            {
+                var kk    = k;
+                var value = Lambda<float>((Expression<Func<SweepRow, float, float>>)((row, v) => v), form, ExpressionType.Convert, constants[k], false);
+                var ids   = await context.Rows.Where(r => r.K == kk && r.Op == converted).OrderBy(r => r.Id).Select(r => r.Id).ToListAsync();
+                var sums  = await context.Rows.Where(r => r.K == kk && r.Op == converted).OrderBy(r => r.Id).Select(value).ToListAsync();
+                foreach (var (id, sum) in ids.Zip(sums)) reference[id] = sum;
+            }
+
+            foreach (var (target, widened, template) in Targets)
+            {
+                var key = $"{target}, {form}";
+                mismatches[key] = 0;
+                for (var k = 0; k < constants.Length; k++)
+                for (var o = 0; o < operators.Length; o++)
+                {
+                    if (operators[o] == ExpressionType.Constant && !widened) continue;
+
+                    var (kk, oo) = (k, o);
+                    var where    = Lambda<bool>(template, form, operators[o], constants[k], widened);
+                    // EF.Constant runs in a query only; in memory it is the value it holds.
+                    var inMemory = Lambda<bool>(template, "literal", operators[o], constants[k], widened).Compile();
+                    var expected = o == converted
+                        ? rows.Where(r => r.K == kk && r.Op == oo && reference[r.Id] == Compute(operators[o], r.Small, constants[k])).Select(r => r.Id).ToHashSet()
+                        : rows.Where(r => r.K == kk && r.Op == oo).Where(inMemory).Select(r => r.Id).ToHashSet();
+                    var answered = (await context.Rows.Where(r => r.K == kk && r.Op == oo).Where(where).Select(r => r.Id).ToListAsync()).ToHashSet();
+                    compared += perConstant;
+                    var differ = expected.Count + answered.Count - 2 * expected.Intersect(answered).Count();
+                    mismatches[key] += differ;
+                    if (differ > 0 && mismatches[key] == differ)
+                    {
+                        var id  = expected.Except(answered).Concat(answered.Except(expected)).First();
+                        var row = rows[id - 1];
+                        var sql = context.Rows.Where(where).ToQueryString();
+                        examples.Add(string.Create(
+                            CultureInfo.InvariantCulture,
+                            $"{key}: {row.Small:R} {operators[o]} {constants[k]:R}f = {Compute(operators[o], row.Small, constants[k]):R}, memory {(expected.Contains(id) ? "holds" : "misses")} row {id}, {sql[(sql.IndexOf("WHERE", StringComparison.Ordinal))..]}"));
+                    }
+                }
+            }
+
+            // ExecuteUpdate stores the value through a factory and Add: the singleton at it, and the set with it added.
+            var stored = $"ExecuteUpdate, {form}";
+            mismatches[stored] = 0;
+            await using var transaction = await context.Database.BeginTransactionAsync();
             for (var k = 0; k < constants.Length; k++)
             for (var o = 0; o < operators.Length; o++)
             {
                 var (kk, oo) = (k, o);
-                var where    = Predicate(target, form, operators[o], constants[k]);
-                // EF.Constant runs in a query only; in memory it is the value it holds.
-                var inMemory = Predicate(target, "literal", operators[o], constants[k]).Compile();
-                var expected = rows.Where(r => r.K == kk && r.Op == oo).Where(inMemory).Select(r => r.Id).ToHashSet();
-                var answered = (await context.Rows.Where(r => r.K == kk && r.Op == oo).Where(where).Select(r => r.Id).ToListAsync()).ToHashSet();
+                var ratio    = Lambda<Float32Range>((Expression<Func<SweepRow, float, Float32Range>>)((row, v) => Float32Range.CreateFinite(v, v, true, true)), form, operators[o], constants[k], false);
+                var score    = Lambda<Float64Range>((Expression<Func<SweepRow, double, Float64Range>>)((row, v) => Float64Range.CreateFinite(v, v, true, true)), form, operators[o], constants[k], true);
+                var weights  = Lambda<Float64Set>((Expression<Func<SweepRow, double, Float64Set>>)((row, v) => row.Weights.Add(v)), form, operators[o], constants[k], true);
+                await context.Rows.Where(r => r.K == kk && r.Op == oo)
+                             .ExecuteUpdateAsync(s => s.SetProperty(r => r.Ratio, ratio).SetProperty(r => r.Score, score).SetProperty(r => r.Weights, weights));
                 compared += perConstant;
-                var differ = expected.Count + answered.Count - 2 * expected.Intersect(answered).Count();
-                mismatches[key] += differ;
-                if (differ > 0 && mismatches[key] == differ)
-                {
-                    var id  = expected.Except(answered).Concat(answered.Except(expected)).First();
-                    var row = rows[id - 1];
-                    var sql = context.Rows.Where(where).ToQueryString();
-                    examples.Add(string.Create(
-                        CultureInfo.InvariantCulture,
-                        $"{key}: {row.Small:R} {operators[o]} {constants[k]:R}f = {Compute(operators[o], row.Small, constants[k]):R}, memory {(expected.Contains(id) ? "holds" : "misses")} row {id}, {sql[(sql.IndexOf("WHERE", StringComparison.Ordinal))..]}"));
-                }
             }
+
+            foreach (var row in await context.Rows.AsNoTracking().ToListAsync())
+            {
+                var before  = rows[row.Id - 1];
+                var v       = reference[row.Id];
+                var ratio   = Float32Range.CreateFinite(v, v, true, true);
+                var score   = Float64Range.CreateFinite(v, v, true, true);
+                var weights = before.Weights.Add(v);
+                if (row.Ratio == ratio && row.Score == score && row.Weights == weights) continue;
+                if (mismatches[stored]++ == 0)
+                    examples.Add($"{stored}: row {row.Id} ({operators[row.Op]}) stores {row.Ratio}, {row.Score}, {row.Weights} where memory stores {ratio}, {score}, {weights}");
+            }
+
+            await transaction.RollbackAsync();
         }
 
         var total = mismatches.Values.Sum();
@@ -107,6 +170,20 @@ public sealed partial class FiniteFloatOperandParityTests
           + Environment.NewLine + string.Join(Environment.NewLine, examples));
     }
 
+    /// <summary>Where the sweep hands the value: a template over the row and the value, and whether it takes a <c>double</c>.</summary>
+    private static readonly (string Name, bool Widened, LambdaExpression Template)[] Targets =
+    [
+        ("Float32Range.Contains", false, (Expression<Func<SweepRow, float, bool>>)((row, v) => row.Ratio.Contains(v))),
+        ("Float32RangeSet.Contains", false, (Expression<Func<SweepRow, float, bool>>)((row, v) => row.Ratios.Contains(v))),
+        ("Float32Set.Contains", false, (Expression<Func<SweepRow, float, bool>>)((row, v) => row.Lights.Contains(v))),
+        ("Float32Range.Overlaps(CreateFinite)", false, (Expression<Func<SweepRow, float, bool>>)((row, v) => row.Ratio.Overlaps(Float32Range.CreateFinite(v, v, true, true)))),
+        ("Float64Range.Contains", true, (Expression<Func<SweepRow, double, bool>>)((row, v) => row.Score.Contains(v))),
+        ("Float64RangeSet.Contains", true, (Expression<Func<SweepRow, double, bool>>)((row, v) => row.Bands.Contains(v))),
+        ("Float64Set.Contains", true, (Expression<Func<SweepRow, double, bool>>)((row, v) => row.Weights.Contains(v))),
+        ("Float64Range == CreateFinite", true, (Expression<Func<SweepRow, double, bool>>)((row, v) => row.Score == Float64Range.CreateFinite(v, v, true, true))),
+        ("Float64Set.Add(v).Count == 1", true, (Expression<Func<SweepRow, double, bool>>)((row, v) => row.Weights.Add(v).Count == 1))
+    ];
+
     private static float Compute(ExpressionType op, float small, float constant)
         => op switch
         {
@@ -114,15 +191,16 @@ public sealed partial class FiniteFloatOperandParityTests
             ExpressionType.Subtract => small - constant,
             ExpressionType.Multiply => small * constant,
             ExpressionType.Divide   => small / constant,
+            ExpressionType.Convert  => (float)((decimal)small + (decimal)constant),
             _                       => constant
         };
 
     /// <summary>
-    /// <c>r =&gt; r.Target.Contains(r.Small op k)</c>, with <c>k</c> written as the compiler writes a literal or as
-    /// <c>EF.Constant</c> over a captured variable, and the <c>float</c> result widened to <c>double</c> for a
-    /// <c>Float64Range</c>, <c>Float64RangeSet</c> or <c>Float64Set</c>, as the compiler widens it.
+    /// <paramref name="template"/> over <c>r.Small op k</c>, with <c>k</c> written as the compiler writes a literal or
+    /// as <c>EF.Constant</c> over a captured variable, and the <c>float</c> result widened to <c>double</c> where the
+    /// template takes one, as the compiler widens it.
     /// </summary>
-    private static Expression<Func<SweepRow, bool>> Predicate(string target, string form, ExpressionType op, float constant)
+    private static Expression<Func<SweepRow, TResult>> Lambda<TResult>(LambdaExpression template, string form, ExpressionType op, float constant, bool widened)
     {
         var r = Expression.Parameter(typeof(SweepRow), "r");
         Expression k = form == "literal"
@@ -130,20 +208,17 @@ public sealed partial class FiniteFloatOperandParityTests
             : Expression.Call(
                 typeof(EF).GetMethod(nameof(EF.Constant))!.MakeGenericMethod(typeof(float)),
                 Expression.Field(Expression.Constant(new Box(constant)), nameof(Box.Value)));
-        var value = op == ExpressionType.Constant ? k : Expression.MakeBinary(op, Expression.Property(r, nameof(SweepRow.Small)), k);
-        if (target.StartsWith("Float64", StringComparison.Ordinal)) value = Expression.Convert(value, typeof(double));
-
-        LambdaExpression template = target switch
+        var value = op switch
         {
-            "Float32Range"    => (Expression<Func<SweepRow, float, bool>>)((row, v) => row.Ratio.Contains(v)),
-            "Float32RangeSet" => (Expression<Func<SweepRow, float, bool>>)((row, v) => row.Ratios.Contains(v)),
-            "Float32Set"      => (Expression<Func<SweepRow, float, bool>>)((row, v) => row.Lights.Contains(v)),
-            "Float64Range"    => (Expression<Func<SweepRow, double, bool>>)((row, v) => row.Score.Contains(v)),
-            "Float64RangeSet" => (Expression<Func<SweepRow, double, bool>>)((row, v) => row.Bands.Contains(v)),
-            _                 => (Expression<Func<SweepRow, double, bool>>)((row, v) => row.Weights.Contains(v))
+            ExpressionType.Constant => k,
+            ExpressionType.Convert  => Expression.Convert(
+                Expression.Add(Expression.Property(r, nameof(SweepRow.Dec)), Expression.Convert(k, typeof(decimal))), typeof(float)),
+            _ => Expression.MakeBinary(op, Expression.Property(r, nameof(SweepRow.Small)), k)
         };
+        if (widened) value = Expression.Convert(value, typeof(double));
+
         var body = new Substitute(template.Parameters[0], r, template.Parameters[1], value).Visit(template.Body);
-        return Expression.Lambda<Func<SweepRow, bool>>(body, r);
+        return Expression.Lambda<Func<SweepRow, TResult>>(body, r);
     }
 
     private sealed class Substitute(ParameterExpression row, Expression rowWith, ParameterExpression value, Expression valueWith) : ExpressionVisitor
@@ -167,6 +242,8 @@ public sealed partial class FiniteFloatOperandParityTests
         public int Op { get; set; }
 
         public float Small { get; set; }
+
+        public decimal Dec { get; set; }
 
         public Float32Range Ratio { get; set; } = Float32Range.Empty;
 
