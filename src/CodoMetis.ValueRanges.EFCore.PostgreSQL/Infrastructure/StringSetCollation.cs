@@ -277,18 +277,46 @@ internal static class StringSetCollation
     /// collation name that stands for "unknown"; <see langword="null"/> for a built-in one or none (#914). A domain's
     /// collation is in the database, not in the model, so the guard can't read it and refuses rather than guess.
     /// </summary>
+    /// <remarks>
+    /// The type name is read with the tokenizer <see cref="OfStoreType"/> uses, so a comment, a line break, a quoted
+    /// name or a column constraint after the name (<c>text /* x */ COLLATE "C"</c>, <c>"text"</c>, <c>text DEFAULT
+    /// 'x'</c>) is the type <c>text</c>, as PostgreSQL reads it. A column type that declares a byte-order collation
+    /// compares bytes whatever its type's own collation is.
+    /// </remarks>
     public static string? UnknownTextType(string? storeType)
     {
         if (storeType is null) return null;
-        var name = storeType.Trim();
-        var end = name.IndexOfAny(['(', '[']);
-        if (end >= 0) name = name[..end];
-        var collate = name.IndexOf(" COLLATE", StringComparison.OrdinalIgnoreCase);
-        if (collate >= 0) name = name[..collate];
-        name = name.Trim().ToLowerInvariant();
-        if (name.StartsWith("pg_catalog.", StringComparison.Ordinal)) name = name["pg_catalog.".Length..];
-        return BuiltInText.Contains(name) ? null : UnknownTextTypeMarker + storeType;
+        if (OfStoreType(storeType) is { } declared && ComparesBytes(declared)) return null;
+        return TypeName(storeType) is { } name && BuiltInText.Contains(name) ? null : UnknownTextTypeMarker + storeType;
     }
+
+    /// <summary>
+    /// The name of the type a store type begins with, its words joined by one space, a schema other than
+    /// <c>pg_catalog</c> kept (<c>character varying</c>, <c>public.ci_text</c>); <see langword="null"/> where none
+    /// can be read. It ends at a type modifier, <c>(</c> or <c>[</c>, and at the first word of a column constraint.
+    /// </summary>
+    private static string? TypeName(string storeType)
+    {
+        var words = new List<string>();
+        var at = 0;
+        while (true)
+        {
+            SkipBlank(storeType, ref at);
+            if (at >= storeType.Length || !(storeType[at] == '"' || IsIdentifierStart(storeType[at]))) break;
+            if (ConstraintWords.Any(word => NextWordIs(storeType, at, word))) break;
+            if (QualifiedName(storeType, ref at) is not { } word) return null;
+            words.Add(word);
+        }
+
+        return words.Count == 0 ? null : string.Join(' ', words);
+    }
+
+    /// <summary>The words that end a type name in a column definition: its collation, its constraints, <c>ARRAY</c>.</summary>
+    private static readonly string[] ConstraintWords =
+    [
+        "COLLATE", "CONSTRAINT", "NOT", "NULL", "CHECK", "DEFAULT", "GENERATED", "UNIQUE", "PRIMARY", "REFERENCES",
+        "DEFERRABLE", "INITIALLY", "COMPRESSION", "STORAGE", "ARRAY"
+    ];
 
     /// <summary>The store type <see cref="UnknownTextType"/> stood for, or <see langword="null"/> for a collation name.</summary>
     public static string? OfUnknownTextType(string collation)
@@ -301,7 +329,9 @@ internal static class StringSetCollation
     // types Npgsql maps a string to that carry no collation at all. Anything else is a domain or a type of its own.
     private static readonly HashSet<string> BuiltInText =
     [
-        "text", "character varying", "varchar", "character", "char", "bpchar", "citext", "name", "\"char\"",
+        "text", "character varying", "varchar", "character", "char", "bpchar", "citext", "name",
+        "char varying", "national character", "national character varying", "national char", "national char varying",
+        "nchar", "nchar varying",
         "json", "jsonb", "jsonpath", "xml", "uuid", "inet", "cidr", "macaddr", "macaddr8", "bit", "bit varying", "varbit",
         "tsvector", "tsquery", "ltree", "lquery", "ltxtquery", "regconfig"
     ];

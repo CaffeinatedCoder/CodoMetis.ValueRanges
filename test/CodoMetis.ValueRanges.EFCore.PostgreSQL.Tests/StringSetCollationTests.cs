@@ -412,7 +412,12 @@ public sealed class StringSetCollationTests
             StringAssert.Contains(e.Message, "column type 'ci_text'");
         }
 
-        foreach (var builtIn in new[] { "text", "character varying(20)", "varchar(10)", "character(3)", "citext", "TEXT", "pg_catalog.text", "jsonb" })
+        foreach (var builtIn in new[]
+                 {
+                     "text", "character varying(20)", "varchar(10)", "character(3)", "citext", "TEXT", "pg_catalog.text", "jsonb",
+                     "text /* x */ COLLATE \"C\"", "text\nCOLLATE \"C\"", "\"text\" COLLATE \"C\"", "text DEFAULT ('x' COLLATE ci)",
+                     "text GENERATED ALWAYS AS (upper(\"Name\")) STORED", "ci_text COLLATE \"C\""
+                 })
         {
             using var context = new CollationContext(model => model.Entity<Post>().Property(p => p.Owner).HasColumnType(builtIn));
             StringAssert.Contains(context.Posts.Where(p => p.Tags.Contains(p.Owner)).ToQueryString(), "@> ARRAY[p.\"Owner\"]", builtIn);
@@ -429,6 +434,31 @@ public sealed class StringSetCollationTests
     [DataRow("text COLLATE \"ci\"", false)]
     [DataRow("citext", false)]
     [DataRow(null, false)]
+    // Read as PostgreSQL reads a column definition, not by its first space (the review of #958 on PR #874): each of
+    // these is the type text, under a byte-order collation or none, and 11.0.0-preview.5 answered it as memory does.
+    [DataRow("text /* x */ COLLATE \"C\"", false)]
+    [DataRow("text\nCOLLATE \"C\"", false)]
+    [DataRow("text\r\nCOLLATE \"C\"", false)]
+    [DataRow("text\tCOLLATE \"C\"", false)]
+    [DataRow("\"text\" COLLATE \"C\"", false)]
+    [DataRow("text COLLATE\"C\"", false)]
+    [DataRow("text DEFAULT 'x' COLLATE \"C\"", false)]
+    [DataRow("text DEFAULT ('x' COLLATE ci)", false)]
+    [DataRow("text GENERATED ALWAYS AS (upper(\"Name\")) STORED", false)]
+    [DataRow("text NOT NULL", false)]
+    [DataRow("text -- a comment\n", false)]
+    [DataRow("pg_catalog.\"text\"", false)]
+    [DataRow("national character varying(5)", false)]
+    [DataRow("\"char\"", false)]
+    [DataRow("text ARRAY", false)]
+    // A domain stays unknown however it is spelled, unless the column type collates it by bytes itself.
+    [DataRow("ci_text /* text */", true)]
+    [DataRow("\"ci_text\" DEFAULT 'text'", true)]
+    [DataRow("ci_text\nCOLLATE \"ci\"", true)]
+    [DataRow("public . ci_text", true)]
+    [DataRow("\"TEXT\"", true)]
+    [DataRow("ci_text COLLATE \"C\"", false)]
+    [DataRow("ci_text COLLATE pg_catalog.\"C\"", false)]
     public void AColumnTypeIsATextTypeOfPostgreSqlsOwn_OrUnknown(string? storeType, bool unknown)
         => Assert.AreEqual(unknown, CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Infrastructure.StringSetCollation.UnknownTextType(storeType) is not null);
 
