@@ -38,5 +38,149 @@
     "row": "| v = a range parameter | [LastDay] | refused by the server | over RangeCustom",
     "family": "a consumer's type a converter stores as a DateRange is refused by the server (22P02), where the guide promises InvalidOperationException before the statement runs",
     "issue": "#910"
+  },
+  {
+    "oracle": "DatePartExtremeParityTests",
+    "row": "DateTimeOffsetRange.Clamp(min).Second, row 2 (",
+    "family": "Npgsql translates DateTime.Second as date_part('second', x)::int, which rounds: 23:59:59.999999 has second 60, where memory says 59, on a plain column too",
+    "issue": "#989"
+  },
+  {
+    "oracle": "DatePartExtremeParityTests",
+    "row": "DateTimeOffsetRange.LowerBound().Second, row 2 (",
+    "family": "Npgsql translates DateTime.Second as date_part('second', x)::int, which rounds: 23:59:59.999999 has second 60, where memory says 59, on a plain column too",
+    "issue": "#989"
+  },
+  {
+    "oracle": "DatePartExtremeParityTests",
+    "row": "DateTimeOffsetRangeSet.LowerBound().Second, row 2 (",
+    "family": "Npgsql translates DateTime.Second as date_part('second', x)::int, which rounds: 23:59:59.999999 has second 60, where memory says 59, on a plain column too",
+    "issue": "#989"
+  },
+  {
+    "oracle": "DatePartExtremeParityTests",
+    "row": "DateTimeOffsetSet.Values.Count(e => e.Second == 59), row 2 (",
+    "family": "Npgsql translates DateTime.Second as date_part('second', x)::int, which rounds: 23:59:59.999999 has second 60, where memory says 59, on a plain column too",
+    "issue": "#989"
+  },
+  {
+    "oracle": "DatePartExtremeParityTests",
+    "row": "DateTimeRange.Clamp(min).Second, row 2 (",
+    "family": "Npgsql translates DateTime.Second as date_part('second', x)::int, which rounds: 23:59:59.999999 has second 60, where memory says 59, on a plain column too",
+    "issue": "#989"
+  },
+  {
+    "oracle": "DatePartExtremeParityTests",
+    "row": "DateTimeRange.LowerBound().Second, row 2 (",
+    "family": "Npgsql translates DateTime.Second as date_part('second', x)::int, which rounds: 23:59:59.999999 has second 60, where memory says 59, on a plain column too",
+    "issue": "#989"
+  },
+  {
+    "oracle": "DatePartExtremeParityTests",
+    "row": "DateTimeRangeSet.LowerBound().Second, row 2 (",
+    "family": "Npgsql translates DateTime.Second as date_part('second', x)::int, which rounds: 23:59:59.999999 has second 60, where memory says 59, on a plain column too",
+    "issue": "#989"
+  },
+  {
+    "oracle": "DatePartExtremeParityTests",
+    "row": "DateTimeSet.Values.Count(e => e.Second == 59), row 2 (",
+    "family": "Npgsql translates DateTime.Second as date_part('second', x)::int, which rounds: 23:59:59.999999 has second 60, where memory says 59, on a plain column too",
+    "issue": "#989"
+  },
+  {
+    "oracle": "DatePartExtremeInfinityDisabledTests",
+    "row": "DateTimeOffsetRange.Clamp(max).Second, row 2 (",
+    "family": "Npgsql translates DateTime.Second as date_part('second', x)::int, which rounds: 23:59:59.999999 has second 60, where memory says 59, on a plain column too",
+    "issue": "#989"
+  },
+  {
+    "oracle": "DatePartExtremeInfinityDisabledTests",
+    "row": "DateTimeOffsetRange.UpperBound().Second, row 2 (",
+    "family": "Npgsql translates DateTime.Second as date_part('second', x)::int, which rounds: 23:59:59.999999 has second 60, where memory says 59, on a plain column too",
+    "issue": "#989"
+  },
+  {
+    "oracle": "DatePartExtremeInfinityDisabledTests",
+    "row": "DateTimeOffsetRangeSet.UpperBound().Second, row 2 (",
+    "family": "Npgsql translates DateTime.Second as date_part('second', x)::int, which rounds: 23:59:59.999999 has second 60, where memory says 59, on a plain column too",
+    "issue": "#989"
+  },
+  {
+    "oracle": "DatePartExtremeInfinityDisabledTests",
+    "row": "DateTimeOffsetSet.Values.Any(e => e.Second == 59), row 2 (",
+    "family": "Npgsql translates DateTime.Second as date_part('second', x)::int, which rounds: 23:59:59.999999 has second 60, where memory says 59, on a plain column too",
+    "issue": "#989"
+  },
+  {
+    "oracle": "DatePartExtremeInfinityDisabledTests",
+    "row": "DateTimeRange.Clamp(max).Second, row 2 (",
+    "family": "Npgsql translates DateTime.Second as date_part('second', x)::int, which rounds: 23:59:59.999999 has second 60, where memory says 59, on a plain column too",
+    "issue": "#989"
+  },
+  {
+    "oracle": "DatePartExtremeInfinityDisabledTests",
+    "row": "DateTimeRange.UpperBound().Second, row 2 (",
+    "family": "Npgsql translates DateTime.Second as date_part('second', x)::int, which rounds: 23:59:59.999999 has second 60, where memory says 59, on a plain column too",
+    "issue": "#989"
+  },
+  {
+    "oracle": "DatePartExtremeInfinityDisabledTests",
+    "row": "DateTimeRangeSet.UpperBound().Second, row 2 (",
+    "family": "Npgsql translates DateTime.Second as date_part('second', x)::int, which rounds: 23:59:59.999999 has second 60, where memory says 59, on a plain column too",
+    "issue": "#989"
+  },
+  {
+    "oracle": "DatePartExtremeInfinityDisabledTests",
+    "row": "DateTimeSet.Values.Any(e => e.Second == 59), row 2 (",
+    "family": "Npgsql translates DateTime.Second as date_part('second', x)::int, which rounds: 23:59:59.999999 has second 60, where memory says 59, on a plain column too",
+    "issue": "#989"
+  },
+  {
+    "oracle": "DatePartExtremeInfinityDisabledTests",
+    "row": "DateTimeOffsetRange.Clamp(min).Second, row 2 (",
+    "family": "Npgsql translates DateTime.Second as date_part('second', x)::int, which rounds: 23:59:59.999999 has second 60, where memory says 59, on a plain column too",
+    "issue": "#989"
+  },
+  {
+    "oracle": "DatePartExtremeInfinityDisabledTests",
+    "row": "DateTimeOffsetRange.LowerBound().Second, row 2 (",
+    "family": "Npgsql translates DateTime.Second as date_part('second', x)::int, which rounds: 23:59:59.999999 has second 60, where memory says 59, on a plain column too",
+    "issue": "#989"
+  },
+  {
+    "oracle": "DatePartExtremeInfinityDisabledTests",
+    "row": "DateTimeOffsetRangeSet.LowerBound().Second, row 2 (",
+    "family": "Npgsql translates DateTime.Second as date_part('second', x)::int, which rounds: 23:59:59.999999 has second 60, where memory says 59, on a plain column too",
+    "issue": "#989"
+  },
+  {
+    "oracle": "DatePartExtremeInfinityDisabledTests",
+    "row": "DateTimeOffsetSet.Values.Count(e => e.Second == 59), row 2 (",
+    "family": "Npgsql translates DateTime.Second as date_part('second', x)::int, which rounds: 23:59:59.999999 has second 60, where memory says 59, on a plain column too",
+    "issue": "#989"
+  },
+  {
+    "oracle": "DatePartExtremeInfinityDisabledTests",
+    "row": "DateTimeRange.Clamp(min).Second, row 2 (",
+    "family": "Npgsql translates DateTime.Second as date_part('second', x)::int, which rounds: 23:59:59.999999 has second 60, where memory says 59, on a plain column too",
+    "issue": "#989"
+  },
+  {
+    "oracle": "DatePartExtremeInfinityDisabledTests",
+    "row": "DateTimeRange.LowerBound().Second, row 2 (",
+    "family": "Npgsql translates DateTime.Second as date_part('second', x)::int, which rounds: 23:59:59.999999 has second 60, where memory says 59, on a plain column too",
+    "issue": "#989"
+  },
+  {
+    "oracle": "DatePartExtremeInfinityDisabledTests",
+    "row": "DateTimeRangeSet.LowerBound().Second, row 2 (",
+    "family": "Npgsql translates DateTime.Second as date_part('second', x)::int, which rounds: 23:59:59.999999 has second 60, where memory says 59, on a plain column too",
+    "issue": "#989"
+  },
+  {
+    "oracle": "DatePartExtremeInfinityDisabledTests",
+    "row": "DateTimeSet.Values.Count(e => e.Second == 59), row 2 (",
+    "family": "Npgsql translates DateTime.Second as date_part('second', x)::int, which rounds: 23:59:59.999999 has second 60, where memory says 59, on a plain column too",
+    "issue": "#989"
   }
 ]

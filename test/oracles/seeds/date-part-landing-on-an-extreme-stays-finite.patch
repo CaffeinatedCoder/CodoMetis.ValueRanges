@@ -1,0 +1,18 @@
+Seed: a temporal value a part computes is not read as the infinity when it lands exactly on an extreme
+Oracles: DatePartExtremeParityTests
+Fails: UpperBound()!.Value.AddDays(-1) of [0001-01-01,0001-01-02] is the finite 0001-01-01, unequal to DateOnly.MinValue sent as -infinity; Clamp(min).AddDays(1) of [9999-12-30,9999-12-31] likewise
+History: #940
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+index c0cb1c9e..b07cf025 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+@@ -76,7 +76,7 @@ internal sealed class StoredInfinityPartTranslator(ISqlExpressionFactory sqlExpr
+                               sqlExpressionFactory.Equal(result, Finite(extreme.Text!, type, resultMapping)),
+                               sqlExpressionFactory.Constant(extreme.Value, type, resultMapping)))
+                          .ToList();
+-            return clauses.Count == 0 ? result : sqlExpressionFactory.Case(clauses, result);
++            return result;
+         }
+ 
+         throw MissingArm.For(method);

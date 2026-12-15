@@ -1018,6 +1018,10 @@ release already made:
   ([details](#check-float32rangelength-compared-with-a-double-nan)).
 - **A number too large in a literal.** It throws `LiteralFormatException`, a `FormatException`
   ([details](#catch-formatexception-for-a-number-too-large-in-a-literal)).
+- **EF Core: a part of a date or time read from a bound at a date extreme.** `UpperBound()!.Value.Month`
+  of a range ending on `DateOnly.MaxValue` matches as in memory, where 10.x matched no row, and `Year`
+  no longer fails the query
+  ([details](#check-date-parts-of-bounds-at-the-date-extremes-in-queries)).
 
 If you upgrade from an earlier 10.x, also read the "Changed answers" sections of the releases after
 yours.
@@ -2253,3 +2257,29 @@ it inside. Before, they threw a bare `OverflowException`:
 
 `LiteralFormatException` is a `FormatException`, so a `catch (FormatException)` now catches these
 too. Replace a `catch (OverflowException)` around `Parse` with it.
+
+### Check date parts of bounds at the date extremes in queries
+
+Check EF Core queries that read a part of `LowerBound()`, `UpperBound()` or `Clamp` of a date or time
+range, or of a bound of its range set, such as `Year`, `Month`, `Day`, `DayOfWeek`, `DayNumber` or
+`AddDays(…)`. Only bounds at the first or last value of their type answer differently.
+
+With its infinity conversions on, Npgsql stores `DateOnly.MinValue` and `MaxValue`, and the first and
+last values of `DateTime`, `DateTimeOffset`, `LocalDate`, `LocalDateTime` and `Instant`, as
+`-infinity` and `infinity`. PostgreSQL reads no part from those, so on 10.x:
+
+| Query, on a range ending on `DateOnly.MaxValue` | Memory | 10.x |
+|---|---|---|
+| `Where(r => r.Stay.UpperBound()!.Value.Month == 12)` | matches | no match |
+| `Where(r => r.Stay.UpperBound()!.Value.AddDays(-1) == new DateOnly(9999, 12, 30))` | matches | no match |
+| `Where(r => r.Stay.UpperBound()!.Value.Year == 9999)` | matches | throws `PostgresException` (`22003`) |
+| `Where(r => r.Stay.UpperBound()!.Value.DayNumber > 0)` | matches | throws `PostgresException` (`22008`) |
+
+Now the query answers as memory does. A part of a bound of a `DateTimeRange` or a `DateTimeOffsetRange`
+threw `UnreachableException` on 10.x at every value; now it runs. The SQL of such a query reads the
+part through a `CASE` on the extremes, so an index on the old expression, such as
+`date_part('month', upper("Stay") - 1)`, no longer matches it.
+
+- **With `Npgsql.DisableDateTimeInfinityConversions` set, nothing changes at the extremes.** No value
+  is an infinity there, and the parts answered as memory does already.
+- **A plain date column is unchanged.** It is Npgsql's own, and reads nothing from an infinity.

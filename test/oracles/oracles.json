@@ -793,5 +793,23 @@
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTests",
     "kind": "differential",
     "against": "memory over the same rows, with Npgsql.DisableDateTimeInfinityConversions set: every ExecuteUpdate setter that writes a DateRange, LocalDateRange, YearMonthRange or a range set of them, from a column, a computed value, a scalar subquery, a parameter and a constant, through date, nullable range, text, consumer-type and JSON mappings and a whole JSON document, from its own row, a joined row and a joined subquery's row, over dates only and over a last day and a range another tool stored past it; written as memory builds it and read back, or refused where the guide says the value reaches past the last day; the date families discovered from the core and NodaTime assemblies"
+  },
+  {
+    "class": "DatePartExtremeParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "memory over the loaded row, for every property and translated arithmetic of every temporal element type the library stores at an infinity (DateOnly, DateTime, DateTimeOffset, LocalDate, LocalDateTime, Instant), read from a range's bounds and Clamp, a range set's bounds, a value set's elements and a range's Values(), at both extremes and away from them, each run as a predicate, with Npgsql's infinity conversions on",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
+    "class": "DatePartExtremeInfinityDisabledTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTests",
+    "kind": "differential",
+    "against": "the same grid as DatePartExtremeParityTests with Npgsql.DisableDateTimeInfinityConversions set, where no extreme is stored as an infinity and the rewrite writes no arm",
+    "needs": [
+      "docker"
+    ]
   }
 ]
