@@ -197,10 +197,10 @@
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs",
-    "member": "LastDateRefusal.Register",
+    "member": "LastDateRefusal.Refusal",
     "arm": "_ => null",
     "verdict": "complete",
-    "reason": "Reached only where the mapping writes a date range of this element type (HeldDateRanges.Of, read by Check), as the library's or Npgsql's range or a list of them, which are the four arms; and for the value as the caller wrote it, only to name it in a message already decided."
+    "reason": "Reached only where the mapping writes a date range of this element type (HeldDateRanges.Of, read by Check): the library's range, Npgsql's, or a set or list holding them at any depth, which the list arm descends into. What is left is a null element, which holds no range; and the value as the caller wrote it, asked only to name it in a message already decided."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs",

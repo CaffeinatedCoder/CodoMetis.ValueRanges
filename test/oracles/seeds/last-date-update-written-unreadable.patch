@@ -3,7 +3,7 @@ Oracles: LastDateRefusalTests, SqlGuardGridInfinityDisabledTests
 Fails: AnInclusiveEndOnTheLastDate_IsRefusedInExecuteUpdate_AndTheRowIsUnchanged, every row, and ExecuteUpdate_ChecksTheValueOfEveryExecution: no exception, and the row holds [x,10000-01-01)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-index 9c1ec3a5..1e818e14 100644
+index f5527dd9..362c69e6 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 @@ -67,7 +67,7 @@ internal static class LastDateUpdateRefusal

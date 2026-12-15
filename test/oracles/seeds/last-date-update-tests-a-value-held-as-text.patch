@@ -3,15 +3,15 @@ Oracles: LastDateRefusalTests, SqlGuardGridInfinityDisabledTests
 Fails: ARangeHeldAsText_IsWrittenAsItIs_AndOneHeldAsADateRangeThroughAConverterIsTested: 42883: function datemultirange(text) does not exist
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs
-index db71593e..cbdbdce2 100644
+index 69636fd6..3438282e 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs
-@@ -196,6 +196,8 @@ internal readonly record struct HeldDateRanges(Type Element, DateRangeShape Shap
+@@ -195,6 +195,8 @@ internal readonly record struct HeldDateRanges(Type Element, DateRangeShape Shap
+         var found = RangeTypeRegistry.TryGetByClrType(held, out var definition, out var isSet)
+                         ? new HeldDateRanges(definition.ElementClrType, isSet ? DateRangeShape.Multirange : DateRangeShape.Range)
                    : Element(held) is { } single ? new HeldDateRanges(single, DateRangeShape.Range)
-                   : Listed(held) is { } listed
-                         ? new HeldDateRanges(listed, mapping is NpgsqlMultirangeTypeMapping or INpgsqlRangeTypeMapping ? DateRangeShape.Multirange : DateRangeShape.Array)
 +                  : RangeTypeRegistry.TryGetByClrType(clrType, out var own, out var ownSet)
 +                        ? new HeldDateRanges(own.ElementClrType, ownSet ? DateRangeShape.Multirange : DateRangeShape.Range)
-                         : (HeldDateRanges?)null;
- 
-         return found is { } ranges && LastDateRefusal.TestedInSql(ranges.Element) && (ranges.Element != typeof(DateTime) || Subtype(mapping) == "date")
+                   : Item(held) is not { } item ? (HeldDateRanges?)null
+                   : RangeTypeRegistry.TryGetByClrType(item, out var items, out var ofSets)
+                         ? new HeldDateRanges(items.ElementClrType, ofSets ? DateRangeShape.MultirangeArray : DateRangeShape.Array)

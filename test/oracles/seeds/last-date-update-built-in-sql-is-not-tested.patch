@@ -3,7 +3,7 @@ Oracles: LastDateRefusalTests, SqlGuardGridInfinityDisabledTests
 Fails: ARangeBuiltInSql_ThatEndsOnTheLastDate_FailsWhenTheStatementRuns_AndTheRowIsUnchanged: no exception
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-index 9c1ec3a5..caf848ca 100644
+index f5527dd9..e094bb48 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 @@ -78,7 +78,7 @@ internal static class LastDateUpdateRefusal

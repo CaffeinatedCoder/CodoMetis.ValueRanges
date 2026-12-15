@@ -3,7 +3,7 @@ Oracles: SqlGuardGridInfinityDisabledTests, LastDateRefusalTests, LastDateConver
 Fails: AConsumersTypeStoredAsADateRange_IsTestedWhereExecuteUpdateWritesIt: Copy = @last; EveryConvertedValue_EndingOnTheLastDay_IsRefusedBeforeTheStatementRuns_AndNoRowIsLeftUnreadable: a class, column | a parameter: written; the row does not load
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-index 9c1ec3a5..3afce181 100644
+index f5527dd9..c52d6b70 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 @@ -113,10 +113,10 @@ internal static class LastDateUpdateRefusal

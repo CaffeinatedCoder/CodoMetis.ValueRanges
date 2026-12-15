@@ -4,7 +4,7 @@ Fails: Days = DateRange.CreateUnboundedEnd(v, false) | v = a column | [LastDay]:
 History: in 10.7.0 and 11.0.0-preview.5, fixed by #861 for 11.0.0
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-index 9c1ec3a5..d04080c1 100644
+index f5527dd9..81da5fc0 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 @@ -317,6 +317,14 @@ internal static class LastDateUpdateRefusal

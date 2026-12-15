@@ -3,10 +3,10 @@ Oracles: LastDateRefusalTests, SqlGuardGridInfinityDisabledTests
 Fails: AConsumersTypeStoredAsADateRange_IsTestedWhereExecuteUpdateWritesIt: Copy = the other row's Span: ran
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs
-index db71593e..cb696eab 100644
+index 69636fd6..856937c1 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs
-@@ -188,7 +188,7 @@ internal readonly record struct HeldDateRanges(Type Element, DateRangeShape Shap
+@@ -189,7 +189,7 @@ internal readonly record struct HeldDateRanges(Type Element, DateRangeShape Shap
      /// </remarks>
      internal static HeldDateRanges? Of(RelationalTypeMapping? mapping, Type clrType)
      {

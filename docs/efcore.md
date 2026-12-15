@@ -324,7 +324,8 @@ column:
   throws. A `LocalDateRange` holds those dates, so it is written. This doesn't depend on the infinity
   conversions.
 - **Each range of an array is tested too.** `ExecuteUpdate` fails for a `daterange[]` column, or an array
-  inside a JSON document, when one range in the value it copies or computes wouldn't load.
+  inside a JSON document, when one range in the value it copies or computes wouldn't load. The same holds
+  for an array or list of range sets, such as a `DateRangeSet[]` in a `datemultirange[]` column.
 - **A `daterange` column you read as `NpgsqlRange<DateTime>` follows the same rules.** Npgsql sends only
   `DateTime.MaxValue` as `infinity`. An inclusive end at any other time on 9999-12-31 is sent as that
   day, so `SaveChanges` and `ExecuteUpdate` throw `InvalidOperationException` for it with the
