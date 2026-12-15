@@ -986,6 +986,9 @@ release already made:
 - **Partly new: a nullable column or property that `ExecuteUpdate` copies into a range inside a JSON
   column.** 10.7.0 rejects only a `null` behind a condition
   ([details](#check-executeupdate-setters-that-can-write-null-into-a-range-inside-a-json-column)).
+- **A range `ExecuteUpdate` writes into a JSON column under another `DateStyle`, `TimeZone` or
+  `extra_float_digits`**
+  ([details](#check-ranges-executeupdate-wrote-into-a-json-column-under-another-datestyle)).
 - **A `null` range in `Intersect`, `Gap`, `Merge`, `Union` and `Except`.** They throw
   `ArgumentNullException`, where some calls returned a range
   ([details](#guard-the-combining-methods-against-a-null-range)).
