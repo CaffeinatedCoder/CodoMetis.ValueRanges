@@ -272,6 +272,82 @@ internal static class StringSetCollation
                 span[i] = source[i] is >= 'A' and <= 'Z' ? (char)(source[i] + 32) : source[i];
         });
 
+    /// <summary>
+    /// For a text column whose store type is not one of PostgreSQL's own text types, such as a domain over text, a
+    /// collation name that stands for "unknown"; <see langword="null"/> for a built-in one or none (#914). A domain's
+    /// collation is in the database, not in the model, so the guard can't read it and refuses rather than guess.
+    /// </summary>
+    /// <remarks>
+    /// The type name is read with the tokenizer <see cref="OfStoreType"/> uses, so a comment, a line break, a quoted
+    /// name or a column constraint after the name (<c>text /* x */ COLLATE "C"</c>, <c>"text"</c>, <c>text DEFAULT
+    /// 'x'</c>) is the type <c>text</c>, as PostgreSQL reads it. A column type that declares a byte-order collation
+    /// compares bytes whatever its type's own collation is.
+    /// </remarks>
+    public static string? UnknownTextType(string? storeType, string? column = null, bool json = false)
+    {
+        if (storeType is null) return null;
+        if (OfStoreType(storeType) is { } declared && ComparesBytes(declared)) return null;
+        return TypeName(storeType) is { } name && (BuiltInText.Contains(name) || ExtensionText.Contains(name[(name.LastIndexOf('.') + 1)..]))
+            ? null
+            : UnknownTextTypeMarker + storeType + "\0" + column + "\0" + (json ? "json" : "");
+    }
+
+    /// <summary>The extension types Npgsql maps a string to, which an extension installs in a schema of its choosing.</summary>
+    private static readonly HashSet<string> ExtensionText = ["citext", "ltree", "lquery", "ltxtquery"];
+
+    /// <summary>
+    /// The name of the type a store type begins with, its words joined by one space, a schema other than
+    /// <c>pg_catalog</c> kept (<c>character varying</c>, <c>public.ci_text</c>); <see langword="null"/> where none
+    /// can be read. It ends at a type modifier, <c>(</c> or <c>[</c>, and at the first word of a column constraint.
+    /// </summary>
+    internal static string? TypeName(string storeType)
+    {
+        var words = new List<string>();
+        var at = 0;
+        while (true)
+        {
+            SkipBlank(storeType, ref at);
+            if (at >= storeType.Length || !(storeType[at] == '"' || IsIdentifierStart(storeType[at]))) break;
+            if (ConstraintWords.Any(word => NextWordIs(storeType, at, word))) break;
+            if (QualifiedName(storeType, ref at) is not { } word) return null;
+            words.Add(word);
+        }
+
+        return words.Count == 0 ? null : string.Join(' ', words);
+    }
+
+    /// <summary>The words that end a type name in a column definition: its collation, its constraints, <c>ARRAY</c>.</summary>
+    private static readonly string[] ConstraintWords =
+    [
+        "COLLATE", "CONSTRAINT", "NOT", "NULL", "CHECK", "DEFAULT", "GENERATED", "UNIQUE", "PRIMARY", "REFERENCES",
+        "DEFERRABLE", "INITIALLY", "COMPRESSION", "STORAGE", "ARRAY"
+    ];
+
+    /// <summary>
+    /// The store type, the column and whether it is read from a JSON document, as <see cref="UnknownTextType"/> recorded them, or <see langword="null"/> for a collation
+    /// name.
+    /// </summary>
+    public static (string StoreType, string? Column, bool Json)? OfUnknownTextType(string collation)
+    {
+        if (!collation.StartsWith(UnknownTextTypeMarker, StringComparison.Ordinal)) return null;
+        var parts = collation[UnknownTextTypeMarker.Length..].Split('\0');
+        return (parts[0], parts.Length > 1 && parts[1].Length > 0 ? parts[1] : null, parts.Length > 2 && parts[2] == "json");
+    }
+
+    // No collation can be named with a NUL character, so the marker never meets a real one.
+    private const string UnknownTextTypeMarker = "\0type:";
+
+    // PostgreSQL's own text types, whose collation the model or the default gives, and the built-in or common extension
+    // types Npgsql maps a string to that carry no collation at all. Anything else is a domain or a type of its own.
+    private static readonly HashSet<string> BuiltInText =
+    [
+        "text", "character varying", "varchar", "character", "char", "bpchar", "citext", "name",
+        "char varying", "national character", "national character varying", "national char", "national char varying",
+        "nchar", "nchar varying",
+        "json", "jsonb", "jsonpath", "xml", "uuid", "inet", "cidr", "macaddr", "macaddr8", "bit", "bit varying", "varbit",
+        "tsvector", "tsquery", "ltree", "lquery", "ltxtquery", "regconfig"
+    ];
+
     public static string Remedy
         => "Remove the collation, or use \"C\" (docs/efcore.md#store-a-value-set-in-an-array-column).";
 
@@ -305,6 +381,14 @@ internal sealed class StringSetCollationConvention : IModelFinalizingConvention
             Check(entityType);
     }
 
+    /// <summary>Whether <paramref name="columnType"/> names an enum type the model declares.</summary>
+    private static bool IsDeclaredEnum(IReadOnlyModel model, string? columnType)
+        => columnType is not null
+        && StringSetCollation.TypeName(columnType) is { } name
+        // An unqualified name only where the enum is declared without a schema: one in another schema is found through
+        // the search path, which the model doesn't know.
+        && model.GetPostgresEnums().Any(declared => declared.Schema is null && name == declared.Name || name == $"{declared.Schema ?? "public"}.{declared.Name}");
+
     private static void Check(IConventionTypeBase type)
     {
         // Inside a JSON document a set is its literal, which no collation reads.
@@ -313,17 +397,27 @@ internal sealed class StringSetCollationConvention : IModelFinalizingConvention
         foreach (var property in type.GetDeclaredProperties())
         {
             // UseCollation, or a column type that declares one, HasColumnType("text COLLATE \"ci\"") (#905).
-            if ((property.GetCollation() ?? StringSetCollation.OfStoreType(property.GetColumnType())) is not { } collation
-             || StringSetCollation.ComparesBytes(collation))
+            if ((property.GetCollation() ?? StringSetCollation.OfStoreType(property.GetColumnType())) is not { } collation)
+            {
+                // A PostgreSQL enum the model declares, HasPostgresEnum or MapEnum, carries no collation: compared with a
+                // string set it is cast to text, which takes the database default. Named so, the guard doesn't take its
+                // type for a domain over text, whose collation it can't see (the review of PR #874).
+                if (!StringSetCollation.IsStringSet(property.ClrType) && IsDeclaredEnum(type.Model, property.GetColumnType()))
+                    property.Builder.HasAnnotation(StringSetCollation.ElementAnnotation, "default");
                 continue;
+            }
 
             // A value from this column compared with a string set compares under its collation too, and the query
-            // guard has only the read-optimized model, which keeps no collation (#507).
+            // guard has only the read-optimized model, which keeps no collation (#507). A byte-order one is named as
+            // well: it overrides a domain's own, UseCollation("C") on a column of a domain the guard would refuse (#914).
             if (!StringSetCollation.IsStringSet(property.ClrType))
             {
                 property.Builder.HasAnnotation(StringSetCollation.ElementAnnotation, collation);
                 continue;
             }
+
+            if (StringSetCollation.ComparesBytes(collation))
+                continue;
 
             // A collation the column type declares can't be changed to "C" there: Npgsql maps a string set to text[]
             // only, not to text[] COLLATE "C" (#915).

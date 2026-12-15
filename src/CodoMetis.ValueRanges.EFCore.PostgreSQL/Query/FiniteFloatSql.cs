@@ -216,7 +216,7 @@ internal static class FiniteFloatSql
     /// The test reads the value as a number, so it goes by what the operand's mapping holds, not by its CLR type: a
     /// <c>double</c> property with a value converter to text holds a string, and <c>abs</c> does not take
     /// <c>character varying</c> (#850). A string is cast to the float type first, and the cast value is the operand,
-    /// as the operator would cast it; a number is tested as it is; anything else is left as it is. Not by the store
+    /// as the operator would cast it; a number is tested as it is; anything else is refused, naming its store type (#871). Not by the store
     /// type's name: Npgsql keeps the name a column declares, so a <c>double</c> stored as <c>float</c>,
     /// <c>float(53)</c> or a domain over <c>double precision</c> holds a number under a name no list foresees.
     /// </remarks>
@@ -225,16 +225,26 @@ internal static class FiniteFloatSql
         switch (Holds(operand.TypeMapping))
         {
             case Kind.Text:  operand = sql.Convert(operand, plain.ClrType, plain); break;
-            case Kind.Other: return operand;
+            // Neither a number nor text: the test can't read it, and PostgreSQL's range operators take no coercion,
+            // so the query would fail on the server anyway (#881). Refused here by what was not recognized (#871).
+            case Kind.Other:
+                throw new InvalidOperationException(
+                    "A " + (plain.ClrType == typeof(float) ? "Float32Range" : "Float64Range") + " or float set operand is held as '"
+                  + (operand.TypeMapping?.StoreType ?? "?") + "' (" + (operand.TypeMapping?.Converter?.ProviderClrType ?? operand.Type).Name
+                  + "), which is neither a number nor text, so whether it is finite can't be tested. Compare a value stored as a "
+                  + "number: map the property to double precision or real, or convert it to double in the query.");
 
             // A float computed with a constant, r."Small" + 0, is double precision in PostgreSQL, which computes
             // real + integer as one; the range operators and constructors take no implicit coercion, so float4range
             // @> double precision does not exist (#884). Cast, so both branches of the CASE are real. The mapping is
             // named float4: the SQL generator drops a cast to the store type the operand's mapping names already, and
             // the operand's says real, which is what EF Core believes and PostgreSQL does not compute.
-            case Kind.Number when plain.ClrType == typeof(float):
+            // A float computed inside a double operand is typed the same way before it widens (#927).
+            case Kind.Number:
                 var float4 = typeMappingSource.FindMapping(typeof(float), "float4")!;
-                operand = new SqlUnaryExpression(ExpressionType.Convert, new RealConstants(float4).Visit(operand) as SqlExpression ?? operand, plain.ClrType, float4); break;
+                operand = new RealConstants(float4).Visit(operand) as SqlExpression ?? operand;
+                if (plain.ClrType == typeof(float)) operand = new SqlUnaryExpression(ExpressionType.Convert, operand, plain.ClrType, float4);
+                break;
         }
 
         return sql.Case(
@@ -248,14 +258,28 @@ internal static class FiniteFloatSql
     /// precision</c> and rounded once to <c>real</c>, where .NET adds in <c>float</c>: one ulp apart for some values,
     /// and a bound at the value memory computes answered the other way (#894). Typed, PostgreSQL computes <c>real +
     /// real</c> in <c>float4</c>, as .NET does. The mapping is named <c>float4</c> so the cast is written (see
-    /// <see cref="Tested"/>).
+    /// <see cref="Tested"/>). So is a <c>float</c> parameter EF Core inlines after translation, <c>EF.Constant(k)</c>,
+    /// and a <c>float</c> a <c>double</c> operand computes before it widens, <c>(double)(r.Small + 0.1f)</c> (#927).
+    /// Nothing below a conversion to a type that is not a float is typed, <c>(decimal)(EF.Constant(k) + r.Small)</c>:
+    /// there the value is EF Core's, which writes the constant as its shortest round-trip text, and <c>real</c> to
+    /// <c>numeric</c> keeps six digits of it.
     /// </summary>
     private sealed class RealConstants(RelationalTypeMapping float4) : ExpressionVisitor
     {
         protected override Expression VisitExtension(Expression node)
-            => node is SqlConstantExpression { Value: float } constant
-                ? new SqlUnaryExpression(ExpressionType.Convert, constant, typeof(float), float4)
-                : base.VisitExtension(node);
+            => node switch
+            {
+                SqlUnaryExpression { OperatorType: ExpressionType.Convert } when !FloatType(node.Type) => node,
+                _ when IsFloat(node) => new SqlUnaryExpression(ExpressionType.Convert, (SqlExpression)node, typeof(float), float4),
+                _                    => base.VisitExtension(node)
+            };
+
+        private static bool IsFloat(Expression node)
+            => node is SqlConstantExpression { Value: float }
+                    or SqlParameterExpression { TranslationMode: Microsoft.EntityFrameworkCore.ParameterTranslationMode.Constant }
+            && (Nullable.GetUnderlyingType(node.Type) ?? node.Type) == typeof(float);
+
+        private static bool FloatType(Type type) => (Nullable.GetUnderlyingType(type) ?? type) is var t && (t == typeof(float) || t == typeof(double));
     }
 
     private enum Kind { Number, Text, Other }

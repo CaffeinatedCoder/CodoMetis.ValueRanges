@@ -3,10 +3,11 @@ Oracles: LastDateRefusalTests, SqlGuardGridInfinityDisabledTests
 Fails: ARangeBuiltInSql_ThatEndsOnTheLastDate_FailsInsideAJsonColumnToo_AndTheRowIsUnchanged: no exception
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+index d13d0873..5030eac9 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-@@ -69,7 +69,7 @@ internal static class LastDateUpdateRefusal
-             written.Visit(setter.Value);
+@@ -85,7 +85,7 @@ internal static class LastDateUpdateRefusal
+         }
  
          var setters = update.ColumnValueSetters
 -                            .Select(setter => setter.Value is { } value && (SqlExpression)new Serialized(setter.Column).Visit(value) is var visited

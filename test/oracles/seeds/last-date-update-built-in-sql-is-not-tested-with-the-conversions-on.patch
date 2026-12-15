@@ -1,0 +1,20 @@
+Seed: with infinity conversions on, no date range an ExecuteUpdate builds in SQL is tested when the statement runs, so a range ending inclusively on a date the statement computes as 9999-12-31 is stored as [x,10000-01-01) and the row no longer loads
+Oracles: LastDateComputedInSqlTests, SqlGuardGridLastDayTests
+Fails: ARangeBuiltInSql_PastTheLastDay_FailsWhenTheStatementRuns_AndTheRowStillLoads: no exception
+History: in 10.7.0 and every 11.0.0 preview, fixed by #939 for 11.0.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs
+index 72ad8144..3b926275 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs
+@@ -191,8 +191,9 @@ internal static class LastDateRefusal
+     internal static void RegisterDateType<T>(T last)
+         where T : struct, IComparable<T>, IEquatable<T>
+     {
++        if (StoreTemporal.InfinityConversions) return;
+         s_testedInSql.TryAdd(typeof(T), true);
+-        if (!StoreTemporal.InfinityConversions) Register(last);
++        Register(last);
+     }
+ 
+     /// <summary>Refuses a saved range of <typeparamref name="T"/> that ends inclusively on <paramref name="last"/>.</summary>

@@ -4,13 +4,13 @@ Fails: Days = DateRange.CreateUnboundedEnd(v, false) | v = a column | [LastDay]:
 History: in 10.7.0 and 11.0.0-preview.5, fixed by #861 for 11.0.0
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-index d03cdd68..c8c3e191 100644
+index d13d0873..27dedb8e 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-@@ -124,25 +124,9 @@ internal static class LastDateUpdateRefusal
+@@ -309,25 +309,9 @@ internal static class LastDateUpdateRefusal
          // past the last day without holding the last day (#852). An open end that holds it, [x,), is readable.
          var lastDay = new SqlFragmentExpression("'9999-12-31'::date");
-         var pastTheLastDay = new SqlBinaryExpression(
+         return new SqlBinaryExpression(
 -            ExpressionType.OrElse,
 -            new SqlBinaryExpression(
 -                ExpressionType.GreaterThan,
@@ -35,4 +35,4 @@ index d03cdd68..c8c3e191 100644
 +            lastDay,
              typeof(bool),
              null);
-         var message = new SqlFunctionExpression(
+     }

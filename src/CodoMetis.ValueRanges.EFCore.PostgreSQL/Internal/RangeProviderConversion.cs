@@ -165,10 +165,35 @@ internal static class LastDateRefusal
 {
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, Action<object>> s_checks = new();
 
+    // The date types whose ranges an ExecuteUpdate tests when the statement runs, with the conversions on or off (#939).
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, bool> s_testedInSql = new();
+
     internal static bool Any => !s_checks.IsEmpty;
 
     /// <summary>Whether a range of <paramref name="elementType"/> is refused when it ends on the type's last value.</summary>
     internal static bool Covers(Type elementType) => s_checks.ContainsKey(elementType);
+
+    /// <summary>Whether any date type's ranges are tested when an <c>ExecuteUpdate</c> runs.</summary>
+    internal static bool AnyTestedInSql => !s_testedInSql.IsEmpty;
+
+    /// <summary>
+    /// Whether an <c>ExecuteUpdate</c> tests a range of <paramref name="elementType"/> the statement computes when it
+    /// runs: a <c>date</c> range type, whose last day PostgreSQL stores as the day after it, 10000-01-01, when the day
+    /// is a date the statement computes rather than Npgsql's <c>infinity</c> (#939).
+    /// </summary>
+    internal static bool TestedInSql(Type elementType) => s_testedInSql.ContainsKey(elementType);
+
+    /// <summary>
+    /// Tests a range of <typeparamref name="T"/> that an <c>ExecuteUpdate</c> computes in SQL, whether or not Npgsql's
+    /// infinity conversions are on; with them off it also refuses a value written that ends on <paramref name="last"/>
+    /// (<see cref="Register{T}"/>).
+    /// </summary>
+    internal static void RegisterDateType<T>(T last)
+        where T : struct, IComparable<T>, IEquatable<T>
+    {
+        s_testedInSql.TryAdd(typeof(T), true);
+        if (!StoreTemporal.InfinityConversions) Register(last);
+    }
 
     /// <summary>Refuses a saved range of <typeparamref name="T"/> that ends inclusively on <paramref name="last"/>.</summary>
     internal static void Register<T>(T last)

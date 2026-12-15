@@ -1673,12 +1673,16 @@
   {
     "id": "E99-float-constant-in-real-arithmetic-is-real",
     "source": "docs/efcore.md#float64range-and-the-custom-float8range-type",
-    "quote": "A `float` constant in such a value, as in `r.Small + 0.1f`, is sent as `real`, so the database computes it as .NET does.",
-    "claim": "Float32Range.Contains, Float32Set.Contains and a Float32Range factory over r.Small + 0.1f, r.Small + 0.3f and r.Small * 0.1f, for values a search found one ulp apart when computed in double precision, answer what memory answers with a bound and an element at the value memory computes and one ulp above it.",
+    "quote": "A `float` constant in such a value, as in `r.Small + 0.1f` or `r.Small + EF.Constant(k)`, is sent as `real`, also when the value goes to a `double` range or set, so the database computes `float` arithmetic in it as .NET does. A value you convert to `decimal` or an integer on the way is computed as EF Core writes it.",
+    "claim": "Float32Range.Contains, Float32Set.Contains and a Float32Range factory over r.Small + 0.1f, r.Small + 0.3f and r.Small * 0.1f, for values a search found one ulp apart when computed in double precision, answer what memory answers with a bound and an element at the value memory computes and one ulp above it. A sweep of twelve constants in four magnitude bands, 400 float operands each, the four operators, the constant alone and (float)(r.Dec + (decimal)k), each written as a literal and as EF.Constant, answers what memory answers through Contains on Float32Range, Float32RangeSet, Float32Set, Float64Range, Float64RangeSet and Float64Set, Float32Range.Overlaps and Float64Range == with a CreateFinite factory, and Float64Set.Add(v).Count, each row holding exactly the value memory computes; ExecuteUpdate stores the CreateFinite singleton at memory's value and Float64Set.Add adds it. The decimal form is held to the value EF Core computes for it in a projection, which the operand test leaves as it is: EF Core writes the inlined float as its shortest round-trip text, which is not the exact decimal .NET converts it to (#927). A family sweep of thirteen conversion chains (none, double, double?, Convert.ToDouble, decimal, decimal?, int, long, short, Convert.ToDecimal, Convert.ToInt32, (double)(decimal), (decimal)(double)) over k, k + Small, k * Small, Small + k and Small * k, as a literal and as EF.Constant, through Contains on the six types, answers what memory answers where every conversion is to a float type, and what EF Core computes in a projection for the same expression below any other conversion.",
     "oracle": "differential",
     "surfaces": [
       "RangeExtensions.Contains",
-      "ValueSetExtensions.Contains"
+      "ValueSetExtensions.Contains",
+      "RangeExtensions.Overlaps",
+      "ValueSetExtensions.Add",
+      "Float32Range.CreateFinite",
+      "Float64Range.CreateFinite"
     ],
     "heldBy": [
       "FiniteFloatOperandParityTests"
@@ -1886,6 +1890,35 @@
     ],
     "heldBy": [
       "EraLiteralParityTests"
+    ]
+  },
+  {
+    "id": "E99-last-day-computed-in-sql-fails-with-the-conversions-on",
+    "source": "docs/efcore.md#store-timestamp-ranges",
+    "quote": "If the range ends on that day or starts after it, the statement fails (`PostgresException`, `22P02`), the message says the range would store `[2026-01-01,10000-01-01)`, and the row stays as it was.",
+    "claim": "With Npgsql's infinity conversions on, ExecuteUpdate of a DateRange, LocalDateRange, DateRangeSet or LocalDateRangeSet computed in SQL from a date the statement computes as 9999-12-31 (r.Last.AddDays(1)) or from a date column stored as '9999-12-31', ending on it inclusively or starting after it, into a column, a range set column (also one whose last range is [infinity,infinity]) or a property of a JSON column, fails with PostgresException 22P02 'cannot reach past the last day … would store …', and the row is unchanged and loads; a JSON document holding such a range is not copied whole.",
+    "oracle": "claim",
+    "surfaces": [
+      "DateRange.CreateFinite",
+      "LocalDateRange.CreateFinite",
+      "DateRange.CreateUnboundedEnd"
+    ],
+    "heldBy": [
+      "LastDateComputedInSqlTests"
+    ]
+  },
+  {
+    "id": "E99-last-day-computed-in-sql-what-loads-is-written",
+    "source": "docs/efcore.md#store-timestamp-ranges",
+    "quote": "A range that ends earlier, a range with an open end and a range that ends at `infinity` are written as before.",
+    "claim": "With Npgsql's infinity conversions on, ExecuteUpdate writes and loads equal to memory: an exclusive end on a computed 9999-12-31, an open end starting on it, the last day sent as infinity (inclusive end, open end from it, a range set holding [9999-12-31,9999-12-31]), unions with columns holding them, copies of them into another row and a whole JSON document copied, and YearMonthSet.ToRangeSet() over 9999-12.",
+    "oracle": "claim",
+    "surfaces": [
+      "DateRange.CreateFinite",
+      "DateRange.CreateUnboundedEnd"
+    ],
+    "heldBy": [
+      "LastDateComputedInSqlTests"
     ]
   },
   {
@@ -2213,6 +2246,21 @@
     "source": "docs/efcore.md#store-a-value-set-in-an-array-column",
     "quote": "A collation the column type declares, `HasColumnType(\"text COLLATE \\\"ci\\\"\")`, counts as the column's, also for a property inside a JSON column, which PostgreSQL reads under it.",
     "claim": "A string set compared with a value from a column whose column type declares a collation that may not compare bytes, a table column or a property of a JSON column read through a column definition list, throws InvalidOperationException naming the collation; a string set column declared that way is rejected when the model is built.",
+    "oracle": "exception",
+    "surfaces": [
+      "ValueSetExtensions.Contains",
+      "ValueSetExtensions.Remove"
+    ],
+    "heldBy": [
+      "StringSetCollationTests",
+      "StringSetCollationIntegrationTests"
+    ]
+  },
+  {
+    "id": "E99-string-set-unknown-text-type-refused",
+    "source": "docs/efcore.md#store-a-value-set-in-an-array-column",
+    "quote": "A text column whose type isn't one of PostgreSQL's own text types, such as a domain over text, can carry a collation your model doesn't show, so comparing a string set with it throws. To make it run, give the column a collation that compares bytes, `UseCollation(\"C\")` or `HasColumnType(\"ci_text COLLATE \\\"C\\\"\")`, and apply the migration that changes it, or write `EF.Functions.Collate(value, \"C\")`. For a property inside a JSON column only the column type and `EF.Functions.Collate` work, because PostgreSQL reads the property as its column type says. A PostgreSQL enum type runs once your model declares it, with `HasPostgresEnum` or `MapEnum`.",
+    "claim": "A string set compared with a value whose mapping writes text into a column whose type is not one of PostgreSQL's built-in text types (a domain over text), a string or a StringSet<T> element, on a table column, a property of a JSON column or a column of a mapped table-valued function, throws InvalidOperationException naming the property and the column type. On a table column UseCollation(\"C\"), COLLATE \"C\" in the column type and EF.Functions.Collate(value, \"C\") each run and answer as memory does; on a JSON property only COLLATE \"C\" in the column type and EF.Functions.Collate do. A column type that names an enum the model declares (HasPostgresEnum, MapEnum) runs, and a string converted to a number or a date is not text in the column and runs.",
     "oracle": "exception",
     "surfaces": [
       "ValueSetExtensions.Contains",

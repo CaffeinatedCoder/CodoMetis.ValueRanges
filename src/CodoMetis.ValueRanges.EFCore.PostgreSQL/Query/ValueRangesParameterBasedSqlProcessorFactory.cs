@@ -92,6 +92,7 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
         // refused there too (#734).
         // Npgsql's processor has made a DELETE its own node, which shows a visitor neither its table nor its USING items:
         // every step gets EF Core's node back, and the provider its own after the last one (#849).
+        // A root of any other kind is refused before the steps run, so none of them passes it unseen (#871).
         public override Expression Process(Expression queryExpression, ParametersCacheDecorator parametersDecorator)
             => DeleteStatement.Close(SetElementSubquery.Expand(
                 MultirangeCount.Expand(
@@ -100,7 +101,7 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
                             FiniteFloatSql.Setters(
                                 LastDateUpdateRefusal.Check(
                                     FloatLengthWidening.Retype(
-                                        FiniteFloatSql.Columns(DeleteStatement.Open(inner.Process(queryExpression, parametersDecorator)), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource),
+                                        FiniteFloatSql.Columns(Statement.Known(DeleteStatement.Open(inner.Process(queryExpression, parametersDecorator))), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource),
                                         Dependencies.TypeMappingSource),
                                     parametersDecorator),
                                 Dependencies.SqlExpressionFactory,

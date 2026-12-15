@@ -3,6 +3,7 @@ Oracles: FiniteFloatOperandParityTests, SqlGuardGridTests
 Fails: AValueStoredThroughAConverter_IsTestedByItsStoreType: 42883: function abs(character varying) does not exist
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+index 26026031..688ca286 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 @@ -224,7 +224,7 @@ internal static class FiniteFloatSql
@@ -11,6 +12,6 @@ diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
          {
 -            case Kind.Text:  operand = sql.Convert(operand, plain.ClrType, plain); break;
 +            case Kind.Text:  break;
-             case Kind.Other: return operand;
- 
-             // A float computed with a constant, r."Small" + 0, is double precision in PostgreSQL, which computes
+             // Neither a number nor text: the test can't read it, and PostgreSQL's range operators take no coercion,
+             // so the query would fail on the server anyway (#881). Refused here by what was not recognized (#871).
+             case Kind.Other:

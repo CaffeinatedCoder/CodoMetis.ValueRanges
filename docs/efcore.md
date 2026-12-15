@@ -294,6 +294,16 @@ column:
   or `r.Days.Except(DateRange.CreateFinite(start, r.Last, true, true))` where `r.Last` is 9999-12-31:
   PostgreSQL stores it as `[10000-01-01,)`. End the range exclusively on the last day,
   `[2026-01-01,9999-12-31)`, or leave its end open, `[2026-01-01,)`. A query with such a range still runs.
+- **With the conversions on, a date range a statement computes can't end on the last day either.** A
+  date you pass is sent as `infinity` when it is the last day, so `[2026-01-01,9999-12-31]` is stored
+  as `[2026-01-01,infinity]` and loads. A date the statement computes, such as `r.Last.AddDays(1)`
+  where `r.Last` is 9999-12-30, is the real 9999-12-31, and PostgreSQL would store
+  `[2026-01-01,10000-01-01)`. `ExecuteUpdate` tests a `DateRange`, `LocalDateRange` or range set it
+  computes when it runs, also for a property inside a JSON column. If the range ends on that day or starts
+  after it, the statement fails (`PostgresException`, `22P02`), the message says the range would store
+  `[2026-01-01,10000-01-01)`, and the row stays as it was. Pass `DateOnly.MaxValue` as a value instead,
+  or leave the end open. A range that ends earlier, a range with an open end and a range that ends at
+  `infinity` are written as before.
 
 ## Indexing a range column, and preventing overlaps
 
@@ -558,7 +568,13 @@ Good to know:
   in `ExecuteUpdate` too. To compare such a value as memory does, write
   `g.Members.Contains(EF.Functions.Collate(g.Owner, "C"))`. A collation the column type declares,
   `HasColumnType("text COLLATE \"ci\"")`, counts as the column's, also for a property inside a JSON
-  column, which PostgreSQL reads under it.
+  column, which PostgreSQL reads under it. A text column whose type isn't one of PostgreSQL's own
+  text types, such as a domain over text, can carry a collation your model doesn't show, so comparing a
+  string set with it throws. To make it run, give the column a collation that compares bytes,
+  `UseCollation("C")` or `HasColumnType("ci_text COLLATE \"C\"")`, and apply the migration that
+  changes it, or write `EF.Functions.Collate(value, "C")`. For a property inside a JSON column only the
+  column type and `EF.Functions.Collate` work, because PostgreSQL reads the property as its column type
+  says. A PostgreSQL enum type runs once your model declares it, with `HasPostgresEnum` or `MapEnum`.
 - **A column of a table-valued function brings its arguments' collation.** When you compare a string
   set with a column of a function you map to an entity with `HasDbFunction`, the query throws if an
   argument's collation may not compare bytes, whatever the function returns. PostgreSQL gives the
@@ -1019,7 +1035,9 @@ Good to know:
   subquery computes, as in `limits.Any(v => r.Score.Contains(v))`, and for an element of your own
   wrapper type, as in a `Float64Set<Score>`. So does a `float` that a compiled query, `EF.Parameter` or `EF.Constant` hands to a
   `double` range or set, which the query converts in SQL. A `float` constant in such a value, as in
-  `r.Small + 0.1f`, is sent as `real`, so the database computes it as .NET does. The SQL holds the expression twice, so a volatile function in it
+  `r.Small + 0.1f` or `r.Small + EF.Constant(k)`, is sent as `real`, also when the value goes to a `double`
+  range or set, so the database computes `float` arithmetic in it as .NET does. A value you convert to
+  `decimal` or an integer on the way is computed as EF Core writes it. The SQL holds the expression twice, so a volatile function in it
   runs twice. In a `Where`, PostgreSQL may check another condition first. A row that condition already
   excludes doesn't fail the query.
 - **`ExecuteUpdate` stores finite values only.** A value you write into a float range, range set or
