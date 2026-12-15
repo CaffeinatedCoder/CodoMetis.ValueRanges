@@ -3,10 +3,10 @@ Oracles: RepeatedExecutionProbeTests
 Fails: every captured operand and list after its first execution, wherever the first value was NULL or empty and a later one is not, and the other way
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs
-index 4bd37669..9f660349 100644
+index 7cac468f..7cd7f6ad 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs
-@@ -95,8 +95,10 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
+@@ -97,8 +97,10 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
          // A root of any other kind is refused before the steps run, so none of them passes it unseen (#871).
          // A range or range set an ExecuteUpdate writes into a JSON document is printed as under the defaults, whatever the
          // session's DateStyle, TimeZone or extra_float_digits says (#938). It runs after the guards, which know to_jsonb(range).
@@ -18,16 +18,16 @@ index 4bd37669..9f660349 100644
                  MultirangeCount.Expand(
                      JsonRangeText.Rewrite(
                          ValueSetSqlGuard.Check(
-@@ -104,7 +106,7 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
+@@ -106,7 +108,7 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
                                  FiniteFloatSql.Setters(
                                      LastDateUpdateRefusal.Check(
                                          FloatLengthWidening.Retype(
--                                            FiniteFloatSql.Columns(Statement.Known(DeleteStatement.Open(inner.Process(queryExpression, parametersDecorator))), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource),
-+                                            FiniteFloatSql.Columns(Statement.Known(DeleteStatement.Open(inner.Process(query, parametersDecorator))), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource),
+-                                            FiniteFloatSql.Columns(SpanLength.Check(Statement.Known(DeleteStatement.Open(inner.Process(queryExpression, parametersDecorator))), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource),
++                                            FiniteFloatSql.Columns(SpanLength.Check(Statement.Known(DeleteStatement.Open(inner.Process(query, parametersDecorator))), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource),
                                              Dependencies.TypeMappingSource),
                                          parametersDecorator),
                                      Dependencies.SqlExpressionFactory,
-@@ -114,6 +116,6 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
+@@ -116,6 +118,6 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
                          Dependencies.TypeMappingSource),
                      Dependencies.SqlExpressionFactory),
                  Dependencies.SqlExpressionFactory,

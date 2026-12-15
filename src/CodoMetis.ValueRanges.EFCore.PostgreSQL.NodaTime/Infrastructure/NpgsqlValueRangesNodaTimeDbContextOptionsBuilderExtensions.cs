@@ -22,6 +22,23 @@ namespace Microsoft.EntityFrameworkCore;
 /// </summary>
 public static class NpgsqlValueRangesNodaTimeDbContextOptionsBuilderExtensions
 {
+    /// <summary>
+    /// How <see cref="Duration"/> computes its <c>Total*</c> members: the days, rounded down, times the unit's count per
+    /// day, plus the nanosecond of the day divided by the unit's nanoseconds, each in <see cref="double"/> (measured
+    /// against NodaTime over two million lengths, #967). A length's totals are computed so in SQL.
+    /// </summary>
+    private static readonly SpanTotals DurationTotals = new(
+        typeof(Duration),
+        [
+            new(nameof(Duration.TotalDays), SpanTotalKind.DaysAndNanoseconds, 1, NodaConstants.NanosecondsPerDay),
+            new(nameof(Duration.TotalHours), SpanTotalKind.DaysAndNanoseconds, NodaConstants.HoursPerDay, NodaConstants.NanosecondsPerHour),
+            new(nameof(Duration.TotalMinutes), SpanTotalKind.DaysAndNanoseconds, NodaConstants.MinutesPerDay, NodaConstants.NanosecondsPerMinute),
+            new(nameof(Duration.TotalSeconds), SpanTotalKind.DaysAndNanoseconds, NodaConstants.SecondsPerDay, NodaConstants.NanosecondsPerSecond),
+            new(nameof(Duration.TotalMilliseconds), SpanTotalKind.DaysAndNanoseconds, NodaConstants.MillisecondsPerDay, NodaConstants.NanosecondsPerMillisecond),
+            new(nameof(Duration.TotalTicks), SpanTotalKind.DaysAndNanoseconds, NodaConstants.TicksPerDay, NodaConstants.NanosecondsPerTick),
+            new(nameof(Duration.TotalNanoseconds), SpanTotalKind.DaysAndNanoseconds, NodaConstants.NanosecondsPerDay, 1)
+        ]);
+
     // Constructed once: definitions build their type mappings eagerly, and Register is an
     // idempotent no-op for already-known range CLR types on every later options build.
     private static readonly IRangeTypeDefinition[] Definitions =
@@ -55,7 +72,7 @@ public static class NpgsqlValueRangesNodaTimeDbContextOptionsBuilderExtensions
             new RangeTypeDefinition<InstantRange, Instant, InstantRangeSet>(
                 "tstzrange", "tstzmultirange", "timestamp with time zone",
                 storeValue: NodaStoreTemporal.Truncate, infinityText: NodaStoreTemporal.InfinityText,
-                elapsedLength: new ElapsedLength(typeof(Duration), FirstMeasured: null),
+                elapsedLength: new ElapsedLength(typeof(Duration), FirstMeasured: null, Totals: DurationTotals),
                 // Split steps by a Duration, bound as its nanoseconds: exact, as a TimeSpan's ticks are not (#652).
                 splitStep: new SplitStep(
                     new ValueConverter<Duration, decimal>(

@@ -70,7 +70,7 @@ internal static class RangeTypeRegistry
                 "tsrange", "tsmultirange", "timestamp without time zone",
                 value => DateTime.SpecifyKind(value, DateTimeKind.Unspecified),
                 StoreTemporal.Truncate, StoreTemporal.InfinityText,
-                elapsedLength: new ElapsedLength(typeof(TimeSpan), new DateTime(1, 1, 1, 0, 0, 0, 0, 1)),
+                elapsedLength: new ElapsedLength(typeof(TimeSpan), new DateTime(1, 1, 1, 0, 0, 0, 0, 1), Totals: SpanTotals.TimeSpan),
                 splitStep: SplitStep.Ticks(firstValueInDatabase: true)),
 
             // PostgreSQL `timestamptz` stores an instant: Npgsql requires offset zero, so bounds
@@ -79,7 +79,7 @@ internal static class RangeTypeRegistry
                 "tstzrange", "tstzmultirange", "timestamp with time zone",
                 value => value.ToUniversalTime(),
                 StoreTemporal.Truncate, StoreTemporal.InfinityText,
-                elapsedLength: new ElapsedLength(typeof(TimeSpan), new DateTimeOffset(1, 1, 1, 0, 0, 0, 0, 1, TimeSpan.Zero)),
+                elapsedLength: new ElapsedLength(typeof(TimeSpan), new DateTimeOffset(1, 1, 1, 0, 0, 0, 0, 1, TimeSpan.Zero), Totals: SpanTotals.TimeSpan),
                 splitStep: SplitStep.Ticks(firstValueInDatabase: true)),
 
             // `timerange` is not built into PostgreSQL: the database needs

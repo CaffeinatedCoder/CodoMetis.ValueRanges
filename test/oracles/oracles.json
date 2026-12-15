@@ -600,6 +600,15 @@
     ]
   },
   {
+    "class": "LengthArithmeticParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "memory over the loaded rows, for arithmetic over Length on TimeRange, DateTimeRange, DateTimeOffsetRange and InstantRange (Total* members, components, a span added, subtracted or negated) and, against the same arithmetic over a column holding memory's value, over Length on DateRange, LocalDateRange and YearMonthRange and a Total* number, over 17 lengths by 23 factors in double, float, int, long and decimal columns, in a projection, a filter and an ExecuteUpdate setter, with and without the NodaTime package; and that every form multiplying or dividing a span length, in either order, by a constant, a column, an expression or another span, through a CASE, a COALESCE or a sum, does not run",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
     "class": "TimestampLengthInfinityDisabledTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTests",
     "kind": "differential",

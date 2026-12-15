@@ -313,5 +313,19 @@
     "arm": "_ => null",
     "verdict": "descends",
     "reason": "Any other value is not a property copied as it is stored, so the null refusal does not apply to it; JsonSetter then walks into it, and a to_jsonb of a set, range or range set inside it is refused or tested there (#787, #939)."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SpanLength.cs",
+    "member": "SpanLength.LengthFinder.Visit",
+    "arm": "if (Found is not null || node is not SqlExpression sql || !IsSpan(sql.Type)) return node;",
+    "verdict": "decided",
+    "reason": "A length is rejected where it is scaled as a span (#967). Past a node that is not a span, a predicate or a number such as TotalSeconds, the value is a bool or a number, not a length: the guide's 'TotalHours and the other Total* members of a length run in the database as they do in memory' covers the number, and arithmetic on it is PostgreSQL's as for any number, which LengthArithmeticParityTests judges against a column holding memory's value. Found stops a search that has its answer."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SpanLength.cs",
+    "member": "SpanLength.LengthFinder.Follow",
+    "arm": "default: new TableWalker(this).Visit(table); break;",
+    "verdict": "descends",
+    "reason": "A row source with no arm of its own (a function's table, a VALUES from a parameter, raw SQL, a kind nobody has listed) is searched whole by TableWalker, so a length anywhere in it is found; the listed arms are a subquery's projection, both arms of a set operation, a VALUES row by position (seed span-length-not-followed-into-values) and a mapped table, which holds what is stored."
   }
 ]
