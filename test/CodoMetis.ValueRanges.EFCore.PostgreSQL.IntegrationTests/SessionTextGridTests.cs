@@ -465,7 +465,9 @@ public sealed class SessionTextGridTests
     {
         for (var inner = error; inner is not null; inner = inner.InnerException)
             if (inner is PostgresException { SqlState: PostgresErrorCodes.InvalidTextRepresentation } postgres
-             && postgres.MessageText.Contains("extra_float_digits", StringComparison.Ordinal)) return true;
+             && postgres.MessageText.Contains("extra_float_digits", StringComparison.Ordinal)
+             // The type is spelled as C# spells it: a range set is RangeSet<Float64Range, Double> on this line, never RangeSet`2.
+             && !postgres.MessageText.Contains('`')) return true;
         return false;
     }
 

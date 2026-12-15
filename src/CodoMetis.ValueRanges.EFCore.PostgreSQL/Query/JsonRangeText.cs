@@ -87,7 +87,7 @@ internal static class JsonRangeText
                 // statement is refused until it is measured and given an arm here (#871's rule, #938).
                 var other => throw new InvalidOperationException(string.Create(
                     CultureInfo.InvariantCulture,
-                    $"ExecuteUpdate writes a {value.Type.Name} into a JSON document, a range over '{other}', which CodoMetis.ValueRanges does not know how PostgreSQL prints under every session setting. Write it with SaveChanges."))
+                    $"ExecuteUpdate writes a {LastDateUpdateRefusal.Spelled(value.Type)} into a JSON document, a range over '{other}', which CodoMetis.ValueRanges does not know how PostgreSQL prints under every session setting. Write it with SaveChanges."))
             };
         }
 
@@ -113,7 +113,7 @@ internal static class JsonRangeText
             var alias = Alias();
             var x     = new ColumnExpression("x", alias, value.Type, value.TypeMapping, nullable: true);
             // The array's store type is the value's own, so the generator can write ARRAY[value]::daterange[].
-            var store = value.TypeMapping?.StoreType ?? throw new InvalidOperationException($"No store type for the {value.Type.Name} an ExecuteUpdate writes into a JSON document.");
+            var store = value.TypeMapping?.StoreType ?? throw new InvalidOperationException($"No store type for the {LastDateUpdateRefusal.Spelled(value.Type)} an ExecuteUpdate writes into a JSON document.");
             var array = new PgNewArrayExpression([value], value.Type.MakeArrayType(), new StringTypeMapping(store + "[]", null));
             var select = new SelectExpression(
                 alias: null,
@@ -254,7 +254,7 @@ internal static class JsonRangeText
                 changed = Changed(value, definition);
             }
 
-            var name    = isSet ? definition.RangeSetClrType.Name : definition.RangeClrType.Name;
+            var name    = LastDateUpdateRefusal.Spelled(isSet ? definition.RangeSetClrType : definition.RangeClrType); // RangeSet<Float64Range, Double>, not RangeSet`2, on this line
             var message = Text(
                 $"{name} has a bound that PostgreSQL prints as another number while extra_float_digits is below 1, and ExecuteUpdate "
               + "would store that text in the JSON document. Set extra_float_digits to 1 or more, or write the value with SaveChanges; "
