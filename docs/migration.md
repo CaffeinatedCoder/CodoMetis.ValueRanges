@@ -2388,6 +2388,11 @@ ending on 9999-12-30, `UpperBound()!.Value.AddDays(n)` with `n = 2`:
 `DateTimeRange` behaves the same (`AddHours(3)` from 22:00 on the last day), with the conversions on and
 off.
 
+Where memory throws, the database gives the first or last value, with a constant or a parameter. It
+doesn't fail the query instead, because PostgreSQL does not promise the order in which it evaluates
+conditions: a failing step could fail on rows that memory never evaluates, such as rows another
+condition of the same query rules out.
+
 A part of a bound of a `DateTimeRange` or a `DateTimeOffsetRange` threw `UnreachableException` on 10.x
 at every value; now it runs. The SQL of such a query reads the part through a `CASE` on the extremes,
 so an index on the expression 10.x wrote, such as
