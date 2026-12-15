@@ -1,0 +1,18 @@
+Seed: the copy of one JSON property is tested by the property's CLR type, so a date range a value converter stores as text holding five digits in a row is cast to daterange and refused with malformed range literal, with the conversions on and off
+Oracles: LastDateRefusalTests, LastDateComputedInSqlTests
+Fails: ExecuteUpdate_ThatCopiesOnePropertyAConverterStoresAsText_Runs_AndCopiesItsTextAsItIs: 22P02 malformed range literal; ExecuteUpdate_ThatCopiesAJsonPropertyAConverterStoresAsText_Runs_AndCopiesItsTextAsItIs: 22P02 malformed range literal
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+index a2114ae8..32867863 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+@@ -247,8 +247,7 @@ internal static class LastDateUpdateRefusal
+     private static SqlExpression? Copied(JsonScalarExpression element)
+     {
+         if (element.TypeMapping?.StoreType is not ("jsonb" or "json")
+-         || !RangeTypeRegistry.TryGetByClrType(element.Type, out var definition, out var isSet)
+-         || JsonDocumentCopy.PropertyAt(element) is { } property && JsonDocumentCopy.WrittenAs(property) is null)
++         || !RangeTypeRegistry.TryGetByClrType(element.Type, out var definition, out var isSet))
+             return null;
+ 
+         var mapping = isSet ? definition.RangeSetTypeMapping : definition.RangeTypeMapping;
