@@ -2371,22 +2371,21 @@ last values of `DateTime`, `DateTimeOffset`, `LocalDate`, `LocalDateTime` and `I
 | `Where(r => r.Stay.UpperBound()!.Value.DayNumber > 0)` | matches | throws `PostgresException` (`22008`) |
 
 Now the query answers as memory does. A step past the first or last value, which throws in memory,
-gives that value, and a step after it goes on from there: `UpperBound()!.Value.AddDays(n)` with `n = 1`
-on a range ending on `DateOnly.MaxValue` is `DateOnly.MaxValue`, where 10.x gave it as well, and its
-`Day` is 31, where 10.x matched nothing.
-
-The same rule holds for a step from an ordinary date that goes past the last or first value. On a range
-ending on 9999-12-30, `UpperBound()!.Value.AddDays(n)` with `n = 2`:
+fails the query (`PostgresException`, `22007`, "… is past the last date DateOnly holds"), from a bound on
+the extreme and from an ordinary date alike:
 
 | Query | Memory | 10.x | Now |
 |---|---|---|---|
-| `Select(r => r.Stay.UpperBound()!.Value.AddDays(n))` | throws `ArgumentOutOfRangeException` | throws reading 10000-01-01 | 9999-12-31 |
-| `Where(r => r.Stay.UpperBound()!.Value.AddDays(n) == DateOnly.MaxValue)` | throws | no match | matches |
-| `Where(r => r.Stay.UpperBound()!.Value.AddDays(n).Year == 10000)` | throws | matches | no match |
-| `Select(r => r.Stay.UpperBound()!.Value.AddDays(n).AddDays(-n))` | throws | 9999-12-30 | 9999-12-29 |
+| `Select(r => r.Stay.UpperBound()!.Value.AddDays(1))`, range ending on `DateOnly.MaxValue` | throws `ArgumentOutOfRangeException` | `DateOnly.MaxValue` | throws `PostgresException` (`22007`) |
+| `Where(r => r.Stay.UpperBound()!.Value.AddDays(1).Day == 31)`, the same range | throws | no match | throws `PostgresException` (`22007`) |
+| `Select(r => r.Stay.UpperBound()!.Value.AddDays(n))`, `n = 2`, range ending on 9999-12-30 | throws `ArgumentOutOfRangeException` | throws reading 10000-01-01 | throws `PostgresException` (`22007`) |
+| `Where(r => r.Stay.UpperBound()!.Value.AddDays(n) == DateOnly.MaxValue)`, the same range | throws | no match | throws `PostgresException` (`22007`) |
+| `Where(r => r.Stay.UpperBound()!.Value.AddDays(n).Year == 10000)`, the same range | throws | matches | throws `PostgresException` (`22007`) |
+| `Select(r => r.Stay.UpperBound()!.Value.AddDays(-1))`, range ending on `DateOnly.MaxValue` | 9999-12-30 | `DateOnly.MaxValue` | 9999-12-30 |
 
-`DateTimeRange` behaves the same (`AddHours(3)` from 22:00 on the last day), with the conversions on and
-off.
+`DateTimeRange` and `DateTimeOffsetRange` behave the same (`AddHours(3)` from 22:00 on the last day),
+with the conversions on and off. Where another condition rules a row out, the database may still
+evaluate the step for it: [What runs where](efcore.md#what-runs-where) lists the forms.
 
 A part of a bound of a `DateTimeRange` or a `DateTimeOffsetRange` threw `UnreachableException` on 10.x
 at every value; now it runs. The SQL of such a query reads the part through a `CASE` on the extremes,
@@ -2399,8 +2398,8 @@ Build the index on the expression `ToQueryString()` prints now; PostgreSQL uses 
 - **With `Npgsql.DisableDateTimeInfinityConversions` set, a part of a bound at the extremes answers as
   before, but the SQL of arithmetic changes.** No value is an infinity there, and a part alone, such as
   `Month`, is written as before. Arithmetic with a date or time result, such as `AddDays(n)` of a bound,
-  `Clamp` or a set's element, is now held within the first and last values, so its SQL changes and an
-  index on it has to be built again. A step past the first or last value gives that value, where it
+  `Clamp` or a set's element, is now checked against the first and last values, so its SQL changes and
+  an index on it has to be built again. A step past the first or last value fails the query, where it
   read past it: a final `Select` failed to load the row, `== DateOnly.MaxValue` matched nothing, and
   `.Year == 10000` matched. A part of a `DateTimeRange`, a `DateTimeOffsetRange` or a bare `DateRange`
   lower bound, and of a `DateTimeSet` element, that threw or did not translate at every value now runs.

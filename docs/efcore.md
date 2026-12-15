@@ -1258,14 +1258,32 @@ Good to know:
   `UpperBound()` or `Clamp` of a range, from a bound of a range set, or from an element of a set or of
   `Values()`, the plugin answers it as memory does: `r.Stay.UpperBound()!.Value.Month` of a range ending
   on `DateOnly.MaxValue` is 12. A plain date column is Npgsql's, and still reads nothing from an
-  infinity. A step past the first or last value, such as `DateOnly.MaxValue.AddDays(1)`, which throws
-  in memory, gives that value in the database, and a step after it goes on from there:
-  `AddDays(n).Day` is 31 for any `n` past the end. The same holds with
-  `Npgsql.DisableDateTimeInfinityConversions` set. A time finer than a microsecond, such as the
-  `TimeOfDay` of `DateTime.MaxValue`, is read to the microsecond, as every stored time is. The rewritten
-  part costs time on a scan: over 200,000 date ranges on PostgreSQL 16, `UpperBound()!.Value.Month == 12`
-  took 21 ms where it took 15 ms before, and `UpperBound()!.Value.AddDays(n) > day` 30 ms where it took
-  10 ms.
+  infinity. A time finer than a microsecond, such as the `TimeOfDay` of `DateTime.MaxValue`, is read to
+  the microsecond, as every stored time is.
+- **A step past the first or last date fails the query, as it throws in memory.** On `DateOnly`,
+  `DateTime` and `DateTimeOffset` read from a range or a set as above, `AddDays`, `AddHours`,
+  `AddMonths` and the other steps that throw `ArgumentOutOfRangeException` in memory make the database
+  raise `PostgresException` with `SqlState` `22007` and a message such as
+  `invalid input syntax for type date: "9999-12-30 + 2 is past the last date DateOnly holds"` (or
+  `"… is before the first date …"`). That holds from an ordinary date and from `DateOnly.MaxValue`
+  itself, with a constant or a parameter, with `Npgsql.DisableDateTimeInfinityConversions` set or not.
+  A chain fails at the step that leaves the range of dates, and a step that stays inside it answers:
+  `DateOnly.MaxValue.AddDays(-1)` is 9999-12-30. PostgreSQL does not promise the order in which it
+  evaluates conditions, so where memory skips the step for a row another condition rules out, the
+  database may not:
+  - The plugin guards a step that shares `&&` or `||` with the condition, in a `Where`, a join's
+    condition or a subquery's: `r.Note < k && r.Stay.UpperBound()!.Value.AddDays(n) > x` never fails on
+    a row `r.Note < k` rules out. So do `? :`, a final `Select` and an `OrderBy`, which run only for the
+    rows that reach them.
+  - Measured on PostgreSQL 16 and 18, two forms differ. A step in a `Where` of its own on the other side
+    of a join, `rows.Where(a => a.Note < k).Join(rows, …).Where(b => step(b) > x)`, failed on a row the
+    join leaves out on PostgreSQL 16, and not on 18. A step written before the condition, `step > x &&
+    r.Note < k`, throws in memory and answers in the database, which tests the cheaper condition first.
+    Two `Where` calls in a row on one table answered as memory does, but nothing guards them.
+- **The rewritten part costs time on a scan.** Over 200,000 date ranges on PostgreSQL 16,
+  `UpperBound()!.Value.Month == 12` took 22 ms where it took 16 ms before, and
+  `UpperBound()!.Value.AddDays(n) > day` 69 ms where it took 11 ms. The larger expression passes
+  PostgreSQL's `jit_above_cost`, so the query is compiled on the way; with `jit = off` it took 31 ms.
 - **A question about a range's pieces runs in the database.** Write
   `b.Opening.Split(TimeSpan.FromMinutes(30)).Count(slot => slot.Overlaps(lunch))`, `Split(7).Any(…)` or
   `Split(1m).All(…)` on a range column and PostgreSQL cuts the range with `generate_series`. Each piece

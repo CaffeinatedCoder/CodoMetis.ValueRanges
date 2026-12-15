@@ -1,0 +1,18 @@
+Seed: a step that fails past the domain is not guarded by the condition beside it in && or ||, so PostgreSQL may evaluate it for a row that condition excludes
+Oracles: DatePartFailureHazardTests
+Fails: on PostgreSQL 16, Join on a.Note < k && step(b) > x and r.Note < k && rows.Any(o => o.Id == r.Id && step(o) > x) fail the statement (22007) on a row memory never evaluates
+History: #940, measured for PR #996
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartRewriter.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartRewriter.cs
+index 8280d6bc..4603a0c4 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartRewriter.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartRewriter.cs
+@@ -129,7 +129,7 @@ internal sealed class StoredInfinityPartRewriter : ExpressionVisitor
+         var guarded = logical.NodeType == ExpressionType.AndAlso
+                           ? Expression.Condition(logical.Left, logical.Right, Expression.Constant(false))
+                           : Expression.Condition(logical.Left, Expression.Constant(false), logical.Right);
+-        return logical.Update(logical.Left, null, guarded);
++        return guarded is null ? logical : visited;
+     }
+ 
+     /// <summary>Whether <paramref name="expression"/> holds a step that fails past the domain, outside any lambda of its own.</summary>

@@ -1,17 +1,17 @@
-Seed: a temporal value a part computes is not read as the extreme it lands on or passes
+Seed: a temporal value a part computes is not checked, so it neither reads as the extreme it lands on nor fails past it
 Oracles: DatePartExtremeParityTests, DatePartExtremeInfinityDisabledTests
-Fails: UpperBound()!.Value.AddDays(-1) of [0001-01-01,0001-01-02] is the finite 0001-01-01, unequal to DateOnly.MinValue sent as -infinity; AddDays(2) from 9999-12-30 reads 10000-01-01
+Fails: UpperBound()!.Value.AddDays(-1) of [0001-01-01,0001-01-02] is the finite 0001-01-01, unequal to DateOnly.MinValue sent as -infinity; AddDays(2) from 9999-12-30 reads 10000-01-01 where memory throws
 History: #940
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
-index e629f44a..b84f2e76 100644
+index f85cadce..50159616 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
 @@ -77,7 +77,7 @@ internal sealed class StoredInfinityPartTranslator(ISqlExpressionFactory sqlExpr
  
          if (generic == StoredInfinityPartRewriter.AsStoredMethod
-          && arguments is [var stored, SqlConstantExpression { Value: bool fromMax }, SqlConstantExpression { Value: bool fromMin }])
--            return AsStored(stored, type, fromMax, fromMin);
+          && arguments is [var stored, SqlConstantExpression { Value: bool fromMax }, SqlConstantExpression { Value: bool fromMin }, var storedPlace])
+-            return Checked(stored, type, storedPlace, final: true, fromMax, fromMin);
 +            return stored;
  
          throw MissingArm.For(method);
