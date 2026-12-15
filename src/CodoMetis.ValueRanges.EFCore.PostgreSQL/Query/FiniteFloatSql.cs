@@ -233,9 +233,12 @@ internal static class FiniteFloatSql
             // @> double precision does not exist (#884). Cast, so both branches of the CASE are real. The mapping is
             // named float4: the SQL generator drops a cast to the store type the operand's mapping names already, and
             // the operand's says real, which is what EF Core believes and PostgreSQL does not compute.
-            case Kind.Number when plain.ClrType == typeof(float):
+            // A float computed inside a double operand is typed the same way before it widens (#927).
+            case Kind.Number:
                 var float4 = typeMappingSource.FindMapping(typeof(float), "float4")!;
-                operand = new SqlUnaryExpression(ExpressionType.Convert, new RealConstants(float4).Visit(operand) as SqlExpression ?? operand, plain.ClrType, float4); break;
+                operand = new RealConstants(float4).Visit(operand) as SqlExpression ?? operand;
+                if (plain.ClrType == typeof(float)) operand = new SqlUnaryExpression(ExpressionType.Convert, operand, plain.ClrType, float4);
+                break;
         }
 
         return sql.Case(
@@ -249,14 +252,28 @@ internal static class FiniteFloatSql
     /// precision</c> and rounded once to <c>real</c>, where .NET adds in <c>float</c>: one ulp apart for some values,
     /// and a bound at the value memory computes answered the other way (#894). Typed, PostgreSQL computes <c>real +
     /// real</c> in <c>float4</c>, as .NET does. The mapping is named <c>float4</c> so the cast is written (see
-    /// <see cref="Tested"/>).
+    /// <see cref="Tested"/>). So is a <c>float</c> parameter EF Core inlines after translation, <c>EF.Constant(k)</c>,
+    /// and a <c>float</c> a <c>double</c> operand computes before it widens, <c>(double)(r.Small + 0.1f)</c> (#927).
+    /// Nothing below a conversion to a type that is not a float is typed, <c>(decimal)(EF.Constant(k) + r.Small)</c>:
+    /// there the value is EF Core's, which writes the constant as its shortest round-trip text, and <c>real</c> to
+    /// <c>numeric</c> keeps six digits of it.
     /// </summary>
     private sealed class RealConstants(RelationalTypeMapping float4) : ExpressionVisitor
     {
         protected override Expression VisitExtension(Expression node)
-            => node is SqlConstantExpression { Value: float } constant
-                ? new SqlUnaryExpression(ExpressionType.Convert, constant, typeof(float), float4)
-                : base.VisitExtension(node);
+            => node switch
+            {
+                SqlUnaryExpression { OperatorType: ExpressionType.Convert } when !FloatType(node.Type) => node,
+                _ when IsFloat(node) => new SqlUnaryExpression(ExpressionType.Convert, (SqlExpression)node, typeof(float), float4),
+                _                    => base.VisitExtension(node)
+            };
+
+        private static bool IsFloat(Expression node)
+            => node is SqlConstantExpression { Value: float }
+                    or SqlParameterExpression { TranslationMode: Microsoft.EntityFrameworkCore.ParameterTranslationMode.Constant }
+            && (Nullable.GetUnderlyingType(node.Type) ?? node.Type) == typeof(float);
+
+        private static bool FloatType(Type type) => (Nullable.GetUnderlyingType(type) ?? type) is var t && (t == typeof(float) || t == typeof(double));
     }
 
     private enum Kind { Number, Text, Other }

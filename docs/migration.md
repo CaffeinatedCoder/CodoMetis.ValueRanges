@@ -1282,6 +1282,18 @@ Now the constant is typed `real` (`CAST(0.1 AS float4)`), and PostgreSQL compute
 | `Where(r => r.Lights.Contains(r.Small + 0.1f))` | no row | the row, as memory answers |
 | `Where(r => r.Ratio.Contains(r.Small + 0.1f))`, on a `Float32Range` | fails with `42883` | answers as memory does |
 
+The same goes for two more forms. 10.7.0 sent a constant you write with `EF.Constant` bare, so the
+database computed `r.Small + EF.Constant(k)` in `double precision` for any float range, range set or
+set, one ulp away for some values. And it computed a `float` value you hand to a `Float64Range`,
+`RangeSet<Float64Range, double>` or `Float64Set` in `double precision`, where .NET computes it in `float` and then
+widens it to `double`, which gives another `double` for almost every value. 10.8.0 sends both as `real`.
+A value you convert to `decimal` or an integer on the way is computed as before, as EF Core writes it:
+
+| Query | Before | Now |
+|---|---|---|
+| `Where(r => r.Score.Contains(r.Small + 0.011305857f))`, with `Small = 0.079958126f` and `Score = [0.09126397967338562, 0.09126397967338562]` | no row | the row, as memory answers |
+| `Where(r => r.Ratio.Contains(r.Small + EF.Constant(k)))`, with `Small = 0.09224757f`, `k = 0.011305857f` and `Ratio = [0.10355343, 0.10355343]` | no row | the row, as memory answers |
+
 A parameter in the same place, `r.Small + offset`, was already sent as `real`.
 
 ### Check a float of the other type in a float query
