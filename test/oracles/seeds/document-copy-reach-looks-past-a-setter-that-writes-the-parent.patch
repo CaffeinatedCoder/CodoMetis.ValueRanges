@@ -1,0 +1,17 @@
+Seed: the reach test looks past an earlier setter of the chain that writes the parent itself, so where the target lacks the parent and that setter creates it, the part below lands untested and a NaN or a range past the last day is written into a row that no longer loads (#1002)
+Oracles: FiniteFloatOperandParityTests, LastDateRefusalTests
+Fails: ExecuteUpdate_ThatCopiesADocumentOrPart_IsRefusedExactlyWhereTheWriteReachesTheRow (both classes): Maybe.Inner = other.Doc.Inner, then Maybe.Inner.Deep = other.Maybe.Inner.Deep, row 3's Maybe without the parent: ran where the row would not load
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
+index 811bce42..0e80fb83 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
+@@ -231,7 +231,7 @@ internal static class JsonDocumentCopy
+         while (built is SqlFunctionExpression { Name: "jsonb_set" or "jsonb_set_lax", Arguments: [var below, SqlConstantExpression { Value: IEnumerable<PathSegment> segments }, var value, ..] } layer
+             && segments.Select(segment => segment.PropertyName).ToList() is var path
+             && path.All(key => key is not null)
+-            && !(path.Count <= parentKeys.Count && path.SequenceEqual(parentKeys.Take(path.Count))))
++            && true)
+         {
+             if (layer.Name == "jsonb_set") written.Add(value);
+             built = below;

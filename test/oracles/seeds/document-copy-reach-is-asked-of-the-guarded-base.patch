@@ -1,0 +1,41 @@
+Seed: the reach test is asked of the base as the guard that ran first left it and the next guard tests the copy, so the first guard's subqueries run once more for every part above in a chain: 60 jsonb_path_query calls for three chained part setters where 24 are written without the reach test, and 2.8 times the time (#1002)
+Oracles: JsonPartReachSqlTests
+Fails: ThreeChainedPartSetters_WriteEveryGuardSubqueryAsOftenAsWithoutTheReachTest: more jsonb_path_query calls than 24, and a reach test over a tested chain
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+index 22123c2e..905f5ceb 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+@@ -330,7 +330,6 @@ internal static class FiniteFloatSql
+         protected override Expression VisitExtension(Expression node)
+             => node switch
+             {
+-                SqlBinaryExpression reach when JsonDocumentCopy.IsReach(reach) => reach,
+                 SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var value] } function
+                     when Written(value, sql, typeMappingSource) is var tested && !ReferenceEquals(tested, value)
+                     => function.Update(function.Instance, [tested]),
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
+index 811bce42..9c790ed6 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
+@@ -226,7 +226,7 @@ internal static class JsonDocumentCopy
+         // whose value is NULL makes the whole document NULL, so its value must not be; jsonb_set_lax never does. A
+         // setter that writes the parent or above it, or through an array index, decides the parent, and stays.
+         var parentKeys = keys.Take(keys.Count - 1).ToList();
+-        var built      = AsBuilt(into);
++        var built      = into;
+         var written    = new List<SqlExpression>();
+         while (built is SqlFunctionExpression { Name: "jsonb_set" or "jsonb_set_lax", Arguments: [var below, SqlConstantExpression { Value: IEnumerable<PathSegment> segments }, var value, ..] } layer
+             && segments.Select(segment => segment.PropertyName).ToList() is var path
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+index f9113ec7..3c8c6e30 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+@@ -185,7 +185,6 @@ internal static class LastDateUpdateRefusal
+         protected override Expression VisitExtension(Expression node)
+             => node switch
+             {
+-                SqlBinaryExpression reach when JsonDocumentCopy.IsReach(reach) => reach,
+                 SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var range] } function when Tested(range) is var tested && !ReferenceEquals(tested, range)
+                     => function.Update(function.Instance, [tested]),
+                 JsonScalarExpression element when Copied(element) is { } tested => tested,

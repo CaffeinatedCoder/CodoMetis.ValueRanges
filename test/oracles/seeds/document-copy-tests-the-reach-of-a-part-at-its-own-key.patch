@@ -3,19 +3,19 @@ Oracles: FiniteFloatOperandParityTests, LastDateRefusalTests
 Fails: ExecuteUpdate_ThatCopiesADocumentOrPart_IsRefusedExactlyWhereTheWriteReachesTheRow (both classes): the statement ran where the row would not load
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
-index e0701e6f..fa8d2966 100644
+index 811bce42..0e92d845 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
-@@ -203,10 +203,10 @@ internal static class JsonDocumentCopy
-         if (into is null || keys.Count == 0 || keys.Any(key => int.TryParse(key, out _))) return tested;
+@@ -238,10 +238,10 @@ internal static class JsonDocumentCopy
+         }
  
-         var parent = into.TypeMapping?.StoreType == "json" ? new SqlUnaryExpression(ExpressionType.Convert, into, typeof(string), Jsonb) : into;
+         var parent = built.TypeMapping?.StoreType == "json" ? new SqlUnaryExpression(ExpressionType.Convert, built, typeof(string), Jsonb) : built;
 -        if (keys.Count > 1)
 +        if (keys.Count > 0)
              parent = new SqlFunctionExpression(
                  "jsonb_extract_path",
--                [parent, new SqlFragmentExpression($"VARIADIC {Literal("{" + string.Join(",", keys.Take(keys.Count - 1).Select(Element)) + "}")}::text[]", typeof(string), null)],
-+                [parent, new SqlFragmentExpression($"VARIADIC {Literal("{" + string.Join(",", keys.Select(Element)) + "}")}::text[]", typeof(string), null)],
+-                [parent, new SqlFragmentExpression($"VARIADIC ARRAY[{string.Join(",", keys.Take(keys.Count - 1).Select(Literal))}]::text[]", typeof(string), null)],
++                [parent, new SqlFragmentExpression($"VARIADIC ARRAY[{string.Join(",", keys.Select(Literal))}]::text[]", typeof(string), null)],
                  nullable: true, argumentsPropagateNullability: [true, false], typeof(string), Jsonb);
-         return new CaseExpression(
-             new SqlFunctionExpression("jsonb_typeof", [parent], nullable: true, argumentsPropagateNullability: [true], typeof(string), Text),
+         // Never NULL, so the AND stops at it wherever the part cannot land, a NULL base included.
+         var type = new SqlFunctionExpression("jsonb_typeof", [parent], nullable: true, argumentsPropagateNullability: [true], typeof(string), Text);

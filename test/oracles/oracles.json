@@ -844,5 +844,11 @@
     "needs": [
       "docker"
     ]
+  },
+  {
+    "class": "JsonPartReachSqlTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests",
+    "kind": "claim",
+    "against": "the SQL of the reach test a JSON part copy is asked under (#1002), without a database: three chained part setters under the float and the date guard write exactly as many jsonb_path_query calls as without the reach test (24, measured on origin/main) and no reach test over a tested chain; a parent whose JSON name needs quoting is named as Npgsql names it in its own path"
   }
 ]
