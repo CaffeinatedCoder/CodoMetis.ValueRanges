@@ -3,7 +3,7 @@ Oracles: LastDateRefusalTests
 Fails: ExecuteUpdate_ThatCopiesAWholeJsonDocument_RefusesOnePastTheLastDay_AndCopiesOneThatLoads: Day = [2026-01-01,10000-01-01): ran
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-index 9c1ec3a5..27b5f59c 100644
+index f5527dd9..0361a3a5 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 @@ -78,7 +78,7 @@ internal static class LastDateUpdateRefusal

@@ -3,12 +3,12 @@ Oracles: LastDateComputedInSqlTests, SqlGuardGridLastDayTests
 Fails: ValuesSentAsInfinity_AndCopiesOfThem_AreWrittenAsBefore_AndLoad: 22P02 for [infinity,)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-index 9c1ec3a5..7c35cb9d 100644
+index f5527dd9..fddc2e26 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 @@ -305,7 +305,7 @@ internal static class LastDateUpdateRefusal
      {
-         if (held.Shape == DateRangeShape.Array) return AnyElement(value, held, inDocument, ofMonths);
+         if (held.Shape is DateRangeShape.Array or DateRangeShape.MultirangeArray) return AnyElement(value, held, inDocument, ofMonths);
  
 -        var infinities = inDocument || StoreTemporal.InfinityConversions;
 +        var infinities = false;

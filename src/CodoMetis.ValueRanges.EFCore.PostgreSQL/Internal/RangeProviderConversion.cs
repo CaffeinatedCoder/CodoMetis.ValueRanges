@@ -165,7 +165,8 @@ internal enum DateRangeShape
 {
     Range,
     Multirange,
-    Array
+    Array,
+    MultirangeArray
 }
 
 /// <summary>
@@ -176,7 +177,7 @@ internal readonly record struct HeldDateRanges(Type Element, DateRangeShape Shap
 {
     /// <summary>
     /// What <paramref name="mapping"/> writes for a value of <paramref name="clrType"/>; <see langword="null"/> where that
-    /// is not a date range, a list of them in a multirange or an array of them. A value without a mapping is taken for
+    /// is not a date range, a list of them in a multirange, or an array of either. A value without a mapping is taken for
     /// its own type.
     /// </summary>
     /// <remarks>
@@ -194,9 +195,15 @@ internal readonly record struct HeldDateRanges(Type Element, DateRangeShape Shap
         var found = RangeTypeRegistry.TryGetByClrType(held, out var definition, out var isSet)
                         ? new HeldDateRanges(definition.ElementClrType, isSet ? DateRangeShape.Multirange : DateRangeShape.Range)
                   : Element(held) is { } single ? new HeldDateRanges(single, DateRangeShape.Range)
-                  : Listed(held) is { } listed
+                  : Item(held) is not { } item ? (HeldDateRanges?)null
+                  : RangeTypeRegistry.TryGetByClrType(item, out var items, out var ofSets)
+                        ? new HeldDateRanges(items.ElementClrType, ofSets ? DateRangeShape.MultirangeArray : DateRangeShape.Array)
+                  : Element(item) is { } listed
                         ? new HeldDateRanges(listed, mapping is NpgsqlMultirangeTypeMapping or INpgsqlRangeTypeMapping ? DateRangeShape.Multirange : DateRangeShape.Array)
-                        : (HeldDateRanges?)null;
+                  // A range set is written as a list of Npgsql's ranges, so an array of them is a list of lists.
+                  : Item(item) is { } nested && Element(nested) is { } inSets
+                        ? new HeldDateRanges(inSets, DateRangeShape.MultirangeArray)
+                        : null;
 
         return found is { } ranges && LastDateRefusal.TestedInSql(ranges.Element) && (ranges.Element != typeof(DateTime) || Subtype(mapping) == "date")
                    ? ranges
@@ -205,24 +212,20 @@ internal readonly record struct HeldDateRanges(Type Element, DateRangeShape Shap
         static Type? Element(Type type)
             => type.IsGenericType && type.GetGenericTypeDefinition() == typeof(NpgsqlRange<>) ? type.GetGenericArguments()[0] : null;
 
-        static Type? Listed(Type type)
-        {
-            var item = type.IsArray ? type.GetElementType()
-                     : type.GetInterfaces().Append(type).FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEnumerable<>))?.GetGenericArguments()[0];
-            return item is null ? null
-                 : RangeTypeRegistry.TryGetByClrType(item, out var ranges, out var sets) && !sets ? ranges.ElementClrType
-                 : Element(item);
-        }
-
         static string? Subtype(RelationalTypeMapping? mapping)
             => mapping switch
             {
                 NpgsqlRangeTypeMapping range                                  => range.SubtypeMapping?.StoreType,
                 NpgsqlMultirangeTypeMapping multirange                        => multirange.SubtypeMapping?.StoreType,
-                { ElementTypeMapping: NpgsqlRangeTypeMapping { } element }    => element.SubtypeMapping?.StoreType,
+                { ElementTypeMapping: RelationalTypeMapping element }         => Subtype(element),
                 _                                                             => null
             };
     }
+
+    /// <summary>What <paramref name="type"/> is a list of; <see langword="null"/> where it is no list.</summary>
+    internal static Type? Item(Type type)
+        => type.IsArray ? type.GetElementType()
+         : type.GetInterfaces().Append(type).FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEnumerable<>))?.GetGenericArguments()[0];
 }
 
 /// <summary>
@@ -285,16 +288,20 @@ internal static class LastDateRefusal
         where T : struct, IComparable<T>, IEquatable<T>
     {
         DateRefusal<T>.Last = last;
-        s_checks.TryAdd(typeof(T), static value => value switch
+        s_checks.TryAdd(typeof(T), Refusal<T>);
+    }
+
+    /// <summary>The first refusal of a range in <paramref name="value"/>, however deep a set, a list or a list of sets holds it.</summary>
+    private static string? Refusal<T>(object? value)
+        where T : struct, IComparable<T>, IEquatable<T>
+        => value switch
         {
             IRange<T> range                       => RangeProviderConversion.Refusal(range),
-            IEnumerable<IRange<T>> set            => set.Select(RangeProviderConversion.Refusal).FirstOrDefault(message => message is not null),
             // What the column receives, from the library's mapping or a consumer's value converter (#891).
             NpgsqlRange<T> npgsql                 => RangeProviderConversion.Refusal(npgsql),
-            IEnumerable<NpgsqlRange<T>> npgsqls   => npgsqls.Select(RangeProviderConversion.Refusal).FirstOrDefault(message => message is not null),
+            System.Collections.IEnumerable items  => items.Cast<object?>().Select(Refusal<T>).FirstOrDefault(message => message is not null),
             _                                     => null
-        });
-    }
+        };
 
     /// <summary>
     /// Throws for a value PostgreSQL would store unreadable. <paramref name="mapping"/> writes it, so what is read is the

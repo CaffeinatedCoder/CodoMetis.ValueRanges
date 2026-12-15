@@ -276,7 +276,7 @@
     "class": "UnloadableDateRangeTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
     "kind": "differential",
-    "against": "the row the same value leaves when it is written past the guards (plain SQL, or the parameter the mapping binds), with Npgsql's infinity conversions on (#976, #1015, #1019): every pair of bounds at both ends of the type, inclusive, exclusive, absent and infinite, as SaveChanges, a parameter, a constant, a value another row's column holds and a JSON document copied, over DateRange, LocalDateRange, YearMonthRange, their range sets, arrays of ranges, Npgsql's own ranges and a type converted to NpgsqlRange<DateTime>; refused exactly where that row does not load, and otherwise loaded as the same value",
+    "against": "the row the same value leaves when it is written past the guards (plain SQL, or the parameter the mapping binds), with Npgsql's infinity conversions on (#976, #1015, #1019): every pair of bounds at both ends of the type, inclusive, exclusive, absent and infinite, as SaveChanges, a parameter, a constant, a value another row's column holds and a JSON document copied, over DateRange, LocalDateRange, YearMonthRange, their range sets, arrays of ranges, Npgsql's own ranges and a type converted to NpgsqlRange<DateTime>, and over every range and range set type alone, in an array and in a List, each configured by convention, through Property and behind a value converter; refused exactly where that row does not load, and otherwise loaded as the same value",
     "needs": [
       "docker"
     ]
@@ -285,7 +285,7 @@
     "class": "UnloadableDateRangeInfinityDisabledTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTests",
     "kind": "differential",
-    "against": "the row the same value leaves when it is written past the guards (plain SQL, or the parameter the mapping binds), with Npgsql's infinity conversions off (#976, #1015, #1019): every pair of bounds at both ends of the type, inclusive, exclusive, absent and infinite, as SaveChanges, a parameter, a constant, a value another row's column holds and a JSON document copied, over DateRange, LocalDateRange, YearMonthRange, their range sets, arrays of ranges, Npgsql's own ranges and a type converted to NpgsqlRange<DateTime>; refused exactly where that row does not load, and otherwise loaded as the same value",
+    "against": "the row the same value leaves when it is written past the guards (plain SQL, or the parameter the mapping binds), with Npgsql's infinity conversions off (#976, #1015, #1019): every pair of bounds at both ends of the type, inclusive, exclusive, absent and infinite, as SaveChanges, a parameter, a constant, a value another row's column holds and a JSON document copied, over DateRange, LocalDateRange, YearMonthRange, their range sets, arrays of ranges, Npgsql's own ranges and a type converted to NpgsqlRange<DateTime>, and over every range and range set type alone, in an array and in a List, each configured by convention, through Property and behind a value converter; refused exactly where that row does not load, and otherwise loaded as the same value",
     "needs": [
       "docker"
     ]

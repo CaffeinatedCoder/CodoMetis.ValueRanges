@@ -1567,7 +1567,7 @@
     "id": "E99-array-of-date-ranges-tested-per-element",
     "source": "docs/efcore.md#store-timestamp-ranges",
     "quote": "`ExecuteUpdate` fails for a `daterange[]` column, or an array inside a JSON document, when one range in the value it copies or computes wouldn't load.",
-    "claim": "ExecuteUpdate that copies a DateRange[], NpgsqlRange<DateOnly>[] or NpgsqlRange<LocalDate>[] into a daterange[] column, serializes one into a JSON document or copies one from another document fails with 22P02 exactly where one element does not load, also beside a range that covers it (#976).",
+    "claim": "ExecuteUpdate that copies a DateRange[], NpgsqlRange<DateOnly>[] or NpgsqlRange<LocalDate>[] into a daterange[] column, serializes one into a JSON document or copies one from another document fails with 22P02 exactly where one element does not load, also beside a range that covers it; so does an array or List of DateRange, LocalDateRange, YearMonthRange or their range sets, configured by convention, through Property or behind a value converter, and with the conversions off such a list of range sets passed is refused with InvalidOperationException (#976).",
     "oracle": "differential",
     "surfaces": [
       "DateRange.CreateFinite"

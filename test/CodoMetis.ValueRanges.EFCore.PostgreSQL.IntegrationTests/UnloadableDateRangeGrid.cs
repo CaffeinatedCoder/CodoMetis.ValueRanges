@@ -29,7 +29,7 @@ namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
 /// process. Each write runs in a transaction that is rolled back.
 /// </para>
 /// </remarks>
-internal static class UnloadableDateRangeGrid
+internal static partial class UnloadableDateRangeGrid
 {
     private const int Target = 1;
     private const int Source = 2;
@@ -57,13 +57,19 @@ internal static class UnloadableDateRangeGrid
     private static readonly string[] InsideAMonth =
         ["[2026-01-01,9999-12-31)", "[9999-12-31,)", "(-infinity,2026-02-01)", "[-infinity,-infinity]", "[infinity,)", "[infinity,infinity]"];
 
+    private static bool OfMonths(Type type)
+        => type == typeof(YearMonthRange) || type == typeof(YearMonthRangeSet) || type.IsArray && OfMonths(type.GetElementType()!) || type.IsGenericType && type.GetGenericArguments().Any(OfMonths);
+
     private static IEnumerable<string> LiteralsOf(Type type)
-        => type == typeof(YearMonthRange) || type == typeof(YearMonthRangeSet) ? Literals.Except(InsideAMonth) : Literals;
+        => OfMonths(type) ? Literals.Except(InsideAMonth) : Literals;
 
     public static async Task<(int Cells, int Refused, List<string> Disagreements)> Run(string connectionString)
     {
+        // A data source of its own. EF Core shares one per connection string, and the integration project's other contexts
+        // turn on EnableUnmappedTypes, under which Npgsql does not read a datemultirange[] column at all.
+        connectionString = new NpgsqlConnectionStringBuilder(connectionString) { ApplicationName = "unloadable date ranges" }.ConnectionString;
         await GridContext.Create(connectionString);
-        var grid = new Cells(connectionString);
+        var grid = new Cells<GridRow>(connectionString, "unloadable_grid", pairs => pairs.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Doc)));
 
         // What a statement computes: the value comes from another row's column.
         await grid.Computed("DateRange", r => r.Day, "Day", "daterange");
@@ -81,14 +87,14 @@ internal static class UnloadableDateRangeGrid
         await grid.Computed("converted to NpgsqlRange<DateTime>", r => r.Moment, "Moment", "daterange");
         await grid.Computed("converted to NpgsqlRange<DateTime>[]", r => r.MomentArray, "MomentArray", "daterange[]");
 
-        await grid.Serialized("DateRange", r => r.Doc.Day, r => r.Day, "Day", "daterange");
-        await grid.Serialized("DateRangeSet", r => r.Doc.Days, r => r.Days, "Days", "datemultirange");
-        await grid.Serialized("LocalDateRange", r => r.Doc.Noda, r => r.Noda, "Noda", "daterange");
-        await grid.Serialized("LocalDateRangeSet", r => r.Doc.NodaSet, r => r.NodaSet, "NodaSet", "datemultirange");
-        await grid.Serialized("YearMonthRange", r => r.Doc.Month, r => r.Month, "Month", "daterange");
-        await grid.Serialized("YearMonthRangeSet", r => r.Doc.Months, r => r.Months, "Months", "datemultirange");
+        await grid.Serialized("DateRange", r => r.Doc.Day, r => r.Day, "Day", "Day", "daterange");
+        await grid.Serialized("DateRangeSet", r => r.Doc.Days, r => r.Days, "Days", "Days", "datemultirange");
+        await grid.Serialized("LocalDateRange", r => r.Doc.Noda, r => r.Noda, "Noda", "Noda", "daterange");
+        await grid.Serialized("LocalDateRangeSet", r => r.Doc.NodaSet, r => r.NodaSet, "NodaSet", "NodaSet", "datemultirange");
+        await grid.Serialized("YearMonthRange", r => r.Doc.Month, r => r.Month, "Month", "Month", "daterange");
+        await grid.Serialized("YearMonthRangeSet", r => r.Doc.Months, r => r.Months, "Months", "Months", "datemultirange");
 
-        await grid.Serialized("DateRange[]", r => r.Doc.DayArray, r => r.DayArray, "DayArray", "daterange[]");
+        await grid.Serialized("DateRange[]", r => r.Doc.DayArray, r => r.DayArray, "DayArray", "DayArray", "daterange[]");
         await grid.Copied("DateRange[]", r => r.Doc.DayArray, "DayArray", "daterange[]");
         await grid.Copied("DateRange", r => r.Doc.Day, "Day", "daterange");
         await grid.Copied("DateRangeSet", r => r.Doc.Days, "Days", "datemultirange");
@@ -125,7 +131,8 @@ internal static class UnloadableDateRangeGrid
         await grid.PassedIntoADocument("YearMonthRange", r => r.Doc.Month, (r, v) => r.Doc.Month = v, "Month", r => r.Month, Ranges<YearMonthRange, YearMonth>(months));
         await grid.PassedIntoADocument("YearMonthRangeSet", r => r.Doc.Months, (r, v) => r.Doc.Months = v, "Months", r => r.Months, Ranges<YearMonthRange, YearMonth>(months).Select(v => YearMonthRangeSet.From([v])));
 
-        return (grid.Count, grid.Refused, grid.Disagreements);
+        var (count, refused, disagreements) = await Configured(connectionString);
+        return (grid.Count + count, grid.Refused + refused, [.. grid.Disagreements, .. disagreements]);
     }
 
     /// <summary>Every pair of bounds over <paramref name="values"/>, each inclusive, exclusive or absent, and the empty range.</summary>
@@ -155,14 +162,15 @@ internal static class UnloadableDateRangeGrid
                         })
            .Distinct();
 
-    private sealed class Cells(string connectionString)
+    private sealed class Cells<TRow>(string connectionString, string table, Func<IQueryable<Pair<TRow>>, Task<int>> copyDocument)
+        where TRow : class, IGridRow
     {
         public int Count { get; private set; }
         public int Refused { get; private set; }
         public List<string> Disagreements { get; } = [];
 
         /// <summary><c>r.X = the other row's X</c>, the other row written in plain SQL.</summary>
-        public async Task Computed<T>(string name, Expression<Func<GridRow, T>> property, string column, string storeType)
+        public async Task Computed<T>(string name, Expression<Func<TRow, T>> property, string column, string storeType)
         {
             foreach (var literal in LiteralsOf(typeof(T)))
             foreach (var text in Stored(literal, storeType))
@@ -172,13 +180,13 @@ internal static class UnloadableDateRangeGrid
                     async context =>
                     {
                         await Store(context, Source, $"\"{column}\" = '{text}'::{storeType}");
-                        var other = context.Rows.Where(o => o.Id == Source).Select(property);
+                        var other = context.Set<TRow>().Where(o => o.Id == Source).Select(property);
                         await Row(context).ExecuteUpdateAsync(s => s.SetProperty(property, r => other.First()));
                     });
         }
 
         /// <summary><c>r.Doc.X = the other row's column X</c>, which EF Core hands to <c>to_jsonb</c>.</summary>
-        public async Task Serialized<T>(string name, Expression<Func<GridRow, T>> property, Expression<Func<GridRow, T>> held, string key, string storeType)
+        public async Task Serialized<T>(string name, Expression<Func<TRow, T>> property, Expression<Func<TRow, T>> held, string key, string column, string storeType)
         {
             foreach (var literal in LiteralsOf(typeof(T)))
             foreach (var text in Stored(literal, storeType))
@@ -187,13 +195,13 @@ internal static class UnloadableDateRangeGrid
                     context => Store(context, Target, $"\"Doc\" = jsonb_set(\"Doc\", '{{{key}}}', to_jsonb('{text}'::{storeType}))"),
                     async context =>
                     {
-                        await Store(context, Source, $"\"{key}\" = '{text}'::{storeType}");
-                        await Pairs(context).ExecuteUpdateAsync(s => s.SetProperty(Through(property, nameof(Pair.R)), Through(held, nameof(Pair.O))));
+                        await Store(context, Source, $"\"{column}\" = '{text}'::{storeType}");
+                        await Pairs(context).ExecuteUpdateAsync(s => s.SetProperty(Through(property, nameof(Pair<TRow>.R)), Through(held, nameof(Pair<TRow>.O))));
                     });
         }
 
         /// <summary><c>r.Doc.X = o.Doc.X</c> and <c>r.Doc = o.Doc</c>, the other document written in plain SQL.</summary>
-        public async Task Copied<T>(string name, Expression<Func<GridRow, T>> property, string key, string storeType)
+        public async Task Copied<T>(string name, Expression<Func<TRow, T>> property, string key, string storeType)
         {
             foreach (var literal in LiteralsOf(typeof(T)))
             foreach (var text in Stored(literal, storeType))
@@ -205,13 +213,13 @@ internal static class UnloadableDateRangeGrid
                     {
                         await Store(context, Source, $"\"Doc\" = jsonb_set(\"Doc\", '{{{key}}}', to_jsonb('{text}'::{storeType}))");
                         var pairs = Pairs(context);
-                        if (whole) await pairs.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Doc));
-                        else await pairs.ExecuteUpdateAsync(s => s.SetProperty(Through(property, nameof(Pair.R)), Through(property, nameof(Pair.O))));
+                        if (whole) await copyDocument(pairs);
+                        else await pairs.ExecuteUpdateAsync(s => s.SetProperty(Through(property, nameof(Pair<TRow>.R)), Through(property, nameof(Pair<TRow>.O))));
                     });
         }
 
         /// <summary>A value passed: an entity modified, a parameter, and a constant.</summary>
-        public async Task Passed<T>(string name, Expression<Func<GridRow, T>> property, Action<GridRow, T> set, string column, IEnumerable<T> values)
+        public async Task Passed<T>(string name, Expression<Func<TRow, T>> property, Action<TRow, T> set, string column, IEnumerable<T> values)
         {
             foreach (var value in values)
             foreach (var (form, write) in Writes(property, set, value))
@@ -223,7 +231,7 @@ internal static class UnloadableDateRangeGrid
         /// <c>ExecuteUpdate</c> sends the value as the range it is, which PostgreSQL prints.
         /// </summary>
         public async Task PassedIntoADocument<T>(
-            string name, Expression<Func<GridRow, T>> property, Action<GridRow, T> set, string key, Expression<Func<GridRow, T>> sentAs, IEnumerable<T> values)
+            string name, Expression<Func<TRow, T>> property, Action<TRow, T> set, string key, Expression<Func<TRow, T>> sentAs, IEnumerable<T> values)
         {
             foreach (var value in values)
             foreach (var (form, write) in Writes(property, set, value))
@@ -236,7 +244,7 @@ internal static class UnloadableDateRangeGrid
                     form == "SaveChanges" ? Text(value) : null);
         }
 
-        private static IEnumerable<(string, Func<GridContext, Task>)> Writes<T>(Expression<Func<GridRow, T>> property, Action<GridRow, T> set, T value)
+        private IEnumerable<(string, Func<GridContext, Task>)> Writes<T>(Expression<Func<TRow, T>> property, Action<TRow, T> set, T value)
         {
             yield return ("SaveChanges", async context =>
             {
@@ -251,7 +259,7 @@ internal static class UnloadableDateRangeGrid
         }
 
         /// <summary>One cell: <paramref name="past"/> writes past the guards, <paramref name="write"/> as a consumer does.</summary>
-        private async Task Cell<T>(string name, Expression<Func<GridRow, T>> property, Func<GridContext, Task> past, Func<GridContext, Task> write, string? expected = null)
+        private async Task Cell<T>(string name, Expression<Func<TRow, T>> property, Func<GridContext, Task> past, Func<GridContext, Task> write, string? expected = null)
         {
             Count++;
             var (loads, held) = expected is null ? await Outcome(property, past) : ("loads", expected);
@@ -262,14 +270,15 @@ internal static class UnloadableDateRangeGrid
             {
                 "loads"         => outcome == "loads" && got == held,
                 "does not load" => outcome == "refused",
-                // The server holds no such date, as -9998-01-01 sent as a date: nothing was written, and nothing is.
-                _               => outcome is not ("loads" or "does not load")
+                // The server takes no such parameter, as -9998-01-01 sent as a date, or a DateRange[], which Npgsql binds as a
+                // multirange (42804). A constant may still be written, and then it loads.
+                _               => outcome != "does not load"
             };
             if (!agrees)
                 Disagreements.Add($"{name} | {outcome}{(got is null ? "" : " " + got)} | past the guards: {loads}{(held is null ? "" : " " + held)}");
         }
 
-        private async Task<(string, string?)> Outcome<T>(Expression<Func<GridRow, T>> property, Func<GridContext, Task> write)
+        private async Task<(string, string?)> Outcome<T>(Expression<Func<TRow, T>> property, Func<GridContext, Task> write)
         {
             await using var context = new GridContext(connectionString);
             await using var transaction = await context.Database.BeginTransactionAsync();
@@ -302,34 +311,34 @@ internal static class UnloadableDateRangeGrid
             }
         }
 
-        private static IQueryable<GridRow> Row(GridContext context) => context.Rows.Where(r => r.Id == Target);
+        private static IQueryable<TRow> Row(GridContext context) => context.Set<TRow>().Where(r => r.Id == Target);
 
-        private static IQueryable<Pair> Pairs(GridContext context)
-            => Row(context).Join(context.Rows.Where(o => o.Id == Source), r => 1, o => 1, (r, o) => new Pair { R = r, O = o });
+        private static IQueryable<Pair<TRow>> Pairs(GridContext context)
+            => Row(context).Join(context.Set<TRow>().Where(o => o.Id == Source), r => 1, o => 1, (r, o) => new Pair<TRow> { R = r, O = o });
 
-        private static Expression<Func<Pair, T>> Through<T>(Expression<Func<GridRow, T>> property, string side)
+        private static Expression<Func<Pair<TRow>, T>> Through<T>(Expression<Func<TRow, T>> property, string side)
         {
-            var pair = Expression.Parameter(typeof(Pair), "x");
-            return Expression.Lambda<Func<Pair, T>>(ReplacingExpressionVisitor.Replace(property.Parameters[0], Expression.Property(pair, side), property.Body), pair);
+            var pair = Expression.Parameter(typeof(Pair<TRow>), "x");
+            return Expression.Lambda<Func<Pair<TRow>, T>>(ReplacingExpressionVisitor.Replace(property.Parameters[0], Expression.Property(pair, side), property.Body), pair);
         }
 
-        private static async Task Store(GridContext context, int id, string assignment)
+        private async Task Store(GridContext context, int id, string assignment)
         {
             await using var command = context.Database.GetDbConnection().CreateCommand();
             command.Transaction = context.Database.CurrentTransaction!.GetDbTransaction();
-            command.CommandText = $"UPDATE unloadable_grid SET {assignment} WHERE \"Id\" = {id}";
+            command.CommandText = $"UPDATE {table} SET {assignment} WHERE \"Id\" = {id}";
             await command.ExecuteNonQueryAsync();
         }
 
         /// <summary>The value as the parameter its property's mapping binds, outside any statement of EF Core's.</summary>
-        private static async Task Bind<T>(GridContext context, Expression<Func<GridRow, T>> property, T value, string assignment)
+        private async Task Bind<T>(GridContext context, Expression<Func<TRow, T>> property, T value, string assignment)
         {
             var member  = ((MemberExpression)property.Body).Member.Name;
-            var mapping = context.Model.FindEntityType(typeof(GridRow))!.FindProperty(member)!.GetRelationalTypeMapping();
+            var mapping = context.Model.FindEntityType(typeof(TRow))!.FindProperty(member)!.GetRelationalTypeMapping();
             await using var command = context.Database.GetDbConnection().CreateCommand();
             command.Transaction = context.Database.CurrentTransaction!.GetDbTransaction();
             command.Parameters.Add(mapping.CreateParameter(command, "p", value));
-            command.CommandText = $"UPDATE unloadable_grid SET {assignment} WHERE \"Id\" = {Target}";
+            command.CommandText = $"UPDATE {table} SET {assignment} WHERE \"Id\" = {Target}";
             await command.ExecuteNonQueryAsync();
         }
 
@@ -348,6 +357,9 @@ internal static class UnloadableDateRangeGrid
                     if (literal == "[2026-01-01,10000-01-01)")
                         yield return $"{{{literal},[infinity,infinity]}}";
                     break;
+                case "datemultirange[]":
+                    yield return $$"""{"{[2020-01-01,)}","{{{(literal == "empty" ? "" : literal)}}}"}""";
+                    break;
                 case "daterange[]":
                     yield return $$"""{"[2020-01-01,)",NULL,"{{literal}}"}""".Replace("NULL,", "", StringComparison.Ordinal);
                     break;
@@ -363,6 +375,7 @@ internal static class UnloadableDateRangeGrid
         {
             null                                              => "null",
             IFormattable formattable                          => formattable.ToString(null, CultureInfo.InvariantCulture),
+            IOwn own                                          => Text(own.Held),
             Moment moment                                     => Text(moment.Range),
             Moments moments                                   => Text(moments.Ranges),
             System.Collections.IEnumerable items and not string => "{" + string.Join(",", items.Cast<object?>().Select(Text)) + "}",
@@ -385,13 +398,18 @@ internal static class UnloadableDateRangeGrid
 
     public sealed record Moments(NpgsqlRange<DateTime>[] Ranges);
 
-    public sealed class Pair
+    public interface IGridRow
     {
-        public required GridRow R { get; set; }
-        public required GridRow O { get; set; }
+        int Id { get; }
     }
 
-    public sealed class GridRow
+    public sealed class Pair<TRow>
+    {
+        public required TRow R { get; set; }
+        public required TRow O { get; set; }
+    }
+
+    public sealed class GridRow : IGridRow
     {
         public int Id { get; set; }
         public DateRange Day { get; set; } = DateRange.Empty;
@@ -425,8 +443,6 @@ internal static class UnloadableDateRangeGrid
 
     private sealed class GridContext(string connectionString) : DbContext
     {
-        public DbSet<GridRow> Rows => Set<GridRow>();
-
         public static async Task Create(string connectionString)
         {
             await using var context = new GridContext(connectionString);
@@ -449,7 +465,9 @@ internal static class UnloadableDateRangeGrid
             => optionsBuilder.UseNpgsql(connectionString, npgsql => npgsql.UseValueRangesNodaTime());
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
-            => modelBuilder.Entity<GridRow>(row =>
+        {
+            MapConfigured(modelBuilder);
+            modelBuilder.Entity<GridRow>(row =>
             {
                 row.ToTable("unloadable_grid");
                 row.Property(r => r.Id).ValueGeneratedNever();
@@ -463,5 +481,6 @@ internal static class UnloadableDateRangeGrid
                 row.Property(r => r.MomentArray).HasConversion(v => v.Ranges, v => new Moments(v)).HasColumnType("daterange[]");
                 row.ComplexProperty(r => r.Doc, doc => doc.ToJson());
             });
+        }
     }
 }

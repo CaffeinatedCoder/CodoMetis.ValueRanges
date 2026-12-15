@@ -4,7 +4,7 @@ Fails: EveryDateRange_IsRefusedExactlyWhereItsRowWouldNotLoad: NpgsqlRange<DateO
 History: in 10.7.0 and every 11.0.0 preview, fixed by #1015 for 11.0.0
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs
-index db71593e..1f0a5664 100644
+index 69636fd6..f4cecb04 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs
 @@ -152,7 +152,7 @@ internal static class DateRefusal<T>

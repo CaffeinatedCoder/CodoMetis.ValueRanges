@@ -4,10 +4,10 @@ Fails: EveryDateRange_IsRefusedExactlyWhereItsRowWouldNotLoad: converted to Npgs
 History: in 10.7.0 and every 11.0.0 preview, fixed by #976 for 11.0.0
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs
-index db71593e..3c87c6ea 100644
+index 69636fd6..30c2a8b3 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs
-@@ -278,7 +278,6 @@ internal static class LastDateRefusal
+@@ -281,7 +281,6 @@ internal static class LastDateRefusal
          if (typeof(T) != typeof(DateOnly)) return;
          s_testedInSql.TryAdd(typeof(DateTime), true);
          DateRefusal<DateTime>.StoredAs = static value => StoreTemporal.InfinityConversions && value == DateTime.MaxValue ? value : value.Date;

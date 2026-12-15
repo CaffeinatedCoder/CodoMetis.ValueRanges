@@ -3,7 +3,7 @@ Oracles: UnloadableDateRangeTests, UnloadableDateRangeInfinityDisabledTests
 Fails: EveryDateRange_IsRefusedExactlyWhereItsRowWouldNotLoad: Doc, DateRange | copied | [0001-12-01 BC,2026-02-01) | does not load
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-index 9c1ec3a5..aefaa25c 100644
+index f5527dd9..3f37c1e5 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 @@ -207,7 +207,7 @@ internal static class LastDateUpdateRefusal

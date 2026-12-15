@@ -3,7 +3,7 @@ Oracles: LastDateRefusalTests
 Fails: ExecuteUpdate_ThatCopiesALoadableJsonPropertyEndingOnTheLastDay_WritesItByteForByte: Day: 22P02
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-index 9c1ec3a5..d130d7b0 100644
+index f5527dd9..3a838338 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 @@ -240,7 +240,7 @@ internal static class LastDateUpdateRefusal

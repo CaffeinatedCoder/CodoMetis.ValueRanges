@@ -3,15 +3,15 @@ Oracles: LastDateArrayColumnTests, UnloadableDateRangeTests
 Fails: AWeekAndARangeEndingBeforeTheLastDay_AreWrittenIntoADaterangeArray: Spans = the other row's: 42883 function multirange_intersect(daterange[], datemultirange) does not exist
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs
-index db71593e..b6e88ad9 100644
+index 69636fd6..c76a4575 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs
-@@ -195,7 +195,7 @@ internal readonly record struct HeldDateRanges(Type Element, DateRangeShape Shap
-                         ? new HeldDateRanges(definition.ElementClrType, isSet ? DateRangeShape.Multirange : DateRangeShape.Range)
-                   : Element(held) is { } single ? new HeldDateRanges(single, DateRangeShape.Range)
-                   : Listed(held) is { } listed
+@@ -199,7 +199,7 @@ internal readonly record struct HeldDateRanges(Type Element, DateRangeShape Shap
+                   : RangeTypeRegistry.TryGetByClrType(item, out var items, out var ofSets)
+                         ? new HeldDateRanges(items.ElementClrType, ofSets ? DateRangeShape.MultirangeArray : DateRangeShape.Array)
+                   : Element(item) is { } listed
 -                        ? new HeldDateRanges(listed, mapping is NpgsqlMultirangeTypeMapping or INpgsqlRangeTypeMapping ? DateRangeShape.Multirange : DateRangeShape.Array)
 +                        ? new HeldDateRanges(listed, DateRangeShape.Multirange)
-                         : (HeldDateRanges?)null;
- 
-         return found is { } ranges && LastDateRefusal.TestedInSql(ranges.Element) && (ranges.Element != typeof(DateTime) || Subtype(mapping) == "date")
+                   // A range set is written as a list of Npgsql's ranges, so an array of them is a list of lists.
+                   : Item(item) is { } nested && Element(nested) is { } inSets
+                         ? new HeldDateRanges(inSets, DateRangeShape.MultirangeArray)

@@ -4,11 +4,11 @@ Fails: EveryDateRange_IsRefusedExactlyWhereItsRowWouldNotLoad: DateRange | compu
 History: in 10.7.0 and every 11.0.0 preview, fixed by #1019 for 11.0.0
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-index 9c1ec3a5..51cf2cd5 100644
+index f5527dd9..f21849bf 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 @@ -306,7 +306,7 @@ internal static class LastDateUpdateRefusal
-         if (held.Shape == DateRangeShape.Array) return AnyElement(value, held, inDocument, ofMonths);
+         if (held.Shape is DateRangeShape.Array or DateRangeShape.MultirangeArray) return AnyElement(value, held, inDocument, ofMonths);
  
          var infinities = inDocument || StoreTemporal.InfinityConversions;
 -        var before = LastDateRefusal.StartsInYearOne(held.Element) ? (infinities ? "(-infinity,0001-01-01)" : "(,0001-01-01)")

@@ -1,0 +1,23 @@
+Seed: an array or list of range sets is not taken for date ranges, so a DateRangeSet[] holding one past the last day is stored by SaveChanges and by ExecuteUpdate and the row no longer loads (#976)
+Oracles: UnloadableDateRangeTests, UnloadableDateRangeInfinityDisabledTests
+Fails: EveryDateRange_IsRefusedExactlyWhereItsRowWouldNotLoad: daterangeset_array, by convention | computed | does not load
+History: in 10.7.0 and every 11.0.0 preview, fixed by #976 for 11.0.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs
+index 69636fd6..72cd40ff 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs
+@@ -197,11 +197,11 @@ internal readonly record struct HeldDateRanges(Type Element, DateRangeShape Shap
+                   : Element(held) is { } single ? new HeldDateRanges(single, DateRangeShape.Range)
+                   : Item(held) is not { } item ? (HeldDateRanges?)null
+                   : RangeTypeRegistry.TryGetByClrType(item, out var items, out var ofSets)
+-                        ? new HeldDateRanges(items.ElementClrType, ofSets ? DateRangeShape.MultirangeArray : DateRangeShape.Array)
++                        ? ofSets ? (HeldDateRanges?)null : new HeldDateRanges(items.ElementClrType, DateRangeShape.Array)
+                   : Element(item) is { } listed
+                         ? new HeldDateRanges(listed, mapping is NpgsqlMultirangeTypeMapping or INpgsqlRangeTypeMapping ? DateRangeShape.Multirange : DateRangeShape.Array)
+                   // A range set is written as a list of Npgsql's ranges, so an array of them is a list of lists.
+-                  : Item(item) is { } nested && Element(nested) is { } inSets
++                  : Item(item) is { } nested && nested == item && Element(nested) is { } inSets
+                         ? new HeldDateRanges(inSets, DateRangeShape.MultirangeArray)
+                         : null;
+ 

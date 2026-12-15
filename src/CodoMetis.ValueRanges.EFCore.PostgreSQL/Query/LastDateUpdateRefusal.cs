@@ -280,7 +280,7 @@ internal static class LastDateUpdateRefusal
 
     /// <summary>
     /// The rule "this date range loads", once for both of its ends and every shape a column holds: a multirange as it is,
-    /// a range as the multirange of it, and an array element by element, <c>EXISTS (SELECT 1 FROM unnest(v) AS vre(x)
+    /// a range as the multirange of it, and an array of either element by element, <c>EXISTS (SELECT 1 FROM unnest(v) AS vre(x)
     /// WHERE …)</c>, since ranges merged into one multirange would hide one behind another (#976).
     /// </summary>
     /// <remarks>
@@ -303,7 +303,7 @@ internal static class LastDateUpdateRefusal
     /// </remarks>
     private static SqlExpression Unloadable(SqlExpression value, HeldDateRanges held, bool inDocument, bool ofMonths)
     {
-        if (held.Shape == DateRangeShape.Array) return AnyElement(value, held, inDocument, ofMonths);
+        if (held.Shape is DateRangeShape.Array or DateRangeShape.MultirangeArray) return AnyElement(value, held, inDocument, ofMonths);
 
         var infinities = inDocument || StoreTemporal.InfinityConversions;
         var before = LastDateRefusal.StartsInYearOne(held.Element) ? (infinities ? "(-infinity,0001-01-01)" : "(,0001-01-01)")
@@ -336,11 +336,17 @@ internal static class LastDateUpdateRefusal
 
     private static readonly IntTypeMapping s_int = new("integer");
 
-    /// <summary>Whether <paramref name="value"/> is a range, a range set or an array of ranges of months.</summary>
+    /// <summary>
+    /// Whether <paramref name="value"/> is a range or range set of months or any list of them, as itself or as what a
+    /// consumer's converter stores its own type as.
+    /// </summary>
     private static bool OfMonths(SqlExpression value)
     {
-        var type = FiniteFloatSql.RegisteredType(value);
-        return RangeTypeRegistry.TryGetByClrType(type.IsArray ? type.GetElementType()! : type, out var definition, out _) && definition.CoarseUpperBound is not null;
+        return Months(value.Type) || JsonDocumentCopy.Composed(value.TypeMapping) is { } stored && Months(stored);
+
+        static bool Months(Type type)
+            => RangeTypeRegistry.TryGetByClrType(type, out var definition, out _) ? definition.CoarseUpperBound is not null
+             : HeldDateRanges.Item(type) is { } item && item != type && Months(item);
     }
 
     /// <summary><c>EXISTS (SELECT 1 FROM unnest(value) AS vre(x) WHERE &lt;x does not load&gt;)</c>.</summary>
@@ -352,7 +358,7 @@ internal static class LastDateUpdateRefusal
             new SelectExpression(
                 alias: null,
                 tables: [new PgUnnestExpression("vre", value, element.Name, withOrdinality: false)],
-                predicate: Unloadable(element, held with { Shape = DateRangeShape.Range }, inDocument, ofMonths),
+                predicate: Unloadable(element, held with { Shape = held.Shape == DateRangeShape.MultirangeArray ? DateRangeShape.Multirange : DateRangeShape.Range }, inDocument, ofMonths),
                 groupBy: [],
                 having: null,
                 projections: [new ProjectionExpression(new SqlConstantExpression(1, typeof(int), s_int), "")],

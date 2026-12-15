@@ -255,7 +255,8 @@ internal static class JsonDocumentCopy
 
     /// <summary>The type whose literal each element of an array property is in the document; <see langword="null"/> for any other property.</summary>
     private static Type? ElementWrittenAs(IProperty property)
-        => property.GetElementType() is { } element && element.FindTypeMapping() is RelationalTypeMapping mapping ? WrittenAs(mapping, element.ClrType) : null;
+        // The mapping's, not the model's: an array configured with Property has no element type there (#976).
+        => property.FindTypeMapping()?.ElementTypeMapping is RelationalTypeMapping { ClrType: var type } element ? WrittenAs(element, type) : null;
 
     /// <summary>
     /// The range, range set or set type whose literal <paramref name="mapping"/> writes for a value of
@@ -270,8 +271,17 @@ internal static class JsonDocumentCopy
                  : null;
         if (own is not null) return own.GetType() == mapping.GetType() ? type : null;
 
-        return FiniteFloatSql.StoredType(mapping) is { } stored && FiniteFloatSql.PassesThrough(mapping.Converter, stored) ? stored : null;
+        return Composed(mapping) is { } stored && (Internal.RangeTypeRegistry.TryGetByClrType(stored, out _, out _) || Internal.SetTypeRegistry.TryGetByClrType(stored, out _)) ? stored : null;
     }
+
+    /// <summary>
+    /// The type a consumer's converter stores its own type as, where that goes through the library's mapping or an array of
+    /// it: the middle of the two converters EF Core composed, <c>Stay -&gt; DateRange -&gt; NpgsqlRange&lt;DateOnly&gt;</c>;
+    /// <see langword="null"/> for any other converter, as one to text or to Npgsql's own range. The month types' mappings
+    /// are not <see cref="Internal.IStoreTextMapping{T}"/>, so the converter is asked rather than the mapping.
+    /// </summary>
+    internal static Type? Composed(RelationalTypeMapping? mapping)
+        => FiniteFloatSql.IsComposed(mapping?.Converter) && mapping!.Converter!.GetType().GetGenericArguments() is [_, var middle, _] ? middle : null;
 
     /// <summary>
     /// A JSON path as a SQL string literal. A path whose keys hold a backslash, which <see cref="Quoted"/> writes for a

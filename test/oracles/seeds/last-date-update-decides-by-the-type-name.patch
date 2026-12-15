@@ -3,7 +3,7 @@ Oracles: LastDateDomainRefusalTests
 Fails: ARangePastTheLastDay_IsRefusedWhereExecuteUpdateWritesItIntoADomain: Win = the other row's Win: no exception (a value passed in is read before the statement runs since #910, whatever the seed)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-index 9c1ec3a5..493f12ac 100644
+index f5527dd9..fbb436d5 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 @@ -258,7 +258,9 @@ internal static class LastDateUpdateRefusal
