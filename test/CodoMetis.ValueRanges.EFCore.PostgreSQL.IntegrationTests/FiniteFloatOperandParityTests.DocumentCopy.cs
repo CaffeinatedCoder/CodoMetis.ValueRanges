@@ -65,6 +65,8 @@ public sealed partial class FiniteFloatOperandParityTests
             Assert.AreEqual(expected.Note, actual.Note);
             Assert.AreEqual(expected.Small, actual.Small);
             Assert.AreEqual(expected.SmallSet, actual.SmallSet);
+            Assert.AreEqual(expected.MaybeRange, actual.MaybeRange);
+            Assert.AreEqual(expected.Conv, actual.Conv);
         }
     }
 
@@ -144,33 +146,43 @@ public sealed partial class FiniteFloatOperandParityTests
         string[] doubles = ["NaN", "Infinity", "-Infinity", "1E+400", "-1E+400", "1e-400", "0x1p4", "abc", "5e-324", "1e+39"];
         string[] singles = ["NaN", "Infinity", "1e39", "-1e39", "1e-46", "0x10", "abc", "1e-45", "3.4e+38"];
 
-        var placements = new (string Name, string[] Keys, string Template, string Type, string[] Texts, (string, Func<Task<int>>, Func<CopyRow, object?>)[] Parts)[]
+        // Elements that are not text in the template: a string the library refuses whatever its numbers (a NULL or a second
+        // dimension in a set), and JSON that is no string at all, which only a nullable property may hold as null.
+        string[] notAString   = ["null", "[0, 1]", "5", "{}"];
+        string[] setForms     = ["\"{1,NULL}\"", "\"{1,null}\"", "\"{{1,2}}\"", "null", "[1, 2]"];
+
+        var placements = new (string Name, string[] Keys, string Template, string Type, string[] Texts, (string, Func<Task<int>>, Func<CopyRow, object?>)[] Parts, string[] Raw)[]
         {
             ("a Float64Range bound", ["Range"], "[0,{0}]", "Float64Range", doubles,
-             [("Doc.Range = other.Doc.Range", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Range, x => x.O.Doc.Range)), r => r.Doc.Range)]),
+             [("Doc.Range = other.Doc.Range", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Range, x => x.O.Doc.Range)), r => r.Doc.Range)], notAString),
             ("a Float64RangeSet member", ["Bands"], "{{[0,1],[2,{0}]}}", "Float64RangeSet", doubles,
-             [("Doc.Bands = other.Doc.Bands", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Bands, x => x.O.Doc.Bands)), r => r.Doc.Bands)]),
+             [("Doc.Bands = other.Doc.Bands", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Bands, x => x.O.Doc.Bands)), r => r.Doc.Bands)], ["null", "[1, 2]"]),
             ("a Float64Set element", ["Set"], "{{1,{0}}}", "Float64Set", doubles,
-             [("Doc.Set = other.Doc.Set", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Set, x => x.O.Doc.Set)), r => r.Doc.Set)]),
+             [("Doc.Set = other.Doc.Set", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Set, x => x.O.Doc.Set)), r => r.Doc.Set)], setForms),
             ("a nested, renamed Float64Range", ["in", "r"], "[0,{0}]", "Float64Range", doubles,
              [("Doc.Inner = other.Doc.Inner", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Inner, x => x.O.Doc.Inner)), r => r.Doc.Inner),
-              ("Doc.Inner.R = other.Doc.Inner.R", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Inner.R, x => x.O.Doc.Inner.R)), r => r.Doc.Inner.R)]),
+              ("Doc.Inner.R = other.Doc.Inner.R", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Inner.R, x => x.O.Doc.Inner.R)), r => r.Doc.Inner.R)], ["null"]),
             ("a collection item's Float64Range", ["Items", "2", "Range"], "[0,{0}]", "Float64Range", doubles,
-             [("Doc.Items = other.Doc.Items", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Items, x => x.O.Doc.Items)), r => r.Doc.Items)]),
+             [("Doc.Items = other.Doc.Items", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Items, x => x.O.Doc.Items)), r => r.Doc.Items)], ["null", "[0, 1]"]),
             ("a Float32Range bound", ["Small"], "[0,{0}]", "Float32Range", singles,
-             [("Doc.Small = other.Doc.Small", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Small, x => x.O.Doc.Small)), r => r.Doc.Small)]),
+             [("Doc.Small = other.Doc.Small", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Small, x => x.O.Doc.Small)), r => r.Doc.Small)], ["null", "5"]),
             ("a Float32Set element", ["SmallSet"], "{{1,{0}}}", "Float32Set", singles,
-             [("Doc.SmallSet = other.Doc.SmallSet", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.SmallSet, x => x.O.Doc.SmallSet)), r => r.Doc.SmallSet)]),
+             [("Doc.SmallSet = other.Doc.SmallSet", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.SmallSet, x => x.O.Doc.SmallSet)), r => r.Doc.SmallSet)], ["\"{1,NULL}\"", "\"{{1,2}}\""]),
             ("a collection item's Float32Range", ["Items", "2", "Small"], "[0,{0}]", "Float32Range", singles,
-             [("Doc.Items = other.Doc.Items", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Items, x => x.O.Doc.Items)), r => r.Doc.Items)])
+             [("Doc.Items = other.Doc.Items", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Items, x => x.O.Doc.Items)), r => r.Doc.Items)], ["null"]),
+            ("a nullable Float64Range", ["MaybeRange"], "[0,{0}]", "Float64Range", ["NaN", "1E+400", "0x1p4", "1"],
+             [("Doc.MaybeRange = other.Doc.MaybeRange", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.MaybeRange, x => x.O.Doc.MaybeRange)), r => r.Doc.MaybeRange)],
+             ["null", "[0, 1]"])
         };
 
         var failures = new List<string>();
         var statements = 0;
         foreach (var placement in placements)
-        foreach (var text in placement.Texts)
+        foreach (var (element, json) in placement.Texts
+                     .Select(text => string.Format(System.Globalization.CultureInfo.InvariantCulture, placement.Template, text))
+                     .Select(text => (text, System.Text.Json.JsonSerializer.Serialize(text)))
+                     .Concat(placement.Raw.Select(raw => (raw.StartsWith('"') ? System.Text.Json.JsonSerializer.Deserialize<string>(raw)! : raw, raw))))
         {
-            var element = string.Format(System.Globalization.CultureInfo.InvariantCulture, placement.Template, text);
 
             // Each form: the column another tool writes into, the keys there, the copy, and what it copies from row 1 into row 3.
             var forms = new List<(string Name, string Column, string[] Keys, Func<Task<int>> Update, Func<CopyRow, object?> From, Func<CopyRow, object?> Into)>
@@ -190,7 +202,7 @@ public sealed partial class FiniteFloatOperandParityTests
             {
                 statements++;
                 await fixture.Restore();
-                await fixture.Poison(form.Column, form.Keys, element);
+                await fixture.PoisonJson(form.Column, form.Keys, json);
 
                 // What loads is established by loading it: a fresh read of the source row.
                 CopyRow? source;
@@ -285,6 +297,15 @@ public sealed partial class FiniteFloatOperandParityTests
             return _context.Database.ExecuteSqlRawAsync(statement, keys, text);
         }
 
+        /// <summary>Another tool writes the JSON <paramref name="json"/>, whatever it is, at <paramref name="keys"/> of row 1's column.</summary>
+        public Task PoisonJson(string column, string[] keys, string json)
+        {
+            var statement = string.Concat(
+                "UPDATE \"CopyRows\" SET \"", column, "\" = CAST(jsonb_set(CAST(\"", column, "\" AS jsonb), {0}, CAST({1} AS jsonb)) AS ",
+                column == "JDoc" ? "json" : "jsonb", ") WHERE \"Id\" = 1");
+            return _context.Database.ExecuteSqlRawAsync(statement, keys, json);
+        }
+
         public Task<string> Text(int id, string expression)
         {
             var query = string.Concat("SELECT (", expression, ")::text AS \"Value\" FROM \"CopyRows\" WHERE \"Id\" = ", id.ToString(System.Globalization.CultureInfo.InvariantCulture));
@@ -310,6 +331,8 @@ public sealed partial class FiniteFloatOperandParityTests
         Set   = Float64Set.From([id, 7.0]),
         Small    = Float32Range.CreateFinite(id, id + 1, true, true),
         SmallSet = Float32Set.From([id, 7f]),
+        MaybeRange = id == 2 ? null : Float64Range.CreateFinite(-id, 0),
+        Conv     = Float64Range.CreateFinite(id, id + 1),
         Items =
         [
             new CopyItem { Range = Float64Range.CreateFinite(id, id + 1, true, true), Small = Float32Range.CreateFinite(id, id + 1) },
@@ -343,6 +366,12 @@ public sealed partial class FiniteFloatOperandParityTests
         public Float64Set Set { get; set; } = Float64Set.Empty;
         public Float32Range Small { get; set; } = Float32Range.Empty;
         public Float32Set SmallSet { get; set; } = Float32Set.Empty;
+
+        /// <summary>A float range that may be null: a JSON null there loads.</summary>
+        public Float64Range? MaybeRange { get; set; }
+
+        /// <summary>A float range a value converter stores as its own text: the document holds no float range there (#972).</summary>
+        public Float64Range Conv { get; set; } = Float64Range.Empty;
         public List<CopyItem> Items { get; set; } = [];
         public CopyInner Inner { get; set; } = new();
 
@@ -390,7 +419,10 @@ public sealed partial class FiniteFloatOperandParityTests
 
             // The nested complex property and its range are renamed in JSON, so a path made from the CLR names misses them.
             static void Body(Microsoft.EntityFrameworkCore.Metadata.Builders.ComplexPropertyBuilder<CopyBody> body)
-                => body.ComplexProperty(b => b.Inner, inner => { inner.HasJsonPropertyName("in"); inner.Property(i => i.R).HasJsonPropertyName("r"); });
+            {
+                body.ComplexProperty(b => b.Inner, inner => { inner.HasJsonPropertyName("in"); inner.Property(i => i.R).HasJsonPropertyName("r"); });
+                body.Property(b => b.Conv).HasConversion(v => "R" + v.ToString(), v => Float64Range.Parse(v.Substring(1), null));
+            }
         }
     }
 }

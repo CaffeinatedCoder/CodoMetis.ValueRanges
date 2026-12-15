@@ -2111,6 +2111,26 @@ value converter stores as a float range or set is tested in the same way. A quer
 still runs, in PostgreSQL's order (see
 [Keep NaN and infinity out of a float column](efcore.md#keep-nan-and-infinity-out-of-a-float-column)).
 
+Inside a JSON document another tool can store more than a `NaN` or an infinity. Since 11.0.0 a copy of
+a document, a part of one or one property inside it also fails when a float range, range set or set
+there holds something the library doesn't read, and the row would not load:
+
+| What another tool stored in `Doc.Range` (or a set, or a collection item) | Copied before | Now |
+|---|---|---|
+| `"[0,1E+400]"`, `"[0,1e-400]"`, `"[0,1e39]"` in a `Float32Range` | written; the row no longer loads | fails with `22P02` |
+| `"[0,0x1p4]"`, which PostgreSQL reads as 16 | written; the row no longer loads | fails with `22P02` |
+| a word, `"[0,abc]"` | written; the row no longer loads | fails with `22P02` |
+| `"{1,NULL}"` or `"{{1,2}}"` in a set | written; the row no longer loads | fails with `22P02` |
+| JSON `null`, an array, a number or an object at a property that isn't nullable | written; the row no longer loads | fails with `22P02` |
+| JSON `null` at a nullable property, a subnormal such as `5e-324` | written | written, as before |
+
+The copy of one property, `SetProperty(x => x.R.Doc.Range, x => x.Other.Doc.Range)`, failed for text that
+overflows with PostgreSQL's own `22003` (`"1E+400" is out of range for type double precision`). It now
+fails with `22P02` and the same message as the whole document's, such as `Float64Range holds finite
+numbers only; ExecuteUpdate would store [0,1E+400]`. A copy into a range column,
+`SetProperty(x => x.R.Score, x => x.Other.Doc.Range)`, still fails with `22003`. A range a value
+converter stores as text isn't a float range in the document, so it is copied as it is.
+
 A `NaN` in such a query is almost always a value computed by mistake, so check it before the query.
 
 ### Check float values computed with a constant

@@ -1783,6 +1783,19 @@
     ]
   },
   {
+    "id": "E99-float-json-document-copy-refuses-what-is-not-a-literal",
+    "source": "docs/efcore.md#float64range-and-the-custom-float8range-type",
+    "quote": "So does a set that holds a NULL or a second dimension, and JSON that isn't a string, unless it is `null` at a nullable property.",
+    "claim": "An ExecuteUpdate that copies a JSON document, a part of one or one property inside it fails with PostgresException 22P02 naming the property's type when a Float64Set or Float32Set there holds {1,NULL}, {1,null} or {{1,2}}, or a float range, range set or set is JSON null at a required property, a JSON array, a number or an object, exactly where a fresh read of the source row fails; JSON null at a nullable Float64Range is copied and the row loads as the source's.",
+    "oracle": "claim",
+    "surfaces": [
+      "Float64Set.From"
+    ],
+    "heldBy": [
+      "FiniteFloatOperandParityTests"
+    ]
+  },
+  {
     "id": "E99-float-length-compared-with-nan-throws",
     "source": "docs/efcore.md#what-runs-where",
     "quote": "A query that compares a length with `NaN` throws (`ArgumentException`).",
@@ -2055,7 +2068,8 @@
       "YearMonthRange.CreateFinite"
     ],
     "heldBy": [
-      "LastDateRefusalTests"
+      "LastDateRefusalTests",
+      "LastDateConvertedUpdateGridTests"
     ]
   },
   {

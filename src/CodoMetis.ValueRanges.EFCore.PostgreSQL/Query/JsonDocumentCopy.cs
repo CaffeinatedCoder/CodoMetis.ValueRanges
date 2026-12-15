@@ -22,14 +22,14 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 internal static class JsonDocumentCopy
 {
     /// <summary>
-    /// The JSON paths, from a copied value, of every property inside it whose CLR type <paramref name="wanted"/>
-    /// accepts, through nested complex properties and complex collections. The value is what a setter writes at
+    /// The JSON paths, from a copied value, of every property inside it whose mapping writes the literal of a type
+    /// <paramref name="wanted"/> accepts (<see cref="WrittenAs"/>), with that type, through nested complex properties and complex collections. The value is what a setter writes at
     /// <paramref name="keys"/> of the JSON column <paramref name="target"/>: the whole column for no keys
     /// (<c>r.Doc = o.Doc</c>), or the part <c>jsonb_set</c> replaces (<c>r.Doc.Items = o.Doc.Items</c>). The target
     /// says what the value holds, where the value itself may be a derived table's column, which carries no model.
     /// Empty where the target is not a JSON column of a complex property, or the part holds no such property.
     /// </summary>
-    public static IReadOnlyList<(string Path, IProperty Property)> Paths(ColumnExpression target, IReadOnlyList<string> keys, Func<Type, bool> wanted)
+    public static IReadOnlyList<(string Path, IProperty Property, Type Written)> Paths(ColumnExpression target, IReadOnlyList<string> keys, Func<Type, bool> wanted)
     {
         if (target.Column is not { } container) return [];
 
@@ -56,7 +56,7 @@ internal static class JsonDocumentCopy
             collection = next.IsCollection;
         }
 
-        var found = new List<(string, IProperty)>();
+        var found = new List<(string, IProperty, Type)>();
         Collect(type, collection ? "$[*]" : "$", wanted, found);
         return found;
     }
@@ -99,15 +99,29 @@ internal static class JsonDocumentCopy
             _ => documented(value)
         };
 
-    private static void Collect(IComplexType type, string prefix, Func<Type, bool> wanted, List<(string, IProperty)> found)
+    private static void Collect(IComplexType type, string prefix, Func<Type, bool> wanted, List<(string, IProperty, Type)> found)
     {
         foreach (var property in type.GetProperties())
-            if (wanted(property.ClrType))
-                found.Add(($"{prefix}.{Quoted(property.GetJsonPropertyName() ?? property.Name)}", property));
+            if (WrittenAs(property) is { } written && wanted(written))
+                found.Add(($"{prefix}.{Quoted(property.GetJsonPropertyName() ?? property.Name)}", property, written));
 
         foreach (var complex in type.GetComplexProperties())
             Collect(complex.ComplexType, $"{prefix}.{Quoted(complex.GetJsonPropertyName() ?? complex.Name)}{(complex.IsCollection ? "[*]" : "")}", wanted, found);
     }
+
+    /// <summary>
+    /// The range, range set or set type whose literal a property's mapping writes into a JSON document: the type the
+    /// library's mapping is for (<see cref="Internal.IStoreTextMapping{T}"/>), where the property is that type or a converter of
+    /// the consumer's goes through it. <see langword="null"/> where the mapping is another, as for a property with a value
+    /// converter to text, whose document holds the converter's text and not a literal the guards could read (#972): the
+    /// property's CLR type does not say what the document holds, its mapping does.
+    /// </summary>
+    internal static Type? WrittenAs(IProperty property)
+        => property.FindTypeMapping() is RelationalTypeMapping mapping
+        && FiniteFloatSql.StoredType(mapping) is { } stored
+        && ((Nullable.GetUnderlyingType(property.ClrType) ?? property.ClrType) == stored || FiniteFloatSql.PassesThrough(mapping.Converter, stored))
+            ? stored
+            : null;
 
     /// <summary>A key in a JSON path, quoted, inside a SQL string literal.</summary>
     private static string Quoted(string key) => "\"" + key.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("'", "''") + "\"";
@@ -142,12 +156,12 @@ internal static class JsonDocumentCopy
         ColumnExpression target,
         IReadOnlyList<string> keys,
         SqlExpression value,
-        Func<Type, Func<SqlExpression, SqlExpression>?> refuses,
+        Func<Type, IProperty, Func<SqlExpression, SqlExpression, SqlExpression>?> refuses,
         string refusal,
         Func<SqlExpression, SqlExpression> raise,
         string alias)
     {
-        var paths = Paths(target, keys, type => refuses(type) is not null);
+        var paths = Paths(target, keys, _ => true).Where(found => refuses(found.Written, found.Property) is not null).ToList();
         if (paths.Count == 0) return null;
 
         var (document, serialize) = value.TypeMapping?.StoreType switch
@@ -161,7 +175,7 @@ internal static class JsonDocumentCopy
 
         var clauses = paths.Select((found, index) =>
         {
-            var element = FirstRefused(document, found.Path, refuses(found.Property.ClrType)!, alias + index.ToString(CultureInfo.InvariantCulture));
+            var element = FirstRefused(document, found.Path, refuses(found.Written, found.Property)!, alias + index.ToString(CultureInfo.InvariantCulture));
             var message = new SqlFunctionExpression(
                 "concat",
                 [new SqlFragmentExpression(Literal($"{found.Property.ClrType.Name} {refusal}"), typeof(string), null), element],
@@ -174,24 +188,29 @@ internal static class JsonDocumentCopy
     }
 
     /// <summary>
-    /// <c>(SELECT jsonb_extract_path_text(a.a, VARIADIC '{}') FROM jsonb_path_query(document, '&lt;path&gt;') AS a
-    /// WHERE &lt;refused&gt; LIMIT 1)</c>: the text of the first element at <paramref name="path"/> that
-    /// <paramref name="refused"/> refuses, NULL where none is. A JSON <c>null</c> has no text and is never refused.
+    /// <c>(SELECT COALESCE(jsonb_extract_path_text(a.a, VARIADIC '{}'), a.a::text) FROM jsonb_path_query(document,
+    /// '&lt;path&gt;') AS a WHERE &lt;refused&gt; LIMIT 1)</c>: the first element at <paramref name="path"/> that
+    /// <paramref name="refused"/> refuses, NULL where none is. <paramref name="refused"/> is handed the element and its
+    /// text, which is NULL for a JSON <c>null</c>; the result quotes a string's text and any other element as JSON, so
+    /// a refused JSON <c>null</c> is quoted as <c>null</c>.
     /// </summary>
-    private static ScalarSubqueryExpression FirstRefused(SqlExpression document, string path, Func<SqlExpression, SqlExpression> refused, string alias)
+    private static ScalarSubqueryExpression FirstRefused(SqlExpression document, string path, Func<SqlExpression, SqlExpression, SqlExpression> refused, string alias)
     {
         var found = new ColumnExpression(alias, alias, typeof(string), Jsonb, nullable: true);
         var text  = new SqlFunctionExpression(
             "jsonb_extract_path_text",
             [found, new SqlFragmentExpression("VARIADIC '{}'::text[]", typeof(string), null)],
             nullable: true, argumentsPropagateNullability: [true, false], typeof(string), Text);
+        var quoted = new SqlFunctionExpression(
+            "COALESCE", [text, new SqlUnaryExpression(ExpressionType.Convert, found, typeof(string), Text)],
+            nullable: true, argumentsPropagateNullability: [false, false], typeof(string), Text);
         var select = new SelectExpression(
             alias: null,
             tables: [new TableValuedFunctionExpression(alias, "jsonb_path_query", [document, new SqlFragmentExpression($"'{path}'::jsonpath", typeof(string), null)])],
-            predicate: refused(text),
+            predicate: refused(found, text),
             groupBy: [],
             having: null,
-            projections: [new ProjectionExpression(text, "")],
+            projections: [new ProjectionExpression(quoted, "")],
             distinct: false,
             orderings: [],
             offset: null,

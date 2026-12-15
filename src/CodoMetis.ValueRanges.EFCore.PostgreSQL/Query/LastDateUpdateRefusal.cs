@@ -213,7 +213,7 @@ internal static class LastDateUpdateRefusal
     private static SqlExpression? Documented(ColumnExpression target, IReadOnlyList<string> keys, SqlExpression value)
         => JsonDocumentCopy.Refused(
             target, keys, value,
-            type => Pattern(type) is { } pattern ? text => JsonDocumentCopy.Matches(text, pattern) : null,
+            (type, _) => Pattern(type) is { } pattern ? (_, text) => JsonDocumentCopy.Matches(text, pattern) : null,
             Refusal,
             message => new SqlUnaryExpression(ExpressionType.Convert, message, typeof(DateRange), new StringTypeMapping("daterange", null)),
             "vrd");

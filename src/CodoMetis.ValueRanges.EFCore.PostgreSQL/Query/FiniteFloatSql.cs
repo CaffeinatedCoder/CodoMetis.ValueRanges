@@ -362,7 +362,9 @@ internal static class FiniteFloatSql
         var plain = Plain("double precision", typeMappingSource)!;
         return JsonDocumentCopy.Refused(
             target, keys, value,
-            type => StoreTypeOf(type, typeMappingSource) is { } storeType ? text => Refused(text, storeType) : null,
+            (type, property) => StoreTypeOf(type, typeMappingSource) is { } storeType
+                ? (json, text) => Refused(json, "jsonb_typeof", text, storeType, SetTypeRegistry.TryGetByClrType(type, out _), property.IsNullable)
+                : null,
             Refusal,
             message => new SqlUnaryExpression(ExpressionType.Convert, message, typeof(double), plain),
             "vrf");
@@ -371,22 +373,67 @@ internal static class FiniteFloatSql
     private const string Refusal = "holds finite numbers only; ExecuteUpdate would store ";
 
     /// <summary>
-    /// Whether the text of a float range, range set or set in a JSON document is one the library refuses to read, so a
-    /// row that holds it no longer loads (#972): text that spells <c>NaN</c>, an infinity or C's hexadecimal form
-    /// (<c>0x1p4</c>), which PostgreSQL reads and the library does not, or text PostgreSQL does not read as
-    /// <paramref name="storeType"/> either: a number that overflows the element type or rounds to zero from non-zero
-    /// digits (<c>1E+400</c>, <c>1e-400</c>, <c>1e39</c> in a <c>real</c>), a word, an inverted range. The library's
-    /// float grammar refuses exactly these and reads the rest as PostgreSQL does (<c>FloatLiteral</c>), measured on
-    /// PostgreSQL 16 for every text <c>LiteralCorpusProbeTests</c> generates. A finite float never prints the three
-    /// letter pairs.
+    /// Whether a float range, range set or set in a JSON document, <paramref name="json"/> with its text
+    /// <paramref name="text"/>, is one the library refuses to read, so a row that holds it no longer loads (#972). In
+    /// order, so no cast meets text it cannot read:
+    /// <list type="bullet">
+    /// <item>no element at all is not refused;</item>
+    /// <item>a JSON <c>null</c> is refused unless the property is <paramref name="nullable"/>;</item>
+    /// <item>any other element that is not a string (an array, a number, an object) is refused: the library reads the
+    /// literal as a string only;</item>
+    /// <item>text that spells <c>NaN</c>, an infinity or C's hexadecimal form (<c>0x1p4</c>) is refused, which
+    /// PostgreSQL reads and the library does not;</item>
+    /// <item>text PostgreSQL does not read as <paramref name="storeType"/> is refused: a number that overflows the
+    /// element type or rounds to zero from non-zero digits (<c>1E+400</c>, <c>1e-400</c>, <c>1e39</c> in a
+    /// <c>real</c>), a word, an inverted range;</item>
+    /// <item>for a set, an array of more than one dimension or one that holds a NULL is refused, which PostgreSQL reads
+    /// and a set never holds.</item>
+    /// </list>
+    /// The library's float grammar refuses exactly these and reads the rest as PostgreSQL does (<c>FloatLiteral</c>),
+    /// measured on PostgreSQL 16. A finite float never prints the three letter pairs.
     /// </summary>
-    private static SqlExpression Refused(SqlExpression text, string storeType)
-        => new SqlBinaryExpression(
-            ExpressionType.OrElse,
-            JsonDocumentCopy.Matches(text, "nan|inf|0x"),
-            JsonDocumentCopy.Unreadable(text, storeType),
-            typeof(bool),
-            new BoolTypeMapping("boolean"));
+    private static SqlExpression Refused(SqlExpression json, string typeOf, SqlExpression text, string storeType, bool isValueSet, bool nullable)
+    {
+        var boolean = new BoolTypeMapping("boolean");
+        var textMapping = new StringTypeMapping("text", System.Data.DbType.String);
+        SqlExpression True()  => new SqlFragmentExpression("TRUE", typeof(bool), boolean);
+        SqlExpression False() => new SqlFragmentExpression("FALSE", typeof(bool), boolean);
+        SqlExpression Kind(string kind, ExpressionType test = ExpressionType.Equal)
+            => new SqlBinaryExpression(
+                test,
+                new SqlFunctionExpression(typeOf, [json], nullable: true, argumentsPropagateNullability: [true], typeof(string), textMapping),
+                new SqlFragmentExpression($"'{kind}'", typeof(string), textMapping),
+                typeof(bool), boolean);
+
+        var clauses = new List<CaseWhenClause>
+        {
+            new(new SqlUnaryExpression(ExpressionType.Equal, json, typeof(bool), boolean), False()),
+            new(Kind("null"), nullable ? False() : True()),
+            new(Kind("string", ExpressionType.NotEqual), True()),
+            new(JsonDocumentCopy.Matches(text, "nan|inf|0x"), True()),
+            new(JsonDocumentCopy.Unreadable(text, storeType), True())
+        };
+        if (isValueSet)
+        {
+            var array = new SqlUnaryExpression(ExpressionType.Convert, text, typeof(string), new StringTypeMapping(storeType, null));
+            clauses.Add(new(
+                new SqlBinaryExpression(
+                    ExpressionType.GreaterThan,
+                    new SqlFunctionExpression("array_ndims", [array], nullable: true, argumentsPropagateNullability: [true], typeof(int), null),
+                    new SqlFragmentExpression("1", typeof(int), null),
+                    typeof(bool), boolean),
+                True()));
+            clauses.Add(new(
+                new SqlUnaryExpression(
+                    ExpressionType.NotEqual,
+                    new SqlFunctionExpression("array_position", [array, new SqlFragmentExpression("NULL", typeof(object), null)],
+                                              nullable: true, argumentsPropagateNullability: [true, false], typeof(int), null),
+                    typeof(bool), boolean),
+                True()));
+        }
+
+        return new CaseExpression(clauses, False());
+    }
 
     /// <summary>
     /// The store type of a float range (its range type), range set (its multirange type) or set (its array type), as
@@ -415,12 +462,17 @@ internal static class FiniteFloatSql
 
         var text    = typeMappingSource.FindMapping(typeof(string), "text")!;
         var copied  = new JsonScalarExpression(element.Json, element.Path, typeof(string), text, element.IsNullable);
+        var typeOf = element.TypeMapping.StoreType == "json" ? "json_typeof" : "jsonb_typeof";
+        var whole  = new JsonScalarExpression(element.Json, element.Path, element.Type, element.TypeMapping, element.IsNullable);
+        var quoted = sql.Function(
+            "COALESCE", [copied, sql.Convert(whole, typeof(string), text)], nullable: true, argumentsPropagateNullability: [false, false], typeof(string), text);
         var message = sql.Function(
-            "concat", [sql.Constant($"{element.Type.Name} {Refusal}", text), copied], nullable: false, argumentsPropagateNullability: [false, false], typeof(string), text);
+            "concat", [sql.Constant($"{element.Type.Name} {Refusal}", text), quoted], nullable: false, argumentsPropagateNullability: [false, false], typeof(string), text);
         var raise = sql.Function(
             "to_jsonb", [sql.Convert(message, typeof(double), Plain("double precision", typeMappingSource))],
             nullable: true, argumentsPropagateNullability: [true], element.Type, element.TypeMapping);
-        return sql.Case([new CaseWhenClause(Refused(copied, storeType), raise)], element);
+        return sql.Case(
+            [new CaseWhenClause(Refused(whole, typeOf, copied, storeType, SetTypeRegistry.TryGetByClrType(element.Type, out _), element.IsNullable), raise)], element);
     }
 
     private static SqlExpression Written(SqlExpression value, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
@@ -483,24 +535,39 @@ internal static class FiniteFloatSql
     internal static Type RegisteredType(SqlExpression value)
     {
         if (Registered(value.Type)) return value.Type;
-        var stored = value.TypeMapping?.GetType().GetInterfaces()
-                          .FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IStoreTextMapping<>))
-                          ?.GetGenericArguments()[0];
-        return stored is not null && Registered(stored) && PassesThrough(value.TypeMapping!.Converter, stored) ? stored : value.Type;
-
-        static bool Registered(Type type)
-            => RangeTypeRegistry.TryGetByClrType(type, out _, out _) || SetTypeRegistry.TryGetByClrType(type, out _);
-
-        // The library's mapping also serves a converter straight to Npgsql's NpgsqlRange<double> on a float8range
-        // column; that type never passes through a Float64Range, loads a NaN, and is not the library's to refuse
-        // (#883). EF Core composes a converter to Float64Range with the mapping's own, TModel -> Float64Range ->
-        // NpgsqlRange<double>. That type is internal to EF Core (EF1001), so it is recognized by its name, and its
-        // middle type argument read, without naming it in code.
-        static bool PassesThrough(Microsoft.EntityFrameworkCore.Storage.ValueConversion.ValueConverter? converter, Type stored)
-            => converter?.GetType() is { IsGenericType: true } composed
-            && composed.GetGenericTypeDefinition().FullName == ComposedConverter
-            && composed.GetGenericArguments() is [_, var middle, _] && middle == stored;
+        var stored = StoredType(value.TypeMapping);
+        return stored is not null && PassesThrough(value.TypeMapping!.Converter, stored) ? stored : value.Type;
     }
+
+    /// <summary>
+    /// The registered range, range set or set type the library's mapping <paramref name="mapping"/> is for
+    /// (<see cref="IStoreTextMapping{T}"/>); <see langword="null"/> for any other mapping.
+    /// </summary>
+    internal static Type? StoredType(RelationalTypeMapping? mapping)
+    {
+        var stored = mapping?.GetType().GetInterfaces()
+                            .FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IStoreTextMapping<>))
+                            ?.GetGenericArguments()[0];
+        return stored is not null && Registered(stored) ? stored : null;
+    }
+
+    private static bool Registered(Type type)
+        => RangeTypeRegistry.TryGetByClrType(type, out _, out _) || SetTypeRegistry.TryGetByClrType(type, out _);
+
+    /// <summary>
+    /// Whether <paramref name="converter"/> is EF Core's composition of a consumer's converter to
+    /// <paramref name="stored"/> with the library mapping's own, <c>TModel -&gt; Float64Range -&gt; NpgsqlRange&lt;double&gt;</c>.
+    /// </summary>
+    /// <remarks>
+    /// The library's mapping also serves a converter straight to Npgsql's <c>NpgsqlRange&lt;double&gt;</c> on a
+    /// <c>float8range</c> column; that type never passes through a <c>Float64Range</c>, loads a <c>NaN</c>, and is not the
+    /// library's to refuse (#883). The composed type is internal to EF Core (EF1001), so it is recognized by its name,
+    /// and its middle type argument read, without naming it in code.
+    /// </remarks>
+    internal static bool PassesThrough(Microsoft.EntityFrameworkCore.Storage.ValueConversion.ValueConverter? converter, Type stored)
+        => converter?.GetType() is { IsGenericType: true } composed
+        && composed.GetGenericTypeDefinition().FullName == ComposedConverter
+        && composed.GetGenericArguments() is [_, var middle, _] && middle == stored;
 
     /// <summary>The converter EF Core builds when it composes a property's converter with its mapping's own.</summary>
     private const string ComposedConverter = "Microsoft.EntityFrameworkCore.Storage.ValueConversion.Internal.CompositeValueConverter`3";
