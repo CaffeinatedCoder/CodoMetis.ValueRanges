@@ -2310,16 +2310,33 @@ gives that value, and a step after it goes on from there: `UpperBound()!.Value.A
 on a range ending on `DateOnly.MaxValue` is `DateOnly.MaxValue`, where 10.x gave it as well, and its
 `Day` is 31, where 10.x matched nothing.
 
+The same rule holds for a step from an ordinary date that goes past the last or first value. On a range
+ending on 9999-12-30, `UpperBound()!.Value.AddDays(n)` with `n = 2`:
+
+| Query | Memory | 10.x | Now |
+|---|---|---|---|
+| `Select(r => r.Stay.UpperBound()!.Value.AddDays(n))` | throws `ArgumentOutOfRangeException` | throws reading 10000-01-01 | 9999-12-31 |
+| `Where(r => r.Stay.UpperBound()!.Value.AddDays(n) == DateOnly.MaxValue)` | throws | no match | matches |
+| `Where(r => r.Stay.UpperBound()!.Value.AddDays(n).Year == 10000)` | throws | matches | no match |
+| `Select(r => r.Stay.UpperBound()!.Value.AddDays(n).AddDays(-n))` | throws | 9999-12-30 | 9999-12-29 |
+
+`DateTimeRange` behaves the same (`AddHours(3)` from 22:00 on the last day), with the conversions on and
+off.
+
 A part of a bound of a `DateTimeRange` or a `DateTimeOffsetRange` threw `UnreachableException` on 10.x
 at every value; now it runs. The SQL of such a query reads the part through a `CASE` on the extremes,
 so an index on the expression 10.x wrote, such as
 `date_part('month', CASE WHEN upper("Stay") = DATE 'infinity' AND NOT (upper_inc("Stay")) THEN DATE '9999-12-30' ELSE upper("Stay") - 1 END)::int`,
-no longer matches it. Build the index on the expression `ToQueryString()` prints now; PostgreSQL uses
-that one.
+no longer matches it, and neither does one on arithmetic such as
+`CASE WHEN upper("Stay") = DATE 'infinity' AND NOT (upper_inc("Stay")) THEN DATE '9999-12-30' ELSE upper("Stay") - 1 END + 7`.
+Build the index on the expression `ToQueryString()` prints now; PostgreSQL uses that one.
 
-- **With `Npgsql.DisableDateTimeInfinityConversions` set, the parts of a bound at the extremes answer as
-  before.** No value is an infinity there. Two things change all the same: a part of a
-  `DateTimeRange`, a `DateTimeOffsetRange` or a bare `DateRange` lower bound that threw at every value
-  now runs, and a step past the first or last value gives that value, where it read past it and failed
-  to load or matched nothing.
+- **With `Npgsql.DisableDateTimeInfinityConversions` set, a part of a bound at the extremes answers as
+  before, but the SQL of arithmetic changes.** No value is an infinity there, and a part alone, such as
+  `Month`, is written as before. Arithmetic with a date or time result, such as `AddDays(n)` of a bound,
+  `Clamp` or a set's element, is now held within the first and last values, so its SQL changes and an
+  index on it has to be built again. A step past the first or last value gives that value, where it
+  read past it: a final `Select` failed to load the row, `== DateOnly.MaxValue` matched nothing, and
+  `.Year == 10000` matched. A part of a `DateTimeRange`, a `DateTimeOffsetRange` or a bare `DateRange`
+  lower bound, and of a `DateTimeSet` element, that threw or did not translate at every value now runs.
 - **A plain date column is unchanged.** It is Npgsql's own, and reads nothing from an infinity.

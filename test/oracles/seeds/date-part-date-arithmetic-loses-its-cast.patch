@@ -1,0 +1,18 @@
+Seed: the CASE around a DateOnly AddMonths or AddYears drops Npgsql's CAST(… AS date), so the column comes back as a timestamp
+Oracles: DatePartExtremeParityTests
+Fails: a final Select of UpperBound()!.Value.AddMonths(n) or AddYears(n) of a DateRange throws InvalidCastException (Reading as 'System.DateOnly' is not supported for fields having DataTypeName 'timestamp…') on every row
+History: #940, found by the check of PR #996
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+index 44db7cc3..e0d738e8 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+@@ -125,7 +125,7 @@ internal sealed class StoredInfinityPartTranslator(ISqlExpressionFactory sqlExpr
+         if (ExtremesOf(value, type) is not { } extremes || MappingOf(value, type, extremes) is not { } mapping)
+             return value;
+ 
+-        value = Typed(sqlExpressionFactory.ApplyTypeMapping(value, mapping));
++        value = sqlExpressionFactory.ApplyTypeMapping(value, mapping);
+         var clauses = new List<CaseWhenClause>();
+         if (extremes.Max.Text is { } max)
+             clauses.Add(new CaseWhenClause(

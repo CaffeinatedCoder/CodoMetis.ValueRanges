@@ -1634,7 +1634,7 @@
     "id": "E99-date-parts-past-the-extreme",
     "source": "docs/efcore.md#what-runs-where",
     "quote": "A step past the first or last value, such as `DateOnly.MaxValue.AddDays(1)`, which throws in memory, gives that value in the database, and a step after it goes on from there: `AddDays(n).Day` is 31 for any `n` past the end.",
-    "claim": "Every step past the domain of DateOnly, DateTime, DateTimeOffset, LocalDate, LocalDateTime and Instant read from a place, with a constant or a parameter argument, alone, before a part or in a chain that passes the extreme and comes back, answers in a filter as memory does with each such step saturated at the extreme, which DatePartExtremeGrid asks (Saturating) rather than counting apart, with the conversions on and off.",
+    "claim": "Every step past the domain of DateOnly, DateTime and DateTimeOffset read from a place, with a constant or a parameter argument, alone, before a part or in a chain that passes the extreme and comes back, from the extreme or from an ordinary value, answers in a filter and in a final Select as memory does with each such step saturated at the extreme, which DatePartExtremeGrid asks (Saturating) rather than counting apart, with the conversions on and off. NodaTime's arithmetic (PlusDays, PlusHours, Instant.Plus) does not translate in Npgsql, so it holds nothing for LocalDate, LocalDateTime and Instant.",
     "oracle": "differential",
     "surfaces": [
       "RangeExtensions.UpperBound"

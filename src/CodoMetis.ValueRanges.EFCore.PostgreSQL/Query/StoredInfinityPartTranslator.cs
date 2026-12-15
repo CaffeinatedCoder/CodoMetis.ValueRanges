@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using System.Reflection;
 using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
 using Microsoft.EntityFrameworkCore;
@@ -104,7 +105,7 @@ internal sealed class StoredInfinityPartTranslator(ISqlExpressionFactory sqlExpr
         if (ExtremesOf(value, type) is not { } extremes || MappingOf(value, type, extremes) is not { } mapping)
             return value;
 
-        value = sqlExpressionFactory.ApplyTypeMapping(value, mapping);
+        value = Typed(sqlExpressionFactory.ApplyTypeMapping(value, mapping));
         var clauses = new List<CaseWhenClause>();
         if (extremes.Max.Text is { } max)
             clauses.Add(new CaseWhenClause(sqlExpressionFactory.GreaterThan(value, Finite(max, type, mapping)), Finite(max, type, mapping)));
@@ -124,7 +125,7 @@ internal sealed class StoredInfinityPartTranslator(ISqlExpressionFactory sqlExpr
         if (ExtremesOf(value, type) is not { } extremes || MappingOf(value, type, extremes) is not { } mapping)
             return value;
 
-        value = sqlExpressionFactory.ApplyTypeMapping(value, mapping);
+        value = Typed(sqlExpressionFactory.ApplyTypeMapping(value, mapping));
         var clauses = new List<CaseWhenClause>();
         if (extremes.Max.Text is { } max)
             clauses.Add(new CaseWhenClause(
@@ -140,6 +141,23 @@ internal sealed class StoredInfinityPartTranslator(ISqlExpressionFactory sqlExpr
                 extremes.Infinity ? sqlExpressionFactory.Constant(extremes.Min.Value, type, mapping) : Finite(min, type, mapping)));
         return clauses.Count == 0 ? value : sqlExpressionFactory.Case(clauses, value);
     }
+
+    /// <summary>
+    /// <paramref name="value"/> with a cast to <c>date</c> kept in its SQL. <c>date + interval</c> is a <c>timestamp</c> in
+    /// PostgreSQL, but Npgsql types the sum it writes for <c>DateOnly.AddMonths</c> with the date's own mapping inside its
+    /// <c>CAST(… AS date)</c>; once the cast is typed <c>date</c> too, the SQL generator takes it for a no-op and drops it,
+    /// and a final <c>Select</c> reads a <c>timestamp</c> as a <see cref="DateOnly"/> (<c>InvalidCastException</c>). The sum
+    /// is retyped as the <c>timestamp</c> it is.
+    /// </summary>
+    private SqlExpression Typed(SqlExpression value)
+        => value is SqlUnaryExpression { OperatorType: ExpressionType.Convert, Operand: SqlBinaryExpression { OperatorType: ExpressionType.Add or ExpressionType.Subtract } sum } cast
+        && cast.TypeMapping?.StoreType == "date"
+        && !IsWholeNumber(sum.Left.Type) && !IsWholeNumber(sum.Right.Type) // date + integer is a date already
+        && typeMappingSource.FindMapping(typeof(DateTime), "timestamp without time zone") is { } timestamp
+               ? cast.Update(new SqlBinaryExpression(sum.OperatorType, sum.Left, sum.Right, typeof(DateTime), timestamp))
+               : value;
+
+    private static bool IsWholeNumber(Type type) => (Nullable.GetUnderlyingType(type) ?? type) is var t && (t == typeof(int) || t == typeof(long) || t == typeof(short));
 
     /// <summary><c>CAST('text' AS store type)</c>, typed with <paramref name="mapping"/>.</summary>
     private SqlExpression Finite(string text, Type type, RelationalTypeMapping mapping)

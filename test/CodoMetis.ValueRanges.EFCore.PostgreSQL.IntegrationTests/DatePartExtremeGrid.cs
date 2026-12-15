@@ -395,6 +395,7 @@ internal static class DatePartExtremeGrid
         Context context, Type owner, List<(int Id, object Value)> rows, string label, Func<Expression, Expression> site,
         Func<LambdaExpression, string, Task>? control = null)
     {
+        var type  = context.Type;
         var row   = Expression.Parameter(typeof(GridRow<>).MakeGenericType(owner), "r");
         var value = Expression.Property(row, nameof(GridRow<object>.Value));
 
@@ -418,8 +419,17 @@ internal static class DatePartExtremeGrid
                 if (control is not null) await control(predicate, $"{label}.{part.Name}, row {id}");
                 Interlocked.Increment(ref context.Outcome.Asked);
                 if (documented) Interlocked.Increment(ref context.Outcome.Documented);
-                await Ask(context, owner, predicate, $"{label}.{part.Name}, row {id} ({loaded}): {(documented ? "documented" : "memory")} {Show(answer)}",
-                          Expression.Lambda(Expression.Convert(body, typeof(object)), row));
+                // A part that does not translate runs in memory in a final Select, where memory's own answer is the right one.
+                if (!await Ask(context, owner, predicate, $"{label}.{part.Name}, row {id} ({loaded}): {(documented ? "documented" : "memory")} {Show(answer)}",
+                               Expression.Lambda(Expression.Convert(body, typeof(object)), row)))
+                    continue;
+                // Npgsql reads DateTimeOffset.DateTime and UtcDateTime (AT TIME ZONE) as NodaTime's LocalDateTime when NodaTime
+                // is on, and a final Select of either throws on a plain column too: Npgsql's own, not this library's.
+                if (type.Element == typeof(DateTimeOffset) && part.Name is nameof(DateTimeOffset.DateTime) or nameof(DateTimeOffset.UtcDateTime))
+                    continue;
+                Interlocked.Increment(ref context.Outcome.Asked);
+                await Projected(context, owner, id, Expression.Lambda(body, row), answer,
+                                $"{label}.{part.Name}, row {id} ({loaded}), projected: {(documented ? "documented" : "memory")} {Show(answer)}");
             }
         }
     }
@@ -498,9 +508,14 @@ internal static class DatePartExtremeGrid
 
                     var counted = Expression.Call(count, source, question);
                     Interlocked.Increment(ref context.Outcome.Asked);
-                    await Ask(context, owner, Expression.Lambda(Expression.AndAlso(where, Expression.Equal(counted, Expression.Constant(expected))), row),
+                    if (!await Ask(context, owner, Expression.Lambda(Expression.AndAlso(where, Expression.Equal(counted, Expression.Constant(expected))), row),
                               $"{label}.Count(e => e.{part.Name} == {Show(answer)}), row {id} ({loaded}): memory {expected}",
-                              Expression.Lambda(Expression.Convert(counted, typeof(object)), row));
+                              Expression.Lambda(Expression.Convert(counted, typeof(object)), row)))
+                        continue;
+
+                    Interlocked.Increment(ref context.Outcome.Asked);
+                    await Projected(context, owner, id, Expression.Lambda(counted, row), expected,
+                                    $"{label}.Count(e => e.{part.Name} == {Show(answer)}), row {id} ({loaded}), projected: memory {expected}");
 
                     Interlocked.Increment(ref context.Outcome.Asked);
                     await Ask(context, owner, Expression.Lambda(Expression.AndAlso(where, Expression.Call(any, source, question)), row),
@@ -517,15 +532,46 @@ internal static class DatePartExtremeGrid
     // ---- asking --------------------------------------------------------------------------------------------------
 
     /// <summary>The row passes <paramref name="predicate"/> in the database; a projection of the answer is shown when it does not.</summary>
-    private static async Task Ask(Context context, Type owner, LambdaExpression predicate, string label, LambdaExpression? projection)
+    private static async Task<bool> Ask(Context context, Type owner, LambdaExpression predicate, string label, LambdaExpression? projection)
     {
         var method = typeof(DatePartExtremeGrid).GetMethod(nameof(Kept), BindingFlags.NonPublic | BindingFlags.Static)!.MakeGenericMethod(owner);
         try
         {
-            if (await (Task<bool>)method.Invoke(null, [context, predicate])!) return;
+            if (await (Task<bool>)method.Invoke(null, [context, predicate])!) return true;
 
             var shown = projection is null ? "no row" : await Shown(context, owner, projection);
             context.Outcome.Failures.Add($"{label}, database {shown}");
+        }
+        catch (Exception exception) when (Untranslated(exception))
+        {
+            context.Outcome.Untranslated.Add(label.Split(", row", 2)[0]);
+            return false;
+        }
+        catch (Exception exception)
+        {
+            var inner = exception is TargetInvocationException { InnerException: { } e } ? e : exception;
+            inner = inner.InnerException is PostgresException ? inner.InnerException : inner;
+            context.Outcome.Failures.Add($"{label}, database {inner.GetType().Name}: {inner.Message.Split('\n')[0]}");
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// The value <paramref name="projection"/> reads from row <paramref name="id"/> is <paramref name="answer"/>, to the
+    /// store's resolution: a final <c>Select</c> of the part, which reads the column back as its CLR type, where a filter only
+    /// compares it in SQL (an <c>AddMonths</c> that came back as <c>timestamp</c> broke only this).
+    /// </summary>
+    private static async Task Projected(Context context, Type owner, int id, LambdaExpression projection, object? answer, string label)
+    {
+        // Projected as its own type and boxed after: `(object)part` makes EF Core read an enum as its store's int.
+        var method = typeof(DatePartExtremeGrid).GetMethod(nameof(ProjectRow), BindingFlags.NonPublic | BindingFlags.Static)!
+                                                .MakeGenericMethod(owner, projection.ReturnType);
+        try
+        {
+            var read = await (Task<object?>)method.Invoke(null, [context, id, projection])!;
+            if (!Equals(Stored(read), Stored(answer)))
+                context.Outcome.Failures.Add($"{label}, database {Show(read)}");
         }
         catch (Exception exception) when (Untranslated(exception))
         {
@@ -537,6 +583,13 @@ internal static class DatePartExtremeGrid
             inner = inner.InnerException is PostgresException ? inner.InnerException : inner;
             context.Outcome.Failures.Add($"{label}, database {inner.GetType().Name}: {inner.Message.Split('\n')[0]}");
         }
+    }
+
+    private static async Task<object?> ProjectRow<TOwner, TResult>(Context context, int id, LambdaExpression projection)
+    {
+        await using var db = context.Open();
+        return await db.Set<GridRow<TOwner>>().AsNoTracking().Where(r => r.Id == id)
+                       .Select((Expression<Func<GridRow<TOwner>, TResult>>)projection).SingleAsync();
     }
 
     private static bool Untranslated(Exception exception)
@@ -694,8 +747,13 @@ internal static class DatePartExtremeGrid
         TimeSpan span                                                         => new TimeSpan(span.Ticks / 10 * 10),
         TimeOnly time                                                         => new TimeOnly(time.Ticks / 10 * 10),
         DateTime time when !InfinityConversions || time != DateTime.MinValue && time != DateTime.MaxValue => new DateTime(time.Ticks / 10 * 10, time.Kind),
-        DateTimeOffset time when !InfinityConversions                         => new DateTimeOffset(time.UtcTicks / 10 * 10, TimeSpan.Zero),
+        DateTimeOffset time when !InfinityConversions || time != DateTimeOffset.MinValue && time != DateTimeOffset.MaxValue
+                                                                              => new DateTimeOffset(time.UtcTicks / 10 * 10, TimeSpan.Zero),
         LocalTime time                                                        => LocalTime.FromTicksSinceMidnight(time.TickOfDay / 10 * 10),
+        LocalDateTime time when !InfinityConversions || time != LocalDateTime.MinIsoValue && time != LocalDateTime.MaxIsoValue
+                                                                              => time.Date + LocalTime.FromTicksSinceMidnight(time.TickOfDay / 10 * 10),
+        Instant time when !InfinityConversions || time != Instant.MinValue && time != Instant.MaxValue
+                                                                              => Instant.FromUnixTimeTicks(time.ToUnixTimeTicks() / 10 * 10),
         _                                                                     => value
     };
 
