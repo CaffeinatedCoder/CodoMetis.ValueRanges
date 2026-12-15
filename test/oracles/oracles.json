@@ -859,5 +859,14 @@
     "needs": [
       "docker"
     ]
+  },
+  {
+    "class": "TimestamptzOperandParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "memory over the loaded row, for a DateTime stored as timestamptz against a DateTimeSet, its wrapper arity, a DateTimeRange and its range set (#1026): operands, bounds, elements, pieces, lists, ?? and conditions, in filters and in ExecuteUpdate, under the session time zones UTC, America/New_York and Asia/Kolkata, over clock times inside a daylight-saving gap and fold and the last value",
+    "needs": [
+      "docker"
+    ]
   }
 ]

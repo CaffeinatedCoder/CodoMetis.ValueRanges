@@ -10,8 +10,8 @@ index 7cac468f..bfe95160 100644
                                  FiniteFloatSql.Setters(
                                      LastDateUpdateRefusal.Check(
                                          FloatLengthWidening.Retype(
--                                            FiniteFloatSql.Columns(SpanLength.Check(Statement.Known(DeleteStatement.Open(inner.Process(queryExpression, parametersDecorator))), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource),
-+                                            FiniteFloatSql.Columns(SpanLength.Check(inner.Process(queryExpression, parametersDecorator), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource),
+-                                            FiniteFloatSql.Columns(SpanLength.Check(TimestampAtUtc.Rewrite(Statement.Known(DeleteStatement.Open(inner.Process(queryExpression, parametersDecorator))), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource),
++                                            FiniteFloatSql.Columns(SpanLength.Check(TimestampAtUtc.Rewrite(inner.Process(queryExpression, parametersDecorator), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource),
                                              Dependencies.TypeMappingSource),
                                          parametersDecorator),
                                      Dependencies.SqlExpressionFactory,

@@ -1034,6 +1034,9 @@ release already made:
   of a range ending on `DateOnly.MaxValue` matches as in memory, where 10.x matched no row, and `Year`
   no longer fails the query
   ([details](#check-date-parts-of-bounds-at-the-date-extremes-in-queries)).
+- **EF Core: a `DateTime` column with a time zone, compared with a `DateTimeSet` or a bound of a
+  `DateTimeRange`.** It is converted in UTC, where 10.7.0 used the session's time zone
+  ([details](#check-datetime-columns-with-a-time-zone-compared-with-clock-times)).
 - **EF Core: a value from a column whose value converter changes it.** Compared with a range or a set, it
   fails the query, where 10.7.0 compared the stored value
   ([details](#check-value-converters-on-columns-you-compare-with-a-range-or-set)).
@@ -2048,6 +2051,32 @@ A converter of yours that stores another type is refused even where it keeps the
 `DateTimeOffset` stored as a `DateTime`, a `LocalDate` stored as a `DateOnly`, or a date stored as text.
 For a `DateOnly` or a `DateTime` as text, use `HasConversion<string>()`. For NodaTime types, remove the
 converter: `UseNodaTime()` maps them.
+
+### Check `DateTime` columns with a time zone compared with clock times
+
+This applies only if your database sessions use a time zone other than UTC. Check EF Core queries that
+compare a `DateTime` column with a `DateTimeSet`, or with a bound of a `DateTimeRange`, and
+`ExecuteUpdate` calls that add one to a `DateTimeSet`. Npgsql stores a `DateTime` as
+`timestamp with time zone` unless you map it otherwise, and `DateTime.UtcNow` in a query has that type too.
+
+PostgreSQL converted the value in the session's time zone. With `TimeZone = 'Europe/Berlin'`, `Times` =
+`{2026-01-15 12:30}`, `Wall` starting then, and `CreatedAt` = 12:30 UTC:
+
+| Query | Memory | Before | Now |
+|---|---|---|---|
+| `Where(r => r.Times.Contains(r.CreatedAt))` | matches | no match | matches |
+| `Where(r => r.Times.Values.Any(t => t == r.CreatedAt))` | matches | no match | matches |
+| `Where(r => r.Wall.LowerBound() == r.CreatedAt)` | matches | no match | matches |
+| `SetProperty(r => r.Times, r => r.Times.Add(r.CreatedAt))` | `{12:30}` | `{12:30,13:30}` | `{12:30}` |
+| `Where(r => r.Wall.Contains(r.CreatedAt))` | matches | fails with `42883` | matches |
+
+Now the value is converted in UTC, in every session. A set that `ExecuteUpdate` changed this way may hold
+times that are off by the session's offset. The set doesn't say which those are, so write it again from its
+source. In a comparison of two columns, the bound is the side that is converted. An index on the column with
+the time zone is still used, and one on the bound, such as `upper("Wall")`, isn't. Compared with
+`DateTime.UtcNow`, the index on the bound is used. A statement that sets a column with a time zone from a bound, such as
+`SetProperty(r => r.StartedAt, r => r.Wall.LowerBound()!.Value)`, stored a shifted time too, and now stores
+the bound as UTC.
 
 ### Check questions about a set's elements in a final `Select`
 

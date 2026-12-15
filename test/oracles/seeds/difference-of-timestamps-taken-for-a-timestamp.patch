@@ -1,0 +1,17 @@
+Seed: the difference of two timestamps is taken for a timestamp, as its mapping says, and converted to UTC, so a query that subtracts the bounds of a range fails with 42883 in every session
+Oracles: TimestamptzOperandParityTests
+Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [UTC] value less a span of bounds: memory [1,2,3,4,5], the query [PostgresException 42883
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index b3ee8468..17061d6a 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -86,7 +86,7 @@ internal static class TimestampAtUtc
+         }
+ 
+         /// <summary>Whether <paramref name="value"/> is a timestamp with a time zone or without one; <see langword="null"/> for anything else.</summary>
+-        public bool? Of(SqlExpression value) => Kind(value.TypeMapping) is { } declared && !IsSpan(value) ? declared : null;
++        public bool? Of(SqlExpression value) => Kind(value.TypeMapping) is { } declared ? declared : null;
+ 
+         private bool IsSpan(SqlExpression? value)
+             => value switch

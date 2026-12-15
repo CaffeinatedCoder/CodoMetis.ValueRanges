@@ -2482,6 +2482,20 @@
     ]
   },
   {
+    "id": "E99-timestamptz-datetime-is-read-in-utc",
+    "source": "docs/efcore.md#store-timestamp-ranges",
+    "quote": "When you compare one with a `DateTimeRange` or a `DateTimeSet`, the query converts it with `AT TIME ZONE 'UTC'`.",
+    "claim": "A DateTime stored as timestamptz (a column, nullable, computed, a DateTimeOffset's UtcDateTime, UtcNow, a wrapper's) meets a DateTimeSet, its wrapper arity, a DateTimeRange, its range set, their bounds, elements and pieces as its UTC clock time: every operation, comparison, list, ?? and condition answers as memory does under three session time zones, and ExecuteUpdate stores what memory builds (#1026).",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Contains",
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "TimestamptzOperandParityTests"
+    ]
+  },
+  {
     "id": "E99-timestamptz-length-is-elapsed-time",
     "source": "docs/efcore.md#what-runs-where",
     "quote": "Across a daylight-saving change, `[2026-03-28 12:00+01,2026-03-29 12:00+02)` measures 23 hours in the database and in memory, whatever the session's time zone.",
