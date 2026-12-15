@@ -3,15 +3,15 @@ Oracles: FiniteFloatOperandParityTests
 Fails: ExecuteUpdate_ThatCopiesADocumentOrPart_IsRefusedExactlyWhereTheSourceDoesNotLoad: Doc.ConvSet = other.Doc.ConvSet, from a scalar subquery: refused before it ran: 'ExecuteUpdate' cannot set the value set 'Doc.ConvSet' inside a JSON column
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
-index 9f277a95..7f8bc242 100644
+index 53f9f0d1..a09e3ee8 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
-@@ -596,7 +596,7 @@ internal static class ValueSetSqlGuard
-                     break;
+@@ -548,7 +548,7 @@ internal static class ValueSetSqlGuard
  
-                 // Any other value set written as its array is the JSON array the document can't hold.
+                 // A null value set — a constant or a null parameter, which the provider's processing has
+                 // inlined as NULL by now — gets its own message: it is refused, but not for the JSON array.
 -                case SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var serialized] } when WritesSetArray(Unwrap(serialized)):
 +                case SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var serialized] } when IsSet(Unwrap(serialized)):
-                     throw Refusal.JsonSetter(column.Name, path);
- 
-                 default:
+                     throw Unwrap(serialized) is SqlConstantExpression { Value: null }
+                         ? Refusal.NullJsonSetter(column.Name, path)
+                         : Refusal.JsonSetter(column.Name, path);
