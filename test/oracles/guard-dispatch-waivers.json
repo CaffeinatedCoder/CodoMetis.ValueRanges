@@ -308,6 +308,20 @@
     "reason": "Any value that is not a bound parameter or constant (serialized from memory, whose types refuse what the guards test) or a jsonb_set chain is tested by every path of the target's model that holds a guarded type, and a column held as neither jsonb nor json is refused by name (Refused). A document that holds no such path has nothing to test."
   },
   {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs",
+    "member": "JsonDocumentCopy.TableColumns",
+    "arm": "_ => null",
+    "verdict": "fails-closed",
+    "reason": "A row source that is neither a SELECT nor a set operation (a function's table, VALUES, raw SQL, a kind nobody has listed) is not followed: the column is not known, WritesNoLiteral answers false, and the copied element is tested as one holding the guarded type's literal (#1024)."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs",
+    "member": "JsonDocumentCopy.Bare",
+    "arm": "_ => null",
+    "verdict": "fails-closed",
+    "reason": "A projection that is not a bare column or a whole JSON column (a part of a document, a computed value) ends the walk as not known, so the copied element is tested (#1024)."
+  },
+  {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs",
     "member": "ValueSetSqlGuard.Walker.CopiedAsStored",
     "arm": "_ => null",

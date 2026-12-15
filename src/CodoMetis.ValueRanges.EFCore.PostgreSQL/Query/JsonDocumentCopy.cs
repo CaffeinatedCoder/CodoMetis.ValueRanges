@@ -23,7 +23,7 @@ internal static class JsonDocumentCopy
 {
     /// <summary>
     /// The JSON paths, from a copied value, of every property inside it whose mapping writes the literal of a type
-    /// <paramref name="wanted"/> accepts (<see cref="WrittenAs"/>), with that type, through nested complex properties and complex collections. The value is what a setter writes at
+    /// <paramref name="wanted"/> accepts (<see cref="WrittenAs(IProperty)"/>), with that type, through nested complex properties and complex collections. The value is what a setter writes at
     /// <paramref name="keys"/> of the JSON column <paramref name="target"/>: the whole column for no keys
     /// (<c>r.Doc = o.Doc</c>), or the part <c>jsonb_set</c> replaces (<c>r.Doc.Items = o.Doc.Items</c>). The target
     /// says what the value holds, where the value itself may be a derived table's column, which carries no model.
@@ -55,19 +55,97 @@ internal static class JsonDocumentCopy
     }
 
     /// <summary>
-    /// The property of a JSON document that <paramref name="element"/> reads, <c>o."Doc" -&gt; 'Range'</c>, found
-    /// through the model by its JSON path; <see langword="null"/> where the document is not a JSON column of a complex
-    /// property, or the path leads to no property there. What its mapping writes (<see cref="WrittenAs"/>) says what
-    /// the document holds there, where the element's CLR type does not (#1007).
+    /// Whether the JSON property <paramref name="element"/> copies, <c>o."Doc" -&gt; 'Conv'</c>, is one whose mapping
+    /// writes no literal the guards read into the document (<see cref="WrittenAs(IProperty)"/>), as one with a value converter to
+    /// text, on every table column the element's JSON column reads (<see cref="TableColumns"/>): the document holds the
+    /// converter's text there, and the copy is written as it is (#1007, #1024). Where a path is not known, or leads to no
+    /// property of the model, the element is not taken for one and is tested.
     /// </summary>
-    public static IProperty? PropertyAt(JsonScalarExpression element)
+    public static bool WritesNoLiteral(JsonScalarExpression element, IReadOnlyDictionary<string, List<TableExpressionBase>> tables)
+        => element.Json is ColumnExpression column
+        && TableColumns(column, tables, []) is { Count: > 0 } read
+        && read.All(stored => PropertyAt(stored, element.Path) is { } property && WrittenAs(property) is null);
+
+    /// <summary>
+    /// The table columns <paramref name="column"/> reads, on every path; <see langword="null"/> where one path is not
+    /// known, which the caller takes for "not known" and tests.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A column of a table, and one a derived table passes on as it is, carries the table column it reads
+    /// (<see cref="ColumnExpression.Column"/>). Where EF Core 11 reads a <c>GroupBy … First()</c> other side of a join
+    /// they do not: it copies <c>s5.c -&gt; 'Conv'</c> over two derived tables, <c>(SELECT s4.c AS c FROM (SELECT
+    /// s1."Doc" AS c, ROW_NUMBER() OVER(…) …) AS s4 …) AS s5</c>, and neither <c>s5.c</c> nor <c>s1."Doc"</c> carries
+    /// one (#1024). Such a column is followed through the command's row sources by its table alias
+    /// (<paramref name="tables"/>, which EF Core keeps unique over the command, <see cref="FiniteFloatSql.TablesOf"/>):
+    /// to the table's column of that name, or to the projection of that alias's <c>SELECT</c> with the column's name,
+    /// through both arms of a set operation, and on from there. A projection that is not a bare column
+    /// (<see cref="Bare"/>), a column the table does not have, a source of any other kind, and an alias the command
+    /// does not show end the walk with <see langword="null"/>: such a column is tested, never passed.
+    /// </para>
+    /// <para>
+    /// A column already being followed adds nothing, as in <c>FiniteFloatSql</c>'s column decider: the other paths are
+    /// still asked, and an empty result is not known either.
+    /// </para>
+    /// </remarks>
+    private static List<IColumnBase>? TableColumns(
+        ColumnExpression column, IReadOnlyDictionary<string, List<TableExpressionBase>> tables, HashSet<(string, string)> seen)
     {
-        if (element.Json is not ColumnExpression column || Stored(column) is not { } type || element.Path.Count == 0
-         || element.Path[^1].PropertyName is not { } name)
+        if (column.Column is { } read) return [read];
+        if (!seen.Add((column.TableAlias, column.Name))) return [];
+        if (!tables.TryGetValue(column.TableAlias, out var sources) || sources.Count == 0) return null;
+
+        var found = new List<IColumnBase>();
+        foreach (var source in sources)
+        {
+            List<IColumnBase>? held = source switch
+            {
+                TableExpression { Table: var table } => table.FindColumn(column.Name) is { } stored ? [stored] : null,
+                SelectExpression select              => Projected(select, column.Name, tables, seen),
+                SetOperationBase operation           => Projected(operation.Source1, column.Name, tables, seen) is { } first
+                                                     && Projected(operation.Source2, column.Name, tables, seen) is { } second
+                                                            ? [.. first, .. second]
+                                                            : null,
+                _                                    => null
+            };
+            if (held is null) return null;
+            found.AddRange(held);
+        }
+
+        return found;
+    }
+
+    /// <summary>The table columns the projection of <paramref name="select"/> named <paramref name="name"/> reads, where it passes a column on as it is.</summary>
+    private static List<IColumnBase>? Projected(
+        SelectExpression select, string name, IReadOnlyDictionary<string, List<TableExpressionBase>> tables, HashSet<(string, string)> seen)
+        => Bare(select.Projection.FirstOrDefault(projection => projection.Alias == name)?.Expression) is { } projected ? TableColumns(projected, tables, seen) : null;
+
+    /// <summary>
+    /// The column a projection passes on as it is: a bare column, or the whole JSON column, which EF Core projects as a
+    /// <see cref="JsonScalarExpression"/> with no path. <see langword="null"/> for anything else, a part of a document
+    /// included.
+    /// </summary>
+    private static ColumnExpression? Bare(SqlExpression? projected)
+        => projected switch
+        {
+            ColumnExpression column                                             => column,
+            JsonScalarExpression { Json: ColumnExpression json, Path.Count: 0 } => json,
+            _                                                                   => null
+        };
+
+    /// <summary>
+    /// The property at <paramref name="path"/> of the JSON document in the table column <paramref name="stored"/>, found
+    /// through the model by JSON names; <see langword="null"/> where the column is not a JSON column of a complex
+    /// property, or the path leads to no property there. What its mapping writes (<see cref="WrittenAs(IProperty)"/>) says what the
+    /// document holds there, where the element's CLR type does not (#1007).
+    /// </summary>
+    private static IProperty? PropertyAt(IColumnBase stored, IReadOnlyList<PathSegment> path)
+    {
+        if (Stored(stored) is not { } type || path.Count == 0 || path[^1].PropertyName is not { } name)
             return null;
 
         // An array index stands for an element of a complex collection, whose type is the collection's own.
-        foreach (var segment in element.Path.Take(element.Path.Count - 1))
+        foreach (var segment in path.Take(path.Count - 1))
             if (segment.PropertyName is { } key)
             {
                 if (type.GetComplexProperties().FirstOrDefault(property => (property.GetJsonPropertyName() ?? property.Name) == key) is not { } next)
@@ -83,9 +161,11 @@ internal static class JsonDocumentCopy
     /// column is matched by the table column it reads, not by its alias, which EF Core renames where a subquery
     /// projects it, as the other side of a <c>Join</c> (#1007).
     /// </summary>
-    private static IComplexType? Stored(ColumnExpression column)
-        => column.Column is not { } read ? null
-         : read.Table.ComplexTypeMappings
+    private static IComplexType? Stored(ColumnExpression column) => column.Column is { } read ? Stored(read) : null;
+
+    /// <summary>The complex property stored in the JSON table column <paramref name="read"/>, declared on an entity type.</summary>
+    private static IComplexType? Stored(IColumnBase read)
+        => read.Table.ComplexTypeMappings
                .Select(mapping => mapping.TypeBase)
                .OfType<IComplexType>()
                .FirstOrDefault(complex => complex.ComplexProperty.DeclaringType is IEntityType && complex.GetContainerColumnName() == read.Name);
@@ -147,10 +227,16 @@ internal static class JsonDocumentCopy
     /// does not say what the document holds, its mapping does.
     /// </summary>
     internal static Type? WrittenAs(IProperty property)
-    {
-        if (property.FindTypeMapping() is not RelationalTypeMapping mapping) return null;
+        => property.FindTypeMapping() is RelationalTypeMapping mapping ? WrittenAs(mapping, property.ClrType) : null;
 
-        var type = Nullable.GetUnderlyingType(property.ClrType) ?? property.ClrType;
+    /// <summary>
+    /// The range, range set or set type whose literal <paramref name="mapping"/> writes for a value of
+    /// <paramref name="clrType"/>, as <see cref="WrittenAs(IProperty)"/> decides it for a property: a setter's value
+    /// carries the mapping of the property it was read from or is written to (#1025).
+    /// </summary>
+    internal static Type? WrittenAs(RelationalTypeMapping mapping, Type clrType)
+    {
+        var type = Nullable.GetUnderlyingType(clrType) ?? clrType;
         var own  = Internal.RangeTypeRegistry.TryGetByClrType(type, out var ranges, out var isSet) ? (isSet ? ranges.RangeSetTypeMapping : ranges.RangeTypeMapping)
                  : Internal.SetTypeRegistry.TryGetByClrType(type, out var sets) ? sets.SetTypeMapping
                  : null;

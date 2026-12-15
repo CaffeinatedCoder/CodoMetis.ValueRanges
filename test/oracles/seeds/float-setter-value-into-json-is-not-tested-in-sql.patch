@@ -3,13 +3,14 @@ Oracles: FiniteFloatOperandParityTests
 Fails: ExecuteUpdate_ThatWouldPutAValueThatIsNotFiniteIntoAJsonDocument_Fails_AndEveryRowStillLoads: Doc.Score = CreateUnboundedStart(Plain), row 1: the statement ran
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+index b669c6a5..89ff44b2 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-@@ -288,7 +288,7 @@ internal static class FiniteFloatSql
-         if (expression is not UpdateExpression update) return expression;
+@@ -320,7 +320,7 @@ internal static class FiniteFloatSql
  
+         var tables  = TablesOf(update);
          var setters = update.ColumnValueSetters
--                            .Select(setter => setter.Value is { } value && (SqlExpression)new Serialized(setter.Column, sql, typeMappingSource).Visit(value) is var visited
+-                            .Select(setter => setter.Value is { } value && (SqlExpression)new Serialized(setter.Column, tables, sql, typeMappingSource).Visit(value) is var visited
 +                            .Select(setter => setter.Value is { } value && value is var visited
                                                    ? setter with { Value = JsonDocumentCopy.Whole(setter.Column, visited, document => Documented(setter.Column, [], document, sql, typeMappingSource))
                                                                         ?? Written(visited, sql, typeMappingSource) }

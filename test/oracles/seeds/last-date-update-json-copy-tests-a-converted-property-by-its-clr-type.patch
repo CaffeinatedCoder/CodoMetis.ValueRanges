@@ -3,15 +3,15 @@ Oracles: LastDateRefusalTests, LastDateComputedInSqlTests
 Fails: ExecuteUpdate_ThatCopiesOnePropertyAConverterStoresAsText_Runs_AndCopiesItsTextAsItIs: 22P02 malformed range literal; ExecuteUpdate_ThatCopiesAJsonPropertyAConverterStoresAsText_Runs_AndCopiesItsTextAsItIs: 22P02 malformed range literal
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-index a2114ae8..32867863 100644
+index b9cda60b..ed2d49d6 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-@@ -247,8 +247,7 @@ internal static class LastDateUpdateRefusal
-     private static SqlExpression? Copied(JsonScalarExpression element)
+@@ -248,8 +248,7 @@ internal static class LastDateUpdateRefusal
+     private static SqlExpression? Copied(JsonScalarExpression element, IReadOnlyDictionary<string, List<TableExpressionBase>> tables)
      {
          if (element.TypeMapping?.StoreType is not ("jsonb" or "json")
 -         || !RangeTypeRegistry.TryGetByClrType(element.Type, out var definition, out var isSet)
--         || JsonDocumentCopy.PropertyAt(element) is { } property && JsonDocumentCopy.WrittenAs(property) is null)
+-         || JsonDocumentCopy.WritesNoLiteral(element, tables))
 +         || !RangeTypeRegistry.TryGetByClrType(element.Type, out var definition, out var isSet))
              return null;
  

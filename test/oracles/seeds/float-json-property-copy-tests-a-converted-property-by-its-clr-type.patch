@@ -3,15 +3,15 @@ Oracles: FiniteFloatOperandParityTests
 Fails: ExecuteUpdate_ThatCopiesADocumentOrPart_IsRefusedExactlyWhereTheSourceDoesNotLoad: Doc.Conv, Doc.ConvBands and Doc.ConvSet = other's, converted to text: refused
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-index 4e96ca18..7c3236a1 100644
+index b669c6a5..af38ee45 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-@@ -461,8 +461,7 @@ internal static class FiniteFloatSql
-     private static SqlExpression? Copied(JsonScalarExpression element, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
+@@ -473,8 +473,7 @@ internal static class FiniteFloatSql
+         JsonScalarExpression element, IReadOnlyDictionary<string, List<TableExpressionBase>> tables, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
      {
          if (element.TypeMapping?.StoreType is not ("jsonb" or "json")
 -         || StoreTypeOf(element.Type, typeMappingSource) is not { } storeType
--         || JsonDocumentCopy.PropertyAt(element) is { } property && JsonDocumentCopy.WrittenAs(property) is null)
+-         || JsonDocumentCopy.WritesNoLiteral(element, tables))
 +         || StoreTypeOf(element.Type, typeMappingSource) is not { } storeType)
              return null;
  
