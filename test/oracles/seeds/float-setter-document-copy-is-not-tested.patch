@@ -3,13 +3,13 @@ Oracles: FiniteFloatOperandParityTests
 Fails: ExecuteUpdate_ThatCopiesAWholeDocumentOrCollectionHoldingANaN_Fails_AndEveryRowStillLoads: Doc.Items = other.Doc.Items, [0,NaN]: the statement ran
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-index 92ebd236..8fea0fe1 100644
+index 5bfbf778..bb105318 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-@@ -330,7 +330,7 @@ internal static class FiniteFloatSql
+@@ -340,7 +340,7 @@ internal static class FiniteFloatSql
                      when Written(value, sql, typeMappingSource) is var tested && !ReferenceEquals(tested, value)
                      => function.Update(function.Instance, [tested]),
-                 JsonScalarExpression element when Copied(element, sql, typeMappingSource) is { } tested => tested,
+                 JsonScalarExpression element when Copied(element, tables, sql, typeMappingSource) is { } tested => tested,
 -                _ => Part(node, base.VisitExtension(node))
 +                _ => base.VisitExtension(node)
              };

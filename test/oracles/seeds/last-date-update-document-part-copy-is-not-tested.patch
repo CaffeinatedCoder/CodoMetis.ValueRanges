@@ -3,13 +3,13 @@ Oracles: LastDateRefusalTests
 Fails: ExecuteUpdate_ThatCopiesADocumentOrPartWithOneRangePastTheLastDay_Fails_NamingItsTypeAndQuotingIt: Doc.Items = other.Doc.Items, the third item: the statement ran
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-index a1370df6..5dfb3071 100644
+index f72c6ad9..9d858c69 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-@@ -167,7 +167,7 @@ internal static class LastDateUpdateRefusal
+@@ -204,7 +204,7 @@ internal static class LastDateUpdateRefusal
                  SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var range] } function when Tested(range) is var tested && !ReferenceEquals(tested, range)
                      => function.Update(function.Instance, [tested]),
-                 JsonScalarExpression element when Copied(element) is { } tested => tested,
+                 JsonScalarExpression element when Copied(element, tables) is { } tested => tested,
 -                _ => Part(node, base.VisitExtension(node))
 +                _ => base.VisitExtension(node)
              };

@@ -3,14 +3,14 @@ Oracles: LastDateRefusalTests
 Fails: ARangeBuiltInSql_ThatEndsOnTheLastDate_FailsInsideAJsonColumnToo_AndTheRowIsUnchanged: no exception
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-index cc2d9a4a..53a8ba22 100644
+index f72c6ad9..cc2c14d6 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-@@ -85,7 +85,7 @@ internal static class LastDateUpdateRefusal
-         }
+@@ -87,7 +87,7 @@ internal static class LastDateUpdateRefusal
  
+         var tables  = FiniteFloatSql.TablesOf(update);
          var setters = update.ColumnValueSetters
--                            .Select(setter => setter.Value is { } value && (SqlExpression)new Serialized(setter.Column).Visit(value) is var visited
+-                            .Select(setter => setter.Value is { } value && (SqlExpression)new Serialized(setter.Column, tables).Visit(value) is var visited
 +                            .Select(setter => setter.Value is { } value && value is var visited
                                                    ? setter with { Value = JsonDocumentCopy.Whole(setter.Column, visited, (document, overwritten) => Documented(setter.Column, [], document, overwritten)) ?? Tested(visited) }
                                                    : setter)
