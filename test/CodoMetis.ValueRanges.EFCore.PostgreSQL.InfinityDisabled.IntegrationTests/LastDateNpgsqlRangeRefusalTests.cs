@@ -103,7 +103,9 @@ public sealed class LastDateNpgsqlRangeRefusalTests
                 StringAssert.Contains(error.MessageText, "cannot reach past the last day", what);
             }
 
-            await Refused(() => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Span, last)), "Span = @last");
+            // A value passed in is read before the statement runs, as its converter writes it (#910).
+            var early = await Assert.ThrowsAsync<InvalidOperationException>(() => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Span, last)), "Span = @last");
+            StringAssert.Contains(early.Message, "ends inclusively on the last date", "Span = @last");
 
 #pragma warning disable EF1002 // A literal, never input.
             await context.Database.ExecuteSqlRawAsync($"UPDATE last_date_npgsql SET \"Other\" = daterange('2026-01-01', '10000-01-01') WHERE \"Id\" = {id}");
