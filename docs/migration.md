@@ -2072,7 +2072,9 @@ PostgreSQL converted the value in the session's time zone. With `TimeZone = 'Eur
 
 Now the value is converted in UTC, in every session. A set that `ExecuteUpdate` changed this way may hold
 times that are off by the session's offset. The set doesn't say which those are, so write it again from its
-source. A statement that sets a column with a time zone from a bound, such as
+source. In a comparison of two columns, the bound is the side that is converted. An index on the column with
+the time zone is still used, and one on the bound, such as `upper("Wall")`, isn't. Compared with
+`DateTime.UtcNow`, the index on the bound is used. A statement that sets a column with a time zone from a bound, such as
 `SetProperty(r => r.StartedAt, r => r.Wall.LowerBound()!.Value)`, stored a shifted time too, and now stores
 the bound as UTC.
 

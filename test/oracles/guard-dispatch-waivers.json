@@ -346,15 +346,16 @@
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs",
     "member": "TimestampAtUtc.Kind",
     "arm": "_ => null",
-    "verdict": "complete",
-    "reason": "Any other store type is no timestamp. A domain over one is not recognized: the model gives its name only, and the pair then fails on the server (42883) or is compared as PostgreSQL does, as before #1026."
+    "verdict": "hole",
+    "reason": "Any other store type is no timestamp, but a domain over one is: the model gives its name only, so a domain over timestamptz is still converted in the session's time zone (#1033).",
+    "issue": 1033
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs",
     "member": "TimestampAtUtc.Rewriter.VisitExtension",
     "arm": "var other => other",
     "verdict": "descends",
-    "reason": "base.VisitExtension has visited its children. The nodes named are those that bring two values to one type; every other leaves each value as it is declared."
+    "reason": "base.VisitExtension has visited its children. The nodes named are the ones found to bring two values to one type (comparisons, IN, ANY, arrays, COALESCE, CASE, VALUES, set operations, setters, #1026's review); a function with both as arguments takes each as it is declared."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs",
@@ -369,5 +370,26 @@
     "arm": "_ => null",
     "verdict": "descends",
     "reason": "Only looks for the name to put into the refusal's message; the refusal is already decided."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs",
+    "member": "TimestampAtUtc.Rewriter.Function",
+    "arm": "_ => function",
+    "verdict": "descends",
+    "reason": "Only the functions named bring their arguments to one type; the arguments of every other are visited and taken as they are declared."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs",
+    "member": "TimestampAtUtc.Rewriter.Document",
+    "arm": "if (value is not SqlFunctionExpression { Arguments: { } arguments } function || JsonDocumentCopy.Into(function) is not var (@base, _)) return value;",
+    "verdict": "complete",
+    "reason": "A setter that writes no part of a JSON document: the column and the value are brought to one type by One and Array."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs",
+    "member": "TimestampAtUtc.Rewriter.Array",
+    "arm": "value is PgNewArrayExpression array && ElementOf(target.TypeMapping) is { } wanted && Kind(wanted) is { } zone && Kind(ElementOf(array.TypeMapping)) is { } held && held != zone && FromLibrary(array) ? … : value",
+    "verdict": "complete",
+    "reason": "Only an array written out, ARRAY[…], can hold a bound: an array column holds what its table stores, and Npgsql refuses an array of both kinds."
   }
 ]
