@@ -405,5 +405,12 @@
     "arm": "no default: switch (node)",
     "verdict": "descends",
     "reason": "Only collects the derived columns that hold a span; every node is then visited. The sources named are the ones that name a column for an expression; a table holds what its mapping says."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TemporalOrigin.cs",
+    "member": "TemporalOrigin.Sources.Visit",
+    "arm": "no default: switch (node)",
+    "verdict": "descends",
+    "reason": "Only collects the derived columns that can hold a bound or an element; every node is then visited. The sources named are the ones that name a column for an expression; a table, or raw SQL, holds values of its own, whose parts are Npgsql's."
   }
 ]

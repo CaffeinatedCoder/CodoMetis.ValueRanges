@@ -65,7 +65,7 @@ internal sealed class StoredInfinityPartRewriter : ExpressionVisitor
     internal static readonly MethodInfo FiniteMethod          = Marker(nameof(Finite));
     internal static readonly MethodInfo AsStoredMethod        = Marker(nameof(AsStored));
     internal static readonly MethodInfo WithinMethod          = Marker(nameof(Within));
-    internal static readonly MethodInfo IsFiniteMethod        = Marker(nameof(IsFinite));
+    internal static readonly MethodInfo PartOfMethod          = Marker(nameof(PartOf));
 
     private static MethodInfo Marker(string name)
         => typeof(StoredInfinityPartRewriter).GetMethod(name, BindingFlags.NonPublic | BindingFlags.Static)!;
@@ -86,8 +86,12 @@ internal sealed class StoredInfinityPartRewriter : ExpressionVisitor
     /// <summary>The value, unchanged. In SQL, the value held within the finite stand-ins of its type's extremes.</summary>
     internal static T Within<T>(T value) => value;
 
-    /// <summary>Whether the value is finite. In SQL, <c>isfinite(value)</c>; NULL for NULL.</summary>
-    internal static bool IsFinite<T>(T value) => true;
+    /// <summary>
+    /// The part as Npgsql reads it. In SQL, decided by where <paramref name="value"/>'s SQL comes from
+    /// (<see cref="TemporalOrigin"/>): <paramref name="plain"/> for a plain column, and for a value of this library
+    /// <paramref name="answered"/> at a finite value and <paramref name="atMax"/> / <paramref name="atMin"/> at a stored infinity.
+    /// </summary>
+    internal static TPart PartOf<T, TPart>(T value, TPart plain, TPart answered, TPart atMax, TPart atMin, bool hasMax, bool hasMin, bool setOperation) => plain;
 
     /// <summary>The store's resolution for an answer, beyond the BCL's: the NodaTime satellite adds its types.</summary>
     private static readonly Dictionary<Type, Func<object, object>> StoreValues = new()
@@ -106,8 +110,18 @@ internal sealed class StoredInfinityPartRewriter : ExpressionVisitor
         lock (StoreValuesLock) StoreValues[typeof(T)] = value => store((T)value)!;
     }
 
+    /// <summary>Whether the query brings two queries together, after which a column may hold values of either (<see cref="TemporalOrigin"/>).</summary>
+    private readonly bool _setOperation;
+
+    private StoredInfinityPartRewriter(bool setOperation) => _setOperation = setOperation;
+
     /// <summary><paramref name="query"/> with every part read from a value of this library answered as memory answers it.</summary>
-    public static Expression Rewrite(Expression query) => new StoredInfinityPartRewriter().Visit(query);
+    public static Expression Rewrite(Expression query)
+    {
+        var places = new PlaceFinder();
+        places.Visit(query);
+        return places.Place ? new StoredInfinityPartRewriter(places.SetOperation).Visit(query) : query;
+    }
 
     protected override Expression VisitMember(MemberExpression node)
         => Part(node) ?? base.VisitMember(node);
@@ -115,30 +129,41 @@ internal sealed class StoredInfinityPartRewriter : ExpressionVisitor
     protected override Expression VisitMethodCall(MethodCallExpression node)
         => Part(node) ?? base.VisitMethodCall(node);
 
-    /// <summary><paramref name="node"/> rewritten when it reads a part of a value taken from one of the places; otherwise <see langword="null"/>.</summary>
+    /// <summary><paramref name="node"/> rewritten when it reads a part of a temporal value; otherwise <see langword="null"/>.</summary>
     /// <remarks>
-    /// <c>isfinite(value) ? part(value) : value == max ? atMax : value == min ? atMin : part(value)</c>: a finite row tests
-    /// the value once before its part, and a NULL one reaches the last arm, which is NULL. An arm is memory's answer at
-    /// the extreme, as a constant, where every argument is one; where memory throws because a step leaves the type's
-    /// domain, the answer the guide documents, the extreme, from which later steps go on. Where an argument is not a
-    /// constant, the arm computes the part of the finite stand-in, held in the domain at each step and read as the extreme
-    /// where it comes back to the stand-in or passes it.
+    /// The arms are written for every value, because only its SQL says whether it is this library's: the translator keeps
+    /// or drops them. An arm is memory's answer at the extreme, as a constant, where every argument is one; where memory
+    /// throws because a step leaves the type's domain, the answer the guide documents, the extreme, from which later steps
+    /// go on. Where an argument is not a constant, the arm computes the part of the finite stand-in, held in the domain at
+    /// each step and read as the extreme where it comes back to the stand-in or passes it.
     /// </remarks>
     private Expression? Part(Expression node)
     {
         if (node.Type == typeof(void) || Source(node) is not { } value)
             return null;
 
-        var visited = Visit(value)!;
-        var finite  = Chain(node, value, Expression.Call(AsProviderValueMethod.MakeGenericMethod(value.Type), visited), fromMax: false, fromMin: false);
-        if (!node.Type.IsValueType || StoredInfinity.For(value.Type) is not { Infinity: true } extremes)
-            return finite;
+        // EF Core reads a member of a condition in each of its arms, where each arm's own origin is seen: so does this.
+        if (value is ConditionalExpression condition && MemberOf(node, value) is { } member)
+        {
+            var each = Expression.Condition(
+                condition.Test, Expression.MakeMemberAccess(condition.IfTrue, member.Member), Expression.MakeMemberAccess(condition.IfFalse, member.Member));
+            return Visit(new Replacer(member, each).Visit(node));
+        }
 
+        var visited = Visit(value)!;
+        var read    = Expression.Call(AsProviderValueMethod.MakeGenericMethod(value.Type), visited);
+        var plain   = Chain(node, value, read);
+        if (!node.Type.IsValueType)
+            return plain;
+
+        var answered = Chain(node, value, read, fromMax: false, fromMin: false);
+        var extremes = StoredInfinity.For(value.Type)!;
         var constant = ConstantArguments(node, value);
         Expression? Arm(StoredInfinity.Extreme extreme, bool isMax)
         {
+            if (!extremes.Infinity) return null;
             if (constant)
-                return Answer(node, value, extreme.Value) is { } answer && !IsExtreme(answer) ? Expression.Constant(answer, node.Type) : null;
+                return Answer(node, value, extreme.Value) is { } answer && !ReadAsTheInfinity(answer, isMax) ? Expression.Constant(answer, node.Type) : null;
 
             if (extreme.Text is null) return null;
             var standIn = Expression.Call(FiniteMethod.MakeGenericMethod(value.Type), visited, Expression.Constant(extreme.Value, value.Type));
@@ -147,23 +172,22 @@ internal sealed class StoredInfinityPartRewriter : ExpressionVisitor
 
         var atMax = Arm(extremes.Max, isMax: true);
         var atMin = Arm(extremes.Min, isMax: false);
-        if (atMax is null && atMin is null)
-            return finite;
-
-        var rest = finite;
-        if (atMin is not null) rest = Expression.Condition(Expression.Equal(visited, Expression.Constant(extremes.Min.Value, value.Type)), atMin, rest);
-        if (atMax is not null) rest = Expression.Condition(Expression.Equal(visited, Expression.Constant(extremes.Max.Value, value.Type)), atMax, rest);
-        return Expression.Condition(Expression.Call(IsFiniteMethod.MakeGenericMethod(value.Type), visited), finite, rest);
+        var none  = Expression.Constant(Activator.CreateInstance(node.Type), node.Type);
+        return Expression.Call(
+            PartOfMethod.MakeGenericMethod(value.Type, node.Type),
+            visited, plain, answered, atMax ?? none, atMin ?? none,
+            Expression.Constant(atMax is not null), Expression.Constant(atMin is not null), Expression.Constant(_setOperation));
     }
 
     /// <summary>
-    /// The value <paramref name="node"/> reads its part from, walking down properties and instance calls, when that value
-    /// is taken from one of the places; <see langword="null"/> when it is not, or when <paramref name="node"/> is that value.
+    /// The temporal value <paramref name="node"/> reads its part from, the innermost one reached by walking down properties
+    /// and instance calls; <see langword="null"/> when there is none. What the value itself is, a bound, a column, a member
+    /// of a projection or a subquery, is not asked here: its SQL answers that.
     /// </summary>
     private static Expression? Source(Expression node)
     {
-        var current = node;
-        while (true)
+        Expression? value = null;
+        for (var current = node; ;)
         {
             var inner = current switch
             {
@@ -174,11 +198,36 @@ internal sealed class StoredInfinityPartRewriter : ExpressionVisitor
                 _                                                  => null
             };
 
-            if (inner is null) return null;
-            if (IsPlace(inner)) return inner;
+            if (inner is null) return value;
+            if (StoredInfinity.For(inner.Type) is not null) value = inner;
             current = inner;
         }
     }
+
+    /// <summary>The property <paramref name="node"/>'s chain reads directly of <paramref name="value"/>; <see langword="null"/> where it calls a method of it.</summary>
+    private static MemberExpression? MemberOf(Expression node, Expression value)
+    {
+        for (var current = node; ;)
+        {
+            var inner = current switch
+            {
+                MemberExpression member   => member.Expression!,
+                MethodCallExpression call => call.Object!,
+                _                         => value
+            };
+            if (inner == value) return current as MemberExpression;
+            current = inner;
+        }
+    }
+
+    /// <summary><paramref name="node"/> with <paramref name="value"/> replaced and the arguments of its calls visited: the part as Npgsql reads it.</summary>
+    private Expression Chain(Expression node, Expression value, Expression replacement)
+        => node == value ? replacement : node switch
+        {
+            MemberExpression member   => member.Update(Chain(member.Expression!, value, replacement)),
+            MethodCallExpression call => call.Update(Chain(call.Object!, value, replacement), call.Arguments.Select(a => Visit(a)!)),
+            _                         => throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture, $"'{node}' is not a part of '{value}'."))
+        };
 
     /// <summary>
     /// <paramref name="node"/> with <paramref name="value"/> replaced, the arguments of its calls visited, each temporal
@@ -228,9 +277,12 @@ internal sealed class StoredInfinityPartRewriter : ExpressionVisitor
         return true;
     }
 
-    /// <summary>Whether <paramref name="answer"/> is itself a value Npgsql stores as an infinity, which the server's infinity reads as.</summary>
-    private static bool IsExtreme(object answer)
-        => StoredInfinity.For(answer.GetType()) is { Infinity: true } extremes && (Equals(extremes.Min.Value, answer) || Equals(extremes.Max.Value, answer));
+    /// <summary>
+    /// Whether <paramref name="answer"/> is the extreme on the side of the infinity the part is read from, which the server's
+    /// infinity reads as. A step that lands on the opposite one (<c>MaxValue.AddDays(-3652058)</c>) is no such answer (#1011).
+    /// </summary>
+    private static bool ReadAsTheInfinity(object answer, bool isMax)
+        => StoredInfinity.For(answer.GetType()) is { Infinity: true } extremes && Equals((isMax ? extremes.Max : extremes.Min).Value, answer);
 
     /// <summary>
     /// Memory's answer for <paramref name="node"/> with <paramref name="value"/> at <paramref name="extreme"/>, at the
@@ -297,31 +349,27 @@ internal sealed class StoredInfinityPartRewriter : ExpressionVisitor
         };
     }
 
-    /// <summary>Whether <paramref name="value"/> is a value taken from one of the places.</summary>
-    private static bool IsPlace(Expression value)
-        => value.Type.IsValueType && Nullable.GetUnderlyingType(value.Type) is null
-        && Unwrapped(value) is MethodCallExpression { Method: var method } call
-        && (method.DeclaringType == typeof(RangeExtensions)
-               && method.Name is nameof(RangeExtensions.LowerBound) or nameof(RangeExtensions.UpperBound) or nameof(RangeExtensions.Clamp)
-            || call.Object is not null
-               && method.Name is "LowerBound" or "UpperBound"
-               && RangeTypeRegistry.TryGetBySetMember(method.DeclaringType, out _)
-            || method.IsGenericMethod && method.GetGenericMethodDefinition() == SetElements.ElementMethod);
-
-    /// <summary>
-    /// The nullable bound behind <c>bound.Value</c>, <c>(T)bound</c> and <c>bound.GetValueOrDefault()</c>; otherwise
-    /// <paramref name="value"/> itself.
-    /// </summary>
-    private static Expression Unwrapped(Expression value) => value switch
+    /// <summary>Whether a query reads a temporal value out of a type of this library at all, and whether it has a set operation.</summary>
+    private sealed class PlaceFinder : ExpressionVisitor
     {
-        MemberExpression { Member.Name: nameof(Nullable<int>.Value), Expression: { } nullable } when IsNullable(nullable.Type) => nullable,
-        UnaryExpression { NodeType: ExpressionType.Convert, Operand: { } nullable } when IsNullable(nullable.Type)          => nullable,
-        MethodCallExpression { Method.Name: nameof(Nullable<int>.GetValueOrDefault), Object: { } nullable, Arguments.Count: 0 }
-            when IsNullable(nullable.Type)                                                                                    => nullable,
-        _                                                                                                                    => value
-    };
+        public bool Place { get; private set; }
 
-    private static bool IsNullable(Type type) => Nullable.GetUnderlyingType(type) is not null;
+        public bool SetOperation { get; private set; }
+
+        protected override Expression VisitMethodCall(MethodCallExpression node)
+        {
+            var method = node.Method;
+            Place |= method.DeclaringType == typeof(RangeExtensions)
+                       && method.Name is nameof(RangeExtensions.LowerBound) or nameof(RangeExtensions.UpperBound) or nameof(RangeExtensions.Clamp)
+                  || node.Object is not null
+                       && method.Name is "LowerBound" or "UpperBound"
+                       && RangeTypeRegistry.TryGetBySetMember(method.DeclaringType, out _)
+                  || method.IsGenericMethod && method.GetGenericMethodDefinition() == SetElements.ElementMethod;
+            SetOperation |= (method.DeclaringType == typeof(Queryable) || method.DeclaringType == typeof(Enumerable))
+                         && method.Name is nameof(Queryable.Concat) or nameof(Queryable.Union) or nameof(Queryable.Intersect) or nameof(Queryable.Except);
+            return base.VisitMethodCall(node);
+        }
+    }
 
     private sealed class Replacer(Expression original, Expression replacement) : ExpressionVisitor
     {

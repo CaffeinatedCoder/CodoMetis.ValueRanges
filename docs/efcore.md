@@ -1276,8 +1276,10 @@ Good to know:
   `TimeOfDay` or `Date`, or adds to the value with `AddDays` or `AddHours`, from `LowerBound()`,
   `UpperBound()` or `Clamp` of a range, from a bound of a range set, or from an element of a set or of
   `Values()`, the plugin answers it as memory does: `r.Stay.UpperBound()!.Value.Month` of a range ending
-  on `DateOnly.MaxValue` is 12. A plain date column is Npgsql's, and still reads nothing from an
-  infinity. A step past the first or last value, such as `DateOnly.MaxValue.AddDays(1)`, which throws
+  on `DateOnly.MaxValue` is 12. It makes no difference what the query does with the value in between: a
+  bound you project first, combine with a column in `??` or `?:`, or read from a subquery, a
+  `Distinct()` or a `Concat` answers the same. A plain date column is Npgsql's, and still reads nothing
+  from an infinity. A step past the first or last value, such as `DateOnly.MaxValue.AddDays(1)`, which throws
   in memory, gives that value in the database, and a step after it goes on from there:
   `AddDays(n).Day` is 31 for any `n` past the end. The same holds with
   `Npgsql.DisableDateTimeInfinityConversions` set. A time finer than a microsecond, such as the

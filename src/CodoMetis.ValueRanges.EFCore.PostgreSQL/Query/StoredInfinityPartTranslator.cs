@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 
 /// <summary>
-/// Translates the three calls <see cref="StoredInfinityPartRewriter"/> writes around a part of a temporal value read out of
+/// Translates the calls <see cref="StoredInfinityPartRewriter"/> writes around a part of a temporal value read out of
 /// a range, range set or value set (#940).
 /// </summary>
 /// <remarks>
@@ -29,7 +29,9 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 ///     <c>CAST('9999-12-31' AS date)</c>.
 ///   </item>
 ///   <item>
-///     <see cref="StoredInfinityPartRewriter.IsFinite{T}"/>: <c>isfinite(v)</c>, the arm a finite row takes first.
+///     <see cref="StoredInfinityPartRewriter.PartOf{T,TPart}"/>: the part as Npgsql reads it for a plain column, and
+///     <c>CASE WHEN isfinite(v) THEN … WHEN v = 'infinity' THEN … WHEN v = '-infinity' THEN … ELSE … END</c> for a value of
+///     this library, by where <c>v</c>'s SQL comes from (<see cref="TemporalOrigin"/>).
 ///   </item>
 ///   <item>
 ///     <see cref="StoredInfinityPartRewriter.Within{T}"/>: a temporal value a chain computes on the way, held within the
@@ -69,9 +71,10 @@ internal sealed class StoredInfinityPartTranslator(ISqlExpressionFactory sqlExpr
          && typeMappingSource.FindMapping(type, extremes.StoreType) is { } mapping)
             return Finite(text, type, mapping);
 
-        if (generic == StoredInfinityPartRewriter.IsFiniteMethod)
-            return sqlExpressionFactory.Function(
-                "isfinite", [arguments[0]], nullable: true, argumentsPropagateNullability: [true], typeof(bool));
+        if (generic == StoredInfinityPartRewriter.PartOfMethod
+         && arguments is [var read, var plain, var answered, var atMax, var atMin, SqlConstantExpression { Value: bool hasMax }, SqlConstantExpression { Value: bool hasMin }, SqlConstantExpression { Value: bool setOperation }])
+            return TemporalOrigin.Choose(
+                read, setOperation, plain, () => Answer(read, type, answered, hasMax ? atMax : null, hasMin ? atMin : null), sqlExpressionFactory);
 
         if (generic == StoredInfinityPartRewriter.WithinMethod)
             return Within(arguments[0], type);
@@ -81,6 +84,24 @@ internal sealed class StoredInfinityPartTranslator(ISqlExpressionFactory sqlExpr
             return AsStored(stored, type, fromMax, fromMin);
 
         throw MissingArm.For(method);
+    }
+
+    /// <summary>
+    /// <c>CASE WHEN isfinite(value) THEN part(value) WHEN value = max THEN atMax WHEN value = min THEN atMin ELSE part(value) END</c>:
+    /// a finite row tests the value once before its part, and a NULL one reaches the last arm, which is NULL.
+    /// </summary>
+    private SqlExpression Answer(SqlExpression value, Type type, SqlExpression answered, SqlExpression? atMax, SqlExpression? atMin)
+    {
+        if (atMax is null && atMin is null) return answered;
+
+        var extremes = StoredInfinity.For(type)!;
+        var clauses = new List<CaseWhenClause>
+        {
+            new(sqlExpressionFactory.Function("isfinite", [value], nullable: true, argumentsPropagateNullability: [true], typeof(bool)), answered)
+        };
+        if (atMax is not null) clauses.Add(new CaseWhenClause(sqlExpressionFactory.Equal(value, sqlExpressionFactory.Constant(extremes.Max.Value, type)), atMax));
+        if (atMin is not null) clauses.Add(new CaseWhenClause(sqlExpressionFactory.Equal(value, sqlExpressionFactory.Constant(extremes.Min.Value, type)), atMin));
+        return sqlExpressionFactory.Case(clauses, answered);
     }
 
     /// <summary>The extremes of <paramref name="value"/>'s CLR type in its store type, where <paramref name="value"/> is typed as that CLR type.</summary>
@@ -167,12 +188,17 @@ internal sealed class StoredInfinityPartTranslator(ISqlExpressionFactory sqlExpr
     /// <paramref name="value"/> typed as Npgsql's part translators expect it: with the provider's mapping, and as
     /// <paramref name="type"/> rather than the nullable a bound is (a <c>DateOnly?</c> fails their test for <c>DateOnly</c>).
     /// </summary>
+    /// <remarks>A plain value, and a derived table's column already typed so, are the provider's own and stay as they are.</remarks>
     private SqlExpression ProviderValue(SqlExpression value, Type type)
     {
-        if (value.TypeMapping is not { StoreType: "date" or "timestamp without time zone" or "timestamp with time zone" } mapping
+        if (TemporalOrigin.Of(value) == Origin.Plain || value.TypeMapping is not { StoreType: "date" or "timestamp without time zone" or "timestamp with time zone" } mapping
          || typeMappingSource.FindMapping(type, mapping.StoreType) is not { } provider
          || provider.GetType() == mapping.GetType() && value.Type == type)
             return value;
+
+        // A column is renamed to the mapping, which changes no SQL text.
+        if (value is ColumnExpression column)
+            return new ColumnExpression(column.Name, column.TableAlias, column.Column, type, provider, column.IsNullable);
 
         return value is SqlFunctionExpression { Schema: null, Instance: null, IsNiladic: false } function
             && function.GetType() == typeof(SqlFunctionExpression)

@@ -1700,6 +1700,24 @@
     ]
   },
   {
+    "id": "E99-date-parts-through-a-carrier",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "It makes no difference what the query does with the value in between: a bound you project first, combine with a column in `??` or `?:`, or read from a subquery, a `Distinct()` or a `Concat` answers the same.",
+    "claim": "Every part the grid asks, over LowerBound(), UpperBound(), Clamp, the bounds of a range set and an element of a value set, answers as memory does in a filter and in a final Select, and where the carrier is an expression over the row in an ExecuteUpdate setter, when the value reaches it through any of the carriers of DatePartCarrierGrid (projection, named type, ?? and ?: with the bound on either side, First() and Max() of a subquery, a grouping's key and aggregate, Distinct, Take, Concat, Union, Intersect, a lateral join, and a derived table over another), at both extremes and away from them, with the conversions on and off, except the cells registered as candidates of #989. A plain column through the same carriers has the SQL it has without a bound in the query, text for text.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.LowerBound",
+      "RangeExtensions.UpperBound",
+      "RangeExtensions.Clamp",
+      "*RangeSet*.LowerBound",
+      "*RangeSet*.UpperBound"
+    ],
+    "heldBy": [
+      "DatePartExtremeParityTests",
+      "DatePartExtremeInfinityDisabledTests"
+    ]
+  },
+  {
     "id": "E99-decimal-length-rounds-as-decimal",
     "source": "docs/efcore.md#what-runs-where",
     "quote": "The query rounds it as .NET does, so `[0.1,79228162514264337593543950335]` measures `79228162514264337593543950335` in both. Where the subtraction overflows in .NET, as it does for `[decimal.MinValue,decimal.MaxValue]`, `Length` is `null` in both.",

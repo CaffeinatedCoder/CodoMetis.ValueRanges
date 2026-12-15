@@ -70,9 +70,11 @@ with every parameter. `DomainBoundaryDivergenceTests` pins the three values.
 so a `daterange` bounded at an extreme holds a sentinel where the model holds a date. Every operator
 that compares the sentinel with itself still agrees — equality, containment, the bound accessors, and
 anything read back, since the reader turns the sentinel into the extreme again. A part of the value, such
-as its month, is read from the sentinel in a query, and PostgreSQL reads none from it; the query
-interceptor answers it as memory does where a query reads it out of a range, a range set or a value set
-(`StoredInfinityPartRewriter`, #940). Adjacency is the one that does not: no finite date is next to `-infinity`, so the model's step from `0001-01-01` to
+as its month, is read from the sentinel in a query, and PostgreSQL reads none from it; the
+plugin answers it as memory does where the value came out of a range, a range set or a value set. The query
+step wraps every part (`StoredInfinityPartRewriter`, #940), and the value's SQL says where it came from,
+followed through derived tables in the finished statement (`TemporalOrigin`, #1011), so it does not matter
+how the query carried it. Adjacency is the one that does not: no finite date is next to `-infinity`, so the model's step from `0001-01-01` to
 `0001-01-02` has no counterpart there.
 
 | Construction | This model | PostgreSQL (`Npgsql.DisableDateTimeInfinityConversions` off) |

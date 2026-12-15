@@ -39,6 +39,7 @@
         <Compile Include="..\CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests\SqlGuardGridLastDay.cs" Link="SqlGuardGridLastDay.cs" />
         <!-- The grid of #940, run here with no infinity stored. -->
         <Compile Include="..\CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests\DatePartExtremeGrid.cs" Link="DatePartExtremeGrid.cs" />
+        <Compile Include="..\CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests\DatePartCarrierGrid.cs" Link="DatePartCarrierGrid.cs" />
         <Compile Include="..\oracles\Candidates.cs" Link="Candidates.cs" />
     </ItemGroup>
 

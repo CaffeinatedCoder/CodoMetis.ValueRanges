@@ -25,6 +25,26 @@ public sealed class DatePartExtremeParityTests
 
         Assert.IsEmpty(outcome.NotWritten, "rows not written:\n" + string.Join('\n', outcome.NotWritten));
         Assert.IsGreaterThan(3000, outcome.Asked, "too few questions were asked");
-        Candidates.Verdict(nameof(DatePartExtremeParityTests), [.. outcome.Failures], $"{outcome.Failures.Count} of {outcome.Asked} answers differ", shown: 200);
+        Candidates.Verdict(nameof(DatePartExtremeParityTests), [.. outcome.Failures], $"{outcome.Failures.Count} of {outcome.Asked} answers differ", shown: 200,
+                           method: nameof(EveryPartOfEverySite_AnswersAsInMemory_AtBothExtremes));
+    }
+
+    /// <summary>
+    /// The same parts with something between the place and the part (#1011): a projection, <c>??</c>, <c>?:</c>, a subquery or a
+    /// derived table. A plain column through the same carriers keeps Npgsql's own SQL, also beside a bound.
+    /// </summary>
+    [TestMethod]
+    public async Task EveryPartThroughEveryCarrier_AnswersAsInMemory_AtBothExtremes()
+    {
+        ContainerLifecycle.RequireServer();
+
+        var outcome = await DatePartCarrierGrid.Run(ContainerLifecycle.ServerConnectionString!, "valueranges_date_part_carriers");
+        outcome.Write(TestContext);
+
+        Assert.IsEmpty(outcome.NotWritten, "rows not written:\n" + string.Join('\n', outcome.NotWritten));
+        Assert.IsGreaterThan(10000, outcome.Asked, "too few questions were asked");
+        Assert.IsGreaterThan(1000, outcome.ControlAsked, "too few control questions were asked");
+        Candidates.Verdict(nameof(DatePartExtremeParityTests), [.. outcome.Failures], $"{outcome.Failures.Count} of {outcome.Asked} answers differ", shown: 200,
+                           method: nameof(EveryPartThroughEveryCarrier_AnswersAsInMemory_AtBothExtremes), rowPrefix: "| ");
     }
 }

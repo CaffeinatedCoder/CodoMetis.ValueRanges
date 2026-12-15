@@ -42,7 +42,8 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// </para>
 /// <para>
 /// A ninth answers a part of a temporal value read out of a range, range set or value set at an extreme Npgsql
-/// stores as an infinity as memory does — see <see cref="StoredInfinityPartRewriter"/>.
+/// stores as an infinity as memory does — see <see cref="StoredInfinityPartRewriter"/>. It runs here only where the
+/// preprocessor that runs it later, <see cref="ValueRangesQueryTranslationPreprocessorFactory"/>, was replaced.
 /// </para>
 /// <para>
 /// The value set refusals — a server-computed <c>Union</c> consumed by an order- or
@@ -62,8 +63,12 @@ public sealed class ValueRangesQueryExpressionInterceptor : IQueryExpressionInte
                     RangeComparerRewriter.Instance.Visit(
                         RangeSetConversionRewriter.Instance.Visit(
                             RangeSetContainsRewriter.Instance.Visit(
-                                RangeSetOperatorRewriter.Instance.Visit(SpanFromRewriter.Instance.Visit(StoredInfinityPartRewriter.Rewrite(SetElementQueryRewriter.Rewrite(queryExpression))))))))),
+                                RangeSetOperatorRewriter.Instance.Visit(SpanFromRewriter.Instance.Visit(Parts(SetElementQueryRewriter.Rewrite(queryExpression), eventData.Context)))))))),
             DefaultCollectionMode(eventData.Context));
+
+    /// <summary>The step <see cref="ValueRangesQueryTranslationPreprocessorFactory"/> runs, where another package replaced that factory.</summary>
+    private static Expression Parts(Expression query, DbContext? context)
+        => ValueRangesQueryTranslationPreprocessorFactory.RunsIn(context) ? query : StoredInfinityPartRewriter.Rewrite(query);
 
     private static ParameterTranslationMode DefaultCollectionMode(DbContext? context)
         => context is null
