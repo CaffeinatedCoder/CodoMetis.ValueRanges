@@ -2003,12 +2003,24 @@ A `NaN` in such a query is almost always a value computed by mistake, so check i
 Npgsql writes a `float` constant such as `0.1f` as a bare `0.1`, which PostgreSQL types as `numeric`.
 So `r.Small + 0.1f` was computed in `double precision` and rounded once to `real`, where .NET adds
 in `float`. For some values the two are one ulp apart, and a value at the bound answered the other way.
-Now the constant is typed `real` (`CAST(0.1 AS float4)`), and PostgreSQL computes as .NET does:
+Now the constant is typed `real` (`0.1::float4`), and PostgreSQL computes as .NET does:
 
 | Query, with `Small = 0.14932491f` and `Lights = {0.24932492}` | Before | Now |
 |---|---|---|
 | `Where(r => r.Lights.Contains(r.Small + 0.1f))` | no row | the row, as memory answers |
 | `Where(r => r.Ratio.Contains(r.Small + 0.1f))`, on a `Float32Range` | fails with `42883` | answers as memory does |
+
+The same goes for two more forms. A constant you write with `EF.Constant` was sent bare, so the
+database computed `r.Small + EF.Constant(k)` in `double precision` for any float range, range set or
+set, one ulp away for some values. A `float` value you hand to a `Float64Range`, `Float64RangeSet` or
+`Float64Set` is computed by .NET in `float` and then widened to `double`, while the database computed it
+in `double precision`, which gives another `double` for almost every value. A value you convert to
+`decimal` or an integer on the way is computed as before, as EF Core writes it:
+
+| Query | Before | Now |
+|---|---|---|
+| `Where(r => r.Score.Contains(r.Small + 0.011305857f))`, with `Small = 0.079958126f` and `Score = [0.09126397967338562, 0.09126397967338562]` | no row | the row, as memory answers |
+| `Where(r => r.Ratio.Contains(r.Small + EF.Constant(k)))`, with `Small = 0.09224757f`, `k = 0.011305857f` and `Ratio = [0.10355343, 0.10355343]` | no row | the row, as memory answers |
 
 A parameter in the same place, `r.Small + offset`, was already sent as `real`.
 
