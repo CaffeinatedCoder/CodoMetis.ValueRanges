@@ -236,7 +236,7 @@ public sealed partial class FiniteFloatOperandParityTests
         Doc = new KeyDoc
         {
             DoubleQuote = KeyParentOf(id), SingleQuote = KeyParentOf(id + 1), Backslash = KeyParentOf(id + 2),
-            Comma = KeyParentOf(id + 3), Brace = KeyParentOf(id + 4)
+            Comma = KeyParentOf(id + 3), Brace = KeyParentOf(id + 4), Named = Float64Range.CreateFinite(id, id + 5)
         }
     };
 
@@ -268,6 +268,13 @@ public sealed partial class FiniteFloatOperandParityTests
         public KeyParent Backslash { get; set; } = new();
         public KeyParent Comma { get; set; } = new();
         public KeyParent Brace { get; set; } = new();
+
+        /// <summary>
+        /// A range renamed in JSON to a name a path must quote with a backslash, <c>n"x</c>. Every EF Core 10 reads a
+        /// renamed scalar under its JSON name, 10.0.0 included, so every whole copy's paths hold a backslash at the floor
+        /// too, where the parents above are named by their CLR names.
+        /// </summary>
+        public Float64Range Named { get; set; } = Float64Range.Empty;
     }
 
     public sealed class KeyParent
@@ -310,6 +317,7 @@ public sealed partial class FiniteFloatOperandParityTests
                 doc.ComplexProperty(d => d.Backslash).HasJsonPropertyName(KeyNames.Backslash);
                 doc.ComplexProperty(d => d.Comma).HasJsonPropertyName(KeyNames.Comma);
                 doc.ComplexProperty(d => d.Brace).HasJsonPropertyName(KeyNames.Brace);
+                doc.Property(d => d.Named).HasJsonPropertyName("n\"x");
             });
         }
     }
