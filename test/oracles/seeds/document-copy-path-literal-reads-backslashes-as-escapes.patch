@@ -1,0 +1,17 @@
+Seed: the JSON path a whole document copy is tested by is a plain string literal whose keys quote " and \ with backslashes, so with standard_conforming_strings off every whole copy of a document whose model holds a property renamed to such a name fails with 42601, the finite marker included, where the setting on runs it (#1002)
+Oracles: FiniteFloatOperandParityTests
+Fails: ExecuteUpdate_ThatCopiesAPartBelowAQuotedParent_IsRefusedExactlyWhereTheWriteReachesTheRow: standard_conforming_strings off; Doc = other.Doc: the marker failed (42601: invalid hexadecimal character sequence of jsonpath input)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
+index 34763b88..bdf7e0c2 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
+@@ -244,7 +244,7 @@ internal static class JsonDocumentCopy
+             nullable: true, argumentsPropagateNullability: [false, false], typeof(string), Text);
+         var select = new SelectExpression(
+             alias: null,
+-            tables: [new TableValuedFunctionExpression(alias, "jsonb_path_query", [document, new SqlFragmentExpression($"{PathLiteral(path)}::jsonpath", typeof(string), null)])],
++            tables: [new TableValuedFunctionExpression(alias, "jsonb_path_query", [document, new SqlFragmentExpression($"'{path}'::jsonpath", typeof(string), null)])],
+             predicate: refused(found, text),
+             groupBy: [],
+             having: null,

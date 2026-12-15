@@ -3,13 +3,13 @@ Oracles: FiniteFloatOperandParityTests, LastDateRefusalTests
 Fails: ExecuteUpdate_ThatCopiesADocumentOrPart_IsRefusedExactlyWhereTheWriteReachesTheRow (both classes): the statement ran where the row would not load
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
-index 811bce42..0e92d845 100644
+index 34763b88..447f91e8 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
-@@ -238,10 +238,10 @@ internal static class JsonDocumentCopy
-         }
+@@ -214,10 +214,10 @@ internal static class JsonDocumentCopy
+         if (into is null || keys.Count == 0 || keys.Any(key => int.TryParse(key, out _))) return tested;
  
-         var parent = built.TypeMapping?.StoreType == "json" ? new SqlUnaryExpression(ExpressionType.Convert, built, typeof(string), Jsonb) : built;
+         var parent = into.TypeMapping?.StoreType == "json" ? new SqlUnaryExpression(ExpressionType.Convert, into, typeof(string), Jsonb) : into;
 -        if (keys.Count > 1)
 +        if (keys.Count > 0)
              parent = new SqlFunctionExpression(
@@ -17,5 +17,5 @@ index 811bce42..0e92d845 100644
 -                [parent, new SqlFragmentExpression($"VARIADIC ARRAY[{string.Join(",", keys.Take(keys.Count - 1).Select(Literal))}]::text[]", typeof(string), null)],
 +                [parent, new SqlFragmentExpression($"VARIADIC ARRAY[{string.Join(",", keys.Select(Literal))}]::text[]", typeof(string), null)],
                  nullable: true, argumentsPropagateNullability: [true, false], typeof(string), Jsonb);
-         // Never NULL, so the AND stops at it wherever the part cannot land, a NULL base included.
-         var type = new SqlFunctionExpression("jsonb_typeof", [parent], nullable: true, argumentsPropagateNullability: [true], typeof(string), Text);
+         return new CaseExpression(
+             new SqlFunctionExpression("jsonb_typeof", [parent], nullable: true, argumentsPropagateNullability: [true], typeof(string), Text),

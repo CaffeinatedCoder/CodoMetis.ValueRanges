@@ -3,15 +3,15 @@ Oracles: FiniteFloatOperandParityTests, LastDateRefusalTests
 Fails: ExecuteUpdate_ThatCopiesADocumentOrPartWithOneElementNotFinite_Fails_NamingItsTypeAndQuotingIt: Doc, the Range (the message); ExecuteUpdate_ThatCopiesADocumentOrPartWithOneRangePastTheLastDay_Fails_NamingItsTypeAndQuotingIt: Doc, the Day (the message)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
-index 811bce42..4f530e2b 100644
+index 34763b88..a6c5f089 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
-@@ -201,7 +201,7 @@ internal static class JsonDocumentCopy
+@@ -204,7 +204,7 @@ internal static class JsonDocumentCopy
              var element = FirstRefused(document, found.Path, refuses(found.Written, found.Property)!, alias + index.ToString(CultureInfo.InvariantCulture));
              var message = new SqlFunctionExpression(
                  "concat",
 -                [new SqlFragmentExpression(Literal($"{found.Property.ClrType.Name} {refusal}"), typeof(string), null), element],
 +                [new SqlFragmentExpression(Literal($"{paths[0].Property.ClrType.Name} {refusal}"), typeof(string), null), value],
                  nullable: false, argumentsPropagateNullability: [false, false], typeof(string), null);
-             SqlExpression refused = new SqlUnaryExpression(ExpressionType.NotEqual, element, typeof(bool), Bool);
              return new CaseWhenClause(
+                 new SqlUnaryExpression(ExpressionType.NotEqual, element, typeof(bool), Bool),

@@ -3,15 +3,15 @@ Oracles: JsonPartReachSqlTests, FiniteFloatOperandParityTests
 Fails: APartTwoKeysDeep_NamesItsParentAsNpgsqlDoes; ExecuteUpdate_ThatCopiesAPartBelowAQuotedParent_IsRefusedExactlyWhereTheWriteReachesTheRow: standard_conforming_strings off, q"x: the marker failed (22P02: malformed array literal)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
-index 811bce42..8aaeed43 100644
+index 34763b88..3ea65c65 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
-@@ -241,7 +241,7 @@ internal static class JsonDocumentCopy
+@@ -217,7 +217,7 @@ internal static class JsonDocumentCopy
          if (keys.Count > 1)
              parent = new SqlFunctionExpression(
                  "jsonb_extract_path",
 -                [parent, new SqlFragmentExpression($"VARIADIC ARRAY[{string.Join(",", keys.Take(keys.Count - 1).Select(Literal))}]::text[]", typeof(string), null)],
 +                [parent, new SqlFragmentExpression($"VARIADIC {Literal("{" + string.Join(",", keys.Take(keys.Count - 1).Select(key => "\"" + key.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"")) + "}")}::text[]", typeof(string), null)],
                  nullable: true, argumentsPropagateNullability: [true, false], typeof(string), Jsonb);
-         // Never NULL, so the AND stops at it wherever the part cannot land, a NULL base included.
-         var type = new SqlFunctionExpression("jsonb_typeof", [parent], nullable: true, argumentsPropagateNullability: [true], typeof(string), Text);
+         return new CaseExpression(
+             new SqlFunctionExpression("jsonb_typeof", [parent], nullable: true, argumentsPropagateNullability: [true], typeof(string), Text),

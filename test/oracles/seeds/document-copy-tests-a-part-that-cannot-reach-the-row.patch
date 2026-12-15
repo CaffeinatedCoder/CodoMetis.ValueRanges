@@ -3,15 +3,15 @@ Oracles: FiniteFloatOperandParityTests, LastDateRefusalTests
 Fails: ExecuteUpdate_ThatCopiesADocumentOrPart_IsRefusedExactlyWhereTheWriteReachesTheRow (both classes): cells refused where the row loads (a NULL target, a missing or JSON-null parent, a NULL merged base)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
-index 811bce42..88fd994a 100644
+index 34763b88..2250fc69 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
-@@ -219,7 +219,7 @@ internal static class JsonDocumentCopy
-     /// </summary>
-     private static SqlExpression? Reaches(IReadOnlyList<string> keys, SqlExpression? into)
-     {
--        if (into is null || keys.Count == 0 || keys.Any(key => int.TryParse(key, out _))) return null;
-+        if (into is null || keys.Count >= 0 || keys.Any(key => int.TryParse(key, out _))) return null;
+@@ -211,7 +211,7 @@ internal static class JsonDocumentCopy
+                 new SqlFunctionExpression(serialize, [raise(message)], nullable: true, argumentsPropagateNullability: [true], value.Type, value.TypeMapping));
+         }).ToList();
+         var tested = new CaseExpression(clauses, value);
+-        if (into is null || keys.Count == 0 || keys.Any(key => int.TryParse(key, out _))) return tested;
++        if (into is null || keys.Count >= 0 || keys.Any(key => int.TryParse(key, out _))) return tested;
  
-         // A setter below this one in the chain that writes beside the parent or below it leaves the parent's type as it
-         // was, so the test looks past it rather than build that document once more for every part above it. A jsonb_set
+         var parent = into.TypeMapping?.StoreType == "json" ? new SqlUnaryExpression(ExpressionType.Convert, into, typeof(string), Jsonb) : into;
+         if (keys.Count > 1)
