@@ -80,7 +80,14 @@ internal static class JsonRangeText
                     => function.Update(function.Instance, [Once(value, typeof(string), _text, x => isSet ? SetText(x, definition) : RangeText(x, definition))]),
                 "double precision" or "real"
                     => Once(value, function.Type, function.TypeMapping, x => Rounding(function, x, definition, isSet)),
-                _   => visited
+                // Printed alike under every DateStyle, TimeZone, IntervalStyle, extra_float_digits and lc_* setting
+                // (SessionTextGridTests): written as to_jsonb prints them.
+                "integer" or "bigint" or "numeric" or "time without time zone" => visited,
+                // A range type registered later over another element type: its text may follow the session, so the
+                // statement is refused until it is measured and given an arm here (#871's rule, #938).
+                var other => throw new InvalidOperationException(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"ExecuteUpdate writes a {value.Type.Name} into a JSON document, a range over '{other}', which CodoMetis.ValueRanges does not know how PostgreSQL prints under every session setting. Write it with SaveChanges."))
             };
         }
 
@@ -202,14 +209,16 @@ internal static class JsonRangeText
             {
                 "date" => new CaseExpression([new CaseWhenClause(Like(iso, "% %"), Quoted(iso, ""))], iso),
                 "timestamp without time zone" => new CaseExpression([new CaseWhenClause(hasTime, Quoted(Spaced(iso), ""))], iso),
-                _ => new CaseExpression(
+                "timestamp with time zone" => new CaseExpression(
                     [
                         new CaseWhenClause(
                             Like(iso, "% BC"),
                             Quoted(Spaced(Function("left", [iso, new SqlConstantExpression(-3, typeof(int), _int)], typeof(string), _text)), "+00 BC")),
                         new CaseWhenClause(hasTime, Quoted(Spaced(iso), "+00"))
                     ],
-                    iso)
+                    iso),
+                // VisitExtension hands over only the three store types above.
+                var other => throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture, $"No bound text for the store type '{other}'."))
             };
         }
 
