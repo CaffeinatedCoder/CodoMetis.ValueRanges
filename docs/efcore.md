@@ -182,7 +182,9 @@ Good to know:
 - **`LowerBound()` and `UpperBound()` return `T?`.** PostgreSQL's `lower` and `upper` return `NULL`
   for an unbounded or empty range, and the in-memory methods match that. So `== null`, `HasValue`
   and `??` on a bound select the same rows in a query as in memory, on a range or a range set
-  column.
+  column. A bound is also a join key,
+  `bookings.Join(days, b => b.Period.LowerBound()!.Value, d => d.Date, …)`, where a row without
+  that bound joins nothing.
 - **Ordering by a bound puts the rows without it where PostgreSQL puts NULLs.**
   `OrderBy(b => b.Period.LowerBound())` sorts the empty rows and the rows with no lower bound last,
   and `OrderByDescending(b => b.Period.UpperBound())` sorts those with no upper bound first. That

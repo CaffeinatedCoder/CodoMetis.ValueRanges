@@ -613,6 +613,22 @@
     ]
   },
   {
+    "id": "E32-bound-is-a-join-key",
+    "source": "docs/efcore.md#read-bounds-merge-ranges-and-aggregate",
+    "quote": "where a row without that bound joins nothing",
+    "claim": "Every bound, Clamp, Length and Count of every discovered range and range set type, and a value set's Count and elements, equals a column or a captured value of its type where EF Core compares them as objects (Join, GroupJoin, LeftJoin and RightJoin keys on either side, a composite key, every form of Equals, the item of a Contains), as it does in memory, and a value that is missing equals nothing (#1032).",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.LowerBound",
+      "RangeExtensions.UpperBound",
+      "*RangeSet.LowerBound",
+      "*RangeSet.UpperBound"
+    ],
+    "heldBy": [
+      "ScalarEqualityParityTests"
+    ]
+  },
+  {
     "id": "E36-captured-set-collection-contains",
     "source": "docs/efcore.md#match-a-column-against-a-list-of-sets",
     "quote": "Each set in your list goes to PostgreSQL as its own parameter, and `Contains` runs as `IN`. `IN` compares the column with each set in turn. Every set is stored deduplicated and sorted, so you get exactly the rows whose set equals one in your list, the same rows as in memory. `Contains` works for a list, an array or any other collection you capture, and for every set type. `Any` and `Count` over the list read the sets from `VALUES`.",

@@ -1037,6 +1037,9 @@ release already made:
 - **EF Core: a `DateTime` column with a time zone, compared with a `DateTimeSet` or a bound of a
   `DateTimeRange`.** It is converted in UTC, where 10.7.0 used the session's time zone
   ([details](#check-datetime-columns-with-a-time-zone-compared-with-clock-times)).
+- **EF Core: `Equals` on a bound.** `r.Ints.LowerBound()!.Value.Equals(r.Number)` finds the rows that
+  match, where 10.7.0 finds none
+  ([details](#check-equals-on-a-bound-in-queries)).
 - **EF Core: a value from a column whose value converter changes it.** Compared with a range or a set, it
   fails the query, where 10.7.0 compared the stored value
   ([details](#check-value-converters-on-columns-you-compare-with-a-range-or-set)).
@@ -2437,6 +2440,23 @@ it inside. Before, they threw a bare `OverflowException`:
 
 `LiteralFormatException` is a `FormatException`, so a `catch (FormatException)` now catches these
 too. Replace a `catch (OverflowException)` around `Parse` with it.
+
+### Check `Equals` on a bound in queries
+
+Check EF Core queries that call `Equals`, not `==`, on `LowerBound()` or `UpperBound()` of a range or a
+range set. 10.7.0 took the bound and the value beside it for two types, and wrote the comparison as
+`FALSE`:
+
+| Query | Memory | 10.7.0 | Now |
+|---|---|---|---|
+| `Where(r => r.Ints.LowerBound()!.Value.Equals(r.Number))` | matching rows | no rows | matching rows |
+| `Where(r => !object.Equals(r.Ints.LowerBound(), r.Number))` | the other rows | every row | the other rows |
+| `rows.Join(rows, a => a.Ints.LowerBound()!.Value, b => b.Number, …)` | matching pairs | throws `InvalidOperationException` | matching pairs |
+
+It affected both bounds of `DecimalRange`, `Float64Range`, `Float32Range`, `TimeRange`, `DateTimeRange`,
+`DateTimeOffsetRange`, `LocalDateTimeRange` and `InstantRange`, and the lower bound of `Int32Range`,
+`Int64Range`, `LocalDateRange` and `YearMonthRange`. `==` was right, so a query that uses it
+does not change.
 
 ### Check date parts of bounds at the date extremes in queries
 
