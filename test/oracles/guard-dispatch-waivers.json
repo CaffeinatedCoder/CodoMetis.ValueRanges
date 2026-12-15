@@ -134,6 +134,20 @@
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs",
+    "member": "FiniteFloatSql.Serialized.VisitExtension",
+    "arm": "_ => Part(base.VisitExtension(node))",
+    "verdict": "descends",
+    "reason": "Walks every child for a to_jsonb of a float range, range set or set and a copied JSON element of one; the node itself is then tested by Part where it is a jsonb_set of a complex part holding one (#920)."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs",
+    "member": "FiniteFloatSql.Serialized.Part",
+    "arm": "node is SqlFunctionExpression { Arguments: [_, _, var value, ..] } function && JsonDocumentCopy.Into(function) is var (_, path) && Documented(target, path, value, sql, typeMappingSource) is { } tested ? … : node",
+    "verdict": "complete",
+    "reason": "A node that is not a jsonb_set or jsonb_set_lax writes no part, and its children were walked already. A part whose keys hold no float range, range set or set in the target's model is either a scalar property, whose value the to_jsonb and copied-element arms test, or a complex part that holds nothing to test. A target that is not the JSON column of a complex property is an owned JSON type, which EF Core refuses in ExecuteUpdate (docs/efcore.md); a target column that is not jsonb or json is refused by JsonDocumentCopy.Refused (#920, PR #957)."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs",
     "member": "FiniteFloatSql.Written",
     "arm": "if (Bare(value) is SqlParameterExpression or SqlConstantExpression) return value;",
     "verdict": "complete",
@@ -152,6 +166,20 @@
     "arm": "if (!LastDateRefusal.Any || expression is not UpdateExpression update) return expression;",
     "verdict": "complete",
     "reason": "With the conversions on, LastDateRefusal.Any is false and nothing can be stored unreadable. Statement.Known refuses, before any step runs, a root that is not a SELECT, an UPDATE or a DELETE as DeleteStatement.Open gives it (#871), so a statement that is not an UPDATE writes nothing."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs",
+    "member": "LastDateUpdateRefusal.Serialized.VisitExtension",
+    "arm": "_ => Part(base.VisitExtension(node))",
+    "verdict": "descends",
+    "reason": "Walks every child for a to_jsonb of a date range and a copied JSON element of one; the node itself is then tested by Part where it is a jsonb_set of a complex part holding one (#920)."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs",
+    "member": "LastDateUpdateRefusal.Serialized.Part",
+    "arm": "node is SqlFunctionExpression { Arguments: [_, _, var value, ..] } function && JsonDocumentCopy.Into(function) is var (_, path) && Documented(target, path, value) is { } tested ? … : node",
+    "verdict": "complete",
+    "reason": "A node that is not a jsonb_set or jsonb_set_lax writes no part, and its children were walked already. A part whose keys hold no date range or range set of a refused element type in the target's model is either a scalar property, whose value the to_jsonb and copied-element arms test, or a complex part that holds nothing to test. A target that is not the JSON column of a complex property is an owned JSON type, which EF Core refuses in ExecuteUpdate (docs/efcore.md); a target column that is not jsonb or json is refused by JsonDocumentCopy.Refused (#920, PR #957)."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs",
@@ -266,19 +294,10 @@
     "reason": "Decides by what the value's mapping writes into the column (#919, PR #929): NpgsqlRange<T>, or a list of them, over a refused element type is tested whatever the column type is called. What passes writes something else, text holding the library's literal, which loads (#896), or no date range at all; and a bare value the early check read (ReadEarly mirrors Written)."
   },
   {
-    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs",
-    "member": "FiniteFloatSql.Serialized.VisitExtension",
-    "arm": "_ => base.VisitExtension(node)",
-    "verdict": "hole",
-    "issue": 920,
-    "reason": "Finds the value a setter writes into a JSON document by name, to_jsonb or to_json (#880's first shape), or as a copied JSON element of a library range or set type (#880, PR #907), and only descends into anything else. A copy of a larger piece of the document, a complex collection or the whole document, that contains a float range, range set or set is neither, so it is written untested and the row no longer loads (#920). Complete with #920: test the copied type's range and set properties by their paths, or refuse the copy."
-  },
-  {
-    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs",
-    "member": "LastDateUpdateRefusal.Serialized.VisitExtension",
-    "arm": "_ => base.VisitExtension(node)",
-    "verdict": "hole",
-    "issue": 920,
-    "reason": "Finds the value a setter writes into a JSON document by name, to_jsonb or to_json (#880's first shape), or as a copied JSON element of a library range or set type (#880, PR #907), and only descends into anything else. A copy of a larger piece of the document, a complex collection or the whole document, that contains a date range past the last day is neither, so it is written untested and the row no longer loads (#920). Complete with #920: test the copied type's range and set properties by their paths, or refuse the copy."
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs",
+    "member": "JsonDocumentCopy.Whole",
+    "arm": "_ => documented(value)",
+    "verdict": "fails-closed",
+    "reason": "Any value that is not a bound parameter or constant (serialized from memory, whose types refuse what the guards test) or a jsonb_set chain is tested by every path of the target's model that holds a guarded type, and a column held as neither jsonb nor json is refused by name (Refused). A document that holds no such path has nothing to test."
   }
 ]

@@ -165,7 +165,9 @@ public sealed class GuardDispatchConventionTests
                         case SwitchExpressionSyntax expression when expression.Arms.Any(arm => IsKind(arm.Pattern)):
                             dispatches++;
                             var narrowedByLookup = expression.Arms.Any(arm => arm.WhenClause is { } when && Looks(when)) || expression.Arms.Any(arm => ByName(arm.Pattern));
-                            foreach (var arm in expression.Arms.Where(arm => Passing(arm.Pattern) && !(Leaves(arm.Expression) && !narrowedByLookup)))
+                            // A throwing arm fails closed whatever narrowed the others, as a throwing section of a switch statement does.
+                            foreach (var arm in expression.Arms.Where(arm => Passing(arm.Pattern) && arm.Expression is not ThrowExpressionSyntax
+                                                                          && !(IsBaseVisit(arm.Expression) && !narrowedByLookup)))
                                 arms.Add(Arm(file, arm, $"{arm.Pattern}{(arm.WhenClause is null ? "" : " " + arm.WhenClause)} => {arm.Expression}"));
                             break;
 
@@ -278,10 +280,6 @@ public sealed class GuardDispatchConventionTests
 
         private static bool IsOtherKind(ExpressionSyntax constant)
             => constant is MemberAccessExpressionSyntax { Name.Identifier.Text: "Other" or "Unknown" or "Unrecognized" };
-
-        /// <summary>An arm that throws, or only hands the node back to <c>ExpressionVisitor</c> to walk its children.</summary>
-        private static bool Leaves(ExpressionSyntax expression)
-            => expression is ThrowExpressionSyntax || IsBaseVisit(expression);
 
         private static bool Throws(StatementSyntax statement)
             => statement is ThrowStatementSyntax || statement.DescendantNodes().OfType<ThrowStatementSyntax>().Any();
