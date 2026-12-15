@@ -31,14 +31,7 @@ internal static class JsonDocumentCopy
     /// </summary>
     public static IReadOnlyList<(string Path, IProperty Property, Type Written)> Paths(ColumnExpression target, IReadOnlyList<string> keys, Func<Type, bool> wanted)
     {
-        if (target.Column is not { } container) return [];
-
-        // The complex property stored in that JSON column, declared on an entity type.
-        var type = container.Table.ComplexTypeMappings
-                            .Select(mapping => mapping.TypeBase)
-                            .OfType<IComplexType>()
-                            .FirstOrDefault(complex => complex.ComplexProperty.DeclaringType is IEntityType && complex.GetContainerColumnName() == target.Name);
-        if (type is null) return [];
+        if (Stored(target) is not { } type) return [];
 
         // Follow the keys to the copied part: a complex property, a complex collection, or an element of one.
         var collection = type.ComplexProperty.IsCollection;
@@ -60,6 +53,37 @@ internal static class JsonDocumentCopy
         Collect(type, collection ? "$[*]" : "$", wanted, found);
         return found;
     }
+
+    /// <summary>
+    /// The property of a JSON document that <paramref name="element"/> reads, <c>o."Doc" -&gt; 'Range'</c>, found
+    /// through the model by its JSON path; <see langword="null"/> where the document is not a JSON column of a complex
+    /// property, or the path leads to no property there. What its mapping writes (<see cref="WrittenAs"/>) says what
+    /// the document holds there, where the element's CLR type does not (#1007).
+    /// </summary>
+    public static IProperty? PropertyAt(JsonScalarExpression element)
+    {
+        if (element.Json is not ColumnExpression column || Stored(column) is not { } type || element.Path.Count == 0
+         || element.Path[^1].PropertyName is not { } name)
+            return null;
+
+        // An array index stands for an element of a complex collection, whose type is the collection's own.
+        foreach (var segment in element.Path.Take(element.Path.Count - 1))
+            if (segment.PropertyName is { } key)
+            {
+                if (type.GetComplexProperties().FirstOrDefault(property => (property.GetJsonPropertyName() ?? property.Name) == key) is not { } next)
+                    return null;
+                type = next.ComplexType;
+            }
+
+        return type.GetProperties().FirstOrDefault(property => (property.GetJsonPropertyName() ?? property.Name) == name);
+    }
+
+    /// <summary>The complex property stored in the JSON column <paramref name="column"/>, declared on an entity type.</summary>
+    private static IComplexType? Stored(ColumnExpression column)
+        => column.Column?.Table.ComplexTypeMappings
+                 .Select(mapping => mapping.TypeBase)
+                 .OfType<IComplexType>()
+                 .FirstOrDefault(complex => complex.ComplexProperty.DeclaringType is IEntityType && complex.GetContainerColumnName() == column.Name);
 
     /// <summary>
     /// The document a <c>jsonb_set(base, '{keys}', value)</c> writes into and the keys it writes at;

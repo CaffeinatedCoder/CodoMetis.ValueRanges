@@ -455,12 +455,14 @@ internal static class FiniteFloatSql
     /// another tool stored in the document was copied into a row that no longer loads (#880). The element's text
     /// (<c>-&gt;&gt;</c>) is tested as a whole document's elements are (<see cref="Refused"/>, #972), so a copy of one
     /// property and of the document around it refuse the same texts with the same message. The element is written as
-    /// it is when it passes.
+    /// it is when it passes. A property whose mapping writes no float literal into the document, as one with a value
+    /// converter to text, holds the converter's text there and is copied as it is, as inside a whole document (#1007).
     /// </summary>
     private static SqlExpression? Copied(JsonScalarExpression element, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
     {
         if (element.TypeMapping?.StoreType is not ("jsonb" or "json")
-         || StoreTypeOf(element.Type, typeMappingSource) is not { } storeType)
+         || StoreTypeOf(element.Type, typeMappingSource) is not { } storeType
+         || JsonDocumentCopy.PropertyAt(element) is { } property && JsonDocumentCopy.WrittenAs(property) is null)
             return null;
 
         var text    = typeMappingSource.FindMapping(typeof(string), "text")!;

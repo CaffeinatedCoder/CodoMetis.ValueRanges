@@ -239,12 +239,16 @@ internal static class LastDateUpdateRefusal
     /// inclusive <c>9999-12-31]</c> the library wrote reads as <c>10000-01-01)</c>, <c>infinity</c> as past the last
     /// day, and <c>LocalDate.MinIsoValue</c>'s <c>9999-01-01 BC</c> does not read at all, so every such document,
     /// which loads, was refused. Only PostgreSQL's <c>to_jsonb</c> writes a five-digit year into a document, and for a
-    /// month type an exclusive <c>infinity)</c>; only text that holds one is cast and tested as a column.
+    /// month type an exclusive <c>infinity)</c>; only text that holds one is cast and tested as a column. A property
+    /// whose mapping writes no range literal into the document, as one with a value converter to text, holds the
+    /// converter's text there, which may hold five digits in a row, and is copied as it is, as inside a whole document
+    /// (#1007).
     /// </remarks>
     private static SqlExpression? Copied(JsonScalarExpression element)
     {
         if (element.TypeMapping?.StoreType is not ("jsonb" or "json")
-         || !RangeTypeRegistry.TryGetByClrType(element.Type, out var definition, out var isSet))
+         || !RangeTypeRegistry.TryGetByClrType(element.Type, out var definition, out var isSet)
+         || JsonDocumentCopy.PropertyAt(element) is { } property && JsonDocumentCopy.WrittenAs(property) is null)
             return null;
 
         var mapping = isSet ? definition.RangeSetTypeMapping : definition.RangeTypeMapping;
