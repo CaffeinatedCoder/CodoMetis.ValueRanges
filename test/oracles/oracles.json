@@ -556,5 +556,23 @@
     "needs": [
       "docker"
     ]
+  },
+  {
+    "class": "LastDateConvertedJsonPropertyCopyTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTests",
+    "kind": "differential",
+    "against": "the row read back, with Npgsql.DisableDateTimeInfinityConversions set (#1005): an ExecuteUpdate that copies one JSON property holding a DateRange or a range set that a value converter stores as text of its own runs, stores the source's text byte for byte and loads, as in 10.7.0; a plain DateRange past the last day copied the same way is refused",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
+    "class": "LastDateConvertedJsonPropertyCopyConversionsOnTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "the row read back, with Npgsql's infinity conversions on (#1005): an ExecuteUpdate that copies one JSON property holding a DateRange or a range set that a value converter stores as text of its own runs, stores the source's text byte for byte and loads, as in 10.7.0; a plain DateRange past the last day copied the same way is refused",
+    "needs": [
+      "docker"
+    ]
   }
 ]

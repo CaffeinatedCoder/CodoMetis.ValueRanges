@@ -1,0 +1,17 @@
+Seed: a copy of one float range, range set or set inside a JSON document is chosen by its CLR type, so one a value converter stores as text of its own is cast to the family's type and refused, where 10.7.0 copied it and the row loads
+Oracles: FiniteFloatOperandParityTests
+Fails: ExecuteUpdate_ThatCopiesADocumentOrPart_IsRefusedExactlyWhereTheSourceDoesNotLoad: Doc.Conv, Doc.ConvBands and Doc.ConvSet = the other row's: failed: 22P02 ... would store R[1,2)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+@@ -465,8 +465,7 @@ internal static class FiniteFloatSql
+         // A property whose value converter writes text of its own holds no float range there, so it is copied as it is,
+         // as a whole-document copy leaves it (#1005).
+         if (element.TypeMapping?.StoreType is not ("jsonb" or "json")
+-         || StoreTypeOf(element.Type, typeMappingSource) is not { } storeType
+-         || JsonDocumentCopy.HeldAsText(element))
++         || StoreTypeOf(element.Type, typeMappingSource) is not { } storeType)
+             return null;
+ 
+         var text    = typeMappingSource.FindMapping(typeof(string), "text")!;

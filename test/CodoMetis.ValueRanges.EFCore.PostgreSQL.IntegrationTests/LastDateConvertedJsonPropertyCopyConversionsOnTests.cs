@@ -11,7 +11,7 @@ namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
 /// The same class runs with Npgsql's infinity conversions off, in the InfinityDisabled project.
 /// </summary>
 [TestClass]
-public sealed class LastDateConvertedJsonPropertyCopyTests
+public sealed class LastDateConvertedJsonPropertyCopyConversionsOnTests
 {
     private static readonly DateOnly Start = new(2026, 1, 1);
 
