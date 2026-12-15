@@ -77,6 +77,8 @@ public sealed partial class FiniteFloatOperandParityTests
             Assert.AreEqual(expected.SmallSet, actual.SmallSet);
             Assert.AreEqual(expected.MaybeRange, actual.MaybeRange);
             Assert.AreEqual(expected.Conv, actual.Conv);
+            Assert.AreEqual(expected.ConvBands, actual.ConvBands);
+            Assert.AreEqual(expected.ConvSet, actual.ConvSet);
         }
     }
 
@@ -585,6 +587,34 @@ public sealed partial class FiniteFloatOperandParityTests
             }
         }
 
+        // A float range, range set and set a value converter stores as its own text: the document holds no float range
+        // there, and copying the property alone runs, stores the source's text and loads, as in 10.7.0 (#1005, #1007).
+        foreach (var (name, key, update) in new (string, string, Func<Task<int>>)[]
+                 {
+                     ("Doc.Conv = other.Doc.Conv, a Float64Range converted to text", "Conv", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.Conv, x => x.O.Doc.Conv))),
+                     ("Doc.ConvBands = other.Doc.ConvBands, a range set converted to text", "ConvBands", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.ConvBands, x => x.O.Doc.ConvBands))),
+                     ("Doc.ConvSet = other.Doc.ConvSet, a Float64Set converted to text", "ConvSet", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc.ConvSet, x => x.O.Doc.ConvSet)))
+                 })
+        {
+            statements++;
+            await fixture.Restore();
+            string outcome;
+            try
+            {
+                await update();
+                await using var read = fixture.Context();
+                var written = await read.Rows.AsNoTracking().SingleAsync(r => r.Id == 3);
+                outcome = await fixture.Text(1, $"\"Doc\" -> '{key}'") == await fixture.Text(3, $"\"Doc\" -> '{key}'") ? "ran; row 3 loads as row 1's" : "ran; row 3 holds other text";
+            }
+            catch (Exception raised)
+            {
+                outcome = $"failed: {raised.GetType().Name} {raised.Message.Split('\n')[0]}";
+            }
+
+            if (outcome != "ran; row 3 loads as row 1's")
+                failures.Add($"{name} | the source's own text | {outcome} | expected ran; row 3 loads as row 1's");
+        }
+
         Console.WriteLine($"Float document copy grid: {statements} statements, {failures.Count} disagreements");
         Assert.IsEmpty(failures, $"{failures.Count} of {statements} copies:\n{string.Join("\n", failures)}");
 
@@ -704,6 +734,8 @@ public sealed partial class FiniteFloatOperandParityTests
         SmallSet = Float32Set.From([id, 7f]),
         MaybeRange = id == 2 ? null : Float64Range.CreateFinite(-id, 0),
         Conv     = Float64Range.CreateFinite(id, id + 1),
+        ConvBands = RangeSet<Float64Range, double>.From([Float64Range.CreateFinite(id, id + 1), Float64Range.CreateFinite(id + 2, id + 3)]),
+        ConvSet  = Float64Set.From([id, 1.5]),
         Items =
         [
             new CopyItem { Range = Float64Range.CreateFinite(id, id + 1, true, true), Small = Float32Range.CreateFinite(id, id + 1) },
@@ -744,6 +776,12 @@ public sealed partial class FiniteFloatOperandParityTests
 
         /// <summary>A float range a value converter stores as its own text: the document holds no float range there (#972).</summary>
         public Float64Range Conv { get; set; } = Float64Range.Empty;
+
+        /// <summary>A float range set a value converter stores as its own text.</summary>
+        public RangeSet<Float64Range, double> ConvBands { get; set; } = RangeSet<Float64Range, double>.Empty;
+
+        /// <summary>A float set a value converter stores as its own text.</summary>
+        public Float64Set ConvSet { get; set; } = Float64Set.Empty;
         public List<CopyItem> Items { get; set; } = [];
         public CopyInner Inner { get; set; } = new();
 
@@ -806,6 +844,8 @@ public sealed partial class FiniteFloatOperandParityTests
                 body.ComplexProperty(b => b.Inner, inner => { inner.HasJsonPropertyName("in"); inner.Property(i => i.R).HasJsonPropertyName("r"); inner.ComplexProperty(i => i.Deep); });
                 body.ComplexCollection(b => b.Spans, spans => spans.HasJsonPropertyName("sp"));
                 body.Property(b => b.Conv).HasConversion(v => "R" + v.ToString(), v => Float64Range.Parse(v.Substring(1), null));
+                body.Property(b => b.ConvBands).HasConversion(v => "B" + v.ToString(), v => RangeSet<Float64Range, double>.Parse(v.Substring(1), null));
+                body.Property(b => b.ConvSet).HasConversion(v => "S" + v.ToString(), v => Float64Set.Parse(v.Substring(1), null));
             }
         }
     }
