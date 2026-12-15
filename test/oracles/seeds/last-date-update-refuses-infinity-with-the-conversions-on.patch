@@ -1,5 +1,5 @@
 Seed: with infinity conversions on, a date range an ExecuteUpdate builds in SQL is tested as with them off, upper(v) > 9999-12-31, which infinity is, so a range ending on the last day sent as infinity, which loads, is refused
-Oracles: LastDateComputedInSqlTests
+Oracles: LastDateComputedInSqlTests, SqlGuardGridLastDayTests
 Fails: ValuesSentAsInfinity_AndCopiesOfThem_AreWrittenAsBefore_AndLoad: 22P02 for [infinity,)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs

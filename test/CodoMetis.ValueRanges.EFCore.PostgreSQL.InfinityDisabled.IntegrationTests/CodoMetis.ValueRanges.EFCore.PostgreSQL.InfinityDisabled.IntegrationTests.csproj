@@ -36,6 +36,7 @@
         <Compile Include="..\CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests\PostgresServer.cs" Link="PostgresServer.cs" />
         <!-- The SQL guard grid's steps and outcomes, and the candidate registry its last-day half reports through (#870). -->
         <Compile Include="..\CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests\SqlGuardGrid.cs" Link="SqlGuardGrid.cs" />
+        <Compile Include="..\CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests\SqlGuardGridLastDay.cs" Link="SqlGuardGridLastDay.cs" />
         <Compile Include="..\oracles\Candidates.cs" Link="Candidates.cs" />
     </ItemGroup>
 
