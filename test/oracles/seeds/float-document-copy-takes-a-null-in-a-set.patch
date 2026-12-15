@@ -11,7 +11,7 @@ index f6876551..e373b5f4 100644
                  new SqlUnaryExpression(
                      ExpressionType.NotEqual,
 -                    new SqlFunctionExpression("array_position", [array, new SqlFragmentExpression("NULL", typeof(object), null)],
-+                    new SqlFunctionExpression("array_position", [array, new SqlFragmentExpression("-1e308", typeof(object), null)],
++                    new SqlFunctionExpression("array_position", [array, new SqlFragmentExpression("-1e30", typeof(object), null)],
                                                nullable: true, argumentsPropagateNullability: [true, false], typeof(int), null),
                      typeof(bool), boolean),
                  True()));
