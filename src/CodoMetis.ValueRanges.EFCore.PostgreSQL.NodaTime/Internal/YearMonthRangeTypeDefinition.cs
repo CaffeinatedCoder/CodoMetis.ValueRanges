@@ -38,13 +38,11 @@ internal sealed class YearMonthRangeTypeDefinition : IRangeTypeDefinition
     /// <summary>
     /// 9999-12 ends on 9999-12-31, which with Npgsql's infinity conversions off the server stores as ending
     /// before 10000-01-01, a date no <see cref="LocalDate"/> holds: a saved range ending inclusively on it is
-    /// refused, as the date ranges' are (#627).
+    /// refused, as the date ranges' are (#627). With them on, a range an <c>ExecuteUpdate</c> computes in SQL
+    /// is tested as theirs is (#939).
     /// </summary>
     public YearMonthRangeTypeDefinition()
-    {
-        if (!StoreTemporal.InfinityConversions)
-            LastDateRefusal.Register(new YearMonth(9999, 12));
-    }
+        => LastDateRefusal.RegisterDateType(new YearMonth(9999, 12));
 
     public Type RangeClrType => typeof(YearMonthRange);
 

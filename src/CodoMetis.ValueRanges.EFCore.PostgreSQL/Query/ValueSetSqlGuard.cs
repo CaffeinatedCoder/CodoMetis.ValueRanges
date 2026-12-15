@@ -524,7 +524,9 @@ internal static class ValueSetSqlGuard
 
                     // A property of a document is copied as it is stored, r."Doc" -> 'MaybeSeats', with no to_jsonb: the
                     // JSON null of a nullable property, or the NULL of a missing one, is what the target then holds (#787).
-                    if (Written(serialized) is JsonScalarExpression copied
+                    // A date range copied so is behind the last-day test, CASE WHEN … THEN to_jsonb(<raise>) ELSE r."Doc" ->
+                    // 'MaybeBlocks' END, which writes the copy on every row it doesn't raise on (#939).
+                    if (CopiedAsStored(serialized) is { } copied
                      && (IsSet(copied) || RangeTypeRegistry.TryGetByClrType(copied.Type, out _, out _))
                      && MayBeNull(copied, []) && TargetIsNullable(column, named ?? segments) is not true)
                         throw Refusal.MayBeNullIntoRequired(column.Name, named is null ? path : string.Join('.', named));
@@ -709,6 +711,19 @@ internal static class ValueSetSqlGuard
 
         private static SqlExpression Unwrap(SqlExpression expression)
             => expression is SqlUnaryExpression { OperatorType: ExpressionType.Convert } convert ? Unwrap(convert.Operand) : expression;
+
+        /// <summary>
+        /// The property of a document a setter copies as it is stored, bare or behind the test
+        /// <c>LastDateUpdateRefusal</c> puts around a date range: a <c>CASE</c> whose one branch raises through
+        /// <c>to_jsonb</c> and whose <c>ELSE</c> is the copy.
+        /// </summary>
+        private static JsonScalarExpression? CopiedAsStored(SqlExpression serialized)
+            => Written(serialized) switch
+            {
+                JsonScalarExpression copied => copied,
+                CaseExpression { Operand: null, WhenClauses: [{ Result: SqlFunctionExpression { Name: "to_jsonb" or "to_json" } }], ElseResult: JsonScalarExpression copied } => copied,
+                _ => null
+            };
     }
 
     /// <summary>

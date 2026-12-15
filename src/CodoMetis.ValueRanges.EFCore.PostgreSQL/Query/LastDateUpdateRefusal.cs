@@ -52,7 +52,17 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// <para>
 /// <c>to_jsonb</c> renders the range as the server canonicalized it, so the document holds <c>10000-01-01</c> as
 /// the column would; <c>SaveChanges</c> writes the library's own literal into a document and is not refused there.
-/// With the conversions on nothing registers a check, and this does nothing.
+/// </para>
+/// <para>
+/// <b>With the conversions on</b> (#939) the last day of a value sent is <c>infinity</c>, so nothing is read before
+/// the statement runs. A date the statement computes is not sent: <c>r.Last + 1</c> is the real 9999-12-31, and an
+/// inclusive end on it is stored as <c>10000-01-01)</c> as with the conversions off. So the test when the statement
+/// runs is there in both modes. With them on it is <c>v &amp;&amp; '[9999-12-31,infinity)' AND NOT v @&gt;
+/// '[9999-12-31,infinity)'</c>: a range that holds a date from the last day on without holding all of them up to
+/// <c>infinity</c> has a bound past the last day. It passes what Npgsql writes, <c>[x,infinity]</c>,
+/// <c>[x,infinity)</c>, <c>[infinity,)</c> and <c>[infinity,infinity]</c>, and an open end, and refuses
+/// <c>[x,10000-01-01)</c> also in a range set whose last range is <c>[infinity,infinity]</c>, where <c>upper</c> is
+/// <c>infinity</c>.
 /// </para>
 /// </remarks>
 internal static class LastDateUpdateRefusal
@@ -63,12 +73,16 @@ internal static class LastDateUpdateRefusal
     /// </summary>
     public static Expression Check(Expression expression, ParametersCacheDecorator parameters)
     {
-        if (!LastDateRefusal.Any || expression is not UpdateExpression update)
+        if (!LastDateRefusal.AnyTestedInSql || expression is not UpdateExpression update)
             return expression;
 
-        var written = new Written(parameters);
-        foreach (var setter in update.ColumnValueSetters)
-            written.Visit(setter.Value);
+        // A value sent is read only with the conversions off: with them on its last day is sent as infinity (#939).
+        if (LastDateRefusal.Any)
+        {
+            var written = new Written(parameters);
+            foreach (var setter in update.ColumnValueSetters)
+                written.Visit(setter.Value);
+        }
 
         var setters = update.ColumnValueSetters
                             .Select(setter => setter.Value is { } value && (SqlExpression)new Serialized(setter.Column).Visit(value) is var visited
@@ -180,7 +194,7 @@ internal static class LastDateUpdateRefusal
         => JsonDocumentCopy.Refused(
             target, keys, value,
             Pattern,
-            "cannot reach past the last day with Npgsql.DisableDateTimeInfinityConversions set; ExecuteUpdate would store ",
+            Refusal,
             message => new SqlUnaryExpression(ExpressionType.Convert, message, typeof(DateRange), new StringTypeMapping("daterange", null)),
             overwritten);
 
@@ -188,7 +202,7 @@ internal static class LastDateUpdateRefusal
     private static string? Pattern(Type type)
         => RangeTypeRegistry.TryGetByClrType(type, out var definition, out _)
         && definition.ElementStoreType == "date"
-        && LastDateRefusal.Covers(definition.ElementClrType)
+        && LastDateRefusal.TestedInSql(definition.ElementClrType)
             ? definition.CoarseUpperBound is null ? "[0-9]{5}" : @"[0-9]{5}|infinity\)"
             : null;
 
@@ -242,15 +256,61 @@ internal static class LastDateUpdateRefusal
         // literal, which loads (#896). A bare constant or parameter the early check read is left as it is.
         if (Unwrapped(value) is SqlConstantExpression or SqlParameterExpression && ReadEarly(value)
          || HeldDateElement(value) is not { } element
-         || !LastDateRefusal.Covers(element))
+         || !LastDateRefusal.TestedInSql(element))
             return value;
 
+        var pastTheLastDay = StoreTemporal.InfinityConversions ? PastTheLastDayBeforeInfinity(value) : PastTheLastDay(value);
+        var message = new SqlFunctionExpression(
+            "concat",
+            [new SqlFragmentExpression($"'{Spelled(value.Type)} {Refusal}'"), value],
+            nullable: false, argumentsPropagateNullability: [false, false], typeof(string), null);
+
+        return new CaseExpression(
+            [new CaseWhenClause(pastTheLastDay, new SqlUnaryExpression(ExpressionType.Convert, message, value.Type, value.TypeMapping))],
+            value);
+    }
+
+    /// <summary>The text the statement fails with, before the value it would have stored.</summary>
+    private static string Refusal
+        => StoreTemporal.InfinityConversions
+            ? "cannot reach past the last day (a date computed in SQL is not sent as infinity); ExecuteUpdate would store "
+            : "cannot reach past the last day with Npgsql.DisableDateTimeInfinityConversions set; ExecuteUpdate would store ";
+
+    /// <summary>
+    /// With the conversions on (#939): <c>v &amp;&amp; '[9999-12-31,infinity)' AND v @&gt; '[9999-12-31,infinity)' = FALSE</c>.
+    /// The finite days from the last day on are held by a readable value either not at all, as by <c>[x,9999-12-31)</c>
+    /// and by <c>[infinity,)</c>, or all of them, as by <c>[x,infinity)</c>, <c>[x,infinity]</c> and <c>[x,)</c>. A value
+    /// that holds some of them has a finite bound past the last day: <c>[x,10000-01-01)</c>, <c>[10000-01-01,)</c>, and
+    /// in a range set <c>{[x,10000-01-01),[infinity,infinity]}</c>, whose <c>upper</c> is <c>infinity</c>.
+    /// </summary>
+    private static SqlExpression PastTheLastDayBeforeInfinity(SqlExpression value)
+    {
+        var finiteTail = new SqlFragmentExpression("'[9999-12-31,infinity)'::daterange");
+        return new SqlBinaryExpression(
+            ExpressionType.AndAlso,
+            new PgBinaryExpression(PgExpressionType.Overlaps, value, finiteTail, typeof(bool), null),
+            // = FALSE rather than NOT: Npgsql writes a NOT from its operand's type mapping, which this has none of.
+            new SqlBinaryExpression(
+                ExpressionType.Equal,
+                new PgBinaryExpression(PgExpressionType.Contains, value, finiteTail, typeof(bool), null),
+                new SqlFragmentExpression("FALSE"),
+                typeof(bool),
+                null),
+            typeof(bool),
+            null);
+    }
+
+    /// <summary>
+    /// With the conversions off: <c>upper(v) &gt; '9999-12-31' OR (v &amp;&amp; '(9999-12-31,)' AND NOT v @&gt; '9999-12-31')</c>.
+    /// </summary>
+    private static SqlExpression PastTheLastDay(SqlExpression value)
+    {
         // Built without the SQL expression factory: no node here needs a mapping the value does not carry. upper()
         // of a range set is the upper bound of its last range, and NULL for an open end and for the empty range, so
         // a value that starts after the last day, [10000-01-01,), passes it: it is the one that overlaps what lies
         // past the last day without holding the last day (#852). An open end that holds it, [x,), is readable.
         var lastDay = new SqlFragmentExpression("'9999-12-31'::date");
-        var pastTheLastDay = new SqlBinaryExpression(
+        return new SqlBinaryExpression(
             ExpressionType.OrElse,
             new SqlBinaryExpression(
                 ExpressionType.GreaterThan,
@@ -272,14 +332,6 @@ internal static class LastDateUpdateRefusal
                 null),
             typeof(bool),
             null);
-        var message = new SqlFunctionExpression(
-            "concat",
-            [new SqlFragmentExpression($"'{Spelled(value.Type)} cannot reach past the last day with Npgsql.DisableDateTimeInfinityConversions set; ExecuteUpdate would store '"), value],
-            nullable: false, argumentsPropagateNullability: [false, false], typeof(string), null);
-
-        return new CaseExpression(
-            [new CaseWhenClause(pastTheLastDay, new SqlUnaryExpression(ExpressionType.Convert, message, value.Type, value.TypeMapping))],
-            value);
     }
 
     /// <summary>
