@@ -1,0 +1,16 @@
+Seed: a float EF.Constant converted straight to decimal is typed real first, so (decimal)EF.Constant(k) is sent as k::float4::numeric, six digits where .NET keeps seven, and r.Dec + (decimal)k answers away from the value EF Core computes for it
+Oracles: FiniteFloatOperandParityTests
+Fails: AFloatComputedInAQuery_IsComputedInReal_ForEveryTargetAndEveryConstantForm: Float32Range.Contains, EF.Constant
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+index 84a8514a..643d2b4b 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+@@ -262,7 +262,6 @@ internal static class FiniteFloatSql
+         protected override Expression VisitExtension(Expression node)
+             => node switch
+             {
+-                SqlUnaryExpression { OperatorType: ExpressionType.Convert, Operand: var inner } when IsFloat(inner) && !FloatType(node.Type) => node,
+                 _ when IsFloat(node) => new SqlUnaryExpression(ExpressionType.Convert, (SqlExpression)node, typeof(float), float4),
+                 _                    => base.VisitExtension(node)
+             };

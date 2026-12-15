@@ -3,15 +3,15 @@ Oracles: FiniteFloatOperandParityTests
 Fails: AFloatConstantInRealArithmetic_AnswersAsMemoryDoes_ToTheUlp: Ratio.Contains(Small + 0.1f): memory [2], the query [1,2]
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-index b6811078..51bfcd51 100644
+index 84a8514a..089ce3e6 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-@@ -257,7 +257,7 @@ internal static class FiniteFloatSql
-     private sealed class RealConstants(RelationalTypeMapping float4) : ExpressionVisitor
-     {
-         protected override Expression VisitExtension(Expression node)
+@@ -268,7 +268,7 @@ internal static class FiniteFloatSql
+             };
+ 
+         private static bool IsFloat(Expression node)
 -            => node is SqlConstantExpression { Value: float }
 +            => node is SqlConstantExpression { Value: null }
                      or SqlParameterExpression { TranslationMode: Microsoft.EntityFrameworkCore.ParameterTranslationMode.Constant }
-                && (Nullable.GetUnderlyingType(node.Type) ?? node.Type) == typeof(float)
-                 ? new SqlUnaryExpression(ExpressionType.Convert, (SqlExpression)node, typeof(float), float4)
+             && (Nullable.GetUnderlyingType(node.Type) ?? node.Type) == typeof(float);
+ 
