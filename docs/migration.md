@@ -1262,7 +1262,10 @@ document or collection that it copies, as in `SetProperty(x => x.R.Doc, x => x.O
 loaded. Now the statement fails (`PostgresException`, `22P02`, or `22003` for a number out of range)
 and no row changes. A part of a copied document that another setter of the same statement writes over,
 as `Doc.Items` in `SetProperty(x => x.R.Doc, x => x.Other.Outer.Inner).SetProperty(x => x.R.Doc.Items,
-x => x.Other.Doc.Items)`, never reaches the row and isn't tested.
+x => x.Other.Doc.Items)`, never reaches the row and isn't tested. The same holds for a part written into a
+document that is `NULL`, or below a key that the document doesn't hold as an object, such as a renamed
+property in a row EF Core 10.0.0 wrote: PostgreSQL leaves the row as it was, and the statement runs as
+it did in 10.7.0.
 
 A complex property or collection that you renamed with `HasJsonPropertyName` is tested under the name
 EF Core reads it under. EF Core 10.0.0 writes it under its JSON name, but reads it, and copies it, under
@@ -1419,7 +1422,10 @@ whole document or collection that it copies, as in `SetProperty(x => x.R.Doc, x 
 `SetProperty(x => x.R.Doc, x => x.Other.Outer.Inner)`, a column declared `json` included. 10.7.0
 copied a range past the last day that another tool stored there, and the row no longer loaded. Now the
 statement fails (`PostgresException`, `22P02`). A part of a copied document that another setter of the
-same statement writes over never reaches the row and isn't tested. A document this library wrote, such as one ending on
+same statement writes over never reaches the row and isn't tested. The same holds for a part written
+into a document that is `NULL`, or below a key that the document doesn't hold as an object, such as a
+renamed property in a row EF Core 10.0.0 wrote: PostgreSQL leaves the row as it was, and the statement
+runs as it did in 10.7.0. A document this library wrote, such as one ending on
 `9999-12-31]`, at `infinity]` or holding a year before 1, is copied as it is. A range inside a complex
 property renamed with `HasJsonPropertyName` is tested under the name EF Core reads it under, the CLR
 name on EF Core 10.0.0 ([Check float values a query computes](#check-float-values-a-query-computes)).
