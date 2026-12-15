@@ -63,5 +63,18 @@
     "heldBy": [
       "LastDateComputedInSqlTests"
     ]
+  },
+  {
+    "id": "M33-json-range-repaired-under-the-documented-datestyle",
+    "source": "docs/migration.md#check-ranges-executeupdate-wrote-into-a-json-column-under-another-datestyle",
+    "quote": "The cast reads the stored text in the order the session's `DateStyle` names, so run the statement after the `SET` for the `DateStyle` that wrote the rows:",
+    "claim": "The guide's repair statement, run after the SET its table names for each of German, SQL and Postgres under DMY, MDY and YMD, rewrites date ranges to_jsonb wrote under that DateStyle (finite, inclusive, before the common era, unbounded, infinite and empty) to the text PostgreSQL prints for the same dates under ISO, and leaves a row already in ISO as it is (#938).",
+    "oracle": "claim",
+    "surfaces": [
+      "DateRange.CreateFinite"
+    ],
+    "heldBy": [
+      "MigrationRepairStatementTests"
+    ]
   }
 ]
