@@ -161,9 +161,15 @@ internal static class JsonDocumentCopy
     /// <para>
     /// A part a <c>jsonb_set</c> writes into <paramref name="into"/> reaches the row only where the parent of its keys
     /// there is a JSON object: <c>jsonb_set</c> creates the last key alone, so on a NULL base the result is NULL, and a
-    /// parent that is missing, a JSON null or a string leaves the base as it was (#1002). The test is asked only there,
-    /// so no subquery runs where the part cannot land: <c>CASE jsonb_typeof(jsonb_extract_path(into, VARIADIC
-    /// '{parent}'::text[])) WHEN 'object' THEN … ELSE value END</c>. A key list with an array index is tested as it is.
+    /// parent that is missing, a JSON null or a string leaves the base as it was (#1002). Each <c>WHEN</c> asks that
+    /// first, <c>WHEN COALESCE(jsonb_typeof(jsonb_extract_path(into, VARIADIC ARRAY['k1',…]::text[])), '') =
+    /// 'object' AND (…) IS NOT NULL</c>, which is never NULL, so the subqueries after it do not run where the part
+    /// cannot land and the value is written no more often than without it. A key list with an array index is tested
+    /// as it is. The keys are string literals with only <c>'</c> doubled, as Npgsql writes a
+    /// path it cannot write as <c>'{k1,k2}'</c>, so they read as its own path does under every
+    /// <c>standard_conforming_strings</c>. The base is the document as EF Core built it (<see cref="AsBuilt"/>):
+    /// asked of the base another guard has tested, the test would run that guard's subqueries once more for every
+    /// part above it.
     /// </para>
     /// </remarks>
     public static SqlExpression? Refused(
@@ -188,6 +194,8 @@ internal static class JsonDocumentCopy
                 $"ExecuteUpdate copies a JSON document into '{target.Name}' as '{other ?? "(no store type)"}', which CodoMetis.ValueRanges cannot test for the ranges and sets it holds. Declare the column jsonb or json."))
         };
 
+        // Where the part a jsonb_set writes cannot reach the row, nothing is asked (#1002).
+        var reaches = Reaches(keys, into);
         var clauses = paths.Select((found, index) =>
         {
             var element = FirstRefused(document, found.Path, refuses(found.Written, found.Property)!, alias + index.ToString(CultureInfo.InvariantCulture));
@@ -195,27 +203,94 @@ internal static class JsonDocumentCopy
                 "concat",
                 [new SqlFragmentExpression(Literal($"{found.Property.ClrType.Name} {refusal}"), typeof(string), null), element],
                 nullable: false, argumentsPropagateNullability: [false, false], typeof(string), null);
+            SqlExpression refused = new SqlUnaryExpression(ExpressionType.NotEqual, element, typeof(bool), Bool);
             return new CaseWhenClause(
-                new SqlUnaryExpression(ExpressionType.NotEqual, element, typeof(bool), Bool),
+                reaches is null ? refused : new SqlBinaryExpression(ExpressionType.AndAlso, reaches, refused, typeof(bool), Bool),
                 new SqlFunctionExpression(serialize, [raise(message)], nullable: true, argumentsPropagateNullability: [true], value.Type, value.TypeMapping));
         }).ToList();
-        var tested = new CaseExpression(clauses, value);
-        if (into is null || keys.Count == 0 || keys.Any(key => int.TryParse(key, out _))) return tested;
+        return Test(new CaseExpression(clauses, value));
+    }
 
-        var parent = into.TypeMapping?.StoreType == "json" ? new SqlUnaryExpression(ExpressionType.Convert, into, typeof(string), Jsonb) : into;
+    /// <summary>
+    /// <c>COALESCE(jsonb_typeof(jsonb_extract_path(into, VARIADIC ARRAY['k1',…]::text[])), '') = 'object'</c>, whether the part a
+    /// <c>jsonb_set</c> writes at <paramref name="keys"/> of <paramref name="into"/> reaches the row; for one key, of
+    /// <paramref name="into"/> itself. <see langword="null"/> where the value is no part, or its keys hold an array
+    /// index, which is tested as it is.
+    /// </summary>
+    private static SqlExpression? Reaches(IReadOnlyList<string> keys, SqlExpression? into)
+    {
+        if (into is null || keys.Count == 0 || keys.Any(key => int.TryParse(key, out _))) return null;
+
+        // A setter below this one in the chain that writes beside the parent or below it leaves the parent's type as it
+        // was, so the test looks past it rather than build that document once more for every part above it. A jsonb_set
+        // whose value is NULL makes the whole document NULL, so its value must not be; jsonb_set_lax never does. A
+        // setter that writes the parent or above it, or through an array index, decides the parent, and stays.
+        var parentKeys = keys.Take(keys.Count - 1).ToList();
+        var built      = AsBuilt(into);
+        var written    = new List<SqlExpression>();
+        while (built is SqlFunctionExpression { Name: "jsonb_set" or "jsonb_set_lax", Arguments: [var below, SqlConstantExpression { Value: IEnumerable<PathSegment> segments }, var value, ..] } layer
+            && segments.Select(segment => segment.PropertyName).ToList() is var path
+            && path.All(key => key is not null)
+            && !(path.Count <= parentKeys.Count && path.SequenceEqual(parentKeys.Take(path.Count))))
+        {
+            if (layer.Name == "jsonb_set") written.Add(value);
+            built = below;
+        }
+
+        var parent = built.TypeMapping?.StoreType == "json" ? new SqlUnaryExpression(ExpressionType.Convert, built, typeof(string), Jsonb) : built;
         if (keys.Count > 1)
             parent = new SqlFunctionExpression(
                 "jsonb_extract_path",
-                [parent, new SqlFragmentExpression($"VARIADIC {Literal("{" + string.Join(",", keys.Take(keys.Count - 1).Select(Element)) + "}")}::text[]", typeof(string), null)],
+                [parent, new SqlFragmentExpression($"VARIADIC ARRAY[{string.Join(",", keys.Take(keys.Count - 1).Select(Literal))}]::text[]", typeof(string), null)],
                 nullable: true, argumentsPropagateNullability: [true, false], typeof(string), Jsonb);
-        return new CaseExpression(
-            new SqlFunctionExpression("jsonb_typeof", [parent], nullable: true, argumentsPropagateNullability: [true], typeof(string), Text),
-            [new CaseWhenClause(new SqlFragmentExpression("'object'", typeof(string), Text), tested)],
-            value);
+        // Never NULL, so the AND stops at it wherever the part cannot land, a NULL base included.
+        var type = new SqlFunctionExpression("jsonb_typeof", [parent], nullable: true, argumentsPropagateNullability: [true], typeof(string), Text);
+        SqlExpression reaches = new SqlBinaryExpression(
+            ExpressionType.Equal,
+            new SqlFunctionExpression("COALESCE", [type, new SqlFragmentExpression("''", typeof(string), Text)], nullable: false, argumentsPropagateNullability: [false, false], typeof(string), Text),
+            new SqlFragmentExpression("'object'", typeof(string), Text),
+            typeof(bool),
+            Bool);
+        foreach (var value in written)
+            reaches = new SqlBinaryExpression(ExpressionType.AndAlso, reaches, new SqlUnaryExpression(ExpressionType.NotEqual, value, typeof(bool), Bool), typeof(bool), Bool);
+        s_reaches.AddOrUpdate(reaches, s_reaches);
+        return reaches;
     }
 
-    /// <summary>A key as an element of a <c>text[]</c> literal, quoted.</summary>
-    private static string Element(string key) => "\"" + key.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+    // The reach tests Reaches writes. Their base is a copy of the document a setter writes into, which a guard that runs
+    // later must not test again: its own test of the setter is where that document is written.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SqlExpression, object> s_reaches = new();
+
+    /// <summary>
+    /// Whether <paramref name="expression"/> is the reach test of a part (#1002). A guard's visitor leaves it as it is:
+    /// its base is a copy of the document the setter writes into, and testing the copy would only run that guard's
+    /// subqueries once more for every part above it.
+    /// </summary>
+    internal static bool IsReach(Expression expression) => expression is SqlExpression sql && s_reaches.TryGetValue(sql, out _);
+
+    // The CASEs Refused writes: each gives back the value it tests, its ELSE, wherever it does not raise.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<CaseExpression, object> s_tests = new();
+
+    private static CaseExpression Test(CaseExpression test)
+    {
+        s_tests.AddOrUpdate(test, s_tests);
+        return test;
+    }
+
+    /// <summary>
+    /// The document a <c>jsonb_set</c> chain writes, as EF Core built it: every test <see cref="Refused"/> put into the
+    /// chain, a part's or a merged base's, is given back as the value it tests, which is what it writes where it does
+    /// not raise (#1002). A test that raises makes the statement fail wherever it is, so the document the chain writes
+    /// is the same either way.
+    /// </summary>
+    internal static SqlExpression AsBuilt(SqlExpression document)
+        => document switch
+        {
+            CaseExpression { ElseResult: { } value } test when s_tests.TryGetValue(test, out _) => AsBuilt(value),
+            SqlFunctionExpression { Arguments: [var @base, var path, var value, ..] arguments } function when Into(function) is not null
+                => function.Update(function.Instance, [AsBuilt(@base), path, AsBuilt(value), .. arguments.Skip(3)]),
+            _ => document
+        };
 
     /// <summary>
     /// <c>(SELECT COALESCE(jsonb_extract_path_text(a.a, VARIADIC '{}'), a.a::text) FROM jsonb_path_query(document,

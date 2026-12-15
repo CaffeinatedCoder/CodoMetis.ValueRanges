@@ -185,6 +185,7 @@ internal static class LastDateUpdateRefusal
         protected override Expression VisitExtension(Expression node)
             => node switch
             {
+                SqlBinaryExpression reach when JsonDocumentCopy.IsReach(reach) => reach,
                 SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var range] } function when Tested(range) is var tested && !ReferenceEquals(tested, range)
                     => function.Update(function.Instance, [tested]),
                 JsonScalarExpression element when Copied(element) is { } tested => tested,

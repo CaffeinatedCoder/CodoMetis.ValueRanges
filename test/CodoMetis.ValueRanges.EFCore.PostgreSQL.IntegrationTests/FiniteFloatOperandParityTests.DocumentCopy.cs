@@ -250,7 +250,8 @@ public sealed partial class FiniteFloatOperandParityTests
     /// Every setter form a JSON document copy is tested in, with a <c>NaN</c> in each part of the source row, under
     /// each state of the rows that may keep a write from reaching row 3 (#1002): the statement is refused exactly where
     /// the row it would leave does not load, and where a merged setter's base holds the <c>NaN</c> in the part the
-    /// second setter writes over, which the guard tests as part of the base, whole.
+    /// second setter writes over, which the guard tests as part of the base, whole, as it tests a part setter's value
+    /// whole where a later setter writes over a part of it.
     /// </summary>
     /// <remarks>
     /// The reference is the statement itself, run with a finite marker where the <c>NaN</c> goes, which every guard
@@ -273,7 +274,11 @@ public sealed partial class FiniteFloatOperandParityTests
             ("Maybe.Items = other.Maybe.Items", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Maybe!.Items, x => x.O.Maybe!.Items))),
             ("Maybe.Inner.Deep = other.Maybe.Inner.Deep", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Maybe!.Inner.Deep, x => x.O.Maybe!.Inner.Deep))),
             ("Maybe = other.Maybe, then Maybe.Items = other.Doc.Items", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Maybe, x => x.O.Maybe).SetProperty(x => x.R.Maybe!.Items, x => x.O.Doc.Items))),
-            ("Maybe = other.Maybe, then Maybe.Inner.Deep = other.Doc.Inner.Deep", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Maybe, x => x.O.Maybe).SetProperty(x => x.R.Maybe!.Inner.Deep, x => x.O.Doc.Inner.Deep)))
+            ("Maybe = other.Maybe, then Maybe.Inner.Deep = other.Doc.Inner.Deep", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Maybe, x => x.O.Maybe).SetProperty(x => x.R.Maybe!.Inner.Deep, x => x.O.Doc.Inner.Deep))),
+            // A chain whose earlier setter writes beside the parent, which the reach test looks past, and one whose
+            // earlier setter writes the parent itself, which decides it.
+            ("Maybe.Items = other.Maybe.Items, then Maybe.Inner.Deep = other.Maybe.Inner.Deep", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Maybe!.Items, x => x.O.Maybe!.Items).SetProperty(x => x.R.Maybe!.Inner.Deep, x => x.O.Maybe!.Inner.Deep))),
+            ("Maybe.Inner = other.Doc.Inner, then Maybe.Inner.Deep = other.Maybe.Inner.Deep", () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Maybe!.Inner, x => x.O.Doc.Inner).SetProperty(x => x.R.Maybe!.Inner.Deep, x => x.O.Maybe!.Inner.Deep)))
         };
 
         // Where in row 1 the NaN sits; Inner is renamed "in" in JSON.
@@ -339,6 +344,11 @@ public sealed partial class FiniteFloatOperandParityTests
                                                        or ("Maybe = other.Maybe, then Maybe.Inner.Deep = other.Doc.Inner.Deep", "other.Maybe.Inner.Deep");
             var inBase = overwritten && await fixture.Text(1, string.Concat("coalesce(\"Maybe\" #>> '{{", string.Join(",", place.Keys), "}}' = '", nan, "', false)")) == "true";
 
+            // A part setter's value is tested whole where it reaches the row, the part a later setter writes over included.
+            if (form.Name == "Maybe.Inner = other.Doc.Inner, then Maybe.Inner.Deep = other.Maybe.Inner.Deep" && place.Name == "other.Doc.Inner.Deep")
+                inBase = await fixture.Text(3, "coalesce(jsonb_typeof(\"Maybe\"), '') = 'object'") == "true"
+                      && await fixture.Text(1, string.Concat("coalesce(\"Doc\" #>> '{{", string.Join(",", place.Keys), "}}' = '", nan, "', false)")) == "true";
+
             var actual = await Outcome(form.Update);
             asked++;
             var expected = reference != "ran" ? "an error" : breaks || inBase ? "refused" : "ran";
@@ -350,7 +360,7 @@ public sealed partial class FiniteFloatOperandParityTests
                 _          => actual == expected
             };
             if (!agrees)
-                cells.Add($"{name}: {actual}, where {(inBase ? "the base holds it in the part written over" : expected == "refused" ? "the row would not load" : expected == "ran" ? "the row loads" : $"the row is not written ({reference})")}");
+                cells.Add($"{name}: {actual}, where {(inBase ? "a value tested whole holds it in the part written over" : expected == "refused" ? "the row would not load" : expected == "ran" ? "the row loads" : $"the row is not written ({reference})")}");
 
             async Task Prepare(string text)
             {
@@ -360,6 +370,7 @@ public sealed partial class FiniteFloatOperandParityTests
             }
         }
 
+        Console.WriteLine($"Reach sweep: {asked} cells asked, {owed} owed a refusal, {wholeBase} refused as tested whole, {notAsked} not asked");
         Assert.IsTrue(owed > 0 && wholeBase > 0 && asked - owed - wholeBase > 0, $"the sweep asked {asked} cells, {owed} of them owed a refusal, {wholeBase} refused by the base");
         Assert.AreEqual(0, cells.Count, string.Join(Environment.NewLine, [$"{cells.Count} of {asked} cells ({owed} owed a refusal, {wholeBase} refused by the base, {notAsked} not asked):", .. cells]));
 
