@@ -203,9 +203,11 @@ internal static class SpanLength
     }
 
     /// <summary>
-    /// Computes as memory does a <c>Total*</c> member that Npgsql translated because the member translator could not see
-    /// the length (#967 review): one read through a column whose row source has another span first, a <c>VALUES</c>
-    /// row, a <c>UNION</c> arm, a <c>CASE</c> branch of a subquery or a <c>GROUP BY</c> key.
+    /// Computes as memory does a <c>Total*</c> member that Npgsql translated: one the member translator could not see the
+    /// length of (#967 review), read through a column whose row source has another span first, a <c>VALUES</c> row, a
+    /// <c>UNION</c> arm, a <c>CASE</c> branch of a subquery or a <c>GROUP BY</c> key; and any <c>Duration</c> total of a
+    /// length, which Npgsql's NodaTime plugin, registered by <c>UseNodaTime()</c> ahead of this package's, translates first
+    /// (#1008).
     /// </summary>
     /// <remarks>
     /// Npgsql writes a <see cref="TimeSpan"/>'s and a <c>Duration</c>'s <c>TotalDays</c>, <c>TotalHours</c>,
