@@ -3,10 +3,10 @@ Oracles: UnloadableDateRangeTests, UnloadableDateRangeInfinityDisabledTests
 Fails: EveryDateRange_IsRefusedExactlyWhereItsRowWouldNotLoad: Doc, daterange_array, Property | copied | does not load
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
-index 12bd926c..5b5d83f5 100644
+index c5d42d37..6b61c163 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
-@@ -256,7 +256,7 @@ internal static class JsonDocumentCopy
+@@ -262,7 +262,7 @@ internal static class JsonDocumentCopy
      /// <summary>The type whose literal each element of an array property is in the document; <see langword="null"/> for any other property.</summary>
      private static Type? ElementWrittenAs(IProperty property)
          // The mapping's, not the model's: an array configured with Property has no element type there (#976).
