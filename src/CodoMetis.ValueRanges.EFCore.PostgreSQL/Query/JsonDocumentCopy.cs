@@ -110,18 +110,25 @@ internal static class JsonDocumentCopy
     }
 
     /// <summary>
-    /// The range, range set or set type whose literal a property's mapping writes into a JSON document: the type the
-    /// library's mapping is for (<see cref="Internal.IStoreTextMapping{T}"/>), where the property is that type or a converter of
-    /// the consumer's goes through it. <see langword="null"/> where the mapping is another, as for a property with a value
-    /// converter to text, whose document holds the converter's text and not a literal the guards could read (#972): the
-    /// property's CLR type does not say what the document holds, its mapping does.
+    /// The range, range set or set type whose literal a property's mapping writes into a JSON document: the property's
+    /// own type where its mapping is the one the registry holds for that type, or the type the library's mapping is
+    /// for (<see cref="Internal.IStoreTextMapping{T}"/>) where a converter of the consumer's goes through it.
+    /// <see langword="null"/> where the mapping is another, as for a property with a value converter to text, whose
+    /// document holds the converter's text and not a literal the guards could read (#972): the property's CLR type
+    /// does not say what the document holds, its mapping does.
     /// </summary>
     internal static Type? WrittenAs(IProperty property)
-        => property.FindTypeMapping() is RelationalTypeMapping mapping
-        && FiniteFloatSql.StoredType(mapping) is { } stored
-        && ((Nullable.GetUnderlyingType(property.ClrType) ?? property.ClrType) == stored || FiniteFloatSql.PassesThrough(mapping.Converter, stored))
-            ? stored
-            : null;
+    {
+        if (property.FindTypeMapping() is not RelationalTypeMapping mapping) return null;
+
+        var type = Nullable.GetUnderlyingType(property.ClrType) ?? property.ClrType;
+        var own  = Internal.RangeTypeRegistry.TryGetByClrType(type, out var ranges, out var isSet) ? (isSet ? ranges.RangeSetTypeMapping : ranges.RangeTypeMapping)
+                 : Internal.SetTypeRegistry.TryGetByClrType(type, out var sets) ? sets.SetTypeMapping
+                 : null;
+        if (own is not null) return own.GetType() == mapping.GetType() ? type : null;
+
+        return FiniteFloatSql.StoredType(mapping) is { } stored && FiniteFloatSql.PassesThrough(mapping.Converter, stored) ? stored : null;
+    }
 
     /// <summary>A key in a JSON path, quoted, inside a SQL string literal.</summary>
     private static string Quoted(string key) => "\"" + key.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("'", "''") + "\"";

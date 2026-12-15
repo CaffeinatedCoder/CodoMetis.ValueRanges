@@ -88,8 +88,17 @@ public sealed class LastDateArrayColumnTests
 
             NpgsqlRange<DateOnly>[] lastDay = [new(Start, true, DateOnly.MaxValue, true)];
             NpgsqlRange<LocalDate>[] lastLocalDay = [new(LocalDate.FromDateOnly(Start), true, LocalDate.MaxIsoValue, true)];
-            await Refused(() => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Multi, lastDay)), "Multi = @lastDay, NpgsqlRange<DateOnly>[]");
-            await Refused(() => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Local, lastLocalDay)), "Local = @lastDay, NpgsqlRange<LocalDate>[]");
+            // A list of Npgsql's ranges passed in is read before the statement runs, as SaveChanges reads it (#910); one
+            // the statement copies is refused by the server.
+            foreach (var (what, statement) in new (string, Func<Task<int>>)[]
+                     {
+                         ("Multi = @lastDay, NpgsqlRange<DateOnly>[]", () => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Multi, lastDay))),
+                         ("Local = @lastDay, NpgsqlRange<LocalDate>[]", () => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Local, lastLocalDay)))
+                     })
+            {
+                var early = await Assert.ThrowsAsync<InvalidOperationException>(statement, what);
+                StringAssert.Contains(early.Message, "ends inclusively on the last date", what);
+            }
 
 #pragma warning disable EF1002 // Literals, never input.
             await context.Database.ExecuteSqlRawAsync(
