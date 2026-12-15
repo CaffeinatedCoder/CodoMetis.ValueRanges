@@ -1391,7 +1391,6 @@
     ]
   },
   {
-  {
     "id": "E92-custom-range-migrations-json-default-seed",
     "source": "docs/efcore.md#use-migrations-with-a-custom-range-type",
     "quote": "From 10.8.0 on that holds inside a `ToJson()` document as well, for `migrations remove` too, and a default value or a seed on such a column needs no `MapRange` either.",

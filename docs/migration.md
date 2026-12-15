@@ -1718,3 +1718,22 @@ value `"C"` to compare as memory does.
 
 A string set column declared `text[] COLLATE …` fails when the model is built, because Npgsql can't
 map it, as it did in 10.7.0. 11.0.0 says why.
+
+### Check migrations of a custom range in a JSON column
+
+A `TimeRange`, `Float64Range`, `Float32Range` or `RangeSet` of them inside a `ToJson()` document had no
+type mapping in a migration snapshot, because the snapshot writes a JSON property without a column
+type. `dotnet ef migrations remove` threw half-way, after it had deleted the migration's files, and the
+snapshot kept the change of the removed migration. The next `migrations add` then wrote an empty
+migration, and the database never got the change. With `MapRange` left in and a `RangeSet` in the
+document, `Database.Migrate()` and every `migrations add` threw `Cannot create multirange type mapping`.
+
+Now the snapshot maps these properties, and `remove` restores the previous one. If you removed a
+migration in 10.5.0 to 10.7.0 with such a column in your model, compare your snapshot with your model:
+run `dotnet ef migrations add Check`. A migration that is not empty holds what the removed one held;
+keep it. An empty one means the snapshot and the model agree.
+
+A property of your own, typed `NpgsqlRange<double>`, `NpgsqlRange<float>` or `NpgsqlRange<TimeOnly>`, with no
+`MapRange` call, failed when the model was built (`could not be mapped`) and maps to `float8range`,
+`float4range` or `timerange` now. With a `MapRange` call for its element type it stays Npgsql's mapping, under
+the store type you chose.
