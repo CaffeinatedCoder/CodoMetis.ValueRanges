@@ -1,5 +1,5 @@
 Seed: the string set collation guard takes a text column whose type is not one of PostgreSQL's own, a domain over text, for one with the default collation, so a string set compared with it answers under the domain's collation (#914)
-Oracles: StringSetCollationTests
+Oracles: StringSetCollationTests, SqlGuardGridTests
 Fails: AValueOfAColumnTypeThatIsNotAPostgreSqlTextType_IsRefusedUnlessCollated (no exception)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
