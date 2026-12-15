@@ -1127,8 +1127,9 @@ This applies only if you set `Npgsql.DisableDateTimeInfinityConversions`. `SaveC
 `ExecuteUpdate` now throw `InvalidOperationException` when you write a `DateRange`, `LocalDateRange` or
 `YearMonthRange` whose inclusive end is the last day its type holds, or a range set holding one. A type
 of your own that a value converter stores as one of them, or as Npgsql's `NpgsqlRange<DateOnly>`, is
-refused as well. An array of ranges, a `daterange[]` column, is the exception: `SaveChanges` refuses
-such a range in it, and `ExecuteUpdate` writes it as it did:
+refused as well. An array of ranges, a `daterange[]` column, is the exception only where
+`ExecuteUpdate` copies it from another column: such a range in a value you pass is refused, by
+`SaveChanges` and by `ExecuteUpdate`, and one copied from a column is written as it was:
 
 ```csharp
 db.Add(new Booking { Period = DateRange.CreateFinite(start, DateOnly.MaxValue, true, true) });
