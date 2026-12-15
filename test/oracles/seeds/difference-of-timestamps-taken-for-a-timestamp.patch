@@ -1,0 +1,17 @@
+Seed: the difference of two timestamps is taken for a timestamp, as its mapping says, and converted to UTC, so a query that subtracts the bounds of a range fails with 42883 in every session
+Oracles: TimestamptzOperandParityTests
+Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [UTC] value less a span of bounds: memory [1,2,3,4,5], the query [PostgresException 42883
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index a89253dd..a1f0f415 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -53,7 +53,7 @@ internal static class TimestampAtUtc
+     private static bool? Kind(SqlExpression value)
+         => value switch
+         {
+-            SqlBinaryExpression { OperatorType: ExpressionType.Subtract } difference when Kind(difference.Left) is not null && Kind(difference.Right) is not null => null,
++            SqlBinaryExpression { OperatorType: ExpressionType.Subtract } difference when Kind(difference.Left) is not null && Kind(difference.Right) is not null => Kind(value.TypeMapping),
+             CaseExpression { WhenClauses: [var first, ..] }                        => Kind(first.Result) is null && Span(first.Result) ? null : Kind(value.TypeMapping),
+             SqlFunctionExpression { Name: "COALESCE", Arguments: [var first, ..] } => Kind(first) is null && Span(first) ? null : Kind(value.TypeMapping),
+             ScalarSubqueryExpression { Subquery.Projection: [var only] }           => Kind(only.Expression) is null && Span(only.Expression) ? null : Kind(value.TypeMapping),
