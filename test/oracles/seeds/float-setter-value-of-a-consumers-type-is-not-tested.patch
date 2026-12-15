@@ -5,12 +5,12 @@ Fails: AConsumersTypeStoredAsAFloatRangeOrSet_IsTestedWhereExecuteUpdateWritesIt
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-@@ -354,7 +354,7 @@ internal static class FiniteFloatSql
-         var stored = value.TypeMapping?.GetType().GetInterfaces()
-                           .FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IStoreTextMapping<>))
-                           ?.GetGenericArguments()[0];
--        return stored is not null && Registered(stored) && PassesThrough(value.TypeMapping!.Converter, stored) ? stored : value.Type;
-+        return stored is not null && Registered(stored) && PassesThrough(value.TypeMapping!.Converter, stored) && stored == value.Type ? stored : value.Type;
+@@ -542,7 +542,7 @@ internal static class FiniteFloatSql
+     {
+         if (Registered(value.Type)) return value.Type;
+         var stored = StoredType(value.TypeMapping);
+-        return stored is not null && PassesThrough(value.TypeMapping!.Converter, stored) ? stored : value.Type;
++        return stored is not null && PassesThrough(value.TypeMapping!.Converter, stored) && stored == value.Type ? stored : value.Type;
+     }
  
-         static bool Registered(Type type)
-             => RangeTypeRegistry.TryGetByClrType(type, out _, out _) || SetTypeRegistry.TryGetByClrType(type, out _);
+     /// <summary>

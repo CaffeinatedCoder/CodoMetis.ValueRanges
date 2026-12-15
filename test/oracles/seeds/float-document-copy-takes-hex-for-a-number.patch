@@ -1,0 +1,16 @@
+Seed: the float text test lets C's hexadecimal form through, which PostgreSQL reads (0x1p4 is 16) and the library does not, so a copied document or property holding it no longer loads
+Oracles: FiniteFloatOperandParityTests
+Fails: ExecuteUpdate_ThatCopiesADocumentOrPart_IsRefusedExactlyWhereTheSourceDoesNotLoad: [0,0x1p4], {1,0x10} and the rest: ran; row 3 does not load
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+@@ -416,7 +416,7 @@ internal static class FiniteFloatSql
+             new(new SqlUnaryExpression(ExpressionType.Equal, json, typeof(bool), boolean), False()),
+             new(Kind("null"), nullable ? False() : True()),
+             new(Kind("string", ExpressionType.NotEqual), True()),
+-            new(JsonDocumentCopy.Matches(text, "nan|inf|0x"), True()),
++            new(JsonDocumentCopy.Matches(text, "nan|inf"), True()),
+             new(JsonDocumentCopy.Unreadable(text, storeType), True())
+         };
+         if (isValueSet)

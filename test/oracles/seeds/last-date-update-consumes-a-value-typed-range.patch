@@ -1,0 +1,16 @@
+Seed: the early last-day check takes every value-typed node for a number or a date made of a range, so a record struct of the consumer's own converted to a date range ending on the last day is neither read early nor tested in SQL, and is written past the last day
+Oracles: LastDateConvertedUpdateGridTests
+Fails: EveryConvertedValue_EndingOnTheLastDay_IsRefusedBeforeTheStatementRuns_AndNoRowIsLeftUnreadable: a record struct, column | a parameter: written; the row does not load
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+@@ -110,7 +110,7 @@ internal static class LastDateUpdateRefusal
+                 // A range of the library is a class: a value-typed node is a number or a date made of one, such as Count,
+                 // unless its mapping writes a date range, as a struct of the consumer's own converted to one, or Npgsql's
+                 // NpgsqlRange<DateOnly>, does (#910).
+-                SqlExpression { Type.IsValueType: true } value when !_consumed && !ReadsEarly(value) => Consumed(node),
++                SqlExpression { Type.IsValueType: true } value when !_consumed && value.Type != typeof(bool) => Consumed(node),
+                 _ => base.Visit(node)
+             };
+ 

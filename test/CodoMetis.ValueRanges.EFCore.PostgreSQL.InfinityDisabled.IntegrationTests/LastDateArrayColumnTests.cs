@@ -88,8 +88,17 @@ public sealed class LastDateArrayColumnTests
 
             NpgsqlRange<DateOnly>[] lastDay = [new(Start, true, DateOnly.MaxValue, true)];
             NpgsqlRange<LocalDate>[] lastLocalDay = [new(LocalDate.FromDateOnly(Start), true, LocalDate.MaxIsoValue, true)];
-            await Refused(() => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Multi, lastDay)), "Multi = @lastDay, NpgsqlRange<DateOnly>[]");
-            await Refused(() => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Local, lastLocalDay)), "Local = @lastDay, NpgsqlRange<LocalDate>[]");
+            // A list of Npgsql's ranges passed in is read before the statement runs, as SaveChanges reads it (#910); one
+            // the statement copies is refused by the server.
+            foreach (var (what, statement) in new (string, Func<Task<int>>)[]
+                     {
+                         ("Multi = @lastDay, NpgsqlRange<DateOnly>[]", () => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Multi, lastDay))),
+                         ("Local = @lastDay, NpgsqlRange<LocalDate>[]", () => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Local, lastLocalDay)))
+                     })
+            {
+                var early = await Assert.ThrowsAsync<InvalidOperationException>(statement, what);
+                StringAssert.Contains(early.Message, "ends inclusively on the last date", what);
+            }
 
 #pragma warning disable EF1002 // Literals, never input.
             await context.Database.ExecuteSqlRawAsync(
@@ -103,6 +112,37 @@ public sealed class LastDateArrayColumnTests
         await using var read = new ArrayContext();
         var stored = await read.Rows.AsNoTracking().SingleAsync(r => r.Id == id);
         CollectionAssert.AreEqual(new[] { Week }, stored.Multi);
+    }
+
+    /// <summary>
+    /// A list of Npgsql's ranges ending on the last day that is passed in is read before the statement runs, also for a
+    /// <c>daterange[]</c> column, as <c>SaveChanges</c> reads it (#910): 10.7.0 and the line before #1005 wrote it, and the
+    /// row did not load. One the statement copies from another row is not tested in SQL there, as above.
+    /// </summary>
+    [TestMethod]
+    public async Task ARangePastTheLastDayPassedIntoADaterangeArray_IsRefusedBeforeTheStatementRuns()
+    {
+        ContainerLifecycle.RequireDatabase();
+        await ArrayContext.EnsureTable();
+        const int id = 97_504, other = 97_505;
+        await Seed(id, other);
+
+        NpgsqlRange<DateOnly>[] lastDay = [new(Start, true, DateOnly.MaxValue, true)];
+        await using (var context = new ArrayContext())
+        {
+            var rows = context.Rows.Where(r => r.Id == id);
+            foreach (var (what, statement) in new (string, Func<Task<int>>)[]
+                     {
+                         ("Raw = @lastDay, NpgsqlRange<DateOnly>[] in daterange[]", () => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Raw, lastDay))),
+                         ("Spans = @lastDay, converted to NpgsqlRange<DateOnly>[] in daterange[]", () => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Spans, new Spans(lastDay))))
+                     })
+            {
+                var early = await Assert.ThrowsAsync<InvalidOperationException>(statement, what);
+                StringAssert.Contains(early.Message, "ends inclusively on the last date", what);
+            }
+        }
+
+        await Loads(id, Week, "unchanged");
     }
 
     // Inserted in SQL: a library DateRange[] is bound as a datemultirange, which a daterange[] column refuses with 42804

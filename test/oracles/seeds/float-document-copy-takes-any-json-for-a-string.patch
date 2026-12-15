@@ -1,0 +1,16 @@
+Seed: the float text test takes a JSON array, a number or an object for a string, whose text PostgreSQL may read, so a copied document holding one at a float range no longer loads
+Oracles: FiniteFloatOperandParityTests
+Fails: ExecuteUpdate_ThatCopiesADocumentOrPart_IsRefusedExactlyWhereTheSourceDoesNotLoad: a Float64Range bound, [0, 1] and 5: ran; row 3 does not load
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+@@ -415,7 +415,7 @@ internal static class FiniteFloatSql
+         {
+             new(new SqlUnaryExpression(ExpressionType.Equal, json, typeof(bool), boolean), False()),
+             new(Kind("null"), nullable ? False() : True()),
+-            new(Kind("string", ExpressionType.NotEqual), True()),
++            new(Kind("string", ExpressionType.NotEqual), False()),
+             new(JsonDocumentCopy.Matches(text, "nan|inf|0x"), True()),
+             new(JsonDocumentCopy.Unreadable(text, storeType), True())
+         };

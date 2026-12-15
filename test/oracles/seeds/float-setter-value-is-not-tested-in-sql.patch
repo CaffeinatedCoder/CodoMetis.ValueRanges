@@ -3,14 +3,15 @@ Oracles: FiniteFloatOperandParityTests
 Fails: AColumnAnotherToolWrote_AnswersInAQuery_AndIsNotCopiedByExecuteUpdate: Score = CreateUnboundedStart(ForeignValue), NaN: the statement ran
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+index 5bfbf778..f560688c 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-@@ -286,7 +286,7 @@ internal static class FiniteFloatSql
+@@ -310,7 +310,7 @@ internal static class FiniteFloatSql
      /// </summary>
      public static Expression Setters(Expression expression, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
      {
 -        if (expression is not UpdateExpression update) return expression;
 +        if (expression is not UpdateExpression { ColumnValueSetters.Count: 0 } update) return expression;
  
+         var tables  = TablesOf(update);
          var setters = update.ColumnValueSetters
-                             .Select(setter => setter.Value is { } value && (SqlExpression)new Serialized(setter.Column, sql, typeMappingSource).Visit(value) is var visited

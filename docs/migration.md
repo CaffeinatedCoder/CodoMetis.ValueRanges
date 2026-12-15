@@ -1259,8 +1259,7 @@ column into another, as in `SetProperty(x => x.R.Doc.Range, x => x.Other.Doc.Ran
 document or collection that it copies, as in `SetProperty(x => x.R.Doc, x => x.Other.Doc)` or
 `SetProperty(x => x.R.Doc, x => x.Other.Outer.Inner)`, a column declared `json` included. 10.7.0 wrote a
 `NaN`, an infinity or a number out of range that another tool stored there, and the row no longer
-loaded. Now the statement fails (`PostgresException`, `22P02`, or `22003` for a number out of range)
-and no row changes. A part of a copied document that another setter of the same statement writes over,
+loaded. Now the statement fails (`PostgresException`, `22P02`) and no row changes. A part of a copied document that another setter of the same statement writes over,
 as `Doc.Items` in `SetProperty(x => x.R.Doc, x => x.Other.Outer.Inner).SetProperty(x => x.R.Doc.Items,
 x => x.Other.Doc.Items)`, never reaches the row and isn't tested. The same holds for a part written into a
 document that is `NULL`, or below a key that the document doesn't hold as an object, such as a renamed
@@ -1272,6 +1271,25 @@ EF Core reads it under. EF Core 10.0.0 writes it under its JSON name, but reads 
 its CLR name. So on 10.0.0 a `NaN` under the CLR name fails the copy, and one under the JSON name, which
 10.0.0 never reads, is copied as it was in 10.7.0, and the row loads. From EF Core 10.0.1 on, the JSON
 name is read and tested.
+
+Inside a JSON document another tool can store more than a `NaN` or an infinity. A copy of a document, a
+part of one or one property inside it also fails when a float range, range set or set there holds
+something the library doesn't read, and the row would not load:
+
+| What another tool stored in `Doc.Range` (or a set, or a collection item) | 10.7.0 | 10.8.0 |
+|---|---|---|
+| `"[0,1E+400]"`, `"[0,1e-400]"`, `"[0,1e39]"` in a `Float32Range` | written; the row no longer loads | fails with `22P02` |
+| `"[0,0x1p4]"`, which PostgreSQL reads as 16 | written; the row no longer loads | fails with `22P02` |
+| a word, `"[0,abc]"` | written; the row no longer loads | fails with `22P02` |
+| `"{1,NULL}"` or `"{{1,2}}"` in a set | written; the row no longer loads | fails with `22P02` |
+| JSON `null`, an array, a number or an object at a property that isn't nullable | written; the row no longer loads | fails with `22P02` |
+| JSON `null` at a nullable property, a subnormal such as `5e-324` | written | written, as before |
+
+The message is the same for a whole document and for one property, such as `Float64Range holds finite
+numbers only; ExecuteUpdate would store [0,1E+400]`. A copy into a range column,
+`SetProperty(x => x.R.Score, x => x.Other.Doc.Range)`, fails with PostgreSQL's own `22003` for text
+that overflows (`"1E+400" is out of range for type double precision`), as in 10.7.0. A range a value
+converter stores as text isn't a float range in the document, so it is copied as it is.
 
 ### Check float values computed with a constant
 
@@ -1433,10 +1451,15 @@ name on EF Core 10.0.0 ([Check float values a query computes](#check-float-value
 A type of your own that a value converter writes into a date range or range set column is checked the
 same way, whether the converter writes a `DateRange`, a range set, or Npgsql's `NpgsqlRange<DateOnly>`
 or an array of it into a multirange column. The column's type may be a domain over `daterange` or be
-spelled another way, such as `pg_catalog.daterange`. `SaveChanges` throws `InvalidOperationException`, and `ExecuteUpdate` fails when the
-statement runs (`PostgresException`, `22P02`). A range that a converter stores as text is written as
-it is, and loads. An array of ranges, a `daterange[]` column, is the exception: `SaveChanges` refuses such a
-range in it, and `ExecuteUpdate` writes it as 10.7.0 did, a row that then doesn't load.
+spelled another way, such as `pg_catalog.daterange`. `SaveChanges` throws `InvalidOperationException`.
+So does `ExecuteUpdate`, before the statement runs, for such a value you pass or inline with
+`EF.Constant`, a struct and `NpgsqlRange<DateOnly>` included, wherever the setter writes it as it is.
+10.7.0 wrote it, and the row no longer loaded. As for a `DateRange`, the value is read whether or not a
+row takes the arm of a condition it stands in, so `r => r.Id < 0 ? last : r.Window`, which ran in 10.7.0
+and changed nothing, now throws too. A value the statement copies from another column fails when it
+runs (`PostgresException`, `22P02`). A range that a converter stores as text is written as it is, and loads. An array of ranges, a
+`daterange[]` column, is the exception: `SaveChanges` and `ExecuteUpdate` refuse such a range you pass,
+and `ExecuteUpdate` writes one it copies from another row as 10.7.0 did, a row that then doesn't load.
 
 PostgreSQL stores such a range past 9999-12-31, and no .NET date type holds a later date, so the row
 was saved and every read of it threw. A property inside a JSON column that `SaveChanges` wrote

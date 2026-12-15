@@ -1,0 +1,16 @@
+Seed: a copy of one JSON property whose source is a derived table's column, which carries no model, finds nothing, so a property a value converter stores as text is tested and refused with 22P02 when the other side of the join is a filtered, limited or distinct subquery, where the same copy from the table runs
+Oracles: LastDateConvertedJsonPropertyCopyTests, LastDateConvertedJsonPropertyCopyConversionsOnTests, FiniteFloatOperandParityTests
+Fails: ACopyOfOneConvertedProperty_Runs_StoresTheSourcesText_AndLoads_WhileAPlainOneIsTested: Doc.Conv and Doc.ConvSet through a filtered subquery, a subquery of a subquery and Distinct: 22P02 malformed range literal, with the conversions off and on; ExecuteUpdate_ThatCopiesADocumentOrPart_IsRefusedExactlyWhereTheSourceDoesNotLoad: Doc.Conv, Doc.ConvBands and Doc.ConvSet through a filtered subquery and a subquery of a subquery: 22P02 ... holds finite numbers only
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
+index 398de652..d5fb6b03 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
+@@ -202,6 +202,7 @@ internal static class JsonDocumentCopy
+         ColumnExpression column, IReadOnlyDictionary<string, List<TableExpressionBase>> tables, HashSet<(string, string)> seen)
+     {
+         if (column.Column is not null) return [column];
++        if (column.Column is null) return null;
+         if (!seen.Add((column.TableAlias, column.Name))) return [];
+         if (!tables.TryGetValue(column.TableAlias, out var sources) || sources.Count == 0) return null;
+ 

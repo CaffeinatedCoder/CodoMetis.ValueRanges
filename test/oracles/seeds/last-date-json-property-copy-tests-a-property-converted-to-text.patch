@@ -1,0 +1,18 @@
+Seed: a copy of one date range or range set inside a JSON document is chosen by its CLR type, so one a value converter stores as text of its own holding five digits is cast to a date range and fails with 22P02, where 10.7.0 copied it and the row loads
+Oracles: LastDateConvertedJsonPropertyCopyTests, LastDateConvertedJsonPropertyCopyConversionsOnTests
+Fails: ACopyOfOneConvertedProperty_Runs_StoresTheSourcesText_AndLoads_WhileAPlainOneIsTested: Doc.Conv and Doc.ConvSet = the other row's: 22P02 malformed range literal, with the conversions off and on
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+index f72c6ad9..bbd14c51 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+@@ -264,8 +264,7 @@ internal static class LastDateUpdateRefusal
+         // A property whose value converter writes text of its own holds no date range there, so it is copied as it is,
+         // as a whole-document copy leaves it (#1005).
+         if (element.TypeMapping?.StoreType is not ("jsonb" or "json")
+-         || !RangeTypeRegistry.TryGetByClrType(element.Type, out var definition, out var isSet)
+-         || JsonDocumentCopy.HeldAsText(element, tables))
++         || !RangeTypeRegistry.TryGetByClrType(element.Type, out var definition, out var isSet))
+             return null;
+ 
+         var mapping = isSet ? definition.RangeSetTypeMapping : definition.RangeTypeMapping;

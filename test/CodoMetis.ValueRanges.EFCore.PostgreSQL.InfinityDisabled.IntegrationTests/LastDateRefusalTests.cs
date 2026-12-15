@@ -661,21 +661,87 @@ public sealed partial class LastDateRefusalTests
         Assert.AreEqual(PostgresErrorCodes.InvalidTextRepresentation, raised.SqlState);
         StringAssert.Contains(raised.MessageText, "cannot reach past the last day");
 
-        // A parameter of the type that ends on the last day is refused before the statement runs.
+        // A parameter or constant of the type that ends on the last day is refused before the statement runs, as a
+        // DateRange is: the server's 22P02 also says "last day", so the exception's type is what tells them apart (#910).
         var last = new Window(Start, DateOnly.MaxValue);
-        var refused = await Assert.ThrowsAsync<Exception>(() => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Copy, r => last)), "Copy = @last: ran");
-        for (var inner = refused; inner is not null; inner = inner.InnerException) refused = inner;
-        StringAssert.Contains(refused.Message, "last day");
-
-        // The same for a type whose converter hands over a DateRange it holds, as in #873's ExecuteUpdate half.
         var stay = new Stay(DateRange.CreateFinite(Start, DateOnly.MaxValue, true, true));
-        var held = await Assert.ThrowsAsync<Exception>(() => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Held, stay)), "Held = @stay: ran");
-        for (var inner = held; inner is not null; inner = inner.InnerException) held = inner;
-        StringAssert.Contains(held.Message, "last day");
+        foreach (var (name, update) in new (string, Func<Task<int>>)[]
+                 {
+                     ("Copy = @last", () => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Copy, r => last))),
+                     ("Copy = r.Id > 0 ? @last : r.Copy", () => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Copy, r => r.Id > 0 ? last : r.Copy))),
+                     ("Copy = EF.Constant(last)", () => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Copy, r => EF.Constant(last)))),
+                     // A type whose converter hands over a DateRange it holds, as in #873's ExecuteUpdate half.
+                     ("Held = @stay", () => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Held, stay)))
+                 })
+        {
+            var refused = await Assert.ThrowsAsync<InvalidOperationException>(update, $"{name}: not refused before the statement ran");
+            StringAssert.Contains(refused.Message, "ends inclusively on the last date", name);
+        }
 
         await using var read = new CustomDateContext();
         Assert.AreEqual(window, (await read.Rows.AsNoTracking().Where(r => r.Id == id).Select(r => r.Copy).SingleAsync()), "the row changed");
         Assert.AreEqual(new Stay(window.Range), (await read.Rows.AsNoTracking().Where(r => r.Id == id).Select(r => r.Held).SingleAsync()), "the row changed");
+    }
+
+    /// <summary>
+    /// The refusal before the statement runs quotes the range as the library writes it, ISO dates under any culture: a
+    /// range or range set of the library as it is, and a type of the consumer's own converted to one as that range. The
+    /// port of #910 read every value through its mapping's converter, so a plain <c>DateRange</c> was quoted as Npgsql's
+    /// range, <c>[01/01/2026,12/31/9999]</c>.
+    /// </summary>
+    [TestMethod]
+    public async Task ARefusalBeforeTheStatementRuns_QuotesTheLibrarysLiteral_UnderEveryCulture()
+    {
+        ContainerLifecycle.RequireDatabase();
+        await LastDateContext.EnsureTable();
+        await CustomDateContext.EnsureTable();
+        const int id = 65_707;
+        await using (var seed = new LastDateContext())
+        {
+            if (!await seed.Rows.AnyAsync(r => r.Id == id))
+            {
+                seed.Rows.Add(new LastDateRow { Id = id });
+                await seed.SaveChangesAsync();
+            }
+        }
+
+        var day   = DateRange.CreateFinite(Start, DateOnly.MaxValue, true, true);
+        var nday  = LocalDateRange.CreateFinite(NodaStart, LocalDate.MaxIsoValue, true, true);
+        var days  = RangeSet<DateRange, DateOnly>.From([DateRange.CreateFinite(Start, Start.AddDays(3), true, true), DateRange.CreateFinite(new DateOnly(2030, 1, 1), DateOnly.MaxValue, true, true)]);
+        var ndays = RangeSet<LocalDateRange, LocalDate>.From([nday]);
+        var last  = new Window(Start, DateOnly.MaxValue);
+        var stay  = new Stay(day);
+
+        var original = (System.Globalization.CultureInfo.CurrentCulture, System.Globalization.CultureInfo.CurrentUICulture);
+        try
+        {
+            foreach (var culture in new[] { "de-DE", "en-US", "th-TH", "ar-SA" })
+            {
+                System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.CurrentUICulture = new System.Globalization.CultureInfo(culture);
+                await using var c = new LastDateContext();
+                await using var custom = new CustomDateContext();
+                var rows = c.Rows.Where(r => r.Id == id);
+                var customRows = custom.Rows.Where(r => r.Id == id);
+                foreach (var (name, quoted, update) in new (string, string, Func<Task<int>>)[]
+                         {
+                             ("Day = @day", "[2026-01-01,9999-12-31]", () => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Day, day))),
+                             ("Day = EF.Constant(day)", "[2026-01-01,9999-12-31]", () => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Day, r => EF.Constant(day)))),
+                             ("NDay = @nday", "[2026-01-01,9999-12-31]", () => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.NDay, nday))),
+                             ("Days = @days", "[2030-01-01,9999-12-31]", () => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Days, days))),
+                             ("NDays = @ndays", "[2026-01-01,9999-12-31]", () => rows.ExecuteUpdateAsync(u => u.SetProperty(r => r.NDays, ndays))),
+                             ("Copy = @last, a Window converted to a DateRange", "[2026-01-01,9999-12-31]", () => customRows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Copy, last))),
+                             ("Held = @stay, a Stay converted to the DateRange it holds", "[2026-01-01,9999-12-31]", () => customRows.ExecuteUpdateAsync(u => u.SetProperty(r => r.Held, stay)))
+                         })
+                {
+                    var refused = await Assert.ThrowsAsync<InvalidOperationException>(update, $"{culture}, {name}: not refused before the statement ran");
+                    StringAssert.Contains(refused.Message, $"The range {quoted} ends inclusively on the last date", $"{culture}, {name}");
+                }
+            }
+        }
+        finally
+        {
+            (System.Globalization.CultureInfo.CurrentCulture, System.Globalization.CultureInfo.CurrentUICulture) = original;
+        }
     }
 
     public sealed record Window(DateOnly From, DateOnly To)
