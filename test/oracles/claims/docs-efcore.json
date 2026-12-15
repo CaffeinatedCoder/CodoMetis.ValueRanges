@@ -1461,6 +1461,19 @@
     ]
   },
   {
+    "id": "E92-custom-range-migrations-json-default-seed",
+    "source": "docs/efcore.md#use-migrations-with-a-custom-range-type",
+    "quote": "From 11.0.0 on that holds inside a `ToJson()` document as well, for `migrations remove` too, and a default value or a seed on such a column needs no `MapRange` either.",
+    "claim": "With a TimeRange, Float64Range, Float32Range or a range set of them in a ToJson() document, required or nullable, with or without MapRange, migrations add, add, remove restores the first snapshot and the next add holds the change the removed one held; a default value and a seed of each custom range and range set, without MapRange, scaffold as C# that compiles and leaves the model with nothing pending (an empty range stays out, #857); a plain NpgsqlRange<T> property mapped with the consumer's own MapRange keeps Npgsql's mapping (#1021, #858).",
+    "oracle": "claim",
+    "surfaces": [
+      "NpgsqlValueRangesDbContextOptionsBuilderExtensions.UseValueRanges"
+    ],
+    "heldBy": [
+      "MigrationScaffoldTests"
+    ]
+  },
+  {
     "id": "E92-custom-range-migrations-need-no-extra-call",
     "source": "docs/efcore.md#use-migrations-with-a-custom-range-type",
     "quote": "`migrations add` works every time for a `TimeRange`, `Float64Range` or `Float32Range` column, and for a range set column of these types.",
@@ -1472,19 +1485,6 @@
     "heldBy": [
       "CustomRangeSnapshotTests",
       "ProviderTypedCustomRangeTests"
-    ]
-  },
-  {
-    "id": "E92b-custom-range-migrations-json-default-seed",
-    "source": "docs/efcore.md#use-migrations-with-a-custom-range-type",
-    "quote": "From 11.0.0 on that holds inside a `ToJson()` document as well, for `migrations remove` too, and a default value or a seed on such a column needs no `MapRange` either.",
-    "claim": "With a TimeRange, Float64Range, Float32Range or a range set of them in a ToJson() document, required or nullable, with or without MapRange, migrations add, add, remove restores the first snapshot and the next add holds the change the removed one held; a default value and a seed of each custom range and range set, without MapRange, scaffold as C# that compiles and leaves the model with nothing pending (an empty range stays out, #857); a plain NpgsqlRange<T> property mapped with the consumer's own MapRange keeps Npgsql's mapping (#1021, #858).",
-    "oracle": "claim",
-    "surfaces": [
-      "NpgsqlValueRangesDbContextOptionsBuilderExtensions.UseValueRanges"
-    ],
-    "heldBy": [
-      "MigrationScaffoldTests"
     ]
   },
   {
