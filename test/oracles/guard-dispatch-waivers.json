@@ -398,5 +398,12 @@
     "arm": "_ => false",
     "verdict": "complete",
     "reason": "Every other expression is of the type its mapping names. A span is made by a subtraction only, and the arms above follow it through what passes one on; one that is missed fails on the server (timezone(unknown, interval) does not exist)."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs",
+    "member": "TimestampAtUtc.Kinds.Visit",
+    "arm": "no default: switch (node)",
+    "verdict": "descends",
+    "reason": "Only collects the derived columns that hold a span; every node is then visited. The sources named are the ones that name a column for an expression; a table holds what its mapping says."
   }
 ]
