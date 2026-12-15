@@ -10,8 +10,8 @@ index 81ea8425..a9dc8ee6 100644
  
          if (RangeTypeRegistry.TryGetByClrType(held, out var definition, out _)) return definition.ElementClrType;
          if (NpgsqlRangeElement(held) is { } single) return single;
--        if (value.TypeMapping is not (NpgsqlMultirangeTypeMapping or INpgsqlRangeTypeMapping)) return null;
-+        if (value.TypeMapping is not (NpgsqlMultirangeTypeMapping or INpgsqlRangeTypeMapping))
+-        if (value.TypeMapping is not (NpgsqlMultirangeTypeMapping or IMultirangeStoreMapping)) return null;
++        if (value.TypeMapping is not (NpgsqlMultirangeTypeMapping or IMultirangeStoreMapping))
 +            return RangeTypeRegistry.TryGetByClrType(value.Type, out var own, out _) ? own.ElementClrType : null;
  
          var listed = held.IsArray ? held.GetElementType()

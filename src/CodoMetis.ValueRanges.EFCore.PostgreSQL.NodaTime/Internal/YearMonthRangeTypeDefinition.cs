@@ -172,7 +172,7 @@ internal sealed class YearMonthRangeTypeMapping : RelationalTypeMapping
 /// Maps <see cref="RangeSet{TRange,T}"/> of <see cref="YearMonthRange"/> to a month-aligned
 /// <c>datemultirange</c> column.
 /// </summary>
-internal sealed class YearMonthRangeSetTypeMapping : RelationalTypeMapping
+internal sealed class YearMonthRangeSetTypeMapping : RelationalTypeMapping, IMultirangeStoreMapping
 {
     internal YearMonthRangeSetTypeMapping()
         : base(new RelationalTypeMappingParameters(

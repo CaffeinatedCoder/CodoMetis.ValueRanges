@@ -1402,7 +1402,8 @@ same way, whether the converter writes a `DateRange`, a range set, or Npgsql's `
 or an array of it into a multirange column. The column's type may be a domain over `daterange` or be
 spelled another way, such as `pg_catalog.daterange`. `SaveChanges` throws `InvalidOperationException`, and `ExecuteUpdate` fails when the
 statement runs (`PostgresException`, `22P02`). A range that a converter stores as text is written as
-it is, and loads.
+it is, and loads. An array of ranges, a `daterange[]` column, is not tested by `ExecuteUpdate`: it writes
+such a range into it as 10.7.0 did.
 
 PostgreSQL stores such a range past 9999-12-31, and no .NET date type holds a later date, so the row
 was saved and every read of it threw. A property inside a JSON column that `SaveChanges` wrote

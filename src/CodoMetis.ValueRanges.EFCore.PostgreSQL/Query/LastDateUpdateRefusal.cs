@@ -267,7 +267,7 @@ internal static class LastDateUpdateRefusal
     /// </summary>
     /// <remarks>
     /// A list of Npgsql's ranges is a multirange only where its mapping is one: Npgsql's multirange mapping, or the
-    /// library's range set mappings, which write a list of them and say so with <c>INpgsqlRangeTypeMapping</c>. An
+    /// library's range set mappings, which write a list of them and say so with <c>IMultirangeStoreMapping</c>. An
     /// array mapping writes the same list into a <c>daterange[]</c> column, which <c>upper</c>, <c>&amp;&amp;</c> and
     /// <c>@&gt;</c> do not take, so every <c>ExecuteUpdate</c> into one failed with <c>42883</c> (#975). An array of
     /// ranges is left untested, as it was before #919.
@@ -279,7 +279,7 @@ internal static class LastDateUpdateRefusal
 
         if (RangeTypeRegistry.TryGetByClrType(held, out var definition, out _)) return definition.ElementClrType;
         if (NpgsqlRangeElement(held) is { } single) return single;
-        if (value.TypeMapping is not (NpgsqlMultirangeTypeMapping or INpgsqlRangeTypeMapping)) return null;
+        if (value.TypeMapping is not (NpgsqlMultirangeTypeMapping or IMultirangeStoreMapping)) return null;
 
         var listed = held.IsArray ? held.GetElementType()
                    : held.GetInterfaces().Append(held).FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEnumerable<>))?.GetGenericArguments()[0];
