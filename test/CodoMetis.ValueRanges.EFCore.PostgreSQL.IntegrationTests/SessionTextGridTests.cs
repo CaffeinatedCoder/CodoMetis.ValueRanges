@@ -90,10 +90,12 @@ public sealed class SessionTextDbContext(string connectionString) : DbContext
 /// the text <c>SaveChanges</c> wrote, which no session touches.
 /// </para>
 /// <para>
-/// One family of cells cannot be written in SQL and is refused instead: a float range or range set with a finite bound
-/// under an <c>extra_float_digits</c> below 1, where every way PostgreSQL has of printing a <c>double precision</c>
-/// rounds it to 15 digits (6 for <c>real</c>). The statement then fails with <c>22P02</c> naming the setting, and
-/// writes nothing.
+/// One family of cells cannot be written in SQL and is refused instead: a float range or range set with a bound that
+/// PostgreSQL prints as another number under an <c>extra_float_digits</c> below 1, where every way it has of printing a
+/// <c>double precision</c> keeps 15 + that many significant digits (6 + it for <c>real</c>). The statement then fails
+/// with <c>22P02</c> naming the setting, and writes nothing. A bound that reads back as itself is written, perhaps
+/// spelled otherwise (<c>1e+13</c>), and must load as the value written; <see cref="Rounded{TRange,T}"/> computes
+/// which is which in memory, from the digits alone.
 /// </para>
 /// <para>
 /// Not in the grid: a whole document built in the setter from columns, which EF Core does not translate, and a property
@@ -105,7 +107,12 @@ public sealed class SessionTextDbContext(string connectionString) : DbContext
 public sealed class SessionTextGridTests
 {
     /// <summary>A database-level setting, and whether a float value that needs every digit can be written under it.</summary>
-    internal sealed record Setting(string Name, string[] Assignments, bool RoundsFloats = false)
+    /// <remarks>
+    /// <c>FloatDigits</c>: the <c>extra_float_digits</c> below 1 the setting declares, under which PostgreSQL prints a
+    /// <c>double precision</c> with 15 + it significant digits and a <c>real</c> with 6 + it; <see langword="null"/>
+    /// where it prints every digit a value needs.
+    /// </remarks>
+    internal sealed record Setting(string Name, string[] Assignments, int? FloatDigits = null)
     {
         public override string ToString() => Name;
     }
@@ -113,17 +120,28 @@ public sealed class SessionTextGridTests
     internal static readonly IReadOnlyList<Setting> Settings =
     [
         new("the defaults", []),
+        // How a date or timestamp is printed.
         new("DateStyle ISO, DMY", ["DateStyle = 'ISO, DMY'"]),
         new("DateStyle German, DMY", ["DateStyle = 'German, DMY'"]),
+        new("DateStyle German, MDY", ["DateStyle = 'German, MDY'"]),
         new("DateStyle SQL, MDY", ["DateStyle = 'SQL, MDY'"]),
         new("DateStyle SQL, DMY", ["DateStyle = 'SQL, DMY'"]),
+        new("DateStyle SQL, YMD", ["DateStyle = 'SQL, YMD'"]),
         new("DateStyle Postgres, DMY", ["DateStyle = 'Postgres, DMY'"]),
         new("TimeZone Europe/Berlin", ["TimeZone = 'Europe/Berlin'"]),
         new("TimeZone Asia/Kolkata, DateStyle German", ["TimeZone = 'Asia/Kolkata'", "DateStyle = 'German, DMY'"]),
-        new("extra_float_digits 0", ["extra_float_digits = 0"], RoundsFloats: true),
-        new("extra_float_digits -3", ["extra_float_digits = -3"], RoundsFloats: true),
-        new("extra_float_digits 3", ["extra_float_digits = 3"]),
         new("IntervalStyle sql_standard", ["IntervalStyle = 'sql_standard'"]),
+        // How a number is printed.
+        new("extra_float_digits 0", ["extra_float_digits = 0"], FloatDigits: 0),
+        new("extra_float_digits -3", ["extra_float_digits = -3"], FloatDigits: -3),
+        new("extra_float_digits -15", ["extra_float_digits = -15"], FloatDigits: -15),
+        new("extra_float_digits 3", ["extra_float_digits = 3"]),
+        // How the string literals of the statement are read (#938's review: a backslash was read as an octal escape).
+        new("standard_conforming_strings off", ["standard_conforming_strings = off"]),
+        new("standard_conforming_strings off, backslash_quote on", ["standard_conforming_strings = off", "backslash_quote = on"]),
+        new("escape_string_warning off", ["escape_string_warning = off"]),
+        // The locale settings, which to_char and messages read; none of the statement's functions does.
+        new("lc_numeric, lc_time, lc_messages de_DE", ["lc_numeric = 'de_DE.UTF-8'", "lc_time = 'de_DE.UTF-8'", "lc_messages = 'de_DE.UTF-8'"]),
         new("bytea_output escape", ["bytea_output = 'escape'"])
     ];
 
@@ -171,6 +189,7 @@ public sealed class SessionTextGridTests
             ("(low,high]", TRange.CreateFinite(low, high, startInclusive: false, endInclusive: true), TRange.CreateFinite(lower, earlier, startInclusive: false, endInclusive: true)),
             ("[lower,earlier]", TRange.CreateFinite(lower, earlier, startInclusive: true, endInclusive: true), TRange.CreateFinite(low, high, startInclusive: true, endInclusive: true)),
             ("[low,)", TRange.CreateUnboundedEnd(low, startInclusive: true), TRange.CreateFinite(lower, earlier, startInclusive: true, endInclusive: false)),
+            ("[lower,earlier) alone", TRange.CreateFinite(lower, earlier, startInclusive: true, endInclusive: false), TRange.Empty),
             ("(,high)", TRange.CreateUnboundedStart(high, endInclusive: false), TRange.Empty),
             ("(,)", TRange.Infinite, TRange.Empty),
             ("empty", TRange.Empty, TRange.Empty)
@@ -273,8 +292,8 @@ public sealed class SessionTextGridTests
             lines.AddRange(failed);
         }
 
-        // 13 range types and their sets, 7 shapes, 8 sources.
-        Assert.IsGreaterThanOrEqualTo(2 * 13 * 7 * 8, cells, $"the grid ran {cells} cells under {setting}");
+        // 13 range types and their sets, 8 shapes, 8 sources.
+        Assert.IsGreaterThanOrEqualTo(2 * 13 * 8 * 8, cells, $"the grid ran {cells} cells under {setting}");
         Assert.IsEmpty(lines, $"{lines.Count} of {cells} cells under {setting}:\n{string.Join("\n", lines)}");
     }
 
@@ -375,12 +394,31 @@ public sealed class SessionTextGridTests
                     cells++;
                     var cell = $"{what} {values[i].Name} from {source.Name}";
 
+                    // One statement writes both values: it fails exactly where one of them has a bound the session prints as
+                    // another number, and then writes nothing.
+                    var rounded = !copy && setting.FloatDigits is { } digits && floats
+                               && (Rounded<TRange, T>([range], digits) || Rounded<TRange, T>(set, digits));
                     if (refused is not null)
                     {
-                        // One statement writes both; a refusal is allowed where the session rounds this type's text,
-                        // and then nothing was written.
-                        var allowed = setting.RoundsFloats && floats && !copy && IsRoundingRefusal(refused) && stored == "unset";
-                        if (!allowed) failed.Add($"{cell}: the statement failed with {SqlGuardGrid.Describe(refused)}");
+                        if (!rounded || !IsRoundingRefusal(refused) || stored != "unset")
+                            failed.Add($"{cell}: the statement failed with {SqlGuardGrid.Describe(refused)}");
+                        continue;
+                    }
+
+                    if (rounded)
+                    {
+                        failed.Add($"{cell}: stored {stored ?? "(null)"}, where a bound prints as another number under {setting}; "
+                                 + (loaded.Error is not null ? "the row does not load" : Equals(wanted, got) ? "loads as the value written" : $"loads as another value, {got}"));
+                        continue;
+                    }
+
+                    // A bound that reads back as itself under fewer digits may be spelled otherwise (1e+13), and loads the same.
+                    if (setting.FloatDigits is not null && floats && !copy)
+                    {
+                        if (loaded.Error is not null)
+                            failed.Add($"{cell}: stored {stored}, and the row does not load ({SqlGuardGrid.Describe(loaded.Error)})");
+                        else if (!Equals(wanted, got))
+                            failed.Add($"{cell}: stored {stored}, which loads as {got}, not as {wanted}");
                         continue;
                     }
 
@@ -405,6 +443,28 @@ public sealed class SessionTextGridTests
         where TRange : class, IRangeFactory<TRange, T>, IRange<T>
         where T : struct, IComparable<T>, IEquatable<T>
         => TSet.From([range, other]);
+
+    /// <summary>
+    /// Whether a finite bound of <paramref name="ranges"/> reads back as another number once printed with the
+    /// significant digits PostgreSQL uses under <c>extra_float_digits</c> = <paramref name="digits"/>: 15 + it for a
+    /// <c>double precision</c>, 6 + it for a <c>real</c>, at least 1 (<c>float8out</c>'s <c>%.*g</c>).
+    /// </summary>
+    private static bool Rounded<TRange, T>(IEnumerable<TRange> ranges, int digits)
+        where TRange : class, IRangeFactory<TRange, T>, IRange<T>
+        where T : struct, IComparable<T>, IEquatable<T>
+        => ranges.SelectMany(BoundsOf<T>).Any(bound => bound switch
+        {
+            double d => double.Parse(d.ToString("G" + Math.Max(1, 15 + digits).ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture), CultureInfo.InvariantCulture) != d,
+            float f  => float.Parse(f.ToString("G" + Math.Max(1, 6 + digits).ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture), CultureInfo.InvariantCulture) != f,
+            _        => false
+        });
+
+    private static IEnumerable<object> BoundsOf<T>(IRange<T> range)
+        where T : struct, IComparable<T>, IEquatable<T>
+    {
+        if (range.LowerBound() is { } lower) yield return lower;
+        if (range.UpperBound() is { } upper) yield return upper;
+    }
 
     private static bool IsRoundingRefusal(Exception error)
     {
