@@ -376,8 +376,9 @@ public sealed class LengthArithmeticParityTests
                         r => new[] { r.Stored, r.Offset.Length!.Value }.Where(x => x >= TimeSpan.Zero).Max().TotalMinutes);
         yield return Of("new[] { r.Local.Length, r.Stored }.OrderBy(x => x).Last().TotalDays",
                         r => new[] { r.Local.Length!.Value, r.Stored }.OrderBy(x => x).Last().TotalDays);
-        // TotalSeconds divided by the divisor of another Total* member, through a column: the same tree as Npgsql's
-        // TotalHours, TotalMinutes, TotalDays and TotalMilliseconds (#967 review).
+        // TotalSeconds divided by a constant that is the divisor of another Total* member, through an inline collection:
+        // EF Core takes TotalSeconds into the VALUES subquery and divides outside it, so the division stays yours and
+        // answers as memory's does (the Union cells of TotalsOfALengthThroughAColumn are where it does not, #967 review).
         yield return Of("new[] { r.Stored, r.Local.Length }.OrderBy(x => x).Last().TotalSeconds / 3600.0",
                         r => new[] { r.Stored, r.Local.Length!.Value }.OrderBy(x => x).Last().TotalSeconds / 3600.0);
         yield return Of("new[] { r.Stored, r.Local.Length }.OrderBy(x => x).Last().TotalSeconds / 60.0",
@@ -491,13 +492,25 @@ public sealed class LengthArithmeticParityTests
         await Agree("Local.Length.Concat(Stored).TotalDays",
                     rows.Select(r => r.Local.Length!.Value).Concat(rows.Select(r => r.Stored)).Select(x => x.TotalDays),
                     lengths.Concat(stored).Select(x => x.TotalDays));
+        // A divisor bound as a parameter is the consumer's TotalSeconds divided; a constant one is read as the member whose
+        // divisor it is, as the guide says, so its documented answer is that member's (#967 review).
         foreach (var (divisor, name) in new[] { (3600.0, "3600.0"), (60.0, "60.0"), (86400.0, "86400.0"), (0.001, "0.001") })
-            await Agree($"Stored.Union(Local.Length).TotalSeconds / {name}",
+            await Agree($"Stored.Union(Local.Length).TotalSeconds / @divisor ({name})",
                         rows.Select(r => r.Stored).Union(rows.Select(r => r.Local.Length!.Value)).Select(x => x.TotalSeconds / divisor),
                         stored.Union(lengths).Select(x => x.TotalSeconds / divisor));
-        await Agree("Stored.Union(Local.Length).TotalSeconds / 3600.0, a constant",
+        await Agree("Stored.Union(Local.Length).TotalSeconds / 3600.0, read as TotalHours",
                     rows.Select(r => r.Stored).Union(rows.Select(r => r.Local.Length!.Value)).Select(x => x.TotalSeconds / 3600.0),
-                    stored.Union(lengths).Select(x => x.TotalSeconds / 3600.0));
+                    stored.Union(lengths).Select(x => x.TotalHours));
+        await Agree("Stored.Union(Local.Length).TotalSeconds / 60.0, read as TotalMinutes",
+                    rows.Select(r => r.Stored).Union(rows.Select(r => r.Local.Length!.Value)).Select(x => x.TotalSeconds / 60.0),
+                    stored.Union(lengths).Select(x => x.TotalMinutes));
+        await Agree("Stored.Union(Local.Length).TotalSeconds / 86400.0, read as TotalDays",
+                    rows.Select(r => r.Stored).Union(rows.Select(r => r.Local.Length!.Value)).Select(x => x.TotalSeconds / 86400.0),
+                    stored.Union(lengths).Select(x => x.TotalDays));
+        await Agree("Stored.Union(Local.Length).TotalSeconds / 0.001, read as TotalMilliseconds",
+                    rows.Select(r => r.Stored).Union(rows.Select(r => r.Local.Length!.Value)).Select(x => x.TotalSeconds / 0.001),
+                    stored.Union(lengths).Select(x => x.TotalMilliseconds));
+
         await Agree("Select(Local.Length).Distinct().TotalMilliseconds",
                     rows.Select(r => new { r.Id, L = r.Local.Length!.Value }).Distinct().Select(x => x.L.TotalMilliseconds),
                     loaded.Select(r => r.Local.Length!.Value.TotalMilliseconds));

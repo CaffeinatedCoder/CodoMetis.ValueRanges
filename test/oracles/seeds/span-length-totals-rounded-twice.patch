@@ -4,7 +4,7 @@ Fails: r.Window.Length.TotalTicks and TotalNanoseconds no longer run as SQL (Npg
 History: #967
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
-index b40689e0..17a62b55 100644
+index 42a74615..03ef5d61 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
 @@ -144,7 +144,7 @@ internal sealed class ValueRangesMemberTranslator(
@@ -15,4 +15,4 @@ index b40689e0..17a62b55 100644
 +         && span.Totals.Find(member.Name) is { } total && false)
              return SpanLength.Total(instance, total, returnType, sqlExpressionFactory, typeMappingSource);
  
-         // Your own TotalSeconds of any other span: Npgsql's tree, marked, so a division of it is not read as another
+         if (member is PropertyInfo { Name: nameof(IReadOnlyCollection<>.Count) }

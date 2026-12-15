@@ -222,7 +222,7 @@ internal static class SpanLength
         protected override Expression VisitExtension(Expression node)
         {
             if (node is SqlBinaryExpression { OperatorType: ExpressionType.Divide, Right: SqlConstantExpression { Value: double divisor } } divide
-             && NpgsqlEpoch(divide.Left) is { } divided && Member(divisor) is { } name && Exact(divided, name, divide.Type) is { } total)
+             && Epoch(divide.Left) is { } divided && Member(divisor) is { } name && Exact(divided, name, divide.Type) is { } total)
                 return total;
 
             if (Epoch(node) is { } seconds && Exact(seconds, nameof(TimeSpan.TotalSeconds), node.Type) is { } totalSeconds)
@@ -233,10 +233,6 @@ internal static class SpanLength
 
         private static SqlExpression? Epoch(Expression node)
             => node is SqlFunctionExpression { Name: "date_part", Arguments: [SqlConstantExpression { Value: "epoch" }, var span] } ? span : null;
-
-        /// <summary>The span of a <c>date_part('epoch', x)</c> Npgsql wrote for a member, not one your query's <c>TotalSeconds</c> is.</summary>
-        private static SqlExpression? NpgsqlEpoch(Expression node)
-            => node is SqlExpression { TypeMapping: { } mapping } && SecondsMarks.TryGetValue(mapping, out _) ? null : Epoch(node);
 
         private static string? Member(double divisor)
             => divisor switch
@@ -292,46 +288,6 @@ internal static class SpanLength
           + $"where a {span} overflows, so the answer would differ from memory without an error. Read the length and scale "
           + $"the {span} in memory, or compare the length with a {span} scaled the other way, "
           + $"as in 'Length > limit * 2' for 'Length / 2 > limit' (#967).");
-    }
-
-    /// <summary>The copies of the <c>double</c> mapping that mark a <c>TotalSeconds</c> your query asked for itself.</summary>
-    private static readonly ConditionalWeakTable<RelationalTypeMapping, RelationalTypeMapping> SecondsCopies = new();
-
-    private static readonly ConditionalWeakTable<RelationalTypeMapping, object> SecondsMarks = new();
-
-    /// <summary>
-    /// The totals of a span type whose length a registered range measures: <see cref="SpanTotals.TimeSpan"/>, and
-    /// NodaTime's <c>Duration</c> with the satellite; <see langword="null"/> for any other type.
-    /// </summary>
-    public static SpanTotals? TotalsOf(Type? type)
-        => type == typeof(TimeSpan)
-               ? SpanTotals.TimeSpan
-               : RangeTypeRegistry.Definitions.Select(definition => definition.ElapsedLength?.Totals).FirstOrDefault(totals => totals?.ClrType == type);
-
-    /// <summary>
-    /// <c>TotalSeconds</c> of a span that is not known to be a length here: the tree Npgsql builds for it,
-    /// <c>date_part('epoch', x)</c>, so the SQL is Npgsql's, typed with a marked copy of the <c>double</c> mapping.
-    /// </summary>
-    /// <remarks>
-    /// <see cref="TotalsRewriter"/> reads Npgsql's <c>TotalHours</c> as <c>date_part('epoch', x) / 3600</c>, which
-    /// is also the tree of <c>x.TotalSeconds / 3600.0</c>, and memory's <c>TotalSeconds / 3600.0</c> is not always
-    /// the same <see cref="double"/> as <c>TotalHours</c> (#967 review). The mark tells your own <c>TotalSeconds</c>
-    /// apart: it is computed as <c>TotalSeconds</c> and divided as you wrote it. The argument nullability is the one
-    /// each of Npgsql's translators gives: the instance propagates for a <see cref="TimeSpan"/>, not for a
-    /// <c>Duration</c> (EFCore.PG v11.0.0).
-    /// </remarks>
-    public static SqlExpression Seconds(SqlExpression instance, Type returnType, ISqlExpressionFactory sql, IRelationalTypeMappingSource mappings)
-    {
-        var mapping = SecondsCopies.GetValue(mappings.FindMapping(typeof(double))!, source =>
-        {
-            var copy = (RelationalTypeMapping)source.WithComposedConverter(null);
-            SecondsMarks.AddOrUpdate(copy, copy);
-            return copy;
-        });
-
-        var timeSpan = (Nullable.GetUnderlyingType(instance.Type) ?? instance.Type) == typeof(TimeSpan);
-        return sql.Function(
-            "date_part", [sql.Constant("epoch"), instance], nullable: true, argumentsPropagateNullability: [false, timeSpan], returnType, mapping);
     }
 
     /// <summary>
