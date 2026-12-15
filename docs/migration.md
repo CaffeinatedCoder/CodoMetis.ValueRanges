@@ -1745,3 +1745,19 @@ A property of your own, typed `NpgsqlRange<double>`, `NpgsqlRange<float>` or `Np
 the store type you chose.
 An `NpgsqlRange<double>[]` property of your own maps to `float8multirange` even when you mapped the single range to a type name
 of your own: Npgsql cannot map the array of a range you defined.
+
+### Check `Equals` on a bound in queries
+
+Check EF Core queries that call `Equals`, not `==`, on `LowerBound()` or `UpperBound()` of a range or a
+`RangeSet`, and queries that join on a bound. 10.7.0 took the bound and the value beside it for two
+types, and wrote the comparison as `FALSE`:
+
+| Query | Memory | 10.7.0 | 10.8.0 |
+|---|---|---|---|
+| `Where(r => r.Ints.LowerBound()!.Value.Equals(r.Number))` | matching rows | no rows | matching rows |
+| `rows.Join(rows, a => a.Ints.LowerBound()!.Value, b => b.Number, …)` | matching pairs | throws `InvalidOperationException` | matching pairs |
+
+It affected both bounds of `DecimalRange`, `Float64Range`, `Float32Range`, `TimeRange`, `DateTimeRange`,
+`DateTimeOffsetRange`, `LocalDateTimeRange` and `InstantRange`, and the lower bound of `Int32Range`,
+`Int64Range`, `LocalDateRange` and `YearMonthRange`. `==` was right, so a query that uses it
+does not change.

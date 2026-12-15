@@ -99,7 +99,7 @@
     "class": "TranslatorDispatchSweepTests",
     "project": "CodoMetis.ValueRanges.Conventions.Tests",
     "kind": "silent-default",
-    "against": "each operand's declared type, for every public query member (QueryMembers) over every discovered range and value set type, handed to the translator providers of a real context: a translation maps each operand as that type and answers the member's own type"
+    "against": "each operand's declared type, for every public query member (QueryMembers) over every discovered range and value set type, handed to the translator providers of a real context: a translation maps each operand as that type and answers the member's own type, without Nullable<T> on any node"
   },
   {
     "class": "ValueSetNullContractTests",
@@ -571,6 +571,15 @@
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
     "kind": "differential",
     "against": "the row read back, with Npgsql's infinity conversions on (#1005): an ExecuteUpdate that copies one JSON property holding a DateRange or a range set that a value converter stores as text of its own runs, stores the source's text byte for byte and loads, as in 10.7.0; a plain DateRange past the last day copied the same way is refused",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
+    "class": "ScalarEqualityParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "memory over the rows as loaded, for every bound, Clamp, Length and Count of every discovered range and range set type and the Count and elements of every value set type, as a Join, GroupJoin, LeftJoin, RightJoin and composite key on either side, through a derived table, in every form of Equals and as the item of a Contains, with rows that match and rows that do not (#1032)",
     "needs": [
       "docker"
     ]
