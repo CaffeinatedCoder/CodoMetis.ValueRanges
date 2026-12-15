@@ -37,6 +37,8 @@ public sealed class LastDateComputedInSqlTests
     private const int StoredByOther = 5;
     private const int PartTarget    = 6;
     private const int PartSource    = 7;
+    private const int ConvertedInto = 8;
+    private const int ConvertedFrom = 9;
 
     /// <summary>
     /// A range the statement computes that ends on the last day, or starts after it, fails the statement in a column,
@@ -267,6 +269,41 @@ public sealed class LastDateComputedInSqlTests
         Assert.AreEqual(DateRangeSet.From([DateRange.CreateFinite(Start, DateOnly.MaxValue, true, true)]), loaded.Doc.Days);
     }
 
+    /// <summary>
+    /// A date range or range set a value converter stores as text of its own, ISO 8601's basic form behind a letter
+    /// (<c>R[20260101,99991231]</c>), copied as one property: the document holds the converter's text, which loads, and
+    /// no range literal, so the copy runs and writes that text as it is (#1007).
+    /// </summary>
+    [TestMethod]
+    public async Task ExecuteUpdate_ThatCopiesAJsonPropertyAConverterStoresAsText_Runs_AndCopiesItsTextAsItIs()
+    {
+        ContainerLifecycle.RequireDatabase();
+        await LastDateComputedContext.EnsureTable();
+        await Seed(ConvertedInto);
+        var source = await Seed(ConvertedFrom, DateRange.CreateFinite(Start, DateOnly.MaxValue, true, true));
+
+        await using var context = new LastDateComputedContext();
+        var pairs = context.Rows.Where(r => r.Id == ConvertedInto)
+                           .Join(context.Rows.Where(o => o.Id == ConvertedFrom), r => 1, o => 1, (r, o) => new LastDateComputedPair { R = r, O = o });
+        foreach (var (name, key, setters) in new (string, string, Action<UpdateSettersBuilder<LastDateComputedPair>>)[]
+                 {
+                     ("R.Doc.Conv = O.Doc.Conv", "Conv", u => u.SetProperty(x => x.R.Doc.Conv, x => x.O.Doc.Conv)),
+                     ("R.Doc.ConvDays = O.Doc.ConvDays", "ConvDays", u => u.SetProperty(x => x.R.Doc.ConvDays, x => x.O.Doc.ConvDays)),
+                 })
+        {
+            Assert.AreEqual(1, await pairs.ExecuteUpdateAsync(setters), name);
+            var copied = await context.Database.SqlQuery<string>(
+                $"""SELECT string_agg("Doc" ->> {key}, ' ' ORDER BY "Id") AS "Value" FROM last_date_computed WHERE "Id" IN ({ConvertedInto}, {ConvertedFrom})""").SingleAsync();
+            var texts = copied.Split(' ');
+            Assert.AreEqual(texts[1], texts[0], $"{name}: not copied as it is");
+        }
+
+        await using var read = new LastDateComputedContext();
+        var loaded = await read.Rows.AsNoTracking().SingleAsync(r => r.Id == ConvertedInto);
+        Assert.AreEqual(source.Doc.Conv, loaded.Doc.Conv);
+        Assert.AreEqual(source.Doc.ConvDays, loaded.Doc.ConvDays);
+    }
+
     private const string RepairSection = "### End date ranges a statement computes before the last day";
 
     private static readonly (int Id, string Period, string Blocked, string Doc, DateRange Expected, DateRangeSet ExpectedSet)[] StoredRows =
@@ -399,7 +436,7 @@ public sealed class LastDateComputedInSqlTests
             });
     }
 
-    private static async Task<LastDateComputedRow> Seed(int id)
+    private static async Task<LastDateComputedRow> Seed(int id, DateRange? converted = null)
     {
         var row = new LastDateComputedRow
         {
@@ -410,6 +447,11 @@ public sealed class LastDateComputedInSqlTests
             NDays = LocalDateRangeSet.From([LocalDateRange.CreateFinite(new LocalDate(2025, 1, 1), new LocalDate(2025, 1, 3), true, true)]),
         };
         row.Doc = new LastDateComputedDocument { Day = row.Day, Days = row.Days, NDay = row.NDay };
+        if (converted is not null)
+        {
+            row.Doc.Conv     = converted;
+            row.Doc.ConvDays = DateRangeSet.From([DateRange.CreateFinite(new DateOnly(2025, 1, 1), new DateOnly(2025, 1, 3), true, true), converted]);
+        }
 
         await using var seed = new LastDateComputedContext();
         await seed.Rows.Where(r => r.Id == id).ExecuteDeleteAsync();
@@ -452,7 +494,20 @@ public sealed class LastDateComputedInSqlTests
         public DateRange Day { get; set; } = DateRange.Empty;
         public DateRangeSet Days { get; set; } = DateRangeSet.Empty;
         public LocalDateRange NDay { get; set; } = LocalDateRange.Empty;
+
+        /// <summary>A date range a value converter stores as text of its own (<see cref="BasicText"/>, #1007).</summary>
+        public DateRange Conv { get; set; } = DateRange.Empty;
+
+        /// <summary>A date range set a value converter stores as text of its own (<see cref="BasicText"/>, #1007).</summary>
+        public DateRangeSet ConvDays { get; set; } = DateRangeSet.Empty;
     }
+
+    /// <summary>A range's literal in ISO 8601's basic form behind a letter, <c>R[20260101,99991231]</c>: a converter's text of its own.</summary>
+    private static string BasicText(string literal) => "R" + literal.Replace("-", "", StringComparison.Ordinal);
+
+    /// <summary>The literal <see cref="BasicText"/> wrote.</summary>
+    private static string FromBasicText(string text)
+        => System.Text.RegularExpressions.Regex.Replace(text[1..], "([0-9]{4})([0-9]{2})([0-9]{2})", "$1-$2-$3");
 
     public sealed class LastDateComputedPair
     {
@@ -487,7 +542,12 @@ public sealed class LastDateComputedInSqlTests
             {
                 row.ToTable("last_date_computed");
                 row.Property(r => r.Id).ValueGeneratedNever();
-                row.ComplexProperty(r => r.Doc, doc => doc.ToJson());
+                row.ComplexProperty(r => r.Doc, doc =>
+                {
+                    doc.ToJson();
+                    doc.Property(d => d.Conv).HasConversion(v => BasicText(v.ToString()), t => DateRange.Parse(FromBasicText(t), null));
+                    doc.Property(d => d.ConvDays).HasConversion(v => BasicText(v.ToString()), t => DateRangeSet.Parse(FromBasicText(t), null));
+                });
             });
     }
 }
