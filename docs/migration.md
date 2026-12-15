@@ -1959,15 +1959,15 @@ Now the constant is typed `real` (`CAST(0.1 AS float4)`), and PostgreSQL compute
 | `Where(r => r.Lights.Contains(r.Small + 0.1f))` | no row | the row, as memory answers |
 | `Where(r => r.Ratio.Contains(r.Small + 0.1f))`, on a `Float32Range` | fails with `42883` | answers as memory does |
 
-The same goes for a constant you write with `EF.Constant`, which the 11.0.0 previews sent bare, and for
-a `float` value you hand to a `Float64Range`, `Float64RangeSet` or `Float64Set`. .NET computes
-`r.Small + 0.1f` in `float` and then widens it to `double`, while the database computed it in
-`double precision`, which gives another `double` for almost every value, a few billionths apart here:
+The same goes for a constant you write with `EF.Constant`, which was sent bare, and for a `float`
+value you hand to a `Float64Range`, `Float64RangeSet` or `Float64Set`. .NET computes `r.Small + 0.1f`
+in `float` and then widens it to `double`, while the database computed it in `double precision`, which
+gives another `double` for almost every value, a few billionths apart here:
 
-| Query, with `Small = 0.079958126f` and `Score = [0.09126397967338562, 0.09126397967338562]` | Before | Now |
+| Query | Before | Now |
 |---|---|---|
-| `Where(r => r.Score.Contains(r.Small + 0.011305857f))` | no row | the row, as memory answers |
-| `Where(r => r.Lights.Contains(r.Small + EF.Constant(k)))`, with `k = 0.011305857f` | one ulp away for some values | answers as memory does |
+| `Where(r => r.Score.Contains(r.Small + 0.011305857f))`, with `Small = 0.079958126f` and `Score = [0.09126397967338562, 0.09126397967338562]` | no row | the row, as memory answers |
+| `Where(r => r.Ratio.Contains(r.Small + EF.Constant(k)))`, with `Small = 0.09224757f`, `k = 0.011305857f` and `Ratio = [0.10355343, 0.10355343]` | no row | the row, as memory answers |
 
 A parameter in the same place, `r.Small + offset`, was already sent as `real`.
 
