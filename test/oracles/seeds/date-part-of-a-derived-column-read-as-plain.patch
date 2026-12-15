@@ -1,6 +1,6 @@
 Seed: a derived table's column is taken for a plain one, so a bound that passed a Distinct or a Take is not followed
 Oracles: DatePartExtremeParityTests
-Fails: Distinct() over a projected bound, then Month or Year: no row, 22003 or NULL at DateOnly.MaxValue
+Fails: Select(r => new { r.Id, U = r.Missing ?? r.Range.UpperBound()!.Value }).Distinct(), then Month or Year: no row, 22003 or NULL at DateOnly.MaxValue
 History: #1011, read the infinity through every carrier until 11.0.0
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TemporalOrigin.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TemporalOrigin.cs

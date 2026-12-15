@@ -55,8 +55,9 @@ public sealed class TemporalOriginTests
         StringAssert.Contains(OfADerivedColumn(context), "isfinite(");
     }
 
+    /// <summary>The column is typed by the plain date of the first side, so only what the derived table projects tells.</summary>
     private static string OfADerivedColumn(StayContext context)
-        => context.Stays.Select(s => new { s.Id, End = s.Stay.UpperBound() }).Distinct().Where(x => x.End!.Value.Month == 12).Select(x => x.Id).ToQueryString();
+        => context.Stays.Select(s => (DateOnly?)s.Day).Concat(context.Stays.Select(s => s.Stay.UpperBound())).Where(u => u!.Value.Month == 12).ToQueryString();
 
     private sealed class Stayed
     {
