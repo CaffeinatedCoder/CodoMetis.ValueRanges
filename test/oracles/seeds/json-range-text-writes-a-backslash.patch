@@ -1,0 +1,17 @@
+Seed: a date bound is quoted with regexp_replace(x, '^(.* .*)$', '"\1"'), a literal that holds a backslash, which standard_conforming_strings = off reads as an octal escape
+Oracles: SessionTextGridTests
+Fails: ExecuteUpdate_StoresTheSameText_WhateverTheSessionSays: 140 of 1664 cells under standard_conforming_strings off, with and without backslash_quote: every date range and range set holds a control character for each bound, and the row does not load
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonRangeText.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonRangeText.cs
+index e96a2217..35f984d1 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonRangeText.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonRangeText.cs
+@@ -200,7 +200,7 @@ internal static class JsonRangeText
+ 
+             return storeType switch
+             {
+-                "date" => new CaseExpression([new CaseWhenClause(Like(iso, "% %"), Quoted(iso, ""))], iso),
++                "date" => Function("regexp_replace", [iso, Text("^(.* .*)$"), Text("\"\\1\"")], typeof(string), _text),
+                 "timestamp without time zone" => new CaseExpression([new CaseWhenClause(hasTime, Quoted(Spaced(iso), ""))], iso),
+                 _ => new CaseExpression(
+                     [
