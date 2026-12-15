@@ -1,0 +1,17 @@
+Seed: the second arm of a set operation keeps its own timestamp type, so a Union of a range's bounds and a timestamptz column is brought to one type in the session's time zone, without an error
+Oracles: TimestamptzOperandParityTests
+Fails: ATimestamptzValue_MeetsBoundsOfOtherRows_InUtc_InEverySession: [America/New_York] count of Union: memory [6], the query []
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index 9eadadb3..5c794374 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -79,7 +79,7 @@ internal static class TimestampAtUtc
+                 CaseExpression condition                       => Condition(condition),
+                 ValuesExpression { RowValues: [var first, ..] rows } values
+                     => values.Update([.. rows.Select(row => row.Update([.. row.Values.Select((value, column) => One(first.Values[column], value))]))]),
+-                SetOperationBase operation                     => operation.Update(operation.Source1, Projected(operation.Source1, operation.Source2)),
++                SetOperationBase operation                     => operation.Update(operation.Source1, Equals(operation, null) ? Projected(operation.Source1, operation.Source2) : operation.Source2),
+                 UpdateExpression update                        => Setters(update),
+                 var other                                      => other
+             };
