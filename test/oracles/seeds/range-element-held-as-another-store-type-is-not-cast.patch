@@ -3,10 +3,11 @@ Oracles: ElementStoreTypeParityTests, SqlGuardGridTests
 Fails: AnElementStoredUnderAnotherStoreType_AnswersAsMemoryDoes: Score.Contains(AsDomain): 42883
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs
+index a82349bd..cbf2af8b 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs
-@@ -987,7 +987,7 @@ internal sealed class ValueRangesMethodCallTranslator(
-             sqlExpressionFactory.ApplyTypeMapping(ConvertedElement.Require(Unwrap(expression), ElementMapping(definition)), ElementMapping(definition)),
+@@ -988,7 +988,7 @@ internal sealed class ValueRangesMethodCallTranslator(
+                 ElementMapping(definition)),
              definition.ElementStoreType, sqlExpressionFactory, typeMappingSource);
  
 -        return NeedsExplicitCast(mapped, definition) || HeldAsAnotherStoreType(mapped, definition)
