@@ -148,12 +148,15 @@ public sealed partial class FiniteFloatOperandParityTests
         var third = fixture.Third;
         var one   = CopySource(1);
 
-        foreach (var (name, column, keys, update, items) in new (string, string, string[], Func<Task<int>>, List<CopyItem>)[]
+        foreach (var (name, column, keys, update, items, written) in new (string, string, string[], Func<Task<int>>, List<CopyItem>, Func<CopyRow, List<CopyItem>>)[]
                  {
                      ("Doc = other.Outer.Inner, then Doc.Items = other.Doc.Items", "Outer", ["Inner", "Items", "2", "Range"],
-                      () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Outer.Inner).SetProperty(x => x.R.Doc.Items, x => x.O.Doc.Items)), one.Doc.Items),
+                      () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Outer.Inner).SetProperty(x => x.R.Doc.Items, x => x.O.Doc.Items)), one.Doc.Items, row => row.Doc.Items),
                      ("Doc = other.Doc, then Doc.Items = other.Maybe.Items", "Doc", ["Items", "2", "Range"],
-                      () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Doc).SetProperty(x => x.R.Doc.Items, x => x.O.Maybe!.Items)), one.Maybe!.Items)
+                      () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Doc).SetProperty(x => x.R.Doc.Items, x => x.O.Maybe!.Items)), one.Maybe!.Items, row => row.Doc.Items),
+                     // A path of two keys, '{Inner,Items}': the part left untested is the one under both, not all of Inner.
+                     ("Outer = other.Outer, then Outer.Inner.Items = other.Doc.Items", "Outer", ["Inner", "Items", "2", "Range"],
+                      () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Outer, x => x.O.Outer).SetProperty(x => x.R.Outer.Inner.Items, x => x.O.Doc.Items)), one.Doc.Items, row => row.Outer.Inner.Items)
                  })
         {
             await fixture.Restore();
@@ -163,7 +166,7 @@ public sealed partial class FiniteFloatOperandParityTests
             await using (var read = fixture.Context())
             {
                 var row = await read.Rows.AsNoTracking().SingleAsync(r => r.Id == 3);
-                CollectionAssert.AreEqual(items.Select(i => i.Range).ToList(), row.Doc.Items.Select(i => i.Range).ToList(), name);
+                CollectionAssert.AreEqual(items.Select(i => i.Range).ToList(), written(row).Select(i => i.Range).ToList(), name);
             }
 
             // The base's own Range is written, and is refused.

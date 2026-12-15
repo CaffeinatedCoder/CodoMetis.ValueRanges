@@ -1264,12 +1264,13 @@ and no row changes. A part of a copied document that another setter of the same 
 as `Doc.Items` in `SetProperty(x => x.R.Doc, x => x.Other.Outer.Inner).SetProperty(x => x.R.Doc.Items,
 x => x.Other.Doc.Items)`, never reaches the row and isn't tested.
 
-One such statement worked in 10.7.0 and fails now, on EF Core 10.0.0 to 10.0.3 only. Those versions
-write a complex property that you renamed with `HasJsonPropertyName` under its JSON name and read it
-under its CLR name, so they never read what is stored under the JSON name: the property loads as
-`null`. Where another tool stored a `NaN` there, 10.7.0 copied the document and the row loaded, without
-that property. The copy is tested under the JSON name, so it now fails. From EF Core 10.0.4 on, the
-property is read, and the copied row would not load. Repair the stored value, or update EF Core.
+One kind of copy worked in 10.7.0 and fails now, on EF Core 10.0.0 to 10.0.3 only. Those versions
+write a complex property or collection that you renamed with `HasJsonPropertyName` under its JSON name
+and read it under its CLR name, so they never read what is stored under the JSON name: it loads as
+`null`. Where another tool stored a `NaN` there, 10.7.0 copied the document, or the part holding it,
+and the row loaded without that property. The copy is tested under the JSON name, so it now fails,
+whether it copies a whole document, a part, or a document together with another setter. From EF Core
+10.0.4 on, the property is read, and the copied row would not load. Repair the stored value.
 
 ### Check float values computed with a constant
 

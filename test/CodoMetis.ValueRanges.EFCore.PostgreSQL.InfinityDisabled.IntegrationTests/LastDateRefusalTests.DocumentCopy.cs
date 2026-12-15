@@ -145,12 +145,15 @@ public sealed partial class LastDateRefusalTests
         var one   = DateCopySource(1);
         const string past = "[2026-01-01,10000-01-01)";
 
-        foreach (var (name, column, keys, update, items) in new (string, string, string[], Func<Task<int>>, List<DateCopyItem>)[]
+        foreach (var (name, column, keys, update, items, written) in new (string, string, string[], Func<Task<int>>, List<DateCopyItem>, Func<DateCopyRow, List<DateCopyItem>>)[]
                  {
                      ("Doc = other.Outer.Inner, then Doc.Items = other.Doc.Items", "Outer", ["Inner", "Items", "2", "Day"],
-                      () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Outer.Inner).SetProperty(x => x.R.Doc.Items, x => x.O.Doc.Items)), one.Doc.Items),
+                      () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Outer.Inner).SetProperty(x => x.R.Doc.Items, x => x.O.Doc.Items)), one.Doc.Items, row => row.Doc.Items),
                      ("Doc = other.Doc, then Doc.Items = other.Maybe.Items", "Doc", ["Items", "2", "Day"],
-                      () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Doc).SetProperty(x => x.R.Doc.Items, x => x.O.Maybe!.Items)), one.Maybe!.Items)
+                      () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Doc).SetProperty(x => x.R.Doc.Items, x => x.O.Maybe!.Items)), one.Maybe!.Items, row => row.Doc.Items),
+                     // A path of two keys, '{Inner,Items}': the part left untested is the one under both, not all of Inner.
+                     ("Outer = other.Outer, then Outer.Inner.Items = other.Doc.Items", "Outer", ["Inner", "Items", "2", "Day"],
+                      () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Outer, x => x.O.Outer).SetProperty(x => x.R.Outer.Inner.Items, x => x.O.Doc.Items)), one.Doc.Items, row => row.Outer.Inner.Items)
                  })
         {
             await fixture.Restore();
@@ -160,7 +163,7 @@ public sealed partial class LastDateRefusalTests
             await using (var read = new DateCopyReadContext())
             {
                 var row = await read.Rows.AsNoTracking().SingleAsync(r => r.Id == fixture.Id(3));
-                CollectionAssert.AreEqual(items.Select(i => i.Day).ToList(), row.Doc.Items.Select(i => i.Day).ToList(), name);
+                CollectionAssert.AreEqual(items.Select(i => i.Day).ToList(), written(row).Select(i => i.Day).ToList(), name);
             }
 
             // The base's own Day is written, and is refused.
