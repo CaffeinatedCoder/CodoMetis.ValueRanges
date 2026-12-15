@@ -124,6 +124,9 @@ public sealed class StatementGuardParityTests
         yield return new("MultirangeCount.Expand", "Bands.Count == 2", _ => r => r.Bands.Count == 2);
         yield return new("SetElementSubquery.Expand", "Weights.Values.Any(w => w > Id + @p)", p => r => r.Weights.Values.Any(w => w > r.Id + p));
         yield return new("SetElementSubquery.Expand", "Weights.Values.Count(w => w > 1) == 1", _ => r => r.Weights.Values.Count(w => w > 1) == 1);
+        // A bound compared with a timestamptz value (#1026). The session is in UTC here, where the conversion changes no
+        // answer, so what each statement sends is asked too; TimestamptzOperandParityTests asks the answers outside UTC.
+        yield return new("TimestampAtUtc.Rewrite", "Shift.LowerBound() == Started", _ => r => r.Shift.LowerBound() == r.Started, ConvertedInUtc);
         // A scaled span length is rejected in every statement, as in the SELECT (#967).
         yield return new("SpanLength.Check", "Stay.Length * (Plain + @p) > 1h", p => r => r.Stay.Length!.Value * (r.Plain + p) > TimeSpan.FromHours(1));
         yield return new("SpanLength.Check", "Stay.Length / Id > 1h", _ => r => r.Stay.Length!.Value / r.Id > TimeSpan.FromHours(1));
@@ -134,6 +137,9 @@ public sealed class StatementGuardParityTests
         => !sql.Contains("AS _ord", StringComparison.Ordinal) ? "no _ord column"
          : Regex.Match(sql, @"NULL::[^,]+ AS _ord") is { Success: true } typed ? $"writes {typed.Value}"
          : null;
+
+    private static string? ConvertedInUtc(string sql)
+        => sql.Contains("AT TIME ZONE 'UTC'", StringComparison.Ordinal) ? null : "compares a timestamp with a timestamptz in the session's time zone";
 
     /// <summary>The filter over a captured <c>float</c>, so the query reads it as a closure member of that type.</summary>
     private static Expression<Func<GuardRow, bool>> Widened(float pf, Func<float, Expression<Func<GuardRow, bool>>> filter) => filter(pf);
@@ -451,6 +457,11 @@ public sealed class StatementGuardParityTests
 
         /// <summary>Declared as a domain over <c>double precision</c>.</summary>
         public double AsDomain { get; set; }
+
+        public DateTimeRange Shift { get; set; } = DateTimeRange.CreateFinite(new DateTime(2026, 1, 1, 8, 0, 0), new DateTime(2026, 1, 1, 16, 0, 0), true, false);
+
+        /// <summary><c>timestamp with time zone</c>: the start of <see cref="Shift"/> on the first row only.</summary>
+        public DateTime Started { get => new DateTime(2026, 1, 1, 8, 0, 0, DateTimeKind.Utc).AddHours(Id - 1); private set { } }
 
         public StringSet Tags { get; set; } = StringSet.Empty;
 
