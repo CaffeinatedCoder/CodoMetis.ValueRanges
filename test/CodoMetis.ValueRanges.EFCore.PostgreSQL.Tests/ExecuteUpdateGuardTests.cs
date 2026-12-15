@@ -26,6 +26,10 @@ public sealed class UpdateDoc
     public DateTimeRange? MaybePeriod { get; set; }
     public RangeSet<DateRange, DateOnly> Blocks { get; set; } = RangeSet<DateRange, DateOnly>.Empty;
     public RangeSet<DateRange, DateOnly>? MaybeBlocks { get; set; }
+    public Float64Range Ratio { get; set; } = Float64Range.Empty;
+    public Float64Range? MaybeRatio { get; set; }
+    public RangeSet<Float64Range, double> Ratios { get; set; } = RangeSet<Float64Range, double>.Empty;
+    public RangeSet<Float64Range, double>? MaybeRatios { get; set; }
     public UpdateNested Nested { get; set; } = new();
     public UpdateNested? MaybeNested { get; set; }
 }
@@ -54,6 +58,7 @@ public sealed class UpdateTestContext(int? postgresMajor = null, params IInterce
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.HasPostgresRange("float8range", "double precision");
         modelBuilder.Entity<UpdateRow>().ComplexProperty(r => r.Doc, doc =>
         {
             doc.ToJson();
@@ -162,6 +167,11 @@ public sealed class ExecuteUpdateGuardTests
             ("nullable column, range set", "'Doc.Blocks'", c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.Blocks, r => r.MaybeClosed!))),
             ("nullable property of the document", "'Doc.Period'", c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.Period, r => r.Doc.MaybePeriod!))),
             ("nullable property of the document, range set", "'Doc.Blocks'", c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.Blocks, r => r.Doc.MaybeBlocks!))),
+            // A float range copied so is behind the float guard's test, CASE WHEN … THEN to_jsonb(<raise>) ELSE r."Doc" ->
+            // 'MaybeRatio' END, as a date range is behind the last-day test; main wrote JSON null and the row no longer
+            // loaded (#939).
+            ("nullable property of the document, float range", "'Doc.Ratio'", c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.Ratio, r => r.Doc.MaybeRatio!))),
+            ("nullable property of the document, float range set", "'Doc.Ratios'", c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.Ratios, r => r.Doc.MaybeRatios!))),
             ("subquery", "'Doc.Period'", c => c.Rows.ExecuteUpdate(
                 s => s.SetProperty(r => r.Doc.Period, r => c.Rows.Where(o => o.Id == r.Id + 1).Select(o => o.Window).FirstOrDefault()!))),
             ("nullable column in a branch", "'Doc.Period'", c => c.Rows.ExecuteUpdate(s => s.SetProperty(r => r.Doc.Period, r => r.Id > 0 ? r.MaybeWindow! : r.Window))),

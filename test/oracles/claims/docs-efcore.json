@@ -467,6 +467,20 @@
     ]
   },
   {
+    "id": "E26-executeupdate-range-in-json-whatever-the-session",
+    "source": "docs/efcore.md#put-a-range-or-set-inside-a-json-column",
+    "quote": "a range is then stored in PostgreSQL's own text form under `DateStyle = ISO` and `TimeZone = UTC`, whatever `DateStyle` or `TimeZone` the database or role declares, so it reads back on every connection.",
+    "claim": "ExecuteUpdate of every discovered range type and its range set into a JSON property, from a value, a captured variable, EF.Constant, a column, a condition, an operator's result and a joined row, stores the text PostgreSQL prints under ISO, UTC and extra_float_digits = 1 under every database-level DateStyle, TimeZone, IntervalStyle, extra_float_digits, standard_conforming_strings, backslash_quote, escape_string_warning, lc_* and bytea_output tried, and the row loads as the value written; while extra_float_digits is below 1 a float range or range set fails with 22P02 naming the setting and writes nothing exactly where one of its bounds would be printed as another number, and is written, loading as the value written, where none would (#938).",
+    "oracle": "differential",
+    "surfaces": [
+      "*Range.CreateFinite",
+      "*Set.From"
+    ],
+    "heldBy": [
+      "SessionTextGridTests"
+    ]
+  },
+  {
     "id": "E26-executeupdate-set-in-json-refused",
     "source": "docs/efcore.md#put-a-range-or-set-inside-a-json-column",
     "quote": "**refused** — EF Core would write it with `to_jsonb`, a JSON array the document cannot hold, and the row would no longer load.",
@@ -1590,6 +1604,35 @@
     ],
     "heldBy": [
       "EraLiteralParityTests"
+    ]
+  },
+  {
+    "id": "E99-last-day-computed-in-sql-fails-with-the-conversions-on",
+    "source": "docs/efcore.md#store-timestamp-ranges",
+    "quote": "If the range ends on that day or starts after it, the statement fails (`PostgresException`, `22P02`), the message says the range would store `[2026-01-01,10000-01-01)`, and the row stays as it was.",
+    "claim": "With Npgsql's infinity conversions on, ExecuteUpdate of a DateRange, LocalDateRange, RangeSet<DateRange, DateOnly> or RangeSet<LocalDateRange, LocalDate> computed in SQL from a date the statement computes as 9999-12-31 (r.Last.AddDays(1)) or from a date column stored as '9999-12-31', ending on it inclusively or starting after it, into a column, a range set column (also one whose last range is [infinity,infinity]) or a property of a JSON column, fails with PostgresException 22P02 'cannot reach past the last day … would store …', and the row is unchanged and loads; a JSON document holding such a range is not copied whole.",
+    "oracle": "claim",
+    "surfaces": [
+      "DateRange.CreateFinite",
+      "LocalDateRange.CreateFinite",
+      "DateRange.CreateUnboundedEnd"
+    ],
+    "heldBy": [
+      "LastDateComputedInSqlTests"
+    ]
+  },
+  {
+    "id": "E99-last-day-computed-in-sql-what-loads-is-written",
+    "source": "docs/efcore.md#store-timestamp-ranges",
+    "quote": "A range that ends earlier, a range with an open end and a range that ends at `infinity` are written as before.",
+    "claim": "With Npgsql's infinity conversions on, ExecuteUpdate writes and loads equal to memory: an exclusive end on a computed 9999-12-31, an open end starting on it, the last day sent as infinity (inclusive end, open end from it, a range set holding [9999-12-31,9999-12-31]), unions with columns holding them, copies of them into another row and a whole JSON document copied.",
+    "oracle": "claim",
+    "surfaces": [
+      "DateRange.CreateFinite",
+      "DateRange.CreateUnboundedEnd"
+    ],
+    "heldBy": [
+      "LastDateComputedInSqlTests"
     ]
   },
   {

@@ -1,0 +1,17 @@
+Seed: the range a setter writes into a JSON document is left as to_jsonb(range), printed in the session's DateStyle, TimeZone and extra_float_digits
+Oracles: SessionTextGridTests
+Fails: ExecuteUpdate_StoresTheSameText_WhateverTheSessionSays: 490 of 1456 cells under DateStyle German, DMY (DateRange [low,high) from a value: stored [02.01.2026,05.03.2026), expected [2026-01-02,2026-03-05); the row does not load), 140 under TimeZone Europe/Berlin, 112 under extra_float_digits 0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonRangeText.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonRangeText.cs
+index 02f41ccd..9c3375d4 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonRangeText.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonRangeText.cs
+@@ -60,7 +60,7 @@ internal static class JsonRangeText
+         {
+             var visited = base.VisitExtension(node);
+             if (visited is not SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var value] } function
+-             || Written(value) is not var (definition, isSet))
++             || Written(value) is not var (definition, isSet) || true)
+                 return visited;
+ 
+             return definition.ElementStoreType switch

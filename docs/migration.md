@@ -1530,6 +1530,128 @@ WHERE CASE WHEN doc #>> '{Months}' ~ '[0-9]{5}|infinity\)'
   a year before 1, such as `[9999-01-01 BC,2026-01-01]` for `LocalDate.MinIsoValue`, which PostgreSQL
   can't read as a date.
 
+### End date ranges a statement computes before the last day
+
+This applies while Npgsql's infinity conversions are on, which is the default. A date you pass is
+sent as `infinity` when it is the last day, and a range that ends on it is stored as
+`[2026-01-01,infinity]` and loads. A date the statement computes is not sent. It is a date like any
+other, and PostgreSQL stores an inclusive end on 9999-12-31 as the day after it, `10000-01-01`, which no
+.NET date type holds. `ExecuteUpdate` now fails (`PostgresException`, `22P02`) when it would store such a
+`DateRange`, `LocalDateRange` or range set, in a column or in a property inside a JSON column, and the row
+stays as it was. 10.7.0 stored it, and every read of the row threw:
+
+```csharp
+// b.Last holds 9999-12-30
+await db.Bookings.ExecuteUpdateAsync(s => s.SetProperty(
+    b => b.Period, b => DateRange.CreateFinite(b.Start, b.Last.AddDays(1), true, true)));   // 10.7.0: stored, and the row never loaded again; 10.8.0: fails
+```
+
+So does a range that starts after the last day, such as `DateRange.CreateUnboundedEnd(b.Last.AddDays(1), false)`,
+and a range built from a date column that another tool filled with `'9999-12-31'` rather than
+`infinity`. In memory the first is `[2026-01-01,9999-12-31]`. To store that, pass the last day as a
+value, `DateRange.CreateFinite(b.Start, DateOnly.MaxValue, true, true)`, or leave the end open,
+`DateRange.CreateUnboundedEnd(b.Start)`. An exclusive end on a computed 9999-12-31 is written as before,
+and so is everything that loads.
+
+A row already stored that way doesn't load. This statement gives it what memory had: it keeps what lies
+before the last day, ends a range that holds the last day at `infinity`, as the library stores the last
+day, and drops what lies after it:
+
+```sql
+UPDATE bookings
+SET period = period * '(,9999-12-31)'::daterange
+    + CASE WHEN period @> '9999-12-31'::date THEN '[9999-12-31,infinity]'::daterange ELSE 'empty' END
+WHERE period && '[9999-12-31,infinity)'::daterange AND NOT period @> '[9999-12-31,infinity)'::daterange;
+```
+
+A range set column takes the same statement with multirange literals, and a property inside a JSON
+column is rewritten where its text holds a year of five digits, which only PostgreSQL writes there:
+
+```sql
+UPDATE bookings
+SET blocked = blocked * '{(,9999-12-31)}'::datemultirange
+    + CASE WHEN blocked @> '9999-12-31'::date THEN '{[9999-12-31,infinity]}'::datemultirange ELSE '{}' END
+    + CASE WHEN blocked @> 'infinity'::date AND NOT blocked @> '[10000-01-01,infinity)'::daterange
+           THEN '{[infinity,infinity]}'::datemultirange ELSE '{}' END
+WHERE blocked && '[9999-12-31,infinity)'::daterange AND NOT blocked @> '[9999-12-31,infinity)'::daterange;
+```
+
+```sql
+UPDATE bookings
+SET doc = jsonb_set(doc, '{Period}', to_jsonb(((doc #>> '{Period}')::daterange * '(,9999-12-31)'::daterange
+    + CASE WHEN (doc #>> '{Period}')::daterange @> '9999-12-31'::date THEN '[9999-12-31,infinity]'::daterange ELSE 'empty' END)::text))
+WHERE CASE WHEN doc #>> '{Period}' ~ '[0-9]{5}'
+      THEN (doc #>> '{Period}')::daterange && '[9999-12-31,infinity)'::daterange
+       AND NOT (doc #>> '{Period}')::daterange @> '[9999-12-31,infinity)'::daterange
+      ELSE false END;
+```
+
+- **Run them for every `daterange` and `datemultirange` column, and every date range property of a
+  JSON column, that holds a `DateRange`, `LocalDateRange` or a range set of them.** Replace `bookings`,
+  `period`, `blocked`, `doc` and `Period` with your names. The `WHERE` clause of the first two is the test
+  `ExecuteUpdate` now makes. A range that ends at `infinity` or has an open end loads and is left alone.
+  For a range set property of a JSON column, write `datemultirange` and the literals of the second.
+- **What you get is what memory had.** `[2026-01-01,10000-01-01)` becomes `[2026-01-01,infinity]`,
+  which loads as `[2026-01-01,9999-12-31]`, and `[10000-01-01,)` becomes `empty`. A range set keeps a
+  last range of `[infinity,infinity]`, the last day as the library stores it.
+
+### Check ranges `ExecuteUpdate` wrote into a JSON column under another `DateStyle`
+
+This applies only if you set a range or range set inside a JSON column (`ToJson()`) with
+`ExecuteUpdate`, and your database or role declares output settings of its own, such as:
+
+```sql
+ALTER DATABASE app SET DateStyle = 'German, DMY';
+```
+
+Npgsql sends none of these settings, so every connection gets them. 10.7.0 wrote the range as PostgreSQL printed it
+under them:
+
+| The setting | What was stored | What happened |
+|---|---|---|
+| `DateStyle` other than `ISO` (`German`, `SQL`, `Postgres`) | `[02.01.2026,05.03.2026)` | the row no longer loaded (`LiteralFormatException`), and another session read other dates |
+| `TimeZone` other than UTC | `["2026-01-02 10:00:00+01",…)` | the same instants with other offsets; the row loaded |
+| `extra_float_digits` below 1 | `[0.3,3.33333333333333e+299)` | the row loaded as other numbers |
+
+10.8.0 stores a date or timestamp range as PostgreSQL prints it under `DateStyle = ISO` and
+`TimeZone = UTC`, whatever the connection's own settings are. A float range or range set fails
+(`PostgresException`, `22P02`) while `extra_float_digits` is below 1, but only where one of its
+bounds would be printed as another number. Set `extra_float_digits` to 1 or more for that
+connection, or write the value with `SaveChanges`.
+
+Rows written the old way under another `DateStyle` don't load. You can repair a date range with
+this statement. It finds the documents whose `Period` holds a non-ISO date and writes each bound as
+ISO text:
+
+```sql
+UPDATE "Contracts" AS c SET "Terms" = jsonb_set(c."Terms", '{Period}', to_jsonb(concat(
+    CASE WHEN lower_inc(p) THEN '[' ELSE '(' END,
+    CASE WHEN to_jsonb(lower(p)) #>> '{}' LIKE '% %' THEN concat('"', to_jsonb(lower(p)) #>> '{}', '"')
+         ELSE to_jsonb(lower(p)) #>> '{}' END, ',',
+    CASE WHEN to_jsonb(upper(p)) #>> '{}' LIKE '% %' THEN concat('"', to_jsonb(upper(p)) #>> '{}', '"')
+         ELSE to_jsonb(upper(p)) #>> '{}' END,
+    CASE WHEN upper_inc(p) THEN ']' ELSE ')' END)))
+FROM (SELECT "Id", ("Terms" ->> 'Period')::daterange AS p FROM "Contracts"
+      WHERE "Terms" ->> 'Period' ~ '(^|[[(,"])[0-9]{2}[./-]|[A-Z][a-z]{2} ') AS old
+WHERE c."Id" = old."Id";
+```
+
+The cast reads the stored text in the order the session's `DateStyle` names, so run the statement
+after the `SET` for the `DateStyle` that wrote the rows:
+
+| Rows written under | Run first |
+|---|---|
+| `German, DMY`, `German, MDY`, `German, YMD`, `SQL, DMY`, `Postgres, DMY` | `SET DateStyle = 'ISO, DMY';` |
+| `SQL, MDY`, `SQL, YMD`, `Postgres, MDY`, `Postgres, YMD` | `SET DateStyle = 'ISO, MDY';` |
+
+`German` prints the day first whatever order it names, and `SQL` and `Postgres` print it first only
+under `DMY`. Read under the other order, `02.01.2026` becomes the first of February without an
+error. `to_jsonb` of a single date prints ISO under every `DateStyle`.
+
+For a timestamp range, or a range set, write the value again from its source with `SaveChanges` or
+`ExecuteUpdate`. A float value stored rounded can't be repaired from the document either: write it
+again from its source.
+
 ### Check string sets compared with a column type that declares a collation
 
 This applies only if you declare a collation in a column type, as in

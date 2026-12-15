@@ -289,6 +289,17 @@ column:
   `[2026-01-01,9999-12-31)`, or leave its end open, `[2026-01-01,)`. A query with such a range still runs.
   Rows an earlier release stored that way are found and repaired with the statements in
   [End date ranges before the last day](migration.md#end-date-ranges-before-the-last-day-when-infinity-conversions-are-off).
+- **With the conversions on, a date range a statement computes can't end on the last day either.** A
+  date you pass is sent as `infinity` when it is the last day, so `[2026-01-01,9999-12-31]` is stored
+  as `[2026-01-01,infinity]` and loads. A date the statement computes, such as `r.Last.AddDays(1)`
+  where `r.Last` is 9999-12-30, is the real 9999-12-31, and PostgreSQL would store
+  `[2026-01-01,10000-01-01)`. `ExecuteUpdate` tests a `DateRange`, `LocalDateRange` or range set it
+  computes when it runs, also for a property inside a JSON column. If the range ends on that day or starts
+  after it, the statement fails (`PostgresException`, `22P02`), the message says the range would store
+  `[2026-01-01,10000-01-01)`, and the row stays as it was. Pass `DateOnly.MaxValue` as a value instead,
+  or leave the end open. A range that ends earlier, a range with an open end and a range that ends at
+  `infinity` are written as before. Rows an earlier release stored that way are found and repaired with
+  the statements in [End date ranges a statement computes before the last day](migration.md#end-date-ranges-a-statement-computes-before-the-last-day).
 
 ## Indexing a range column, and preventing overlaps
 
@@ -765,7 +776,7 @@ the row it was saved from. `TemporalStoreParityTests` checks the rule against a 
 | `SaveChanges`: insert, tracked change (to and from `null` too), nested complex types, replacing the whole document | ✓ — a complex type rewrites the whole document; an owned type writes a lone changed property with `jsonb_set`, and rewrites the document when several change |
 | `null` and empty, kept apart | ✓ |
 | the range and set operators, bounds, `Count`, projections | ✓ |
-| `ExecuteUpdate` of the whole JSON property, a JSON-to-JSON copy, a range or multirange | ✓ — a range is then stored in PostgreSQL's own text form, which reads back |
+| `ExecuteUpdate` of the whole JSON property, a JSON-to-JSON copy, a range or multirange | ✓ — a range is then stored in PostgreSQL's own text form under `DateStyle = ISO` and `TimeZone = UTC`, whatever `DateStyle` or `TimeZone` the database or role declares, so it reads back on every connection. A float range or range set **fails** (`22P02`) while `extra_float_digits` is below 1, where one of its bounds would be printed as another number |
 | `ExecuteUpdate` of a value set | **refused** — EF Core would write it with `to_jsonb`, a JSON array the document cannot hold, and the row would no longer load. Recognized in the translated `UPDATE`, so it holds however the setter reaches the property (a join, `EF.Property`, a nested complex type) |
 | `ExecuteUpdate` of a whole complex property that contains a value set | ✓ — EF serializes the complex value through the plugin's writer |
 | `ExecuteUpdate` setting a property to `null` | fails for every type — a range or multirange in Npgsql (`42804`, the untyped `NULL` in `to_jsonb(NULL)`); a value set is refused before it reaches Npgsql, for the same reason. Set it to `null` with `SaveChanges`, or replace the whole JSON property. A `null` behind a condition, as in `r => r.Id > 0 ? null : r.Doc.Period`, is **refused** for a range or multirange that isn't nullable: it would write JSON `null`, and the row would no longer load. A value that can be `null` on some row is refused the same way: a nullable column, a nullable property of a document, a property inside a nullable part of one, or a subquery that may find no row. Give it a fallback, as in `r => r.MaybePeriod ?? DateRange.Empty` |
