@@ -341,6 +341,11 @@ public sealed partial class SqlGuardGridTests
         {
             "EF.Functions.Collate(column, case-insensitive)" => Collated.Refused,
             "EF.Functions.Collate(column, C)"                => Collated.Exactly,
+            // "A collation the column type declares … counts as the column's, also for a property inside a JSON column,
+            // which PostgreSQL reads under it" (#905): an element of a JSON collection is read through jsonb_to_recordset's
+            // column list, which declares the column type, so the property typed text COLLATE case-insensitive is refused
+            // there (#971).
+            JsonCollectionSource when mapping?.Path == "Doc.OwnerTyped" => Collated.Refused,
             _ => mapping?.Path switch
             {
                 nameof(GridValues.OwnerCi)     => Collated.Refused,
