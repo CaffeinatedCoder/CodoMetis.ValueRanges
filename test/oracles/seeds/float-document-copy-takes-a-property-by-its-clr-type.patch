@@ -1,0 +1,16 @@
+Seed: a JSON document copy takes a float range by its CLR type, not by what its mapping writes, so a range a value converter stores as its own text is tested as a literal and every whole-document copy fails
+Oracles: FiniteFloatOperandParityTests
+Fails: ExecuteUpdate_ThatCopiesAFiniteDocumentOrPart_Runs_AndTheRowLoadsAsTheCopiedOne: Doc = other.Doc (refused, quoting R[1,2)); ExecuteUpdate_ThatCopiesADocumentOrPart_IsRefusedExactlyWhereTheSourceDoesNotLoad: every whole copy whose source loads
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
+@@ -158,7 +158,7 @@ internal static class JsonDocumentCopy
+         var own  = Internal.RangeTypeRegistry.TryGetByClrType(type, out var ranges, out var isSet) ? (isSet ? ranges.RangeSetTypeMapping : ranges.RangeTypeMapping)
+                  : Internal.SetTypeRegistry.TryGetByClrType(type, out var sets) ? sets.SetTypeMapping
+                  : null;
+-        if (own is not null) return own.GetType() == mapping.GetType() ? type : null;
++        if (own is not null) return type;
+ 
+         return FiniteFloatSql.StoredType(mapping) is { } stored && FiniteFloatSql.PassesThrough(mapping.Converter, stored) ? stored : null;
+     }

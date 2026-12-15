@@ -5,12 +5,12 @@ Fails: ExecuteUpdate_ThatCopiesADocumentOrPartWithOneElementNotFinite_Fails_Nami
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-@@ -355,7 +355,7 @@ internal static class FiniteFloatSql
-     /// <summary>Whether <paramref name="type"/> is a float range, range set or set.</summary>
-     private static bool FloatFamily(Type type, IRelationalTypeMappingSource typeMappingSource)
-         => RangeTypeRegistry.TryGetByClrType(type, out var ranges, out _) && Plain(ranges.ElementStoreType, typeMappingSource) is not null
--        || SetTypeRegistry.TryGetByClrType(type, out var sets) && Plain(sets.ElementStoreType, typeMappingSource) is not null;
-+        || false && SetTypeRegistry.TryGetByClrType(type, out var sets) && Plain(sets.ElementStoreType, typeMappingSource) is not null;
+@@ -448,7 +448,7 @@ internal static class FiniteFloatSql
+     private static string? StoreTypeOf(Type type, IRelationalTypeMappingSource typeMappingSource)
+         => RangeTypeRegistry.TryGetByClrType(type, out var ranges, out var isSet) && Plain(ranges.ElementStoreType, typeMappingSource) is not null
+                ? isSet ? ranges.MultirangeStoreType : ranges.RangeStoreType
+-         : SetTypeRegistry.TryGetByClrType(type, out var sets) && Plain(sets.ElementStoreType, typeMappingSource) is not null
++         : false && SetTypeRegistry.TryGetByClrType(type, out var sets) && Plain(sets.ElementStoreType, typeMappingSource) is not null
+                ? sets.ArrayStoreType
+                : null;
  
-     /// <summary>
-     /// A float range, range set or set a setter copies from a JSON document into another, <c>o."Doc" -&gt; 'Range'</c>:

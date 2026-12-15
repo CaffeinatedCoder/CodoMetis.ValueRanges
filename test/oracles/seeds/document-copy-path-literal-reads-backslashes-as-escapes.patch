@@ -3,15 +3,14 @@ Oracles: FiniteFloatOperandParityTests
 Fails: ExecuteUpdate_ThatCopiesAPartBelowAQuotedParent_IsRefusedExactlyWhereTheWriteReachesTheRow: standard_conforming_strings off; Doc = other.Doc: the marker failed (42601: invalid hexadecimal character sequence of jsonpath input), at the floor through the renamed range n"x and from EF Core 10.0.1 on through every quoted parent
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
-index c6a01093..ea8bed99 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
-@@ -239,7 +239,7 @@ internal static class JsonDocumentCopy
- 
-     /// <summary><c>'&lt;path&gt; ? (@ like_regex "&lt;pattern&gt;" flag "i")'::jsonpath</c>.</summary>
-     private static SqlFragmentExpression Filter(string path, string pattern)
--        => new($"{PathLiteral($"{path} ? (@ like_regex \"{pattern.Replace("\\", "\\\\")}\" flag \"i\")")}::jsonpath", typeof(string), null);
-+        => new($"'{path} ? (@ like_regex \"{pattern.Replace("\\", "\\\\")}\" flag \"i\")'::jsonpath", typeof(string), null);
- 
-     /// <summary>
-     /// A JSON path, its single quotes already doubled, as a SQL string literal. A path that holds a backslash, which
+@@ -282,7 +282,7 @@ internal static class JsonDocumentCopy
+             nullable: true, argumentsPropagateNullability: [false, false], typeof(string), Text);
+         var select = new SelectExpression(
+             alias: null,
+-            tables: [new TableValuedFunctionExpression(alias, "jsonb_path_query", [document, new SqlFragmentExpression($"{PathLiteral(path)}::jsonpath", typeof(string), null)])],
++            tables: [new TableValuedFunctionExpression(alias, "jsonb_path_query", [document, new SqlFragmentExpression($"'{path}'::jsonpath", typeof(string), null)])],
+             predicate: refused(found, text),
+             groupBy: [],
+             having: null,

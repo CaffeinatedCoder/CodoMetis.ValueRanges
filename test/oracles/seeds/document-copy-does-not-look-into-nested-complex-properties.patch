@@ -5,8 +5,8 @@ Fails: ExecuteUpdate_ThatCopiesADocumentOrPartWithOneElementNotFinite_Fails_Nami
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
-@@ -127,7 +127,7 @@ internal static class JsonDocumentCopy
-                 found.Add(($"{prefix}.{Quoted(name)}", [.. keys, name], property));
+@@ -133,7 +133,7 @@ internal static class JsonDocumentCopy
+                 found.Add(($"{prefix}.{Quoted(name)}", [.. keys, name], property, written));
              }
  
 -        foreach (var complex in type.GetComplexProperties())

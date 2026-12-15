@@ -5,12 +5,12 @@ Fails: ExecuteUpdate_ThatCopiesADocumentOrPartWithOneElementNotFinite_Fails_Nami
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
-@@ -191,7 +191,7 @@ internal static class JsonDocumentCopy
-                 nullable: true, argumentsPropagateNullability: [true, false], typeof(string), null);
+@@ -242,7 +242,7 @@ internal static class JsonDocumentCopy
+             var element = FirstRefused(document, found.Path, refuses(found.Written, found.Property)!, alias + index.ToString(CultureInfo.InvariantCulture));
              var message = new SqlFunctionExpression(
                  "concat",
 -                [new SqlFragmentExpression(Literal($"{LastDateUpdateRefusal.Spelled(found.Property.ClrType)} {refusal}"), typeof(string), null), element],
 +                [new SqlFragmentExpression(Literal($"{LastDateUpdateRefusal.Spelled(paths[0].Property.ClrType)} {refusal}"), typeof(string), null), value],
                  nullable: false, argumentsPropagateNullability: [false, false], typeof(string), null);
              return new CaseWhenClause(
-                 new SqlFunctionExpression("jsonb_path_exists", [document, filter], nullable: true, argumentsPropagateNullability: [true, false], typeof(bool), null),
+                 new SqlUnaryExpression(ExpressionType.NotEqual, element, typeof(bool), Bool),

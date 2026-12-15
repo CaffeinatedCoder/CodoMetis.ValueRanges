@@ -1,0 +1,16 @@
+Seed: a copy of one float property inside a JSON document tests its text for NaN, the infinities and hex only, so text that overflows or a word another tool stored is copied into a row that no longer loads
+Oracles: FiniteFloatOperandParityTests
+Fails: ExecuteUpdate_ThatCopiesADocumentOrPart_IsRefusedExactlyWhereTheSourceDoesNotLoad: Doc.Range = other.Doc.Range and the other property copies with 1E+400: ran; row 3 does not load
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+@@ -478,7 +478,7 @@ internal static class FiniteFloatSql
+             "to_jsonb", [sql.Convert(message, typeof(double), Plain("double precision", typeMappingSource))],
+             nullable: true, argumentsPropagateNullability: [true], element.Type, element.TypeMapping);
+         return sql.Case(
+-            [new CaseWhenClause(Refused(whole, typeOf, copied, storeType, SetTypeRegistry.TryGetByClrType(element.Type, out _), element.IsNullable), raise)], element);
++            [new CaseWhenClause(JsonDocumentCopy.Matches(copied, "nan|inf|0x"), raise)], element);
+     }
+ 
+     private static SqlExpression Written(SqlExpression value, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
