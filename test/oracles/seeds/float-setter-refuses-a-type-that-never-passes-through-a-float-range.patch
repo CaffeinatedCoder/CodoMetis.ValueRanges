@@ -3,17 +3,15 @@ Oracles: FiniteFloatOperandParityTests
 Fails: AConsumersTypeStoredAsAFloatRangeOrSet_IsTestedWhereExecuteUpdateWritesIt: 22P02: malformed range literal
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-index f6876551..5d34896d 100644
+index caf1df5a..167b1e25 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-@@ -565,9 +565,7 @@ internal static class FiniteFloatSql
+@@ -582,7 +582,7 @@ internal static class FiniteFloatSql
      /// and its middle type argument read, without naming it in code.
      /// </remarks>
      internal static bool PassesThrough(Microsoft.EntityFrameworkCore.Storage.ValueConversion.ValueConverter? converter, Type stored)
--        => converter?.GetType() is { IsGenericType: true } composed
--        && composed.GetGenericTypeDefinition().FullName == ComposedConverter
--        && composed.GetGenericArguments() is [_, var middle, _] && middle == stored;
+-        => IsComposed(converter) && converter!.GetType().GetGenericArguments() is [_, var middle, _] && middle == stored;
 +        => converter is not null || stored is not null;
  
-     /// <summary>The converter EF Core builds when it composes a property's converter with its mapping's own.</summary>
-     private const string ComposedConverter = "Microsoft.EntityFrameworkCore.Storage.ValueConversion.Internal.CompositeValueConverter`3";
+     /// <summary>Whether EF Core built <paramref name="converter"/> from a property's converter and its mapping's own.</summary>
+     internal static bool IsComposed(Microsoft.EntityFrameworkCore.Storage.ValueConversion.ValueConverter? converter)
