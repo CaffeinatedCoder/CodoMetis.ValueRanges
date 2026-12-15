@@ -826,14 +826,5 @@
     "needs": [
       "docker"
     ]
-  },
-  {
-    "class": "DatePartFailureHazardTests",
-    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
-    "kind": "differential",
-    "against": "memory over 20,000 rows and one whose step leaves the domain, for a step that fails written in &&, ||, a conditional, a projection, an ordering, a join's condition, a join's other side and a correlated Any, with and without an index on the condition that excludes the row: no row memory never evaluates fails the statement, but in the forms docs/efcore.md names",
-    "needs": [
-      "docker"
-    ]
   }
 ]

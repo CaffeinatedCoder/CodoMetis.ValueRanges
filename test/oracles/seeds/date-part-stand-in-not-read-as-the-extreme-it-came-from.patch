@@ -4,15 +4,15 @@ Fails: AddHours(@n = 0) and AddHours(@a = -1).AddHours(@b = 1) of a DateTimeRang
 History: #940, found by the review of PR #996
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
-index f85cadce..490221e1 100644
+index e629f44a..f156e1d9 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
-@@ -138,7 +138,7 @@ internal sealed class StoredInfinityPartTranslator(ISqlExpressionFactory sqlExpr
+@@ -128,7 +128,7 @@ internal sealed class StoredInfinityPartTranslator(ISqlExpressionFactory sqlExpr
+         var clauses = new List<CaseWhenClause>();
+         if (extremes.Max.Text is { } max)
              clauses.Add(new CaseWhenClause(
-                 max ? sqlExpressionFactory.GreaterThan(value, standIn) : sqlExpressionFactory.LessThan(value, standIn),
-                 Fails(value, type, mapping, place, max)));
--            if (final && (extreme.Exact || from))
-+            if (final && extreme.Exact)
-                 clauses.Add(new CaseWhenClause(
-                     sqlExpressionFactory.Equal(value, Finite(text, type, mapping)),
-                     extremes.Infinity ? sqlExpressionFactory.Constant(extreme.Value, type, mapping) : Finite(text, type, mapping)));
+-                extremes.Max.Exact || fromMax
++                extremes.Max.Exact
+                     ? sqlExpressionFactory.GreaterThanOrEqual(value, Finite(max, type, mapping))
+                     : sqlExpressionFactory.GreaterThan(value, Finite(max, type, mapping)),
+                 extremes.Infinity ? sqlExpressionFactory.Constant(extremes.Max.Value, type, mapping) : Finite(max, type, mapping)));

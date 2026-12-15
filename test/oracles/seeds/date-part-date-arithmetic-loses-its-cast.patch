@@ -4,15 +4,15 @@ Fails: a final Select of UpperBound()!.Value.AddMonths(n) or AddYears(n) of a Da
 History: #940, found by the check of PR #996
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
-index f85cadce..ed7ee89b 100644
+index 44db7cc3..e0d738e8 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
-@@ -124,7 +124,7 @@ internal sealed class StoredInfinityPartTranslator(ISqlExpressionFactory sqlExpr
+@@ -125,7 +125,7 @@ internal sealed class StoredInfinityPartTranslator(ISqlExpressionFactory sqlExpr
          if (ExtremesOf(value, type) is not { } extremes || MappingOf(value, type, extremes) is not { } mapping)
              return value;
  
 -        value = Typed(sqlExpressionFactory.ApplyTypeMapping(value, mapping));
 +        value = sqlExpressionFactory.ApplyTypeMapping(value, mapping);
-         if (value.TypeMapping?.ClrType != type)
-             value = sqlExpressionFactory.Convert(value, type, mapping); // same store type: no cast is written
          var clauses = new List<CaseWhenClause>();
+         if (extremes.Max.Text is { } max)
+             clauses.Add(new CaseWhenClause(

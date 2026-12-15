@@ -225,7 +225,7 @@ internal static class DatePartExtremeGrid
         /// <summary>Writes what was not asked or not compared, and the control, to the test's output.</summary>
         public void Write(TestContext output)
         {
-            output.WriteLine($"asked {Asked}, {Documented} of them where memory throws (the statement fails, or a conversion gives the extreme)");
+            output.WriteLine($"asked {Asked}, {Documented} of them for the documented answer where memory throws");
             output.WriteLine($"untranslated: {string.Join(", ", Untranslated.Distinct().Order(StringComparer.Ordinal))}");
             output.WriteLine($"memory throws: {string.Join("; ", MemoryThrows.Order(StringComparer.Ordinal))}");
             output.WriteLine($"rows not written: {string.Join("; ", NotWritten.Order(StringComparer.Ordinal))}");
@@ -405,17 +405,13 @@ internal static class DatePartExtremeGrid
 
             foreach (var part in context.Parts)
             {
-                var body = Inline(part, site(value));
                 if (!Memory(part, element, out var answer, out var documented))
                 {
-                    // Memory throws: a step leaves the type's domain. The statement fails too, in a filter and a projection.
-                    var where = Expression.Equal(Expression.Property(row, nameof(GridRow<object>.Id)), Expression.Constant(id));
-                    if (Equal(body, body.Type.IsValueType ? Activator.CreateInstance(body.Type) : null) is not { } any) continue;
-                    await Fails(context, owner, Expression.Lambda(Expression.AndAlso(where, any), row), $"{label}.{part.Name}, row {id} ({loaded}), filtered");
-                    await Fails(context, owner, Expression.Lambda(Expression.Convert(body, typeof(object)), row), $"{label}.{part.Name}, row {id} ({loaded}), projected", id);
+                    context.Outcome.MemoryThrows.Add($"{label}.{part.Name}, row {id} ({loaded})");
                     continue;
                 }
 
+                var body = Inline(part, site(value));
                 if (Equal(body, answer) is not { } equal) continue;
 
                 var predicate = Expression.Lambda(
@@ -430,10 +426,6 @@ internal static class DatePartExtremeGrid
                 // Npgsql reads DateTimeOffset.DateTime and UtcDateTime (AT TIME ZONE) as NodaTime's LocalDateTime when NodaTime
                 // is on, and a final Select of either throws on a plain column too: Npgsql's own, not this library's.
                 if (type.Element == typeof(DateTimeOffset) && part.Name is nameof(DateTimeOffset.DateTime) or nameof(DateTimeOffset.UtcDateTime))
-                    continue;
-                // Npgsql translates Instant.ToDateTimeUtc() as the instant itself, typed Instant, which a final Select cannot
-                // read as a DateTime ("No coercion operator"): on a plain column too, Npgsql's own.
-                if (type.Element == typeof(Instant) && part.Name == "ToDateTimeUtc()")
                     continue;
                 Interlocked.Increment(ref context.Outcome.Asked);
                 await Projected(context, owner, id, Expression.Lambda(body, row), answer,
@@ -485,7 +477,6 @@ internal static class DatePartExtremeGrid
         var count   = Sequence("Count").MakeGenericMethod(type.Element);
         var any     = Sequence("Any").MakeGenericMethod(type.Element);
 
-        var failing = new HashSet<(int, string)>();
         foreach (var (id, loaded) in rows)
         {
             var elements = loadedElements(loaded).ToList();
@@ -493,24 +484,17 @@ internal static class DatePartExtremeGrid
             {
                 foreach (var part in context.Parts)
                 {
-                    // Memory's question throws when the part throws for any element (DateOnly.MinValue.AddDays(-1)): the
-                    // statement fails too. Asked once per row and part.
-                    if (elements.Any(e => !Memory(part, e, out _)))
-                    {
-                        if (!failing.Add((id, part.Name))) continue;
-                        if (Equal(Inline(part, element), Inline(part, element).Type.IsValueType ? Activator.CreateInstance(Inline(part, element).Type) : null) is not { } anyEqual) continue;
-                        var throwing = Expression.Call(count, source, Expression.Lambda(anyEqual, element));
-                        var rowWhere = Expression.Equal(Expression.Property(row, nameof(GridRow<object>.Id)), Expression.Constant(id));
-                        await Fails(context, owner, Expression.Lambda(Expression.AndAlso(rowWhere, Expression.GreaterThanOrEqual(throwing, Expression.Constant(0))), row),
-                                    $"{label}.Count(e => e.{part.Name} …), row {id} ({loaded}), filtered");
-                        await Fails(context, owner, Expression.Lambda(Expression.Convert(throwing, typeof(object)), row),
-                                    $"{label}.Count(e => e.{part.Name} …), row {id} ({loaded}), projected", id);
-                        continue;
-                    }
-
                     if (!Memory(part, probe, out var answer))
                     {
                         context.Outcome.MemoryThrows.Add($"{label}.{part.Name}, element {probe} of row {id}");
+                        continue;
+                    }
+
+                    // Memory's question throws when the part throws for any element (DateOnly.MinValue.AddDays(-1)): the
+                    // database's documented answer is then counted over every element.
+                    if (elements.Any(e => !Memory(part, e, out _)))
+                    {
+                        context.Outcome.MemoryThrows.Add($"{label}.{part.Name}, an element of row {id}");
                         continue;
                     }
 
@@ -608,51 +592,6 @@ internal static class DatePartExtremeGrid
                        .Select((Expression<Func<GridRow<TOwner>, TResult>>)projection).SingleAsync();
     }
 
-    /// <summary>
-    /// The statement fails as the guide says a step past the domain does: <c>PostgresException</c> <c>22007</c>, whose
-    /// message says the value is past the last date or before the first date its type holds. A filter is
-    /// <paramref name="query"/> as a predicate; a projection, of row <paramref name="id"/>.
-    /// </summary>
-    private static async Task Fails(Context context, Type owner, LambdaExpression query, string label, int? id = null)
-    {
-        Interlocked.Increment(ref context.Outcome.Asked);
-        Interlocked.Increment(ref context.Outcome.Documented);
-        try
-        {
-            if (id is { } row)
-            {
-                var project = typeof(DatePartExtremeGrid).GetMethod(nameof(ProjectRow), BindingFlags.NonPublic | BindingFlags.Static)!
-                                                         .MakeGenericMethod(owner, typeof(object));
-                var read = await (Task<object?>)project.Invoke(null, [context, row, query])!;
-                context.Outcome.Failures.Add($"{label}: memory throws, database {Show(read)}");
-            }
-            else
-            {
-                var kept = typeof(DatePartExtremeGrid).GetMethod(nameof(Kept), BindingFlags.NonPublic | BindingFlags.Static)!.MakeGenericMethod(owner);
-                var answer = await (Task<bool>)kept.Invoke(null, [context, query])!;
-                context.Outcome.Failures.Add($"{label}: memory throws, database {(answer ? "keeps the row" : "no row")}");
-            }
-        }
-        catch (Exception exception) when (Untranslated(exception))
-        {
-            context.Outcome.Untranslated.Add(label.Split(", row", 2)[0]);
-        }
-        catch (Exception exception)
-        {
-            var inner = exception is TargetInvocationException { InnerException: { } e } ? e : exception;
-            inner = inner.InnerException is PostgresException ? inner.InnerException : inner;
-            if (inner is PostgresException { SqlState: "22007" } failed
-             && (failed.MessageText.Contains("is past the last date", StringComparison.Ordinal)
-              || failed.MessageText.Contains("is before the first date", StringComparison.Ordinal)))
-                return;
-
-            // A part Npgsql does not translate (NodaTime's arithmetic) runs in memory in a final Select, and throws there.
-            if (id is not null && inner is OverflowException or ArgumentOutOfRangeException)
-                return;
-            context.Outcome.Failures.Add($"{label}: memory throws, database {inner.GetType().Name}: {inner.Message.Split('\n')[0]}");
-        }
-    }
-
     private static bool Untranslated(Exception exception)
     {
         var inner = exception is TargetInvocationException { InnerException: { } e } ? e : exception;
@@ -724,7 +663,7 @@ internal static class DatePartExtremeGrid
         }
     }
 
-    /// <summary>Makes a conversion to a type that ends before the value does give that type's extreme, as the database does.</summary>
+    /// <summary>Makes each <c>Add…</c> step of a BCL temporal value give the extreme where it would leave the type's domain.</summary>
     private sealed class Saturating : ExpressionVisitor
     {
         private static readonly MethodInfo SaturateMethod = typeof(Saturating).GetMethod(nameof(Saturate), BindingFlags.NonPublic | BindingFlags.Static)!;
@@ -735,7 +674,17 @@ internal static class DatePartExtremeGrid
             if (visited is not { Object: { } owner } || Bounds(visited.Type) is not var (min, max))
                 return visited;
 
-            // A step past the domain is not saturated: it fails, in memory and in the database (#940). Only a conversion is.
+            // A step: past the domain in the direction of its argument (Add…, NodaTime's Plus… and Minus).
+            if (visited is { Method.Name: var name, Arguments: [var step] } && visited.Type == owner.Type
+             && (name.StartsWith("Add", StringComparison.Ordinal) || name.StartsWith("Plus", StringComparison.Ordinal) || name == "Minus"))
+            {
+                Expression by = step.Type == typeof(Duration)
+                                    ? Expression.Convert(Expression.Call(step, nameof(Duration.CompareTo), null, Expression.Constant(Duration.Zero)), typeof(double))
+                                    : Expression.Convert(step, typeof(double));
+                if (name == "Minus") by = Expression.Negate(by);
+                return Expression.Call(SaturateMethod.MakeGenericMethod(visited.Type),
+                    Expression.Lambda(visited), by, Expression.Constant(min, visited.Type), Expression.Constant(max, visited.Type));
+            }
 
             // A conversion to a type that ends before the value does (Instant.MinValue.ToDateTimeUtc()): past the end the
             // value is on, below or above its type's middle.

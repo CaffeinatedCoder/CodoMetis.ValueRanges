@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Linq.Expressions;
 using System.Reflection;
 using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
@@ -33,12 +32,14 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 ///     <see cref="StoredInfinityPartRewriter.IsFinite{T}"/>: <c>isfinite(v)</c>, the arm a finite row takes first.
 ///   </item>
 ///   <item>
-///     <see cref="StoredInfinityPartRewriter.Within{T, TPlace}"/>: a temporal value a chain computes on the way, checked
-///     against its type's domain, so a step past it fails the statement, as memory throws (<see cref="Checked"/>).
+///     <see cref="StoredInfinityPartRewriter.Within{T}"/>: a temporal value a chain computes on the way, held within the
+///     finite stand-ins, so a step past the domain gives its edge and the next step goes on from it.
 ///   </item>
 ///   <item>
-///     <see cref="StoredInfinityPartRewriter.AsStored{T, TPlace}"/>: the result checked so too, and read as the extreme
-///     on a stand-in that is the extreme exactly or that it was computed from (<see cref="Checked"/>).
+///     <see cref="StoredInfinityPartRewriter.AsStored{T}"/>:
+///     <c>CASE WHEN v &gt;= CAST('9999-12-31' AS date) THEN 'infinity' WHEN v &lt;= CAST('0001-01-01' AS date) THEN '-infinity' ELSE v END</c>
+///     in <c>v</c>'s store type: a temporal result past an extreme's stand-in, or on it where the stand-in is the extreme
+///     exactly (<see cref="StoredInfinity.Extreme.Exact"/>) or the result was computed from that extreme, is the extreme.
 ///   </item>
 /// </list>
 /// </remarks>
@@ -72,12 +73,12 @@ internal sealed class StoredInfinityPartTranslator(ISqlExpressionFactory sqlExpr
             return sqlExpressionFactory.Function(
                 "isfinite", [arguments[0]], nullable: true, argumentsPropagateNullability: [true], typeof(bool));
 
-        if (generic == StoredInfinityPartRewriter.WithinMethod && arguments is [var within, var withinPlace])
-            return Checked(within, type, withinPlace, final: false, fromMax: false, fromMin: false);
+        if (generic == StoredInfinityPartRewriter.WithinMethod)
+            return Within(arguments[0], type);
 
         if (generic == StoredInfinityPartRewriter.AsStoredMethod
-         && arguments is [var stored, SqlConstantExpression { Value: bool fromMax }, SqlConstantExpression { Value: bool fromMin }, var storedPlace])
-            return Checked(stored, type, storedPlace, final: true, fromMax, fromMin);
+         && arguments is [var stored, SqlConstantExpression { Value: bool fromMax }, SqlConstantExpression { Value: bool fromMin }])
+            return AsStored(stored, type, fromMax, fromMin);
 
         throw MissingArm.For(method);
     }
@@ -92,97 +93,53 @@ internal sealed class StoredInfinityPartTranslator(ISqlExpressionFactory sqlExpr
     /// <paramref name="value"/>'s mapping, or for a value Npgsql has not typed yet (<c>DateOnly.AddMonths</c> is a
     /// conversion whose mapping it infers later), the provider's mapping for the store type <paramref name="extremes"/> names.
     /// </summary>
-    /// A value Npgsql types with another CLR type's mapping (<c>Instant.ToDateTimeUtc()</c> is the instant itself, mapped as
-    /// an <c>Instant</c>) takes the provider's mapping for <paramref name="type"/> too, so it is read back as that type.
     private RelationalTypeMapping? MappingOf(SqlExpression value, Type type, StoredInfinity.Extremes extremes)
-        => value.TypeMapping is { } mapping && mapping.ClrType == type ? mapping : typeMappingSource.FindMapping(type, extremes.StoreType);
+        => value.TypeMapping ?? typeMappingSource.FindMapping(type, extremes.StoreType);
 
     /// <summary>
-    /// A temporal value a chain computes from one of the places, checked against its type's domain as memory checks it:
-    /// <code>
-    /// CASE WHEN v &lt; max AND v &gt; min THEN v                         -- inside the domain, the common case
-    ///      WHEN NOT isfinite(v) THEN v                              -- a stored infinity, as it is
-    ///      WHEN v &gt; max THEN CAST('… is past the last date … holds' AS store type)   -- fails: memory throws
-    ///      WHEN v = max THEN 'infinity'                           -- on the last value: the extreme (final only)
-    ///      WHEN v &lt; min THEN CAST('… is before the first date … holds' AS store type)
-    ///      WHEN v = min THEN '-infinity'
-    ///      ELSE v END
-    /// </code>
-    /// where <c>max</c> and <c>min</c> are the finite stand-ins. A value on a stand-in is the extreme where the stand-in is
-    /// the extreme exactly (<c>9999-12-31</c>) or the value was computed from that extreme (<paramref name="fromMax"/>,
-    /// <paramref name="fromMin"/>): <c>DateTime.MaxValue.AddHours(0)</c>. A row's own <c>9999-12-31 23:59:59.999999</c> stays
-    /// finite. A value on the way (<paramref name="final"/> <see langword="false"/>) is only checked. With the infinity
-    /// conversions off the extremes are their stand-ins, which bound the domain as well.
+    /// <c>CASE WHEN v &gt; max THEN max WHEN v &lt; min THEN min ELSE v END</c> over the finite stand-ins: a step past the
+    /// domain held at its edge, from which the next step goes on, as memory's documented answer does.
     /// </summary>
-    /// <remarks>
-    /// PostgreSQL has no expression that raises an error, and folds a constant cast at planning time, where it would fail
-    /// every row. So the text that fails to cast is built from the row: from the step's operands, and guarded by the
-    /// place's own value (<paramref name="place"/>), so that it is never a constant. It fails with <c>22007</c>,
-    /// <c>invalid input syntax for type date: "9999-12-30 + 2 is past the last date DateOnly holds"</c>.
-    /// </remarks>
-    private SqlExpression Checked(SqlExpression value, Type type, SqlExpression place, bool final, bool fromMax, bool fromMin)
+    private SqlExpression Within(SqlExpression value, Type type)
     {
         if (ExtremesOf(value, type) is not { } extremes || MappingOf(value, type, extremes) is not { } mapping)
             return value;
 
         value = Typed(sqlExpressionFactory.ApplyTypeMapping(value, mapping));
-        if (value.TypeMapping?.ClrType != type)
-            value = sqlExpressionFactory.Convert(value, type, mapping); // same store type: no cast is written
         var clauses = new List<CaseWhenClause>();
-
-        // The common case first: strictly inside both stand-ins, the value as it is, after reading it twice.
-        SqlExpression? inside = null;
-        if (extremes.Max.Text is { } upper) inside = sqlExpressionFactory.LessThan(value, Finite(upper, type, mapping));
-        if (extremes.Min.Text is { } lower)
-            inside = inside is null
-                         ? sqlExpressionFactory.GreaterThan(value, Finite(lower, type, mapping))
-                         : sqlExpressionFactory.AndAlso(inside, sqlExpressionFactory.GreaterThan(value, Finite(lower, type, mapping)));
-        if (inside is not null)
-            clauses.Add(new CaseWhenClause(inside, value));
-
-        if (extremes.Infinity)
-            clauses.Add(new CaseWhenClause(sqlExpressionFactory.Not(IsFinite(value)), value));
-
-        void Side(StoredInfinity.Extreme extreme, bool max, bool from)
-        {
-            if (extreme.Text is not { } text) return;
-            var standIn = Finite(text, type, mapping);
-            clauses.Add(new CaseWhenClause(
-                max ? sqlExpressionFactory.GreaterThan(value, standIn) : sqlExpressionFactory.LessThan(value, standIn),
-                Fails(value, type, mapping, place, max)));
-            if (final && (extreme.Exact || from))
-                clauses.Add(new CaseWhenClause(
-                    sqlExpressionFactory.Equal(value, Finite(text, type, mapping)),
-                    extremes.Infinity ? sqlExpressionFactory.Constant(extreme.Value, type, mapping) : Finite(text, type, mapping)));
-        }
-
-        Side(extremes.Max, max: true, fromMax);
-        Side(extremes.Min, max: false, fromMin);
+        if (extremes.Max.Text is { } max)
+            clauses.Add(new CaseWhenClause(sqlExpressionFactory.GreaterThan(value, Finite(max, type, mapping)), Finite(max, type, mapping)));
+        if (extremes.Min.Text is { } min)
+            clauses.Add(new CaseWhenClause(sqlExpressionFactory.LessThan(value, Finite(min, type, mapping)), Finite(min, type, mapping)));
         return clauses.Count == 0 ? value : sqlExpressionFactory.Case(clauses, value);
     }
 
-    private SqlExpression IsFinite(SqlExpression value)
-        => sqlExpressionFactory.Function("isfinite", [value], nullable: true, argumentsPropagateNullability: [true], typeof(bool));
-
     /// <summary>
-    /// <c>CAST(&lt;operands&gt; || ' is past the last date … holds' AS store type)</c>: text that never casts, made from the
-    /// row, so the statement fails on the rows that reach it and on no other.
+    /// <c>CASE WHEN v &gt;= max THEN 'infinity' WHEN v &lt;= min THEN '-infinity' ELSE v END</c>, where the bound is the
+    /// finite stand-in: past it always, on it where the stand-in is the extreme exactly or the value was computed from
+    /// that extreme. <c>9999-12-31 23:59:59.999999</c> computed from a finite row stays a finite value. With the infinity
+    /// conversions off the extreme is its stand-in, so a value past it is held at it.
     /// </summary>
-    private SqlExpression Fails(SqlExpression value, Type type, RelationalTypeMapping mapping, SqlExpression place, bool max)
+    private SqlExpression AsStored(SqlExpression value, Type type, bool fromMax, bool fromMin)
     {
-        var text = typeMappingSource.FindMapping(typeof(string), "text")!;
-        var tail = string.Create(CultureInfo.InvariantCulture, $" is {(max ? "past the last" : "before the first")} date {type.Name} holds");
+        if (ExtremesOf(value, type) is not { } extremes || MappingOf(value, type, extremes) is not { } mapping)
+            return value;
 
-        // format() takes each operand as it is, parenthesised as an argument, and is stable, so the planner never folds it;
-        // the place's own value joins in as an empty string all the same, so the text is never a constant.
-        var step = value is SqlUnaryExpression { OperatorType: ExpressionType.Convert, Operand: var operand } ? operand : value;
-        SqlExpression[] arguments = step is SqlBinaryExpression { OperatorType: ExpressionType.Add or ExpressionType.Subtract } sum
-            ? [sqlExpressionFactory.Constant(string.Create(CultureInfo.InvariantCulture, $"%s {(sum.OperatorType == ExpressionType.Add ? "+" : "-")} %s{tail}%s"), text), sum.Left, sum.Right]
-            : [sqlExpressionFactory.Constant("%s" + tail + "%s", text), value];
-        var guard = sqlExpressionFactory.Case([new CaseWhenClause(sqlExpressionFactory.IsNull(place), sqlExpressionFactory.Constant("", text))], sqlExpressionFactory.Constant("", text));
-        var message = sqlExpressionFactory.Function(
-            "format", [.. arguments, guard], nullable: true, argumentsPropagateNullability: [.. arguments.Select(_ => false), false], typeof(string), text);
-        return sqlExpressionFactory.Convert(message, type, mapping);
+        value = Typed(sqlExpressionFactory.ApplyTypeMapping(value, mapping));
+        var clauses = new List<CaseWhenClause>();
+        if (extremes.Max.Text is { } max)
+            clauses.Add(new CaseWhenClause(
+                extremes.Max.Exact || fromMax
+                    ? sqlExpressionFactory.GreaterThanOrEqual(value, Finite(max, type, mapping))
+                    : sqlExpressionFactory.GreaterThan(value, Finite(max, type, mapping)),
+                extremes.Infinity ? sqlExpressionFactory.Constant(extremes.Max.Value, type, mapping) : Finite(max, type, mapping)));
+        if (extremes.Min.Text is { } min)
+            clauses.Add(new CaseWhenClause(
+                extremes.Min.Exact || fromMin
+                    ? sqlExpressionFactory.LessThanOrEqual(value, Finite(min, type, mapping))
+                    : sqlExpressionFactory.LessThan(value, Finite(min, type, mapping)),
+                extremes.Infinity ? sqlExpressionFactory.Constant(extremes.Min.Value, type, mapping) : Finite(min, type, mapping)));
+        return clauses.Count == 0 ? value : sqlExpressionFactory.Case(clauses, value);
     }
 
     /// <summary>

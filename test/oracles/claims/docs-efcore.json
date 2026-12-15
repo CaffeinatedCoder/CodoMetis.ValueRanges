@@ -1636,8 +1636,8 @@
   {
     "id": "E99-date-parts-cost",
     "source": "docs/efcore.md#what-runs-where",
-    "quote": "Over 200,000 date ranges on PostgreSQL 16, `UpperBound()!.Value.Month == 12` took 22 ms where it took 16 ms before, and `UpperBound()!.Value.AddDays(n) > day` 69 ms where it took 11 ms.",
-    "claim": "Measured once with EXPLAIN ANALYZE (median of seven runs, sequential scan, no parallel workers, JIT on as by default, and 31 ms with it off) for PR #996; a measurement, not held by a test.",
+    "quote": "The rewritten part costs time on a scan: over 200,000 date ranges on PostgreSQL 16, `UpperBound()!.Value.Month == 12` took 21 ms where it took 15 ms before, and `UpperBound()!.Value.AddDays(n) > day` 30 ms where it took 10 ms.",
+    "claim": "Measured once with EXPLAIN ANALYZE (median of seven runs, sequential scan, no parallel workers) for PR #996; a measurement, not held by a test.",
     "oracle": "claim",
     "surfaces": [
       "RangeExtensions.UpperBound"
@@ -1645,31 +1645,13 @@
     "heldBy": []
   },
   {
-    "id": "E99-date-parts-failure-order",
+    "id": "E99-date-parts-past-the-extreme",
     "source": "docs/efcore.md#what-runs-where",
-    "quote": "The plugin guards a step that shares `&&` or `||` with the condition, in a `Where`, a join's condition or a subquery's: `r.Note < k && r.Stay.UpperBound()!.Value.AddDays(n) > x` never fails on a row `r.Note < k` rules out.",
-    "claim": "Over 20,000 rows and one whose step leaves the domain, with and without an index on the excluding column, on PostgreSQL 16 and 18: no form in which the excluding condition shares the step's && or ||, nor ? :, a final Select or an OrderBy after a filter, fails on a row memory never evaluates; only the two forms the guide names differ.",
+    "quote": "A step past the first or last value, such as `DateOnly.MaxValue.AddDays(1)`, which throws in memory, gives that value in the database, and a step after it goes on from there: `AddDays(n).Day` is 31 for any `n` past the end.",
+    "claim": "Every step past the domain of DateOnly, DateTime and DateTimeOffset read from a place, with a constant or a parameter argument, alone, before a part or in a chain that passes the extreme and comes back, from the extreme or from an ordinary value, answers in a filter and in a final Select as memory does with each such step saturated at the extreme, which DatePartExtremeGrid asks (Saturating) rather than counting apart, with the conversions on and off. NodaTime's arithmetic (PlusDays, PlusHours, Instant.Plus) does not translate in Npgsql, so it holds nothing for LocalDate, LocalDateTime and Instant.",
     "oracle": "differential",
     "surfaces": [
       "RangeExtensions.UpperBound"
-    ],
-    "heldBy": [
-      "DatePartFailureHazardTests"
-    ]
-  },
-  {
-    "id": "E99-date-parts-past-the-extreme",
-    "source": "docs/efcore.md#what-runs-where",
-    "quote": "On `DateOnly`, `DateTime` and `DateTimeOffset` read from a range or a set as above, `AddDays`, `AddHours`, `AddMonths` and the other steps that throw `ArgumentOutOfRangeException` in memory make the database raise `PostgresException` with `SqlState` `22007` and a message such as `invalid input syntax for type date: \"9999-12-30 + 2 is past the last date DateOnly holds\"` (or `\"… is before the first date …\"`).",
-    "claim": "Every step of DateOnly, DateTime and DateTimeOffset read from a place that throws in memory, with a constant or a parameter argument, from the extreme or from an ordinary value, alone, before a part or in a chain, fails the statement with PostgresException 22007 whose message says the value is past the last or before the first date its type holds, in a filter and in a final Select, with the conversions on and off; a step that stays inside answers as memory does. NodaTime's arithmetic does not translate in Npgsql, so this holds nothing for LocalDate, LocalDateTime and Instant.",
-    "oracle": "differential",
-    "surfaces": [
-      "RangeExtensions.LowerBound",
-      "RangeExtensions.UpperBound",
-      "RangeExtensions.Clamp",
-      "*RangeSet*.LowerBound",
-      "*RangeSet*.UpperBound",
-      "*Range.Values"
     ],
     "heldBy": [
       "DatePartExtremeParityTests",
