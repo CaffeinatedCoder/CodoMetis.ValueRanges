@@ -374,6 +374,13 @@ public sealed class MigrationScaffoldTests
                                                                                          .UseValueRanges()
                                                                                          .ConfigureDataSource(dataSource => dataSource.EnableUnmappedTypes()));
 
+        private static DefaultsRow Row(int id, TimeRange time, Float64Range @double, Float32Range single)
+            => new()
+               {
+                   Id = id, Time = time, Double = @double, Single = single,
+                   Times = TimeRangeSet.From([time]), Doubles = Float64RangeSet.From([@double]), Singles = Float32RangeSet.From([single])
+               };
+
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             modelBuilder.HasPostgresRange("timerange", "time").HasPostgresRange("float8range", "float8").HasPostgresRange("float4range", "float4");
@@ -388,7 +395,11 @@ public sealed class MigrationScaffoldTests
             {
                 Id = 1, Time = Time, Double = Double, Single = Single,
                 Times = TimeRangeSet.From([Time]), Doubles = Float64RangeSet.From([Double]), Singles = Float32RangeSet.From([Single])
-            });
+            },
+            // An unbounded start, an unbounded end and the whole line: the bounds a code literal leaves out or marks infinite.
+            Row(2, TimeRange.CreateUnboundedStart(new TimeOnly(9, 0)), Float64Range.CreateUnboundedStart(2.5), Float32Range.CreateUnboundedStart(2.5f)),
+            Row(3, TimeRange.CreateUnboundedEnd(new TimeOnly(9, 0)), Float64Range.CreateUnboundedEnd(1.5), Float32Range.CreateUnboundedEnd(1.5f)),
+            Row(4, TimeRange.Infinite, Float64Range.Infinite, Float32Range.Infinite));
         }
     }
 
