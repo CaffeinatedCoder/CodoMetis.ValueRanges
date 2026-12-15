@@ -1,17 +1,16 @@
 Seed: a value ExecuteUpdate writes into a float range, range set or set column is not tested, so a NaN or an infinity a column holds is copied and the row no longer loads
-Oracles: FiniteFloatOperandParityTests
+Oracles: FiniteFloatOperandParityTests, SqlGuardGridTests
 Fails: AColumnAnotherToolWrote_AnswersInAQuery_AndIsNotCopiedByExecuteUpdate: Score = CreateUnboundedStart(ForeignValue), NaN: the statement ran
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-index 65ffd9e5..e218e9c6 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-@@ -183,7 +183,7 @@ internal static class FiniteFloatSql
+@@ -285,7 +285,7 @@ internal static class FiniteFloatSql
      /// </summary>
      public static Expression Setters(Expression expression, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
      {
 -        if (expression is not UpdateExpression update) return expression;
 +        if (expression is not UpdateExpression { ColumnValueSetters.Count: 0 } update) return expression;
  
-         var serialized = new Serialized(sql, typeMappingSource);
          var setters = update.ColumnValueSetters
+                             .Select(setter => setter.Value is { } value && (SqlExpression)new Serialized(setter.Column, sql, typeMappingSource).Visit(value) is var visited

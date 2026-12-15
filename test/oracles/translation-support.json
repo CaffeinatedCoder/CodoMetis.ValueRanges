@@ -1,13 +1,15 @@
 [
   {
     "members": "RangeLowerBoundComparer<TRange, T>.Compare(*",
-    "support": "client",
-    "reason": "docs/efcore.md#what-runs-where: EF Core reads any Compare(a, b) as the natural order, which for a range is not the lower-bound order, so the query interceptor turns any IComparer over a range or set into a call EF Core cannot translate (#385)"
+    "support": "planned",
+    "reason": "docs/efcore.md#what-runs-where: EF Core reads any Compare(a, b) as the natural order, which for a range is not the lower-bound order, so the query interceptor turns any IComparer over a range or set into a call EF Core cannot translate (#385)",
+    "issue": "#933"
   },
   {
     "members": "YearMonthRange.Create*",
-    "support": "client",
-    "reason": "docs/efcore.md#store-a-yearmonthrange: months are coarser than the date underneath, so the factories cannot build a range in SQL from a column"
+    "support": "planned",
+    "reason": "docs/efcore.md#store-a-yearmonthrange: months are coarser than the date underneath, so the factories cannot build a range in SQL from a column",
+    "issue": "#934"
   },
   {
     "members": "*Range.Create*",
@@ -91,57 +93,66 @@
   },
   {
     "members": "LocalDateTimeRange.Length",
-    "support": "client",
-    "reason": "docs/efcore.md#what-runs-where: the one Length not translated (#661). A LocalDateTimeRange measures a Period in calendar units, which upper(x) - lower(x), an interval of days and time, is not"
+    "support": "planned",
+    "reason": "docs/efcore.md#what-runs-where: the one Length not translated (#661). A LocalDateTimeRange measures a Period in calendar units, which upper(x) - lower(x), an interval of days and time, is not",
+    "issue": "#965"
   },
   {
     "members": "*Range.Values(*",
-    "support": "client",
-    "reason": "docs/efcore.md#what-runs-where: not translated on its own, a sequence EF Core would read back as an array; Any, All, Count and LongCount over Values() and Values(step) run as SQL over generate_series (#651)"
+    "support": "planned",
+    "reason": "docs/efcore.md#what-runs-where: not translated on its own, a sequence EF Core would read back as an array; Any, All, Count and LongCount over Values() and Values(step) run as SQL over generate_series (#651)",
+    "issue": "#960"
   },
   {
     "members": "*Range.Split(*",
-    "support": "client",
-    "reason": "docs/efcore.md#what-runs-where: not translated on its own, a sequence EF Core would read back as an array; Any, All, Count and LongCount over Split(step) run as SQL over generate_series (#652), except Split by a function or a Period and on Float64Range and Float32Range"
+    "support": "planned",
+    "reason": "docs/efcore.md#what-runs-where: not translated on its own, a sequence EF Core would read back as an array; Any, All, Count and LongCount over Split(step) run as SQL over generate_series (#652), except Split by a function or a Period and on Float64Range and Float32Range",
+    "issue": "#960"
   },
   {
     "members": "*Range.Shift(*",
-    "support": "client",
-    "reason": "docs/efcore.md#what-runs-where: not translated. Rebuilding the range from lower(x) + d differs from memory unless each case is handled: the empty range becomes (,), time wraps at midnight where TimeRange throws, and a bound moved past .NET's last date throws in memory where PostgreSQL returns a later date"
+    "support": "planned",
+    "reason": "docs/efcore.md#what-runs-where: not translated. Rebuilding the range from lower(x) + d differs from memory unless each case is handled: the empty range becomes (,), time wraps at midnight where TimeRange throws, and a bound moved past .NET's last date throws in memory where PostgreSQL returns a later date",
+    "issue": "#665"
   },
   {
     "members": "*Range.Expand(*",
-    "support": "client",
-    "reason": "docs/efcore.md#what-runs-where: not translated. Rebuilding the range from lower(x) + d differs from memory unless each case is handled: the empty range becomes (,), time wraps at midnight where TimeRange throws, and a bound moved past .NET's last date throws in memory where PostgreSQL returns a later date"
+    "support": "planned",
+    "reason": "docs/efcore.md#what-runs-where: not translated. Rebuilding the range from lower(x) + d differs from memory unless each case is handled: the empty range becomes (,), time wraps at midnight where TimeRange throws, and a bound moved past .NET's last date throws in memory where PostgreSQL returns a later date",
+    "issue": "#665"
   },
   {
     "members": "*Range.Month(*",
-    "support": "client",
+    "support": "planned",
     "reason": "docs/efcore.md#what-runs-where: with an argument read from a column, daterange(first, last, '[]') on DateRange, with memory's first and last periods as constants and an error where memory throws; on LocalDateRange and YearMonthRange PostgreSQL has no dates before 4714-11-24 BC, so the month and the year that hold its first day have no start (with Npgsql's infinity conversions on or off), and the database would fail where memory returns a range. Over values the code passes in, the range is computed in memory and sent as a constant",
+    "issue": "#931",
     "except": {
       "DateRange": "server"
     }
   },
   {
     "members": "*Range.Quarter(*",
-    "support": "client",
+    "support": "planned",
     "reason": "docs/efcore.md#what-runs-where: with an argument read from a column, daterange(first, last, '[]') on DateRange, with memory's first and last periods as constants and an error where memory throws; on LocalDateRange and YearMonthRange PostgreSQL has no dates before 4714-11-24 BC, so the month and the year that hold its first day have no start (with Npgsql's infinity conversions on or off), and the database would fail where memory returns a range. Over values the code passes in, the range is computed in memory and sent as a constant",
+    "issue": "#931",
     "except": {
       "DateRange": "server"
     }
   },
   {
     "members": "*Range.Year(*",
-    "support": "client",
+    "support": "planned",
     "reason": "docs/efcore.md#what-runs-where: with an argument read from a column, daterange(first, last, '[]') on DateRange, with memory's first and last periods as constants and an error where memory throws; on LocalDateRange and YearMonthRange PostgreSQL has no dates before 4714-11-24 BC, so the month and the year that hold its first day have no start (with Npgsql's infinity conversions on or off), and the database would fail where memory returns a range. Over values the code passes in, the range is computed in memory and sent as a constant",
+    "issue": "#931",
     "except": {
       "DateRange": "server"
     }
   },
   {
     "members": "*Range.IsoWeek(*",
-    "support": "client",
+    "support": "planned",
     "reason": "docs/efcore.md#what-runs-where: with an argument read from a column, daterange(first, last, '[]') on DateRange, with memory's first and last periods as constants and an error where memory throws; on LocalDateRange and YearMonthRange PostgreSQL has no dates before 4714-11-24 BC, so the month and the year that hold its first day have no start (with Npgsql's infinity conversions on or off), and the database would fail where memory returns a range. Over values the code passes in, the range is computed in memory and sent as a constant",
+    "issue": "#931",
     "except": {
       "DateRange": "server"
     }
@@ -157,9 +168,22 @@
     "reason": "docs/efcore.md#what-runs-where: ToInt32Set and its siblings, ARRAY((SELECT x FROM unnest(ranges) AS r CROSS JOIN generate_series(lower(r), upper(r) - 1) AS x ORDER BY x)), built after EF Core's alias pass; NULL for a NULL range set, an error for an unbounded range as memory throws, and a date extreme as the sentinel Npgsql stores (#650)"
   },
   {
+    "members": "NodaTimeInteropExtensions.ToLocalDateRange(YearMonthRange)",
+    "support": "planned",
+    "reason": "docs/efcore.md#what-runs-where: converts in .NET; a YearMonthRange is a month-aligned daterange, so the conversion is the same stored range",
+    "issue": "#935"
+  },
+  {
+    "members": "NodaTimeInteropExtensions.ToYearMonthRange(*",
+    "support": "planned",
+    "reason": "docs/efcore.md#what-runs-where: converts in .NET; the same stored range where both bounds are month-aligned, and memory throws where they are not",
+    "issue": "#935"
+  },
+  {
     "members": "NodaTimeInteropExtensions.*",
-    "support": "client",
-    "reason": "docs/efcore.md#what-runs-where: they convert in .NET, between NodaTime's Interval or DateInterval and a range type, or between LocalDateRange and YearMonthRange"
+    "support": "planned",
+    "reason": "docs/efcore.md#what-runs-where: they convert in .NET, between NodaTime's Interval or DateInterval and a range type, or between LocalDateRange and YearMonthRange",
+    "issue": "#936"
   },
   {
     "members": "*.CompareTo(*",
@@ -217,14 +241,22 @@
     "reason": "docs/efcore.md#what-runs-where: cardinality"
   },
   {
+    "members": "*RangeSet.Item[*",
+    "support": "planned",
+    "reason": "docs/efcore.md#what-runs-where: a range set's indexer would be a subquery over unnest, and is NULL past the end where memory throws",
+    "issue": "#952"
+  },
+  {
     "members": "*.Item[*",
-    "support": "client",
-    "reason": "docs/efcore.md#what-runs-where: a value set's subscript reads the stored array, which is canonical only for rows this library wrote, starts at 1 and is NULL past the end where memory throws; a RangeSet's indexer would be a subquery over unnest(x)"
+    "support": "planned",
+    "reason": "docs/efcore.md#what-runs-where: a value set's subscript reads the stored array, which is canonical only for rows this library wrote, starts at 1 and is NULL past the end where memory throws; a RangeSet's indexer would be a subquery over unnest(x)",
+    "issue": "#951"
   },
   {
     "members": "*.Values",
-    "support": "client",
-    "reason": "docs/efcore.md#what-runs-where: a value set's Values on its own is the loaded array itself; Any, All, Count and LongCount over it run as SQL (#95), and order-dependent operators stay in memory"
+    "support": "planned",
+    "reason": "docs/efcore.md#what-runs-where: a value set's Values on its own is the loaded array itself; Any, All, Count and LongCount over it run as SQL (#95), and order-dependent operators stay in memory",
+    "issue": "#950"
   },
   {
     "members": "*.GetEnumerator(*",

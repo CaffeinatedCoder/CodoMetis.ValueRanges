@@ -1,5 +1,5 @@
 Seed: an element of a mapped table's array column unnested in a subquery counts as a list the query builds, so r.Values.Any(v => r.Score.Contains(v)) is tested, and a NaN another tool stored fails the query
-Oracles: FiniteFloatOperandParityTests
+Oracles: FiniteFloatOperandParityTests, SqlGuardGridTests
 Fails: AStoredValueFromAnyMappedSource_Answers_AndAListTheQueryBuildsIsTested: Values.Any(v => Score.Contains(v))
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs

@@ -20,7 +20,7 @@ namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTe
 /// unbounded save and load: they are the way out the message names.
 /// </remarks>
 [TestClass]
-public sealed class LastDateRefusalTests
+public sealed partial class LastDateRefusalTests
 {
     private static readonly DateOnly  Start      = new(2026, 1, 1);
     private static readonly LocalDate NodaStart  = new(2026, 1, 1);
@@ -43,7 +43,7 @@ public sealed class LastDateRefusalTests
     private const int RefusedAtSaveChanges   = 62_700; // last_date, never written
     private const int InExecuteUpdate        = 63_700; // last_date
     private const int InsideAJsonColumn      = 64_700; // last_date_json
-    private const int InAnUnmodifiedProperty = 66_700; // last_date; 65_699 (last_date_complex), 65_701 to 65_710 are taken
+    private const int InAnUnmodifiedProperty = 66_700; // last_date; 65_699 (last_date_complex), 65_701 to 65_712 are taken
 
     private static readonly List<string> RefusedNames = [.. Refused().Select(r => (string)r[0])];
 
@@ -910,6 +910,74 @@ public sealed class LastDateRefusalTests
         }
 
         Assert.IsEmpty(differences, string.Join(Environment.NewLine, differences));
+    }
+
+    /// <summary>
+    /// A setter that copies a whole JSON document holding a date range: EF Core writes the other row's column as it is,
+    /// and a range past the last day another tool stored in it was copied into a row that no longer loads (#920). A
+    /// document the library wrote, which loads, is copied byte for byte; every case ends with a row that loads.
+    /// </summary>
+    [TestMethod]
+    public async Task ExecuteUpdate_ThatCopiesAWholeJsonDocument_RefusesOnePastTheLastDay_AndCopiesOneThatLoads()
+    {
+        ContainerLifecycle.RequireDatabase();
+        await LastDateJsonContext.EnsureTable();
+        const int id = 65_711, other = 65_712;
+        var week = DateRange.CreateFinite(Start, Start.AddDays(6), true, true);
+        var last = DateRange.CreateFinite(Start, DateOnly.MaxValue, true, true);
+
+        await using (var seed = new LastDateJsonContext())
+        {
+            await seed.Rows.Where(r => r.Id == id || r.Id == other).ExecuteDeleteAsync();
+            seed.Rows.Add(new LastDateJsonRow { Id = id, Day = week, Doc = new LastDateDocument { Day = week } });
+            seed.Rows.Add(new LastDateJsonRow
+            {
+                Id  = other,
+                Day = week,
+                Doc = new LastDateDocument
+                {
+                    Day    = last,
+                    Days   = DateRangeSet.From([last]),
+                    Month  = YearMonthRange.CreateFinite(MonthStart, new YearMonth(9999, 12)),
+                    Months = YearMonthRangeSet.From([YearMonthRange.CreateFinite(MonthStart, new YearMonth(9999, 12))]),
+                    NDay   = LocalDateRange.CreateFinite(LocalDate.MinIsoValue, NodaStart.PlusDays(6), true, true)
+                }
+            });
+            await seed.SaveChangesAsync();
+        }
+
+        await using var c = new LastDateJsonContext();
+        var pairs = c.Rows.Where(r => r.Id == id).Join(c.Rows.Where(o => o.Id == other), r => 1, o => 1, (r, o) => new LastDateJsonPair { R = r, O = o });
+
+        // The library's own document, which loads, and [x,infinity] another tool wrote, which loads too.
+        foreach (var (name, before) in new (string, FormattableString?)[]
+                 {
+                     ("the library's document", null),
+                     ("Day = [2026-01-01,infinity]", $$"""UPDATE last_date_json SET "Doc" = jsonb_set("Doc", '{Day}', '"[2026-01-01,infinity]"') WHERE "Id" = {{other}}""")
+                 })
+        {
+            if (before is not null) await c.Database.ExecuteSqlAsync(before);
+            Assert.AreEqual(1, await pairs.ExecuteUpdateAsync(u => u.SetProperty(x => x.R.Doc, x => x.O.Doc)), name);
+            var docs = await c.Database.SqlQuery<string>($"""SELECT "Doc"::text AS "Value" FROM last_date_json WHERE "Id" IN ({id}, {other}) ORDER BY "Id" """).ToListAsync();
+            Assert.AreEqual(docs[1], docs[0], $"{name}: not copied byte for byte");
+            await using var read = new LastDateJsonContext();
+            await read.Rows.AsNoTracking().SingleAsync(r => r.Id == id);
+        }
+
+        // Another tool stored a range past the last day, or a month range ending at an exclusive infinity.
+        foreach (var (name, poison) in new (string, FormattableString)[]
+                 {
+                     ("Day = [2026-01-01,10000-01-01)", $$"""UPDATE last_date_json SET "Doc" = jsonb_set("Doc", '{Day}', '"[2026-01-01,10000-01-01)"') WHERE "Id" = {{other}}"""),
+                     ("Month = [2026-01-01,infinity)", $$"""UPDATE last_date_json SET "Doc" = jsonb_set(jsonb_set("Doc", '{Day}', '"[2026-01-01,2026-01-07]"'), '{Month}', '"[2026-01-01,infinity)"') WHERE "Id" = {{other}}""")
+                 })
+        {
+            await c.Database.ExecuteSqlAsync(poison);
+            var raised = await Assert.ThrowsAsync<PostgresException>(() => pairs.ExecuteUpdateAsync(u => u.SetProperty(x => x.R.Doc, x => x.O.Doc)), $"{name}: ran");
+            Assert.AreEqual(PostgresErrorCodes.InvalidTextRepresentation, raised.SqlState, name);
+            StringAssert.Contains(raised.MessageText, "cannot reach past the last day", name);
+            await using var read = new LastDateJsonContext();
+            await read.Rows.AsNoTracking().SingleAsync(r => r.Id == id);
+        }
     }
 
     public sealed class LastDateJsonPair

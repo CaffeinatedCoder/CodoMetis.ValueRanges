@@ -1702,11 +1702,37 @@
   {
     "id": "E99-float-json-copy-is-tested-in-execute-update",
     "source": "docs/efcore.md#float64range-and-the-custom-float8range-type",
-    "quote": "A float range, range set or set copied from one property of a JSON column into another is tested the same way.",
-    "claim": "ExecuteUpdate over a join that copies a Float64Range, Float64RangeSet or Float64Set from one row's JSON document into another's writes the value memory has for finite documents, and fails with PostgresException 22P02 naming 'finite numbers only' when the copied element another tool stored holds NaN, Infinity or -Infinity, and with 22003 when its text overflows (1E+400), leaving the row loadable; so does copying such an element into a plain float range column.",
+    "quote": "A float range, range set or set copied from one property of a JSON column into another is tested the same way, and so is one inside a document, a complex property or a collection that a setter copies whole.",
+    "claim": "ExecuteUpdate over a join that copies a Float64Range, Float64RangeSet or Float64Set from one row's JSON document into another's writes the value memory has for finite documents, and fails with PostgresException 22P02 naming 'finite numbers only' when the copied element another tool stored holds NaN, Infinity or -Infinity, and with 22003 when its text overflows (1E+400), leaving the row loadable; so does copying such an element into a plain float range column. Copying a whole JSON document, or a complex collection whose items hold a Float64Range, fails the same way when an item or property another tool stored holds NaN or Infinity, and is written as it is otherwise, a string property that spells NaN and Infinity included.",
     "oracle": "claim",
     "surfaces": [
       "Float64Range.CreateFinite"
+    ],
+    "heldBy": [
+      "FiniteFloatOperandParityTests"
+    ]
+  },
+  {
+    "id": "E99-float-json-document-copy-covers-json-and-a-part",
+    "source": "docs/efcore.md#float64range-and-the-custom-float8range-type",
+    "quote": "That includes a column declared `json`, and a JSON column you fill from part of another, as in `SetProperty(x => x.R.Doc, x => x.O.Outer.Inner)`.",
+    "claim": "ExecuteUpdate over a join that copies a whole JSON column declared json, or fills a jsonb column from a part of another JSON column (o.Outer.Inner), runs for a finite document and writes the copied text byte for byte, the row loading as the copied value; and fails with PostgresException 22P02 when a Float64Range, Float64RangeSet or Float64Set inside it, at any depth (a nested complex property renamed in JSON, the third item of a complex collection), holds NaN or an infinity another tool stored, leaving the row as it was. A part copied by the second of two setters of one JSON column, a renamed nested complex property copied alone, and a part of a JSON column that may be null (which Npgsql writes with jsonb_set_lax), are tested the same way; so is the whole document a setter copies in the same statement as a part setter of that column, which EF Core merges into jsonb_set(o.\"Doc\", ...), from another row's column or from o.Outer.Inner.",
+    "oracle": "claim",
+    "surfaces": [
+      "Float64Range.CreateFinite"
+    ],
+    "heldBy": [
+      "FiniteFloatOperandParityTests"
+    ]
+  },
+  {
+    "id": "E99-float-json-document-copy-message-names-the-element",
+    "source": "docs/efcore.md#float64range-and-the-custom-float8range-type",
+    "quote": "The error message names the property's type and the value that failed, such as `Float64Set holds finite numbers only; ExecuteUpdate would store {1,NaN}`.",
+    "claim": "When a copied JSON document or part holds one float range, range set or set that is not finite, the PostgresException message is exactly 'invalid input syntax for type double precision: \"<that property's type> holds finite numbers only; ExecuteUpdate would store <that element's text>\"', naming Float64Set for a set alone and quoting no other part of the document.",
+    "oracle": "claim",
+    "surfaces": [
+      "Float64Set.From"
     ],
     "heldBy": [
       "FiniteFloatOperandParityTests"
@@ -1865,11 +1891,37 @@
   {
     "id": "E99-last-day-json-copy-is-tested-in-execute-update",
     "source": "docs/efcore.md#store-timestamp-ranges",
-    "quote": "A range copied from one property inside a JSON column into another is tested the same way.",
-    "claim": "With Npgsql.DisableDateTimeInfinityConversions set, ExecuteUpdate over a join that copies a DateRange or DateRangeSet from one row's JSON document into another's writes a copy that loads, and fails with PostgresException 22P02 'cannot reach past the last day' when the copied element another tool stored reaches past 9999-12-31, leaving the row loadable; a document the library wrote that loads, a DateRange, DateRangeSet, YearMonthRange or YearMonthRangeSet ending inclusively on the last day, a LocalDateRange from LocalDate.MinIsoValue, and [2026-01-01,infinity], is copied byte for byte.",
+    "quote": "A range copied from one property inside a JSON column into another is tested the same way, and so is one inside a document, a complex property or a collection that a setter copies whole.",
+    "claim": "With Npgsql.DisableDateTimeInfinityConversions set, ExecuteUpdate over a join that copies a DateRange or DateRangeSet from one row's JSON document into another's writes a copy that loads, and fails with PostgresException 22P02 'cannot reach past the last day' when the copied element another tool stored reaches past 9999-12-31, leaving the row loadable; a document the library wrote that loads, a DateRange, DateRangeSet, YearMonthRange or YearMonthRangeSet ending inclusively on the last day, a LocalDateRange from LocalDate.MinIsoValue, and [2026-01-01,infinity], is copied byte for byte. Copying a whole JSON document, over a join with a derived table, is refused the same way when a DateRange property another tool stored reaches past the last day or a YearMonthRange property ends at an exclusive infinity, and copies the library's own document and [2026-01-01,infinity] byte for byte.",
     "oracle": "claim",
     "surfaces": [
       "DateRange.CreateFinite"
+    ],
+    "heldBy": [
+      "LastDateRefusalTests"
+    ]
+  },
+  {
+    "id": "E99-last-day-json-document-copy-covers-json-and-a-part",
+    "source": "docs/efcore.md#store-timestamp-ranges",
+    "quote": "That includes a column declared `json`, and a JSON column you fill from part of another, as in `SetProperty(x => x.R.Doc, x => x.O.Outer.Inner)`.",
+    "claim": "With Npgsql.DisableDateTimeInfinityConversions set, ExecuteUpdate over a join that copies a whole JSON column declared json, or fills a jsonb column from a part of another JSON column (o.Outer.Inner), copies a document the library wrote, with ranges ending inclusively on the last day, byte for byte and the row loads; and fails with PostgresException 22P02 when a DateRange, DateRangeSet or YearMonthRange inside it, at any depth (a nested complex property renamed in JSON, the third item of a complex collection), reaches past the last day, leaving the row as it was. A part copied through jsonb_set, alone or as the second of two setters of one column, or through jsonb_set_lax from a JSON column that may be null, is tested the same way; so is the whole document a setter copies in the same statement as a part setter of that column, which EF Core merges into jsonb_set(o.\"Doc\", ...), from another row's column or from o.Outer.Inner.",
+    "oracle": "claim",
+    "surfaces": [
+      "DateRange.CreateFinite"
+    ],
+    "heldBy": [
+      "LastDateRefusalTests"
+    ]
+  },
+  {
+    "id": "E99-last-day-json-document-copy-message-names-the-element",
+    "source": "docs/efcore.md#store-timestamp-ranges",
+    "quote": "The error message names the property's type and the range that failed, such as `DateRange cannot reach past the last day […]; ExecuteUpdate would store [2026-01-01,10000-01-01)`.",
+    "claim": "When a copied JSON document or part holds one date range or range set past the last day, the PostgresException message is exactly 'malformed range literal: \"<that property's type> cannot reach past the last day with Npgsql.DisableDateTimeInfinityConversions set; ExecuteUpdate would store <that element's text>\"', quoting no other part of the document.",
+    "oracle": "claim",
+    "surfaces": [
+      "DateRangeSet.From"
     ],
     "heldBy": [
       "LastDateRefusalTests"

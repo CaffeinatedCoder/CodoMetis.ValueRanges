@@ -1,13 +1,13 @@
 Seed: a date range ExecuteUpdate writes is looked up by its CLR type only, not by the type its mapping is for nor by its store type (#891), so with infinity conversions off a type of the consumer's own that a value converter stores as a daterange is written past the last day, from a column or a parameter, and the row no longer loads
-Oracles: LastDateRefusalTests
+Oracles: LastDateRefusalTests, SqlGuardGridInfinityDisabledTests
 Fails: AConsumersTypeStoredAsADateRange_IsTestedWhereExecuteUpdateWritesIt: Copy = the other row's Span: ran
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-index 44bd9263..31fca2bb 100644
+index 81ea8425..084248ad 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-@@ -217,7 +217,7 @@ internal static class LastDateUpdateRefusal
-     /// </summary>
+@@ -299,7 +299,7 @@ internal static class LastDateUpdateRefusal
+     /// </remarks>
      private static Type? HeldDateElement(SqlExpression value)
      {
 -        var held = value.TypeMapping is { } mapping ? mapping.Converter?.ProviderClrType ?? mapping.ClrType : value.Type;

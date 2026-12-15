@@ -1103,7 +1103,10 @@ Good to know:
 
 This applies only if you set `Npgsql.DisableDateTimeInfinityConversions`. `SaveChanges` and
 `ExecuteUpdate` now throw `InvalidOperationException` when you write a `DateRange`, `LocalDateRange` or
-`YearMonthRange` whose inclusive end is the last day its type holds, or a range set holding one:
+`YearMonthRange` whose inclusive end is the last day its type holds, or a range set holding one. A type
+of your own that a value converter stores as one of them, or as Npgsql's `NpgsqlRange<DateOnly>`, is
+refused as well. An array of ranges, a `daterange[]` column, is the exception: `SaveChanges` refuses
+such a range in it, and `ExecuteUpdate` writes it as it did:
 
 ```csharp
 db.Add(new Booking { Period = DateRange.CreateFinite(start, DateOnly.MaxValue, true, true) });
@@ -1122,7 +1125,9 @@ as it did in 10.x. A value it computes in SQL from other columns, such as
 `DateRange.CreateFinite(b.From, b.To, true, true)`, is tested when the statement runs. If it ends on
 the last day, the statement fails (`PostgresException`, `22P02`) and the row stays as it was. So does a
 range it computes that starts after the last day, and so does a range that ends past the last day in a
-property inside a JSON column, copied into another one, which 10.x and the 11.0.0 previews wrote. With
+property inside a JSON column, copied into another one or inside a whole document copied, which 10.x
+and the 11.0.0 previews wrote. That includes a column declared `json` and a JSON column filled from
+part of another, as in `SetProperty(x => x.R.Doc, x => x.Other.Outer.Inner)`. With
 `b.Last` holding 9999-12-31, both of these
 store `[10000-01-01,)` in 10.x and in the 11.0.0 previews, and fail in 11.0.0:
 
@@ -1932,8 +1937,12 @@ Now the SQL tests a computed value where it is used, and the query fails (`Postg
 
 `ExecuteUpdate` also fails when the `NaN` or infinity comes from a column that another tool wrote, or
 from a property inside a JSON column that it copies into another, as in
-`SetProperty(x => x.R.Doc.Range, x => x.Other.Doc.Range)`. 10.x and the 11.0.0 previews wrote that
-copy, and the row no longer loaded. A query over such a column still runs, in PostgreSQL's order (see
+`SetProperty(x => x.R.Doc.Range, x => x.Other.Doc.Range)`, or inside a whole document or collection
+that it copies, as in `SetProperty(x => x.R.Doc, x => x.Other.Doc)` or
+`SetProperty(x => x.R.Doc, x => x.Other.Outer.Inner)`, a column declared `json` included. 10.x and the
+11.0.0 previews wrote that copy, and the row no longer loaded. A column of a type of your own that a
+value converter stores as a float range or set is tested in the same way. A query over such a column
+still runs, in PostgreSQL's order (see
 [Keep NaN and infinity out of a float column](efcore.md#keep-nan-and-infinity-out-of-a-float-column)).
 
 A `NaN` in such a query is almost always a value computed by mistake, so check it before the query.
