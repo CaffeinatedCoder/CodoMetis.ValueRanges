@@ -1,0 +1,16 @@
+Seed: the paths of a copied part of a JSON document are taken from the document root, not from the part jsonb_set writes, so r.Doc.Inner = o.Doc.Inner looks for properties the part does not have and copies a bad value untested
+Oracles: FiniteFloatOperandParityTests, LastDateRefusalTests
+Fails: ExecuteUpdate_ThatCopiesADocumentOrPartWithOneElementNotFinite_Fails_NamingItsTypeAndQuotingIt: Doc.Inner = other.Doc.Inner, its renamed r: the statement ran; ExecuteUpdate_ThatCopiesADocumentOrPartWithOneRangePastTheLastDay_Fails_NamingItsTypeAndQuotingIt: Doc.Inner = other.Doc.Inner, its renamed d: the statement ran
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
+@@ -40,7 +40,7 @@ internal static class JsonDocumentCopy
+ 
+         // Follow the keys to the copied part: a complex property, a complex collection, or an element of one.
+         var collection = type.ComplexProperty.IsCollection;
+-        foreach (var key in keys)
++        foreach (var key in Array.Empty<string>())
+         {
+             if (collection && int.TryParse(key, out _))
+             {

@@ -1,0 +1,34 @@
+Seed: a part a jsonb_set writes takes its paths from the column the chain starts from, so a part written by the second of two setters of one column, or on top of another document's part (r.Doc = o.Outer.Inner), is copied untested
+Oracles: FiniteFloatOperandParityTests, LastDateRefusalTests
+Fails: ExecuteUpdate_ThatCopiesADocumentOrPartWithOneElementNotFinite_Fails_NamingItsTypeAndQuotingIt: Doc.Range, then Doc.Items, the third item: the statement ran; ExecuteUpdate_ThatCopiesADocumentOrPartWithOneRangePastTheLastDay_Fails_NamingItsTypeAndQuotingIt: Doc.Day, then Doc.Items, the third item: the statement ran
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+@@ -322,8 +322,9 @@ internal static class FiniteFloatSql
+         /// </summary>
+         private Expression Part(Expression node)
+             => node is SqlFunctionExpression { Arguments: [_, _, var value, ..] } function
+-            && JsonDocumentCopy.Into(function) is var (_, path)
+-            && Documented(target, path, value, sql, typeMappingSource) is { } tested
++            && JsonDocumentCopy.Into(function) is var (@base, path)
++            && @base is ColumnExpression column && target is not null
++            && Documented(column, path, value, sql, typeMappingSource) is { } tested
+                 ? function.Update(function.Instance, [.. function.Arguments.Select((argument, index) => index == 2 ? tested : argument)])
+                 : node;
+     }
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+@@ -162,8 +162,9 @@ internal static class LastDateUpdateRefusal
+         /// </summary>
+         private Expression Part(Expression node)
+             => node is SqlFunctionExpression { Arguments: [_, _, var value, ..] } function
+-            && JsonDocumentCopy.Into(function) is var (_, path)
+-            && Documented(target, path, value) is { } tested
++            && JsonDocumentCopy.Into(function) is var (@base, path)
++            && @base is ColumnExpression column && target is not null
++            && Documented(column, path, value) is { } tested
+                 ? function.Update(function.Instance, [.. function.Arguments.Select((argument, index) => index == 2 ? tested : argument)])
+                 : node;
+     }

@@ -1,0 +1,21 @@
+Seed: every jsonb_set chain is left to the part test, as if it started from the setter's own column, so where EF Core merges r.Doc = o.Doc with r.Doc.Range = o.Doc.Range into jsonb_set(o."Doc", ...) the copied document is written untested
+Oracles: FiniteFloatOperandParityTests, LastDateRefusalTests
+Fails: ExecuteUpdate_ThatCopiesADocumentOrPartWithOneElementNotFinite_Fails_NamingItsTypeAndQuotingIt: Doc = other.Doc, then Doc.Range, the base's third item: the statement ran; ExecuteUpdate_ThatCopiesADocumentOrPartWithOneRangePastTheLastDay_Fails_NamingItsTypeAndQuotingIt: Doc = other.Doc, then Doc.Day, the base's third item: the statement ran
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
+@@ -108,12 +108,7 @@ internal static class JsonDocumentCopy
+         => value switch
+         {
+             SqlParameterExpression or SqlConstantExpression => null,
+-            SqlFunctionExpression function when Into(function) is var (@base, keys)
+-                => @base is ColumnExpression column && column.Name == target.Name && column.TableAlias == target.TableAlias
+-                       ? null
+-                       : Whole(target, @base, [.. overwritten, keys], documented) is { } tested
+-                           ? function.Update(function.Instance, [tested, .. function.Arguments!.Skip(1)])
+-                           : null,
++            SqlFunctionExpression { Name: "jsonb_set" or "jsonb_set_lax" } => null,
+             _ => documented(value, overwritten)
+         };
+ 

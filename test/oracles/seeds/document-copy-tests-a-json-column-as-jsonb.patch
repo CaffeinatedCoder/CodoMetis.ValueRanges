@@ -1,0 +1,16 @@
+Seed: a JSON column declared json is handed to jsonb_path_exists as it is, so every whole copy of it fails with 42883, a finite one included
+Oracles: FiniteFloatOperandParityTests, LastDateRefusalTests
+Fails: ExecuteUpdate_ThatCopiesAFiniteDocumentOrPart_Runs_AndTheRowLoadsAsTheCopiedOne: PostgresException 42883: function jsonb_path_exists(json, jsonpath) does not exist; ExecuteUpdate_ThatCopiesADocumentOrPartThatLoads_Runs_AndCopiesItAsItIs: the same
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
+@@ -173,7 +173,7 @@ internal static class JsonDocumentCopy
+         var (document, serialize) = value.TypeMapping?.StoreType switch
+         {
+             "jsonb" => (value, "to_jsonb"),
+-            "json"  => ((SqlExpression)new SqlUnaryExpression(ExpressionType.Convert, value, typeof(string), Jsonb), "to_json"),
++            "json"  => (value, "to_jsonb"),
+             var other => throw new InvalidOperationException(string.Create(
+                 CultureInfo.InvariantCulture,
+                 $"ExecuteUpdate copies a JSON document into '{target.Name}' as '{other ?? "(no store type)"}', which CodoMetis.ValueRanges cannot test for the ranges and sets it holds. Declare the column jsonb or json."))
