@@ -130,6 +130,15 @@ internal static class JsonDocumentCopy
         return FiniteFloatSql.StoredType(mapping) is { } stored && FiniteFloatSql.PassesThrough(mapping.Converter, stored) ? stored : null;
     }
 
+    /// <summary>
+    /// A JSON path as a SQL string literal. A path whose keys hold a backslash, which <see cref="Quoted"/> writes for a
+    /// <c>"</c> or a <c>\</c> in a key, is an escape string, <c>E'…'</c>, with each backslash doubled: a plain
+    /// <c>'…'</c> reads its backslashes as escapes with <c>standard_conforming_strings</c> off, and every whole copy of
+    /// such a document failed there with 42601 (#1002).
+    /// </summary>
+    private static string PathLiteral(string path)
+        => path.Contains('\\', StringComparison.Ordinal) ? "E'" + path.Replace("\\", "\\\\", StringComparison.Ordinal) + "'" : "'" + path + "'";
+
     /// <summary>A key in a JSON path, quoted, inside a SQL string literal.</summary>
     private static string Quoted(string key) => "\"" + key.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("'", "''") + "\"";
 
@@ -235,7 +244,7 @@ internal static class JsonDocumentCopy
             nullable: true, argumentsPropagateNullability: [false, false], typeof(string), Text);
         var select = new SelectExpression(
             alias: null,
-            tables: [new TableValuedFunctionExpression(alias, "jsonb_path_query", [document, new SqlFragmentExpression($"'{path}'::jsonpath", typeof(string), null)])],
+            tables: [new TableValuedFunctionExpression(alias, "jsonb_path_query", [document, new SqlFragmentExpression($"{PathLiteral(path)}::jsonpath", typeof(string), null)])],
             predicate: refused(found, text),
             groupBy: [],
             having: null,

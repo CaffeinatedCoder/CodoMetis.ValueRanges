@@ -8,7 +8,9 @@ namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
 // The reach test of a part two keys deep names the parent's keys in SQL (#1002). A JSON name that needs quoting must
 // read there as it reads in Npgsql's own path, under every standard_conforming_strings: with the setting off, a key
 // quoted with backslashes inside a plain string literal made every statement that writes below it fail, the finite
-// marker included, where EF Core's statement runs.
+// marker included, where EF Core's statement runs. The JSON paths a whole copy is tested by name the parent too, and
+// with the setting off a key holding a backslash or a double quote made every whole copy of the document fail with
+// 42601.
 public sealed partial class FiniteFloatOperandParityTests
 {
     /// <summary>
@@ -19,7 +21,8 @@ public sealed partial class FiniteFloatOperandParityTests
     /// leaves a row that does not load whatever is written, so it is not asked). A backslash with the setting off is
     /// read as an escape in EF Core's own path too, where the source's part is then missing and the statement fails
     /// with 23502 (measured with the marker on <c>origin/main</c> as well), so there the statement with the bad value
-    /// must answer as it does with the marker.
+    /// must answer as it does with the marker. A whole copy of the document, under both settings, copies the marker
+    /// and refuses the bad value under every parent.
     /// </summary>
     [TestMethod]
     public async Task ExecuteUpdate_ThatCopiesAPartBelowAQuotedParent_IsRefusedExactlyWhereTheWriteReachesTheRow()
@@ -108,6 +111,32 @@ public sealed partial class FiniteFloatOperandParityTests
                     if (state.Sql.Length > 0) await context.Database.ExecuteSqlRawAsync(state.Sql, parent.Json);
                 }
             }
+
+            // A whole copy is tested by JSON paths that name the parent: the finite marker is copied, the bad value refused.
+            foreach (var parent in parents)
+            foreach (var bad in bads)
+            {
+                var name = $"standard_conforming_strings {(conforming ? "on" : "off")}; Doc = other.Doc; {parent.Json}.Deep.{bad.Leaf}";
+                Func<Task<int>> whole = () => third.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Doc, x => x.O.Doc));
+
+                await Restore();
+                await Poison(parent.Json, bad.Leaf, bad.Marker);
+                var reference = await Outcome(whole);
+                if (reference != "ran" || !await Holds(bad.Marker) || !await Loads())
+                    cells.Add($"{name}: the marker {reference}; expected it to be copied and the row to load");
+
+                await Restore();
+                await Poison(parent.Json, bad.Leaf, bad.Bad);
+                var actual = await Outcome(whole);
+                asked++;
+                owed++;
+                if (actual != "refused") cells.Add($"{name}: {actual}, where the row would not load");
+            }
+
+            Task Poison(string json, string leaf, string text)
+                => context.Database.ExecuteSqlRawAsync(
+                    "UPDATE \"KeyRows\" SET \"Doc\" = jsonb_set(\"Doc\", {0}, to_jsonb(CAST({1} AS text))) WHERE \"Id\" = 1",
+                    new[] { json, "Deep", leaf }, text);
 
             async Task Restore()
             {
