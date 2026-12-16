@@ -1,0 +1,18 @@
+Seed: a sum over float beside a float question adds its values in real, rounding at every step, where .NET adds in double and rounds once
+Oracles: FloatStatementParityTests
+Fails: ASumBesideAFloatQuestion_AddsAsMemoryDoes_AndIsAFloat (a column)
+History: shipped until 11.0.0-preview.5 for a column; #1016
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
+index 9ed76d3c..8f7516b8 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
+@@ -84,7 +84,7 @@ internal static class FloatArithmetic
+ 
+                 case SqlFunctionExpression { Name: "sum", Arguments: [var summed] } sum when IsHeldAsFloat(summed is DistinctExpression { Operand: var distinct } ? distinct : summed):
+                     var visited = (SqlFunctionExpression)base.VisitExtension(sum);
+-                    return Cast(visited.Update(visited.Instance, [InDouble(visited.Arguments![0])]), sum.Type, _real);
++                    return visited;
+ 
+                 case SqlExpression constant when IsConstant(constant):
+                     return Cast(constant, typeof(float), _real);

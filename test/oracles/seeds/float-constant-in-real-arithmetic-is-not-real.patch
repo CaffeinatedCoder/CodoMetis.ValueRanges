@@ -2,16 +2,16 @@ Seed: a float constant in a real operand is written bare, so PostgreSQL types it
 Oracles: FiniteFloatOperandParityTests
 Fails: AFloatConstantInRealArithmetic_AnswersAsMemoryDoes_ToTheUlp: Ratio.Contains(Small + 0.1f): memory [2], the query [1,2]
 
-diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-index 009993ce..5a50435b 100644
---- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-+++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-@@ -269,7 +269,7 @@ internal static class FiniteFloatSql
-             };
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
+index 9ed76d3c..3375854c 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
+@@ -86,7 +86,7 @@ internal static class FloatArithmetic
+                     var visited = (SqlFunctionExpression)base.VisitExtension(sum);
+                     return Cast(visited.Update(visited.Instance, [InDouble(visited.Arguments![0])]), sum.Type, _real);
  
-         private static bool IsFloat(Expression node)
--            => node is SqlConstantExpression { Value: float }
-+            => node is SqlConstantExpression { Value: null }
-                     or SqlParameterExpression { TranslationMode: Microsoft.EntityFrameworkCore.ParameterTranslationMode.Constant }
-             && (Nullable.GetUnderlyingType(node.Type) ?? node.Type) == typeof(float);
+-                case SqlExpression constant when IsConstant(constant):
++                case SqlExpression constant when IsConstant(constant) && constant is not SqlConstantExpression:
+                     return Cast(constant, typeof(float), _real);
  
+                 default:

@@ -1730,6 +1730,22 @@
     ]
   },
   {
+    "id": "E99-float-statement-computes-as-dotnet",
+    "source": "docs/efcore.md#float64range-and-the-custom-float8range-type",
+    "quote": "The rest of such a query computes `float` as .NET does too, so `x.V == x.Small + 0.1f` beside `x.Ratio.Contains(x.V)` finds the rows memory finds, and a `Sum` of `float` values adds in `double` and rounds once.",
+    "claim": "Beside a float range question, every other comparison answers as memory: 29 conditions on a value, a stored float, a stored double and constants, over nine row sources (limited, Distinct, Concat in both orders, Union, GroupBy key, array element, join, stored column), with the question in the filter or only returned; joins, correlated subqueries, Intersect, Except, GroupBy and the values themselves; Concat arms that mix real and double precision. Sum over a column, a product, a nullable column, no rows, a condition, Distinct, a constant and a subquery equals Enumerable.Sum and is real on the server. ExecuteUpdate stores memory's float, double, text and range, and a decimal at fifteen digits; ExecuteDelete removes memory's rows. A comparison with an indexed real or double precision column keeps its index. A statement without a question has no typed constant.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Contains",
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "FloatStatementParityTests",
+      "FloatStatementSqlTests",
+      "FiniteFloatOperandParityTests"
+    ]
+  },
+  {
     "id": "E99-float-stored-value-from-any-mapped-source-answers",
     "source": "docs/efcore.md#keep-nan-and-infinity-out-of-a-float-column",
     "quote": "A value read from a table answers this way as a column, as an element of an array column, as in `r.Limits.Any(v => r.Score.Contains(v))` or `r.Score.Contains(r.Limits[0])`, and as a property that only one type of a TPC hierarchy has. A slice of an array column, as in `r.Limits.Skip(1)`, and a value that a subquery picks are checked like a value the query computes. The columns of an entity that you map to a table-valued function with `HasDbFunction` are taken for stored values, so a function that computes a `NaN` answers in PostgreSQL's order too.",
