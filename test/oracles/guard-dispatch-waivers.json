@@ -1,5 +1,26 @@
 [
   {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs",
+    "member": "FloatArithmetic.InReal.VisitExtension",
+    "arm": "case SqlExpression value when !_inOperand && FiniteFloatSql.IsDecided(value): _inOperand = true; var operand = base.VisitExtension(node); _inOperand = false; return operand;",
+    "verdict": "descends",
+    "reason": "Walks the operand of a float question with its own rule for constants below a conversion (#927). It refuses nothing: ColumnDecider tests the operand in the next step."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs",
+    "member": "FloatArithmetic.InReal.VisitExtension",
+    "arm": "case SqlExpression constant when IsConstant(constant): return Cast(constant, typeof(float), _real);",
+    "verdict": "complete",
+    "reason": "Types a float constant real (#1016). No value is let through: a constant that is not finite was refused when it was written as one."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs",
+    "member": "FloatArithmetic.InReal.VisitExtension",
+    "arm": "default: return base.VisitExtension(node);",
+    "verdict": "descends",
+    "reason": "Any other node is walked and stays as EF Core wrote it, which is what a statement without a float question gets (#1016)."
+  },
+  {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DeleteStatement.cs",
     "member": "DeleteStatement.Open",
     "arm": "expression is PgDeleteExpression delete ? … : expression",
@@ -264,13 +285,6 @@
     "arm": "no default: switch (Holds(operand.TypeMapping))",
     "verdict": "fails-closed",
     "reason": "Every member of Kind has its own arm: Kind.Text is cast to the family's type and Kind.Number typed as the family computes it (#884, #927), both then tested; Kind.Other throws naming the store type."
-  },
-  {
-    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs",
-    "member": "FiniteFloatSql.RealConstants.VisitExtension",
-    "arm": "_ when IsFloat(node) => new SqlUnaryExpression(ExpressionType.Convert, (SqlExpression)node, typeof(float), float4)",
-    "verdict": "complete",
-    "reason": "Not a decision about whether a value is tested: it types a float constant, or a float parameter EF Core inlines, as real inside an operand Tested has already sorted as a number (#894, #927), and Tested raises on the whole operand afterwards. The other arms keep what is below a conversion to a type that is not a float, and descend."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs",

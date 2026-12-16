@@ -1,0 +1,18 @@
+Seed: a float computed in real is converted to decimal as PostgreSQL converts real, at six digits, where double precision had kept fifteen, so ExecuteUpdate stores another decimal than before
+Oracles: FloatStatementParityTests
+Fails: AStatementThatWritesBesideAFloatQuestion_StoresWhatMemoryComputes (a computed decimal)
+History: never shipped; #1016
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
+index 9ed76d3c..a2d5ba5b 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
+@@ -80,7 +80,7 @@ internal static class FloatArithmetic
+ 
+                 case SqlUnaryExpression { OperatorType: ExpressionType.Convert, Operand: var value } conversion
+                     when Underlying(node.Type) == typeof(decimal) && IsHeldAsFloat(value):
+-                    return conversion.Update(Cast((SqlExpression)Visit(value), typeof(double), _double));
++                    return conversion.Update((SqlExpression)Visit(value));
+ 
+                 case SqlFunctionExpression { Name: "sum", Arguments: [var summed] } sum when IsHeldAsFloat(summed is DistinctExpression { Operand: var distinct } ? distinct : summed):
+                     var visited = (SqlFunctionExpression)base.VisitExtension(sum);

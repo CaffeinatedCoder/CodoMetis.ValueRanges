@@ -3,10 +3,10 @@ Oracles: SqlGuardGridTests
 Fails: EveryFilterCell_AnswersAsMemoryDoes_OrRefuses: FiniteFloatSql.Columns | Score.Contains(v) | v = a captured list | [Numbers] | rows [3] | over no column | ExecuteDelete over the table | expected rows [1,3] (memory)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-index fc40ed35..0920d5ba 100644
+index 269087c1..4f84c0c9 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-@@ -239,7 +239,7 @@ internal static class FiniteFloatSql
+@@ -223,7 +223,7 @@ internal static class FiniteFloatSql
  
          return sql.Case(
              [new CaseWhenClause(NotFinite(operand, plain, sql), Raise(FiniteFloat.OperandsAre(plain.ClrType), operand, plain, sql, typeMappingSource))],
@@ -14,4 +14,4 @@ index fc40ed35..0920d5ba 100644
 +            sql.Subtract(operand, operand));
      }
  
-     /// <summary>
+     private enum Kind { Number, Text, Other }
