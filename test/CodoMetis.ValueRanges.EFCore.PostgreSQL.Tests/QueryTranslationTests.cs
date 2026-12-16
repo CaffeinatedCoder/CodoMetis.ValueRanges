@@ -483,6 +483,27 @@ public sealed class QueryTranslationTests
     // -------------------------------------------------------------------------
 
     [TestMethod]
+    public void FinalGroupBy_OnABound_ReadsTheBoundItself()
+    {
+        // The key is declared as nullable to be read (#1032): the SQL says nothing of it, and EF Core 10 would write a conversion
+        // as a CAST to the mapping it inferred for the key (#1047).
+        var sql = Sql(db => db.Bookings.GroupBy(b => b.Period.UpperBound(), b => b.Id));
+
+        StringAssert.Contains(sql, " END AS \"Key\"");
+        Assert.DoesNotContain("END::", sql);
+        Assert.DoesNotContain("CAST(CASE", sql);
+    }
+
+    [TestMethod]
+    public void FinalGroupBy_OnAPlainColumn_IsLeftAsItIs()
+    {
+        var sql = Sql(db => db.Bookings.GroupBy(b => (DateOnly?)b.Day, b => b.Period));
+
+        Assert.DoesNotContain("\"Key\"", sql);
+        StringAssert.Contains(sql, "ORDER BY b.\"Day\"");
+    }
+
+    [TestMethod]
     public void RangeAgg_TranslatesToRangeAggAggregate()
     {
         var sql = Sql(db => db.Bookings

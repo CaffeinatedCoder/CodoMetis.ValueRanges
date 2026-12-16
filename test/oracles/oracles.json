@@ -99,7 +99,7 @@
     "class": "TranslatorDispatchSweepTests",
     "project": "CodoMetis.ValueRanges.Conventions.Tests",
     "kind": "silent-default",
-    "against": "each operand's declared type, for every public query member (QueryMembers) over every discovered range and value set type, handed to the translator providers of a real context: a translation maps each operand as that type and answers the member's own type"
+    "against": "each operand's declared type, for every public query member (QueryMembers) over every discovered range and value set type, handed to the translator providers of a real context: a translation maps each operand as that type and answers the member's own type, without Nullable<T> on any node"
   },
   {
     "class": "ValueSetNullContractTests",
@@ -571,6 +571,30 @@
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
     "kind": "differential",
     "against": "the row read back, with Npgsql's infinity conversions on (#1005): an ExecuteUpdate that copies one JSON property holding a DateRange or a range set that a value converter stores as text of its own runs, stores the source's text byte for byte and loads, as in 10.7.0; a plain DateRange past the last day copied the same way is refused",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
+    "class": "ScalarEqualityParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "memory over the rows as loaded, for every bound and Clamp of every discovered range and range set type, the Length of Int32Range and Int64Range, the Count of every range set type and of every value set type, as a Join, GroupJoin, LeftJoin, RightJoin and composite key on either side, through a derived table, in every form of Equals, as the item of a Contains, and as the key of a final GroupBy, alone, composite, after Distinct or a join and beside itself as the element, boxed, in an object an earlier projection made, and with a result selector that compares the key, with rows that match, rows that do not and rows without the value (#1032)",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
+    "class": "FinalGroupingKeyTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests",
+    "kind": "claim",
+    "against": "the SQL of the key of a GroupBy that ends the query, beside a column of another type (numeric(10,2), date, timestamp(0)): no CAST and nothing of the placeholder; and which keys the interceptor marks: one that reads a value of this library, not one that reads none, one without a scalar mapping or a plain column (#1047)"
+  },
+  {
+    "class": "FinalGroupingKeyMixedTypeTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "memory over the rows as loaded, for the groups of a GroupBy that ends the query keyed on a bound beside a column of another type (numeric(10,2), date, timestamp(0)), with values that a narrower type rounds or merges: alone, in a composite key, boxed, after Distinct and in a CASE (#1047)",
     "needs": [
       "docker"
     ]

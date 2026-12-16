@@ -1790,3 +1790,79 @@ A property of your own, typed `NpgsqlRange<double>`, `NpgsqlRange<float>` or `Np
 the store type you chose.
 An `NpgsqlRange<double>[]` property of your own maps to `float8multirange` even when you mapped the single range to a type name
 of your own: Npgsql cannot map the array of a range you defined.
+
+### Check `Equals` on a bound in queries
+
+Check EF Core queries that call `Equals`, not `==`, on `LowerBound()` or `UpperBound()` of a range or a
+`RangeSet`, and queries that join on a bound. 10.7.0 took the bound and the value beside it for two
+types, and wrote the comparison as `FALSE`:
+
+| Query | Memory | 10.7.0 | 10.8.0 |
+|---|---|---|---|
+| `Where(r => r.Ints.LowerBound()!.Value.Equals(r.Number))` | matching rows | no rows | matching rows |
+| `rows.Join(rows, a => a.Ints.LowerBound()!.Value, b => b.Number, …)` | matching pairs | throws `InvalidOperationException` | matching pairs |
+
+It affected both bounds of `DecimalRange`, `Float64Range`, `Float32Range`, `TimeRange`, `DateTimeRange`,
+`DateTimeOffsetRange`, `LocalDateTimeRange` and `InstantRange`, and the lower bound of `Int32Range`,
+`Int64Range`, `LocalDateRange` and `YearMonthRange`. `==` was right, so a query that uses it
+does not change.
+
+Three more results change with it:
+
+- **A `GroupBy` that ends the query.** `GroupBy(r => r.Ints.Length).ToListAsync()` threw
+  `InvalidOperationException` in 10.7.0 as soon as one row had no value, such as `Length` of a range without an end. It
+  threw the same for `Clamp`, for `LowerBound()` of a `DateRange`, and for `UpperBound()` of an
+  `Int32Range`, a `DateRange` and a `LocalDateRange`. Now those rows form a group with the key `null`,
+  as in memory.
+- **`Average` over the lower bound of an `Int32Range` or `Int64Range`.** 10.7.0 cut the result to a
+  whole number: `2` where the bounds are 2, 5, 3, 1 and 3 and the average is `2.8`. Now it is `2.8`.
+  `Sum` was right.
+- **`ToString()` on a bound, in a final `Select`.** PostgreSQL writes the text now, as it does for a plain
+  column, where 10.7.0 wrote it in .NET with the current culture. This holds with and without `.Value`, in a
+  concatenation (`"v=" + r.X.LowerBound().ToString()`), in string interpolation that calls `ToString()`
+  (`$"v={r.X.LowerBound().ToString()}"`), in a member of an anonymous type, in a nested list and as the
+  element of a `GroupBy`. It applies to both bounds of `DecimalRange`, `Float64Range`, `Float32Range`,
+  `DateTimeRange` and `DateTimeOffsetRange`, to the lower bound of `Int32Range` and `Int64Range`, and to
+  those bounds of a `RangeSet`:
+
+| `Select(r => r.X.LowerBound().ToString())`, under `de-DE` | 10.7.0 | 10.8.0 |
+|---|---|---|
+| a `Float32Range` bound of 2.5 | `2,5` | `2.5` |
+| a `DateTimeRange` bound of 2026-01-02 09:30 | `02.01.2026 09:30:00` | `2026-01-02 09:30:00` |
+| a `DateTimeRange` bound of `DateTime.MinValue` | `01.01.0001 00:00:00` | `-infinity` |
+| a `DateTimeOffsetRange` bound of 2026-07-02 09:30 UTC | `02.07.2026 09:30:00 +00:00` | `2026-07-02 09:30:00+00` |
+
+A `DateTimeOffsetRange` bound is written in the session's time zone: `2026-07-02 11:30:00+02` where
+the connection says `Timezone=Europe/Berlin`. To keep the .NET text, select the bound and call `ToString` on
+the loaded value.
+
+The SQL of two more queries changes a little. `Average` over an `int` or `long` bound reads
+`avg(lower(x)::double precision)`, and `Sum` over an `int` bound ends in `::int`.
+
+## Changes in 10.8.0
+
+### Move to EF Core 10.0.2 or later
+
+This applies only if your project pins `Microsoft.EntityFrameworkCore` or
+`Microsoft.EntityFrameworkCore.Relational` to 10.0.0 or 10.0.1, directly or through central package
+management. 10.8.0 of `CodoMetis.ValueRanges.EFCore.PostgreSQL` depends on
+`Microsoft.EntityFrameworkCore.Relational` 10.0.2 or later. On EF Core 10.0.0 and 10.0.1, a
+`DefaultIfEmpty` over a bound would give `0` where memory gives `null`
+([dotnet/efcore#37178](https://github.com/dotnet/efcore/issues/37178), fixed in 10.0.2). Npgsql's EF Core
+provider stays at 10.0.0 or later.
+
+Restored against the packed 10.8.0 packages, with the project on `net10.0`:
+
+| The project references | Restore |
+|---|---|
+| no EF Core package | works, EF Core 10.0.2 |
+| `Microsoft.EntityFrameworkCore` 10.0.0 | fails with `NU1605`, a downgrade of `Microsoft.EntityFrameworkCore` from 10.0.2 to 10.0.0 |
+| `Microsoft.EntityFrameworkCore` 10.0.1 | fails with `NU1605`, from 10.0.2 to 10.0.1 |
+| `Microsoft.EntityFrameworkCore.Relational` 10.0.0 | fails with `NU1605`, a downgrade of `Microsoft.EntityFrameworkCore.Relational` from 10.0.2 to 10.0.0 |
+| `Microsoft.EntityFrameworkCore` 10.0.14 | works; `Microsoft.EntityFrameworkCore.Relational` stays at 10.0.2 unless you reference it too |
+| `Microsoft.EntityFrameworkCore` 10.0.0 in `Directory.Packages.props` | fails with `NU1605`, as the direct reference does |
+
+To move, raise the pin to any later 10.0 patch, and the other EF Core packages you reference with it
+(`Microsoft.EntityFrameworkCore.Design`, `Microsoft.EntityFrameworkCore.Relational`, the SQL Server or
+SQLite provider if you have one). Nothing in your code changes. The satellite package
+`CodoMetis.ValueRanges.EFCore.PostgreSQL.NodaTime` takes the requirement through the package above.

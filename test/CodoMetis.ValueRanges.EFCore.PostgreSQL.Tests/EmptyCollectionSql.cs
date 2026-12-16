@@ -9,9 +9,9 @@ namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The plugin's <c>src/</c> projects compile against the 10.0.0 floor, and so does this project unless
-/// the host is floated to a newer patch (the one-off and CI legs of #297). EF Core 10.0.0 and 10.0.1
-/// hand the plugin the empty <c>VALUES</c>, which it replaces with one row of typed <c>NULL</c>s under
+/// The plugin's <c>src/</c> projects compile against the 10.0.2 floor, and so does this project unless
+/// the host is floated to a newer patch (the one-off and CI legs of #297). EF Core 10.0.0 and 10.0.1,
+/// which the packages no longer restore with (10.8.0), hand the plugin the empty <c>VALUES</c>, which it replaces with one row of typed <c>NULL</c>s under
 /// <c>WHERE FALSE</c> (#137). EF Core 10.0.2 and later replace it themselves with a table-less
 /// <c>SELECT NULL AS "Value" WHERE FALSE</c> (dotnet/efcore#37216), and the plugin casts the bare
 /// <c>NULL</c> to the column's store type, since PostgreSQL types it as <c>text</c> otherwise and

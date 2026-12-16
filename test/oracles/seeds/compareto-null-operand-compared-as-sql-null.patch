@@ -4,22 +4,22 @@ Fails: every CompareTo comparison with a null operand that memory answers true (
 History: found by the pre-tag analysis (#179), fixed before 10.0.0 shipped (#220)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesQueryExpressionInterceptor.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesQueryExpressionInterceptor.cs
-index 166bad4..3f5c8a1 100644
+index da2c20a0..8c7a5d06 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesQueryExpressionInterceptor.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesQueryExpressionInterceptor.cs
-@@ -53,11 +53,10 @@ public sealed class ValueRangesQueryExpressionInterceptor : IQueryExpressionInte
+@@ -56,11 +56,10 @@ public sealed class ValueRangesQueryExpressionInterceptor : IQueryExpressionInte
      public Expression QueryCompilationStarting(Expression queryExpression, QueryExpressionEventData eventData)
-         => CollectionParameterExpander.Expand(
+         => CollectionParameterExpander.Expand(FinalGroupingKey.Rewrite(
              RangeVariantConstantRetyper.Instance.Visit(
 -                NullOperandCompareToRewriter.Instance.Visit(
 -                    RangeComparerRewriter.Instance.Visit(
 -                        RangeSetConversionRewriter.Instance.Visit(
 -                            RangeSetContainsRewriter.Instance.Visit(
--                                RangeSetOperatorRewriter.Instance.Visit(SpanFromRewriter.Instance.Visit(queryExpression))))))),
+-                                RangeSetOperatorRewriter.Instance.Visit(SpanFromRewriter.Instance.Visit(queryExpression))))))), eventData.Context),
 +                RangeComparerRewriter.Instance.Visit(
 +                    RangeSetConversionRewriter.Instance.Visit(
 +                        RangeSetContainsRewriter.Instance.Visit(
-+                            RangeSetOperatorRewriter.Instance.Visit(SpanFromRewriter.Instance.Visit(queryExpression)))))),
++                            RangeSetOperatorRewriter.Instance.Visit(SpanFromRewriter.Instance.Visit(queryExpression)))))), eventData.Context),
              DefaultCollectionMode(eventData.Context));
  
      private static ParameterTranslationMode DefaultCollectionMode(DbContext? context)
