@@ -14,6 +14,7 @@ using Microsoft.EntityFrameworkCore.Design.Internal;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Scaffolding;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
@@ -33,7 +34,16 @@ public sealed class CompiledJsonRow<TValue>
 public sealed class CompiledJsonDoc<TValue>
 {
     public TValue Value { get; set; } = default!;
+
+    /// <summary>The same value as a type of the consumer's own, behind a value converter (#892).</summary>
+    public CompiledHeld<TValue> Held { get; set; } = null!;
 }
+
+/// <summary>A type of the consumer's own over a value of the library.</summary>
+public sealed record CompiledHeld<TValue>(TValue Inner);
+
+/// <summary>Stores a <see cref="CompiledHeld{TValue}"/> as the value it holds. A class, which a compiled model names.</summary>
+public sealed class CompiledHeldConverter<TValue>() : ValueConverter<CompiledHeld<TValue>, TValue>(held => held.Inner, value => new CompiledHeld<TValue>(value));
 
 /// <summary>
 /// Every discovered range, multirange and value set type inside a jsonb document, one table each. With
@@ -62,7 +72,11 @@ public sealed class CompiledJsonContext(string connectionString, IModel? model =
             var row = modelBuilder.Entity(typeof(CompiledJsonRow<>).MakeGenericType(value));
             row.ToTable($"compiled_{FuzzTypes.Name(value)}");
             row.Property(nameof(CompiledJsonRow<int>.Id)).ValueGeneratedNever();
-            row.ComplexProperty(typeof(CompiledJsonDoc<>).MakeGenericType(value), nameof(CompiledJsonRow<int>.Doc), doc => doc.ToJson());
+            row.ComplexProperty(typeof(CompiledJsonDoc<>).MakeGenericType(value), nameof(CompiledJsonRow<int>.Doc), doc =>
+            {
+                doc.ToJson();
+                doc.Property(nameof(CompiledJsonDoc<int>.Held)).HasConversion(typeof(CompiledHeldConverter<>).MakeGenericType(value));
+            });
         }
 
         modelBuilder.HasPostgresRange("timerange", "time");
@@ -181,8 +195,8 @@ public sealed class CompiledModelJsonTests
 
             for (var i = 0; i < values.Count; i++)
             {
-                runtime.Add(new CompiledJsonRow<TValue> { Id = i, Doc = new() { Value = values[i] } });
-                compiled.Add(new CompiledJsonRow<TValue> { Id = 1000 + i, Doc = new() { Value = values[i] } });
+                runtime.Add(new CompiledJsonRow<TValue> { Id = i, Doc = new() { Value = values[i], Held = new(values[i]) } });
+                compiled.Add(new CompiledJsonRow<TValue> { Id = 1000 + i, Doc = new() { Value = values[i], Held = new(values[i]) } });
             }
 
             try
@@ -232,7 +246,9 @@ public sealed class CompiledModelJsonTests
     {
         await using var context = new CompiledJsonContext(connectionString, model);
         var row = await context.Set<CompiledJsonRow<TValue>>().AsNoTracking().SingleAsync(r => r.Id == id);
-        return row.Doc.Value;
+        return Equals(row.Doc.Held.Inner, row.Doc.Value)
+                   ? row.Doc.Value
+                   : throw new InvalidOperationException($"behind a converter the value loads as {row.Doc.Held.Inner}, not as {row.Doc.Value}");
     }
 
     private static async Task<string?> DocumentText(NpgsqlConnection connection, string table, int id)

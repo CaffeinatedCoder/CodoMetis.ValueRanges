@@ -153,6 +153,10 @@ internal sealed class ValueSetTypeMapping<TSet, TElement, TPrimitive> : Relation
                ? TSet.Parse(text, CultureInfo.InvariantCulture)
                : TSet.From([.. _parseStoreText(text).Select(_fromStoreText)]);
 
+    /// <inheritdoc />
+    public JsonValueReaderWriter ProviderDocument(JsonValueReaderWriter<TSet> literal)
+        => new ProviderLiteralJsonValueReaderWriter<TSet, TPrimitive[]>(literal, (ValueConverter<TSet, TPrimitive[]>)Converter!);
+
     private static TSet FromProvider(TPrimitive[] array, Func<TPrimitive, TElement> fromPrimitive)
     {
         var elements = new TElement[array.Length];

@@ -22,6 +22,13 @@ internal static partial class UnloadableDateRangeGrid
 
     private static readonly Type[] Carried = [.. Held.SelectMany(type => new[] { type, type.MakeArrayType(), typeof(List<>).MakeGenericType(type) })];
 
+    /// <summary>
+    /// Whether EF Core maps a type converted to <paramref name="type"/> inside a JSON document: not one converted to an array or a
+    /// list, which it refuses when it builds the model, so there is nothing to write.
+    /// </summary>
+    private static bool ConvertsInADocument(Type type)
+        => !type.IsArray && !type.IsGenericType;
+
     private static string TableOf(Type type) => $"unloadable_{(type.IsArray ? type.GetElementType()!.Name + "_array" : type.IsGenericType ? type.GetGenericArguments()[0].Name + "_list" : type.Name)}".ToLowerInvariant();
 
     private static MethodInfo Generic(string name, Type type)
@@ -54,7 +61,7 @@ internal static partial class UnloadableDateRangeGrid
               DROP TABLE IF EXISTS {{TableOf(typeof(T))}};
               CREATE TABLE {{TableOf(typeof(T))}} ("Id" integer PRIMARY KEY, "Convention" {{storeType}} NOT NULL, "Configured" {{storeType}} NOT NULL, "Converted" {{storeType}} NOT NULL, "Doc" jsonb NOT NULL);
               INSERT INTO {{TableOf(typeof(T))}}
-              SELECT i, v, v, v, jsonb_build_object('Convention', to_jsonb(v), 'Renamed', to_jsonb(v)) FROM (SELECT '{{(storeType == "daterange" ? "empty" : "{{}}")}}'::{{storeType}} AS v) AS e, generate_series(1, 2) AS i;
+              SELECT i, v, v, v, jsonb_build_object('Convention', to_jsonb(v), 'Renamed', to_jsonb(v), 'Converted', to_jsonb(v)) FROM (SELECT '{{(storeType == "daterange" ? "empty" : "{{}}")}}'::{{storeType}} AS v) AS e, generate_series(1, 2) AS i;
               """);
 #pragma warning restore EF1002
 
@@ -64,9 +71,13 @@ internal static partial class UnloadableDateRangeGrid
 
         await grid.Serialized($"{name}, by convention", r => r.Doc.Convention, r => r.Convention, "Convention", "Convention", storeType);
         await grid.Serialized($"{name}, Property", r => r.Doc.Configured, r => r.Configured, "Renamed", "Configured", storeType);
+        if (ConvertsInADocument(typeof(T)))
+            await grid.Serialized($"{name}, a converter", r => r.Doc.Converted, r => r.Converted, "Converted", "Converted", storeType);
 
         await grid.Copied($"{name}, by convention", r => r.Doc.Convention, "Convention", storeType);
         await grid.Copied($"{name}, Property", r => r.Doc.Configured, "Renamed", storeType);
+        if (ConvertsInADocument(typeof(T)))
+            await grid.Copied($"{name}, a converter", r => r.Doc.Converted, "Converted", storeType);
 
         var values = ValuesOf<T>();
         await grid.Passed($"{name}, by convention", r => r.Convention, (r, v) => r.Convention = v, "Convention", values);
@@ -128,6 +139,8 @@ internal static partial class UnloadableDateRangeGrid
             {
                 doc.ToJson();
                 doc.Property(d => d.Configured).HasJsonPropertyName("Renamed");
+                if (ConvertsInADocument(typeof(T))) doc.Property(d => d.Converted).HasConversion(v => v.Value, v => new Own<T>(v));
+                else doc.Ignore(d => d.Converted);
             });
         });
 
@@ -158,5 +171,6 @@ internal static partial class UnloadableDateRangeGrid
     {
         public T Convention { get; set; } = null!;
         public T Configured { get; set; } = null!;
+        public Own<T> Converted { get; set; } = null!;
     }
 }
