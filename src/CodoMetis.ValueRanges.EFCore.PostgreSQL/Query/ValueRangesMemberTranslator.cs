@@ -69,28 +69,28 @@ internal sealed class ValueRangesMemberTranslator(
             nullable: true,
             argumentsPropagateNullability: [true],
             typeof(bool));
-        var zero = sqlExpressionFactory.Constant(0L, typeof(long?), bigint);
+        var zero = sqlExpressionFactory.Constant(0L, typeof(long), bigint);
 
         if (!overInt64)
         {
             // CASE WHEN isempty(x) THEN 0 ELSE upper(x)::bigint - lower(x)::bigint END
             return sqlExpressionFactory.Case(
                 [new CaseWhenClause(isEmpty, zero)],
-                sqlExpressionFactory.Subtract(Bound("upper", range, typeof(long?), bigint), Bound("lower", range, typeof(long?), bigint), bigint));
+                sqlExpressionFactory.Subtract(Bound("upper", range, typeof(long), bigint), Bound("lower", range, typeof(long), bigint), bigint));
         }
 
         // CASE WHEN isempty(x) THEN 0
         //      WHEN upper(x)::numeric - lower(x)::numeric <= 9223372036854775807 THEN (upper(x)::numeric - lower(x)::numeric)::bigint
         // END
         var numeric = typeMappingSource.FindMapping(typeof(decimal))!;
-        var count   = sqlExpressionFactory.Subtract(Bound("upper", range, typeof(decimal?), numeric), Bound("lower", range, typeof(decimal?), numeric), numeric);
+        var count   = sqlExpressionFactory.Subtract(Bound("upper", range, typeof(decimal), numeric), Bound("lower", range, typeof(decimal), numeric), numeric);
 
         return sqlExpressionFactory.Case(
             [
                 new CaseWhenClause(isEmpty, zero),
                 new CaseWhenClause(
                     sqlExpressionFactory.LessThanOrEqual(count, sqlExpressionFactory.Constant((decimal)long.MaxValue, numeric)),
-                    sqlExpressionFactory.Convert(count, typeof(long?), bigint))
+                    sqlExpressionFactory.Convert(count, typeof(long), bigint))
             ],
             elseResult: null);
 
@@ -103,7 +103,7 @@ internal sealed class ValueRangesMemberTranslator(
                     [argument],
                     nullable: true,
                     argumentsPropagateNullability: [false],
-                    typeof(Nullable<>).MakeGenericType(definition.ElementClrType),
+                    definition.ElementClrType,
                     typeMappingSource.FindMapping(definition.ElementClrType)),
                 type,
                 mapping);
@@ -130,7 +130,7 @@ internal sealed class ValueRangesMemberTranslator(
         var integer    = typeMappingSource.FindMapping(typeof(int))!;
 
         return sqlExpressionFactory.Case(
-            [new CaseWhenClause(sqlExpressionFactory.IsNull(multirange), sqlExpressionFactory.Constant(null, typeof(int?), integer))],
+            [new CaseWhenClause(sqlExpressionFactory.IsNull(multirange), sqlExpressionFactory.Constant(null, typeof(int), integer))],
             sqlExpressionFactory.Function(
                 MultirangeCount.Placeholder,
                 [multirange],

@@ -10,8 +10,8 @@ index 56d00b9..ff6a852 100644
              nullable: true,
              argumentsPropagateNullability: [true],
              typeof(bool));
--        var zero = sqlExpressionFactory.Constant(0L, typeof(long?), bigint);
-+        var zero = sqlExpressionFactory.Constant(null, typeof(long?), bigint);
+-        var zero = sqlExpressionFactory.Constant(0L, typeof(long), bigint);
++        var zero = sqlExpressionFactory.Constant(null, typeof(long), bigint);
  
          if (!overInt64)
          {

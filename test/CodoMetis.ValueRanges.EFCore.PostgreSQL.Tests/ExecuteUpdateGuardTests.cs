@@ -103,7 +103,7 @@ public sealed class UpdateTestContext(int? postgresMajor = null, params IInterce
 /// every 10.x patch writes <c>jsonb_set</c>; Npgsql EF 10.0.3 wraps a value that may be null in
 /// <c>COALESCE(…, 'null'::jsonb)</c>. With PostgreSQL 16 configured (<c>16</c>), Npgsql EF 10.0.3 writes
 /// <c>jsonb_set_lax</c> (npgsql/efcore.pg#3855) — but 10.0.0–10.0.2 still write <c>jsonb_set</c>, so on
-/// the 10.0.0 floor this repository pins, the second leg repeats the first. It exercises
+/// the 10.0.2 floor this repository pins, the second leg repeats the first. It exercises
 /// <c>jsonb_set_lax</c> only where the test host resolves Npgsql EF 10.0.3 or later.
 /// </para>
 /// </remarks>

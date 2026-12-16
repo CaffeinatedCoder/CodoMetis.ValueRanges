@@ -11,7 +11,7 @@ index a055e5b..509d950 100644
          var integer    = typeMappingSource.FindMapping(typeof(int))!;
  
 -        return sqlExpressionFactory.Case(
--            [new CaseWhenClause(sqlExpressionFactory.IsNull(multirange), sqlExpressionFactory.Constant(null, typeof(int?), integer))],
+-            [new CaseWhenClause(sqlExpressionFactory.IsNull(multirange), sqlExpressionFactory.Constant(null, typeof(int), integer))],
 -            sqlExpressionFactory.Function(
 +        return sqlExpressionFactory.Function(
                  MultirangeCount.Placeholder,
