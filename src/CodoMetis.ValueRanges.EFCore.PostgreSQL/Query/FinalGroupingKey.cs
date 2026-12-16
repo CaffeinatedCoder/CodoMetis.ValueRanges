@@ -69,6 +69,7 @@ internal static class FinalGroupingKey
     private sealed class Wrapper(LibraryKey library, DbContext context)
     {
         private readonly IRelationalTypeMappingSource _mappings = context.GetService<IRelationalTypeMappingSource>();
+        private          int                          _depth;
 
         public Expression Wrap(Expression key)
         {
@@ -83,6 +84,16 @@ internal static class FinalGroupingKey
                         composite.Bindings.Select(b => b is MemberAssignment member ? member.Update(Wrap(member.Expression)) : b));
             }
 
+            if (library.Rebuild(key) is { } rebuilt)
+            {
+                // A row made of the row before it: r.Next.Next has no end.
+                if (_depth == 8) return key;
+                _depth++;
+                var wrapped = Wrap(rebuilt);
+                _depth--;
+                return Marked(wrapped) ? wrapped : key;
+            }
+
             if (key.Type == typeof(object)) return library.Reads(key) ? Expression.Call(BoxedKeyMethod, key) : key;
 
             // A nullable struct is no scalar where it is mapped as a complex type.
@@ -92,6 +103,15 @@ internal static class FinalGroupingKey
                        ? Expression.Call(KeyMethod.MakeGenericMethod(type), key)
                        : key;
         }
+
+        private static bool Marked(Expression key)
+            => key switch
+               {
+                   NewExpression composite        => composite.Arguments.Any(Marked),
+                   MemberInitExpression composite => composite.Bindings.Any(b => b is MemberAssignment member && Marked(member.Expression)),
+                   MethodCallExpression call      => call.Method.DeclaringType == typeof(FinalGroupingKey),
+                   _                              => false
+               };
     }
 
     /// <summary>Whether a grouping key reads a range, a range set or a value set, itself or through an earlier projection.</summary>
@@ -105,6 +125,7 @@ internal static class FinalGroupingKey
     {
         private readonly IModel                                               _model;
         private readonly Dictionary<(Type Type, string Name), List<Expression>> _projected = [];
+        private readonly Dictionary<Type, List<Expression>>                     _made = [];
         private readonly bool                                                 _inSource;
         private readonly HashSet<(Type, string)>                              _followed = [];
         private          bool                                                 _found;
@@ -112,9 +133,65 @@ internal static class FinalGroupingKey
         public LibraryKey(Expression source, IModel model)
         {
             _model = model;
-            var projections = new Projections(_projected);
+            var projections = new Projections(_projected, _made);
             projections.Visit(source);
             _inSource = projections.ReadsLibraryValue;
+        }
+
+        /// <summary>
+        /// <paramref name="key"/>, an object an earlier projection made, made again of its members, as EF Core reads it:
+        /// <c>x.k</c> as <c>new { x.k.L, x.k.Plain }</c>. <see langword="null"/> for any other key, and for an object whose
+        /// members are not named or that projections make with different ones.
+        /// </summary>
+        public Expression? Rebuild(Expression key)
+        {
+            if (key is NewExpression or MemberInitExpression) return null;
+
+            List<Expression> made = [];
+            if (!Made(key, made, []) || made.Count == 0) return null;
+
+            switch (made[0])
+            {
+                case NewExpression { Members: { } members, Constructor: { } constructor }:
+                    return Expression.New(constructor, members.Select(Member), members);
+
+                case MemberInitExpression initializer when Assigned(initializer) is { } names
+                                                        && made.All(m => Assigned(m)?.SetEquals(names) == true):
+                    return Expression.MemberInit(
+                        initializer.NewExpression, initializer.Bindings.Select(b => Expression.Bind(b.Member, Member(b.Member))));
+
+                default: return null;
+            }
+
+            Expression Member(MemberInfo member)
+                => member is MethodInfo getter ? Expression.Property(key, getter) : Expression.MakeMemberAccess(key, member);
+
+            static HashSet<MemberInfo>? Assigned(Expression made)
+                => made is MemberInitExpression { NewExpression.Arguments.Count: 0, Bindings: var bindings } && bindings.All(b => b is MemberAssignment)
+                       ? [.. bindings.Select(b => b.Member)]
+                       : null;
+        }
+
+        /// <summary>The expressions that make <paramref name="value"/>, or <see langword="false"/> where the tree does not name one.</summary>
+        private bool Made(Expression value, List<Expression> made, HashSet<(Type, string)> followed)
+        {
+            switch (value)
+            {
+                case NewExpression or MemberInitExpression:
+                    made.Add(value);
+                    return true;
+
+                case MemberExpression { Member: var member } when _projected.TryGetValue((member.DeclaringType!, member.Name), out var values):
+                    return !followed.Add((member.DeclaringType!, member.Name)) || values.All(v => Made(v, made, followed));
+
+                // A row, or the key of an earlier group.
+                case ParameterExpression or MemberExpression { Expression: ParameterExpression, Member.Name: nameof(IGrouping<,>.Key) }
+                    when _made.TryGetValue(value.Type, out var objects):
+                    made.AddRange(objects);
+                    return true;
+
+                default: return false;
+            }
         }
 
         public bool Reads(Expression key)
@@ -157,7 +234,8 @@ internal static class FinalGroupingKey
             => node is not null && (RangeTypeRegistry.TryGetByClrType(node.Type, out _, out _) || SetTypeRegistry.TryGetByClrType(node.Type, out _));
 
         /// <summary>What the projections of a source give each member of the types they make.</summary>
-        private sealed class Projections(Dictionary<(Type Type, string Name), List<Expression>> members) : ExpressionVisitor
+        private sealed class Projections(
+            Dictionary<(Type Type, string Name), List<Expression>> members, Dictionary<Type, List<Expression>> made) : ExpressionVisitor
         {
             public bool ReadsLibraryValue { get; private set; }
 
@@ -169,8 +247,23 @@ internal static class FinalGroupingKey
 
             protected override Expression VisitNew(NewExpression node)
             {
+                Made(node);
                 for (var i = 0; i < node.Members?.Count; i++) Add(node.Members[i], node.Arguments[i]);
                 return base.VisitNew(node);
+            }
+
+            protected override Expression VisitMemberInit(MemberInitExpression node)
+            {
+                Made(node);
+                foreach (var binding in node.Bindings) VisitMemberBinding(binding);
+                Visit(node.NewExpression.Arguments);
+                return node;
+            }
+
+            private void Made(Expression node)
+            {
+                if (!made.TryGetValue(node.Type, out var nodes)) made[node.Type] = nodes = [];
+                nodes.Add(node);
             }
 
             protected override MemberAssignment VisitMemberAssignment(MemberAssignment node)
