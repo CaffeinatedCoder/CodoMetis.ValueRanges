@@ -1,5 +1,5 @@
 Seed: a part packs a node the NodaTime plugin has not finished, InZone(zone), which can be neither visited nor written
-Oracles: DatePartExtremeParityTests, TemporalMemberParityTests
+Oracles: TemporalMemberParityTests
 Fails: InZone(zone) of an InstantRange bound and InZoneLeniently(zone) of a LocalDateTimeRange bound, and a member read from them (InvalidOperationException: VisitChildren must be overridden)
 History: #1054, blocker 2 of the review of PR #1070
 
