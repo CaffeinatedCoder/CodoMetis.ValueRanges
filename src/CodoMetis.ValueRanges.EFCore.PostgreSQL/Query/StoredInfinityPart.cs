@@ -186,6 +186,50 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
         }
     }
 
+    /// <summary>
+    /// <paramref name="arguments"/> of a step from <paramref name="value"/> with every part of that same value replaced by what
+    /// <paramref name="arm"/> gives for it: the step stands in an arm of a <c>CASE</c> that has tested the value already. So a
+    /// formula of many parts of one value is three times as large as Npgsql's, and not three times for each part within a part.
+    /// </summary>
+    public IReadOnlyList<SqlExpression> InArm(IReadOnlyList<SqlExpression> arguments, SqlExpression value, Func<Reading, SqlExpression?> arm)
+        => arguments.Count == 0 ? arguments : [.. arguments.Select(argument => (SqlExpression)new Inliner(value, arm).Visit(argument))];
+
+    /// <summary>The part at one extreme, as memory's constant or as the SQL of the stand-in; <see langword="null"/> where there is neither.</summary>
+    public SqlExpression? Arm(Reading reading, bool isMax)
+        => !reading.Arms.Constant ? isMax ? reading.AtMax : reading.AtMin
+         : (isMax ? reading.Arms.Max : reading.Arms.Min) is { } answer && AtTheStoresResolution(answer) is { } stored
+               ? sqlExpressionFactory.Constant(stored, reading.Arms.Type, reading.Finite.TypeMapping)
+               : null;
+
+    private sealed class Inliner(SqlExpression value, Func<Reading, SqlExpression?> arm) : ExpressionVisitor
+    {
+        protected override Expression VisitExtension(Expression node)
+        {
+            // A temporal part has extremes of its own, and one that may be NULL beside the value tests for that itself.
+            if (node is SqlExpression part && Unpack(part) is { Arms: { TooLarge: false, Temporal: false } } reading)
+                return reading.Value.Equals(value) && NullableArguments(reading).Count == 0 && arm(reading) is { } inArm ? inArm : node;
+            if (node is ScalarSubqueryExpression or TableExpressionBase || !IsFinished(node)) return node;
+            return base.VisitExtension(node);
+        }
+    }
+
+    /// <summary>
+    /// Whether <paramref name="expression"/> is SQL that can be visited and written. The NodaTime plugin hands on nodes that
+    /// are neither (<c>InZone(zone)</c>), and recognizes them by their type, so nothing may be written around one.
+    /// </summary>
+    public static bool IsFinished(Expression expression)
+    {
+        try { new Walker().Visit(expression); return true; }
+        // "VisitChildren must be overridden", or the plugin's own for a node that must not stay.
+        catch (Exception exception) when (exception is InvalidOperationException or System.Diagnostics.UnreachableException) { return false; }
+    }
+
+    private sealed class Walker : ExpressionVisitor
+    {
+        // A query that is still being translated is not walked.
+        protected override Expression VisitExtension(Expression node) => node is ScalarSubqueryExpression or TableExpressionBase ? node : base.VisitExtension(node);
+    }
+
     private static readonly SqlConstantExpression None = new(null, typeof(Arms), ArmsMapping.Instance);
 
     /// <summary>The reading <paramref name="expression"/> was packed from; <see langword="null"/> for any other expression.</summary>
@@ -213,7 +257,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
     // ---- in memory -----------------------------------------------------------------------------------------------
 
     /// <summary>The store's resolution for an answer, beyond the BCL's: the NodaTime satellite adds its types.</summary>
-    private static readonly Dictionary<Type, Func<object, object>> StoreValues = new()
+    private static readonly Dictionary<Type, Func<object, object?>> StoreValues = new()
     {
         [typeof(TimeSpan)]       = value => new TimeSpan(((TimeSpan)value).Ticks / 10 * 10),
         [typeof(TimeOnly)]       = value => StoreTemporal.Truncate((TimeOnly)value),
@@ -223,10 +267,37 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
 
     private static readonly Lock StoreValuesLock = new();
 
-    /// <summary>Registers the store's resolution for an answer of <typeparamref name="T"/>.</summary>
-    internal static void RegisterStoreValue<T>(Func<T, T> store)
+    /// <summary>
+    /// Registers the store's value for an answer of <typeparamref name="T"/>: at the store's resolution, or
+    /// <see langword="null"/> where <paramref name="reaches"/> says the store type does not hold it and Npgsql does not write it
+    /// as an infinity. Such an answer is no constant PostgreSQL can read (<c>'-9998-01-01T09:00:00'</c>).
+    /// </summary>
+    internal static void RegisterStoreValue<T>(Func<T, T> store, Func<T, bool>? reaches = null) where T : struct
     {
-        lock (StoreValuesLock) StoreValues[typeof(T)] = value => store((T)value)!;
+        lock (StoreValuesLock)
+            StoreValues[typeof(T)] = value
+                => reaches is null || reaches((T)value) || StoredInfinity.For(typeof(T)) is { Infinity: true } extremes && (value.Equals(extremes.Min.Value) || value.Equals(extremes.Max.Value))
+                       ? store((T)value)
+                       : null;
+    }
+
+    private static readonly Dictionary<(Type, Type), Func<object, object>> Views = [];
+
+    /// <summary>Registers that a value of <typeparamref name="T"/> is in SQL what its <typeparamref name="TView"/> is, as an <c>Instant</c> is its <c>ZonedDateTime</c> in UTC.</summary>
+    internal static void RegisterView<T, TView>(Func<T, TView> view) where T : struct where TView : struct
+    {
+        lock (StoreValuesLock) Views[(typeof(T), typeof(TView))] = value => view((T)value);
+    }
+
+    /// <summary><paramref name="reading"/> as a value of <paramref name="type"/>, whose member is read; <see langword="null"/> where it is none.</summary>
+    public static Reading? As(Reading reading, Type? type)
+    {
+        if (type?.IsAssignableFrom(reading.Arms.Type) == true) return reading;
+
+        Func<object, object>? view;
+        lock (StoreValuesLock)
+            if (type is null || !Views.TryGetValue((reading.Arms.Type, type), out view)) return null;
+        return reading with { Arms = reading.Arms with { Type = type, Temporal = false, Max = reading.Arms.Max is { } max ? view(max) : null, Min = reading.Arms.Min is { } min ? view(min) : null } };
     }
 
     /// <summary>
@@ -241,6 +312,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
             return member switch
             {
                 PropertyInfo property => property.GetValue(value),
+                MethodInfo { IsStatic: true } method => method.Invoke(null, BindingFlags.DoNotWrapExceptions, null, [value, .. arguments], null),
                 MethodInfo method     => method.Invoke(value, BindingFlags.DoNotWrapExceptions, null, arguments, null),
                 _                     => null
             };
@@ -270,7 +342,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
     private static bool ReadAsTheInfinity(object answer, bool isMax)
         => StoredInfinity.For(answer.GetType()) is { Infinity: true } extremes && Equals((isMax ? extremes.Max : extremes.Min).Value, answer);
 
-    private static object AtTheStoresResolution(object answer)
+    private static object? AtTheStoresResolution(object answer)
     {
         lock (StoreValuesLock) return StoreValues.TryGetValue(answer.GetType(), out var store) ? store(answer) : answer;
     }
@@ -295,7 +367,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
             if (!arms.Constant)
                 return (isMax ? reading.AtMax : reading.AtMin) is { } computed ? (Stored(computed, fromMax: isMax, fromMin: !isMax), true) : (null, false);
 
-            return (isMax ? arms.Max : arms.Min) is { } answer && AtTheStoresResolution(answer) is var stored
+            return (isMax ? arms.Max : arms.Min) is { } answer && AtTheStoresResolution(answer) is { } stored
                        ? (sqlExpressionFactory.Constant(stored, type), !ReadAsTheInfinity(stored, isMax))
                        : (null, false);
         }

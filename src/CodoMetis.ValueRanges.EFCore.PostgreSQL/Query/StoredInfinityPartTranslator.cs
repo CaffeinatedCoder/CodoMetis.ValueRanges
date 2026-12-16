@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -64,42 +65,86 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
 
     /// <inheritdoc />
     public SqlExpression? Translate(SqlExpression? instance, MemberInfo member, Type returnType, IDiagnosticsLogger<DbLoggerCategory.Query> logger)
-        => Part(instance, member, [], returnType, value => services.GetRequiredService<IMemberTranslatorProvider>().Translate(value, member, returnType, logger));
+        => Part(instance, member, [], returnType, (value, _) => services.GetRequiredService<IMemberTranslatorProvider>().Translate(value, member, returnType, logger));
 
     /// <inheritdoc />
     public SqlExpression? Translate(SqlExpression? instance, MethodInfo method, IReadOnlyList<SqlExpression> arguments, IDiagnosticsLogger<DbLoggerCategory.Query> logger)
+    {
         // A comparison is not a part: its other operand may be an infinity too, which a finite stand-in is not.
-        => method.Name is nameof(Equals) or "CompareTo"
-               ? null
-               : Part(instance, method, arguments, method.ReturnType,
-                      value => services.GetRequiredService<IMethodCallTranslatorProvider>().Translate(Model(), value, method, arguments, logger));
+        if (method.Name is nameof(Equals) or "CompareTo") return null;
+
+        // DateOnly.FromDateTime(x) and TimeOnly.FromDateTime(x) are parts of x, written the other way round.
+        return method is { IsStatic: true, Name: nameof(DateOnly.FromDateTime) } && arguments is [var subject]
+                   ? Part(subject, method, [], method.ReturnType, (value, _) => Provider(null, [value]))
+                   : Part(instance, method, arguments, method.ReturnType, Provider);
+
+        SqlExpression? Provider(SqlExpression? value, IReadOnlyList<SqlExpression> given)
+            => services.GetRequiredService<IMethodCallTranslatorProvider>().Translate(Model(), value, method, given, logger);
+    }
 
     private Microsoft.EntityFrameworkCore.Metadata.IModel Model() => services.GetRequiredService<SqlExpressionFactoryDependencies>().Model;
 
-    private SqlExpression? Part(SqlExpression? instance, MemberInfo member, IReadOnlyList<SqlExpression> arguments, Type returnType, Func<SqlExpression, SqlExpression?> translate)
-    {
-        if (_asking || instance is null || (StoredInfinityPart.Unpack(instance) ?? Begin(instance)) is not { } reading
-            // The difference of two timestamps is an interval, which Npgsql gives its left side's type: TotalDays is no part of a date.
-         || member.DeclaringType?.IsAssignableFrom(reading.Arms.Type) != true) return null;
+    /// <summary>
+    /// The readings of values a provider has not finished: what NodaTime's <c>InZone(zone)</c> gives is a node that can be
+    /// neither visited nor written, until a member of it is read. The query gets that node as it is, as it would without this
+    /// package, and the member finds the reading here.
+    /// </summary>
+    private static readonly ConditionalWeakTable<SqlExpression, StoredInfinityPart.Reading> Unfinished = [];
 
-        SqlExpression? Ask(SqlExpression value)
+    private SqlExpression? Part(
+        SqlExpression? instance, MemberInfo member, IReadOnlyList<SqlExpression> arguments, Type returnType, Func<SqlExpression, IReadOnlyList<SqlExpression>, SqlExpression?> translate)
+    {
+        if (_asking || instance is null
+         || (StoredInfinityPart.Unpack(instance) ?? (Unfinished.TryGetValue(instance, out var pending) ? pending : Begin(instance))) is not { } reading
+            // The difference of two timestamps is an interval, which Npgsql gives its left side's type: TotalDays is no part of a date.
+         || StoredInfinityPart.As(reading, member is MethodInfo { IsStatic: true } from ? from.GetParameters()[0].ParameterType : member.DeclaringType) is not { } read) return null;
+        reading = read;
+
+        SqlExpression? Ask(SqlExpression value, IReadOnlyList<SqlExpression>? given = null)
         {
             _asking = true;
-            try { return translate(value); }
+            try { return translate(value, given ?? arguments); }
             finally { _asking = false; }
         }
 
         // A value on the way is held in the domain, so the next step goes on from its edge.
         SqlExpression Held(SqlExpression value) => reading.Arms.Steps == 0 ? value : _part.Within(value, reading.Arms.Type);
 
+        // Where the step is by a part of the value itself, that part is read in the same arm: x.AddDays(1 - x.Day).
+        IReadOnlyList<SqlExpression> In(Func<StoredInfinityPart.Reading, SqlExpression?> arm) => _part.InArm(arguments, reading.Value, arm);
+
         // A string, or another class, has no arms: it is Npgsql's reading of the value as it is stored.
         if (!returnType.IsValueType)
             return reading.Arms.Library ? Ask(reading.Arms.Steps == 0 ? reading.Finite : instance) : null;
 
-        if (Ask(reading.Arms.TooLarge ? reading.Plain : Held(reading.Finite)) is not { } finite) return null;
+        var asked = reading.Arms.TooLarge ? reading.Plain : Held(reading.Finite);
+        if (Ask(asked, reading.Arms.TooLarge ? null : In(part => part.Finite)) is not { } finite) return null;
 
-        var plain = reading.Arms is { Library: true, Steps: 0 } or { TooLarge: true } ? finite : Ask(reading.Plain);
+        // The same value under another .NET type, as Instant.InUtc() gives: it stays the node it was.
+        if (ReferenceEquals(finite, asked)) return Ask(instance);
+
+        var plain = Ask(reading.Plain);
         if (plain is null) return null;
+
+        var atMax = reading.AtMax is { } max ? Ask(Held(max), In(part => _part.Arm(part, isMax: true))) : null;
+        var atMin = reading.AtMin is { } min ? Ask(Held(min), In(part => _part.Arm(part, isMax: false))) : null;
+
+        var constants = arguments.Select(a => (a as SqlConstantExpression)?.Value).ToArray();
+        var constant  = reading.Arms.Constant && arguments.All(a => a is SqlConstantExpression);
+        object? Next(object? answer) => constant && answer is not null ? StoredInfinityPart.Step(answer, member, constants) : null;
+
+        var result = new StoredInfinityPart.Reading(
+            reading.Value, plain, finite, atMax, atMin,
+            new StoredInfinityPart.Arms(reading.Arms.Library, constant, Next(reading.Arms.Max), Next(reading.Arms.Min), reading.Arms.Steps + 1,
+                returnType, Temporal: StoredInfinity.For(returnType) is not null && finite.Type == returnType, reading.Arms.TooLarge),
+            [.. reading.Arguments, .. arguments.Where(a => a is not SqlConstantExpression)]);
+
+        if (!StoredInfinityPart.IsFinished(finite))
+        {
+            if (Ask(instance) is not { } unfinished) return null;
+            Unfinished.AddOrUpdate(unfinished, result);
+            return unfinished;
+        }
 
         var mapping = finite.TypeMapping ?? plain.TypeMapping
                    ?? (StoredInfinity.For(returnType) is { } extremes ? typeMappingSource.FindMapping(returnType, extremes.StoreType) : typeMappingSource.FindMapping(finite.Type));
@@ -107,17 +152,12 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
 
         SqlExpression? Mapped(SqlExpression? value) => value is null ? null : sqlExpressionFactory.ApplyTypeMapping(value, mapping);
 
-        var constants = arguments.Select(a => (a as SqlConstantExpression)?.Value).ToArray();
-        var constant  = reading.Arms.Constant && arguments.All(a => a is SqlConstantExpression);
-        object? Next(object? answer) => constant && answer is not null ? StoredInfinityPart.Step(answer, member, constants) : null;
-
         return _part.Pack(
-            new StoredInfinityPart.Reading(
-                reading.Value, reading.Arms.Library ? Mapped(plain)! : sqlExpressionFactory.ApplyTypeMapping(plain, mapping), Mapped(finite)!,
-                Mapped(reading.AtMax is { } atMax ? Ask(Held(atMax)) : null), Mapped(reading.AtMin is { } atMin ? Ask(Held(atMin)) : null),
-                new StoredInfinityPart.Arms(reading.Arms.Library, constant, Next(reading.Arms.Max), Next(reading.Arms.Min), reading.Arms.Steps + 1,
-                    returnType, Temporal: StoredInfinity.For(returnType) is not null && finite.Type == returnType, reading.Arms.TooLarge),
-                [.. reading.Arguments, .. arguments.Where(a => a is not SqlConstantExpression).Select(a => sqlExpressionFactory.ApplyDefaultTypeMapping(a))]),
+            result with
+            {
+                Plain = Mapped(plain)!, Finite = Mapped(finite)!, AtMax = Mapped(atMax), AtMin = Mapped(atMin),
+                Arguments = [.. result.Arguments.Select(a => sqlExpressionFactory.ApplyDefaultTypeMapping(a))]
+            },
             mapping);
     }
 
