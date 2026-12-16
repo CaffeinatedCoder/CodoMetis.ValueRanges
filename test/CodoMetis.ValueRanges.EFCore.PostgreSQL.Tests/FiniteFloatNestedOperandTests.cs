@@ -29,7 +29,6 @@ public sealed class FiniteFloatNestedOperandTests
                      ("a stored element, Add", () => context.Readings.Select(r => r.Weights.Add(r.Values[r.Score.Contains(r.Plain) ? 1 : 0]))),
                      ("a computed column of a derived table", () => derived.Where(r => r.Score.Contains(r.Value) && r.Score.Contains(r.Plain))),
                      ("an element of a parameter", () => context.Readings.Where(r => r.Score.Contains(captured[r.Score.Contains(r.Plain) ? 1 : 0]))),
-                     // EF Core 10.0.0 throws from its own visit of the path when the index changes.
                      ("an element in a document", () => context.Readings.Where(r => r.Score.Contains(r.Doc.Values[r.Score.Contains(r.Plain) ? 1 : 0]))),
                      ("an element in a document, computed", () => context.Readings.Where(r => r.Score.Contains(r.Doc.Values[r.Score.Contains(r.Single + 0.1f) ? 1 : 0] + 1))),
                      ("a condition", () => context.Readings.Where(r => r.Score.Contains(r.Score.Contains(r.Plain) ? r.Plain : 0))),

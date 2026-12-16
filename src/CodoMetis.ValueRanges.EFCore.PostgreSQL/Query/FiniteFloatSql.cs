@@ -149,27 +149,11 @@ internal static class FiniteFloatSql
         }
     }
 
-    /// <summary>
-    /// <paramref name="element"/> with what it reads visited. EF Core 10.0.0, the floor of this line, throws
-    /// <see cref="IndexOutOfRangeException"/> from its own visit where an index after a property name changes, as in
-    /// <c>r.Doc.Values[…]</c> with a float question in the index (#1048); 10.0.1 fixed it.
-    /// </summary>
-    private static JsonScalarExpression Element(JsonScalarExpression element, ExpressionVisitor visitor)
-    {
-        var json = (SqlExpression)visitor.Visit(element.Json);
-        var path = element.Path.Select(segment => segment.ArrayIndex is { } index ? new PathSegment((SqlExpression)visitor.Visit(index)) : segment).ToList();
-        return json == element.Json && path.SequenceEqual(element.Path)
-                   ? element
-                   : new JsonScalarExpression(json, path, element.Type, element.TypeMapping, element.IsNullable);
-    }
-
     private sealed class ColumnDecider(
         Dictionary<string, List<TableExpressionBase>> tables, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource) : ExpressionVisitor
     {
         protected override Expression VisitExtension(Expression node)
         {
-            if (node is JsonScalarExpression element) return Element(element, this);
-
             if (node is not SqlFunctionExpression { Name: ColumnOperand, Arguments: [var asked] })
                 return base.VisitExtension(node);
 
@@ -290,7 +274,6 @@ internal static class FiniteFloatSql
             => node switch
             {
                 SqlUnaryExpression { OperatorType: ExpressionType.Convert } when !FloatType(node.Type) => node,
-                JsonScalarExpression element => Element(element, this),
                 _ when IsFloat(node) => new SqlUnaryExpression(ExpressionType.Convert, (SqlExpression)node, typeof(float), float4),
                 _                    => base.VisitExtension(node)
             };
