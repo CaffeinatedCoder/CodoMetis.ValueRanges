@@ -37,6 +37,9 @@
         <Compile Include="..\CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests\DatePartExtremeGrid.cs" Link="DatePartExtremeGrid.cs" />
         <Compile Include="..\CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests\DatePartCarrierGrid.cs" Link="DatePartCarrierGrid.cs" />
         <Compile Include="..\oracles\Candidates.cs" Link="Candidates.cs" />
+        <!-- Both ends of "a date range written loads again", run here with no infinity sent (#976, #1015, #1019). -->
+        <Compile Include="..\CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests\UnloadableDateRangeGrid.cs" Link="UnloadableDateRangeGrid.cs" />
+        <Compile Include="..\CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests\UnloadableDateRangeGrid.Configured.cs" Link="UnloadableDateRangeGrid.Configured.cs" />
     </ItemGroup>
 
     <ItemGroup>

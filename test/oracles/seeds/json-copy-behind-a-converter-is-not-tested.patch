@@ -1,0 +1,17 @@
+Seed: a property behind a consumer's converter that ExecuteUpdate copies from another JSON document is not tested, so a NaN, or with infinity conversions off a range past the last day, is copied into a row that no longer loads (#892)
+Oracles: JsonConvertedPropertyTests, LastDateConvertedJsonPropertyTests
+Fails: AFloatRangeBehindAConverter_HoldingNaNInAnotherProperty_IsNotCopied: behind a converter: ran; AConvertedRangeInADocument_IsSavedToTheLastDay_AndRefusedWhereExecuteUpdateWouldWritePastIt: from a document: no exception
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
+index 1c7afc58..d3c11b1c 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
+@@ -409,7 +409,7 @@ internal static class JsonDocumentCopy
+         SqlExpression? into = null,
+         bool elements = false)
+     {
+-        var paths = Paths(target, keys, _ => true, overwritten, elements, copied: WithoutJsonNull(value) is JsonScalarExpression)
++        var paths = Paths(target, keys, _ => true, overwritten, elements, copied: false)
+                    .Where(found => refuses(found.Written, found.Property) is not null).ToList();
+         if (paths.Count == 0) return null;
+ 

@@ -1,0 +1,17 @@
+Seed: a month range is tested as a date range, whose exclusive infinity) loads, so a YearMonthRange copied from a column another tool stored as [2026-01-01,infinity) is written and the row does not load (#976)
+Oracles: UnloadableDateRangeTests, UnloadableDateRangeInfinityDisabledTests
+Fails: EveryDateRange_IsRefusedExactlyWhereItsRowWouldNotLoad: YearMonthRange | computed | [2026-01-01,infinity) | does not load
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+index ce54e155..882475aa 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+@@ -320,7 +320,7 @@ internal static class LastDateUpdateRefusal
+                    : infinities                                   ? null
+                                                                   : "(,4714-11-24 BC)";
+         var after = !infinities ? "[9999-12-31,)"
+-                  : ofMonths    ? "[9999-12-31,infinity]"
++                  : ofMonths    ? "[9999-12-31,infinity)"
+                                 : "[9999-12-31,infinity)";
+ 
+         var ranges = held.Shape == DateRangeShape.Multirange

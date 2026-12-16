@@ -1,0 +1,17 @@
+Seed: JSON null in a required property is read as a string, so a range's parser names an empty string the document does not hold and the date types fail with a bare NullReferenceException (#789)
+Oracles: JsonConvertedPropertyTests
+Fails: EveryRequiredProperty_HoldingJsonNull_FailsToLoadNamingItsType_AndANullableOneLoadsNull: RangeSet_DateRange_DateOnly.Plain: NullReferenceException
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Storage/DocumentText.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Storage/DocumentText.cs
+index f415b1f2..3f3c6517 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Storage/DocumentText.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Storage/DocumentText.cs
+@@ -13,7 +13,7 @@ internal static class DocumentText
+     /// <see cref="NullReferenceException"/>, in the step that reads PostgreSQL's era form.
+     /// </summary>
+     internal static string Read<TValue>(ref Utf8JsonReaderManager manager)
+-        => manager.CurrentReader.TokenType != JsonTokenType.Null
++        => manager.CurrentReader.TokenType != JsonTokenType.None
+                ? manager.CurrentReader.GetString()!
+                : throw new InvalidOperationException(
+                      $"The JSON document holds null where the model requires a value of type '{Query.LastDateUpdateRefusal.Spelled(typeof(TValue))}'. "

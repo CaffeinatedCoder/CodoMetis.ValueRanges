@@ -600,6 +600,51 @@
     ]
   },
   {
+    "class": "UnloadableDateRangeTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "the row the same value leaves when it is written past the guards (plain SQL, or the parameter the mapping binds), with Npgsql's infinity conversions on (#976, #1015, #1019): every pair of bounds at both ends of the type, inclusive, exclusive, absent and infinite, as SaveChanges, a parameter, a constant, a value another row's column holds and a JSON document copied, over DateRange, LocalDateRange, YearMonthRange, their range sets, arrays of ranges, Npgsql's own ranges and a type converted to NpgsqlRange<DateTime>, and over every range and range set type alone, in an array and in a List, each configured by convention, through Property and behind a value converter; refused exactly where that row does not load, and otherwise loaded as the same value",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
+    "class": "UnloadableDateRangeInfinityDisabledTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTests",
+    "kind": "differential",
+    "against": "the row the same value leaves when it is written past the guards (plain SQL, or the parameter the mapping binds), with Npgsql's infinity conversions off (#976, #1015, #1019): every pair of bounds at both ends of the type, inclusive, exclusive, absent and infinite, as SaveChanges, a parameter, a constant, a value another row's column holds and a JSON document copied, over DateRange, LocalDateRange, YearMonthRange, their range sets, arrays of ranges, Npgsql's own ranges and a type converted to NpgsqlRange<DateTime>, and over every range and range set type alone, in an array and in a List, each configured by convention, through Property and behind a value converter; refused exactly where that row does not load, and otherwise loaded as the same value",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
+    "class": "JsonTextThroughALibraryTypeTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "the value set in memory: a type of the consumer's own behind a converter composed through a DateRange, a Float64Range or a StringSet to text, inside a JSON column, set with ExecuteUpdate from a parameter, another property, another document's property and the whole document, which runs and loads equal",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
+    "class": "JsonConvertedPropertyTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "the library's own property beside it in the same JSON document (#892, #789): every discovered range, range set and value set type behind a value converter, saved, changed, filtered and set with ExecuteUpdate under DateStyle German, compared by the document's text, the loaded value and whether the statement runs; and JSON null in a required property, refused by one message naming the type",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
+    "class": "LastDateConvertedJsonPropertyTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTests",
+    "kind": "exception",
+    "against": "loading the row, with the infinity conversions off: a DateRange behind a value converter inside a JSON column, saved to the last day, and refused where ExecuteUpdate passes, reads or copies one past it",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
     "class": "DatePartExtremeParityTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
     "kind": "differential",

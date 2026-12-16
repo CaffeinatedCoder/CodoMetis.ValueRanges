@@ -1,16 +1,17 @@
-Seed: ExecuteUpdate reads a list of NpgsqlRange<T> as a multirange whatever its mapping, so a daterange[] column, an array of ranges, is wrapped in upper() and && and every statement into it fails with 42883 (#975)
+Seed: ExecuteUpdate reads a list of NpgsqlRange<T> as a multirange whatever its mapping, so a daterange[] column, an array of ranges, is intersected as a multirange and every statement that copies into it fails with 42883 (#975)
 Oracles: LastDateArrayColumnTests
-Fails: AWeekAndARangeEndingBeforeTheLastDay_AreWrittenIntoADaterangeArray: [2026-01-01,2026-01-08) Spans = @value: 42883 function upper(daterange[]) does not exist
+Fails: AWeekAndARangeEndingBeforeTheLastDay_AreWrittenIntoADaterangeArray: Spans = the other row's: 42883 function multirange_intersect(daterange[], datemultirange) does not exist
 
-diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-index 81ea8425..9731aee0 100644
---- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-+++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-@@ -304,7 +304,6 @@ internal static class LastDateUpdateRefusal
- 
-         if (RangeTypeRegistry.TryGetByClrType(held, out var definition, out _)) return definition.ElementClrType;
-         if (NpgsqlRangeElement(held) is { } single) return single;
--        if (value.TypeMapping is not (NpgsqlMultirangeTypeMapping or IMultirangeStoreMapping)) return null;
- 
-         var listed = held.IsArray ? held.GetElementType()
-                    : held.GetInterfaces().Append(held).FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEnumerable<>))?.GetGenericArguments()[0];
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs
+index 0f9229c6..c93fbeb0 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs
+@@ -198,7 +198,7 @@ internal readonly record struct HeldDateRanges(Type Element, DateRangeShape Shap
+                   : RangeTypeRegistry.TryGetByClrType(item, out var items, out var ofSets)
+                         ? new HeldDateRanges(items.ElementClrType, ofSets ? DateRangeShape.MultirangeArray : DateRangeShape.Array)
+                   : Element(item) is { } listed
+-                        ? new HeldDateRanges(listed, mapping is NpgsqlMultirangeTypeMapping or IMultirangeStoreMapping ? DateRangeShape.Multirange : DateRangeShape.Array)
++                        ? new HeldDateRanges(listed, DateRangeShape.Multirange)
+                   // A range set is written as a list of Npgsql's ranges, so an array of them is a list of lists.
+                   : Item(item) is { } nested && Element(nested) is { } inSets
+                         ? new HeldDateRanges(inSets, DateRangeShape.MultirangeArray)

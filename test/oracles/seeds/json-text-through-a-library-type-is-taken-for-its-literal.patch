@@ -1,0 +1,17 @@
+Seed: a converter the consumer composes through a DateRange, a Float64Range or a StringSet to text is taken for one that stores that type, so ExecuteUpdate of such a property in a JSON document tests the text as a literal and refuses statements that ran (#892)
+Oracles: JsonTextThroughALibraryTypeTests
+Fails: AConverterThroughALibraryTypeToText_IsUpdatedInAJsonColumn_AsItsText: a property of the same document: PostgresException 22P02
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
+index 1c7afc58..a41920de 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
+@@ -192,7 +192,7 @@ internal static class JsonDocumentCopy
+ 
+         // The middle of a composed converter says what a value passes through; the mapping says what it is stored as. A
+         // converter the consumer composed through a DateRange to text has the same middle and holds its text.
+-        return Composed(mapping) is { } stored && Own(stored)?.GetType() == mapping.GetType() ? stored : null;
++        return Composed(mapping) is { } stored && Own(stored) is not null ? stored : null;
+ 
+         static RelationalTypeMapping? Own(Type type)
+             => Internal.RangeTypeRegistry.TryGetByClrType(type, out var ranges, out var isSet) ? (isSet ? ranges.RangeSetTypeMapping : ranges.RangeTypeMapping)

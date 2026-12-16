@@ -39,6 +39,19 @@
     ]
   },
   {
+    "id": "M32-computed-before-the-first-day-fails",
+    "source": "docs/migration.md#start-date-ranges-a-statement-computes-on-0001-01-01-or-later",
+    "quote": "`ExecuteUpdate` now fails (`PostgresException`, `22P02`) when a `DateRange` or `RangeSet<DateRange, DateOnly>` it computes or copies has a bound before 0001-01-01, and the row stays as it was.",
+    "claim": "The guide's example, a start two days before 0001-01-02, fails with 22P02 in a column, a range set and a property inside a JSON column, with the row unchanged; a start computed on 0001-01-01 is written and loads.",
+    "oracle": "differential",
+    "surfaces": [
+      "DateRange.CreateUnboundedEnd"
+    ],
+    "heldBy": [
+      "UnloadableDateRangeTests"
+    ]
+  },
+  {
     "id": "M32-computed-past-the-last-day-fails-with-the-conversions-on",
     "source": "docs/migration.md#end-date-ranges-a-statement-computes-before-the-last-day",
     "quote": "`ExecuteUpdate` now fails (`PostgresException`, `22P02`) when it would store such a `DateRange`, `LocalDateRange` or range set, in a column or in a property inside a JSON column, and the row stays as it was.",
@@ -49,6 +62,19 @@
     ],
     "heldBy": [
       "LastDateComputedInSqlTests"
+    ]
+  },
+  {
+    "id": "M32-stored-before-the-first-day-rewritten-by-the-guide",
+    "source": "docs/migration.md#start-date-ranges-a-statement-computes-on-0001-01-01-or-later",
+    "quote": "This statement cuts its range at 0001-01-01, and leaves a range that loads alone:",
+    "claim": "The guide's UPDATE statement, read from the page, rewrites exactly the stored ranges with a bound before 0001-01-01, to what lies from 0001-01-01 on, and leaves every range that loads, -infinity and infinity included, as it is.",
+    "oracle": "differential",
+    "surfaces": [
+      "DateRange.CreateUnboundedEnd"
+    ],
+    "heldBy": [
+      "UnloadableDateRangeTests"
     ]
   },
   {

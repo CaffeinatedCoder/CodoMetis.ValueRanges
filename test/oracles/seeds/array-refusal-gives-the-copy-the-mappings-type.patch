@@ -1,0 +1,17 @@
+Seed: the refusal of an array of date ranges is a result of its CASE, cast to daterange[], so a DateRange[] without a column type, which saves into a datemultirange column only, can't be copied by any ExecuteUpdate (42804)
+Oracles: UnloadableDateRangeTests
+Fails: AnArrayWithoutAColumnType_OnADatemultirangeColumn_IsCopied_AndTestedPerRange: 42804 CASE types datemultirange and daterange[] cannot be matched
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+index 3b5c85a5..5ff1787f 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+@@ -280,7 +280,7 @@ internal static class LastDateUpdateRefusal
+             var raised = new CaseExpression(
+                 [new CaseWhenClause(unloadable, new SqlUnaryExpression(ExpressionType.Equal, raise, typeof(bool), s_bool))],
+                 new SqlFragmentExpression("FALSE", typeof(bool), s_bool));
+-            return new CaseExpression([new CaseWhenClause(raised, new SqlFragmentExpression("NULL", value.Type, value.TypeMapping))], value);
++            return new CaseExpression([new CaseWhenClause(unloadable, raise)], value);
+         }
+ 
+         return new CaseExpression(
