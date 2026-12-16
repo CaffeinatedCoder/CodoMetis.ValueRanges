@@ -1,6 +1,6 @@
 Seed: r => null, which Npgsql's provider writes as 'null'::jsonb with no to_jsonb around it, is not refused for a required range, range set or value set inside a JSON column, so the document holds JSON null there and the row no longer loads (#892)
 Oracles: JsonConvertedPropertyTests
-Fails: TBD
+Fails: EveryType_BehindAConverter_IsSavedLoadedFilteredAndUpdatedAsItselfInAJsonColumn, no version set and version 16 (344 failures each): DateRange empty, the library's type from a null constant: ran
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
 index fe2686f4..57a6eba2 100644

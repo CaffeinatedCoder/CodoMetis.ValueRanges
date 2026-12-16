@@ -1923,6 +1923,7 @@ Restored against the packed 10.8.0 packages, with the project on `net10.0`:
 
 To move, raise the provider's pin to 10.0.3 or a later 10.0 patch, and the EF Core packages you
 reference to 10.0.4 or later, all to the same version (`Microsoft.EntityFrameworkCore.Design`,
-`Microsoft.EntityFrameworkCore.Relational`, the SQL Server or SQLite provider if you have one). Nothing
-in your code changes. `CodoMetis.ValueRanges.EFCore.PostgreSQL.NodaTime` requires
+`Microsoft.EntityFrameworkCore.Relational`, the SQL Server or SQLite provider if you have one). Provider
+10.0.4 needs EF Core 10.0.15 or later. Nothing in your code changes.
+`CodoMetis.ValueRanges.EFCore.PostgreSQL.NodaTime` requires
 `Npgsql.EntityFrameworkCore.PostgreSQL.NodaTime` 10.0.3 the same way.

@@ -45,12 +45,11 @@ stays on the floor (`test/Directory.Build.targets`). Both are required. To run t
 the two versions, which CI keeps in the `integration-legs` matrix of `.github/workflows/dotnet.yml`:
 
 ```bash
-dotnet test test/CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests -p:EfFloat=10.0.14 -p:NpgsqlEfFloat=10.0.3
+dotnet test test/CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests -p:EfFloat=10.0.16 -p:NpgsqlEfFloat=10.0.4
 ```
 
 A floor-only CI missed #302 that way: an empty captured list failed on the server on every EF Core
-patch from 10.0.2 on, while the floor was 10.0.0. The two runs may share a version of Npgsql EF, as they
-do at 10.0.3; EF Core still differs.
+patch from 10.0.2 on, while the floor was 10.0.0.
 
 The packages target `net10.0`, and a `net11.0` application runs them on the .NET 11 runtime. CI
 therefore runs the unit and convention suites a second time on .NET 11, with every test host rolled
