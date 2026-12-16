@@ -59,6 +59,84 @@ public sealed class UnloadableDateRangeTests
         Assert.AreEqual(DateRange.CreateUnboundedEnd(DateOnly.MinValue, true), row.Doc.Period);
     }
 
+    /// <summary>
+    /// A <c>DateRange[]</c> or <c>List&lt;DateRange&gt;</c> with no column type is mapped to <c>daterange[]</c>, but Npgsql binds
+    /// it as a multirange, so a <c>datemultirange</c> column is the one it saves into. A statement that copies it runs, and one
+    /// that would leave the row unreadable fails as for any other array.
+    /// </summary>
+    [TestMethod]
+    public async Task AnArrayWithoutAColumnType_OnADatemultirangeColumn_IsCopied_AndTestedPerRange()
+    {
+        ContainerLifecycle.RequireDatabase();
+        var week = DateRange.CreateFinite(new DateOnly(2026, 1, 1), new DateOnly(2026, 1, 7));
+        var open = DateRange.CreateFinite(new DateOnly(2027, 1, 1), DateOnly.MaxValue, true, true);
+        await using var context = new MultirangeArrayContext();
+        await context.Database.ExecuteSqlRawAsync(
+            "DROP TABLE IF EXISTS multirange_array; CREATE TABLE multirange_array (\"Id\" integer PRIMARY KEY, \"Array\" datemultirange NOT NULL, \"List\" datemultirange NOT NULL)");
+        context.AddRange(new MultirangeArrayRow { Id = 1 }, new MultirangeArrayRow { Id = 2, Array = [week, open], List = [week, open] });
+        await context.SaveChangesAsync();
+        context.ChangeTracker.Clear();
+
+        var pairs = context.Rows.Where(r => r.Id == 1).Join(context.Rows.Where(o => o.Id == 2), r => 1, o => 1, (r, o) => new { R = r, O = o });
+        Assert.AreEqual(1, await pairs.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Array, x => x.O.Array).SetProperty(x => x.R.List, x => x.O.List)));
+        var copied = await context.Rows.AsNoTracking().SingleAsync(r => r.Id == 1);
+        CollectionAssert.AreEqual(new[] { week, open }, copied.Array);
+        CollectionAssert.AreEqual(new[] { week, open }, copied.List);
+
+        await context.Database.ExecuteSqlRawAsync(
+            "UPDATE multirange_array SET \"Array\" = '{{[2020-01-01,2020-02-01),[2026-01-01,10000-01-01)}}', \"List\" = '{{[0001-12-31 BC,2026-01-01)}}' WHERE \"Id\" = 2");
+        foreach (var (name, stored, statement) in new (string, string, Func<Task<int>>)[]
+                 {
+                     ("DateRange[]", "10000-01-01", () => pairs.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Array, x => x.O.Array))),
+                     ("List<DateRange>", "0001-12-31 BC", () => pairs.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.List, x => x.O.List)))
+                 })
+        {
+            var raised = await Assert.ThrowsAsync<PostgresException>(statement, name);
+            Assert.AreEqual(PostgresErrorCodes.InvalidTextRepresentation, raised.SqlState, name);
+            StringAssert.Contains(raised.MessageText, $"{name} cannot reach past the last day or before the first", name);
+            StringAssert.Contains(raised.MessageText, stored, name);
+        }
+
+        CollectionAssert.AreEqual(new[] { week, open }, (await context.Rows.AsNoTracking().SingleAsync(r => r.Id == 1)).Array);
+    }
+
+    /// <summary>The refusal names an array of range sets as C# writes it.</summary>
+    [TestMethod]
+    public async Task AnArrayOfRangeSets_IsNamedAsCSharpWritesIt()
+    {
+        ContainerLifecycle.RequireDatabase();
+        await using var context = new SetArrayContext();
+        await context.Database.ExecuteSqlRawAsync(
+            "DROP TABLE IF EXISTS set_array; CREATE TABLE set_array (\"Id\" integer PRIMARY KEY, \"Sets\" datemultirange[] NOT NULL, \"Others\" datemultirange[] NOT NULL); "
+          + "INSERT INTO set_array VALUES (1, '{{}}', ARRAY['{{[2026-01-01,10000-01-01)}}'::datemultirange])");
+        var raised = await Assert.ThrowsAsync<PostgresException>(() => context.Rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Sets, r => r.Others)));
+        Assert.AreEqual(PostgresErrorCodes.InvalidTextRepresentation, raised.SqlState);
+        StringAssert.Contains(raised.MessageText, "RangeSet<DateRange, DateOnly>[] cannot reach past the last day");
+    }
+
+    /// <summary>
+    /// With the infinity conversions on, <c>SaveChanges</c> looks at entities only in a model that maps an
+    /// <c>NpgsqlRange&lt;DateTime&gt;</c> to a date range column, and the only one may be in a complex property, nested too.
+    /// </summary>
+    [TestMethod]
+    public async Task TheOnlyDateRangeOfAModel_InAComplexProperty_IsRefusedBySaveChanges()
+    {
+        ContainerLifecycle.RequireDatabase();
+        await using var context = new OnlyComplexContext();
+        await context.Database.ExecuteSqlRawAsync("DROP TABLE IF EXISTS only_complex; CREATE TABLE only_complex (\"Id\" integer PRIMARY KEY, \"Moment\" daterange NOT NULL)");
+        context.Add(new OnlyComplexRow { Id = 1, Outer = new() { Inner = new() { Moment = Until(new DateTime(9999, 12, 30)) } } });
+        await context.SaveChangesAsync();
+        context.ChangeTracker.Clear();
+        Assert.IsFalse((await context.Rows.AsNoTracking().SingleAsync()).Outer.Inner.Moment.IsEmpty);
+
+        context.Add(new OnlyComplexRow { Id = 2, Outer = new() { Inner = new() { Moment = Until(new DateTime(9999, 12, 31)) } } });
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => context.SaveChangesAsync());
+        StringAssert.Contains(refused.Message, "on the last date its type holds");
+        Assert.AreEqual(1, await context.Rows.CountAsync());
+
+        static NpgsqlTypes.NpgsqlRange<DateTime> Until(DateTime last) => new(new DateTime(2026, 1, 1), true, last, true);
+    }
+
     /// <summary>The guide's statement for rows 10.x stored: read from the page, it touches those that don't load only.</summary>
     [TestMethod]
     public async Task TheGuidesRepairStatement_CutsARangeAtTheFirstDay_AndLeavesOneThatLoads()
@@ -102,6 +180,78 @@ public sealed class UnloadableDateRangeTests
         var folder = new DirectoryInfo(AppContext.BaseDirectory);
         while (folder is not null && !File.Exists(Path.Combine(folder.FullName, "CodoMetis.ValueRanges.slnx"))) folder = folder.Parent;
         return folder?.FullName ?? throw new InvalidOperationException("No CodoMetis.ValueRanges.slnx above the test's folder.");
+    }
+
+    public sealed class MultirangeArrayRow
+    {
+        public int Id { get; set; }
+        public DateRange[] Array { get; set; } = [];
+        public List<DateRange> List { get; set; } = [];
+    }
+
+    private sealed class MultirangeArrayContext : DbContext
+    {
+        public DbSet<MultirangeArrayRow> Rows => Set<MultirangeArrayRow>();
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+            => optionsBuilder.UseNpgsql(ContainerLifecycle.ConnectionString!, npgsql => npgsql.UseValueRanges());
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+            => modelBuilder.Entity<MultirangeArrayRow>(row =>
+            {
+                row.ToTable("multirange_array");
+                row.Property(r => r.Id).ValueGeneratedNever();
+            });
+    }
+
+    public sealed class SetArrayRow
+    {
+        public int Id { get; set; }
+        public DateRangeSet[] Sets { get; set; } = [];
+        public DateRangeSet[] Others { get; set; } = [];
+    }
+
+    private sealed class SetArrayContext : DbContext
+    {
+        public DbSet<SetArrayRow> Rows => Set<SetArrayRow>();
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+            => optionsBuilder.UseNpgsql(ContainerLifecycle.ConnectionString!, npgsql => npgsql.UseValueRanges());
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.Entity<SetArrayRow>().ToTable("set_array");
+    }
+
+    public sealed class OnlyComplexRow
+    {
+        public int Id { get; set; }
+        public OnlyComplexOuter Outer { get; set; } = new();
+    }
+
+    public sealed class OnlyComplexOuter
+    {
+        public OnlyComplexInner Inner { get; set; } = new();
+    }
+
+    public sealed class OnlyComplexInner
+    {
+        public NpgsqlTypes.NpgsqlRange<DateTime> Moment { get; set; }
+    }
+
+    private sealed class OnlyComplexContext : DbContext
+    {
+        public DbSet<OnlyComplexRow> Rows => Set<OnlyComplexRow>();
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+            => optionsBuilder.UseNpgsql(ContainerLifecycle.ConnectionString!, npgsql => npgsql.UseValueRanges());
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+            => modelBuilder.Entity<OnlyComplexRow>(row =>
+            {
+                row.ToTable("only_complex");
+                row.Property(r => r.Id).ValueGeneratedNever();
+                row.ComplexProperty(r => r.Outer, outer => outer.ComplexProperty(
+                    o => o.Inner, inner => inner.Property(i => i.Moment).HasColumnName("Moment").HasColumnType("daterange")));
+            });
     }
 
     public sealed class FirstDayRow

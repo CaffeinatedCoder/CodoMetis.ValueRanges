@@ -1371,6 +1371,11 @@ the `null`.
 The check reads the model, not the rows, so a nullable column is refused even where every row holds a
 value.
 
+`SetProperty(c => c.Terms.Period, c => null!)` is refused as well for a property that isn't nullable. On
+Npgsql's provider 10.0.3 and later, 10.7.0 wrote JSON `null` on every row, and none of them loaded again.
+Up to 10.0.2 it is as it was: refused for a value set, and for a range the whole document becomes `NULL`,
+which a required column refuses (`23502`). From 10.0.3 on a nullable property still takes the `null`.
+
 Rows an earlier release wrote this way hold JSON `null` in the property.
 [Changed answers in 10.7.0](#changed-answers-in-1070) shows how to find and repair them. For a value
 set, the empty value is `'"{}"'`, as for a multirange.
@@ -1587,7 +1592,14 @@ and so is everything that loads.
 A type of your own that a value converter stores as Npgsql's `NpgsqlRange<DateTime>` in a `daterange`
 column is checked as well, by `SaveChanges` too. Npgsql sends `DateTime.MaxValue` as `infinity`, but
 midnight on 9999-12-31 as that day. 10.7.0 saved an inclusive end there as `10000-01-01)`, and the row
-no longer loaded. It now throws `InvalidOperationException`.
+no longer loaded. It now throws `InvalidOperationException`. So does an exclusive start on that day, such
+as `(9999-12-31,)`, which was saved as `[10000-01-01,)`. `ExecuteUpdate` reads the value before the
+statement runs, so `b => b.Stay ?? last` throws even when no row takes `last`. In 10.7.0 that statement
+ran, and the rows loaded if none took it. End the range at `DateTime.MaxValue`, or leave its end open.
+
+A `YearMonthRange` or a range set of it doesn't load from `[2026-01-01,infinity)`, which another tool may
+have stored. `ExecuteUpdate` now fails (`22P02`) when it copies one, with the conversions on or off.
+10.7.0 copied it into a row that then didn't load.
 
 Each range of an array, a `daterange[]` column or an array inside a JSON document, is tested as well when
 `ExecuteUpdate` copies it. 10.7.0 wrote it.
@@ -1671,7 +1683,7 @@ under them:
 
 | The setting | What was stored | What happened |
 |---|---|---|
-| `DateStyle` other than `ISO` (`German`, `SQL`, `Postgres`) | `[02.01.2026,05.03.2026)` | the row no longer loaded (`LiteralFormatException`), and another session read other dates |
+| `DateStyle` other than `ISO` (`German`, `SQL`, `Postgres`) | `[02.01.2026,05.03.2026)` | the row no longer loaded (`FormatException`), and another session read other dates |
 | `TimeZone` other than UTC | `["2026-01-02 10:00:00+01",…)` | the same instants with other offsets; the row loaded |
 | `extra_float_digits` below 1 | `[0.3,3.33333333333333e+299)` | the row loaded as other numbers |
 

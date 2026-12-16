@@ -316,7 +316,9 @@ column:
 - **A `daterange` column you read as `NpgsqlRange<DateTime>` follows the same rules.** Npgsql sends only
   `DateTime.MaxValue` as `infinity`. An inclusive end at any other time on 9999-12-31 is sent as that
   day, so `SaveChanges` and `ExecuteUpdate` throw `InvalidOperationException` for it with the
-  conversions on or off.
+  conversions on or off. They do so for an exclusive start on that day as well, such as
+  `(9999-12-31,)`. `ExecuteUpdate` reads the value before the statement runs, so `r => r.Stay ?? last`
+  throws even when no row takes `last`.
 
 ## Indexing a range column, and preventing overlaps
 
@@ -799,7 +801,7 @@ the row it was saved from. `TemporalStoreParityTests` checks the rule against a 
 | `ExecuteUpdate` of the whole JSON property, a JSON-to-JSON copy, a range or multirange | ✓ — a range is then stored in PostgreSQL's own text form under `DateStyle = ISO` and `TimeZone = UTC`, whatever `DateStyle` or `TimeZone` the database or role declares, so it reads back on every connection. A float range or range set **fails** (`22P02`) while `extra_float_digits` is below 1, where one of its bounds would be printed as another number |
 | `ExecuteUpdate` of a value set | **refused** — EF Core would write it with `to_jsonb`, a JSON array the document cannot hold, and the row would no longer load. Recognized in the translated `UPDATE`, so it holds however the setter reaches the property (a join, `EF.Property`, a nested complex type). A value set a value converter stores as text of its own runs: `to_jsonb` writes the converter's text, which is what the document holds |
 | `ExecuteUpdate` of a whole complex property that contains a value set | ✓ — EF serializes the complex value through the plugin's writer |
-| `ExecuteUpdate` setting a property to `null` | fails for every type — a range or multirange in Npgsql (`42804`, the untyped `NULL` in `to_jsonb(NULL)`); a value set is refused before it reaches Npgsql, for the same reason. Set it to `null` with `SaveChanges`, or replace the whole JSON property. A `null` behind a condition, as in `r => r.Id > 0 ? null : r.Doc.Period`, is **refused** for a range or multirange that isn't nullable: it would write JSON `null`, and the row would no longer load. A value that can be `null` on some row is refused the same way: a nullable column, a nullable property of a document, a property inside a nullable part of one, or a subquery that may find no row. Give it a fallback, as in `r => r.MaybePeriod ?? DateRange.Empty` |
+| `ExecuteUpdate` setting a property to `null` | depends on how you write it. A value that is `null`, as in `SetProperty(r => r.Doc.MaybePeriod, none)`, fails for every type: a range or multirange in PostgreSQL (`42804`, the untyped `NULL` in `to_jsonb(NULL)`), and a value set is refused before the statement is sent, for the same reason. From Npgsql's provider 10.0.3 on, `r => null` writes JSON `null` into a nullable property, and is **refused** (`InvalidOperationException`) for one that isn't nullable. Up to 10.0.2 it is refused for a value set, and for a range or multirange PostgreSQL sets the whole document to `NULL`, which fails (`23502`) only where the JSON column is required, so don't use it there. To set a property to `null` on every version, use `SaveChanges` or replace the whole JSON property. A `null` behind a condition, as in `r => r.Id > 0 ? null : r.Doc.Period`, is **refused** for a range or multirange that isn't nullable: it would write JSON `null`, and the row would no longer load. A value that can be `null` on some row is refused the same way: a nullable column, a nullable property of a document, a property inside a nullable part of one, or a subquery that may find no row. Give it a fallback, as in `r => r.MaybePeriod ?? DateRange.Empty` |
 | `ExecuteUpdate` on an owned JSON type | refused by EF Core |
 
 Good to know:

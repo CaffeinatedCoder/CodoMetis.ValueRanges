@@ -542,12 +542,8 @@ internal static class ValueSetSqlGuard
                     var property = JsonDocumentCopy.WrittenTo(column, set);
                     var target   = property is not null && JsonDocumentCopy.WrittenAs(property) is not null;
 
-                    // r => null, which Npgsql EF 10.0.3 and later write as 'null'::jsonb with no to_jsonb around it. Only a
-                    // property behind a consumer's converter is looked at (#892); one of the library's own type is written
-                    // as in 10.7.0.
-                    if (target && Unwrap(serialized) is SqlConstantExpression { Value: "null" }
-                     && !SetTypeRegistry.TryGetByClrType(property!.ClrType, out _) && !RangeTypeRegistry.TryGetByClrType(property.ClrType, out _, out _)
-                     && !property.IsNullable)
+                    // r => null, which Npgsql EF 10.0.3 and later write as 'null'::jsonb with no to_jsonb around it.
+                    if (target && Unwrap(serialized) is SqlConstantExpression { Value: "null" } && !property!.IsNullable)
                         throw Refusal.NullIntoRequired(column.Name, named is null ? path : string.Join('.', named));
 
                     // A property of a document is copied as it is stored, r."Doc" -> 'MaybeSeats', with no to_jsonb: the

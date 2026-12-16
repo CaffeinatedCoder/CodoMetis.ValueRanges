@@ -49,6 +49,12 @@ public sealed class JsonConvertedPropertyTests
 
     private static IEnumerable<Type> Types => JsonHeldContext.Types;
 
+    private static bool WritesJsonNull
+        => typeof(Microsoft.EntityFrameworkCore.NpgsqlDbContextOptionsBuilderExtensions).Assembly
+                                                                                        .GetCustomAttribute<AssemblyInformationalVersionAttribute>()!
+                                                                                        .InformationalVersion.Split('+', '-')[0] is var version
+        && Version.Parse(version) >= new Version(10, 0, 3);
+
     /// <summary>
     /// With no PostgreSQL version set, Npgsql writes a value that may be null as <c>COALESCE(…, 'null'::jsonb)</c>, and with
     /// version 16 through <c>jsonb_set_lax</c> (from its 10.0.3 on), and the guards look at both forms.
@@ -144,22 +150,18 @@ public sealed class JsonConvertedPropertyTests
                 {
                     var own    = await Run(() => rows.ExecuteUpdateAsync(s => s.SetProperty(plain, plainFrom)));
                     var behind = await Run(() => rows.ExecuteUpdateAsync(s => s.SetProperty(converted, from)));
-                    if (own == "ran" && form == "a null constant")
-                    {
-                        // Npgsql EF 10.0.3 writes r => null as 'null'::jsonb, which the library's own required property still
-                        // takes on this line. One behind a converter doesn't.
-                        if (!behind.StartsWith($"{nameof(InvalidOperationException)}: 'ExecuteUpdate' cannot set 'Doc.Value' inside a JSON column to null", StringComparison.Ordinal))
-                            failures.Add($"{what}, ExecuteUpdate from {form}: {behind}");
-                        await rows.ExecuteUpdateAsync(s => s.SetProperty(plain, r => r.Doc.PlainOther));
-                        await rows.AsNoTracking().SingleAsync();
-                    }
-                    else if (own != behind) failures.Add($"{what}, ExecuteUpdate from {form}: {behind}; the library's type: {own}");
+                    // A null reaches no required property, the library's type or the consumer's. Npgsql EF 10.0.3 and later write r => null as
+                    // 'null'::jsonb, which a nullable property takes.
+                    if (written is null && !nullable && own == "ran") failures.Add($"{what}, the library's type from {form}: ran");
+                    if (nullable && form.StartsWith("a null constant", StringComparison.Ordinal) && WritesJsonNull && own != "ran")
+                        failures.Add($"{what}, the library's type from {form}: {own}");
+                    if (own != behind) failures.Add($"{what}, ExecuteUpdate from {form}: {behind}; the library's type: {own}");
                     else if (own == "ran" && nullable)
                     {
                         var doc = (await rows.AsNoTracking().SingleAsync()).Doc;
                         if (doc.Maybe is not null || doc.MaybePlain is not null) failures.Add($"{what}, set from {form}: loads {doc.Maybe} and {doc.MaybePlain}");
                     }
-                    else if (own == "ran") await Same($"set from {form}", written);
+                    else if (own == "ran" && written is not null) await Same($"set from {form}", written);
                 }
 
                 async Task Same(string step, T expected)

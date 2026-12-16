@@ -3,7 +3,7 @@ Oracles: JsonConvertedPropertyTests
 Fails: EveryType_BehindAConverter_IsSavedLoadedFilteredAndUpdatedAsItselfInAJsonColumn: DateRange empty, ExecuteUpdate from a null parameter: ran; AStructBehindAConverter_ReadFromANullableProperty_IsNotWrittenAsNull: no exception
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
-index 9aa25094..243e2470 100644
+index a7dacbc7..555ffb52 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
 @@ -152,8 +152,7 @@ internal static class ValueSetSqlGuard
@@ -23,5 +23,5 @@ index 9aa25094..243e2470 100644
 -                    var target   = property is not null && JsonDocumentCopy.WrittenAs(property) is not null;
 +                    var target   = false;
  
-                     // r => null, which Npgsql EF 10.0.3 and later write as 'null'::jsonb with no to_jsonb around it. Only a
-                     // property behind a consumer's converter is looked at (#892); one of the library's own type is written
+                     // r => null, which Npgsql EF 10.0.3 and later write as 'null'::jsonb with no to_jsonb around it.
+                     if (target && Unwrap(serialized) is SqlConstantExpression { Value: "null" } && !property!.IsNullable)
