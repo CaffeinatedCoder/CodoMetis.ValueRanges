@@ -23,21 +23,21 @@
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs",
     "member": "FloatArithmetic.InReal.Real",
-    "arm": "_ when OfItsArguments.Contains(function.Name) => visited.Update(visited.Instance, [.. arguments.Select(Real)])",
+    "arm": "_ when OfItsArguments.Contains(function.Name) => Over(function, arguments.Select(Real))",
     "verdict": "descends",
     "reason": "A function that returns its arguments' type returns real for real arguments, so no cast is needed."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs",
     "member": "FloatArithmetic.InReal.Real",
-    "arm": "_ when OfARange(function) => visited",
+    "arm": "_ when OfARange(function) => Over(function, arguments.Select(argument => (SqlExpression)Visit(argument)))",
     "verdict": "descends",
     "reason": "lower, upper and the library's placeholders return the range's element type, which is real or double precision already; later steps read them by their shape."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs",
     "member": "FloatArithmetic.InReal.Real",
-    "arm": "_ => Cast(visited.Update(visited.Instance, Own(arguments)), function.Type, _float4)",
+    "arm": "_ => Cast(Over(function, Own(arguments)), function.Type, _float4)",
     "verdict": "complete",
     "reason": "The consumer's own function: its result is cast to real, its arguments are handed over by Own."
   },
@@ -72,7 +72,7 @@
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs",
     "member": "FloatArithmetic.InReal.VisitExtension",
-    "arm": "case SqlExpression value when !_inOperand && FiniteFloatSql.IsDecided(value): _inOperand = true; var operand = base.VisitExtension(node); _inOperand = false; return operand;",
+    "arm": "case SqlExpression value when FiniteFloatSql.IsDecided(value): return Asked(value);",
     "verdict": "descends",
     "reason": "Walks the operand of a float question with its own rule for constants below a conversion (#927). It refuses nothing: ColumnDecider tests the operand in the next step."
   },

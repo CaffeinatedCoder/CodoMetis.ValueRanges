@@ -4,10 +4,10 @@ Fails: AStatementThatWritesBesideAFloatQuestion_StoresWhatMemoryComputes (a comp
 History: never shipped; #1016
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
-index 4c720cff..a11e874c 100644
+index 5ce6f8be..20a44957 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
-@@ -224,7 +224,7 @@ internal static class FloatArithmetic
+@@ -262,7 +262,7 @@ internal static class FloatArithmetic
  
          /// <summary>A float as <c>numeric</c>, through <c>double precision</c>: from <c>real</c> it keeps six digits.</summary>
          private SqlUnaryExpression Decimal(SqlUnaryExpression conversion, SqlExpression value)

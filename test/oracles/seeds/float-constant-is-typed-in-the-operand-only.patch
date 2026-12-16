@@ -4,10 +4,10 @@ Fails: AFloatQuestion_LeavesEveryOtherConditionOnTheValue_AsMemoryAnswersIt (V =
 History: shipped until 11.0.0-preview.5 for a Float32Range, and since #894 and #927 for what they left; #1016
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
-index 4c720cff..13c2b430 100644
+index 5ce6f8be..51c8526d 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
-@@ -136,7 +136,7 @@ internal static class FloatArithmetic
+@@ -162,7 +162,7 @@ internal static class FloatArithmetic
              switch (value)
              {
                  case SqlConstantExpression { Value: float } constant:

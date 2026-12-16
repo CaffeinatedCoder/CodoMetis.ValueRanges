@@ -4,15 +4,15 @@ Fails: AFloatQuestion_LeavesEveryOtherConditionOnTheValue_AsMemoryAnswersIt (V =
 History: never shipped; the one-sided typing of the first form of PR #1036 (#1016)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
-index 4c720cff..081bf713 100644
+index 5ce6f8be..7491abd3 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
-@@ -187,7 +187,7 @@ internal static class FloatArithmetic
+@@ -223,7 +223,7 @@ internal static class FloatArithmetic
          /// exact; beside any other <c>decimal</c> PostgreSQL compares the two in <c>double precision</c>.
          /// </summary>
          private SqlExpression Compared(SqlExpression side, SqlExpression other)
 -            => side is SqlConstantExpression { Value: null }                                               ? side
 +            => side is SqlConstantExpression                                               ? side
+              // double precision holds the float exactly and real widens to it exactly, so the column keeps its index.
+              : side is ColumnExpression && IsFloat(side) && IsFloat(other) && Held(side) is Kind.Double     ? side
               : IsFloat(side) && Underlying(other.Type) == typeof(decimal) && IsNumeric(side)                ? side
-              : IsFloat(other) && !IsNumeric(other) && Converted(side) is { } single && !IsNumeric(single) ? Real(single)
-                                                                                                            : Real(side);

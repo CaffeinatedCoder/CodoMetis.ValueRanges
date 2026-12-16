@@ -2343,7 +2343,7 @@ Three things to know:
   one with `IgnoreQueryFilters()`.
 
 A query without such a question is sent as before, so `r.Small == 0.2f` alone still finds no row. An index on
-the column is still used. An index on an expression with a bare constant, such as `("Small" + 0.1)`, no
+the column is still used, except where a column keeps a `float` as `numeric` and you compare it with a computed value. An index on an expression with a bare constant, such as `("Small" + 0.1)`, no
 longer matches the typed one.
 
 ### Check a float of the other type in a float query
