@@ -2152,8 +2152,12 @@ clocks change on 2026-03-29, `Booked` = `[2026-03-28 12:00Z, 2026-03-30 12:00Z)`
 
 Now the step is made in UTC, in every session. A range that `ExecuteUpdate` stored this way may be an hour
 short or long. The range doesn't say so: write it again from its columns. `AddHours` and smaller steps were
-right before. A step on plain columns that meets no range or set is Npgsql's own and still follows the
-session's clock.
+right before.
+
+A query that has such a step makes all its steps from a column with a time zone in UTC, those that meet no
+range among them. So in `Where(r => r.Booked.Contains(r.Start.AddDays(1))).Select(r => r.Seen.AddDays(1))`
+the second step changes too, across a daylight-saving change. A query whose steps meet no range or set is
+unchanged and still follows the session's clock.
 
 ### Check questions about a set's elements in a final `Select`
 

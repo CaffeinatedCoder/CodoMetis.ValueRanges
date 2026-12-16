@@ -443,13 +443,6 @@
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs",
-    "member": "StepInUtc.Finder.Tracer.Visit",
-    "arm": "if (node is null or TableExpressionBase) return node;",
-    "verdict": "complete",
-    "reason": "Only says whether two steps are equal. A query inside a step is compared as it is written, so two that differ in an alias only are taken for two steps."
-  },
-  {
-    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs",
     "member": "StepInUtc.Finder.Visit",
     "arm": "no default: switch (node)",
     "verdict": "descends",

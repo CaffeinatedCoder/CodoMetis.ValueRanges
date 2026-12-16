@@ -915,7 +915,7 @@
     "class": "SessionZoneStepParityTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
     "kind": "differential",
-    "against": "memory over the loaded rows, for every way to step an instant by days, months, years or a span (#1013): from a bound, a range set's bound, Clamp, an element, a carried value, and from a column whose result goes into a factory, a range, a set or a comparison with a bound, in a Select, filters with ==, != and <=, their negation, a second condition, an ordering, Distinct, Take, groups, joins, set operations and ExecuteUpdate, in sessions under UTC, Europe/Berlin and America/New_York over both daylight-saving changes of each",
+    "against": "memory over the loaded rows, for every way to step an instant by days, months, years or a span (#1013): from a bound, a range set's bound, Clamp, an element, a carried value, and from a column whose result goes into a factory, a range, a set or a comparison with a bound, in a Select, filters with ==, != and <=, their negation, a second condition, an ordering, Distinct, Take, groups, joins, set operations and ExecuteUpdate, and for two steps of plain columns beside one that meets a range, in sessions under UTC, Europe/Berlin and America/New_York over both daylight-saving changes of each",
     "needs": [
       "docker"
     ]
@@ -924,7 +924,7 @@
     "class": "SessionZoneStepInfinityDisabledTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTests",
     "kind": "differential",
-    "against": "memory over the loaded rows, for every way to step an instant by days, months, years or a span (#1013): from a bound, a range set's bound, Clamp, an element, a carried value, and from a column whose result goes into a factory, a range, a set or a comparison with a bound, in a Select, filters with ==, != and <=, their negation, a second condition, an ordering, Distinct, Take, groups, joins, set operations and ExecuteUpdate, in sessions under UTC, Europe/Berlin and America/New_York over both daylight-saving changes of each, with Npgsql.DisableDateTimeInfinityConversions set",
+    "against": "memory over the loaded rows, for every way to step an instant by days, months, years or a span (#1013): from a bound, a range set's bound, Clamp, an element, a carried value, and from a column whose result goes into a factory, a range, a set or a comparison with a bound, in a Select, filters with ==, != and <=, their negation, a second condition, an ordering, Distinct, Take, groups, joins, set operations and ExecuteUpdate, and for two steps of plain columns beside one that meets a range, in sessions under UTC, Europe/Berlin and America/New_York over both daylight-saving changes of each, with Npgsql.DisableDateTimeInfinityConversions set",
     "needs": [
       "docker"
     ]

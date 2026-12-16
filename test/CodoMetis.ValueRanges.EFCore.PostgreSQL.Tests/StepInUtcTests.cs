@@ -19,12 +19,22 @@ public sealed class StepInUtcTests
         => StringAssert.Contains(Sql(q => q.Where(r => r.Inst.Contains(r.Dto.AddMonths(1)))),
                                  "r.\"Inst\" @> ((r.\"Dto\" AT TIME ZONE 'UTC') + INTERVAL '1 months') AT TIME ZONE 'UTC'");
 
-    /// <summary>EF Core writes the value twice, in the filter and in the final Select: one value, one way to make it.</summary>
+    /// <summary>Steps that agree on one clock would not on two: a statement with a step of this library's makes all of them in UTC.</summary>
     [TestMethod]
-    public void EveryEqualStep_IsMadeAlike()
+    public void EveryStepOfTheStatement_IsMadeAlike()
     {
-        var sql = Sql(q => q.Where(r => r.Inst.Contains(r.Dto.AddDays(1))).Select(r => r.Dto.AddDays(1)));
-        Assert.AreEqual(2, sql.Split("((r.\"Dto\" AT TIME ZONE 'UTC') + INTERVAL '1 days') AT TIME ZONE 'UTC'").Length - 1, sql);
+        var days = 1;
+        var sql  = Sql(q => q.Where(r => r.Inst.Contains(r.Dto.AddDays(1)) && r.Dto.AddDays(days) == r.Other.AddDays(1)).Select(r => r.Other.AddMonths(1)));
+        Assert.AreEqual(4, sql.Split(") AT TIME ZONE 'UTC'").Length - 1, sql);
+        Assert.AreEqual(4, sql.Split("\" AT TIME ZONE 'UTC') + ").Length - 1, sql);
+    }
+
+    /// <summary>A step reaches a range or a set as a number or a span too.</summary>
+    [TestMethod]
+    public void APartOrADifferenceOfAStep_ReachesARange()
+    {
+        StringAssert.Contains(Sql(q => q.Where(r => r.Hours.Contains(r.Dto.AddDays(1).Hour))), "((r.\"Dto\" AT TIME ZONE 'UTC') + INTERVAL '1 days')");
+        StringAssert.Contains(Sql(q => q.Where(r => r.Dto.AddDays(2) - r.Other == r.Inst.Length)), "((r.\"Dto\" AT TIME ZONE 'UTC') + INTERVAL '2 days') AT TIME ZONE 'UTC'");
     }
 
     /// <summary>Hours are the same in every zone, and a plain column that meets nothing of this library's is Npgsql's.</summary>
@@ -62,6 +72,10 @@ public sealed class StepInUtcTests
         public DateTimeRange Wall { get; set; } = DateTimeRange.Empty;
 
         public DateTimeOffset Dto { get; set; }
+
+        public DateTimeOffset Other { get; set; }
+
+        public Int32Set Hours { get; set; } = Int32Set.Empty;
 
         public TimeSpan Step { get; set; }
     }

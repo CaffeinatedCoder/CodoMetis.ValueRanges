@@ -277,8 +277,10 @@ column:
   query that steps from a bound, `Clamp` or an element, with `AddDays`, `AddMonths`, `AddYears` or a
   `TimeSpan`, makes the step in UTC, as memory does. So does one whose step goes into a range or a set, or is
   compared with a bound: `DateTimeOffsetRange.CreateFinite(r.Start, r.Start + r.Planned)` stores the same
-  range in every session. Where a query uses one such step twice, both are made this way. A step on plain
-  columns that meets no range or set is Npgsql's, and follows the session's time zone.
+  range in every session. Such a query makes all its steps in UTC, those on plain columns too, so that two
+  that are equal stay equal. A query whose steps meet no range or set leaves them to Npgsql, and they follow
+  the session's time zone, also where the query asks a range something else. With `AsSplitQuery()` each
+  collection is a query of its own here: its steps follow the session unless one of them meets a range.
 - **`DateTime.MaxValue` becomes `infinity`.** By default Npgsql maps `DateTime.MinValue` and
   `MaxValue` to PostgreSQL's `-infinity` and `infinity`. So a *finite* bound of `DateTime.MaxValue`
   becomes an explicit `infinity` bound in the database. That is still different from an

@@ -1,11 +1,10 @@
 using System.Linq.Expressions;
-using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
 using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.EntityFrameworkCore.Query.SqlExpressions;
 using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Query.Expressions.Internal;
 
-// ARRAY[…], a row value and the text an interval is made of are Npgsql's own nodes, and internal (EF1001).
+// The text an interval is made of is Npgsql's own node, and internal (EF1001).
 #pragma warning disable EF1001
 
 namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
@@ -21,15 +20,15 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// in the finished statement, whatever wrote it, <c>AddDays</c>, <c>+ Length</c> or <c>Shift</c>, so it is found there.
 /// </para>
 /// <para>
-/// Npgsql steps a plain column the same way, and that stays its own. A step is this library's where what it steps from, or
-/// the span, was read out of a range, range set or value set, or where its result meets such a value: as an operand beside
-/// it, an argument of a function over it, an entry of one list with it, or a side of one set operation. Both are followed
-/// through derived tables (<see cref="RowSources"/>).
+/// Npgsql steps a plain column the same way. Two steps on one clock agree whichever clock it is, so a statement makes all
+/// its steps alike: in UTC once one of them is this library's, and as Npgsql writes them where none is. Made in UTC alone, a
+/// step that met a range no longer equalled the same step of another row, another alias or a parameter.
 /// </para>
 /// <para>
-/// EF Core writes one value of a query wherever the query uses it: <c>x.End</c> in a filter beside a range and in the final
-/// <c>Select</c>, or a group's key in <c>GROUP BY</c> and in what is read of it. So where one of them is this library's, every
-/// equal step of the statement is.
+/// A step is this library's where what it steps from, or the span, was read out of a range, range set or value set, or where
+/// its result, or what is computed of it (<c>.Hour</c>, a difference), meets such a value: as an operand beside it, an argument
+/// of a function over it, an entry of one list with it, or a side of one set operation. Both are followed through derived
+/// tables (<see cref="RowSources"/>).
 /// </para>
 /// <para>
 /// A step that can have no day in it, such as <c>AddHours</c>, is the same in every zone and is left as it is.
@@ -37,14 +36,14 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// </remarks>
 internal static class StepInUtc
 {
-    /// <summary><paramref name="statement"/> with every step that is this library's made in UTC.</summary>
+    /// <summary><paramref name="statement"/> with every step made in UTC, where one of them is this library's.</summary>
     public static Expression Rewrite(Expression statement, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
     {
         var finder = new Finder(statement);
-        return finder.Steps.Count == 0 ? statement : new Rewriter(finder.Steps, sql, typeMappingSource).Visit(statement)!;
+        return !finder.Found ? statement : new Rewriter(finder.Steps, sql, typeMappingSource).Visit(statement)!;
     }
 
-    /// <summary>Finds the steps. Every answer is kept by node: a tree whose nodes are shared is walked once.</summary>
+    /// <summary>Finds the steps, and whether one is this library's. Every answer is kept by node: a tree whose nodes are shared is walked once.</summary>
     private sealed class Finder : ExpressionVisitor
     {
         private readonly TimestampAtUtc.Kinds                         _kinds;
@@ -53,36 +52,16 @@ internal static class StepInUtc
         private readonly HashSet<Expression>                           _visited = new(ReferenceEqualityComparer.Instance);
         private readonly HashSet<Expression>                           _reached = new(ReferenceEqualityComparer.Instance);
 
-        private readonly List<SqlExpression>                           _all = [];
-        private readonly Dictionary<Expression, Expression>            _traced = new(ReferenceEqualityComparer.Instance);
-
         public HashSet<Expression> Steps { get; } = new(ReferenceEqualityComparer.Instance);
+
+        /// <summary>Whether one of <see cref="Steps"/> is this library's.</summary>
+        public bool Found { get; private set; }
 
         public Finder(Expression statement)
         {
             _kinds   = TimestampAtUtc.Kinds.In(statement);
             _sources = RowSources.ByAlias(statement);
             Visit(statement);
-
-            if (Steps.Count == 0 || Steps.Count == _all.Count) return;
-            var ours = Steps.Select(step => Traced((SqlExpression)step)).ToHashSet();
-            foreach (var step in _all)
-                if (!Steps.Contains(step) && ours.Contains(Traced(step))) Steps.Add(step);
-        }
-
-        /// <summary><paramref name="value"/> with each column of a derived table replaced by what it is computed from, so one value is one expression in every query of the statement.</summary>
-        private SqlExpression Traced(SqlExpression value) => (SqlExpression)new Tracer(this, _traced).Visit(value)!;
-
-        private sealed class Tracer(Finder finder, Dictionary<Expression, Expression> traced) : ExpressionVisitor
-        {
-            public override Expression? Visit(Expression? node)
-            {
-                // A query is itself: what it selects from has names of its own.
-                if (node is null or TableExpressionBase) return node;
-                if (traced.TryGetValue(node, out var known)) return known;
-
-                return traced[node] = node is ColumnExpression column && finder.From(column) is [var only] ? Visit(only)! : base.Visit(node)!;
-            }
         }
 
         public override Expression? Visit(Expression? node)
@@ -107,8 +86,8 @@ internal static class StepInUtc
                 case SqlExpression expression and not ScalarSubqueryExpression:
                     if (IsStep(expression, out var step))
                     {
-                        _all.Add(step);
-                        if (IsLibrary(step.Left) || IsLibrary(step.Right)) Steps.Add(step);
+                        Steps.Add(step);
+                        Found |= IsLibrary(step.Left) || IsLibrary(step.Right);
                     }
 
                     Meet(Parts(expression), IsOwn(expression));
@@ -118,19 +97,22 @@ internal static class StepInUtc
             return base.Visit(node);
         }
 
-        /// <summary>Values that come together in one node: where one of them is this library's, the steps of all others are too.</summary>
+        /// <summary>Values that come together in one node: a step one of them is computed from is this library's where another is.</summary>
         private void Meet(IReadOnlyList<SqlExpression> values, bool own = false)
         {
-            if (!own && !values.Any(value => (IsOwn(value) || IsValue(value)) && IsLibrary(value))) return;
+            if (Found || !own && !values.Any(value => IsValue(value) && IsLibrary(value))) return;
             foreach (var value in values)
                 if (IsValue(value)) Reach(value);
         }
 
-        /// <summary>Takes the steps <paramref name="value"/> is the result of.</summary>
         private void Reach(SqlExpression value)
         {
-            if (!_reached.Add(value)) return;
-            if (IsStep(value, out var step)) Steps.Add(step);
+            if (Found || !_reached.Add(value)) return;
+            if (IsStep(value, out _))
+            {
+                Found = true;
+                return;
+            }
 
             foreach (var part in From(value))
                 if (IsValue(part)) Reach(part);
@@ -144,7 +126,7 @@ internal static class StepInUtc
             _library[value] = false; // a source that reads itself has no other answer
             return _library[value] = IsOwn(value)
                                   || value is SqlFunctionExpression { Name: SetElementSubquery.ElementPlaceholder }
-                                  || From(value).Any(part => part.Type != typeof(bool) && IsLibrary(part));
+                                  || From(value).Any(part => IsValue(part) && IsLibrary(part));
         }
 
         /// <summary>What <paramref name="value"/> is made of, through a subquery and a derived table's column.</summary>
@@ -170,9 +152,8 @@ internal static class StepInUtc
 
     private static bool IsOwn(SqlExpression value) => value.TypeMapping is { } mapping && ConvertedElement.IsOwn(mapping);
 
-    /// <summary>Whether a value can be a timestamp: one, or a list or a row value of them.</summary>
-    private static bool IsValue(SqlExpression value)
-        => value is PgNewArrayExpression or PgRowValueExpression || StoredInfinity.For(Nullable.GetUnderlyingType(value.Type) ?? value.Type) is not null;
+    /// <summary>Whether an expression is a value and not a test: what a condition asks to pick a value is no part of it.</summary>
+    private static bool IsValue(SqlExpression value) => value.Type != typeof(bool) && value.Type != typeof(bool?);
 
     /// <summary>
     /// Whether an interval can have days or months in it. One of hours or less cannot: PostgreSQL keeps its fields apart, and

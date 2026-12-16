@@ -21,8 +21,12 @@ namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
 /// second condition, an ordering, a setter, and the derived tables, groups and joins in which a value loses its origin.
 /// </para>
 /// <para>
-/// <b>The control</b> is the same steps over plain columns in a query that also reads a range: their SQL is what it is without
-/// that range, which is Npgsql's own.
+/// <b>Pairs</b> are two steps of plain columns that agree with each other, of which one or none meets a range, in a statement
+/// that has a step of this library's: both follow one clock, or rows that are equal in memory are lost.
+/// </para>
+/// <para>
+/// <b>The control</b> is the same steps over plain columns in a query that also reads a range, and steps into none: their SQL is
+/// what it is without that range, which is Npgsql's own.
 /// </para>
 /// </remarks>
 internal static class SessionZoneStepGrid
@@ -59,6 +63,10 @@ internal static class SessionZoneStepGrid
                 Call  = InstantRange.CreateFinite(Instant.FromDateTimeOffset(pair.From), Instant.FromDateTimeOffset(pair.To), true, true),
                 Wall  = DateTimeRange.CreateFinite(pair.From.DateTime, pair.To.DateTime, true, true),
                 Dto   = pair.From,
+                Twin  = i % 2 == 0 ? pair.From : pair.To,
+                Hours = Int32Set.From(pair.From.Hour, 3),
+                Days  = DateTimeOffsetRange.CreateFinite(pair.From, pair.From.AddDays(2), true, true),
+                Nights = [new ZoneNight { Id = 2 * i + 1, At = pair.From }, new ZoneNight { Id = 2 * i + 2, At = pair.To }],
                 Utc   = pair.From.UtcDateTime,
                 Local = pair.From.DateTime,
                 Moment = Instant.FromDateTimeOffset(pair.From),
@@ -192,7 +200,7 @@ internal static class SessionZoneStepGrid
         foreach (var zone in Zones)
         {
             List<ZoneRow> rows;
-            await using (var read = new ZoneContext(In(connectionString, zone))) rows = await read.Rows.AsNoTracking().Where(r => r.Id < 20).OrderBy(r => r.Id).ToListAsync();
+            await using (var read = new ZoneContext(In(connectionString, zone))) rows = await read.Rows.AsNoTracking().Include(r => r.Nights).Where(r => r.Id < 20).OrderBy(r => r.Id).ToListAsync();
 
             var asking = new Asking(In(connectionString, zone), zone, outcome);
             foreach (var (name, value) in Steps()) await asking.Shapes(name, value, rows, (r, v) => r.Out == v, (s, v) => s.SetProperty(r => r.Out, v));
@@ -207,6 +215,7 @@ internal static class SessionZoneStepGrid
 
             await asking.Parts(rows);
             await asking.StoredRange(rows);
+            await asking.Pairs(rows);
             await asking.Control();
         }
 
@@ -297,6 +306,59 @@ internal static class SessionZoneStepGrid
             });
         }
 
+        /// <summary>Two steps of plain columns in one statement, beside a step that meets a range.</summary>
+        public async Task Pairs(List<ZoneRow> rows)
+        {
+            var (n, span, noon) = (1, TimeSpan.FromDays(1), At(3, 29, 12));
+            var captured = DateTimeOffsetRange.CreateFinite(At(3, 1, 0), At(12, 1, 0), true, true);
+
+            await Same("pair, another column", rows, q => q.Where(r => r.Inst.Contains(r.Dto.AddDays(1)) && r.Dto.AddDays(1) == r.Twin.AddDays(1)).Select(r => (object?)r.Id));
+            await Same("pair, <=", rows, q => q.Where(r => r.Inst.Contains(r.Dto.AddDays(1)) && r.Dto.AddDays(1) <= r.Twin.AddDays(1)).Select(r => (object?)r.Id));
+            await Same("pair, constant and parameter", rows, q => q.Where(r => r.Inst.Contains(r.Dto.AddDays(1)) && r.Dto.AddDays(1) == r.Dto.AddDays(n)).Select(r => (object?)r.Id));
+            await Same("pair, constant and span", rows, q => q.Where(r => r.Inst.Contains(r.Dto.AddDays(1)) && r.Dto.AddDays(1) == r.Dto + span).Select(r => (object?)r.Id));
+            await Same("pair, there and back", rows, q => q.Where(r => r.Inst.Contains(r.Dto.AddDays(1)) && r.Dto.AddDays(1).AddDays(-1) == r.Dto).Select(r => (object?)r.Id));
+            await Same("pair, a captured range", rows, q => q.Where(r => captured.Contains(r.Dto.AddDays(1)) && r.Dto.AddDays(1) == r.Twin.AddDays(1)).Select(r => (object?)r.Id));
+            await Same("pair, filter and Select", rows, q => q.Where(r => r.Inst.Contains(r.Dto.AddDays(1))).Select(r => new { A = r.Dto.AddDays(1), B = r.Dto.AddDays(n), C = r.Twin.AddDays(1) }), v => (object?)v);
+            await Same("pair, a difference", rows, q => q.Where(r => r.Inst.Contains(r.Dto.AddDays(1)) && r.Dto.AddDays(1) - r.Twin.AddDays(1) == r.Dto - r.Twin).Select(r => (object?)r.Id));
+            await Same("pair, joined", rows, q => q.Where(r => r.Inst.Contains(r.Dto.AddDays(1))).Join(q, a => a.Dto.AddDays(1), b => b.Dto.AddDays(1), (a, b) => (object?)(a.Id * 100 + b.Id)));
+            await Same("pair, joined on another column", rows, q => q.Where(r => r.Inst.Contains(r.Dto.AddDays(1))).Join(q, a => a.Dto.AddDays(1), b => b.Twin.AddDays(n), (a, b) => (object?)(a.Id * 100 + b.Id)));
+            await Same("pair, correlated Any", rows, q => q.Where(r => r.Inst.Contains(r.Dto.AddDays(1)) && q.Any(o => o.Id != r.Id && o.Dto.AddDays(1) == r.Dto.AddDays(1))).Select(r => (object?)r.Id));
+            await Same("pair, correlated Contains", rows, q => q.Where(r => r.Inst.Contains(r.Dto.AddDays(1)) && q.Where(o => o.Id > 2).Select(o => o.Dto.AddDays(1)).Contains(r.Dto.AddDays(1))).Select(r => (object?)r.Id));
+            await Same("pair, correlated Max", rows, q => q.Where(r => r.Inst.Contains(r.Dto.AddDays(1)) && q.Where(o => o.Dto == r.Dto).Max(o => o.Dto.AddDays(1)) == r.Dto.AddDays(1)).Select(r => (object?)r.Id));
+            await Same("pair, Union", rows, q => q.Where(r => r.Inst.Contains(r.Dto.AddDays(1))).Select(r => r.Dto.AddDays(1)).Union(q.Select(r => r.Twin.AddDays(1))).Select(v => (object?)v));
+            await Same("pair, Intersect", rows, q => q.Where(r => r.Inst.Contains(r.Dto.AddDays(1))).Select(r => r.Dto.AddDays(1)).Intersect(q.Select(r => r.Twin.AddDays(n))).Select(v => (object?)v));
+            await Same("pair, Except", rows, q => q.Where(r => r.Inst.Contains(r.Dto.AddDays(1))).Select(r => r.Dto.AddDays(1)).Except(q.Where(r => r.Id > 4).Select(r => r.Twin.AddDays(n))).Select(v => (object?)v));
+            await Same("pair, Concat", rows, q => q.Where(r => r.Inst.Contains(r.Dto.AddDays(1))).Select(r => r.Dto.AddDays(1)).Concat(q.Select(r => r.Dto.AddDays(1))).Select(v => (object?)v));
+            await Same("pair, through one Distinct", rows, q => q.Select(r => new { r.Id, r.Inst, A = r.Dto.AddDays(1), B = r.Twin.AddDays(1) }).Distinct().OrderBy(x => x.Id).Take(50).Where(x => x.Inst.Contains(x.A) && x.A == x.B).Select(x => (object?)x.Id));
+            await Same("pair, group key", rows, q => q.GroupBy(r => r.Dto.AddDays(1)).Select(g => new { g.Key, A = g.Count(r => r.Inst.Contains(r.Dto.AddDays(1))), B = g.Max(r => r.Dto.AddDays(n)) }).Where(x => x.Key == x.B && x.A > 0).Select(x => (object?)x.Key));
+            await Same("pair, with a child's", rows, q => q.Select(r => new { r.Id, Met = r.Inst.Contains(r.Dto.AddDays(1)), N = r.Nights.Count(k => k.At.AddDays(1) == r.Dto.AddDays(1)) }).Select(x => (object?)(x.Id * 10 + x.N)));
+
+            // A step that reaches a range or a set as something else than a time.
+            await Same("hour of a step in a set", rows, q => q.Where(r => r.Hours.Contains(r.Dto.AddDays(1).Hour)).Select(r => (object?)r.Id));
+            await Same("a difference and a Length", rows, q => q.Where(r => r.Dto.AddDays(2) - r.Dto == r.Days.Length).Select(r => (object?)r.Id));
+
+            await Check("pair, in one setter call", async db =>
+            {
+                await using var transaction = await db.Database.BeginTransactionAsync();
+                await db.Rows.Where(r => r.Id < 20).ExecuteUpdateAsync(s => s.SetProperty(r => r.Inst, r => DateTimeOffsetRange.CreateFinite(r.Dto, r.Dto.AddDays(1), true, true))
+                                                                            .SetProperty(r => r.Out, r => r.Dto.AddDays(n)));
+                var stored = await db.Rows.AsNoTracking().Where(r => r.Id < 20).OrderBy(r => r.Id).ToListAsync();
+                var wrong  = stored.Where(r => r.Inst.UpperBound() != r.Out || r.Out != r.Dto.AddDays(1)).Select(r => r.Id).ToList();
+                return wrong.Count == 0 ? null : $"rows {string.Join(", ", wrong)}: the range and the column end apart";
+            });
+
+            // One statement per collection: the one that reads the nights has no step of this library's (docs/efcore.md).
+            await Check("the collection of a split query is a statement of its own", async db =>
+            {
+                var query  = db.Rows.AsNoTracking().Where(r => r.Id < 20).OrderBy(r => r.Id).Select(r => new { Met = r.Inst.Contains(r.Dto.AddDays(1)), Nights = r.Nights.OrderBy(k => k.Id).Select(k => k.At.AddDays(1)).ToList() });
+                var single = (await query.AsSingleQuery().ToListAsync()).SelectMany(x => x.Nights).Select(v => Show(v));
+                var split  = (await query.AsSplitQuery().ToListAsync()).SelectMany(x => x.Nights).Select(v => Show(v)).ToList();
+                var plain  = (await db.Set<ZoneNight>().OrderBy(k => k.Id).Select(k => k.At.AddDays(1)).ToListAsync()).Select(v => Show(v));
+                var memory = rows.SelectMany(r => new[] { r.Dto, r.Inst.UpperBound()!.Value }).Select(v => Show(v.AddDays(1)));
+                return !single.SequenceEqual(memory) ? "the single query is not memory's" : !split.SequenceEqual(plain) ? "the split query's collection is not Npgsql's own" : null;
+            });
+        }
+
         /// <summary>A range an <c>ExecuteUpdate</c> stores is the one memory makes.</summary>
         public Task StoredRange(List<ZoneRow> rows) => Check("a range stored by a setter", async db =>
         {
@@ -383,6 +445,15 @@ public sealed class ZoneRow
 
     public DateTimeOffset Dto { get; set; }
 
+    /// <summary><see cref="Dto"/> in every other row.</summary>
+    public DateTimeOffset Twin { get; set; }
+
+    public Int32Set Hours { get; set; } = Int32Set.Empty;
+
+    public DateTimeOffsetRange Days { get; set; } = DateTimeOffsetRange.Empty;
+
+    public List<ZoneNight> Nights { get; set; } = [];
+
     public DateTimeOffset? Maybe { get; set; }
 
     public DateTime Utc { get; set; }
@@ -404,6 +475,13 @@ public sealed class ZoneRow
     public Instant OutInstant { get; set; }
 }
 
+public sealed class ZoneNight
+{
+    public int Id { get; set; }
+
+    public DateTimeOffset At { get; set; }
+}
+
 internal sealed class ZoneContext(string connectionString) : DbContext
 {
     public DbSet<ZoneRow> Rows => Set<ZoneRow>();
@@ -413,6 +491,7 @@ internal sealed class ZoneContext(string connectionString) : DbContext
     protected override void OnModelCreating(ModelBuilder modelBuilder) 
     {
         modelBuilder.Entity<ZoneRow>().Property(r => r.Id).ValueGeneratedNever();
+        modelBuilder.Entity<ZoneNight>().Property(k => k.Id).ValueGeneratedNever();
         modelBuilder.Entity<ZoneRow>().Property(r => r.Local).HasColumnType("timestamp without time zone");
     }
 }
