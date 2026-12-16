@@ -1097,7 +1097,18 @@ Good to know:
   `double` range or set, which the query converts in SQL. A `float` constant in such a value, as in
   `r.Small + 0.1f` or `r.Small + EF.Constant(k)`, is sent as `real`, also when the value goes to a `double`
   range or set, so the database computes `float` arithmetic in it as .NET does. A value you convert to
-  `decimal` or an integer on the way is computed as EF Core writes it. The SQL holds the expression twice, so a volatile function in it
+  `decimal` or an integer on the way is computed as EF Core writes it.
+  The rest of such a query computes `float` as .NET does too, so `x.V == x.Small + 0.1f` beside
+  `x.Ratio.Contains(x.V)` finds the rows memory finds, and a `Sum` of `float` values adds in `double` and rounds once.
+  `(int)x.V` truncates, as C# does, where PostgreSQL rounds. For `MathF.Pow`, `Exp`, `Sin`, `Cos`, `Asin` and
+  `Atan2` the database returns the correctly rounded `float`. `MathF` can differ from it in the last digit, depending on
+  the platform. This
+  holds for every query and `ExecuteUpdate` that asks a float range or set about a column or a computed
+  value. With such a question in a query filter (`HasQueryFilter`), that is every query on the entity. A query
+  that doesn't ask one is sent as EF Core writes it.
+  A `float` result too large or too small for a `float` fails the query, as in `r.Small * 10f` at `3e38f`
+  (`PostgresException`, `22003`), where .NET gives infinity or a very small number. To let it through, compute in
+  `double`: `(double)r.Small * 10`. The SQL holds the expression twice, so a volatile function in it
   runs twice. In a `Where`, PostgreSQL may check another condition first. A row that condition already
   excludes doesn't fail the query.
 - **`ExecuteUpdate` stores finite values only.** A value you write into a float range, range set or

@@ -1,0 +1,31 @@
+Seed: Convert.ToInt32 is told from (int) by its type mapping, which EF Core infers for the other side of a comparison and the other branch of a condition, so c ? Convert.ToInt32(x) : (int)x rounds both
+Oracles: FloatStatementSqlTests, FloatExitParityTests
+Fails: ARoundedConversion_IsSentAsNpgsqlSendsIt; AFloatThatLeavesFloat_IsConvertedAsDotNetConvertsIt_InEveryPosition (Convert.ToInt32 or (int))
+History: the second form of PR #1044; found by its review (#1016)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
+index 5ce6f8be..7a58fc0b 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
+@@ -243,7 +243,7 @@ internal static class FloatArithmetic
+             var (of, to) = (conversion.Operand, Underlying(conversion.Type));
+ 
+             // PostgreSQL rounds where C# truncates. Convert.ToInt32 rounds too, and is a node of its own.
+-            if (IsInteger(to) && Underlying(of.Type) is var from && (IsFloatingPoint(from) || from == typeof(decimal)) && conversion is not RoundedConversionExpression
++            if (IsInteger(to) && Underlying(of.Type) is var from && (IsFloatingPoint(from) || from == typeof(decimal)) && !RoundedConversion.Rounded.Values.Any(mapping => ReferenceEquals(mapping, conversion.TypeMapping))
+              && of is not SqlFunctionExpression { Name: "floor" or "ceiling" or "round" or "trunc" or "date_part" })
+             {
+                 // A float that goes through decimal is truncated as the float it is, not as the numeric it was computed in.
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/RoundedConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/RoundedConversion.cs
+index 39adb8f2..56e77045 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/RoundedConversion.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/RoundedConversion.cs
+@@ -18,7 +18,7 @@ internal sealed class RoundedConversion(ISqlExpressionFactory sql) : IMethodCall
+ {
+     // Npgsql's own mappings under another identity, so the two conversions of one value are not equal, and one of each, so two
+     // equal ones are, as a GroupBy key and its projection must be.
+-    private static readonly Dictionary<string, RelationalTypeMapping> Rounded = new(StringComparer.Ordinal)
++    internal static readonly Dictionary<string, RelationalTypeMapping> Rounded = new(StringComparer.Ordinal)
+     {
+         [nameof(Convert.ToByte)]  = new ByteTypeMapping("smallint", DbType.Byte),
+         [nameof(Convert.ToInt16)] = new ShortTypeMapping("smallint", DbType.Int16),

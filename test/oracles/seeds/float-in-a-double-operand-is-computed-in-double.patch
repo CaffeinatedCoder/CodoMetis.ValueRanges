@@ -2,16 +2,16 @@ Seed: a float constant inside a double operand is written bare, so PostgreSQL co
 Oracles: FiniteFloatOperandParityTests
 Fails: AFloatComputedInAQuery_IsComputedInReal_ForEveryTargetAndEveryConstantForm: Float64Range, literal
 
-diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-index b6811078..360f977d 100644
---- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-+++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-@@ -235,7 +235,7 @@ internal static class FiniteFloatSql
-             // A float computed inside a double operand is typed the same way before it widens (#927).
-             case Kind.Number:
-                 var float4 = typeMappingSource.FindMapping(typeof(float), "float4")!;
--                operand = new RealConstants(float4).Visit(operand) as SqlExpression ?? operand;
-+                if (plain.ClrType == typeof(float)) operand = new RealConstants(float4).Visit(operand) as SqlExpression ?? operand;
-                 if (plain.ClrType == typeof(float)) operand = new SqlUnaryExpression(ExpressionType.Convert, operand, plain.ClrType, float4);
-                 break;
-         }
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
+index 5ce6f8be..57cadf1f 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
+@@ -76,7 +76,7 @@ internal static class FloatArithmetic
+ 
+                 // Inside an operand, a constant below a conversion to another type stays as EF Core writes it, its shortest
+                 // round-trip text, (decimal)(EF.Constant(k) + r.Small): real to numeric keeps six digits of it (#927).
+-                case SqlUnaryExpression { OperatorType: ExpressionType.Convert } when _inOperand && !IsFloatingPoint(node.Type):
++                case SqlUnaryExpression { OperatorType: ExpressionType.Convert } when _inOperand && !IsFloat(node):
+                     return node;
+ 
+                 case SqlUnaryExpression { OperatorType: ExpressionType.Convert } conversion when !IsFloat(node):

@@ -90,7 +90,7 @@ internal static class FiniteFloatSql
     /// they read it and again when they build the range, and a second pass would test the placeholder as a computed
     /// value, which tests a stored column after all, and would test a computed value twice.
     /// </summary>
-    private static bool IsDecided(SqlExpression operand)
+    internal static bool IsDecided(SqlExpression operand)
         => operand is SqlFunctionExpression { Name: ColumnOperand }
                    or CaseExpression
                       {
@@ -215,47 +215,15 @@ internal static class FiniteFloatSql
             // @> double precision does not exist (#884). Cast, so both branches of the CASE are real. The mapping is
             // named float4: the SQL generator drops a cast to the store type the operand's mapping names already, and
             // the operand's says real, which is what EF Core believes and PostgreSQL does not compute.
-            // A float computed inside a double operand is typed the same way before it widens (#927).
+            // Its constants are typed real by FloatArithmetic (#894, #927).
             case Kind.Number:
-                var float4 = typeMappingSource.FindMapping(typeof(float), "float4")!;
-                operand = new RealConstants(float4).Visit(operand) as SqlExpression ?? operand;
-                if (plain.ClrType == typeof(float)) operand = new SqlUnaryExpression(ExpressionType.Convert, operand, plain.ClrType, float4);
+                if (plain.ClrType == typeof(float)) operand = new SqlUnaryExpression(ExpressionType.Convert, operand, plain.ClrType, typeMappingSource.FindMapping(typeof(float), "float4")!);
                 break;
         }
 
         return sql.Case(
             [new CaseWhenClause(NotFinite(operand, plain, sql), Raise(FiniteFloat.OperandsAre(plain.ClrType), operand, plain, sql, typeMappingSource))],
             operand);
-    }
-
-    /// <summary>
-    /// Types every <c>float</c> constant in a <c>real</c> operand as <c>real</c>. Npgsql writes <c>0.1f</c> as a bare
-    /// <c>0.1</c>, which PostgreSQL types <c>numeric</c>, so <c>r."Small" + 0.1</c> was computed in <c>double
-    /// precision</c> and rounded once to <c>real</c>, where .NET adds in <c>float</c>: one ulp apart for some values,
-    /// and a bound at the value memory computes answered the other way (#894). Typed, PostgreSQL computes <c>real +
-    /// real</c> in <c>float4</c>, as .NET does. The mapping is named <c>float4</c> so the cast is written (see
-    /// <see cref="Tested"/>). So is a <c>float</c> parameter EF Core inlines after translation, <c>EF.Constant(k)</c>,
-    /// and a <c>float</c> a <c>double</c> operand computes before it widens, <c>(double)(r.Small + 0.1f)</c> (#927).
-    /// Nothing below a conversion to a type that is not a float is typed, <c>(decimal)(EF.Constant(k) + r.Small)</c>:
-    /// there the value is EF Core's, which writes the constant as its shortest round-trip text, and <c>real</c> to
-    /// <c>numeric</c> keeps six digits of it.
-    /// </summary>
-    private sealed class RealConstants(RelationalTypeMapping float4) : ExpressionVisitor
-    {
-        protected override Expression VisitExtension(Expression node)
-            => node switch
-            {
-                SqlUnaryExpression { OperatorType: ExpressionType.Convert } when !FloatType(node.Type) => node,
-                _ when IsFloat(node) => new SqlUnaryExpression(ExpressionType.Convert, (SqlExpression)node, typeof(float), float4),
-                _                    => base.VisitExtension(node)
-            };
-
-        private static bool IsFloat(Expression node)
-            => node is SqlConstantExpression { Value: float }
-                    or SqlParameterExpression { TranslationMode: Microsoft.EntityFrameworkCore.ParameterTranslationMode.Constant }
-            && (Nullable.GetUnderlyingType(node.Type) ?? node.Type) == typeof(float);
-
-        private static bool FloatType(Type type) => (Nullable.GetUnderlyingType(type) ?? type) is var t && (t == typeof(float) || t == typeof(double));
     }
 
     private enum Kind { Number, Text, Other }

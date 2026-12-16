@@ -1019,7 +1019,8 @@ release already made:
 - **A float value that a query computes.** A `NaN` or an infinity fails the query
   ([details](#check-float-values-a-query-computes)).
 - **A `float` computed with a constant.** `Float32Set.Contains(r.Small + 0.1f)` answers as .NET
-  computes the sum, where 10.7.0 can answer one ulp away
+  computes the sum, where 10.7.0 can answer one ulp away. The other conditions of such a query compute
+  `float` as .NET does too
   ([details](#check-float-values-computed-with-a-constant)).
 - **A float of the other type in a float query.** A `float` that a compiled query, `EF.Parameter` or
   `EF.Constant` hands to a `double` range or set fails the query when it isn't finite, where 10.7.0
@@ -2313,6 +2314,37 @@ in `double precision`, which gives another `double` for almost every value. A va
 | `Where(r => r.Ratio.Contains(r.Small + EF.Constant(k)))`, with `Small = 0.09224757f`, `k = 0.011305857f` and `Ratio = [0.10355343, 0.10355343]` | no row | the row, as memory answers |
 
 A parameter in the same place, `r.Small + offset`, was already sent as `real`.
+
+The sum doesn't have to stand in the question itself. It can reach the range through a subquery, a list, a
+`Concat` or a `GroupBy` key, and there it was still computed in `double precision`. Typing that one sum
+would have changed every other comparison with it. So a query or `ExecuteUpdate` that asks a float
+range, range set or set about a column or a computed value now computes `float` as .NET does everywhere. Its other
+conditions, its results and the values it stores can change too, to what memory computes:
+
+| Query | Before | Now |
+|---|---|---|
+| `Where(r => new[] { r.Small + 0.1f, r.Small }.Any(x => r.Lights.Contains(x)))`, with `Small = -0.1f` and `Lights = {0}` | no row | the row, as memory answers |
+| `Where(r => r.Ratio.Contains(r.Small) && r.Small == 0.2f)`, with `Small = 0.2f` in a range that holds it | no row | the row, as memory answers |
+| `GroupBy(r => r.K).Select(g => g.Sum(r => r.Small))`, after such a question | added in `real` | added in `double` and rounded once, as `Sum` does in memory |
+| `(decimal)r.Small` beside such a question, with `Small = 0.2f` | `0.2` | `0.200000002980232`, the stored value to 15 digits |
+| `(int)r.Small` beside such a question, with `Small = 2.7f` | `3` | `2`, as C# truncates. `Convert.ToInt32` still rounds |
+| `MathF.Sqrt(r.Small) == 0.6f` beside such a question, with `Small = 0.36f` | no row | the row, as memory answers |
+
+Three things to know:
+
+- **`MathF` can differ in the last digit.** For `Pow`, `Exp`, `Sin`, `Cos`, `Asin` and `Atan2` the database
+  returns the correctly rounded `float`. `MathF` takes its last digit from the platform's math library.
+- **A result that doesn't fit a `float` fails the query.** `r.Small * 10f` at `3e38f` and `r.Small * 0.1f` at
+  `1e-38f` raise `22003` (`PostgresException`), where the database computed them in `double precision` before and .NET
+  gives infinity or a very small number. `r.Small * r.Small` already failed this way. Compute in `double` to let
+  such values through: `(double)r.Small * 10`.
+- **A question in a query filter counts for every query on the entity.** With
+  `HasQueryFilter(r => r.Ratio.Contains(r.Small))`, each query on it computes `float` this way, except
+  one with `IgnoreQueryFilters()`.
+
+A query without such a question is sent as before, so `r.Small == 0.2f` alone still finds no row. An index on
+the column is still used, except where a column keeps a `float` as `numeric` and you compare it with a computed value. An index on an expression with a bare constant, such as `("Small" + 0.1)`, no
+longer matches the typed one.
 
 ### Check a float of the other type in a float query
 

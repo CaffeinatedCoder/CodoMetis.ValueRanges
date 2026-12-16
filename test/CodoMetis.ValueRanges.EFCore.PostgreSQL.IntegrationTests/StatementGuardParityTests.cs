@@ -63,6 +63,8 @@ public sealed class StatementGuardParityTests
         ["DeleteStatement.Close"] = "not a guard: the rebuild of Npgsql's DELETE this sweep holds",
         ["Statement.Known"]       = "refuses a root that is not a SELECT, an UPDATE or a DELETE, which no statement EF Core 11 sends reaches; "
                                   + "StatementKindRefusalTests hands it one (#871), and every question here passes through it",
+        ["FloatArithmetic.Rewrite"] = "refuses nothing: it types the float constants of a statement that asks a float range or set (#1016); "
+                                  + "FloatStatementParityTests holds it in every statement",
         ["Placeholder.Refuse"]    = "refuses a placeholder every step missed, which no question here leaves; FiniteFloatOperandKindTests "
                                   + "hands it one (#1018), and every question here passes through it"
     };

@@ -1,0 +1,18 @@
+Seed: a float converted to an integer beside a float question is rounded as PostgreSQL rounds, where C# truncates, and a value computed in real reaches another half than the double precision one did
+Oracles: FloatExitParityTests
+Fails: AFloatThatLeavesFloat_IsConvertedAsDotNetConvertsIt_InEveryPosition ((int))
+History: the first form of PR #1044; found by its review (#1016)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
+index 5ce6f8be..888fd195 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
+@@ -243,7 +243,7 @@ internal static class FloatArithmetic
+             var (of, to) = (conversion.Operand, Underlying(conversion.Type));
+ 
+             // PostgreSQL rounds where C# truncates. Convert.ToInt32 rounds too, and is a node of its own.
+-            if (IsInteger(to) && Underlying(of.Type) is var from && (IsFloatingPoint(from) || from == typeof(decimal)) && conversion is not RoundedConversionExpression
++            if (to == typeof(void) && Underlying(of.Type) is var from && (IsFloatingPoint(from) || from == typeof(decimal)) && conversion is not RoundedConversionExpression
+              && of is not SqlFunctionExpression { Name: "floor" or "ceiling" or "round" or "trunc" or "date_part" })
+             {
+                 // A float that goes through decimal is truncated as the float it is, not as the numeric it was computed in.

@@ -1,0 +1,18 @@
+Seed: a float constant is typed real inside the operand of a float question only, so a sum that reaches the range through a derived table, a list or a Concat is computed in double precision, one ulp away from memory, and every comparison of it with a stored float fails
+Oracles: FloatStatementParityTests, FiniteFloatOperandParityTests
+Fails: AFloatQuestion_LeavesEveryOtherConditionOnTheValue_AsMemoryAnswersIt (V == Sum); AFloatComputedBehindARowSource_IsComputedInReal_ForEveryCarrierAndTarget
+History: shipped until 11.0.0-preview.5 for a Float32Range, and since #894 and #927 for what they left; #1016
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
+index 5ce6f8be..51c8526d 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
+@@ -162,7 +162,7 @@ internal static class FloatArithmetic
+             switch (value)
+             {
+                 case SqlConstantExpression { Value: float } constant:
+-                    return Cast(Held(constant) is Kind.Real ? constant : new SqlConstantExpression(constant.Value, constant.Type, _real), constant.Type, _float4);
++                    return !_inOperand ? constant : Cast(Held(constant) is Kind.Real ? constant : new SqlConstantExpression(constant.Value, constant.Type, _real), constant.Type, _float4);
+ 
+                 case SqlConstantExpression:
+                     return value;

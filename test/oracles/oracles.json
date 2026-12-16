@@ -618,6 +618,30 @@
     ]
   },
   {
+    "class": "FloatStatementSqlTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests",
+    "kind": "exception",
+    "against": "the SQL of a statement that asks a float range: every constant real, what leaves float converted, a question inside the operand of another written in a condition, an index, a subquery and a query filter, Convert.ToInt32 sent as Npgsql sends it and told apart from a cast in a condition and a comparison, a nested call written in time that grows with its depth; and a statement without a question unchanged"
+  },
+  {
+    "class": "FloatExitParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "memory over the loaded rows, every i / 100f from -3 to 3, for a float that leaves float beside a float range question: 22 values by 22 conversions and comparisons, projected, filtered and as a grouping key, and ten kinds of target column an ExecuteUpdate writes, with the question in the filter or in another setter",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
+    "class": "FloatStatementParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "memory over the loaded rows, for the rest of a statement that asks a float range or set: 29 second conditions on a computed value over nine row sources, with the question in the filter or returned, joins, set operations, aggregates, Concat arms mixing real and double precision, every form of Sum, what ExecuteUpdate stores and ExecuteDelete removes; and EXPLAIN, for the index a typed constant must leave usable",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
     "class": "FiniteFloatOperandParityTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
     "kind": "differential",

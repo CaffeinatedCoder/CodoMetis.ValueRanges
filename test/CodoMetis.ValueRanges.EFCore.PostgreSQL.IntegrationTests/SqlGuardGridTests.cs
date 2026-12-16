@@ -71,6 +71,8 @@ public sealed partial class SqlGuardGridTests
                                   + "this grid reaches: TimestamptzOperandParityTests sweeps it, and StatementGuardParityTests asks it in every statement (#1026)",
         ["Statement.Known"]       = "refuses a statement root other than a SELECT, an UPDATE or a DELETE, which EF Core 11 does not send: "
                                   + "every cell of the grid goes through it, and StatementKindRefusalTests hands it an unknown root (#871)",
+        ["FloatArithmetic.Rewrite"] = "refuses nothing: it types the float constants of a statement that asks a float range or set (#1016); "
+                                  + "FloatStatementParityTests holds it in every statement",
         ["Placeholder.Refuse"]    = "refuses a placeholder that every step missed, which no query should reach: every cell of the grid goes through "
                                   + "it, and FiniteFloatOperandKindTests hands it one (#1018)"
     };

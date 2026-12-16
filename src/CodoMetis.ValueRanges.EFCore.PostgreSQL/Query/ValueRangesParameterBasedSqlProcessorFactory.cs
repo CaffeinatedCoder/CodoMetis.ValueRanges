@@ -88,6 +88,7 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
         // an infinity (#827).
         // A column passed to a float range or set operator is decided here, where its table is known: left bare if a
         // mapped table stores it, tested if it is computed (#827). It runs first, so no later step meets the placeholder.
+        // A statement that asks a float range or set computes float in real throughout, as .NET does, before that decision is made (#1016).
         // A value compared with a float length through a widening conversion is typed as the length meets it, so NaN is
         // refused there too (#734).
         // A query that multiplies or divides a TimeSpan or Duration length is refused before any SQL is written, and a Total* of
@@ -108,7 +109,7 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
                                 FiniteFloatSql.Setters(
                                     LastDateUpdateRefusal.Check(
                                         FloatLengthWidening.Retype(
-                                            FiniteFloatSql.Columns(SpanLength.Check(TimestampAtUtc.Rewrite(Statement.Known(DeleteStatement.Open(inner.Process(queryExpression, parametersDecorator))), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource),
+                                            FiniteFloatSql.Columns(FloatArithmetic.Rewrite(SpanLength.Check(TimestampAtUtc.Rewrite(Statement.Known(DeleteStatement.Open(inner.Process(queryExpression, parametersDecorator))), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource), Dependencies.TypeMappingSource), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource),
                                             Dependencies.TypeMappingSource),
                                         parametersDecorator),
                                     Dependencies.SqlExpressionFactory,
