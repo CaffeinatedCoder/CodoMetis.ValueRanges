@@ -579,7 +579,7 @@
     "class": "ScalarEqualityParityTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
     "kind": "differential",
-    "against": "memory over the rows as loaded, for every bound, Clamp, Length and Count of every discovered range and range set type and the Count and elements of every value set type, as a Join, GroupJoin, LeftJoin, RightJoin and composite key on either side, through a derived table, in every form of Equals, as the item of a Contains, and as the key of a final GroupBy, alone, composite, after Distinct or a join and beside itself as the element, boxed, and with a result selector that compares the key, with rows that match, rows that do not and rows without the value (#1032)",
+    "against": "memory over the rows as loaded, for every bound, Clamp, Length and Count of every discovered range and range set type and the Count and elements of every value set type, as a Join, GroupJoin, LeftJoin, RightJoin and composite key on either side, through a derived table, in every form of Equals, as the item of a Contains, and as the key of a final GroupBy, alone, composite, after Distinct or a join and beside itself as the element, boxed, in an object an earlier projection made, and with a result selector that compares the key, with rows that match, rows that do not and rows without the value (#1032)",
     "needs": [
       "docker"
     ]

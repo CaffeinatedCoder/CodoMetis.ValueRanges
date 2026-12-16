@@ -350,6 +350,17 @@ public sealed class ScalarEqualityParityTests
             await Groups($"{name} as a boxed grouping key", rows => rows.GroupBy(Of((_, x, _) => (object?)x)), k => (TKey?)k, r => r.Id, _ => 0, read);
             await Groups($"{name} boxed in a composite grouping key", rows => rows.GroupBy(Of((r, x, _) => new { r.Number, Key = (object?)x })), k => (TKey?)k.Key, r => r.Id, r => r.Number, read);
             await Groups($"{name} boxed before Distinct", rows => rows.Select(Of((r, x, _) => new { r.Id, Key = (object?)x })).Distinct().GroupBy(d => d.Key), k => (TKey?)k, d => d.Id, _ => 0, read);
+
+            // The key is an object an earlier projection made, which the key selector names only by its member.
+            var let    = Of((r, x, _) => new { r, k = new { Key = x, r.Number } });
+            var held   = Of((r, x, _) => new { r.Id, N = new { r.Number, Key = x } });
+            var nested = Of((r, x, _) => new { r.Id, N = new { r.Number, Inner = new { Key = x } } });
+            var made   = Of((r, x, _) => new { r.Id, N = new Keyed<TKey> { Number = r.Number, Key = x } });
+            await Groups($"{name} in a grouping key of a let", rows => rows.Select(let).Where(t => t.r.Number >= 0).GroupBy(t => t.k, t => t.r.Id), k => k.Key, i => i, r => r.Number, read);
+            await Groups($"{name} in an object as a grouping key after Distinct", rows => rows.Select(held).Distinct().GroupBy(d => d.N), k => k.Key, d => d.Id, r => r.Number, read);
+            await Groups($"{name} in a nested object as a grouping key", rows => rows.Select(nested).Distinct().GroupBy(d => d.N), k => k.Inner.Key, d => d.Id, r => r.Number, read);
+            await Groups($"{name} in an object in a composite grouping key", rows => rows.Select(held).Distinct().GroupBy(d => new { d.N, Other = 1 }), k => k.N.Key, d => d.Id, r => r.Number, read);
+            await Groups($"{name} in an initialized object as a grouping key", rows => rows.Select(made).Distinct().GroupBy(d => d.N), k => k.Key, d => d.Id, r => r.Number, read);
             await Groups($"{name} as a grouping key and element", rows => rows.GroupBy(nullableKey, grouped), k => k, d => d.Id, _ => 0, read);
 
             // With a result selector the key is compared inside the statement.
