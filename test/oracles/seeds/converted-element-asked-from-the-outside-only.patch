@@ -10,7 +10,7 @@ diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.
      public static SqlExpression Require(SqlExpression operand, RelationalTypeMapping? element)
      {
 -        new Carriers(operand, element).Visit(operand);
-+        Check(operand, element);
++        Check(operand, element, null);
          return operand;
      }
  

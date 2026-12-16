@@ -114,7 +114,7 @@ public sealed class ConvertedElementParityTests
         ("Guid as text without hyphens, ToString()", r => r.Tags.Contains(r.GuidPacked.ToString())),
         ("Guid as text without hyphens, concatenated", r => r.Tags.Contains(r.GuidPacked + "")),
         ("padded number, ToString()", r => r.Tags.Contains(r.PaddedNumber.ToString())),
-        ("enum as a letter, ToString()", r => r.Tags.Contains(r.Letter.ToString())),
+        ("enum as a letter, concatenated", r => r.Tags.Contains(r.Letter + "")),
         ("trimmed on read only", r => r.Tags.Contains(r.TrimmedOnRead)),
         ("whole seconds on read only", r => r.Shift.Contains(r.SecondsOnRead)),
         ("string reversed", r => r.Tags.Contains(r.Reversed)),
