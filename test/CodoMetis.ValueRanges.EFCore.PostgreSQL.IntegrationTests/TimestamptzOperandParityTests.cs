@@ -254,7 +254,7 @@ public sealed class TimestamptzOperandParityTests
             Id = id, Walls = DateTimeSet.From([clock, clock.AddMinutes(30), clock.AddHours(-9)]), Utc = Utc(utc), MaybeUtc = id % 2 == 0 ? null : Utc(utc), Moved = Utc(utc),
             Moment = new DateTimeOffset(utc, TimeSpan.Zero), Ts = clock, Wall = DateTimeRange.CreateFinite(clock, clock.AddHours(1), true, false),
             Slot = DateTimeRange.CreateFinite(clock, clock.AddHours(1), true, false),
-            Shifts = DateTimeRangeSet.From([DateTimeRange.CreateFinite(clock, clock.AddHours(1), true, false)]),
+            Shifts = RangeSet<DateTimeRange, DateTime>.From([DateTimeRange.CreateFinite(clock, clock.AddHours(1), true, false)]),
             Stamps = DateTimeSet<AuditStamp>.From([Stamp(clock)]), Stamp = Stamp(utc), Utcs = [Utc(utc)], Doc = new ClockDocument { At = Utc(utc) }
         };
 
@@ -283,7 +283,7 @@ public sealed class TimestamptzOperandParityTests
         public DateTimeRange Wall { get; set; } = DateTimeRange.Empty;
         public DateTimeRange Slot { get; set; } = DateTimeRange.Empty;
         public DateTimeRange Open { get; set; } = DateTimeRange.Infinite;
-        public DateTimeRangeSet Shifts { get; set; } = DateTimeRangeSet.Empty;
+        public RangeSet<DateTimeRange, DateTime> Shifts { get; set; } = RangeSet<DateTimeRange, DateTime>.Empty;
         public DateTimeSet<AuditStamp> Stamps { get; set; } = DateTimeSet<AuditStamp>.Empty;
 
         /// <summary><c>timestamp with time zone</c>, Npgsql's default for a <see cref="DateTime"/>.</summary>
