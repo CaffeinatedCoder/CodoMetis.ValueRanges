@@ -2160,6 +2160,11 @@ range among them. So in `Where(r => r.Booked.Contains(r.Start.AddDays(1))).Selec
 the second step changes too, across a daylight-saving change. A query whose steps meet no range or set is
 unchanged and still follows the session's clock.
 
+Steps inside raw SQL, a view or a database function of your own are unchanged too. If such a query compares
+one with a step in LINQ, both followed the session's clock before and agreed. Now only the LINQ step is made
+in UTC, so in a session that isn't in UTC the two can be an hour apart across a daylight-saving change. Make
+the step in your SQL in UTC: `(at AT TIME ZONE 'UTC' + interval '1 day') AT TIME ZONE 'UTC'`.
+
 ### Check questions about a set's elements in a final `Select`
 
 Check EF Core queries whose final `Select` calls `Any`, `All`, `Count` or `LongCount` on a value
