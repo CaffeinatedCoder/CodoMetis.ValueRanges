@@ -1,0 +1,17 @@
+Seed: a renumbered mapped function is taken for an overload with more parameters, so a column of its own is judged by the other one's collation
+Oracles: RenumberedOverloadTests
+Fails: AFunctionsOverload_IsTheOneTheQueryCalls: rack(integer), Plain
+History: never shipped here; #1069
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TableColumns.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TableColumns.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TableColumns.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TableColumns.cs
+@@ -97,7 +97,7 @@
+             var function = (TableValuedFunctionExpression)node;
+             var named    = model.GetRelationalModel().Functions
+                                 .Where(mapped => mapped.Name == function.Name && mapped.Schema == function.Schema && mapped.IsBuiltIn == function.IsBuiltIn
+-                                              && mapped.Parameters.Count() == function.Arguments.Count && mapped.EntityTypeMappings.Any())
++                                              && mapped.Parameters.Any() == function.Arguments.Any() && mapped.EntityTypeMappings.Any())
+                                 .ToList();
+             var taking   = named.Where(mapped => mapped.DbFunctions.Any(method => Takes(method, function.Arguments))).ToList();
+             var exact    = taking.Where(mapped => mapped.Parameters.Zip(function.Arguments).All(pair => pair.First.StoreType == pair.Second.TypeMapping?.StoreType)).ToList();

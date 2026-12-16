@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Query.SqlExpressions;
@@ -60,7 +61,7 @@ internal static class TableColumns
 
             // A changed argument drops the mapping, so it is asked for before the visit. The constructor that takes a
             // mapping takes no annotations: a function with some keeps them, and its columns are completed all the same.
-            var mapped = (node as TableValuedFunctionExpression)?.StoreFunction ?? MappingOf(node);
+            var mapped = (node as TableValuedFunctionExpression)?.StoreFunction ?? MappingsOf(node).FirstOrDefault();
             return base.VisitExtension(node) is var visited && mapped is not null && HasNoMapping(visited)
                 && (TableValuedFunctionExpression)visited is var function && !function.GetAnnotations().Any()
                        ? new TableValuedFunctionExpression(function.Alias, mapped, function.Arguments)
@@ -75,8 +76,8 @@ internal static class TableColumns
             IColumnBase? stored = null;
             foreach (var source in named)
             {
-                var table = (source as ITableBasedExpression)?.Table ?? MappingOf(source);
-                if (table?.FindColumn(column.Name) is not { } held || stored is not null && stored != held) return null;
+                var held = (source as ITableBasedExpression)?.Table is { } table ? table.FindColumn(column.Name) : Strictest(MappingsOf(source), column.Name);
+                if (held is null || stored is not null && stored != held) return null;
                 stored = held;
             }
 
@@ -84,19 +85,44 @@ internal static class TableColumns
         }
 
         /// <summary>
-        /// The mapping a function lost: the model's function of that name with as many parameters that returns rows of an
-        /// entity. <see langword="null"/> where the model has none, or several: EF Core itself fails to query the second.
+        /// The mappings a function may have lost: the model's functions of that name and schema that return rows of an
+        /// entity and take these arguments. Of two that take one .NET type, such as a string as <c>text</c> and as
+        /// <c>varchar</c>, PostgreSQL runs the one that takes the store type the argument is sent as, whichever method the
+        /// query calls. Where none does, or none takes the .NET types, more than one is left.
         /// </summary>
-        private IStoreFunction? MappingOf(Expression node)
+        private IReadOnlyList<IStoreFunction> MappingsOf(Expression node)
         {
-            if (!HasNoMapping(node)) return null;
+            if (!HasNoMapping(node)) return [];
 
-            var function   = (TableValuedFunctionExpression)node;
-            var candidates = model.GetRelationalModel().Functions
-                                  .Where(mapped => mapped.Name == function.Name && mapped.Schema == function.Schema && mapped.IsBuiltIn == function.IsBuiltIn
-                                                && mapped.Parameters.Count() == function.Arguments.Count && mapped.EntityTypeMappings.Any())
-                                  .ToList();
-            return candidates is [var only] ? only : null;
+            var function = (TableValuedFunctionExpression)node;
+            var named    = model.GetRelationalModel().Functions
+                                .Where(mapped => mapped.Name == function.Name && mapped.Schema == function.Schema && mapped.IsBuiltIn == function.IsBuiltIn
+                                              && mapped.Parameters.Count() == function.Arguments.Count && mapped.EntityTypeMappings.Any())
+                                .ToList();
+            var taking   = named.Where(mapped => mapped.DbFunctions.Any(method => Takes(method, function.Arguments))).ToList();
+            var exact    = taking.Where(mapped => mapped.Parameters.Zip(function.Arguments).All(pair => pair.First.StoreType == pair.Second.TypeMapping?.StoreType)).ToList();
+            return exact.Count > 0 ? exact : taking.Count > 0 ? taking : named;
         }
+
+        private static bool Takes(IDbFunction method, IReadOnlyList<Expression> arguments)
+            => method.Parameters.Zip(arguments).All(pair => Bare(pair.First.ClrType).IsAssignableFrom(Bare(pair.Second.Type)));
+
+        private static Type Bare(Type type) => Nullable.GetUnderlyingType(type) ?? type;
+
+        /// <summary>
+        /// The column of one of <paramref name="functions"/>. Where several may be meant, the one a guard refuses most: a
+        /// collation that may not compare bytes, then none named, which may be a domain's, then one that does; and of a
+        /// function with one column, which takes its argument's collation, before one with several. So a guard fails
+        /// closed where the overload is not known, and a statement that asks it nothing runs.
+        /// </summary>
+        private static IColumnBase? Strictest(IReadOnlyList<IStoreFunction> functions, string column)
+            => functions.Select(function => function.FindColumn(column)).OfType<IColumnBase>()
+                        .OrderBy(held => held.PropertyMappings.Select(mapping => StringSetCollation.OfElement(mapping.Property)).FirstOrDefault(name => name is not null) switch
+                        {
+                            null     => 1,
+                            var name => StringSetCollation.ComparesBytes(name) ? 2 : 0
+                        })
+                        .ThenBy(held => held.Table.Columns.Count())
+                        .FirstOrDefault();
     }
 }

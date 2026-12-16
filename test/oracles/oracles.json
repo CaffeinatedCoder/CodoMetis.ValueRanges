@@ -516,6 +516,15 @@
     ]
   },
   {
+    "class": "RenumberedOverloadTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "the same filter over the same rows in memory, or a listed refusal, for a mapped function that has overloads by parameter type, number of parameters or schema, whose entities are collated on different columns, in an ExecuteDelete that renumbers it; for overloads of one .NET type; and for an owned type in its own table, a split entity joined to itself and a function read twice",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
     "class": "StringSetCollationDerivationTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
     "kind": "differential",

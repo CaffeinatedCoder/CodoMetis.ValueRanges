@@ -1789,7 +1789,9 @@ map it, as it did in 10.7.0. 11.0.0 says why.
 This applies only if you compare a string set with a string whose collation may not compare bytes, set
 with `UseCollation` or `EF.Functions.Collate`. Such a comparison throws, but the check missed the value
 when it came through a list written in the query, a collated array column or a table-valued function
-with one column, and in an `ExecuteDelete` that PostgreSQL runs as `WHERE "Id" IN (SELECT …)`. With
+with one column, and in an `ExecuteDelete` that PostgreSQL runs as `WHERE "Id" IN (SELECT …)`. EF Core
+writes every `ExecuteDelete` over an entity with an owned type in a table of its own
+(`OwnsOne(…).ToTable(…)`) that way, also a plain `Where(…).ExecuteDelete()`. With
 `Members = {A, b}` and `Owner` holding `a` under a case-insensitive collation:
 
 | Query | In memory | Before | Now |
@@ -1799,7 +1801,9 @@ with one column, and in an `ExecuteDelete` that PostgreSQL runs as `WHERE "Id" I
 | `Where(g => g.Members.Contains(g.OwnerNames[0]))`, with `OwnerNames` a collated `text[]` | no match | matched | throws `InvalidOperationException` |
 | `Where(g => db.NameOf(g.Owner).Any(n => g.Members.Contains(n.Name)))`, with `NameOf` a function that returns one column | no match | matched | throws `InvalidOperationException` |
 | `Where(g => g.Members.Contains(g.Owner)).OrderBy(g => g.Id).Take(5).ExecuteDelete()`, or a filter that also reads an optional navigation | deletes nothing | deleted the row | throws `InvalidOperationException` |
+| `Where(g => g.Members.Contains(g.Owner)).ExecuteDelete()`, with an owned type in its own table | deletes nothing | deleted the row | throws `InvalidOperationException` |
 | `projects.Select(p => p.Groups.Where(g => g.Members.Contains(g.Owner)).OrderBy(g => g.Id).FirstOrDefault())` | no group | the group | throws `InvalidOperationException` |
+| `groups.Join(groups, a => a.Id, b => b.Id, (a, b) => b).Where(b => b.Members.Contains(b.Owner))`, with `Group` split over two tables (`SplitToTable`) | no match | matched | throws `InvalidOperationException` |
 
 Any collation that doesn't compare bytes is refused here, also a deterministic one such as
 `UseCollation("en-x-icu")`, although 10.7.0 answered these queries as memory does: this line already
@@ -1811,6 +1815,12 @@ A function that returns several columns gives each its type's own collation, so 
 with one runs, as before. The check counts the properties of the entity the function is mapped to. A
 function with several columns mapped to an entity with one property ran in 10.7.0 and throws now: map a
 second column, or collate the value `"C"`.
+
+You can map two functions with one name whose parameters have the same .NET type, such as `varchar` and
+`jsonb`, which are both a `string`. In the `ExecuteDelete` above the check then can't always tell which one
+runs, and a string set compared with a column that is collated in one of them throws, also where 10.7.0
+answered as memory does. An overload that takes the type the argument is sent as, `text` for a `string`,
+is known. Collate the value `"C"` here too.
 
 Some queries that threw run now. PostgreSQL compares bytes where a `Concat` puts a case-insensitive
 column beside one under `UseCollation("C")`, so it answers as memory does. A list of two such columns
