@@ -1344,12 +1344,23 @@ Good to know:
   in memory, gives that value in the database, and a step after it goes on from there:
   `AddDays(n).Day` is 31 for any `n` past the end. The same holds with
   `Npgsql.DisableDateTimeInfinityConversions` set. A time finer than a microsecond, such as the
-  `TimeOfDay` of `DateTime.MaxValue`, is read to the microsecond, as every stored time is. The rewritten
-  part costs time on a scan: over 200,000 date ranges on PostgreSQL 16, `UpperBound()!.Value.Month == 12`
-  took 21 ms where it took 15 ms before, and `UpperBound()!.Value.AddDays(n) > day` 30 ms where it took
-  10 ms. A step computed from the value itself, such as `d.AddDays(1 - d.Day)`, reads it several times, so
-  such steps within steps grow quickly: about four deep the query is refused
-  (`InvalidOperationException`). Select the bound and compute the rest in memory.
+  `TimeOfDay` of `DateTime.MaxValue`, is read to the microsecond in a filter, as every stored time is; a
+  final `Select` computes `TimeOfDay` of a `DateTime` bound in memory, and so `At(time)` of a NodaTime
+  date, whose first one is before any date PostgreSQL holds. The rewritten part costs time on a scan:
+  over 200,000 date ranges on PostgreSQL 16, `UpperBound()!.Value.Month == 12` took 17 ms where a plain
+  column took 10 ms, `UpperBound()!.Value.AddDays(n) > day` 24 ms where it took 7 ms, the last day of the
+  bound's month 34 ms and the last day of its calendar page 54 ms. A step computed from the value
+  itself, such as `d.AddDays(1 - d.Day)`, reads it several times, so steps within steps grow: four deep
+  took 200 ms where a plain column took 63 ms. Deeper than that the part is written as Npgsql writes it,
+  as in 10.x: right, except for a bound at the first or last value.
+- **Some parts of a bound run in memory, as in 10.x.** In SQL, `ToUniversalTime()`, `ToLocalTime()` and
+  `TimeZoneInfo.ConvertTime…` read the session's time zone, `ToString()` gives PostgreSQL's text and
+  `LocalDate - LocalDate` is a `Period` in days. So a final `Select` computes these in memory where they
+  read a step of a bound, `UpperBound()!.Value.Date.ToUniversalTime()`, and `ToString()` of a `DateTime`
+  or `DateTimeOffset` bound too, also after `Distinct()`, `Concat` or `Take`; a filter or an ordering by
+  one is refused (`InvalidOperationException`). Of the bound itself, `ToUniversalTime()` and the others
+  are Npgsql's SQL. `UpperBound()!.Value.UtcDateTime` of a `DateTimeOffsetRange` compared with a
+  `timestamp` column, or written into one, converts in the session's time zone, as PostgreSQL does.
 - **A question about a range's pieces runs in the database.** Write
   `b.Opening.Split(TimeSpan.FromMinutes(30)).Count(slot => slot.Overlaps(lunch))`, `Split(7).Any(…)` or
   `Split(1m).All(…)` on a range column and PostgreSQL cuts the range with `generate_series`. Each piece

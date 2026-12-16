@@ -4,15 +4,15 @@ Fails: UpperBound()!.Value.AddDays(-1) of [0001-01-01,0001-01-02] is the finite 
 History: #940
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
-index fc4e820f..a482ed0e 100644
+index ad1c0d35..94b60bbe 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
-@@ -199,7 +199,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
+@@ -372,7 +372,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
+         var of       = Underlying(value.Type);
          var answered = Stored(reading.Finite, fromMax: false, fromMin: false);
  
-         // EF Core drops a cast between two names of one store type on the way here, and with it the type.
 -        SqlExpression Stored(SqlExpression part, bool fromMax, bool fromMin) => arms.Temporal ? AsStored(part, type, fromMax, fromMin) : part;
 +        SqlExpression Stored(SqlExpression part, bool fromMax, bool fromMin) => part;
  
-         SqlExpression? At(bool isMax)
-         {
+         // The arm, and whether the server's infinity reads as another value than it.
+         (SqlExpression? Arm, bool Differs) At(bool isMax)

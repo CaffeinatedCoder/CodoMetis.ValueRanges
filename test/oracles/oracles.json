@@ -982,5 +982,29 @@
     "needs": [
       "docker"
     ]
+  },
+  {
+    "class": "TemporalMemberParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "a plain column holding the same value, on ordinary rows: every public member of the date and time types, found by reflection (properties, methods, operators, the static and extension methods that take one, Npgsql's EF.Functions), and one member read from what another gives, read from a range's bounds, with arguments written inline, captured and read from a column, in a final Select, as a nullable, in a ?: and in a filter by equality, and a plain column after a Concat beside a bound; where the column answers, the bound answers the same (#1081, the corrections of PR #1070)",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
+    "class": "DatePartReleaseParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "memory, on every cell where the published 10.7.0 answered as memory does (test/oracles/release-10.7.0-date-parts.tsv): six range types over nine rows from ordinary values to the first and last ones, eight carriers of a bound, and a final Select, a nullable one, Where, OrderBy, GroupBy, a join, two parts in one query, ExecuteUpdate, ExecuteDelete and three derived tables, in a process in America/New_York with a UTC and a Europe/Berlin session (#1081, #1082, the second review of PR #1070)",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
+    "class": "TemporalOriginTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests",
+    "kind": "claim",
+    "against": "the SQL of a part of a date or time, without a database: whose value is a bound's and whose a plain column's, through a query filter, a Concat, a replaced processor and a query compiled in between, and the size of steps within steps (#1011, #1082)"
   }
 ]

@@ -1,0 +1,386 @@
+using System.Collections.Concurrent;
+using System.Linq.Expressions;
+using System.Reflection;
+
+namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
+
+/// <summary>
+/// Keeps in memory the parts of a bound whose SQL cannot give memory's answer, where 10.7.0 computed them in memory (#1081).
+/// </summary>
+/// <remarks>
+/// <para>
+/// Until the parts of a bound were translated (#940), Npgsql could not read a step of a bound, <c>UpperBound()!.Value.Date</c>,
+/// so EF Core computed the rest of a final <c>Select</c> in memory and refused it anywhere else. For most members the SQL
+/// answers as memory does, but not for these:
+/// </para>
+/// <list type="bullet">
+/// <item>Time zones and Periods, of a step of a bound: <c>ToUniversalTime()</c>, <c>ToLocalTime()</c> and
+/// <c>TimeZoneInfo.ConvertTime…</c> read the session's zone in SQL and the process's in memory, and <c>LocalDate - LocalDate</c>
+/// is a <c>Period</c> in days in SQL (registered by the NodaTime satellite). They are kept in memory in a final <c>Select</c> and refused elsewhere, as in 10.7.0.</item>
+/// <item>Text: <c>ToString()</c> of a <see cref="DateTime"/> or <see cref="DateTimeOffset"/> bound, or of a step of one, gives
+/// PostgreSQL's text in SQL. It is kept in memory in a final <c>Select</c> and refused elsewhere, as in 10.7.0.</item>
+/// <item>Answers no store type holds: <c>TimeOfDay</c> of <see cref="DateTime.MaxValue"/> (seven fraction digits) and
+/// <c>At(time)</c> of NodaTime's first date (before 4713 BC). They are kept in memory in a final <c>Select</c> only, where
+/// 10.7.0 had them; elsewhere their SQL runs, right but at that extreme.</item>
+/// </list>
+/// <para>
+/// A member is marked by calling it through <see cref="Of{T, TOut}"/>, by its number, which no translator knows. EF Core then reads the value
+/// it is called on in SQL and calls the member on the client; a filter or an ordering by it is refused. A value counts as a
+/// bound's where the LINQ, followed through the projections of the operators before it (<c>Select</c>, <c>Distinct</c>,
+/// <c>Concat</c> and the rest), reads one: a bound projected into a derived table is still a bound.
+/// </para>
+/// </remarks>
+internal static class DatePartInMemory
+{
+    /// <summary>Calls the part numbered <paramref name="part"/> on <paramref name="value"/> in memory.</summary>
+    public static TOut Of<T, TOut>(T value, int part) => ((Func<T, TOut>)Compiled[part])(value);
+
+    /// <summary>Calls the part numbered <paramref name="part"/> on <paramref name="value"/> and an argument in memory.</summary>
+    public static TOut Of<T, TA, TOut>(T value, TA argument, int part) => ((Func<T, TA, TOut>)Compiled[part])(value, argument);
+
+    /// <summary>Calls the part numbered <paramref name="part"/> on <paramref name="value"/> and two arguments in memory.</summary>
+    public static TOut Of<T, TA, TB, TOut>(T value, TA first, TB second, int part) => ((Func<T, TA, TB, TOut>)Compiled[part])(value, first, second);
+
+    private static readonly MethodInfo[] OfMethods =
+        [.. typeof(DatePartInMemory).GetMethods(BindingFlags.Public | BindingFlags.Static).Where(m => m.Name == nameof(Of)).OrderBy(m => m.GetParameters().Length)];
+
+    /// <summary>
+    /// The number of each member's delegate, which the query carries in its place: EF Core refuses a delegate as a constant of
+    /// a client projection, and one number per member keeps a query marked twice one query in its cache.
+    /// </summary>
+    private static readonly ConcurrentDictionary<(MemberInfo, Type), int> Parts = new();
+
+    private static readonly List<Delegate> Delegates = [];
+
+    private static readonly Lock DelegatesLock = new();
+
+    private static Delegate[] Compiled = [];
+
+    private static int Number(MemberInfo member, Type value, Func<Delegate> compile)
+        => Parts.GetOrAdd((member, value), _ =>
+        {
+            lock (DelegatesLock)
+            {
+                Delegates.Add(compile());
+                Compiled = [.. Delegates];
+                return Delegates.Count - 1;
+            }
+        });
+
+    /// <summary><paramref name="query"/> with the members above marked where they read a bound.</summary>
+    public static Expression Mark(Expression query) => new Marker(Final(query)).Visit(query)!;
+
+    // ---- which members --------------------------------------------------------------------------------------------
+
+    internal enum Kind
+    {
+        /// <summary>Not marked.</summary>
+        None,
+
+        /// <summary>Of a step of a bound, in every clause.</summary>
+        ZoneOrPeriod,
+
+        /// <summary>Of a bound or a step of one, in every clause.</summary>
+        Text,
+
+        /// <summary>Of a bound or a step of one, in a final <c>Select</c> only.</summary>
+        BeyondTheStore
+    }
+
+    private static Kind KindOf(MemberInfo member) => member switch
+    {
+        MethodInfo { Name: nameof(DateTime.ToString) } m when m.DeclaringType == typeof(DateTime) || m.DeclaringType == typeof(DateTimeOffset) => Kind.Text,
+        MethodInfo { Name: nameof(DateTime.ToUniversalTime) or nameof(DateTime.ToLocalTime) } m when m.DeclaringType == typeof(DateTime) || m.DeclaringType == typeof(DateTimeOffset)
+            => Kind.ZoneOrPeriod,
+        MethodInfo { Name: var name } m when m.DeclaringType == typeof(TimeZoneInfo) && name.StartsWith("ConvertTime", StringComparison.Ordinal) => Kind.ZoneOrPeriod,
+        PropertyInfo { Name: nameof(DateTime.TimeOfDay) } p when p.DeclaringType == typeof(DateTime) || p.DeclaringType == typeof(DateTimeOffset) => Kind.BeyondTheStore,
+        _ => Registered.TryGetValue(member, out var registered) ? registered : Kind.None
+    };
+
+    /// <summary>The members a satellite adds: NodaTime's <c>LocalDate - LocalDate</c> and <c>At(time)</c>.</summary>
+    private static readonly ConcurrentDictionary<MemberInfo, Kind> Registered = new();
+
+    /// <summary>Registers <paramref name="member"/> as one of <paramref name="kind"/>. Idempotent.</summary>
+    internal static void Register(MemberInfo member, Kind kind) => Registered[member] = kind;
+
+    // ---- the final Select -----------------------------------------------------------------------------------------
+
+    /// <summary>The selector of the query's last <c>Select</c>, past the operators that keep its rows as they are.</summary>
+    private static LambdaExpression? Final(Expression query)
+    {
+        for (var depth = 0; depth < 64; depth++)
+        {
+            if (query is not MethodCallExpression { Method: { } method } call || method.DeclaringType != typeof(Queryable) && method.DeclaringType != typeof(Enumerable) || call.Arguments.Count == 0)
+                return null;
+            if (method.Name == nameof(Queryable.Select) && call.Arguments.Count == 2 && Unquote(call.Arguments[1]) is { Parameters.Count: 1 } lambda) return lambda;
+            if (method.Name is not (nameof(Queryable.First) or nameof(Queryable.FirstOrDefault) or nameof(Queryable.Single) or nameof(Queryable.SingleOrDefault)
+                                    or nameof(Queryable.Last) or nameof(Queryable.LastOrDefault) or nameof(Queryable.ElementAt) or nameof(Queryable.ElementAtOrDefault)
+                                    or nameof(Queryable.Take) or nameof(Queryable.Skip) or nameof(Queryable.AsQueryable)))
+                return null;
+            query = call.Arguments[0];
+        }
+
+        return null;
+    }
+
+    private static LambdaExpression? Unquote(Expression expression)
+        => expression is UnaryExpression { NodeType: ExpressionType.Quote, Operand: LambdaExpression quoted } ? quoted : expression as LambdaExpression;
+
+    // ---- marking --------------------------------------------------------------------------------------------------
+
+    private sealed class Marker(LambdaExpression? final) : ExpressionVisitor
+    {
+        /// <summary>What each lambda parameter stands for: the elements of the sequence its operator reads.</summary>
+        private readonly Dictionary<ParameterExpression, Expression[]> _elements = [];
+
+        private int _inFinal;
+
+        public override Expression? Visit(Expression? node)
+        {
+            if (node is null || final is null || !ReferenceEquals(node, final.Body)) return base.Visit(node);
+            _inFinal++;
+            try { return base.Visit(node); }
+            finally { _inFinal--; }
+        }
+
+        protected override Expression VisitMethodCall(MethodCallExpression node)
+        {
+            if ((node.Method.DeclaringType == typeof(Queryable) || node.Method.DeclaringType == typeof(Enumerable)) && node.Arguments.Count > 1)
+            {
+                var source = Elements(node.Arguments[0]);
+                foreach (var argument in node.Arguments.Skip(1))
+                    if (Unquote(argument) is { Parameters.Count: > 0 } lambda) _elements[lambda.Parameters[0]] = source;
+            }
+
+            var visited = (MethodCallExpression)base.VisitMethodCall(node);
+            // An expression tree calls a DateTimeOffset's ToString() as Object.ToString().
+            if (visited is { Method.Name: nameof(ToString), Object.Type: var type, Arguments.Count: 0 } && (type == typeof(DateTime) || type == typeof(DateTimeOffset))
+             && Mark(visited, type.GetMethod(nameof(ToString), Type.EmptyTypes)!, Kind.Text, visited.Object, []) is { } text)
+                return text;
+            return KindOf(visited.Method) is var kind and not Kind.None && Mark(visited, visited.Method, kind, visited.Object, visited.Arguments) is { } marked ? marked : visited;
+        }
+
+        protected override Expression VisitMember(MemberExpression node)
+        {
+            var visited = base.VisitMember(node);
+            return visited is MemberExpression { Expression: { } instance } access && KindOf(access.Member) is var kind and not Kind.None
+                && Mark(access, access.Member, kind, instance, []) is { } marked
+                       ? marked
+                       : visited;
+        }
+
+        protected override Expression VisitBinary(BinaryExpression node)
+        {
+            var visited = base.VisitBinary(node);
+            return visited is BinaryExpression { Method: { } method } binary && KindOf(method) is var kind and not Kind.None
+                && Mark(binary, method, kind, null, [binary.Left, binary.Right]) is { } marked
+                       ? marked
+                       : visited;
+        }
+
+        /// <summary>The call of <see cref="Of{T, TOut}"/> that stands for <paramref name="node"/>, or <see langword="null"/> where it is not marked.</summary>
+        private Expression? Mark(Expression node, MemberInfo member, Kind kind, Expression? instance, IReadOnlyList<Expression> arguments)
+        {
+            if (kind == Kind.BeyondTheStore && _inFinal == 0) return null;
+
+            // The value the member reads: the instance, or the first argument of a static one.
+            var value = instance ?? (arguments.Count > 0 ? arguments[0] : null);
+            List<Expression> rest = instance is null ? [.. arguments.Skip(1)] : [.. arguments];
+            if (value is null || rest.Count > 2 || !FromABound(value, step: kind == Kind.ZoneOrPeriod)) return null;
+
+            // A value computed by an operator, LocalDate - Period, or read through a DateTimeOffset's DateTime (AT TIME ZONE, which
+            // Npgsql reads as NodaTime's LocalDateTime) is one Npgsql cannot read back as its type: it stays in SQL.
+            if (kind == Kind.BeyondTheStore && (new OperatorSearch().Finds(Resolve(value, 0)) || value is MemberExpression { Expression.Type: var through } && through == typeof(DateTimeOffset)))
+                return null;
+
+            var part = Number(member, value.Type, () => Compile(node, value, rest));
+            var of   = OfMethods[rest.Count].MakeGenericMethod([value.Type, .. rest.Select(r => r.Type), node.Type]);
+            return Expression.Call(of, [value, .. rest, Expression.Constant(part)]);
+        }
+
+        /// <summary><paramref name="node"/> as a delegate of the value it reads and its other arguments.</summary>
+        private static Delegate Compile(Expression node, Expression value, IReadOnlyList<Expression> rest)
+        {
+            ParameterExpression[] parameters =
+                [.. new[] { value }.Concat(rest).Select((e, i) => Expression.Parameter(e.Type, "a" + i.ToString(System.Globalization.CultureInfo.InvariantCulture)))];
+            Expression body = node switch
+            {
+                MethodCallExpression { Object: null } call => Expression.Call(call.Method, parameters),
+                MethodCallExpression call                  => Expression.Call(parameters[0], call.Method, parameters.Skip(1)),
+                MemberExpression access                    => Expression.MakeMemberAccess(parameters[0], access.Member),
+                BinaryExpression binary                    => Expression.MakeBinary(binary.NodeType, parameters[0], parameters[1], binary.IsLiftedToNull, binary.Method),
+                _                                          => throw new InvalidOperationException("Unreachable: only calls, members and operators are marked.")
+            };
+            return Expression.Lambda(body, parameters).Compile();
+        }
+
+        // ---- where a value comes from -----------------------------------------------------------------------------
+
+        /// <summary>
+        /// The expressions each element of <paramref name="source"/> is, as far as the operators before it say; a row of the
+        /// sequence where they say nothing, such as a table's.
+        /// </summary>
+        private static Expression[] Elements(Expression source)
+        {
+            for (var depth = 0; depth < 64; depth++)
+            {
+                if (source is not MethodCallExpression { Method: { } method } call || method.DeclaringType != typeof(Queryable) && method.DeclaringType != typeof(Enumerable)
+                 || call.Arguments.Count == 0)
+                    return Row(source);
+
+                if (method.Name is nameof(Queryable.Select) && call.Arguments.Count == 2 && Unquote(call.Arguments[1]) is { Parameters.Count: 1 } selector)
+                {
+                    try { return [.. Elements(call.Arguments[0]).Select(element => new Substitute(selector.Parameters[0], element).Visit(selector.Body)!)]; }
+                    // A projection over elements it cannot follow is a row of its own.
+                    catch (ArgumentException) { return Row(call); }
+                }
+
+                if (method.Name is nameof(Queryable.Concat) or nameof(Queryable.Union) or nameof(Queryable.Intersect) or nameof(Queryable.Except) && call.Arguments.Count == 2)
+                    return [.. Elements(call.Arguments[0]), .. Elements(call.Arguments[1])];
+
+                // Only an operator that keeps its rows (Where, OrderBy, Distinct, Take…) hands its source's elements on; a GroupBy's
+                // or a join's are rows of their own.
+                if (ElementType(call.Type) is not { } kept || kept != ElementType(call.Arguments[0].Type)) return Row(call);
+
+                source = call.Arguments[0];
+            }
+
+            return Row(source);
+        }
+
+        private static Expression[] Row(Expression source) => ElementType(source.Type) is { } element ? [Expression.Parameter(element, "row")] : [];
+
+        private static Type? ElementType(Type sequence)
+            => sequence.GetInterfaces().Append(sequence).FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEnumerable<>))?.GetGenericArguments()[0];
+
+        /// <summary>
+        /// Whether <paramref name="value"/> reads a bound, <c>Clamp</c> or an element, and with <paramref name="step"/>, a part
+        /// computed from one rather than the bound itself.
+        /// </summary>
+        private bool FromABound(Expression value, bool step)
+        {
+            var resolved = Resolve(value, 0);
+            if (!new PlaceSearch().Finds(resolved)) return false;
+            return !step || IsStep(resolved);
+        }
+
+        /// <summary>Whether <paramref name="resolved"/> is a part computed from a bound rather than the bound itself, on either side of a set operation.</summary>
+        private static bool IsStep(Expression resolved)
+        {
+            while (true)
+            {
+                if (resolved is UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked } convert) resolved = convert.Operand;
+                else if (resolved is MemberExpression { Member.Name: nameof(Nullable<int>.Value), Expression: { } nullable } && Nullable.GetUnderlyingType(nullable.Type) is not null) resolved = nullable;
+                else break;
+            }
+
+            // The bound itself, carried by ??, ?: or a subquery, is no step.
+            return resolved switch
+            {
+                NewArrayExpression either => either.Expressions.Any(IsStep),
+                MethodCallExpression call when TemporalOrigin.IsPlace(call) => false,
+                MethodCallExpression { Method.DeclaringType: var owner } when owner == typeof(Queryable) || owner == typeof(Enumerable) => false,
+                BinaryExpression { NodeType: ExpressionType.Coalesce } or ConditionalExpression => false,
+                _ => true
+            };
+        }
+
+        /// <summary><paramref name="value"/> with each lambda parameter replaced by what it stands for, and a member of a projection by its value.</summary>
+        private Expression Resolve(Expression value, int depth)
+        {
+            if (depth > 16) return value;
+            try
+            {
+                return new ParameterResolver(this, depth).Visit(value)!;
+            }
+            // A shape it cannot follow is read as it is written: a bound in it is still found, and no other is invented.
+            catch (ArgumentException) { return value; }
+        }
+
+        private sealed class ParameterResolver(Marker marker, int depth) : ExpressionVisitor
+        {
+            protected override Expression VisitMember(MemberExpression node) => ProjectionMember.Read(Visit(node.Expression), node);
+
+            protected override Expression VisitParameter(ParameterExpression node)
+                => !marker._elements.TryGetValue(node, out var elements) || elements.Length == 0 ? node
+                 : elements.Length == 1 ? marker.Resolve(elements[0], depth + 1)
+                 : Expression.NewArrayInit(typeof(object), elements.Select(e => Expression.Convert(marker.Resolve(e, depth + 1), typeof(object))));
+        }
+    }
+
+    /// <summary>Replaces one parameter.</summary>
+    private sealed class Substitute(ParameterExpression parameter, Expression replacement) : ExpressionVisitor
+    {
+        protected override Expression VisitParameter(ParameterExpression node) => node == parameter ? replacement : node;
+    }
+
+    /// <summary>Reads a member of an object a projection makes, <c>new P { V = x }.V</c>, as <c>x</c>.</summary>
+    private static class ProjectionMember
+    {
+        public static Expression Read(Expression? instance, MemberExpression node)
+        {
+            var name = node.Member.Name;
+            switch (instance)
+            {
+                case MemberInitExpression init when init.Bindings.OfType<MemberAssignment>().FirstOrDefault(b => b.Member.Name == name) is { } assignment:
+                    return assignment.Expression;
+                case NewExpression { Members: { } members } created when members.ToList().FindIndex(m => m.Name == name || m.Name == "get_" + name) is var index and >= 0:
+                    return created.Arguments[index];
+                case NewArrayExpression either when node.Member.DeclaringType is { } owner:
+                    // Either side of a set operation: the member of each.
+                    return Expression.NewArrayInit(typeof(object), either.Expressions.Select(e => (Expression)Expression.Convert(Side(Strip(e), owner, node), typeof(object))));
+                case null:
+                    return node;
+                default:
+                    return node.Update(instance);
+            }
+        }
+
+        private static Expression Strip(Expression e) => e is UnaryExpression { NodeType: ExpressionType.Convert, Operand: var operand } ? operand : e;
+
+        private static Expression Side(Expression side, Type owner, MemberExpression node)
+            => side is NewArrayExpression or MemberInitExpression or NewExpression ? Read(side, node)
+             : owner.IsAssignableFrom(side.Type) ? Expression.MakeMemberAccess(side, node.Member)
+             : Expression.Constant(null);
+    }
+
+    /// <summary>Whether an expression computes with an operator method, such as <c>LocalDate - Period</c>.</summary>
+    private sealed class OperatorSearch : ExpressionVisitor
+    {
+        private bool _found;
+
+        public bool Finds(Expression expression)
+        {
+            Visit(expression);
+            return _found;
+        }
+
+        public override Expression? Visit(Expression? node) => _found ? node : base.Visit(node);
+
+        protected override Expression VisitBinary(BinaryExpression node)
+        {
+            _found |= node.Method is not null && node.NodeType is ExpressionType.Add or ExpressionType.Subtract;
+            return base.VisitBinary(node);
+        }
+    }
+
+    /// <summary>Whether an expression reads a bound, <c>Clamp</c> or an element.</summary>
+    private sealed class PlaceSearch : ExpressionVisitor
+    {
+        private bool _found;
+
+        public bool Finds(Expression expression)
+        {
+            Visit(expression);
+            return _found;
+        }
+
+        public override Expression? Visit(Expression? node) => _found ? node : base.Visit(node);
+
+        protected override Expression VisitMethodCall(MethodCallExpression node)
+        {
+            _found |= TemporalOrigin.IsPlace(node);
+            return base.VisitMethodCall(node);
+        }
+    }
+}

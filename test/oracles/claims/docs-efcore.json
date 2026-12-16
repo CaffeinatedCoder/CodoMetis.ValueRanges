@@ -1737,13 +1737,27 @@
   {
     "id": "E99-date-parts-cost",
     "source": "docs/efcore.md#what-runs-where",
-    "quote": "The rewritten part costs time on a scan: over 200,000 date ranges on PostgreSQL 16, `UpperBound()!.Value.Month == 12` took 21 ms where it took 15 ms before, and `UpperBound()!.Value.AddDays(n) > day` 30 ms where it took 10 ms.",
-    "claim": "Measured once with EXPLAIN ANALYZE (median of seven runs, sequential scan, no parallel workers) for PR #996; a measurement, not held by a test.",
+    "quote": "The rewritten part costs time on a scan: over 200,000 date ranges on PostgreSQL 16, `UpperBound()!.Value.Month == 12` took 17 ms where a plain column took 10 ms, `UpperBound()!.Value.AddDays(n) > day` 24 ms where it took 7 ms, the last day of the bound's month 34 ms and the last day of its calendar page 54 ms.",
+    "claim": "Measured once from the client for #1082 (median of seven CountAsync runs of each query over the same 200,000 rows on one machine); a measurement, not held by a test.",
     "oracle": "claim",
     "surfaces": [
       "RangeExtensions.UpperBound"
     ],
     "heldBy": []
+  },
+  {
+    "id": "E99-date-parts-in-memory-as-in-10x",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "So a final `Select` computes these in memory where they read a step of a bound, `UpperBound()!.Value.Date.ToUniversalTime()`, and `ToString()` of a `DateTime` or `DateTimeOffset` bound too, also after `Distinct()`, `Concat` or `Take`; a filter or an ordering by one is refused (`InvalidOperationException`).",
+    "claim": "Every cell where the published 10.7.0 answered as memory does, over six range types, nine rows, eight carriers and every clause, in a process in New York with a UTC and a Berlin session, answers as memory does (test/oracles/release-10.7.0-date-parts.tsv), and every other date and time member of a bound answers as a plain column does.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.UpperBound"
+    ],
+    "heldBy": [
+      "DatePartReleaseParityTests",
+      "TemporalMemberParityTests"
+    ]
   },
   {
     "id": "E99-date-parts-past-the-extreme",
@@ -1791,10 +1805,10 @@
     ]
   },
   {
-    "id": "E99-date-parts-within-date-parts-refused",
+    "id": "E99-date-parts-within-date-parts",
     "source": "docs/efcore.md#what-runs-where",
-    "quote": "A step computed from the value itself, such as `d.AddDays(1 - d.Day)`, reads it several times, so such steps within steps grow quickly: about four deep the query is refused (`InvalidOperationException`).",
-    "claim": "Two such steps within one another over a bound translate, four are refused before any SQL is written, with a message that says to compute the rest in memory, the last day of a calendar page (about 140,000 nodes) runs and answers as memory does, and five over a plain column beside a bound translate as Npgsql writes them.",
+    "quote": "Deeper than that the part is written as Npgsql writes it, as in 10.x: right, except for a bound at the first or last value.",
+    "claim": "One to four steps d.AddDays(1 - d.Day) within one another over a bound are answered by a CASE over the extremes, five and six have the SQL without one, below 250,000 characters each, and the last day of a calendar page runs and answers as memory does; five over a plain column beside a bound translate as Npgsql writes them.",
     "oracle": "claim",
     "surfaces": [
       "RangeExtensions.LowerBound"

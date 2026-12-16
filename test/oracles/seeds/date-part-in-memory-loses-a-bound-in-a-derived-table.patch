@@ -1,0 +1,18 @@
+Seed: a bound projected into a derived table is not followed, so its column is taken for a plain one and its part is not kept in memory
+Oracles: DatePartReleaseParityTests
+Fails: Date.ToUniversalTime(), Date.ToLocalTime(), ConvertTimeToUtc(Date) and ToString() of a bound after Distinct, Concat or Take, in a final Select
+History: #1081, the second review of PR #1070
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+index 1766f0db..8e3acfd2 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+@@ -230,7 +230,7 @@ internal static class DatePartInMemory
+ 
+                 if (method.Name is nameof(Queryable.Select) && call.Arguments.Count == 2 && Unquote(call.Arguments[1]) is { Parameters.Count: 1 } selector)
+                 {
+-                    try { return [.. Elements(call.Arguments[0]).Select(element => new Substitute(selector.Parameters[0], element).Visit(selector.Body)!)]; }
++                    try { return Row(call); }
+                     // A projection over elements it cannot follow is a row of its own.
+                     catch (ArgumentException) { return Row(call); }
+                 }
