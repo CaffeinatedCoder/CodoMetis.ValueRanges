@@ -3,15 +3,15 @@ Oracles: FiniteFloatOperandParityTests
 Fails: ExecuteUpdate_ThatCopiesAFiniteDocumentOrPart_Runs_AndTheRowLoadsAsTheCopiedOne: Doc = other.Doc (refused, quoting R[1,2)); ExecuteUpdate_ThatCopiesADocumentOrPart_IsRefusedExactlyWhereTheSourceDoesNotLoad: every whole copy whose source loads
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
-index 1bba23e4..49202be9 100644
+index 0259d75e..ea9b83fa 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
-@@ -125,7 +125,7 @@ internal static class JsonDocumentCopy
-         var own  = Internal.RangeTypeRegistry.TryGetByClrType(type, out var ranges, out var isSet) ? (isSet ? ranges.RangeSetTypeMapping : ranges.RangeTypeMapping)
-                  : Internal.SetTypeRegistry.TryGetByClrType(type, out var sets) ? sets.SetTypeMapping
-                  : null;
--        if (own is not null) return own.GetType() == mapping.GetType() ? type : null;
-+        if (own is not null) return type;
+@@ -272,7 +272,7 @@ internal static class JsonDocumentCopy
+     internal static Type? WrittenAs(RelationalTypeMapping mapping, Type clrType)
+     {
+         var type = Nullable.GetUnderlyingType(clrType) ?? clrType;
+-        if (Own(type) is { } own) return own.GetType() == mapping.GetType() ? type : null;
++        if (Own(type) is not null) return type;
  
-         return FiniteFloatSql.StoredType(mapping) is { } stored && FiniteFloatSql.PassesThrough(mapping.Converter, stored) ? stored : null;
-     }
+         // The middle of a composed converter says what a value passes through; the mapping says what it is stored as. A
+         // converter the consumer composed through a DateRange to text has the same middle and holds its text.

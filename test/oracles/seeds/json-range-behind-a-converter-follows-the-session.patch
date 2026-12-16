@@ -1,0 +1,17 @@
+Seed: a range ExecuteUpdate writes into a JSON document is recognized by its CLR type only, so one behind a consumer's converter is printed under the session's DateStyle and the row does not load (#892)
+Oracles: JsonConvertedPropertyTests
+Fails: EveryType_BehindAConverter_IsSavedLoadedFilteredAndUpdatedAsItselfInAJsonColumn: DateRange, set from a column: the document holds [01.01.2026,30.06.2026)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonRangeText.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonRangeText.cs
+index e81ebddc..23c56a4a 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonRangeText.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonRangeText.cs
+@@ -96,7 +96,7 @@ internal static class JsonRangeText
+         /// the consumer's own that a converter stores as one is that range (#892).
+         /// </summary>
+         private static (IRangeTypeDefinition Definition, bool IsSet)? Written(SqlExpression value)
+-            => RangeTypeRegistry.TryGetByClrType((value.TypeMapping is { } mapping ? JsonDocumentCopy.WrittenAs(mapping, value.Type) : null) ?? value.Type, out var definition, out var isSet)
++            => RangeTypeRegistry.TryGetByClrType(value.Type, out var definition, out var isSet)
+             && value is not SqlConstantExpression { Value: null }
+             // A guard's raise, CAST(concat('…', value) AS daterange), fails as it is.
+             && (value is not SqlUnaryExpression { OperatorType: ExpressionType.Convert, Operand.Type: var from } || from != typeof(string))

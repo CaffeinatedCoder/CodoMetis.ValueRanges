@@ -1,7 +1,9 @@
+using System.Runtime.CompilerServices;
 using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Metadata;
 
 namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 
@@ -16,7 +18,8 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// such a range, or a range set holding one, now throws <see cref="InvalidOperationException"/> naming it. A
 /// query is not refused: the server canonicalizes both sides of a comparison alike. A property inside a JSON
 /// column is not refused either: its document keeps the literal, which loads. With the conversions on, the last
-/// date is <c>infinity</c> and nothing registers a check, so the interceptor does nothing. <c>ExecuteUpdate</c>
+/// date is <c>infinity</c> and only an <c>NpgsqlRange&lt;DateTime&gt;</c> on a <c>daterange</c>, whose last day is sent
+/// as a date unless it is <see cref="DateTime.MaxValue"/>, is checked (#976). <c>ExecuteUpdate</c>
 /// bypasses the change tracker; <see cref="LastDateUpdateRefusal"/> checks its setters (#710).
 /// <para>
 /// What is checked is what the column receives. A property of the consumer's own type that a value converter stores
@@ -42,7 +45,7 @@ internal sealed class ValueRangesSaveChangesInterceptor : ISaveChangesIntercepto
 
     private static void Check(DbContext? context)
     {
-        if (context is null || !LastDateRefusal.Any) return;
+        if (context is null || !WritesCoveredRanges(context.Model)) return;
 
         foreach (var entry in context.ChangeTracker.Entries())
         {
@@ -73,35 +76,25 @@ internal sealed class ValueRangesSaveChangesInterceptor : ISaveChangesIntercepto
             Check(nested, modifiedOnly);
     }
 
-    /// <summary>What the property writes into its column: its value, or what its own converter makes of it.</summary>
-    /// <remarks>
-    /// A converter runs here only where it writes a value the check reads: one of the library's range or range set
-    /// types, or Npgsql's own <c>NpgsqlRange&lt;T&gt;</c> over a refused date type (#891). An unrelated converter is
-    /// not run a second time. One that throws here is left to throw where EF Core runs it, inside
-    /// <c>DbUpdateException</c>, as it did before this check ran it. A range a converter stores as something else, such
-    /// as text, is not checked: its column holds the converter's form, which loads.
-    /// </remarks>
+    /// <summary>
+    /// Whether <paramref name="model"/> maps a property to a date range a value passed may be refused for, so that a
+    /// context without one is not walked: with the infinity conversions on only an <c>NpgsqlRange&lt;DateTime&gt;</c> on a
+    /// <c>daterange</c> is (#976).
+    /// </summary>
+    private static bool WritesCoveredRanges(IModel model)
+        => (bool)s_writesCoveredRanges.GetValue(model, static built => (object)built.GetEntityTypes().Any(Writes));
+
+    private static readonly ConditionalWeakTable<IModel, object> s_writesCoveredRanges = new();
+
+    private static bool Writes(ITypeBase type)
+        => type.GetProperties().Any(property => HeldDateRanges.Of(property.FindRelationalTypeMapping(), property.ClrType) is { } held && LastDateRefusal.Covers(held.Element))
+        || type.GetComplexProperties().Any(complex => Writes(complex.ComplexType));
+
+    /// <summary>
+    /// What the property writes into its column is what is checked: its value as its mapping's converter makes it, where
+    /// the mapping writes a date range that may be refused. A range a converter stores as something else, such as text,
+    /// is not: its column holds the converter's form, which loads.
+    /// </summary>
     private static void Check(PropertyEntry property)
-    {
-        if (property.Metadata.GetValueConverter() is not { } converter)
-        {
-            LastDateRefusal.Check(property.CurrentValue);
-            return;
-        }
-
-        if (property.CurrentValue is not { } value || !LastDateRefusal.Reads(converter.ProviderClrType)) return;
-
-        object? written;
-        try
-        {
-            written = converter.ConvertToProvider(value);
-        }
-        catch (Exception)
-        {
-            // EF Core runs the converter again when it writes the row, and reports what it throws there.
-            return;
-        }
-
-        LastDateRefusal.Check(written);
-    }
+        => LastDateRefusal.Check(property.CurrentValue, property.Metadata.FindRelationalTypeMapping());
 }

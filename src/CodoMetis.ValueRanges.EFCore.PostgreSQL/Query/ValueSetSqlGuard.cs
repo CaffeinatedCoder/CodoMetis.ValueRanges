@@ -155,7 +155,7 @@ internal static class ValueSetSqlGuard
             if (visited is not SqlFunctionExpression { Name: "jsonb_set_lax", Arguments: { Count: >= 3 } arguments } setter
              || arguments[2] is not SqlFunctionExpression { Name: "to_jsonb", Arguments: [var serialized] } written
              || Constant(serialized) is not { Value: null } nothing
-             || !(IsSet(nothing) || RangeTypeRegistry.TryGetByClrType(nothing.Type, out _, out _)))
+             || !HoldsALiteral(nothing))
                 return visited;
 
             var jsonNull = new SqlFragmentExpression("'null'::jsonb", written.Type, written.TypeMapping);
@@ -170,6 +170,15 @@ internal static class ValueSetSqlGuard
                 _                                                                   => null
             };
     }
+
+    /// <summary>
+    /// Whether <paramref name="expression"/> is a range, range set or value set of the library, as itself or as what the
+    /// mapping of a consumer's type stores it as (<see cref="JsonDocumentCopy.WrittenAs(RelationalTypeMapping, Type)"/>).
+    /// </summary>
+    private static bool HoldsALiteral(SqlExpression expression)
+        => IsSet(expression)
+        || RangeTypeRegistry.TryGetByClrType(expression.Type, out _, out _)
+        || expression.TypeMapping is { } mapping && JsonDocumentCopy.WrittenAs(mapping, expression.Type) is not null;
 
     private static bool IsSet(SqlExpression expression) => SetTypeRegistry.TryGetByClrType(expression.Type, out _);
 
@@ -551,7 +560,16 @@ internal static class ValueSetSqlGuard
         /// Refuses <c>to_jsonb(set)</c> (or <c>to_json</c>) inside an <c>UPDATE</c> setter, naming the
         /// JSON path from the enclosing <c>jsonb_set</c> where there is one.
         /// </summary>
-        private static void JsonSetter(ColumnExpression column, SqlExpression? value, string? path, IReadOnlyList<PathSegment>? segments = null)
+        /// <param name="column">The JSON column the setter writes.</param>
+        /// <param name="value">What it writes, or a part of it.</param>
+        /// <param name="path">Where in the document, for the message.</param>
+        /// <param name="segments">The same, to look the property up.</param>
+        /// <param name="literal">
+        /// Whether the property written there holds a literal of the library, as the model says. It decides beside the value's
+        /// own type: a value of the consumer's type a converter stores as a range is no range by its CLR type, and one copied
+        /// from another property carries the document's mapping, so a JSON null went into a required property (#892).
+        /// </param>
+        private static void JsonSetter(ColumnExpression column, SqlExpression? value, string? path, IReadOnlyList<PathSegment>? segments = null, bool literal = false)
         {
             switch (value)
             {
@@ -559,20 +577,21 @@ internal static class ValueSetSqlGuard
                     break;
 
                 // Npgsql 11 writes jsonb_set_lax on PostgreSQL 16 and later when the value may be null.
-                case SqlFunctionExpression { Name: "jsonb_set" or "jsonb_set_lax" or "json_set", Arguments: [var document, SqlConstantExpression { Value: var written }, var serialized, ..] }:
+                case SqlFunctionExpression { Name: "jsonb_set" or "jsonb_set_lax" or "json_set", Arguments: [var document, SqlConstantExpression { Value: var written }, var serialized, ..] } set:
                     JsonSetter(column, document, path, segments);
                     var named = written as IReadOnlyList<PathSegment> ?? (written as IEnumerable<PathSegment>)?.ToList();
+                    var target = JsonDocumentCopy.WrittenTo(column, set) is { } property && JsonDocumentCopy.WrittenAs(property) is not null;
 
                     // A property of a document is copied as it is stored, r."Doc" -> 'MaybeSeats', with no to_jsonb: the
                     // JSON null of a nullable property, or the NULL of a missing one, is what the target then holds (#787).
                     // A date range copied so is behind the last-day test, CASE WHEN … THEN to_jsonb(<raise>) ELSE r."Doc" ->
                     // 'MaybeBlocks' END, which writes the copy on every row it doesn't raise on (#939).
                     if (CopiedAsStored(serialized) is { } copied
-                     && (IsSet(copied) || RangeTypeRegistry.TryGetByClrType(copied.Type, out _, out _))
+                     && (target || HoldsALiteral(copied))
                      && MayBeNull(copied, []) && TargetIsNullable(column, named ?? segments) is not true)
                         throw Refusal.MayBeNullIntoRequired(column.Name, named is null ? path : string.Join('.', named));
 
-                    JsonSetter(column, serialized, named is null ? path : string.Join('.', named), named ?? segments);
+                    JsonSetter(column, serialized, named is null ? path : string.Join('.', named), named ?? segments, target);
                     break;
 
                 // A null value, range or range set — a constant or a null parameter, which the provider's processing
@@ -581,7 +600,7 @@ internal static class ValueSetSqlGuard
                 // is not nullable the row would no longer load.
                 case SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var serialized] }
                     when Unwrap(serialized) is SqlConstantExpression { Value: null } nothing
-                      && (IsSet(nothing) || RangeTypeRegistry.TryGetByClrType(nothing.Type, out _, out _)):
+                      && (literal || HoldsALiteral(nothing)):
                     if (TargetIsNullable(column, segments) is not true) throw Refusal.NullIntoRequired(column.Name, path);
                     break;
 
@@ -591,7 +610,7 @@ internal static class ValueSetSqlGuard
                 // array is refused below in any case.
                 case SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var serialized] }
                     when Unwrap(serialized) is var maybe and not SqlConstantExpression
-                      && !WritesSetArray(maybe) && (IsSet(maybe) || RangeTypeRegistry.TryGetByClrType(maybe.Type, out _, out _)) && MayBeNull(maybe, []):
+                      && !WritesSetArray(maybe) && (literal || HoldsALiteral(maybe)) && MayBeNull(maybe, []):
                     if (TargetIsNullable(column, segments) is not true) throw Refusal.MayBeNullIntoRequired(column.Name, path);
                     break;
 
@@ -601,7 +620,7 @@ internal static class ValueSetSqlGuard
 
                 default:
                     foreach (var child in ChildCollector.Of(value))
-                        if (child is SqlExpression sql) JsonSetter(column, sql, path, segments);
+                        if (child is SqlExpression sql) JsonSetter(column, sql, path, segments, literal);
                     break;
             }
         }
@@ -767,13 +786,16 @@ internal static class ValueSetSqlGuard
         /// <summary>
         /// The property of a document a setter copies as it is stored, bare or behind the test
         /// <c>LastDateUpdateRefusal</c> puts around a date range: a <c>CASE</c> whose one branch raises through
-        /// <c>to_jsonb</c> and whose <c>ELSE</c> is the copy.
+        /// <c>to_jsonb</c> and whose <c>ELSE</c> is the copy. A property behind a consumer's converter is tested as a part of
+        /// the document, in a further <c>CASE jsonb_typeof(…) WHEN 'object' THEN … ELSE</c> the copy <c>END</c>
+        /// (<see cref="JsonDocumentCopy.Refused"/>).
         /// </summary>
         private static JsonScalarExpression? CopiedAsStored(SqlExpression serialized)
             => Unwrap(serialized) switch
             {
                 JsonScalarExpression copied => copied,
                 CaseExpression { Operand: null, WhenClauses: [{ Result: SqlFunctionExpression { Name: "to_jsonb" or "to_json" } }], ElseResult: JsonScalarExpression copied } => copied,
+                CaseExpression { Operand: not null, WhenClauses: [{ Result: var tested }], ElseResult: JsonScalarExpression copied } when CopiedAsStored(tested) is not null => copied,
                 _ => null
             };
     }

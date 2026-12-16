@@ -140,7 +140,7 @@ public sealed partial class LastDateRefusalTests
             var raised = await Assert.ThrowsAsync<PostgresException>(update, $"{name}: the statement ran");
             Assert.AreEqual(PostgresErrorCodes.InvalidTextRepresentation, raised.SqlState, name);
             Assert.AreEqual(
-                $"malformed range literal: \"{type} cannot reach past the last day with Npgsql.DisableDateTimeInfinityConversions set; ExecuteUpdate would store {element}\"",
+                $"malformed range literal: \"{type} cannot reach past the last day or before the first with Npgsql.DisableDateTimeInfinityConversions set; ExecuteUpdate would store {element}\"",
                 raised.MessageText,
                 name);
 
@@ -287,7 +287,7 @@ public sealed partial class LastDateRefusalTests
                 await update();
                 return "ran";
             }
-            catch (PostgresException raised) when (raised.SqlState == PostgresErrorCodes.InvalidTextRepresentation && raised.MessageText.Contains("cannot reach past the last day with Npgsql.DisableDateTimeInfinityConversions set; ExecuteUpdate would store", StringComparison.Ordinal))
+            catch (PostgresException raised) when (raised.SqlState == PostgresErrorCodes.InvalidTextRepresentation && raised.MessageText.Contains("cannot reach past the last day or before the first with Npgsql.DisableDateTimeInfinityConversions set; ExecuteUpdate would store", StringComparison.Ordinal))
             {
                 return "refused";
             }

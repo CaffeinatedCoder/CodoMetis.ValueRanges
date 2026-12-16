@@ -1,0 +1,17 @@
+Seed: an NpgsqlRange<DateTime> a value converter writes into a daterange column is not read, so one that ends inclusively on 9999-12-31 is stored as [x,10000-01-01) and the row no longer loads (#976)
+Oracles: UnloadableDateRangeTests, UnloadableDateRangeInfinityDisabledTests
+Fails: EveryDateRange_IsRefusedExactlyWhereItsRowWouldNotLoad: converted to NpgsqlRange<DateTime> | SaveChanges | does not load
+History: in 10.7.0 and every 11.0.0 preview, fixed by #976 for 11.0.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs
+index 69636fd6..30c2a8b3 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs
+@@ -281,7 +281,6 @@ internal static class LastDateRefusal
+         if (typeof(T) != typeof(DateOnly)) return;
+         s_testedInSql.TryAdd(typeof(DateTime), true);
+         DateRefusal<DateTime>.StoredAs = static value => StoreTemporal.InfinityConversions && value == DateTime.MaxValue ? value : value.Date;
+-        Register(DateTime.MaxValue.Date);
+     }
+ 
+     private static void Register<T>(T last)

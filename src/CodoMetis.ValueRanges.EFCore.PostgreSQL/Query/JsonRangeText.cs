@@ -91,9 +91,12 @@ internal static class JsonRangeText
             };
         }
 
-        /// <summary>The range type a value is, where it is written as its own store type; <see langword="null"/> otherwise.</summary>
+        /// <summary>
+        /// The range type a value is, where it is written as its own store type; <see langword="null"/> otherwise. A type of
+        /// the consumer's own that a converter stores as one is that range (#892).
+        /// </summary>
         private static (IRangeTypeDefinition Definition, bool IsSet)? Written(SqlExpression value)
-            => RangeTypeRegistry.TryGetByClrType(value.Type, out var definition, out var isSet)
+            => RangeTypeRegistry.TryGetByClrType((value.TypeMapping is { } mapping ? JsonDocumentCopy.WrittenAs(mapping, value.Type) : null) ?? value.Type, out var definition, out var isSet)
             && value is not SqlConstantExpression { Value: null }
             // A guard's raise, CAST(concat('…', value) AS daterange), fails as it is.
             && (value is not SqlUnaryExpression { OperatorType: ExpressionType.Convert, Operand.Type: var from } || from != typeof(string))
