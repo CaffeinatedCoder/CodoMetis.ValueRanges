@@ -11,7 +11,8 @@ namespace CodoMetis.ValueRanges.Conventions.Tests;
 /// <summary>
 /// Every public query member (<see cref="QueryMembers"/>), over every discovered range and value set type,
 /// handed to EF Core's translators with one operand of each declared parameter type. A translation must
-/// map each operand as the type it is declared as, and answer the member's own type (#295).
+/// map each operand as the type it is declared as, and answer the member's own type (#295), typed as EF Core types
+/// SQL, without <see cref="Nullable{T}"/> (#1032).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -156,8 +157,14 @@ public sealed class TranslatorDispatchSweepTests
                 failures.Add($"{cell}: an operand declared {QueryMembers.Name(declared)} is mapped as {mapping.StoreType} ({QueryMembers.Name(mapping.ClrType)})");
         }
 
-        if (!Compatible(returns, translation.Type))
+        // EF Core types SQL as the type under the nullable, and Equals compares the types of its two sides exactly: a bound typed
+        // int? is never equal to an int column, and a join or filter over it is written as FALSE (#1032). A node inside is held
+        // to it too, because the type of a CASE is the type of its first result.
+        if (translation.Type != (Nullable.GetUnderlyingType(returns) ?? returns))
             failures.Add($"{cell}: the translation answers {QueryMembers.Name(translation.Type)} where the member answers {QueryMembers.Name(returns)}");
+
+        foreach (var type in NullableTypes.In(translation))
+            failures.Add($"{cell}: a node of the translation is typed {QueryMembers.Name(Nullable.GetUnderlyingType(type)!)}?, where EF Core types SQL without the nullable");
     }
 
     /// <summary>The same type, or one assignable to the other, ignoring <see cref="Nullable{T}"/>.</summary>
@@ -166,6 +173,25 @@ public sealed class TranslatorDispatchSweepTests
         declared = Nullable.GetUnderlyingType(declared) ?? declared;
         actual   = Nullable.GetUnderlyingType(actual) ?? actual;
         return declared == actual || declared.IsAssignableFrom(actual) || actual.IsAssignableFrom(declared);
+    }
+
+    /// <summary>The <see cref="Nullable{T}"/> types the nodes of a translation are declared as, which none should be (#1032).</summary>
+    private sealed class NullableTypes : ExpressionVisitor
+    {
+        private readonly HashSet<Type> _found = [];
+
+        public static IReadOnlyCollection<Type> In(SqlExpression translation)
+        {
+            var visitor = new NullableTypes();
+            visitor.Visit(translation);
+            return visitor._found;
+        }
+
+        public override Expression? Visit(Expression? node)
+        {
+            if (node is SqlExpression { Type: var type } && Nullable.GetUnderlyingType(type) is not null) _found.Add(type);
+            return base.Visit(node);
+        }
     }
 
     /// <summary>The sweep's named operands, wherever a translation put them.</summary>

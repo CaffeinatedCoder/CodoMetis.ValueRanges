@@ -11,8 +11,8 @@ namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTe
 /// date range, crossed over what it is (a class, a record struct, a nullable struct, a list converted to a range set,
 /// Npgsql's <c>NpgsqlRange&lt;DateOnly&gt;</c> and an array of it), how it arrives (a parameter, <c>EF.Constant</c>, in
 /// the arm of a <c>CASE</c> that is taken and one that is not, <c>null</c>) and where it goes (a column, a nullable
-/// column, a domain over <c>daterange</c>). A converted property inside a JSON column cannot be saved at all yet (#892),
-/// so it is not a target here.
+/// column, a domain over <c>daterange</c>). A converted property inside a JSON column
+/// is <c>LastDateConvertedJsonPropertyTests</c>' (#892).
 /// </summary>
 /// <remarks>
 /// With <c>Npgsql.DisableDateTimeInfinityConversions</c> set, a value that ends on the last day is refused before the

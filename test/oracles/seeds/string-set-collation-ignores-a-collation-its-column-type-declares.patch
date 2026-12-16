@@ -3,10 +3,10 @@ Oracles: StringSetCollationTests
 Fails: AnElementReadFromAJsonColumnList_TakesTheCollationItsColumnTypeDeclares and AColumnTypeThatDeclaresACollation_CountsAsTheColumnsCollation (no exception)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
-index 2cd98671..93c3e97c 100644
+index 9d546b8b..c75d9444 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
-@@ -353,8 +353,7 @@ internal static class ValueSetSqlGuard
+@@ -369,8 +369,7 @@ internal static class ValueSetSqlGuard
                      // whose column type says COLLATE (#905, ported as #912).
                      if (table is PgTableValuedFunctionExpression { Alias: { } listed, ColumnInfos: { } columns })
                          foreach (var column in columns)
@@ -16,9 +16,9 @@ index 2cd98671..93c3e97c 100644
                      break;
              }
          }
-@@ -626,7 +625,7 @@ internal static class ValueSetSqlGuard
-             // read with ->>, which has none, and passed through a list or a set operation (#924). A function's column
+@@ -641,7 +640,7 @@ internal static class ValueSetSqlGuard
              // has its argument's or the default, whatever type the entity maps it as.
+             var stored = column.Column;
              var mapped = stored?.PropertyMappings.Select(mapping => StringSetCollation.OfElement(mapping.Property)).FirstOrDefault(name => name is not null)
 -                      ?? (stored is null or IFunctionColumn ? null : StringSetCollation.OfStoreType(stored.StoreType));
 +                      ?? null;

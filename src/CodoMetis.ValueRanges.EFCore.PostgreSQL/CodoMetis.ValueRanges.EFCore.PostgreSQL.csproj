@@ -32,6 +32,12 @@ v6 also maps the value set types to native PostgreSQL arrays (StringSet to text[
 
     <ItemGroup>
         <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.0" />
+        <!-- EF Core 10.0.2 is the floor (10.8.0). EF Core 10.0.0 and 10.0.1 write COALESCE(x, 0) over a DefaultIfEmpty of a
+             SQL expression typed as the type under the nullable (dotnet/efcore#37178, fixed in 10.0.2 in
+             Microsoft.EntityFrameworkCore.Relational), and a bound is typed so since #1047. The reference names Relational,
+             where the defect is, so a project that pins only Microsoft.EntityFrameworkCore cannot keep Relational 10.0.0: it
+             gets NU1605 (a downgrade) and moves to 10.0.2 or later. Npgsql EF stays at its 10.0.0 floor, which allows it. -->
+        <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.2" />
     </ItemGroup>
 
 </Project>

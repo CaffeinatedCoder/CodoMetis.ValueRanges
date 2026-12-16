@@ -4,21 +4,21 @@ Fails: AJsonPropertyWhoseColumnTypeDeclaresACollation_ComparesBytes_UnlessAListC
 History: never shipped; #924, ported as #1048
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
-index 2cd98671..68f3ae16 100644
+index 9d546b8b..0ec2b0c6 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
-@@ -614,7 +614,7 @@ internal static class ValueSetSqlGuard
+@@ -632,7 +632,7 @@ internal static class ValueSetSqlGuard
          {
              // What a derived table, a list or a set operation made of its inputs is asked first: its column may carry the
              // table column its first input reads, and that one's collation is not always the result's (#1017).
 -            if (_collatedColumns.TryGetValue((column.TableAlias, column.Name), out var derived)) return derived;
 +            if (_collatedColumns.TryGetValue((column.TableAlias, column.Name), out var derived) && !derived.IsDefault) return derived;
  
-             // An ExecuteDelete over a navigation or a Take is DELETE … WHERE "Id" IN (SELECT …), whose columns EF Core builds
-             // without the table's column, so the table is asked for it.
-@@ -626,7 +626,7 @@ internal static class ValueSetSqlGuard
-             // read with ->>, which has none, and passed through a list or a set operation (#924). A function's column
+             // The read-optimized model keeps no collation; StringSetCollationConvention names one on its property. A
+             // column type that declares its own, HasColumnType("text COLLATE \"ci\""), is read from the table's column
+@@ -641,7 +641,7 @@ internal static class ValueSetSqlGuard
              // has its argument's or the default, whatever type the entity maps it as.
+             var stored = column.Column;
              var mapped = stored?.PropertyMappings.Select(mapping => StringSetCollation.OfElement(mapping.Property)).FirstOrDefault(name => name is not null)
 -                      ?? (stored is null or IFunctionColumn ? null : StringSetCollation.OfStoreType(stored.StoreType));
 +                      ?? (stored is null or IFunctionColumn ? null : StringSetCollation.OfStoreType(stored.StoreType)) ?? StringSetCollation.OfStoreType(column.TypeMapping?.StoreType);

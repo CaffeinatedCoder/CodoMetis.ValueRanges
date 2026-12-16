@@ -1,0 +1,17 @@
+Seed: a key that reads no value of this library is declared as nullable too
+Oracles: FinalGroupingKeyTests
+Fails: AKeyThatReadsNothingOfTheLibraryIsLeftAlone: a computed nullable key that reads no range is marked
+History: found by the review of the port of #1032: no test noticed the removal
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FinalGroupingKey.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FinalGroupingKey.cs
+index 71663d8a..2c265acd 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FinalGroupingKey.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FinalGroupingKey.cs
+@@ -113,7 +113,6 @@ internal static class FinalGroupingKey
+             // A nullable struct is no scalar where it is mapped as a complex type.
+             return Nullable.GetUnderlyingType(key.Type) is { } type
+                 && (RangeTypeRegistry.TryGetByElementType(type, out _) || _mappings.FindMapping(type, context.Model) is not null)
+-                && library.Reads(key)
+                        ? Expression.Call(KeyMethod.MakeGenericMethod(type), key)
+                        : key;
+         }

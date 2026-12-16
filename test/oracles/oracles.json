@@ -99,7 +99,7 @@
     "class": "TranslatorDispatchSweepTests",
     "project": "CodoMetis.ValueRanges.Conventions.Tests",
     "kind": "silent-default",
-    "against": "each operand's declared type, for every public query member (QueryMembers) over every discovered range and value set type, handed to the translator providers of a real context: a translation maps each operand as that type and answers the member's own type"
+    "against": "each operand's declared type, for every public query member (QueryMembers) over every discovered range and value set type, handed to the translator providers of a real context: a translation maps each operand as that type and answers the member's own type, without Nullable<T> on any node"
   },
   {
     "class": "ValueSetNullContractTests",
@@ -507,6 +507,15 @@
     ]
   },
   {
+    "class": "RenumberedAliasParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "the same query over the same rows in memory (the rows it finds, or a listed refusal), for 25 forms of a query (Take, Skip, Distinct, set operations, navigations, joins) × 19 filters × SELECT, ExecuteUpdate and ExecuteDelete, and for ExecuteUpdate setters between two rows; and for a view, a mapped function and a TPC hierarchy, the SELECT of the same filter",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
     "class": "StringSetCollationDerivationTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
     "kind": "differential",
@@ -604,6 +613,75 @@
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
     "kind": "differential",
     "against": "memory over the loaded row, for an element operand whose column has a value converter (#1012, #1050): range, range set and value set operations, Clamp, a factory and a calendar year, the column bare and in any place of an expression (either operand of a sum or ??, an arm of a condition, a function, a cast, a subquery, a JSON property), under two sessions × converters that keep the value (EF Core's own, to UTC, rounded, lower-cased, a wrapper's and YearMonth's to the stored primitive, and to another type PostgreSQL reads alike in every session), which answer as memory does, and converters that change it or write text the session reads (cents, times 10, reversed text, a date as MM/dd/yyyy, a moment without its offset), which are refused naming the column, also in ExecuteUpdate and ExecuteDelete",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
+    "class": "ScalarEqualityParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "memory over the rows as loaded, for every bound and Clamp of every discovered range and range set type, the Length of Int32Range and Int64Range, the Count of every range set type and of every value set type, as a Join, GroupJoin, LeftJoin, RightJoin and composite key on either side, through a derived table, in every form of Equals, as the item of a Contains, and as the key of a final GroupBy, alone, composite, after Distinct or a join and beside itself as the element, boxed, in an object an earlier projection made, and with a result selector that compares the key, with rows that match, rows that do not and rows without the value (#1032)",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
+    "class": "FinalGroupingKeyTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests",
+    "kind": "claim",
+    "against": "the SQL of the key of a GroupBy that ends the query, beside a column of another type (numeric(10,2), date, timestamp(0)): no CAST and nothing of the placeholder; and which keys the interceptor marks: one that reads a value of this library, not one that reads none, one without a scalar mapping or a plain column (#1047)"
+  },
+  {
+    "class": "FinalGroupingKeyMixedTypeTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "memory over the rows as loaded, for the groups of a GroupBy that ends the query keyed on a bound beside a column of another type (numeric(10,2), date, timestamp(0)), with values that a narrower type rounds or merges: alone, in a composite key, boxed, after Distinct and in a CASE (#1047)",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
+    "class": "UnloadableDateRangeTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "the row the same value leaves when it is written past the guards (plain SQL, or the parameter the mapping binds), with Npgsql's infinity conversions on (#976, #1015, #1019): every pair of bounds at both ends of the type, inclusive, exclusive, absent and infinite, as SaveChanges, a parameter, a constant, a value another row's column holds and a JSON document copied, over DateRange, LocalDateRange, YearMonthRange, their range sets, arrays of ranges, Npgsql's own ranges and a type converted to NpgsqlRange<DateTime>, and over every range and range set type alone, in an array and in a List, each configured by convention, through Property and behind a value converter; refused exactly where that row does not load, and otherwise loaded as the same value",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
+    "class": "UnloadableDateRangeInfinityDisabledTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTests",
+    "kind": "differential",
+    "against": "the row the same value leaves when it is written past the guards (plain SQL, or the parameter the mapping binds), with Npgsql's infinity conversions off (#976, #1015, #1019): every pair of bounds at both ends of the type, inclusive, exclusive, absent and infinite, as SaveChanges, a parameter, a constant, a value another row's column holds and a JSON document copied, over DateRange, LocalDateRange, YearMonthRange, their range sets, arrays of ranges, Npgsql's own ranges and a type converted to NpgsqlRange<DateTime>, and over every range and range set type alone, in an array and in a List, each configured by convention, through Property and behind a value converter; refused exactly where that row does not load, and otherwise loaded as the same value",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
+    "class": "JsonTextThroughALibraryTypeTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "the value set in memory: a type of the consumer's own behind a converter composed through a DateRange, a Float64Range or a StringSet to text, inside a JSON column, set with ExecuteUpdate from a parameter, another property, another document's property and the whole document, which runs and loads equal",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
+    "class": "JsonConvertedPropertyTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "the library's own property beside it in the same JSON document (#892, #789): every discovered range, range set and value set type behind a value converter, saved, changed, filtered and set with ExecuteUpdate under DateStyle German, compared by the document's text, the loaded value and whether the statement runs; and JSON null in a required property, refused by one message naming the type",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
+    "class": "LastDateConvertedJsonPropertyTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTests",
+    "kind": "exception",
+    "against": "loading the row, with the infinity conversions off: a DateRange behind a value converter inside a JSON column, saved to the last day, and refused where ExecuteUpdate passes, reads or copies one past it",
     "needs": [
       "docker"
     ]

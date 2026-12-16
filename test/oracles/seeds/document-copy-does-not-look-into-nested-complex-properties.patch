@@ -3,11 +3,12 @@ Oracles: FiniteFloatOperandParityTests, LastDateRefusalTests
 Fails: ExecuteUpdate_ThatCopiesADocumentOrPartWithOneElementNotFinite_Fails_NamingItsTypeAndQuotingIt: Doc, the third item: the statement ran; ExecuteUpdate_ThatCopiesADocumentOrPartWithOneRangePastTheLastDay_Fails_NamingItsTypeAndQuotingIt: the same
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
+index 1c7afc58..b1f125c7 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
-@@ -133,7 +133,7 @@ internal static class JsonDocumentCopy
-                 found.Add(($"{prefix}.{Quoted(name)}", [.. keys, name], property, written));
-             }
+@@ -155,7 +155,7 @@ internal static class JsonDocumentCopy
+                 found.Add(($"{prefix}.{Quoted(name)}[*]", [.. keys, name], property, element));
+         }
  
 -        foreach (var complex in type.GetComplexProperties())
 +        foreach (var complex in type.GetComplexProperties().Take(0))

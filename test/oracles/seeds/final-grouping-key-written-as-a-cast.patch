@@ -1,0 +1,23 @@
+Seed: the key of a GroupBy that ends the query is declared as nullable by a conversion again, which EF Core 10 writes as a CAST to the mapping it inferred for the key, so a narrower mapping rounds or merges the keys (#1047)
+Oracles: FinalGroupingKeyTests, FinalGroupingKeyMixedTypeTests
+Fails: the key of a final GroupBy over Rate * bound with Rate numeric(10,2), Day ?? bound with Day a date column and a timestamp(0) column: the SQL has a CAST, and the groups differ from memory
+History: found by the review of the first version of the port, never released
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FinalGroupingKey.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FinalGroupingKey.cs
+index 71663d8a..7bb1964e 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FinalGroupingKey.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FinalGroupingKey.cs
+@@ -326,12 +326,6 @@ internal sealed class FinalGroupingKeyTranslator(ISqlExpressionFactory sqlExpres
+         return key is ColumnExpression { Column: not null } or JsonScalarExpression
+             || !key.Type.IsValueType || Nullable.GetUnderlyingType(key.Type) is not null
+                    ? key
+-                   : new SqlFunctionExpression(
+-                       FinalGroupingKey.Placeholder,
+-                       [key],
+-                       nullable: true,
+-                       argumentsPropagateNullability: [false],
+-                       typeof(Nullable<>).MakeGenericType(key.Type),
+-                       key.TypeMapping);
++                   : new SqlUnaryExpression(ExpressionType.Convert, key, typeof(Nullable<>).MakeGenericType(key.Type), key.TypeMapping);
+     }
+ }

@@ -1,0 +1,18 @@
+Seed: a column of a table whose alias EF Core renumbered keeps no table column, so a string set compared with it in an ExecuteDelete over a Take runs under its collation and deletes rows memory keeps
+Oracles: RenumberedAliasParityTests, StringSetCollationIntegrationTests
+Fails: EveryStatementOfAFilter_IsRefused_OrAffectsTheRowsMemoryFinds: ExecuteDelete over Take, Where, Tags.Contains(Ci), UseCollation
+History: shipped from 10.4.0 until 10.7.0; #1060
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TableColumns.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TableColumns.cs
+index af742fae..b4373ec7 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TableColumns.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TableColumns.cs
+@@ -32,7 +32,7 @@ internal static class TableColumns
+     {
+         var finder = new Finder();
+         finder.Visit(statement);
+-        return finder.Found ? new Restorer(FiniteFloatSql.TablesOf(statement), model).Visit(statement) : statement;
++        return statement;
+     }
+ 
+     /// <summary>A function the consumer may have mapped. Npgsql's own table functions are nodes of other types.</summary>

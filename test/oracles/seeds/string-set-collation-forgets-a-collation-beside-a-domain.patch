@@ -1,0 +1,18 @@
+Seed: a set operation whose first two inputs leave its column no collation is taken to compare bytes when a third is typed with a domain over text, whose collation the model does not show, so "C".Concat(ci).Concat(domain) matches as the domain's case-insensitive one compares
+Oracles: StringSetCollationDerivationTests
+Fails: ASetOperationWithADomain_NeverRunsUnderItsCollation_BesideAColumnThatFoldsCase: C, ci, domain: ran under ci3
+History: never shipped; the review of PR #1059
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+index 28c3e2f2..5e8c0e2a 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+@@ -193,7 +193,7 @@ internal static class ValueSetSqlGuard
+         public bool IsDefault => _candidates is [(null, false, false)];
+ 
+         /// <summary>One of the collations that may not compare bytes, or <see langword="null"/>.</summary>
+-        public string? NotByBytes => Folding(_candidates) ?? (_candidates.Any(candidate => candidate.Unreadable) ? _met : null);
++        public string? NotByBytes => Folding(_candidates);
+ 
+         private static string? Folding(IEnumerable<Candidate> candidates)
+             => candidates.Select(candidate => candidate.Name).FirstOrDefault(name => name is not null && !StringSetCollation.ComparesBytes(name));

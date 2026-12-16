@@ -146,6 +146,15 @@ internal static class ValueSetSqlGuard
         return new CanonicalExpander(typeMappingSource, walker.DerivedColumns).Root(queryExpression);
     }
 
+    /// <summary>
+    /// Whether <paramref name="expression"/> is a range, range set or value set of the library, as itself or as what the
+    /// mapping of a consumer's type stores it as (<see cref="JsonDocumentCopy.WrittenAs(RelationalTypeMapping, Type)"/>).
+    /// </summary>
+    private static bool HoldsALiteral(SqlExpression expression)
+        => IsSet(expression)
+        || RangeTypeRegistry.TryGetByClrType(expression.Type, out _, out _)
+        || expression.TypeMapping is { } mapping && JsonDocumentCopy.WrittenAs(mapping, expression.Type) is not null;
+
     private static bool IsSet(SqlExpression expression) => SetTypeRegistry.TryGetByClrType(expression.Type, out _);
 
     private static SqlExpression? CardinalityComparedWithZero(SqlBinaryExpression comparison)
@@ -167,21 +176,36 @@ internal static class ValueSetSqlGuard
         /// Two columns under different collations met in one expression, whose operator fails on the server (<c>42P22</c>)
         /// unless another operand says <c>COLLATE</c>. <paramref name="Name"/> is the one that may not compare bytes.
         /// </param>
-        private readonly record struct Candidate(string? Name, bool InConflict = false);
+        /// <param name="Unreadable">A type that is not a plain text type, a domain over text, may bring a collation the model does not show.</param>
+        private readonly record struct Candidate(string? Name, bool InConflict = false, bool Unreadable = false);
 
-        private Collations(IEnumerable<Candidate> candidates, bool isExplicit) => (_candidates, _explicit) = ([.. candidates.Distinct()], isExplicit);
+        private Collations(IEnumerable<Candidate> candidates, bool isExplicit, string? met)
+            => (_candidates, _explicit, _met) = ([.. candidates.Distinct()], isExplicit, met);
 
         private readonly Candidate[] _candidates;
         private readonly bool        _explicit;
 
+        /// <summary>A collation that may not compare bytes among the inputs so far, also where a conflict has left the column none.</summary>
+        private readonly string? _met;
+
         public static readonly Collations Default = Of("default");
 
-        public static Collations Of(string name, bool isExplicit = false) => new([new Candidate(name == "default" ? null : name)], isExplicit);
+        /// <summary>
+        /// A domain's, which runs as on its own (<c>docs/efcore.md</c>), and is refused beside a collation that may not
+        /// compare bytes: there a conflict does not say that the column compares bytes.
+        /// </summary>
+        public static readonly Collations Unknown = new([new Candidate(null, Unreadable: true)], isExplicit: false, met: null);
 
-        public bool IsDefault => _candidates is [(null, false)];
+        public static Collations Of(string name, bool isExplicit = false)
+            => new([new Candidate(name == "default" ? null : name)], isExplicit, StringSetCollation.ComparesBytes(name) ? null : name);
+
+        public bool IsDefault => _candidates is [(null, false, false)];
 
         /// <summary>One of the collations that may not compare bytes, or <see langword="null"/>.</summary>
-        public string? NotByBytes => _candidates.Select(candidate => candidate.Name).FirstOrDefault(name => name is not null && !StringSetCollation.ComparesBytes(name));
+        public string? NotByBytes => Folding(_candidates) ?? (_candidates.Any(candidate => candidate.Unreadable) ? _met : null);
+
+        private static string? Folding(IEnumerable<Candidate> candidates)
+            => candidates.Select(candidate => candidate.Name).FirstOrDefault(name => name is not null && !StringSetCollation.ComparesBytes(name));
 
         /// <summary>
         /// What a column of a row source has that projects this value: the same, no longer explicit, and none where
@@ -194,7 +218,7 @@ internal static class ValueSetSqlGuard
                 !refuseConflict    ? _candidates.Select(candidate => candidate.InConflict ? default : candidate)
                 : settled.Count > 0 ? settled
                                     : _candidates.Select(candidate => new Candidate(candidate.Name)),
-                isExplicit: false);
+                isExplicit: false, _met);
         }
 
         /// <summary>
@@ -205,13 +229,15 @@ internal static class ValueSetSqlGuard
         {
             var all = inputs.ToList();
             if (all.Where(input => input._explicit).ToList() is { Count: > 0 } collated)
-                return new Collations(collated.SelectMany(input => input._candidates), isExplicit: true);
+                return new Collations(collated.SelectMany(input => input._candidates), isExplicit: true, Met(collated));
 
             return new Collations(
                 all.Aggregate(
                     new HashSet<Candidate> { default },
                     (before, input) => [.. before.SelectMany(one => input._candidates.SelectMany(other => Common(one, other)))]),
-                isExplicit: false);
+                isExplicit: false, Met(all));
+
+            static string? Met(IEnumerable<Collations> met) => met.Select(input => input._met).FirstOrDefault(name => name is not null);
         }
 
         private static IEnumerable<Candidate> Common(Candidate one, Candidate other)
@@ -219,8 +245,12 @@ internal static class ValueSetSqlGuard
             if (one == other || other == default) return [one];
             if (one == default) return [other];
 
-            var conflict = new Candidate(new Collations([one, other], false).NotByBytes, InConflict: true);
-            return one.InConflict || other.InConflict || !StringSetCollation.MayBeOne(one.Name!, other.Name!) ? [conflict] : [conflict, one, other];
+            var conflict = new Candidate(Folding([one, other]), InConflict: true);
+            if (one.InConflict || other.InConflict) return [conflict];
+
+            // A domain may have the other one's collation, the default or a third.
+            if (one.Unreadable || other.Unreadable) return [conflict, one.Unreadable ? other : one];
+            return !StringSetCollation.MayBeOne(one.Name!, other.Name!) ? [conflict] : [conflict, one, other];
         }
     }
 
@@ -243,9 +273,6 @@ internal static class ValueSetSqlGuard
         /// scalar function's result has them (#829).
         /// </summary>
         private readonly Dictionary<string, Collations> _collatedSources = [];
-
-        /// <summary>The mapped table, view or function behind a row source, by alias.</summary>
-        private readonly Dictionary<string, ITableBase> _tables = [];
 
         public void Root(Expression expression)
         {
@@ -302,8 +329,6 @@ internal static class ValueSetSqlGuard
 
         private void Table(TableExpressionBase table)
         {
-            if (table is ITableBasedExpression { Table: { } stored } && table.Alias is { } named) _tables[named] = stored;
-
             switch (table)
             {
                 case SelectExpression subquery:
@@ -588,6 +613,8 @@ internal static class ValueSetSqlGuard
                 => Collations.Of(declared, isExplicit: true),
             // A value sent as it is has no collation of its own, and a JSON property read with ->> is text under the default.
             SqlConstantExpression or SqlParameterExpression or JsonScalarExpression => Collations.Default,
+            // A function that returns a domain takes the domain's collation only without a text argument.
+            SqlFunctionExpression { Arguments: { } arguments } when !IsReadable(expression) && !arguments.Any(argument => Collatable(argument) && IsReadable(argument)) => Collations.Unknown,
             SqlFunctionExpression { Arguments: { } arguments } => Collation(arguments.Where(Collatable)),
             // Any other text node, an array's element or slice among them: what its text inputs carry, as for a
             // function. A node kind without an arm here was taken for uncollated (#829).
@@ -616,15 +643,12 @@ internal static class ValueSetSqlGuard
             // table column its first input reads, and that one's collation is not always the result's (#1017).
             if (_collatedColumns.TryGetValue((column.TableAlias, column.Name), out var derived)) return derived;
 
-            // An ExecuteDelete over a navigation or a Take is DELETE … WHERE "Id" IN (SELECT …), whose columns EF Core builds
-            // without the table's column, so the table is asked for it.
-            var stored = column.Column ?? (_tables.TryGetValue(column.TableAlias, out var table) ? table.FindColumn(column.Name) : null);
-
             // The read-optimized model keeps no collation; StringSetCollationConvention names one on its property. A
             // column type that declares its own, HasColumnType("text COLLATE \"ci\""), is read from the table's column
             // (#905, ported as #912), never from the expression's mapping: a JSON property keeps that type where it is
             // read with ->>, which has none, and passed through a list or a set operation (#924). A function's column
             // has its argument's or the default, whatever type the entity maps it as.
+            var stored = column.Column;
             var mapped = stored?.PropertyMappings.Select(mapping => StringSetCollation.OfElement(mapping.Property)).FirstOrDefault(name => name is not null)
                       ?? (stored is null or IFunctionColumn ? null : StringSetCollation.OfStoreType(stored.StoreType));
 
@@ -632,9 +656,14 @@ internal static class ValueSetSqlGuard
             // gives each its type's own (#854). The model shows the columns the entity maps, so those are what is counted.
             return mapped is not null ? Collations.Of(mapped)
                  : stored is IFunctionColumn { Function: var function } && function.Columns.Skip(1).Any() ? Collations.Default
-                 : Collatable(column) && _collatedSources.TryGetValue(column.TableAlias, out var source) ? source
+                 : Collatable(column) && _collatedSources.TryGetValue(column.TableAlias, out var source) && !source.IsDefault ? source
+                 : Collatable(column) && !IsReadable(column, stored?.StoreType) ? Collations.Unknown
                  : Collations.Default;
         }
+
+        /// <summary>Whether a text value's type is one whose collation the model would show: no domain over text.</summary>
+        private static bool IsReadable(SqlExpression expression, string? storeType = null)
+            => StringSetCollation.IsStringSet(expression.Type) || StringSetCollation.IsPlainText(storeType ?? expression.TypeMapping?.StoreType);
 
         /// <summary>Text, or a set or array of it: what carries a collation.</summary>
         private static bool Collatable(SqlExpression? expression)
@@ -648,7 +677,16 @@ internal static class ValueSetSqlGuard
         /// Refuses <c>to_jsonb(set)</c> (or <c>to_json</c>) inside an <c>UPDATE</c> setter, naming the
         /// JSON path from the enclosing <c>jsonb_set</c> where there is one.
         /// </summary>
-        private static void JsonSetter(ColumnExpression column, SqlExpression? value, string? path, IReadOnlyList<PathSegment>? segments = null)
+        /// <param name="column">The JSON column the setter writes.</param>
+        /// <param name="value">What it writes, or a part of it.</param>
+        /// <param name="path">Where in the document, for the message.</param>
+        /// <param name="segments">The same, to look the property up.</param>
+        /// <param name="literal">
+        /// Whether the property written there holds a literal of the library, as the model says. It decides beside the value's
+        /// own type: a value of the consumer's type a converter stores as a range is no range by its CLR type, and one copied
+        /// from another property carries the document's mapping, so a JSON null went into a required property (#892).
+        /// </param>
+        private static void JsonSetter(ColumnExpression column, SqlExpression? value, string? path, IReadOnlyList<PathSegment>? segments = null, bool literal = false)
         {
             switch (value)
             {
@@ -657,20 +695,26 @@ internal static class ValueSetSqlGuard
 
                 // Npgsql EF 10.0.3 writes jsonb_set_lax on PostgreSQL 16 and later when the value may be
                 // null (npgsql/efcore.pg#3855).
-                case SqlFunctionExpression { Name: "jsonb_set" or "jsonb_set_lax" or "json_set", Arguments: [var document, SqlConstantExpression { Value: var written }, var serialized, ..] }:
+                case SqlFunctionExpression { Name: "jsonb_set" or "jsonb_set_lax" or "json_set", Arguments: [var document, SqlConstantExpression { Value: var written }, var serialized, ..] } set:
                     JsonSetter(column, document, path, segments);
                     var named = written as IReadOnlyList<PathSegment> ?? (written as IEnumerable<PathSegment>)?.ToList();
+                    var property = JsonDocumentCopy.WrittenTo(column, set);
+                    var target   = property is not null && JsonDocumentCopy.WrittenAs(property) is not null;
+
+                    // r => null, which Npgsql EF 10.0.3 and later write as 'null'::jsonb with no to_jsonb around it.
+                    if (target && Unwrap(serialized) is SqlConstantExpression { Value: "null" } && !property!.IsNullable)
+                        throw Refusal.NullIntoRequired(column.Name, named is null ? path : string.Join('.', named));
 
                     // A property of a document is copied as it is stored, r."Doc" -> 'MaybeSeats', with no to_jsonb: the
                     // JSON null of a nullable property, or the NULL of a missing one, is what the target then holds (#787).
                     // A date range copied so is behind the last-day test, CASE WHEN … THEN to_jsonb(<raise>) ELSE r."Doc" ->
                     // 'MaybeBlocks' END, which writes the copy on every row it doesn't raise on (#939).
                     if (CopiedAsStored(serialized) is { } copied
-                     && (IsSet(copied) || RangeTypeRegistry.TryGetByClrType(copied.Type, out _, out _))
+                     && (target || HoldsALiteral(copied))
                      && MayBeNull(copied, []) && TargetIsNullable(column, named ?? segments) is not true)
                         throw Refusal.MayBeNullIntoRequired(column.Name, named is null ? path : string.Join('.', named));
 
-                    JsonSetter(column, serialized, named is null ? path : string.Join('.', named), named ?? segments);
+                    JsonSetter(column, serialized, named is null ? path : string.Join('.', named), named ?? segments, target);
                     break;
 
                 // A range or range set that is NULL on some row writes JSON null there: behind a CASE that can give NULL, as
@@ -681,7 +725,7 @@ internal static class ValueSetSqlGuard
                 // converter writes as text (#1025); a value set written as its array is refused below in any case.
                 case SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var serialized] }
                     when Unwrap(serialized) is var maybe and not SqlConstantExpression
-                      && !WritesSetArray(maybe) && (IsSet(maybe) || RangeTypeRegistry.TryGetByClrType(maybe.Type, out _, out _)) && MayBeNull(maybe, []):
+                      && !WritesSetArray(maybe) && (literal || HoldsALiteral(maybe)) && MayBeNull(maybe, []):
                     if (TargetIsNullable(column, segments) is not true) throw Refusal.MayBeNullIntoRequired(column.Name, path);
                     break;
 
@@ -694,21 +738,10 @@ internal static class ValueSetSqlGuard
 
                 default:
                     foreach (var child in ChildCollector.Of(value))
-                        if (child is SqlExpression sql) JsonSetter(column, sql, path, segments);
+                        if (child is SqlExpression sql) JsonSetter(column, sql, path, segments, literal);
                     break;
             }
         }
-
-        /// <summary>
-        /// The value a setter writes, without the <c>COALESCE(…, 'null'::jsonb)</c> Npgsql EF 10.0.3 and later put around
-        /// one that may be null where they do not write <c>jsonb_set_lax</c>: on a context with no PostgreSQL version set,
-        /// or one below 16. A <c>??</c> in the query stands inside <c>to_jsonb</c> and is not this one.
-        /// </summary>
-        private static SqlExpression Written(SqlExpression serialized)
-            => Unwrap(serialized) is SqlFunctionExpression { Name: "COALESCE", Arguments: [var value, var nothing] }
-            && Unwrap(nothing) is SqlConstantExpression { Value: "null" }
-                   ? Unwrap(value)
-                   : Unwrap(serialized);
 
         /// <summary>
         /// Whether the property a JSON path names inside <paramref name="column"/> is nullable: the path is followed
@@ -871,13 +904,16 @@ internal static class ValueSetSqlGuard
         /// <summary>
         /// The property of a document a setter copies as it is stored, bare or behind the test
         /// <c>LastDateUpdateRefusal</c> puts around a date range: a <c>CASE</c> whose one branch raises through
-        /// <c>to_jsonb</c> and whose <c>ELSE</c> is the copy.
+        /// <c>to_jsonb</c> and whose <c>ELSE</c> is the copy. A property behind a consumer's converter is tested as a part of
+        /// the document, in a further <c>CASE jsonb_typeof(…) WHEN 'object' THEN … ELSE</c> the copy <c>END</c>
+        /// (<see cref="JsonDocumentCopy.Refused"/>), around the <c>COALESCE</c> <see cref="JsonDocumentCopy.WithoutJsonNull"/> names.
         /// </summary>
         private static JsonScalarExpression? CopiedAsStored(SqlExpression serialized)
-            => Written(serialized) switch
+            => JsonDocumentCopy.WithoutJsonNull(serialized) switch
             {
                 JsonScalarExpression copied => copied,
-                CaseExpression { Operand: null, WhenClauses: [{ Result: SqlFunctionExpression { Name: "to_jsonb" or "to_json" } }], ElseResult: JsonScalarExpression copied } => copied,
+                CaseExpression { Operand: null, WhenClauses: [{ Result: SqlFunctionExpression { Name: "to_jsonb" or "to_json" } }], ElseResult: { } copied } => CopiedAsStored(copied),
+                CaseExpression { Operand: not null, WhenClauses: [{ Result: var tested }], ElseResult: { } copied } when CopiedAsStored(tested) is not null => CopiedAsStored(copied),
                 _ => null
             };
     }

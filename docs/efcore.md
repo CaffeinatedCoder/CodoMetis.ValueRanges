@@ -8,7 +8,7 @@ same code gives in memory.
 dotnet add package CodoMetis.ValueRanges.EFCore.PostgreSQL
 ```
 
-The 10.x packages work with EF Core 10 and Npgsql's EF Core provider 10, on .NET 10 or .NET 11. For
+The 10.x packages work with EF Core 10.0.2 or later and Npgsql's EF Core provider 10, on .NET 10 or .NET 11. For
 EF Core 11, use the 11.x packages: `UseValueRanges()` and `UseValueRangesNodaTime()` throw an
 `InvalidOperationException` that names them when the application loads another EF Core major. NuGet
 doesn't stop that pairing, because the dependency on the provider has no upper bound.
@@ -179,7 +179,10 @@ Good to know:
 - **`LowerBound()` and `UpperBound()` return `T?`.** PostgreSQL's `lower` and `upper` return `NULL`
   for an unbounded or empty range, and the in-memory methods match that. So `== null`, `HasValue`
   and `??` on a bound select the same rows in a query as in memory, on a range or a `RangeSet`
-  column.
+  column. A bound is also a join key,
+  `bookings.Join(days, b => b.Period.LowerBound()!.Value, d => d.Date, …)`, where a row without
+  that bound joins nothing. A `GroupBy` that ends the query puts the rows without the bound in a group
+  under `null`, as in memory.
 - **Ordering by a bound puts the rows without it where PostgreSQL puts NULLs.**
   `OrderBy(b => b.Period.LowerBound())` sorts the empty rows and the rows with no lower bound last,
   and `OrderByDescending(b => b.Period.UpperBound())` sorts those with no upper bound first. That
@@ -287,6 +290,9 @@ column:
   or `r.Days.Except(DateRange.CreateFinite(start, r.Last, true, true))` where `r.Last` is 9999-12-31:
   PostgreSQL stores it as `[10000-01-01,)`. End the range exclusively on the last day,
   `[2026-01-01,9999-12-31)`, or leave its end open, `[2026-01-01,)`. A query with such a range still runs.
+  Npgsql's own `NpgsqlRange<DateOnly>` can also start after the last day: `(9999-12-31,)` is stored as
+  `[10000-01-01,)`, so `SaveChanges` and `ExecuteUpdate` throw the same exception for it. A `DateRange`
+  with those bounds is empty, and is written as `empty`.
   Rows an earlier release stored that way are found and repaired with the statements in
   [End date ranges before the last day](migration.md#end-date-ranges-before-the-last-day-when-infinity-conversions-are-off).
 - **With the conversions on, a date range a statement computes can't end on the last day either.** A
@@ -300,6 +306,22 @@ column:
   or leave the end open. A range that ends earlier, a range with an open end and a range that ends at
   `infinity` are written as before. Rows an earlier release stored that way are found and repaired with
   the statements in [End date ranges a statement computes before the last day](migration.md#end-date-ranges-a-statement-computes-before-the-last-day).
+- **A date range a statement computes can't start before 0001-01-01.** PostgreSQL's dates go back to
+  4713 BC, and `DateOnly` starts in year 1. So `DateRange.CreateUnboundedEnd(r.Day.AddDays(-2))`, where
+  `r.Day` is 0001-01-02, would store `["0001-12-31 BC",)`, which no `DateOnly` holds. The statement
+  fails the same way (`PostgresException`, `22P02`), and the row stays as it was. In memory `AddDays`
+  throws. A `LocalDateRange` holds those dates, so it is written. This doesn't depend on the infinity
+  conversions.
+- **Each range of an array is tested too.** `ExecuteUpdate` fails for a `daterange[]` column, or an array
+  inside a JSON document, when one range in the value it copies or computes wouldn't load. The same holds
+  for an array or list of range sets, such as a `RangeSet<DateRange, DateOnly>[]` in a `datemultirange[]`
+  column.
+- **A `daterange` column you read as `NpgsqlRange<DateTime>` follows the same rules.** Npgsql sends only
+  `DateTime.MaxValue` as `infinity`. An inclusive end at any other time on 9999-12-31 is sent as that
+  day, so `SaveChanges` and `ExecuteUpdate` throw `InvalidOperationException` for it with the
+  conversions on or off. They do so for an exclusive start on that day as well, such as
+  `(9999-12-31,)`. `ExecuteUpdate` reads the value before the statement runs, so `r => r.Stay ?? last`
+  throws even when no row takes `last`.
 
 ## Indexing a range column, and preventing overlaps
 
@@ -644,6 +666,8 @@ Good to know:
   check weren't there. On the other set types the check also builds the deduplicated form, so
   their `Union`, `Add`, `Intersect` and `Except` fail the same way, naming
   `valueranges_canonical_union_without_sql_guard` or its `add`, `intersect` or `except` sibling.
+  So does a `GroupBy` that ends the query on a bound, `Length` or `Clamp`: it carries
+  `valueranges_final_grouping_key_without_sql_guard`.
   Decorate the registered factory rather than replacing it, and both keep working.
 - **There is no package-specific switch for the in-memory form, on purpose.** `AsEnumerable()` is
   the framework's own boundary, and everyone reads it the same way. Its cost, fetching every
@@ -785,13 +809,21 @@ the row it was saved from. `TemporalStoreParityTests` checks the rule against a 
 | `ExecuteUpdate` of the whole JSON property, a JSON-to-JSON copy, a range or multirange | ✓ — a range is then stored in PostgreSQL's own text form under `DateStyle = ISO` and `TimeZone = UTC`, whatever `DateStyle` or `TimeZone` the database or role declares, so it reads back on every connection. A float range or range set **fails** (`22P02`) while `extra_float_digits` is below 1, where one of its bounds would be printed as another number |
 | `ExecuteUpdate` of a value set | **refused** — EF Core would write it with `to_jsonb`, a JSON array the document cannot hold, and the row would no longer load. Recognized in the translated `UPDATE`, so it holds however the setter reaches the property (a join, `EF.Property`, a nested complex type). A value set a value converter stores as text of its own runs: `to_jsonb` writes the converter's text, which is what the document holds |
 | `ExecuteUpdate` of a whole complex property that contains a value set | ✓ — EF serializes the complex value through the plugin's writer |
-| `ExecuteUpdate` setting a property to `null` | fails for every type — a range or multirange in Npgsql (`42804`, the untyped `NULL` in `to_jsonb(NULL)`); a value set is refused before it reaches Npgsql, for the same reason. Set it to `null` with `SaveChanges`, or replace the whole JSON property. A `null` behind a condition, as in `r => r.Id > 0 ? null : r.Doc.Period`, is **refused** for a range or multirange that isn't nullable: it would write JSON `null`, and the row would no longer load. A value that can be `null` on some row is refused the same way: a nullable column, a nullable property of a document, a property inside a nullable part of one, or a subquery that may find no row. Give it a fallback, as in `r => r.MaybePeriod ?? DateRange.Empty` |
+| `ExecuteUpdate` setting a property to `null` | depends on how you write it. A value that is `null`, as in `SetProperty(r => r.Doc.MaybePeriod, none)`, fails for every type: a range or multirange in PostgreSQL (`42804`, the untyped `NULL` in `to_jsonb(NULL)`), and a value set is refused before the statement is sent, for the same reason. From Npgsql's provider 10.0.3 on, `r => null` writes JSON `null` into a nullable property, and is **refused** (`InvalidOperationException`) for one that isn't nullable. Up to 10.0.2 it is refused for a value set, and for a range or multirange PostgreSQL sets the whole document to `NULL`, which fails (`23502`) only where the JSON column is required, so don't use it there. To set a property to `null` on every version, use `SaveChanges` or replace the whole JSON property. A `null` behind a condition, as in `r => r.Id > 0 ? null : r.Doc.Period`, is **refused** for a range or multirange that isn't nullable: it would write JSON `null`, and the row would no longer load. A value that can be `null` on some row is refused the same way: a nullable column, a nullable property of a document, a property inside a nullable part of one, or a subquery that may find no row. Give it a fallback, as in `r => r.MaybePeriod ?? DateRange.Empty` |
 | `ExecuteUpdate` on an owned JSON type | refused by EF Core |
 
 Good to know:
 
 - **A filter inside the document doesn't use the column's index.** It casts out of the document
   first. If such a query is hot, keep the value in a plain column of its own as well.
+- **A type of your own works there too.** Give the property a value converter to the range or set, as on a
+  column: `terms.Property(t => t.Stay).HasConversion(s => s.Range, r => new Stay(r))`. The document holds
+  the same text as for the range itself, and the table above applies. Up to 10.7.0 `SaveChanges` threw an
+  `InvalidCastException`.
+- **A document that holds JSON `null` in a property that isn't nullable doesn't load.** You get an
+  `InvalidOperationException` that names the type: `The JSON document holds null where the model requires a
+  value of type 'RangeSet<DateRange, DateOnly>'`. Write a value into the document, or make the property
+  nullable.
 - **Before 9.0 these types couldn't be saved in a `ToJson()` type.** `SaveChanges` threw a
   `NullReferenceException` from inside EF, because the package's type mappings had no JSON reader
   or writer.

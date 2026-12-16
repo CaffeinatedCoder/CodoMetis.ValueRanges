@@ -4,14 +4,14 @@ Fails: AValueReadFromATableValuedFunction_TakesItsArgumentsCollation_IfItMapsOne
 History: never shipped here; #854, ported as #1049
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
-index 2cd98671..f72d6a93 100644
+index 28c3e2f2..00866b79 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
-@@ -631,7 +631,6 @@ internal static class ValueSetSqlGuard
+@@ -658,7 +658,6 @@ internal static class ValueSetSqlGuard
              // PostgreSQL passes the arguments' collation on to a function that returns one column; one that returns several
              // gives each its type's own (#854). The model shows the columns the entity maps, so those are what is counted.
              return mapped is not null ? Collations.Of(mapped)
 -                 : stored is IFunctionColumn { Function: var function } && function.Columns.Skip(1).Any() ? Collations.Default
-                  : Collatable(column) && _collatedSources.TryGetValue(column.TableAlias, out var source) ? source
+                  : Collatable(column) && _collatedSources.TryGetValue(column.TableAlias, out var source) && !source.IsDefault ? source
+                  : Collatable(column) && !IsReadable(column, stored?.StoreType) ? Collations.Unknown
                   : Collations.Default;
-         }

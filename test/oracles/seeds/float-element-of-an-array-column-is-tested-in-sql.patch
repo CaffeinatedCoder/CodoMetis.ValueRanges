@@ -3,7 +3,7 @@ Oracles: FiniteFloatOperandParityTests
 Fails: AStoredValueFromAnyMappedSource_Answers_AndAListTheQueryBuildsIsTested: Values.Any(v => Score.Contains(v))
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-index 280e4d9b..089d422d 100644
+index c8788f5d..6bec890f 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 @@ -206,7 +206,7 @@ internal static class FiniteFloatSql
@@ -12,6 +12,6 @@ index 280e4d9b..089d422d 100644
                  PgUnnestExpression { Array: var array } unnest
 -                    => column.Name == unnest.ColumnName && Bare(array) is ColumnExpression arrayColumn && Stored(arrayColumn, seen),
 +                    => false,
-                 // An entity mapped to a table-valued function; a built-in one, such as generate_series, is computed. EF
-                 // Core drops the mapping where it rewrote an argument, f(COALESCE(r."Plain", 0)).
-                 TableValuedFunctionExpression { StoreFunction: not null } or TableValuedFunctionExpression { IsBuiltIn: false } => true,
+                 // An entity mapped to a table-valued function; a built-in one, such as generate_series, is computed.
+                 TableValuedFunctionExpression { StoreFunction: not null } => true,
+                 SelectExpression select              => Passes(select, column.Name, seen),

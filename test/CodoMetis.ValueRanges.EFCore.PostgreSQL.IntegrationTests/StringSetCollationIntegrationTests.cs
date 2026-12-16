@@ -246,6 +246,28 @@ public sealed class StringSetCollationIntegrationTests
                          ("one column, a byte-order argument", context.Groups.Where(g => context.NameOf(g.Login).Any(n => g.Members.Contains(n.Name))))
                      })
                 CollectionAssert.AreEqual(expected, await query.Select(g => g.Id).ToListAsync(), what);
+
+            // EF Core copies these subqueries and drops the function's mapping on the way, and TableColumns finds it in the model (#1060).
+            var two = context.Groups.Where(g => context.NamesOf(g.Owner).Any(n => g.Members.Contains(n.Name)));
+            var one = context.Groups.Where(g => context.NameOf(g.Owner).Any(n => g.Members.Contains(n.Name)));
+            foreach (var (what, form) in new (string, Func<IQueryable<MemberGroup>, IQueryable<MemberGroup>>)[]
+                     {
+                         ("Take", rows => rows.OrderBy(g => g.Id).Take(5)), ("Skip", rows => rows.OrderBy(g => g.Id).Skip(0)), ("Distinct", rows => rows.Distinct())
+                     })
+            {
+                await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => form(one).ExecuteDeleteAsync(), $"{what}, one column");
+                await using var transaction = await context.Database.BeginTransactionAsync();
+                Assert.AreEqual(1, await form(two).ExecuteDeleteAsync(), what);
+                Assert.AreEqual(1, (await context.Groups.AsNoTracking().SingleAsync()).Id, what);
+            }
+
+            CollectionAssert.AreEqual(
+                expected, (await two.GroupBy(g => g.Login).Select(g => g.OrderBy(x => x.Id).First()).ToListAsync()).Select(g => g.Id).ToList(), "the first of each group");
+            CollectionAssert.AreEqual(
+                expected,
+                (await context.Groups.GroupBy(g => g.Login)
+                              .Select(g => g.Where(x => context.NamesOf(x.Owner).Any(n => x.Members.Contains(n.Name))).OrderBy(x => x.Id).FirstOrDefault())
+                              .ToListAsync()).Where(g => g is not null).Select(g => g!.Id).ToList(), "a filter inside a group");
         }
 
         await using var connection = new NpgsqlConnection(connectionString);

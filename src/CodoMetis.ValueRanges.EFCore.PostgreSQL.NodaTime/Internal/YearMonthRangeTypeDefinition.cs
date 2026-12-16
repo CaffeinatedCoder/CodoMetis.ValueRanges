@@ -42,7 +42,7 @@ internal sealed class YearMonthRangeTypeDefinition : IRangeTypeDefinition
     /// is tested as theirs is (#939).
     /// </summary>
     public YearMonthRangeTypeDefinition()
-        => LastDateRefusal.RegisterDateType(new YearMonth(9999, 12));
+        => LastDateRefusal.RegisterDateType(new YearMonth(9999, 12), startsInYearOne: false);
 
     public Type RangeClrType => typeof(YearMonthRange);
 

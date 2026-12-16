@@ -38,7 +38,7 @@ VALUERANGES_POSTGRES_IMAGE=postgres:18-alpine dotnet test test/CodoMetis.ValueRa
 
 A server older than 16 fails every test that needs it, with the server's version in the message.
 
-The EF packages are built against their floor (Npgsql EF 10.0.0, so EF Core 10.0.0), but a consumer's
+The EF packages are built against their floor (Npgsql EF 10.0.0 and EF Core 10.0.2), but a consumer's
 application resolves the newest patch. CI therefore runs the four EF test projects twice: on the floor,
 and with the test hosts floated to the newest published EF Core and Npgsql EF 10 patch while `src/`
 stays on the floor (`test/Directory.Build.targets`). Both are required. To run the float locally, pass

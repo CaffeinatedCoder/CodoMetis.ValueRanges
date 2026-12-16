@@ -1015,7 +1015,7 @@ internal sealed class ValueRangesMethodCallTranslator(
             definition.RangeSetTypeMapping);
 
     private SqlExpression NullConstant(Type elementType)
-        => sqlExpressionFactory.Constant(null, typeof(Nullable<>).MakeGenericType(elementType));
+        => sqlExpressionFactory.Constant(null, elementType);
 
     private SqlExpression BoolFunction(string name, SqlExpression argument)
         => sqlExpressionFactory.Function(
@@ -1027,8 +1027,10 @@ internal sealed class ValueRangesMethodCallTranslator(
 
     /// <summary>
     /// A bound-extraction function (<c>lower</c>/<c>upper</c>) on a range or multirange.
-    /// PostgreSQL returns NULL for an empty or correspondingly unbounded operand, hence the
-    /// nullable CLR type. That NULL comes from a non-null argument, so the argument must not be
+    /// PostgreSQL returns NULL for an empty or correspondingly unbounded operand, which
+    /// <c>nullable</c> says. The CLR type is the element's own, as EF Core types all SQL: its <c>Equals</c>, which
+    /// compares every join key, takes an <c>int?</c> and an <c>int</c> for two types and writes <c>FALSE</c> (#1032).
+    /// That NULL comes from a non-null argument, so the argument must not be
     /// declared as propagating nullability: EF Core would then take the bound of a required column
     /// as never NULL, fold <c>IS NULL</c> to <c>FALSE</c> and drop the <c>COALESCE</c> of a
     /// <c>??</c>, and test a nullable column's bound with the column's own <c>IS NULL</c>.
@@ -1039,7 +1041,7 @@ internal sealed class ValueRangesMethodCallTranslator(
             [argument],
             nullable: true,
             argumentsPropagateNullability: [false],
-            typeof(Nullable<>).MakeGenericType(definition.ElementClrType),
+            definition.ElementClrType,
             ElementMapping(definition));
 
     /// <summary>
@@ -1087,7 +1089,7 @@ internal sealed class ValueRangesMethodCallTranslator(
     /// </summary>
     private SqlExpression CoarseUpper(SqlExpression upper, CoarseUpperBound coarse, IRangeTypeDefinition definition)
     {
-        var type    = typeof(Nullable<>).MakeGenericType(definition.ElementClrType);
+        var type    = definition.ElementClrType;
         var mapping = ElementMapping(definition);
 
         // date - interval is a timestamp, typed as one so the cast back to the subtype is written: at midnight of a
@@ -1123,7 +1125,7 @@ internal sealed class ValueRangesMethodCallTranslator(
         object               inside,
         IRangeTypeDefinition definition)
     {
-        var type    = typeof(Nullable<>).MakeGenericType(definition.ElementClrType);
+        var type    = definition.ElementClrType;
         var mapping = ElementMapping(definition);
 
         return sqlExpressionFactory.Case(
@@ -1167,7 +1169,7 @@ internal sealed class ValueRangesMethodCallTranslator(
     /// </remarks>
     private SqlExpression ClampFunction(SqlExpression range, SqlExpression value, IRangeTypeDefinition definition)
     {
-        var type    = typeof(Nullable<>).MakeGenericType(definition.ElementClrType);
+        var type    = definition.ElementClrType;
         var mapping = ElementMapping(definition);
 
         SqlExpression Skipping(string name, SqlExpression left, SqlExpression right)

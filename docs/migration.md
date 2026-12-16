@@ -1371,6 +1371,11 @@ the `null`.
 The check reads the model, not the rows, so a nullable column is refused even where every row holds a
 value.
 
+`SetProperty(c => c.Terms.Period, c => null!)` is refused as well for a property that isn't nullable. On
+Npgsql's provider 10.0.3 and later, 10.7.0 wrote JSON `null` on every row, and none of them loaded again.
+Up to 10.0.2 it is as it was: refused for a value set, and for a range the whole document becomes `NULL`,
+which a required column refuses (`23502`). From 10.0.3 on a nullable property still takes the `null`.
+
 Rows an earlier release wrote this way hold JSON `null` in the property.
 [Changed answers in 10.7.0](#changed-answers-in-1070) shows how to find and repair them. For a value
 set, the empty value is `'"{}"'`, as for a multirange.
@@ -1457,9 +1462,11 @@ So does `ExecuteUpdate`, before the statement runs, for such a value you pass or
 10.7.0 wrote it, and the row no longer loaded. As for a `DateRange`, the value is read whether or not a
 row takes the arm of a condition it stands in, so `r => r.Id < 0 ? last : r.Window`, which ran in 10.7.0
 and changed nothing, now throws too. A value the statement copies from another column fails when it
-runs (`PostgresException`, `22P02`). A range that a converter stores as text is written as it is, and loads. An array of ranges, a
-`daterange[]` column, is the exception: `SaveChanges` and `ExecuteUpdate` refuse such a range you pass,
-and `ExecuteUpdate` writes one it copies from another row as 10.7.0 did, a row that then doesn't load.
+runs (`PostgresException`, `22P02`). A range that a converter stores as text is written as it is, and loads. Each range of
+an array, a `daterange[]` column, is checked as well. `SaveChanges` and `ExecuteUpdate` refuse such a
+range you pass, and where `ExecuteUpdate` copies the array from another column, the statement fails when
+it runs. An `NpgsqlRange<DateOnly>` that starts after the last day, `(9999-12-31,)`, is refused too.
+PostgreSQL stores it as `[10000-01-01,)`.
 
 PostgreSQL stores such a range past 9999-12-31, and no .NET date type holds a later date, so the row
 was saved and every read of it threw. A property inside a JSON column that `SaveChanges` wrote
@@ -1582,6 +1589,21 @@ value, `DateRange.CreateFinite(b.Start, DateOnly.MaxValue, true, true)`, or leav
 `DateRange.CreateUnboundedEnd(b.Start)`. An exclusive end on a computed 9999-12-31 is written as before,
 and so is everything that loads.
 
+A type of your own that a value converter stores as Npgsql's `NpgsqlRange<DateTime>` in a `daterange`
+column is checked as well, by `SaveChanges` too. Npgsql sends `DateTime.MaxValue` as `infinity`, but
+midnight on 9999-12-31 as that day. 10.7.0 saved an inclusive end there as `10000-01-01)`, and the row
+no longer loaded. It now throws `InvalidOperationException`. So does an exclusive start on that day, such
+as `(9999-12-31,)`, which was saved as `[10000-01-01,)`. `ExecuteUpdate` reads the value before the
+statement runs, so `b => b.Stay ?? last` throws even when no row takes `last`. In 10.7.0 that statement
+ran, and the rows loaded if none took it. End the range at `DateTime.MaxValue`, or leave its end open.
+
+A `YearMonthRange` or a range set of it doesn't load from `[2026-01-01,infinity)`, which another tool may
+have stored. `ExecuteUpdate` now fails (`22P02`) when it copies one, with the conversions on or off.
+10.7.0 copied it into a row that then didn't load.
+
+Each range of an array, a `daterange[]` column or an array inside a JSON document, is tested as well when
+`ExecuteUpdate` copies it. 10.7.0 wrote it.
+
 A row already stored that way doesn't load. This statement gives it what memory had: it keeps what lies
 before the last day, ends a range that holds the last day at `infinity`, as the library stores the last
 day, and drops what lies after it:
@@ -1624,6 +1646,29 @@ WHERE CASE WHEN doc #>> '{Period}' ~ '[0-9]{5}'
   which loads as `[2026-01-01,9999-12-31]`, and `[10000-01-01,)` becomes `empty`. A range set keeps a
   last range of `[infinity,infinity]`, the last day as the library stores it.
 
+### Start date ranges a statement computes on 0001-01-01 or later
+
+PostgreSQL's dates go back to 4713 BC, and `DateOnly` starts in year 1. `ExecuteUpdate` now fails
+(`PostgresException`, `22P02`) when a `DateRange` or `RangeSet<DateRange, DateOnly>` it computes or
+copies has a bound before 0001-01-01, and the row stays as it was. 10.7.0 stored it, and every read of
+the row threw:
+
+```csharp
+// b.Day holds 0001-01-02
+await db.Bookings.ExecuteUpdateAsync(s => s.SetProperty(
+    b => b.Period, b => DateRange.CreateUnboundedEnd(b.Day.AddDays(-2))));   // 10.7.0: stored, and the row never loaded again; 10.8.0: fails
+```
+
+It applies to a column, an array and a property inside a JSON column, with the infinity conversions on
+or off. A `LocalDateRange` holds those dates and is written as before. A row already stored that way
+doesn't load. This statement cuts its range at 0001-01-01, and leaves a range that loads alone:
+
+```sql
+UPDATE bookings
+SET period = period * '[0001-01-01,)'::daterange
+WHERE period && '(-infinity,0001-01-01)'::daterange AND NOT period @> '(-infinity,0001-01-01)'::daterange;
+```
+
 ### Check ranges `ExecuteUpdate` wrote into a JSON column under another `DateStyle`
 
 This applies only if you set a range or range set inside a JSON column (`ToJson()`) with
@@ -1638,7 +1683,7 @@ under them:
 
 | The setting | What was stored | What happened |
 |---|---|---|
-| `DateStyle` other than `ISO` (`German`, `SQL`, `Postgres`) | `[02.01.2026,05.03.2026)` | the row no longer loaded (`LiteralFormatException`), and another session read other dates |
+| `DateStyle` other than `ISO` (`German`, `SQL`, `Postgres`) | `[02.01.2026,05.03.2026)` | the row no longer loaded (`FormatException`), and another session read other dates |
 | `TimeZone` other than UTC | `["2026-01-02 10:00:00+01",…)` | the same instants with other offsets; the row loaded |
 | `extra_float_digits` below 1 | `[0.3,3.33333333333333e+299)` | the row loaded as other numbers |
 
@@ -1733,7 +1778,12 @@ with one column, and in an `ExecuteDelete` that PostgreSQL runs as `WHERE "Id" I
 | `Where(g => g.Members.Contains(new[] { g.Owner, "q" }.OrderBy(n => n).First()))` | no match | matched | throws `InvalidOperationException` |
 | `Where(g => g.Members.Contains(g.OwnerNames[0]))`, with `OwnerNames` a collated `text[]` | no match | matched | throws `InvalidOperationException` |
 | `Where(g => db.NameOf(g.Owner).Any(n => g.Members.Contains(n.Name)))`, with `NameOf` a function that returns one column | no match | matched | throws `InvalidOperationException` |
-| `Where(g => g.Members.Contains(g.Owner)).OrderBy(g => g.Id).Take(5).ExecuteDelete()`, or a filter that reads a navigation | deletes nothing | deleted the row | throws `InvalidOperationException` |
+| `Where(g => g.Members.Contains(g.Owner)).OrderBy(g => g.Id).Take(5).ExecuteDelete()`, or a filter that also reads an optional navigation | deletes nothing | deleted the row | throws `InvalidOperationException` |
+| `projects.Select(p => p.Groups.Where(g => g.Members.Contains(g.Owner)).OrderBy(g => g.Id).FirstOrDefault())` | no group | the group | throws `InvalidOperationException` |
+
+Any collation that doesn't compare bytes is refused here, also a deterministic one such as
+`UseCollation("en-x-icu")`, although 10.7.0 answered these queries as memory does: this line already
+refuses those where the column is compared directly.
 
 To compare as memory does, collate the value `"C"`: `g.Members.Contains(EF.Functions.Collate(n, "C"))`.
 
@@ -1743,9 +1793,10 @@ function with several columns mapped to an entity with one property ran in 10.7.
 second column, or collate the value `"C"`.
 
 Some queries that threw run now. PostgreSQL compares bytes where a `Concat` puts a case-insensitive
-column beside one under `UseCollation("C")`, or where `EF.Functions.Collate(…, "C")` stands on one side
-of it, so these answer as memory does. A list of two such columns ran before and still runs. If you use
-a compiled model, generate it again, so that the check knows the `"C"` column.
+column beside one under `UseCollation("C")`, so it answers as memory does. A list of two such columns
+ran before and still runs. A `Concat` that adds a column typed with a domain is still refused, since the
+domain may bring a collation of its own. If you use a compiled model, generate it again, so that the
+check knows the `"C"` column.
 
 ### Check value converters on columns you compare with a range or set
 
@@ -1811,3 +1862,79 @@ A property of your own, typed `NpgsqlRange<double>`, `NpgsqlRange<float>` or `Np
 the store type you chose.
 An `NpgsqlRange<double>[]` property of your own maps to `float8multirange` even when you mapped the single range to a type name
 of your own: Npgsql cannot map the array of a range you defined.
+
+### Check `Equals` on a bound in queries
+
+Check EF Core queries that call `Equals`, not `==`, on `LowerBound()` or `UpperBound()` of a range or a
+`RangeSet`, and queries that join on a bound. 10.7.0 took the bound and the value beside it for two
+types, and wrote the comparison as `FALSE`:
+
+| Query | Memory | 10.7.0 | 10.8.0 |
+|---|---|---|---|
+| `Where(r => r.Ints.LowerBound()!.Value.Equals(r.Number))` | matching rows | no rows | matching rows |
+| `rows.Join(rows, a => a.Ints.LowerBound()!.Value, b => b.Number, …)` | matching pairs | throws `InvalidOperationException` | matching pairs |
+
+It affected both bounds of `DecimalRange`, `Float64Range`, `Float32Range`, `TimeRange`, `DateTimeRange`,
+`DateTimeOffsetRange`, `LocalDateTimeRange` and `InstantRange`, and the lower bound of `Int32Range`,
+`Int64Range`, `LocalDateRange` and `YearMonthRange`. `==` was right, so a query that uses it
+does not change.
+
+Three more results change with it:
+
+- **A `GroupBy` that ends the query.** `GroupBy(r => r.Ints.Length).ToListAsync()` threw
+  `InvalidOperationException` in 10.7.0 as soon as one row had no value, such as `Length` of a range without an end. It
+  threw the same for `Clamp`, for `LowerBound()` of a `DateRange`, and for `UpperBound()` of an
+  `Int32Range`, a `DateRange` and a `LocalDateRange`. Now those rows form a group with the key `null`,
+  as in memory.
+- **`Average` over the lower bound of an `Int32Range` or `Int64Range`.** 10.7.0 cut the result to a
+  whole number: `2` where the bounds are 2, 5, 3, 1 and 3 and the average is `2.8`. Now it is `2.8`.
+  `Sum` was right.
+- **`ToString()` on a bound, in a final `Select`.** PostgreSQL writes the text now, as it does for a plain
+  column, where 10.7.0 wrote it in .NET with the current culture. This holds with and without `.Value`, in a
+  concatenation (`"v=" + r.X.LowerBound().ToString()`), in string interpolation that calls `ToString()`
+  (`$"v={r.X.LowerBound().ToString()}"`), in a member of an anonymous type, in a nested list and as the
+  element of a `GroupBy`. It applies to both bounds of `DecimalRange`, `Float64Range`, `Float32Range`,
+  `DateTimeRange` and `DateTimeOffsetRange`, to the lower bound of `Int32Range` and `Int64Range`, and to
+  those bounds of a `RangeSet`:
+
+| `Select(r => r.X.LowerBound().ToString())`, under `de-DE` | 10.7.0 | 10.8.0 |
+|---|---|---|
+| a `Float32Range` bound of 2.5 | `2,5` | `2.5` |
+| a `DateTimeRange` bound of 2026-01-02 09:30 | `02.01.2026 09:30:00` | `2026-01-02 09:30:00` |
+| a `DateTimeRange` bound of `DateTime.MinValue` | `01.01.0001 00:00:00` | `-infinity` |
+| a `DateTimeOffsetRange` bound of 2026-07-02 09:30 UTC | `02.07.2026 09:30:00 +00:00` | `2026-07-02 09:30:00+00` |
+
+A `DateTimeOffsetRange` bound is written in the session's time zone: `2026-07-02 11:30:00+02` where
+the connection says `Timezone=Europe/Berlin`. To keep the .NET text, select the bound and call `ToString` on
+the loaded value.
+
+The SQL of two more queries changes a little. `Average` over an `int` or `long` bound reads
+`avg(lower(x)::double precision)`, and `Sum` over an `int` bound ends in `::int`.
+
+## Changes in 10.8.0
+
+### Move to EF Core 10.0.2 or later
+
+This applies only if your project pins `Microsoft.EntityFrameworkCore` or
+`Microsoft.EntityFrameworkCore.Relational` to 10.0.0 or 10.0.1, directly or through central package
+management. 10.8.0 of `CodoMetis.ValueRanges.EFCore.PostgreSQL` depends on
+`Microsoft.EntityFrameworkCore.Relational` 10.0.2 or later. On EF Core 10.0.0 and 10.0.1, a
+`DefaultIfEmpty` over a bound would give `0` where memory gives `null`
+([dotnet/efcore#37178](https://github.com/dotnet/efcore/issues/37178), fixed in 10.0.2). Npgsql's EF Core
+provider stays at 10.0.0 or later.
+
+Restored against the packed 10.8.0 packages, with the project on `net10.0`:
+
+| The project references | Restore |
+|---|---|
+| no EF Core package | works, EF Core 10.0.2 |
+| `Microsoft.EntityFrameworkCore` 10.0.0 | fails with `NU1605`, a downgrade of `Microsoft.EntityFrameworkCore` from 10.0.2 to 10.0.0 |
+| `Microsoft.EntityFrameworkCore` 10.0.1 | fails with `NU1605`, from 10.0.2 to 10.0.1 |
+| `Microsoft.EntityFrameworkCore.Relational` 10.0.0 | fails with `NU1605`, a downgrade of `Microsoft.EntityFrameworkCore.Relational` from 10.0.2 to 10.0.0 |
+| `Microsoft.EntityFrameworkCore` 10.0.14 | works; `Microsoft.EntityFrameworkCore.Relational` stays at 10.0.2 unless you reference it too |
+| `Microsoft.EntityFrameworkCore` 10.0.0 in `Directory.Packages.props` | fails with `NU1605`, as the direct reference does |
+
+To move, raise the pin to any later 10.0 patch, and the other EF Core packages you reference with it
+(`Microsoft.EntityFrameworkCore.Design`, `Microsoft.EntityFrameworkCore.Relational`, the SQL Server or
+SQLite provider if you have one). Nothing in your code changes. The satellite package
+`CodoMetis.ValueRanges.EFCore.PostgreSQL.NodaTime` takes the requirement through the package above.
