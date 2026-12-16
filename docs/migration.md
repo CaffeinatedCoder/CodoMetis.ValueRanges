@@ -1323,7 +1323,7 @@ too, to what memory computes:
 | Query | 10.7.0 | 10.8.0 |
 |---|---|---|
 | `Where(r => new[] { r.Small + 0.1f, r.Small }.Any(x => r.Lights.Contains(x)))`, with `Small = -0.1f` and `Lights = {0}` | no row | the row, as memory answers |
-| the same list through `Concat`, or the sum as a `GroupBy` key | fails with `42883` | answers as memory does |
+| the same list through `Concat`, or the sum as a `GroupBy` key | no row; with a `Float32Range`, fails with `42883` | the row, as memory answers |
 | `Where(r => r.Ratio.Contains(r.Small) && r.Small == 0.2f)`, with `Small = 0.2f` in a range that holds it | no row | the row, as memory answers |
 | `GroupBy(r => r.K).Select(g => g.Sum(r => r.Small))`, after such a question | added in `real` | added in `double` and rounded once, as `Sum` does in memory |
 | `(int)r.Small` beside such a question, with `Small = 2.7f` | `3` | `2`, as C# truncates. `Convert.ToInt32` still rounds |
@@ -1335,7 +1335,7 @@ Three things to know:
   digits of a `real`, where .NET 10 keeps seven, so a value whose seventh digit isn't zero can differ, as in 10.7.0
   ([#1074](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/1074)). 11.0.0 converts it through
   `double precision` instead, as .NET 11 converts it exactly.
-- **A result that doesn't fit a `float` fails the query.** `r.Small * 10f` at `3e38f` and `r.Small * 0.1f` at
+- **A result that doesn't fit a `float` fails the query.** `r.Small * 10f` at `3e38f` and `r.Small * 1e-10f` at
   `1e-38f` raise `22003` (`PostgresException`), where the database computed them in `double precision` before and .NET
   gives infinity or a very small number. `r.Small * r.Small` already failed this way. Compute in `double` to let
   such values through: `(double)r.Small * 10`.
