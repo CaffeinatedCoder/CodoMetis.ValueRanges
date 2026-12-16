@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -27,12 +28,13 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// </remarks>
 internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
     IRelationalParameterBasedSqlProcessorFactory   inner,
-    RelationalParameterBasedSqlProcessorDependencies dependencies
+    RelationalParameterBasedSqlProcessorDependencies dependencies,
+    IModel                                           model
 ) : IRelationalParameterBasedSqlProcessorFactory
 {
     /// <inheritdoc />
     public RelationalParameterBasedSqlProcessor Create(RelationalParameterBasedSqlProcessorParameters parameters)
-        => new GuardedProcessor(inner.Create(parameters), dependencies, parameters);
+        => new GuardedProcessor(inner.Create(parameters), dependencies, parameters, model);
 
     /// <summary>
     /// Replaces the registered <see cref="IRelationalParameterBasedSqlProcessorFactory"/> with this
@@ -66,13 +68,15 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
                     inner.ImplementationInstance
                  ?? inner.ImplementationFactory?.Invoke(provider)
                  ?? ActivatorUtilities.CreateInstance(provider, inner.ImplementationType!)),
-                provider.GetRequiredService<RelationalParameterBasedSqlProcessorDependencies>());
+                provider.GetRequiredService<RelationalParameterBasedSqlProcessorDependencies>(),
+                provider.GetRequiredService<IModel>());
     }
 
     private sealed class GuardedProcessor(
         RelationalParameterBasedSqlProcessor            inner,
         RelationalParameterBasedSqlProcessorDependencies dependencies,
-        RelationalParameterBasedSqlProcessorParameters   parameters
+        RelationalParameterBasedSqlProcessorParameters   parameters,
+        IModel                                           model
     ) : RelationalParameterBasedSqlProcessor(dependencies, parameters)
     {
         // The provider expands a captured collection into VALUES rows here; an empty one leaves EF
@@ -90,6 +94,8 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
         // sees it and the key's SQL is the one it would have without this library (#1032).
         // Npgsql's processor has made a DELETE its own node, which shows a visitor neither its table nor its USING items:
         // every step gets EF Core's node back, and the provider its own after the last one (#849).
+        // EF Core renumbers table aliases and drops the table's column, or a function's mapping, from what it renumbers: each
+        // gets it back before the first step, so a step that asks for a column's property is answered in every statement (#1060).
         // A range or range set an ExecuteUpdate writes into a JSON document is printed as under the defaults, whatever the
         // session's DateStyle, TimeZone or extra_float_digits says (#938). It runs after the guards, which know to_jsonb(range).
         public override Expression Process(Expression queryExpression, ParametersCacheDecorator parametersDecorator)
@@ -100,7 +106,7 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
                             FiniteFloatSql.Setters(
                                 LastDateUpdateRefusal.Check(
                                     FiniteFloatSql.Columns(
-                                        FinalGroupingKey.Expand(DeleteStatement.Open(inner.Process(queryExpression, parametersDecorator))),
+                                        TableColumns.Restore(FinalGroupingKey.Expand(DeleteStatement.Open(inner.Process(queryExpression, parametersDecorator))), model),
                                         Dependencies.SqlExpressionFactory,
                                         Dependencies.TypeMappingSource),
                                     parametersDecorator),

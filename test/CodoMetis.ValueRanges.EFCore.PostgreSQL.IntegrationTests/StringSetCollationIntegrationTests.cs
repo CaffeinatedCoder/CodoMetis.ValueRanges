@@ -102,6 +102,211 @@ public sealed class StringSetCollationIntegrationTests
     }
 
     /// <summary>
+    /// A value read from a list written in the query takes its collation with it (#829). The guard learned the
+    /// collation of a derived table's columns and not of a <c>VALUES</c> list's, so
+    /// <c>new[] { g.Owner }.Any(n =&gt; g.Members.Contains(n))</c> ran and answered as the case-insensitive collation
+    /// compares, <c>true</c> for <c>{A, b}</c> and <c>"a"</c>, where memory answers <c>false</c>.
+    /// </summary>
+    [TestMethod]
+    public async Task AnElementReadFromAListOfCollatedValues_IsRejected_AndAListOfByteOrderValuesAnswersAsMemoryDoes()
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await CompositionDatabase.Create("collation_list");
+        var stored = StringSet.From("A", "b");
+
+        await using (var seed = new MembersContext(connectionString))
+        {
+            await seed.Database.EnsureCreatedAsync();
+            seed.Groups.Add(new MemberGroup { Id = 1, Members = stored, Owner = "a", Login = "a" });
+            await seed.SaveChangesAsync();
+        }
+
+        await using (var context = new MembersContext(connectionString))
+        {
+            async Task Rejected(Func<Task> query, string what)
+            {
+                var e = await Assert.ThrowsExactlyAsync<InvalidOperationException>(query, what);
+                StringAssert.Contains(e.Message, "'case_insensitive'", what);
+            }
+
+            await Rejected(() => context.Groups.AnyAsync(g => new[] { g.Owner }.Any(n => g.Members.Contains(n))), "one Owner, Any(Contains)");
+            await Rejected(() => context.Groups.AnyAsync(g => new[] { g.Owner, "q" }.All(n => !g.Members.Contains(n))), "All(!Contains)");
+            await Rejected(() => context.Groups.AnyAsync(g => new[] { g.Owner, "q" }.Count(n => g.Members.Contains(n)) > 0), "Count(Contains)");
+            await Rejected(() => context.Groups.AnyAsync(g => new[] { g.Owner, "q" }.Any(n => g.Members.Remove(n).Count == 1)), "Any(Remove.Count)");
+            await Rejected(() => context.Groups.AnyAsync(g => new[] { g.Owner, "q" }.Any(n => g.Members.Add(n).Count == 2)), "Any(Add.Count)");
+            // One value picked from the list by a scalar subquery.
+            await Rejected(() => context.Groups.AnyAsync(g => g.Members.Contains(new[] { g.Owner, "q" }.OrderBy(n => n).First())), "Contains(First of an ordered list)");
+            await Rejected(() => context.Groups.AnyAsync(g => g.Members.Contains(new[] { g.Owner, "q" }.Max()!)), "Contains(Max of a list)");
+
+            // The same lists of values that compare bytes answer as memory does: a column collated "C", a constant,
+            // a captured list, and a collated value given "C" in the list.
+            var names = new[] { "a", "A" };
+            // Rows under two different collations leave the list's column none, and it compares bytes (#1017).
+            Assert.AreEqual(new[] { "a", "a" }.Any(stored.Contains),
+                            await context.Groups.AnyAsync(g => new[] { g.Owner, g.Login }.Any(n => g.Members.Contains(n))), "Owner and Login");
+            Assert.AreEqual(new[] { "a", "ax" }.Any(stored.Contains),
+                            await context.Groups.AnyAsync(g => new[] { g.Login, g.Owner + "x" }.Any(n => g.Members.Contains(n))), "Login and Owner + x");
+            Assert.AreEqual(new[] { "a" }.Any(stored.Contains),
+                            await context.Groups.AnyAsync(g => new[] { g.Login }.Any(n => g.Members.Contains(n))), "one Login");
+            Assert.AreEqual(new[] { "a", "q" }.Any(stored.Contains),
+                            await context.Groups.AnyAsync(g => new[] { g.Login, "q" }.Any(n => g.Members.Contains(n))), "Login and a constant");
+            Assert.AreEqual(new[] { "a", "A" }.Any(stored.Contains),
+                            await context.Groups.AnyAsync(g => new[] { g.Login, "A" }.Any(n => g.Members.Contains(n))), "Login and A");
+            Assert.AreEqual(names.Any(stored.Contains), await context.Groups.AnyAsync(g => names.Any(n => g.Members.Contains(n))), "a captured list");
+            Assert.AreEqual(new[] { "a" }.Any(stored.Contains),
+                            await context.Groups.AnyAsync(g => new[] { EF.Functions.Collate(g.Owner, "C") }.Any(n => g.Members.Contains(n))),
+                            "Owner collated C in the list");
+            Assert.AreEqual(stored.Contains(new[] { "a", "q" }.Order(StringComparer.Ordinal).First()),
+                            await context.Groups.AnyAsync(g => g.Members.Contains(new[] { g.Login, "q" }.OrderBy(n => n).First())),
+                            "Contains(First of an ordered list of byte-order values)");
+            // A captured list compared with the collated column itself, and then with the set: the list's value
+            // has the default collation, and the comparison with Owner is not the set's.
+            Assert.IsFalse(await context.Groups.AnyAsync(g => names.Any(n => n == g.Login && g.Members.Contains(n))), "a captured value that equals Login");
+        }
+
+        await using var connection = new NpgsqlConnection(connectionString);
+        NpgsqlConnection.ClearPool(connection);
+    }
+
+    /// <summary>
+    /// An <c>ExecuteDelete</c> over a <c>Take</c> is <c>DELETE … WHERE "Id" IN (SELECT …)</c>, whose columns EF Core builds
+    /// without the table's column, so the guard saw no collation and the statement deleted rows memory keeps (#1049).
+    /// </summary>
+    [TestMethod]
+    public async Task AnExecuteDeleteOverASubquery_IsRejected_WhereItWouldCompareAsTheCollationDoes()
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await CompositionDatabase.Create("collation_delete_subquery");
+        await using (var context = new MembersContext(connectionString))
+        {
+            await context.Database.EnsureCreatedAsync();
+            context.Groups.AddRange(
+                new MemberGroup { Id = 1, Members = StringSet.From("A", "b"), Owner = "a", Login = "a" },
+                new MemberGroup { Id = 2, Members = StringSet.From("A", "b"), Owner = "A", Login = "A" });
+            await context.SaveChangesAsync();
+
+            foreach (var (what, rows) in new[]
+                     {
+                         ("a column", context.Groups.Where(g => g.Members.Contains(g.Owner))),
+                         ("a list", context.Groups.Where(g => new[] { g.Owner }.Any(n => g.Members.Contains(n))))
+                     })
+            {
+                var e = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => rows.OrderBy(g => g.Id).Take(5).ExecuteDeleteAsync(), what);
+                StringAssert.Contains(e.Message, "'case_insensitive'", what);
+            }
+
+            Assert.AreEqual(2, await context.Groups.CountAsync(), "each statement was rejected");
+            Assert.AreEqual(1, await context.Groups.Where(g => new[] { g.Owner, g.Login }.Any(n => g.Members.Contains(n))).OrderBy(g => g.Id).Take(5).ExecuteDeleteAsync(),
+                            "a list under two collations compares bytes");
+            Assert.AreEqual(1, (await context.Groups.SingleAsync()).Id, "the row memory keeps");
+        }
+
+        await using var connection = new NpgsqlConnection(connectionString);
+        NpgsqlConnection.ClearPool(connection);
+    }
+
+    /// <summary>
+    /// A function that returns one column gives it its argument's collation, and one that returns two gives each its
+    /// type's own (#854): the first is refused, where it answered as the collation compares (#829, ported as #1049), and
+    /// the second runs and answers as memory does, as it did in 10.7.0.
+    /// </summary>
+    [TestMethod]
+    public async Task AValueReadFromATableValuedFunction_IsRejected_WhereTheFunctionPassesItsArgumentsCollationOn()
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await CompositionDatabase.Create("collation_function");
+        await using (var context = new FunctionsContext(connectionString))
+        {
+            await context.Database.EnsureCreatedAsync();
+            await context.Database.ExecuteSqlRawAsync(
+                """
+                CREATE FUNCTION names_of(owner text) RETURNS TABLE("Name" text, "Position" int) LANGUAGE sql AS $$ SELECT owner, 1 $$;
+                CREATE FUNCTION name_of(owner text) RETURNS TABLE("Name" text) LANGUAGE sql AS $$ SELECT owner $$;
+                """);
+            context.Groups.AddRange(
+                new MemberGroup { Id = 1, Members = StringSet.From("A", "b"), Owner = "a", Login = "a" },
+                new MemberGroup { Id = 2, Members = StringSet.From("A", "b"), Owner = "A", Login = "A" });
+            await context.SaveChangesAsync();
+
+            Assert.AreEqual("case_insensitive", await context.Database.SqlQuery<string>(
+                $"""SELECT pg_collation_for(f."Name")::text AS "Value" FROM "Groups" g, name_of(g."Owner") f WHERE g."Id" = 1""").SingleAsync(), "one column");
+            Assert.AreEqual("\"default\"", await context.Database.SqlQuery<string>(
+                $"""SELECT pg_collation_for(f."Name")::text AS "Value" FROM "Groups" g, names_of(g."Owner") f WHERE g."Id" = 1""").SingleAsync(), "two columns");
+
+            var e = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+                () => context.Groups.Where(g => context.NameOf(g.Owner).Any(n => g.Members.Contains(n.Name))).ToListAsync());
+            StringAssert.Contains(e.Message, "'case_insensitive'");
+
+            int[] expected = [2];
+            foreach (var (what, query) in new[]
+                     {
+                         ("two columns", context.Groups.Where(g => context.NamesOf(g.Owner).Any(n => g.Members.Contains(n.Name)))),
+                         ("two columns, a rewritten argument", context.Groups.Where(g => context.NamesOf(g.Owner + "").Any(n => g.Members.Contains(n.Name)))),
+                         ("one column, given \"C\"", context.Groups.Where(g => context.NameOf(g.Owner).Any(n => g.Members.Contains(EF.Functions.Collate(n.Name, "C"))))),
+                         ("one column, a byte-order argument", context.Groups.Where(g => context.NameOf(g.Login).Any(n => g.Members.Contains(n.Name))))
+                     })
+                CollectionAssert.AreEqual(expected, await query.Select(g => g.Id).ToListAsync(), what);
+
+            // EF Core copies these subqueries and drops the function's mapping on the way, and TableColumns finds it in the model (#1060).
+            var two = context.Groups.Where(g => context.NamesOf(g.Owner).Any(n => g.Members.Contains(n.Name)));
+            var one = context.Groups.Where(g => context.NameOf(g.Owner).Any(n => g.Members.Contains(n.Name)));
+            foreach (var (what, form) in new (string, Func<IQueryable<MemberGroup>, IQueryable<MemberGroup>>)[]
+                     {
+                         ("Take", rows => rows.OrderBy(g => g.Id).Take(5)), ("Skip", rows => rows.OrderBy(g => g.Id).Skip(0)), ("Distinct", rows => rows.Distinct())
+                     })
+            {
+                await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => form(one).ExecuteDeleteAsync(), $"{what}, one column");
+                await using var transaction = await context.Database.BeginTransactionAsync();
+                Assert.AreEqual(1, await form(two).ExecuteDeleteAsync(), what);
+                Assert.AreEqual(1, (await context.Groups.AsNoTracking().SingleAsync()).Id, what);
+            }
+
+            CollectionAssert.AreEqual(
+                expected, (await two.GroupBy(g => g.Login).Select(g => g.OrderBy(x => x.Id).First()).ToListAsync()).Select(g => g.Id).ToList(), "the first of each group");
+            CollectionAssert.AreEqual(
+                expected,
+                (await context.Groups.GroupBy(g => g.Login)
+                              .Select(g => g.Where(x => context.NamesOf(x.Owner).Any(n => x.Members.Contains(n.Name))).OrderBy(x => x.Id).FirstOrDefault())
+                              .ToListAsync()).Where(g => g is not null).Select(g => g!.Id).ToList(), "a filter inside a group");
+        }
+
+        await using var connection = new NpgsqlConnection(connectionString);
+        NpgsqlConnection.ClearPool(connection);
+    }
+
+    /// <summary>
+    /// A single property of a JSON column is text under no collation, whatever its column type declares, and answers as
+    /// memory does behind a set operation, a <c>Distinct</c> and a row limit (#924, ported as #1048).
+    /// </summary>
+    [TestMethod]
+    public async Task AJsonPropertyWhoseColumnTypeDeclaresACollation_AnswersAsMemoryDoes()
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await CompositionDatabase.Create("collation_json_property");
+        await using (var context = new JsonMembersContext(connectionString))
+        {
+            await context.Database.EnsureCreatedAsync();
+            foreach (var (id, name) in new[] { (1, "ALICE"), (2, "alice") })
+                context.Groups.Add(new JsonGroup { Id = id, Allowed = StringSet.From("alice"), Lead = new JsonMember { Typed = name, Plain = name } });
+            await context.SaveChangesAsync();
+
+            var typed = context.Groups.Select(g => new { g.Id, g.Allowed, Name = g.Lead.Typed });
+            foreach (var (what, query, times) in new[]
+                     {
+                         ("directly", typed, 1), ("Concat", typed.Concat(typed), 2), ("Union", typed.Union(typed), 1), ("Distinct", typed.Distinct(), 1),
+                         ("limited", typed.OrderBy(x => x.Id).Take(5), 1)
+                     })
+            {
+                CollectionAssert.AreEqual(Enumerable.Repeat(2, times).ToList(), await query.Where(x => x.Allowed.Contains(x.Name)).Select(x => x.Id).ToListAsync(), what);
+                CollectionAssert.AreEqual(Enumerable.Repeat(1, times).ToList(), await query.Where(x => x.Allowed.Remove(x.Name).Count == 1).Select(x => x.Id).ToListAsync(), $"{what}, Remove");
+            }
+        }
+
+        await using var connection = new NpgsqlConnection(connectionString);
+        NpgsqlConnection.ClearPool(connection);
+    }
+
+    /// <summary>
     /// A property of a JSON column whose column type declares a collation is read through a column definition list that
     /// declares it, and PostgreSQL compares under it: <c>{alice} @&gt; {ALICE}</c> was true, where memory answers false
     /// (#905). Refused now, in a query, an <c>ExecuteUpdate</c> and a joined <c>ExecuteDelete</c>; collated "C" it
@@ -167,6 +372,8 @@ public sealed class StringSetCollationIntegrationTests
         public StringSet Allowed { get; set; } = StringSet.Empty;
 
         public List<JsonMember> Members { get; set; } = [];
+
+        public JsonMember Lead { get; set; } = new();
     }
 
     public sealed class JsonMember
@@ -191,6 +398,11 @@ public sealed class StringSetCollationIntegrationTests
             {
                 members.ToJson();
                 members.Property(m => m.Typed).HasColumnType("text COLLATE \"case_insensitive\"");
+            });
+            modelBuilder.Entity<JsonGroup>().ComplexProperty(g => g.Lead, lead =>
+            {
+                lead.ToJson();
+                lead.Property(m => m.Typed).HasColumnType("text COLLATE \"case_insensitive\"");
             });
         }
     }
@@ -224,6 +436,40 @@ public sealed class StringSetCollationIntegrationTests
 
         /// <summary>Byte order.</summary>
         public string Login { get; set; } = "";
+    }
+
+    public sealed class OneName
+    {
+        public string Name { get; set; } = "";
+    }
+
+    public sealed class NameAndPosition
+    {
+        public string Name { get; set; } = "";
+
+        public int Position { get; set; }
+    }
+
+    private sealed class FunctionsContext(string connectionString) : DbContext
+    {
+        public DbSet<MemberGroup> Groups => Set<MemberGroup>();
+
+        public IQueryable<NameAndPosition> NamesOf(string owner) => FromExpression(() => NamesOf(owner));
+
+        public IQueryable<OneName> NameOf(string owner) => FromExpression(() => NameOf(owner));
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) => CompositionDatabase.Configure(optionsBuilder, connectionString);
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.HasCollation("case_insensitive", locale: "und-u-ks-level2", provider: "icu", deterministic: false);
+            modelBuilder.Entity<MemberGroup>().Property(g => g.Id).ValueGeneratedNever();
+            modelBuilder.Entity<MemberGroup>().Property(g => g.Owner).UseCollation("case_insensitive");
+            modelBuilder.Entity<OneName>().HasNoKey().ToTable((string?)null);
+            modelBuilder.Entity<NameAndPosition>().HasNoKey().ToTable((string?)null);
+            modelBuilder.HasDbFunction(typeof(FunctionsContext).GetMethod(nameof(NamesOf))!).HasName("names_of");
+            modelBuilder.HasDbFunction(typeof(FunctionsContext).GetMethod(nameof(NameOf))!).HasName("name_of");
+        }
     }
 
     /// <summary>Public, so that a compiled model of it compiles.</summary>

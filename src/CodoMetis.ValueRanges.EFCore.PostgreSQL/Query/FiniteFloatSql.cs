@@ -154,8 +154,11 @@ internal static class FiniteFloatSql
     {
         protected override Expression VisitExtension(Expression node)
         {
-            if (node is not SqlFunctionExpression { Name: ColumnOperand, Arguments: [var operand] })
+            if (node is not SqlFunctionExpression { Name: ColumnOperand, Arguments: [var asked] })
                 return base.VisitExtension(node);
+
+            // Another float question may stand inside the operand, as in the index of an array's element (#1018).
+            var operand = (SqlExpression)Visit(asked);
 
             if (Bare(operand) is ColumnExpression column && Stored(column, []))
                 return operand;

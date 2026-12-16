@@ -1,0 +1,18 @@
+Seed: the guard does not register the collation a table-valued function's column takes from its arguments, so a string set compared with one runs under it
+Oracles: StringSetCollationTests, StringSetCollationIntegrationTests
+Fails: AValueReadFromATableValuedFunction_TakesItsArgumentsCollation_IfItMapsOneColumn: one column: no exception
+History: shipped from 10.4.0 until 10.7.0; #829, ported as #1049
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+index 2cd98671..743ff751 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+@@ -346,7 +346,7 @@ internal static class ValueSetSqlGuard
+ 
+                     // unnest(g."OwnerNames"), or a function mapped with HasDbFunction: the collation of the text arguments.
+                     else if (table.Alias is { } function)
+-                        _collatedSources[function] = Collation(inputs.OfType<SqlExpression>().Where(Collatable)).AsColumn();
++                        _ = Collation(inputs.OfType<SqlExpression>().Where(Collatable)).AsColumn();
+ 
+                     // A column definition list gives a column the collation its type declares: jsonb_to_recordset(
+                     // g."Members") AS ("Name" text COLLATE "ci"), which Npgsql writes for a property of a JSON column

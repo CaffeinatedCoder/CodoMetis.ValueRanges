@@ -1751,8 +1751,8 @@ again from its source.
 This applies only if you declare a collation in a column type, as in
 `HasColumnType("text COLLATE \"ci\"")`, on a string property that you compare with a string set.
 The check that refuses such a comparison under `UseCollation` didn't read a collation written into
-the column type. PostgreSQL compares under it all the same, also for a property inside a JSON column,
-which it reads through a column list that carries the collation:
+the column type. PostgreSQL compares under it all the same, also for a property of a collection inside
+a JSON column, which it reads through a column list that carries the collation:
 
 ```csharp
 groups.Where(g => g.Members.Any(m => g.Allowed.Contains(m.Typed)))   // Typed: text COLLATE "ci"
@@ -1783,6 +1783,40 @@ value `"C"` to compare as memory does.
 
 A string set column declared `text[] COLLATE …` fails when the model is built, because Npgsql can't
 map it, as it did in 10.7.0. 11.0.0 says why.
+
+### Check string sets compared with a collated value from a list
+
+This applies only if you compare a string set with a string whose collation may not compare bytes, set
+with `UseCollation` or `EF.Functions.Collate`. Such a comparison throws, but the check missed the value
+when it came through a list written in the query, a collated array column or a table-valued function
+with one column, and in an `ExecuteDelete` that PostgreSQL runs as `WHERE "Id" IN (SELECT …)`. With
+`Members = {A, b}` and `Owner` holding `a` under a case-insensitive collation:
+
+| Query | In memory | Before | Now |
+|---|---|---|---|
+| `Where(g => new[] { g.Owner }.Any(n => g.Members.Contains(n)))` | no match | matched | throws `InvalidOperationException` |
+| `Where(g => g.Members.Contains(new[] { g.Owner, "q" }.OrderBy(n => n).First()))` | no match | matched | throws `InvalidOperationException` |
+| `Where(g => g.Members.Contains(g.OwnerNames[0]))`, with `OwnerNames` a collated `text[]` | no match | matched | throws `InvalidOperationException` |
+| `Where(g => db.NameOf(g.Owner).Any(n => g.Members.Contains(n.Name)))`, with `NameOf` a function that returns one column | no match | matched | throws `InvalidOperationException` |
+| `Where(g => g.Members.Contains(g.Owner)).OrderBy(g => g.Id).Take(5).ExecuteDelete()`, or a filter that also reads an optional navigation | deletes nothing | deleted the row | throws `InvalidOperationException` |
+| `projects.Select(p => p.Groups.Where(g => g.Members.Contains(g.Owner)).OrderBy(g => g.Id).FirstOrDefault())` | no group | the group | throws `InvalidOperationException` |
+
+Any collation that doesn't compare bytes is refused here, also a deterministic one such as
+`UseCollation("en-x-icu")`, although 10.7.0 answered these queries as memory does: this line already
+refuses those where the column is compared directly.
+
+To compare as memory does, collate the value `"C"`: `g.Members.Contains(EF.Functions.Collate(n, "C"))`.
+
+A function that returns several columns gives each its type's own collation, so a string set compared
+with one runs, as before. The check counts the properties of the entity the function is mapped to. A
+function with several columns mapped to an entity with one property ran in 10.7.0 and throws now: map a
+second column, or collate the value `"C"`.
+
+Some queries that threw run now. PostgreSQL compares bytes where a `Concat` puts a case-insensitive
+column beside one under `UseCollation("C")`, so it answers as memory does. A list of two such columns
+ran before and still runs. A `Concat` that adds a column typed with a domain is still refused, since the
+domain may bring a collation of its own. If you use a compiled model, generate it again, so that the
+check knows the `"C"` column.
 
 ### Check migrations of a custom range in a JSON column
 

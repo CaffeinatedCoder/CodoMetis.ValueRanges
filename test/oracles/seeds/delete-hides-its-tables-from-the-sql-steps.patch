@@ -10,8 +10,8 @@ index 45e66913..95c25bee 100644
                              FiniteFloatSql.Setters(
                                  LastDateUpdateRefusal.Check(
                                      FiniteFloatSql.Columns(
--                                        FinalGroupingKey.Expand(DeleteStatement.Open(inner.Process(queryExpression, parametersDecorator))),
-+                                        FinalGroupingKey.Expand(inner.Process(queryExpression, parametersDecorator)),
+-                                        TableColumns.Restore(FinalGroupingKey.Expand(DeleteStatement.Open(inner.Process(queryExpression, parametersDecorator))), model),
++                                        TableColumns.Restore(FinalGroupingKey.Expand(inner.Process(queryExpression, parametersDecorator)), model),
                                          Dependencies.SqlExpressionFactory,
                                          Dependencies.TypeMappingSource),
                                      parametersDecorator),
