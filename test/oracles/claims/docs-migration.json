@@ -89,5 +89,19 @@
     "heldBy": [
       "StringSetCollationDerivationTests"
     ]
+  },
+  {
+    "id": "M35-execute-delete-over-a-subquery",
+    "source": "docs/migration.md#check-string-sets-compared-with-a-collated-value-from-a-list",
+    "quote": "Such a comparison throws, but the check missed the value when it came through a list written in the query, a collated array column or a table-valued function with one column, and in an `ExecuteDelete` that PostgreSQL runs as `WHERE \"Id\" IN (SELECT …)`.",
+    "claim": "A SELECT, an ExecuteUpdate and an ExecuteDelete over Take, Skip, Distinct, a set operation, a navigation, a join and a subquery throw InvalidOperationException naming the collation where a StringSet is compared under a case-insensitive one (UseCollation, the column type, an owned type, a view, a mapped function, a TPC hierarchy), and affect the rows memory finds where the comparison is by bytes or has no set in it.",
+    "oracle": "differential",
+    "surfaces": [
+      "ValueSetExtensions.Contains",
+      "ValueSetExtensions.Remove"
+    ],
+    "heldBy": [
+      "RenumberedAliasParityTests"
+    ]
   }
 ]

@@ -61,6 +61,8 @@ public sealed class StatementGuardParityTests
             "changes no answer under the session this sweep runs in, and only the text of an UPDATE setter into a JSON document: "
           + "SessionTextGridTests holds it under each setting, from the row's own columns and a joined row's",
         ["DeleteStatement.Open"]  = "not a guard: the rebuild of Npgsql's DELETE this sweep holds",
+        ["TableColumns.Restore"]  = "refuses nothing: it gives a column of a renumbered table its table's column back (#1060); RenumberedAliasParityTests "
+                                  + "asks the guards that read it in every statement",
         ["DeleteStatement.Close"] = "not a guard: the rebuild of Npgsql's DELETE this sweep holds"
     };
 

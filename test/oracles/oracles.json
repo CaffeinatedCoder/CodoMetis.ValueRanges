@@ -507,6 +507,15 @@
     ]
   },
   {
+    "class": "RenumberedAliasParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "the same query over the same rows in memory (the rows it finds, or a listed refusal), for 25 forms of a query (Take, Skip, Distinct, set operations, navigations, joins) × 19 filters × SELECT, ExecuteUpdate and ExecuteDelete, and for ExecuteUpdate setters between two rows; and for a view, a mapped function and a TPC hierarchy, the SELECT of the same filter",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
     "class": "StringSetCollationDerivationTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
     "kind": "differential",

@@ -1734,6 +1734,7 @@ with one column, and in an `ExecuteDelete` that PostgreSQL runs as `WHERE "Id" I
 | `Where(g => g.Members.Contains(g.OwnerNames[0]))`, with `OwnerNames` a collated `text[]` | no match | matched | throws `InvalidOperationException` |
 | `Where(g => db.NameOf(g.Owner).Any(n => g.Members.Contains(n.Name)))`, with `NameOf` a function that returns one column | no match | matched | throws `InvalidOperationException` |
 | `Where(g => g.Members.Contains(g.Owner)).OrderBy(g => g.Id).Take(5).ExecuteDelete()`, or a filter that also reads an optional navigation | deletes nothing | deleted the row | throws `InvalidOperationException` |
+| `projects.Select(p => p.Groups.Where(g => g.Members.Contains(g.Owner)).OrderBy(g => g.Id).FirstOrDefault())` | no group | the group | throws `InvalidOperationException` |
 
 Any collation that doesn't compare bytes is refused here, also a deterministic one such as
 `UseCollation("en-x-icu")`, although 10.7.0 answered these queries as memory does: this line already

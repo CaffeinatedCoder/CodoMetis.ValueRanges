@@ -207,9 +207,8 @@ internal static class FiniteFloatSql
                 // The element of an array column; unnest of a parameter or of an array the query builds is a list.
                 PgUnnestExpression { Array: var array } unnest
                     => column.Name == unnest.ColumnName && Bare(array) is ColumnExpression arrayColumn && Stored(arrayColumn, seen),
-                // An entity mapped to a table-valued function; a built-in one, such as generate_series, is computed. EF
-                // Core drops the mapping where it rewrote an argument, f(COALESCE(r."Plain", 0)).
-                TableValuedFunctionExpression { StoreFunction: not null } or TableValuedFunctionExpression { IsBuiltIn: false } => true,
+                // An entity mapped to a table-valued function; a built-in one, such as generate_series, is computed.
+                TableValuedFunctionExpression { StoreFunction: not null } => true,
                 SelectExpression select              => Passes(select, column.Name, seen),
                 SetOperationBase operation           => Arms(operation).All(arm => Passes(arm, column.Name, seen)),
                 _                                    => false

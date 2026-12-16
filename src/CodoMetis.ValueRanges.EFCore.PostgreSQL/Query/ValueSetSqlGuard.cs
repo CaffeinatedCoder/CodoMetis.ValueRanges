@@ -265,12 +265,6 @@ internal static class ValueSetSqlGuard
         /// </summary>
         private readonly Dictionary<string, Collations> _collatedSources = [];
 
-        /// <summary>The mapped table, view or function behind a row source, by alias.</summary>
-        private readonly Dictionary<string, ITableBase> _tables = [];
-
-        /// <summary>The table-valued functions EF Core dropped the mapping of, by alias, where it copied a subquery or rewrote an argument.</summary>
-        private readonly Dictionary<string, TableValuedFunctionExpression> _functions = [];
-
         public void Root(Expression expression)
         {
             switch (expression)
@@ -326,9 +320,6 @@ internal static class ValueSetSqlGuard
 
         private void Table(TableExpressionBase table)
         {
-            if (table is ITableBasedExpression { Table: { } stored } && table.Alias is { } named) _tables[named] = stored;
-            if (table is TableValuedFunctionExpression { StoreFunction: null, IsBuiltIn: false, Alias: { } called } unmapped) _functions[called] = unmapped;
-
             switch (table)
             {
                 case SelectExpression subquery:
@@ -643,15 +634,12 @@ internal static class ValueSetSqlGuard
             // table column its first input reads, and that one's collation is not always the result's (#1017).
             if (_collatedColumns.TryGetValue((column.TableAlias, column.Name), out var derived)) return derived;
 
-            // An ExecuteDelete over a navigation or a Take is DELETE … WHERE "Id" IN (SELECT …), whose columns EF Core builds
-            // without the table's column, so the table is asked for it.
-            var stored = column.Column ?? SourceOf(column.TableAlias)?.FindColumn(column.Name);
-
             // The read-optimized model keeps no collation; StringSetCollationConvention names one on its property. A
             // column type that declares its own, HasColumnType("text COLLATE \"ci\""), is read from the table's column
             // (#905, ported as #912), never from the expression's mapping: a JSON property keeps that type where it is
             // read with ->>, which has none, and passed through a list or a set operation (#924). A function's column
             // has its argument's or the default, whatever type the entity maps it as.
+            var stored = column.Column;
             var mapped = stored?.PropertyMappings.Select(mapping => StringSetCollation.OfElement(mapping.Property)).FirstOrDefault(name => name is not null)
                       ?? (stored is null or IFunctionColumn ? null : StringSetCollation.OfStoreType(stored.StoreType));
 
@@ -667,18 +655,6 @@ internal static class ValueSetSqlGuard
         /// <summary>Whether a text value's type is one whose collation the model would show: no domain over text.</summary>
         private static bool IsReadable(SqlExpression expression, string? storeType = null)
             => StringSetCollation.IsStringSet(expression.Type) || StringSetCollation.IsPlainText(storeType ?? expression.TypeMapping?.StoreType);
-
-        /// <summary>
-        /// The mapped table, view or function behind <paramref name="alias"/>. A function whose mapping EF Core dropped is
-        /// looked up in the model by its name and number of arguments; of several, one that returns one column counts.
-        /// </summary>
-        private ITableBase? SourceOf(string alias)
-            => _tables.TryGetValue(alias, out var table) ? table
-             : _functions.TryGetValue(alias, out var called)
-                 ? _tables.Values.FirstOrDefault()?.Model.Functions
-                          .Where(function => function.Name == called.Name && function.Schema == called.Schema && function.Parameters.Count() == called.Arguments.Count)
-                          .MinBy(function => function.Columns.Count())
-                 : null;
 
         /// <summary>Text, or a set or array of it: what carries a collation.</summary>
         private static bool Collatable(SqlExpression? expression)

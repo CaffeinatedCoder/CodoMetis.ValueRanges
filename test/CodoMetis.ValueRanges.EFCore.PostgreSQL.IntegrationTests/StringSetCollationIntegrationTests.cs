@@ -247,7 +247,7 @@ public sealed class StringSetCollationIntegrationTests
                      })
                 CollectionAssert.AreEqual(expected, await query.Select(g => g.Id).ToListAsync(), what);
 
-            // EF Core copies these subqueries and drops the function's mapping on the way, so the model is asked by name.
+            // EF Core copies these subqueries and drops the function's mapping on the way, and TableColumns finds it in the model (#1060).
             var two = context.Groups.Where(g => context.NamesOf(g.Owner).Any(n => g.Members.Contains(n.Name)));
             var one = context.Groups.Where(g => context.NameOf(g.Owner).Any(n => g.Members.Contains(n.Name)));
             foreach (var (what, form) in new (string, Func<IQueryable<MemberGroup>, IQueryable<MemberGroup>>)[]
