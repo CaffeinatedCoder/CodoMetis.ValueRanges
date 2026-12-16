@@ -4,16 +4,15 @@ Fails: AFloatQuestion_LeavesEveryOtherConditionOnTheValue_AsMemoryAnswersIt (V =
 History: never shipped; the one-sided typing of the first form of PR #1036 (#1016)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
-index 9ed76d3c..07889183 100644
+index 4c720cff..081bf713 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
-@@ -86,6 +86,9 @@ internal static class FloatArithmetic
-                     var visited = (SqlFunctionExpression)base.VisitExtension(sum);
-                     return Cast(visited.Update(visited.Instance, [InDouble(visited.Arguments![0])]), sum.Type, _real);
- 
-+                case SqlBinaryExpression { OperatorType: ExpressionType.Equal, Right: SqlConstantExpression }:
-+                    return node;
-+
-                 case SqlExpression constant when IsConstant(constant):
-                     return Cast(constant, typeof(float), _real);
- 
+@@ -187,7 +187,7 @@ internal static class FloatArithmetic
+         /// exact; beside any other <c>decimal</c> PostgreSQL compares the two in <c>double precision</c>.
+         /// </summary>
+         private SqlExpression Compared(SqlExpression side, SqlExpression other)
+-            => side is SqlConstantExpression { Value: null }                                               ? side
++            => side is SqlConstantExpression                                               ? side
+              : IsFloat(side) && Underlying(other.Type) == typeof(decimal) && IsNumeric(side)                ? side
+              : IsFloat(other) && !IsNumeric(other) && Converted(side) is { } single && !IsNumeric(single) ? Real(single)
+                                                                                                            : Real(side);

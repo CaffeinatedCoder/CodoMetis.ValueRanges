@@ -1,0 +1,18 @@
+Seed: Convert.ToInt32 over a float beside a float question is truncated as a cast is, where it rounds in .NET and in the SQL Npgsql writes
+Oracles: FloatExitParityTests
+Fails: AFloatThatLeavesFloat_IsConvertedAsDotNetConvertsIt_InEveryPosition (Convert.ToInt32)
+History: never shipped; #1016
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
+index 4c720cff..6ba192be 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
+@@ -205,7 +205,7 @@ internal static class FloatArithmetic
+             var (of, to) = (conversion.Operand, Underlying(conversion.Type));
+ 
+             // PostgreSQL rounds where C# truncates. Convert.ToInt32 rounds too, and is told apart by its mapping.
+-            if (IsInteger(to) && Underlying(of.Type) is var from && (IsFloatingPoint(from) || from == typeof(decimal)) && !RoundedConversion.Is(conversion)
++            if (IsInteger(to) && Underlying(of.Type) is var from && (IsFloatingPoint(from) || from == typeof(decimal))
+              && of is not SqlFunctionExpression { Name: "floor" or "ceiling" or "round" or "trunc" or "date_part" })
+             {
+                 // A float that goes through decimal is truncated as the float it is, not as the numeric it was computed in.

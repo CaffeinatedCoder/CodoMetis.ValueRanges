@@ -3,15 +3,15 @@ Oracles: FiniteFloatOperandParityTests
 Fails: AFloatConstantInRealArithmetic_AnswersAsMemoryDoes_ToTheUlp: Ratio.Contains(Small + 0.1f): memory [2], the query [1,2]
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
-index 9ed76d3c..3375854c 100644
+index 4c720cff..ee5e4392 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
-@@ -86,7 +86,7 @@ internal static class FloatArithmetic
-                     var visited = (SqlFunctionExpression)base.VisitExtension(sum);
-                     return Cast(visited.Update(visited.Instance, [InDouble(visited.Arguments![0])]), sum.Type, _real);
+@@ -136,7 +136,7 @@ internal static class FloatArithmetic
+             switch (value)
+             {
+                 case SqlConstantExpression { Value: float } constant:
+-                    return Cast(Held(constant) is Kind.Real ? constant : new SqlConstantExpression(constant.Value, constant.Type, _real), constant.Type, _float4);
++                    return constant.Type == typeof(float) ? constant : Cast(Held(constant) is Kind.Real ? constant : new SqlConstantExpression(constant.Value, constant.Type, _real), constant.Type, _float4);
  
--                case SqlExpression constant when IsConstant(constant):
-+                case SqlExpression constant when IsConstant(constant) && constant is not SqlConstantExpression:
-                     return Cast(constant, typeof(float), _real);
- 
-                 default:
+                 case SqlConstantExpression:
+                     return value;

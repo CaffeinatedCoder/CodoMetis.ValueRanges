@@ -2286,7 +2286,7 @@ The sum doesn't have to stand in the question itself. It can reach the range thr
 `Concat` or a `GroupBy` key, and there it was still computed in `double precision`. Typing that one sum
 would have changed every other comparison with it. So a query or `ExecuteUpdate` that asks a float
 range, range set or set about a column or a computed value now computes `float` as .NET does everywhere. Its other
-conditions, its results and the values it stores can change too, each to what memory computes:
+conditions, its results and the values it stores can change too, to what memory computes:
 
 | Query | Before | Now |
 |---|---|---|
@@ -2294,6 +2294,18 @@ conditions, its results and the values it stores can change too, each to what me
 | `Where(r => r.Ratio.Contains(r.Small) && r.Small == 0.2f)`, with `Small = 0.2f` in a range that holds it | no row | the row, as memory answers |
 | `GroupBy(r => r.K).Select(g => g.Sum(r => r.Small))`, after such a question | added in `real` | added in `double` and rounded once, as `Sum` does in memory |
 | `(decimal)r.Small` beside such a question, with `Small = 0.2f` | `0.2` | `0.200000002980232`, the stored value to 15 digits |
+| `(int)r.Small` beside such a question, with `Small = 2.7f` | `3` | `2`, as C# truncates. `Convert.ToInt32` still rounds |
+| `MathF.Sqrt(r.Small) == 0.6f` beside such a question, with `Small = 0.36f` | no row | the row, as memory answers |
+
+Two things to know:
+
+- **A result that doesn't fit a `float` fails the query.** `r.Small * 10f` at `3e38f` and `r.Small * 0.1f` at
+  `1e-38f` raise `22003` (`PostgresException`), where the database computed them in `double precision` before and .NET
+  gives infinity or a very small number. `r.Small * r.Small` already failed this way. Compute in `double` to let
+  such values through: `(double)r.Small * 10`.
+- **A question in a query filter counts for every query on the entity.** With
+  `HasQueryFilter(r => r.Ratio.Contains(r.Small))`, each query on it computes `float` this way, except
+  one with `IgnoreQueryFilters()`.
 
 A query without such a question is sent as before, so `r.Small == 0.2f` alone still finds no row. An index on
 the column is still used. An index on an expression with a bare constant, such as `("Small" + 0.1)`, no

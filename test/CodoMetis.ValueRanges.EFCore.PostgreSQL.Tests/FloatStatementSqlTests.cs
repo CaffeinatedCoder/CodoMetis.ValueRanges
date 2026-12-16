@@ -26,6 +26,11 @@ public sealed class FloatStatementSqlTests
                      ("below a conversion", context.Rows.Where(r => r.Ratio.Contains(r.Small)).Select(r => (r.Small + 0.1f).ToString()), ["(r.\"Small\" + 0.1::float4)::text"]),
                      ("decimal", context.Rows.Where(r => r.Ratio.Contains(r.Small)).Select(r => (decimal)(r.Small + 0.1f)), ["(r.\"Small\" + 0.1::float4)::double precision::numeric"]),
                      ("sum", context.Rows.Where(r => r.Ratio.Contains(r.Small)).GroupBy(r => r.K).Select(g => g.Sum(r => r.Small * 0.1f)), ["sum((r.\"Small\" * 0.1::float4)::double precision)::float4"]),
+                     ("an integer", context.Rows.Where(r => r.Ratio.Contains(r.Small)).Select(r => (int)(r.Small * 10f)), ["trunc(r.\"Small\" * 10::float4)::int"]),
+                     ("a rounded integer", context.Rows.Where(r => r.Ratio.Contains(r.Small)).Select(r => Convert.ToInt32(r.Small)), ["SELECT r.\"Small\"::int"]),
+                     ("a function", context.Rows.Where(r => r.Ratio.Contains(r.Small) && MathF.Sqrt(r.Small) >= 0.6f), ["sqrt(r.\"Small\")::float4 >= 0.6::float4"]),
+                     ("a float kept as numeric", context.Rows.Where(r => r.Ratio.Contains(r.Small) && r.Exact == r.Small), ["r.\"Exact\"::float4 = r.\"Small\""]),
+                     ("a constant given to a mapped function", context.Rows.Where(r => r.Ratio.Contains(r.Small) && StatementContext.Scaled(0.3f) > r.Small), ["scaled(0.3)::float4"]),
                      ("sum of distinct values", context.Rows.Where(r => r.Ratio.Contains(r.Small)).GroupBy(r => r.K).Select(g => g.Select(r => r.Small).Distinct().Sum()), ["sum(DISTINCT r.\"Small\"::double precision)::float4"])
                  })
         {
@@ -41,11 +46,11 @@ public sealed class FloatStatementSqlTests
     {
         using var context = new StatementContext();
 
-        // A float kept as numeric or text takes its constant as one: 0.1::float4 is another number than the 0.1 stored.
-        var held = context.Rows.Where(r => r.Ratio.Contains(r.Small) && r.Exact == 0.1f && r.Text == 0.1f).GroupBy(r => r.K).Select(g => g.Sum(r => r.Exact)).ToQueryString();
+        // A float kept as numeric or text and compared with a constant is compared as what it is, by its index.
+        var held = context.Rows.Where(r => r.Ratio.Contains(r.Small) && r.Exact == 0.1f && r.Text == 0.1f).Select(r => r.Exact).ToQueryString();
+        StringAssert.Contains(held, "SELECT r.\"Exact\"");
         StringAssert.Contains(held, "r.\"Exact\" = 0.1 ");
         StringAssert.Contains(held, "r.\"Text\" = '0.1'");
-        StringAssert.Contains(held, "sum(r.\"Exact\")");
         Assert.IsFalse(held.Contains("\"Exact\"::", StringComparison.Ordinal), held);
 
         // No question, and one that passes a range a value, which no column or computation reaches.
@@ -59,6 +64,17 @@ public sealed class FloatStatementSqlTests
             StringAssert.Contains(sql, "r.\"Small\" + 0.1");
             Assert.IsFalse(sql.Contains("float4", StringComparison.Ordinal) || sql.Contains("double precision", StringComparison.Ordinal), sql);
         }
+    }
+
+    /// <summary><c>Convert.ToInt32</c> is told apart from a cast by its mapping (<c>RoundedConversion</c>), and sent as before.</summary>
+    [TestMethod]
+    public void ARoundedConversion_IsSentAsNpgsqlSendsIt()
+    {
+        using var context = new StatementContext();
+        Assert.AreEqual(context.Rows.Select(r => new { A = (int)r.Small, B = (long)r.Exact }).ToQueryString(),
+                        context.Rows.Select(r => new { A = Convert.ToInt32(r.Small), B = Convert.ToInt64(r.Exact) }).ToQueryString());
+        // Two equal ones are one grouping key.
+        StringAssert.Contains(context.Rows.GroupBy(r => Convert.ToInt32(r.Small)).Select(g => new { g.Key, N = g.Count() }).ToQueryString(), "GROUP BY");
     }
 
     /// <summary>A value refused when the SQL is written is refused beside a question too, where its constant is typed first.</summary>
@@ -105,12 +121,15 @@ public sealed class FloatStatementSqlTests
     {
         public DbSet<Row> Rows => Set<Row>();
 
+        public static float Scaled(float value) => throw new NotSupportedException();
+
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
             => optionsBuilder.UseNpgsql("Host=localhost;Database=design_time", npgsql => npgsql.UseValueRanges());
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             modelBuilder.HasPostgresRange("float4range", "real").HasPostgresRange("float8range", "double precision");
+            modelBuilder.HasDbFunction(() => Scaled(default)).HasName("scaled");
             modelBuilder.Entity<Row>().Property(r => r.Exact).HasColumnType("numeric");
             modelBuilder.Entity<Row>().Property(r => r.Text).HasConversion<string>();
         }

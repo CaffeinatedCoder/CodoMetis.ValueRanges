@@ -2,23 +2,79 @@
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs",
     "member": "FloatArithmetic.InReal.VisitExtension",
+    "arm": "case SqlExpression value when IsFloat(value): return As(value.TypeMapping, value);",
+    "verdict": "descends",
+    "reason": "Every float expression is computed in real and handed on in the type its mapping holds (#1016). It refuses nothing: the operand of a question is tested by ColumnDecider in the next step."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs",
+    "member": "FloatArithmetic.InReal.As",
+    "arm": "_ => Cast(real, value.Type, mapping!)",
+    "verdict": "complete",
+    "reason": "Kind.Double and Kind.Text are left here, each written with a cast to the mapping's store type; Kind.Other returned before."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs",
+    "member": "FloatArithmetic.InReal.Real",
+    "arm": "default: var other = (SqlExpression)base.VisitExtension(value); return Held(value) is Kind.Real or Kind.Other ? other : Cast(other, value.Type, _float4);",
+    "verdict": "descends",
+    "reason": "Any other float node, a column, a parameter, a subquery or an array element, is walked and cast to real where its mapping holds another type; a JSON property stays as EF Core wrote it."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs",
+    "member": "FloatArithmetic.InReal.Real",
+    "arm": "_ when OfItsArguments.Contains(function.Name) => visited.Update(visited.Instance, [.. arguments.Select(Real)])",
+    "verdict": "descends",
+    "reason": "A function that returns its arguments' type returns real for real arguments, so no cast is needed."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs",
+    "member": "FloatArithmetic.InReal.Real",
+    "arm": "_ when OfARange(function) => visited",
+    "verdict": "descends",
+    "reason": "lower, upper and the library's placeholders return the range's element type, which is real or double precision already; later steps read them by their shape."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs",
+    "member": "FloatArithmetic.InReal.Real",
+    "arm": "_ => Cast(visited.Update(visited.Instance, Own(arguments)), function.Type, _float4)",
+    "verdict": "complete",
+    "reason": "The consumer's own function: its result is cast to real, its arguments are handed over by Own."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs",
+    "member": "FloatArithmetic.InReal.Left",
+    "arm": "if (of is SqlConstantExpression && to != typeof(double) || to == typeof(decimal) && IsNumeric(of)) return conversion;",
+    "verdict": "decided",
+    "reason": "A constant converted by itself is EF Core's text of it (#927), and a value numeric computes alone stays exact in numeric, as it was sent before (#1016)."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs",
+    "member": "FloatArithmetic.Held",
+    "arm": "_ => Kind.Real",
+    "verdict": "complete",
+    "reason": "A float with a float store type is real, whatever name the column declares (float4, a domain over real); numeric and double precision have their own arms."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs",
+    "member": "FloatArithmetic.IsKeptAs",
+    "arm": "_ => false",
+    "verdict": "complete",
+    "reason": "Anything that computes is not only passed on, so it is computed in real."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs",
+    "member": "FloatArithmetic.IsNumeric",
+    "arm": "_ => IsKeptAs(Kind.Numeric, value)",
+    "verdict": "descends",
+    "reason": "A leaf is asked by IsKeptAs, which answers false for what it does not know."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs",
+    "member": "FloatArithmetic.InReal.VisitExtension",
     "arm": "case SqlExpression value when !_inOperand && FiniteFloatSql.IsDecided(value): _inOperand = true; var operand = base.VisitExtension(node); _inOperand = false; return operand;",
     "verdict": "descends",
     "reason": "Walks the operand of a float question with its own rule for constants below a conversion (#927). It refuses nothing: ColumnDecider tests the operand in the next step."
-  },
-  {
-    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs",
-    "member": "FloatArithmetic.InReal.VisitExtension",
-    "arm": "case SqlExpression constant when IsConstant(constant): return Cast(constant, typeof(float), _real);",
-    "verdict": "complete",
-    "reason": "Types a float constant real (#1016). No value is let through: a constant that is not finite was refused when it was written as one."
-  },
-  {
-    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs",
-    "member": "FloatArithmetic.InReal.VisitExtension",
-    "arm": "default: return base.VisitExtension(node);",
-    "verdict": "descends",
-    "reason": "Any other node is walked and stays as EF Core wrote it, which is what a statement without a float question gets (#1016)."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DeleteStatement.cs",

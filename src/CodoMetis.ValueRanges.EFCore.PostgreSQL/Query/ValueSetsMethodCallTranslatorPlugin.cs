@@ -19,7 +19,8 @@ public sealed class ValueSetsMethodCallTranslatorPlugin : IMethodCallTranslatorP
     ) => Translators =
        [
            new ValueSetsMethodCallTranslator((NpgsqlSqlExpressionFactory)sqlExpressionFactory, typeMappingSource),
-           new SetElementTranslator(sqlExpressionFactory, typeMappingSource)
+           new SetElementTranslator(sqlExpressionFactory, typeMappingSource),
+           new RoundedConversion(sqlExpressionFactory)
        ];
 
     /// <inheritdoc />

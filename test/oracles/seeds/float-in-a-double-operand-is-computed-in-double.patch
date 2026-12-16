@@ -3,15 +3,15 @@ Oracles: FiniteFloatOperandParityTests
 Fails: AFloatComputedInAQuery_IsComputedInReal_ForEveryTargetAndEveryConstantForm: Float64Range, literal
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
-index 9ed76d3c..de6d7fc4 100644
+index 4c720cff..39c87a36 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
-@@ -71,7 +71,7 @@ internal static class FloatArithmetic
+@@ -74,7 +74,7 @@ internal static class FloatArithmetic
  
                  // Inside an operand, a constant below a conversion to another type stays as EF Core writes it, its shortest
                  // round-trip text, (decimal)(EF.Constant(k) + r.Small): real to numeric keeps six digits of it (#927).
 -                case SqlUnaryExpression { OperatorType: ExpressionType.Convert } when _inOperand && !IsFloatingPoint(node.Type):
-+                case SqlUnaryExpression { OperatorType: ExpressionType.Convert } when _inOperand && Underlying(node.Type) != typeof(float):
++                case SqlUnaryExpression { OperatorType: ExpressionType.Convert } when _inOperand && !IsFloat(node):
                      return node;
  
-                 // Converted by itself, a constant is EF Core's text of it, which is exact; typed already, it is done.
+                 case SqlUnaryExpression { OperatorType: ExpressionType.Convert } conversion when !IsFloat(node):

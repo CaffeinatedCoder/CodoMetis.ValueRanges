@@ -4,15 +4,15 @@ Fails: AFloatQuestion_LeavesEveryOtherConditionOnTheValue_AsMemoryAnswersIt (V =
 History: shipped until 11.0.0-preview.5 for a Float32Range, and since #894 and #927 for what they left; #1016
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
-index 9ed76d3c..6ea7ef0f 100644
+index 4c720cff..13c2b430 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
-@@ -86,7 +86,7 @@ internal static class FloatArithmetic
-                     var visited = (SqlFunctionExpression)base.VisitExtension(sum);
-                     return Cast(visited.Update(visited.Instance, [InDouble(visited.Arguments![0])]), sum.Type, _real);
+@@ -136,7 +136,7 @@ internal static class FloatArithmetic
+             switch (value)
+             {
+                 case SqlConstantExpression { Value: float } constant:
+-                    return Cast(Held(constant) is Kind.Real ? constant : new SqlConstantExpression(constant.Value, constant.Type, _real), constant.Type, _float4);
++                    return !_inOperand ? constant : Cast(Held(constant) is Kind.Real ? constant : new SqlConstantExpression(constant.Value, constant.Type, _real), constant.Type, _float4);
  
--                case SqlExpression constant when IsConstant(constant):
-+                case SqlExpression constant when _inOperand && IsConstant(constant):
-                     return Cast(constant, typeof(float), _real);
- 
-                 default:
+                 case SqlConstantExpression:
+                     return value;
