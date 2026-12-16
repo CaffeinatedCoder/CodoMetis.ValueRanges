@@ -31,13 +31,12 @@ v6 also maps the value set types to native PostgreSQL arrays (StringSet to text[
     </ItemGroup>
 
     <ItemGroup>
-        <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.0" />
-        <!-- EF Core 10.0.2 is the floor (10.8.0). EF Core 10.0.0 and 10.0.1 write COALESCE(x, 0) over a DefaultIfEmpty of a
-             SQL expression typed as the type under the nullable (dotnet/efcore#37178, fixed in 10.0.2 in
-             Microsoft.EntityFrameworkCore.Relational), and a bound is typed so since #1047. The reference names Relational,
-             where the defect is, so a project that pins only Microsoft.EntityFrameworkCore cannot keep Relational 10.0.0: it
-             gets NU1605 (a downgrade) and moves to 10.0.2 or later. Npgsql EF stays at its 10.0.0 floor, which allows it. -->
-        <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.2" />
+        <!-- Npgsql EF 10.0.3 is the floor (10.8.0, #1067). Up to 10.0.2 an ExecuteUpdate that sets one property of a
+             nullable JSON column to null stores SQL NULL as the whole document, for any property type
+             (npgsql/efcore.pg#3855), and a project that references only this package restores the lowest provider it
+             allows. The provider brings its own minimum, EF Core 10.0.4 (Microsoft.EntityFrameworkCore and Relational),
+             which has the fix #1047 needs (dotnet/efcore#37178), so EF Core is not named here. -->
+        <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />
     </ItemGroup>
 
 </Project>

@@ -186,13 +186,13 @@ jobs:
   # (SECURITY.md, #215). VALUERANGES_POSTGRES_IMAGE picks the shared container's image in both
   # projects (PostgresServer.cs); tests that start servers of their own versions are unaffected.
   #
-  # And one per EF Core: the floor the EF packages ship against (Npgsql EF 10.0.0 and EF Core Relational
-  # 10.0.2, #1047), and the newest published 10.0 patch, which is what a consumer's application
+  # And one per EF Core: the floor the EF packages ship against (Npgsql EF 10.0.3, which
+  # brings EF Core 10.0.4, #1067), and the newest published 10.0 patch, which is what a consumer's application
   # resolves (#297). The newest-patch legs float only the EF test projects, through the two
   # properties test/Directory.Build.targets reads; src/ still compiles against the floor, as the
   # package a consumer restores was. They also run the EF translation projects, which the test job
   # runs on the floor only. #302 is why: every floor run was green while an empty captured list
-  # failed on the server on every EF Core patch from 10.0.2 on.
+  # failed on the server on every EF Core patch from 10.0.2 on, while the floor was 10.0.0.
   #
   # A scheduled run against EF Core's unpublished servicing builds is not here: GitHub fires
   # `schedule` only from the default branch, and the dnceng `dotnet10` feed ends at 10.0.0 (#297).
@@ -209,11 +209,11 @@ jobs:
           # nowhere else. Look them up with
           #   dotnet package search Microsoft.EntityFrameworkCore --exact-match
           #   dotnet package search Npgsql.EntityFrameworkCore.PostgreSQL --exact-match
-          # The pair must restore together: Npgsql EF names its minimum EF Core (10.0.1 to 10.0.3
-          # need 10.0.4 or newer).
+          # The pair must restore together: Npgsql EF names its minimum EF Core (10.0.3
+          # needs 10.0.4 or newer, and 10.0.4 needs 10.0.15 or newer).
           - ef: newest-patch
-            ef-core: 10.0.14
-            npgsql-ef: 10.0.3
+            ef-core: 10.0.16
+            npgsql-ef: 10.0.4
     env:
       EF_FLOAT: ${{ matrix.ef-core && format('-p:EfFloat={0} -p:NpgsqlEfFloat={1}', matrix.ef-core, matrix.npgsql-ef) || '' }}
 

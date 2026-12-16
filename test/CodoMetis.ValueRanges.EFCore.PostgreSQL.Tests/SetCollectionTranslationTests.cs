@@ -74,14 +74,11 @@ public sealed class SetCollectionTranslationTests
     }
 
     /// <summary>
-    /// An empty captured collection expands to a <c>VALUES</c> with no rows (#137). On EF Core 10.0.0
-    /// and 10.0.1 the plugin gives it one row of typed <c>NULL</c>s and <c>FALSE</c> on its <c>WHERE</c>
-    /// — EF Core folds the predicate away under it. EF Core 10.0.2 and later read no rows for it
-    /// themselves — a table-less <c>SELECT</c> of <c>NULL</c>s under <c>WHERE FALSE</c> — and the plugin
+    /// An empty captured collection expands to a <c>VALUES</c> with no rows (#137). EF Core
+    /// reads no rows for it itself, through a table-less <c>SELECT</c> of <c>NULL</c>s under <c>WHERE FALSE</c>, and the plugin
     /// casts each <c>NULL</c> to the column's type, since a bare one is <c>text</c> to PostgreSQL and
-    /// fails the operator on it (#302). Either way the subquery reads no rows, so <c>Any</c> is
-    /// <see langword="false"/> and <c>Count</c> is <c>0</c>. One SQL per shape, chosen by the EF Core
-    /// this host resolved (<see cref="EmptyCollectionSql"/>).
+    /// fails the operator on it (#302). The subquery reads no rows, so <c>Any</c> is
+    /// <see langword="false"/> and <c>Count</c> is <c>0</c>.
     /// </summary>
     [TestMethod]
     public void Any_OverAnEmptyCapturedList_ReadsNoRows()
