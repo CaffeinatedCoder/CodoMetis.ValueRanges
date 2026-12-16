@@ -864,6 +864,12 @@
     "against": "the rule that a guard fails closed (#871): every passing arm of a kind dispatch in the SQL processor's steps, the SaveChanges interceptor and what they call, found by parsing the EF Core packages, against its listed verdict and reason in guard-dispatch-waivers.json"
   },
   {
+    "class": "RenumberedAliasParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "the same query over the same rows in memory (the rows it finds, or a listed refusal), for 27 forms of a query (Take, Skip, Distinct, set operations, navigations, joins, FromSql, a join EF Core prunes) × 24 filters × SELECT, ExecuteUpdate and ExecuteDelete, and for ExecuteUpdate setters between two rows with the table written, the table read or neither renumbered, in a session outside UTC; and for a view, a mapped function and a TPC hierarchy, the SELECT of the same filter"
+  },
+  {
     "class": "SqlGuardGridTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
     "kind": "differential",

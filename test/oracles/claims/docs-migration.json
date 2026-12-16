@@ -136,6 +136,20 @@
     ]
   },
   {
+    "id": "M31-execute-delete-over-a-subquery",
+    "source": "docs/migration.md#check-executedelete-over-a-take-or-another-subquery",
+    "quote": "Now each throws `InvalidOperationException` and names the collation, as the same filter does in a query.",
+    "claim": "A SELECT, an ExecuteUpdate and an ExecuteDelete over Take, Skip, Distinct, a set operation, a navigation, a join and a subquery throw InvalidOperationException naming the collation where a StringSet is compared under a case-insensitive one (UseCollation, the column type, a domain, an owned type, a view, a mapped function, a TPC hierarchy), and affect the rows memory finds where the comparison is by bytes or has no set in it; an ExecuteUpdate setter from or into a table whose alias EF Core renumbered writes what memory does or is rejected.",
+    "oracle": "differential",
+    "surfaces": [
+      "ValueSetExtensions.Contains",
+      "ValueSetExtensions.Remove"
+    ],
+    "heldBy": [
+      "RenumberedAliasParityTests"
+    ]
+  },
+  {
     "id": "M31-string-set-compared-with-a-domain-function",
     "source": "docs/migration.md#check-string-set-columns-with-a-collation",
     "quote": "The result of a function that returns a domain over `text`, mapped with `HasStoreType(\"ci_text\")`, throws too when the function has no text argument.",

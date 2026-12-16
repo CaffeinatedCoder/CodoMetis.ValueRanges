@@ -1,0 +1,16 @@
+Seed: a mapped table-valued function whose alias EF Core renumbered keeps no mapping, so its columns are taken for uncollated and for computed
+Oracles: RenumberedAliasParityTests
+Fails: AViewAFunctionAndAHierarchy_AreGuardedInARenumberedStatementToo: a function's Ci
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TableColumns.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TableColumns.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TableColumns.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TableColumns.cs
+@@ -96,7 +96,7 @@
+                                   .Where(mapped => mapped.Name == function.Name && mapped.Schema == function.Schema && mapped.IsBuiltIn == function.IsBuiltIn
+                                                 && mapped.Parameters.Count() == function.Arguments.Count && mapped.EntityTypeMappings.Any())
+                                   .ToList();
+-            return candidates is [var only] ? only : null;
++            return candidates is [var only, _] ? only : null;
+         }
+     }
+ }
