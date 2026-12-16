@@ -1,0 +1,42 @@
+Seed: only the steps that come from or go into a range are made in UTC, and the statement's other steps follow the session's clock
+Oracles: SessionZoneStepParityTests, SessionZoneStepInfinityDisabledTests
+Fails: in a Berlin session Where(r => r.Inst.Contains(r.Dto.AddDays(1)) && r.Dto.AddDays(1) == r.Twin.AddDays(1)) loses the rows of 2026-03-28, and a join on the same step finds no partner
+History: #1013, the first form of its fix, found by the review of PR #1043
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
+index 0f34a63a..35c0308d 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
+@@ -86,8 +86,8 @@ internal static class StepInUtc
+                 case SqlExpression expression and not ScalarSubqueryExpression:
+                     if (IsStep(expression, out var step))
+                     {
+-                        Steps.Add(step);
+-                        Found |= IsLibrary(step.Left) || IsLibrary(step.Right);
++                        if (IsLibrary(step.Left) || IsLibrary(step.Right)) Steps.Add(step);
++                        Found = Steps.Count > 0;
+                     }
+ 
+                     Meet(Parts(expression), IsOwn(expression));
+@@ -100,18 +100,18 @@ internal static class StepInUtc
+         /// <summary>Values that come together in one node: a step one of them is computed from is this library's where another is.</summary>
+         private void Meet(IReadOnlyList<SqlExpression> values, bool own = false)
+         {
+-            if (Found || !own && !values.Any(value => IsValue(value) && IsLibrary(value))) return;
++            if (!own && !values.Any(value => IsValue(value) && IsLibrary(value))) return;
+             foreach (var value in values)
+                 if (IsValue(value)) Reach(value);
+         }
+ 
+         private void Reach(SqlExpression value)
+         {
+-            if (Found || !_reached.Add(value)) return;
++            if (!_reached.Add(value)) return;
+             if (IsStep(value, out _))
+             {
+                 Found = true;
+-                return;
++                Steps.Add(value);
+             }
+ 
+             foreach (var part in From(value))
