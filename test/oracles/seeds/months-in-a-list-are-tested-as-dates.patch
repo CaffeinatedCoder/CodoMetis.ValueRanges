@@ -1,0 +1,17 @@
+Seed: a month range is recognized only as itself or in an array, so a List<YearMonthRange> or a consumer's type stored as one is tested as dates, and [2026-01-01,infinity), which no month range loads, is copied (#976)
+Oracles: UnloadableDateRangeTests
+Fails: EveryDateRange_IsRefusedExactlyWhereItsRowWouldNotLoad: yearmonthrange_list, by convention | computed | [2026-01-01,infinity) | does not load
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+index f5527dd9..38e81716 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+@@ -342,7 +342,7 @@ internal static class LastDateUpdateRefusal
+     /// </summary>
+     private static bool OfMonths(SqlExpression value)
+     {
+-        return Months(value.Type) || JsonDocumentCopy.Composed(value.TypeMapping) is { } stored && Months(stored);
++        return Months(value.Type.IsArray ? value.Type.GetElementType()! : value.Type.IsGenericType ? typeof(object) : value.Type);
+ 
+         static bool Months(Type type)
+             => RangeTypeRegistry.TryGetByClrType(type, out var definition, out _) ? definition.CoarseUpperBound is not null

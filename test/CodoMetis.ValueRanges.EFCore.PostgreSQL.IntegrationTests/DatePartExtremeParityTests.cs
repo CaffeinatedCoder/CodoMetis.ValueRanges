@@ -1,4 +1,6 @@
+using CodoMetis.ValueRanges.Core;
 using CodoMetis.ValueRanges.Oracles;
+using Microsoft.EntityFrameworkCore;
 
 namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
 
@@ -46,5 +48,37 @@ public sealed class DatePartExtremeParityTests
         Assert.IsGreaterThan(1000, outcome.ControlAsked, "too few control questions were asked");
         Candidates.Verdict(nameof(DatePartExtremeParityTests), [.. outcome.Failures], $"{outcome.Failures.Count} of {outcome.Asked} answers differ", shown: 200,
                            method: nameof(EveryPartThroughEveryCarrier_AnswersAsInMemory_AtBothExtremes), rowPrefix: "| ");
+    }
+
+    /// <summary>
+    /// The last day of the calendar page a bound is on, the largest part a query is likely to ask of a bound: below the size
+    /// at which steps within steps are refused, and memory's answer.
+    /// </summary>
+    [TestMethod]
+    public async Task TheEndOfACalendarPage_ReadFromABound_AnswersAsInMemory()
+    {
+        ContainerLifecycle.RequireServer();
+        const string database = "valueranges_date_part_calendar_page";
+        await CarrierDbContext.EnsureDatabase(ContainerLifecycle.ServerConnectionString!, database);
+        await using var db = new CarrierDbContext(ContainerLifecycle.ServerConnectionString!, database);
+
+        var first = new DateOnly(2026, 1, 5);
+        db.AddRange(Enumerable.Range(1, 24).Select(i => new CarrierRow<DateOnly, DateRange, DateRangeSet, DateSet>
+        {
+            Id = i, Range = DateRange.CreateFinite(first, first.AddDays(17 * i), true, true)
+        }));
+        await db.SaveChangesAsync();
+
+        var rows = db.Set<CarrierRow<DateOnly, DateRange, DateRangeSet, DateSet>>().AsNoTracking().OrderBy(r => r.Id);
+        var page = rows.Select(r => r.Range!.UpperBound()!.Value.AddDays(1 - r.Range!.UpperBound()!.Value.Day).AddMonths(1).AddDays(-1)
+                                     .AddDays(6 - (int)r.Range!.UpperBound()!.Value.AddDays(1 - r.Range!.UpperBound()!.Value.Day).AddMonths(1).AddDays(-1).DayOfWeek).Day);
+        var expected = (await rows.ToListAsync()).Select(r =>
+        {
+            var day  = r.Range!.UpperBound()!.Value;
+            var last = day.AddDays(1 - day.Day).AddMonths(1).AddDays(-1);
+            return last.AddDays(6 - (int)last.DayOfWeek).Day;
+        }).ToList();
+
+        CollectionAssert.AreEqual(expected, await page.ToListAsync());
     }
 }

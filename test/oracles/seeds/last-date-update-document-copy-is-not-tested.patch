@@ -3,15 +3,15 @@ Oracles: LastDateRefusalTests
 Fails: ExecuteUpdate_ThatCopiesAWholeJsonDocument_RefusesOnePastTheLastDay_AndCopiesOneThatLoads: Day = [2026-01-01,10000-01-01): ran
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-index b9cda60b..681b9fa8 100644
+index f5527dd9..0361a3a5 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-@@ -88,7 +88,7 @@ internal static class LastDateUpdateRefusal
+@@ -78,7 +78,7 @@ internal static class LastDateUpdateRefusal
          var tables  = FiniteFloatSql.TablesOf(update);
          var setters = update.ColumnValueSetters
                              .Select(setter => setter.Value is { } value && (SqlExpression)new Serialized(setter.Column, tables).Visit(value) is var visited
--                                                  ? setter with { Value = JsonDocumentCopy.Whole(setter.Column, visited, document => Documented(setter.Column, [], document)) ?? Tested(visited) }
-+                                                  ? setter with { Value = Tested(visited) }
+-                                                  ? setter with { Value = JsonDocumentCopy.Whole(setter.Column, visited, document => Documented(setter.Column, [], document)) ?? Tested(visited, inDocument: false) }
++                                                  ? setter with { Value = Tested(visited, inDocument: false) }
                                                    : setter)
                              .ToList();
          return setters.SequenceEqual(update.ColumnValueSetters) ? update : update.Update(update.SelectExpression, setters);

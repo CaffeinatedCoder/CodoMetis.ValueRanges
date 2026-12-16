@@ -3,21 +3,16 @@ Oracles: LastDateDomainRefusalTests
 Fails: ARangePastTheLastDay_IsRefusedWhereExecuteUpdateWritesItIntoADomain: Win = the other row's Win: no exception (a value passed in is read before the statement runs since #910, whatever the seed)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-index f20a6630..b6a211e7 100644
+index f5527dd9..fbb436d5 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-@@ -274,9 +274,12 @@ internal static class LastDateUpdateRefusal
-         // be the column daterange, a domain over it or a type nobody listed. The library's mappings write that, and so
-         // do a consumer's converters to its type or to Npgsql's (#867, #891); one that writes text holds the library's
-         // literal, which loads (#896). A bare constant or parameter the early check read is left as it is.
+@@ -258,7 +258,9 @@ internal static class LastDateUpdateRefusal
+         // date type, or a list of them, is a date range in the column, be the column daterange, a domain over it or a
+         // type nobody listed. The library's mappings write that, and so do a consumer's converters to its type or to
+         // Npgsql's (#867, #891); one that writes text holds the library's literal, which loads (#896).
 +        var type = FiniteFloatSql.RegisteredType(value);
-         if (Unwrapped(value) is SqlConstantExpression or SqlParameterExpression && ReadsEarly(value)
--         || HeldDateElement(value) is not { } element
--         || !LastDateRefusal.TestedInSql(element))
-+         || !(RangeTypeRegistry.TryGetByClrType(type, out var definition, out var isSet)
-+              || value.TypeMapping?.StoreType is { } held && RangeTypeRegistry.TryGetByStoreType(held, out definition, out isSet))
-+         || !FiniteFloatSql.HeldAs(value, isSet ? definition.MultirangeStoreType : definition.RangeStoreType)
-+         || !LastDateRefusal.TestedInSql(definition.ElementClrType))
+         if (Held(value) is not { } held
++         || !(RangeTypeRegistry.TryGetByClrType(type, out _, out _) || value.TypeMapping?.StoreType is { } store && RangeTypeRegistry.TryGetByStoreType(store, out _, out _))
+          || Unwrapped(value) is SqlConstantExpression or SqlParameterExpression && Held(Unwrapped(value)) is not null)
              return value;
  
-         var pastTheLastDay = StoreTemporal.InfinityConversions ? PastTheLastDayBeforeInfinity(value) : PastTheLastDay(value);

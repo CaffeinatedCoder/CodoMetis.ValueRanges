@@ -29,14 +29,23 @@ internal static class JsonDocumentCopy
     /// says what the value holds, where the value itself may be a derived table's column, which carries no model.
     /// Empty where the target is not a JSON column of a complex property, or the part holds no such property.
     /// </summary>
-    public static IReadOnlyList<(string Path, IProperty Property, Type Written)> Paths(ColumnExpression target, IReadOnlyList<string> keys, Func<Type, bool> wanted)
+    /// <param name="target">The JSON column the setter writes.</param>
+    /// <param name="keys">Where in it, no keys for the whole column.</param>
+    /// <param name="wanted">The types looked for.</param>
+    /// <param name="elements">
+    /// Whether the elements of an array property count, each as one value of its type, also where <paramref name="keys"/>
+    /// lead to the array itself (#976).
+    /// </param>
+    public static IReadOnlyList<(string Path, IProperty Property, Type Written)> Paths(
+        ColumnExpression target, IReadOnlyList<string> keys, Func<Type, bool> wanted, bool elements = false)
     {
         if (Stored(target) is not { } type) return [];
 
         // Follow the keys to the copied part: a complex property, a complex collection, or an element of one.
         var collection = type.ComplexProperty.IsCollection;
-        foreach (var key in keys)
+        for (var i = 0; i < keys.Count; i++)
         {
+            var key = keys[i];
             if (collection && int.TryParse(key, out _))
             {
                 collection = false;
@@ -44,13 +53,17 @@ internal static class JsonDocumentCopy
             }
 
             if (type.GetComplexProperties().FirstOrDefault(property => (property.GetJsonPropertyName() ?? property.Name) == key) is not { } next)
-                return [];
+                return elements && i == keys.Count - 1
+                    && type.GetProperties().FirstOrDefault(property => (property.GetJsonPropertyName() ?? property.Name) == key) is { } array
+                    && ElementWrittenAs(array) is { } element && wanted(element)
+                           ? [("$[*]", array, element)]
+                           : [];
             type = next.ComplexType;
             collection = next.IsCollection;
         }
 
         var found = new List<(string, IProperty, Type)>();
-        Collect(type, collection ? "$[*]" : "$", wanted, found);
+        Collect(type, collection ? "$[*]" : "$", wanted, elements, found);
         return found;
     }
 
@@ -217,14 +230,16 @@ internal static class JsonDocumentCopy
             _ => documented(value)
         };
 
-    private static void Collect(IComplexType type, string prefix, Func<Type, bool> wanted, List<(string, IProperty, Type)> found)
+    private static void Collect(IComplexType type, string prefix, Func<Type, bool> wanted, bool elements, List<(string, IProperty, Type)> found)
     {
         foreach (var property in type.GetProperties())
             if (WrittenAs(property) is { } written && wanted(written))
                 found.Add(($"{prefix}.{Quoted(property.GetJsonPropertyName() ?? property.Name)}", property, written));
+            else if (elements && ElementWrittenAs(property) is { } element && wanted(element))
+                found.Add(($"{prefix}.{Quoted(property.GetJsonPropertyName() ?? property.Name)}[*]", property, element));
 
         foreach (var complex in type.GetComplexProperties())
-            Collect(complex.ComplexType, $"{prefix}.{Quoted(complex.GetJsonPropertyName() ?? complex.Name)}{(complex.IsCollection ? "[*]" : "")}", wanted, found);
+            Collect(complex.ComplexType, $"{prefix}.{Quoted(complex.GetJsonPropertyName() ?? complex.Name)}{(complex.IsCollection ? "[*]" : "")}", wanted, elements, found);
     }
 
     /// <summary>
@@ -238,6 +253,11 @@ internal static class JsonDocumentCopy
     internal static Type? WrittenAs(IProperty property)
         => property.FindTypeMapping() is RelationalTypeMapping mapping ? WrittenAs(mapping, property.ClrType) : null;
 
+    /// <summary>The type whose literal each element of an array property is in the document; <see langword="null"/> for any other property.</summary>
+    private static Type? ElementWrittenAs(IProperty property)
+        // The mapping's, not the model's: an array configured with Property has no element type there (#976).
+        => property.FindTypeMapping()?.ElementTypeMapping is RelationalTypeMapping { ClrType: var type } element ? WrittenAs(element, type) : null;
+
     /// <summary>
     /// The range, range set or set type whose literal <paramref name="mapping"/> writes for a value of
     /// <paramref name="clrType"/>, as <see cref="WrittenAs(IProperty)"/> decides it for a property: a setter's value
@@ -246,13 +266,26 @@ internal static class JsonDocumentCopy
     internal static Type? WrittenAs(RelationalTypeMapping mapping, Type clrType)
     {
         var type = Nullable.GetUnderlyingType(clrType) ?? clrType;
-        var own  = Internal.RangeTypeRegistry.TryGetByClrType(type, out var ranges, out var isSet) ? (isSet ? ranges.RangeSetTypeMapping : ranges.RangeTypeMapping)
-                 : Internal.SetTypeRegistry.TryGetByClrType(type, out var sets) ? sets.SetTypeMapping
-                 : null;
-        if (own is not null) return own.GetType() == mapping.GetType() ? type : null;
+        if (Own(type) is { } own) return own.GetType() == mapping.GetType() ? type : null;
 
-        return FiniteFloatSql.StoredType(mapping) is { } stored && FiniteFloatSql.PassesThrough(mapping.Converter, stored) ? stored : null;
+        // The middle of a composed converter says what a value passes through; the mapping says what it is stored as. A
+        // converter the consumer composed through a DateRange to text has the same middle and holds its text.
+        return Composed(mapping) is { } stored && Own(stored)?.GetType() == mapping.GetType() ? stored : null;
+
+        static RelationalTypeMapping? Own(Type type)
+            => Internal.RangeTypeRegistry.TryGetByClrType(type, out var ranges, out var isSet) ? (isSet ? ranges.RangeSetTypeMapping : ranges.RangeTypeMapping)
+             : Internal.SetTypeRegistry.TryGetByClrType(type, out var sets) ? sets.SetTypeMapping
+             : null;
     }
+
+    /// <summary>
+    /// The type a consumer's converter stores its own type as, where that goes through the library's mapping or an array of
+    /// it: the middle of the two converters EF Core composed, <c>Stay -&gt; DateRange -&gt; NpgsqlRange&lt;DateOnly&gt;</c>;
+    /// <see langword="null"/> for any other converter, as one to text or to Npgsql's own range. The month types' mappings
+    /// are not <see cref="Internal.IStoreTextMapping{T}"/>, so the converter is asked rather than the mapping.
+    /// </summary>
+    internal static Type? Composed(RelationalTypeMapping? mapping)
+        => FiniteFloatSql.IsComposed(mapping?.Converter) && mapping!.Converter!.GetType().GetGenericArguments() is [_, var middle, _] ? middle : null;
 
     /// <summary>
     /// A JSON path as a SQL string literal. A path whose keys hold a backslash, which <see cref="Quoted"/> writes for a
@@ -309,9 +342,10 @@ internal static class JsonDocumentCopy
         string refusal,
         Func<SqlExpression, SqlExpression> raise,
         string alias,
-        SqlExpression? into = null)
+        SqlExpression? into = null,
+        bool elements = false)
     {
-        var paths = Paths(target, keys, _ => true).Where(found => refuses(found.Written, found.Property) is not null).ToList();
+        var paths = Paths(target, keys, _ => true, elements).Where(found => refuses(found.Written, found.Property) is not null).ToList();
         if (paths.Count == 0) return null;
 
         var (document, serialize) = value.TypeMapping?.StoreType switch

@@ -87,10 +87,11 @@ public sealed class TemporalOriginTests
         days = days.Select(d => d.AddDays(1 - d.Day)).Select(d => d.AddDays(1 - d.Day));
         StringAssert.Contains(days.ToQueryString(), "isfinite(");
 
-        days = days.Select(d => d.AddDays(1 - d.Day)).Select(d => d.AddDays(1 - d.Day)).Select(d => d.AddDays(1 - d.Day));
+        days = days.Select(d => d.AddDays(1 - d.Day)).Select(d => d.AddDays(1 - d.Day));
         StringAssert.Contains(Assert.ThrowsExactly<InvalidOperationException>(() => days.ToQueryString()).Message, "compute the rest in memory");
 
-        // A plain column is Npgsql's, however deep.
+        // A plain column is Npgsql's, however deep, where its own table is seen. After a set operation it is counted as a
+        // bound would be, because only the finished statement tells the two apart.
         days = context.Stays.Where(s => s.Stay.LowerBound() != null).Select(s => s.Day);
         for (var i = 0; i < 5; i++) days = days.Select(d => d.AddDays(1 - d.Day));
         Assert.IsFalse(days.ToQueryString().Contains("isfinite(", StringComparison.Ordinal));

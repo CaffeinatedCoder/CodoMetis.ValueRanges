@@ -3,10 +3,10 @@ Oracles: LastDateRefusalTests, SqlGuardGridInfinityDisabledTests
 Fails: AnInclusiveEndOnTheLastDate_IsRefusedInExecuteUpdate_AndTheRowIsUnchanged, every row, and ExecuteUpdate_ChecksTheValueOfEveryExecution: no exception, and the row holds [x,10000-01-01)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-index d13d0873..bd114bc8 100644
+index f5527dd9..362c69e6 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-@@ -73,7 +73,7 @@ internal static class LastDateUpdateRefusal
+@@ -67,7 +67,7 @@ internal static class LastDateUpdateRefusal
      /// </summary>
      public static Expression Check(Expression expression, ParametersCacheDecorator parameters)
      {
@@ -14,4 +14,4 @@ index d13d0873..bd114bc8 100644
 +        if (!LastDateRefusal.AnyTestedInSql || expression is not UpdateExpression { ColumnValueSetters.Count: 0 } update)
              return expression;
  
-         // A value sent is read only with the conversions off: with them on its last day is sent as infinity (#939).
+         // A value sent is read only where its last day is not sent as infinity (#939, LastDateRefusal.Covers).

@@ -123,8 +123,11 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
             _ => false
         };
 
-    /// <summary>The most nodes a part may have, each counted as often as the SQL writes it.</summary>
-    private const long LargestPart = 100_000;
+    /// <summary>
+    /// The most nodes a part may have, each counted as often as the SQL writes it. The last day of a calendar page, read
+    /// directly from a bound, has 139,693; a step within a step four deep has 339,594 at the least.
+    /// </summary>
+    private const long LargestPart = 200_000;
 
     /// <summary>How large a tree is when it is written out: a node met again counts again, and is walked once.</summary>
     private sealed class Size : ExpressionVisitor
