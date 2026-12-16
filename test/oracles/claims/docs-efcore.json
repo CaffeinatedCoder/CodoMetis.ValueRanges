@@ -1701,6 +1701,34 @@
     ]
   },
   {
+    "id": "E99-json-null-in-a-required-property-names-the-type",
+    "source": "docs/efcore.md#put-a-range-or-set-inside-a-json-column",
+    "quote": "You get an `InvalidOperationException` that names the type: `The JSON document holds null where the model requires a value of type 'RangeSet<DateRange, DateOnly>'`.",
+    "claim": "For every discovered range, range set and value set type, a document holding JSON null in a required property, of the type itself or behind a value converter, fails to load with an InvalidOperationException starting with that sentence and naming the type; a nullable property holding JSON null loads as null (#789).",
+    "oracle": "exception",
+    "surfaces": [
+      "RangeSet.From"
+    ],
+    "heldBy": [
+      "JsonConvertedPropertyTests"
+    ]
+  },
+  {
+    "id": "E99-json-property-behind-a-converter",
+    "source": "docs/efcore.md#put-a-range-or-set-inside-a-json-column",
+    "quote": "The document holds the same text as for the range itself, and the table above applies.",
+    "claim": "For every discovered range, range set and value set type, a property inside a JSON column whose value converter stores the consumer's own type as it is saved, changed, set to null where nullable, loaded and filtered, and holds the text the library's own property beside it holds; ExecuteUpdate from a parameter, a column and another property writes both alike or fails both alike, also under DateStyle German and TimeZone Asia/Tokyo; a null, from a parameter, a constant, a nullable property or column, a branch, a subquery over no row or a nullable struct, does for the property what it does for the library's own type beside it, and is never written into a required one; a compiled model saves and loads it as the runtime model does; with the conversions off a range past the last day, and a NaN, is refused as for the library's type (#892).",
+    "oracle": "differential",
+    "surfaces": [
+      "DateRange.CreateFinite"
+    ],
+    "heldBy": [
+      "CompiledModelJsonTests",
+      "JsonConvertedPropertyTests",
+      "LastDateConvertedJsonPropertyTests"
+    ]
+  },
+  {
     "id": "E99-last-day-computed-in-sql-fails-with-the-conversions-on",
     "source": "docs/efcore.md#store-timestamp-ranges",
     "quote": "If the range ends on that day or starts after it, the statement fails (`PostgresException`, `22P02`), the message says the range would store `[2026-01-01,10000-01-01)`, and the row stays as it was.",

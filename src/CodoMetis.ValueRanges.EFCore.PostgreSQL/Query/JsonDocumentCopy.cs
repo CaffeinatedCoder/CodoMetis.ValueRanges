@@ -40,8 +40,13 @@ internal static class JsonDocumentCopy
     /// Whether the elements of an array property count, each as one value of its type, also where <paramref name="keys"/>
     /// lead to the array itself (#976).
     /// </param>
+    /// <param name="copied">
+    /// Whether <paramref name="keys"/> may lead to one property of the consumer's own type whose converter writes a wanted
+    /// type (#892): the value is that property of another document. The guards find one of the library's types by itself.
+    /// </param>
     public static IReadOnlyList<(string Path, IProperty Property, Type Written)> Paths(
-        ColumnExpression target, IReadOnlyList<string> keys, Func<Type, bool> wanted, IReadOnlyList<IReadOnlyList<string>>? overwritten = null, bool elements = false)
+        ColumnExpression target, IReadOnlyList<string> keys, Func<Type, bool> wanted, IReadOnlyList<IReadOnlyList<string>>? overwritten = null, bool elements = false,
+        bool copied = false)
     {
         if (target.Column is not { } container) return [];
 
@@ -64,10 +69,12 @@ internal static class JsonDocumentCopy
             }
 
             if (type.GetComplexProperties().FirstOrDefault(property => Key(property) == key) is not { } next)
-                return elements && i == keys.Count - 1
-                    && type.GetProperties().FirstOrDefault(property => (property.GetJsonPropertyName() ?? property.Name) == key) is { } array
-                    && ElementWrittenAs(array) is { } element && wanted(element)
-                           ? [("$[*]", array, element)]
+                return i == keys.Count - 1 && type.GetProperties().FirstOrDefault(property => (property.GetJsonPropertyName() ?? property.Name) == key) is { } scalar
+                           ? elements && ElementWrittenAs(scalar) is { } element && wanted(element)
+                                 ? [("$[*]", scalar, element)]
+                           : copied && WrittenAs(scalar) is { } own && own != (Nullable.GetUnderlyingType(scalar.ClrType) ?? scalar.ClrType) && wanted(own)
+                                 ? [("$", scalar, own)]
+                                 : []
                            : [];
             type = next.ComplexType;
             collection = next.IsCollection;
@@ -286,6 +293,29 @@ internal static class JsonDocumentCopy
             _                                                          => null
         };
 
+    /// <summary>
+    /// The scalar property of the JSON column <paramref name="target"/> that <paramref name="function"/>, a
+    /// <c>jsonb_set</c>, writes; <see langword="null"/> where it writes anything else, or the model does not say.
+    /// </summary>
+    public static IProperty? WrittenTo(ColumnExpression target, SqlFunctionExpression function)
+        => function.Arguments is [_, SqlConstantExpression { Value: IEnumerable<PathSegment> segments }, ..]
+               ? PropertyAt(target, [.. segments])
+               : null;
+
+    /// <summary>
+    /// What a setter stores, without the <c>COALESCE(…, 'null'::jsonb)</c> Npgsql EF 10.0.3 and later put around a value
+    /// that may be null where they do not write <c>jsonb_set_lax</c>: on a context with no PostgreSQL version set, or one
+    /// below 16. A <c>??</c> in the query stands inside <c>to_jsonb</c> and is not this one.
+    /// </summary>
+    internal static SqlExpression WithoutJsonNull(SqlExpression value)
+        => Unwrapped(value) is SqlFunctionExpression { Name: "COALESCE", Arguments: [var written, var nothing] }
+        && Unwrapped(nothing) is SqlConstantExpression { Value: "null" }
+               ? Unwrapped(written)
+               : Unwrapped(value);
+
+    private static SqlExpression Unwrapped(SqlExpression value)
+        => value is SqlUnaryExpression { OperatorType: ExpressionType.Convert, Operand: var operand } ? Unwrapped(operand) : value;
+
     /// <summary>The property of the model of the table column <paramref name="stored"/> at <paramref name="path"/>.</summary>
     private static IProperty? PropertyAt(ColumnExpression stored, IReadOnlyList<PathSegment> path)
     {
@@ -380,7 +410,8 @@ internal static class JsonDocumentCopy
         SqlExpression? into = null,
         bool elements = false)
     {
-        var paths = Paths(target, keys, _ => true, overwritten, elements).Where(found => refuses(found.Written, found.Property) is not null).ToList();
+        var paths = Paths(target, keys, _ => true, overwritten, elements, copied: WithoutJsonNull(value) is JsonScalarExpression)
+                   .Where(found => refuses(found.Written, found.Property) is not null).ToList();
         if (paths.Count == 0) return null;
 
         var (document, serialize) = value.TypeMapping?.StoreType switch

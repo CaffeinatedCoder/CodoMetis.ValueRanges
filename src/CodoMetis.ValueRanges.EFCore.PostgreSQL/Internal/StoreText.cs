@@ -15,6 +15,13 @@ internal interface IStoreTextMapping<TValue>
     string FormatStoreText(TValue value);
 
     TValue ParseStoreText(string text);
+
+    /// <summary>
+    /// The reader/writer of a JSON document's literal over what this mapping's own converter sends to Npgsql, which EF Core
+    /// composes a consumer's converter over (#892).
+    /// </summary>
+    Microsoft.EntityFrameworkCore.Storage.Json.JsonValueReaderWriter ProviderDocument(
+        Microsoft.EntityFrameworkCore.Storage.Json.JsonValueReaderWriter<TValue> literal);
 }
 
 /// <summary>
@@ -45,6 +52,14 @@ internal static class StoreText<TValue>
 
     /// <summary>Reads <see cref="FormatDocument"/>'s text, and the ISO text documents held before #712.</summary>
     internal static TValue ParseDocument(string text) => Parse(PostgresEra.Iso(text, StoreType));
+
+    /// <summary>The converter of the type's registered mapping, to what Npgsql is sent.</summary>
+    internal static Microsoft.EntityFrameworkCore.Storage.ValueConversion.ValueConverter Converter
+        => ((Microsoft.EntityFrameworkCore.Storage.RelationalTypeMapping)(object)Mapping).Converter!;
+
+    /// <summary><see cref="IStoreTextMapping{TValue}.ProviderDocument"/> of the type's registered mapping.</summary>
+    internal static Microsoft.EntityFrameworkCore.Storage.Json.JsonValueReaderWriter ProviderDocument(
+        Microsoft.EntityFrameworkCore.Storage.Json.JsonValueReaderWriter<TValue> literal) => Mapping.ProviderDocument(literal);
 
     private static string StoreType => ((Microsoft.EntityFrameworkCore.Storage.RelationalTypeMapping)(object)Mapping).StoreType;
 
