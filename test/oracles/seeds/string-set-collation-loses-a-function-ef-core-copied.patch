@@ -1,0 +1,18 @@
+Seed: a table-valued function is known by its mapping only, which EF Core drops where it copies a subquery, so one that returns several columns is taken for one that returns one and an ExecuteDelete over a Take, or the first row of a group, is refused where 10.7.0 answered
+Oracles: StringSetCollationIntegrationTests
+Fails: AValueReadFromATableValuedFunction_IsRejected_WhereTheFunctionPassesItsArgumentsCollationOn: Take: refused
+History: never shipped; the review of PR #1059
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+index 28c3e2f2..ce035b96 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+@@ -327,7 +327,7 @@ internal static class ValueSetSqlGuard
+         private void Table(TableExpressionBase table)
+         {
+             if (table is ITableBasedExpression { Table: { } stored } && table.Alias is { } named) _tables[named] = stored;
+-            if (table is TableValuedFunctionExpression { StoreFunction: null, IsBuiltIn: false, Alias: { } called } unmapped) _functions[called] = unmapped;
++            if (table is TableValuedFunctionExpression { StoreFunction: null, IsBuiltIn: false, Alias: { } called } unmapped) _ = (called, unmapped);
+ 
+             switch (table)
+             {

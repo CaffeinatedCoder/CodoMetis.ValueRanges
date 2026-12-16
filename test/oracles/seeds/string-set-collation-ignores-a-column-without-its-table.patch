@@ -4,14 +4,14 @@ Fails: AnExecuteDeleteOverASubquery_IsRejected_WhereItWouldCompareAsTheCollation
 History: shipped from 10.4.0 until 10.7.0; #1049
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
-index 2cd98671..881f1777 100644
+index 28c3e2f2..aef7e7a9 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
-@@ -618,7 +618,7 @@ internal static class ValueSetSqlGuard
+@@ -645,7 +645,7 @@ internal static class ValueSetSqlGuard
  
              // An ExecuteDelete over a navigation or a Take is DELETE … WHERE "Id" IN (SELECT …), whose columns EF Core builds
              // without the table's column, so the table is asked for it.
--            var stored = column.Column ?? (_tables.TryGetValue(column.TableAlias, out var table) ? table.FindColumn(column.Name) : null);
+-            var stored = column.Column ?? SourceOf(column.TableAlias)?.FindColumn(column.Name);
 +            var stored = column.Column;
  
              // The read-optimized model keeps no collation; StringSetCollationConvention names one on its property. A
