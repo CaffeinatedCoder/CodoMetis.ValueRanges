@@ -20,26 +20,25 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// (issue #137).
 /// </para>
 /// <para>
-/// On EF Core 10.0.0 and 10.0.1 the empty <c>VALUES</c> reaches this pass, and EF Core's SQL
-/// generator would refuse it ("Empty collections are not supported as inline query roots"). A
+/// EF Core replaces the empty <c>VALUES</c> itself, in its nullability processing, with
+/// <c>(SELECT NULL AS "Value" WHERE FALSE) AS w</c> (dotnet/efcore#37216). The <c>NULL</c> is bare:
+/// Npgsql writes a null constant without its type, PostgreSQL types a bare <c>NULL</c> as <c>text</c>, and <c>w."Value" &amp;&amp; b."Seats"</c>
+/// then fails on the server with <c>42883</c>, "operator does not exist: text &amp;&amp; int4range"
+/// (#302; the same on the 11 line, #290). So the constants are cast: <c>NULL::int4range</c>, the type
+/// EF Core already attached to them from the parameter's element mapping. EF Core types its <c>_ord</c>
+/// ordering column the same way, so that one becomes <c>0</c> instead, the integer it is when the list
+/// has elements (#319).
+/// </para>
+/// <para>
+/// An app that sets EF Core's switch <c>Microsoft.EntityFrameworkCore.Issue37216</c> turns that off: the
+/// empty <c>VALUES</c> reaches this pass, and EF Core's SQL generator would refuse it ("Empty
+/// collections are not supported as inline query roots"). A
 /// <c>SELECT</c> whose table list holds a <c>VALUES</c> with no rows gets one row of typed
 /// <c>NULL</c>s in its place — so the row has the column type every operator on it needs,
 /// <c>(VALUES (NULL::int4range))</c> — and <c>FALSE</c> joined onto its <c>WHERE</c>, so it yields no
 /// rows. The column types come from the columns that reference the <c>VALUES</c> alias elsewhere in
 /// the <c>SELECT</c>, which is where EF Core typed them; a column nothing reads gets an untyped
 /// <c>NULL</c>, which PostgreSQL accepts for a column it never compares.
-/// </para>
-/// <para>
-/// EF Core 10.0.2 and later (dotnet/efcore#37216, backported as dotnet/efcore#37248; off switch
-/// <c>Microsoft.EntityFrameworkCore.Issue37216</c>) replace the empty <c>VALUES</c> themselves, in
-/// their nullability processing, with <c>(SELECT NULL AS "Value" WHERE FALSE) AS w</c> — so this pass
-/// sees no empty <c>VALUES</c>. The <c>NULL</c> is bare: Npgsql writes a null constant without its
-/// type, PostgreSQL types a bare <c>NULL</c> as <c>text</c>, and <c>w."Value" &amp;&amp; b."Seats"</c>
-/// then fails on the server with <c>42883</c>, "operator does not exist: text &amp;&amp; int4range"
-/// (#302; the same on the 11 line, #290). So the constants are cast: <c>NULL::int4range</c>, the type
-/// EF Core already attached to them from the parameter's element mapping. EF Core types its <c>_ord</c>
-/// ordering column the same way, so that one becomes <c>0</c> instead, the integer it is when the list
-/// has elements and on 10.0.0 and 10.0.1 (#319).
 /// </para>
 /// <para>
 /// Either way every consumer of the subquery then answers for an empty table: <c>EXISTS</c> is
@@ -75,7 +74,7 @@ internal static class EmptyCollectionRewriter
             return select;
         }
 
-        /// <summary>EF Core 10.0.0 and 10.0.1: the empty <c>VALUES</c> itself, which the SQL generator refuses.</summary>
+        /// <summary>With EF Core's switch <c>Issue37216</c> set: the empty <c>VALUES</c> itself, which the SQL generator refuses.</summary>
         private SelectExpression RewriteEmptyValues(SelectExpression select)
         {
             var columns = ColumnCollector.Of(select);
@@ -89,7 +88,7 @@ internal static class EmptyCollectionRewriter
             return select.Update(tables, predicate, select.GroupBy, select.Having, select.Projection, select.Orderings, select.Offset, select.Limit);
         }
 
-        /// <summary>EF Core 10.0.2 and later: EF Core's replacement, whose bare <c>NULL</c>s PostgreSQL types as <c>text</c>.</summary>
+        /// <summary>EF Core's replacement, whose bare <c>NULL</c>s PostgreSQL types as <c>text</c>.</summary>
         private SelectExpression TypeTheNulls(SelectExpression select)
         {
             var projections = select.Projection.Select(projection =>

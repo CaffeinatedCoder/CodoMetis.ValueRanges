@@ -79,7 +79,7 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// <para>
 /// <b>A value set inside a JSON column must not be written by <c>to_jsonb</c>.</b> Npgsql
 /// translates an <c>ExecuteUpdate</c> setter targeting a scalar inside a JSON document to
-/// <c>jsonb_set(doc, path, to_jsonb(value))</c> — <c>jsonb_set_lax</c> from Npgsql EF 10.0.3 on
+/// <c>jsonb_set(doc, path, to_jsonb(value))</c> — <c>jsonb_set_lax</c> on
 /// PostgreSQL 16 and later when the value may be null. For a value set, <c>value</c> is the PostgreSQL
 /// array, so the document receives a JSON array where it holds the set's literal string: the update
 /// reports success and the row no longer loads. A <c>null</c> value set is refused too, with its own
@@ -534,7 +534,7 @@ internal static class ValueSetSqlGuard
                 case null:
                     break;
 
-                // Npgsql EF 10.0.3 writes jsonb_set_lax on PostgreSQL 16 and later when the value may be
+                // Npgsql writes jsonb_set_lax on PostgreSQL 16 and later when the value may be
                 // null (npgsql/efcore.pg#3855).
                 case SqlFunctionExpression { Name: "jsonb_set" or "jsonb_set_lax" or "json_set", Arguments: [var document, SqlConstantExpression { Value: var written }, var serialized, ..] } set:
                     JsonSetter(column, document, path, segments);
@@ -542,7 +542,7 @@ internal static class ValueSetSqlGuard
                     var property = JsonDocumentCopy.WrittenTo(column, set);
                     var target   = property is not null && JsonDocumentCopy.WrittenAs(property) is not null;
 
-                    // r => null, which Npgsql EF 10.0.3 and later write as 'null'::jsonb with no to_jsonb around it.
+                    // r => null, which Npgsql writes as 'null'::jsonb with no to_jsonb around it.
                     if (target && Unwrap(serialized) is SqlConstantExpression { Value: "null" } && !property!.IsNullable)
                         throw Refusal.NullIntoRequired(column.Name, named is null ? path : string.Join('.', named));
 
@@ -560,7 +560,7 @@ internal static class ValueSetSqlGuard
 
                 // A range or range set that is NULL on some row writes JSON null there: behind a CASE that can give NULL, as
                 // in r => r.Id > 0 ? null : r.Doc.Period (#774, the port of #732), or read from a nullable column or a
-                // subquery that may find no row (#787). Npgsql EF 10.0.3 and later store it through jsonb_set_lax or a
+                // subquery that may find no row (#787). Npgsql stores it through jsonb_set_lax or a
                 // COALESCE to 'null'::jsonb. On a nullable property that is the update asked for; on one that is not
                 // nullable the row would no longer load. A NULL constant never gets that far (42804). So does a value set a
                 // converter writes as text (#1025); a value set written as its array is refused below in any case.
@@ -1111,11 +1111,9 @@ internal static class ValueSetSqlGuard
           + "the elements unsorted, and a Union or Add may repeat one, after which == against that row is wrong. "
           + "Compute the result in memory and set the value, or load the entities and save them with SaveChanges.");
 
-        // Until 10.1.0 a value that may be NULL on some row got a second reason: jsonb_set returns NULL for
-        // a NULL value, so the UPDATE wrote NULL as the whole document. That holds on Npgsql EF 10.0.0–10.0.2
-        // only. 10.0.3 writes such a value through jsonb_set_lax (PostgreSQL 16 and later) or coalesces it to
-        // JSON null (npgsql/efcore.pg#3855), which sets the property to JSON null as SaveChanges does. The
-        // JSON array is refused on every patch, so the message names only that.
+        // A value that may be NULL on some row is refused for the JSON array alone: Npgsql writes it through
+        // jsonb_set_lax (PostgreSQL 16 and later) or coalesces it to JSON null (npgsql/efcore.pg#3855), which sets
+        // the property to JSON null as SaveChanges does, so there is no second reason to name.
         public static InvalidOperationException JsonSetter(string column, string? path) => new(
             $"'ExecuteUpdate' cannot set the value set '{column}{(path is null ? "" : "." + path)}' inside a JSON column. "
           + "EF Core writes it with PostgreSQL's to_jsonb, which stores a JSON array where the document holds the "

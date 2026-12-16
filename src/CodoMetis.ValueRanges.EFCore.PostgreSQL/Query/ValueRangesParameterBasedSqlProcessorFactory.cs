@@ -75,9 +75,9 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
         RelationalParameterBasedSqlProcessorParameters   parameters
     ) : RelationalParameterBasedSqlProcessor(dependencies, parameters)
     {
-        // The provider expands a captured collection into VALUES rows here; an empty one leaves a
-        // VALUES with no rows, which the SQL generator refuses (EF Core 10.0.0 and 10.0.1), or EF
-        // Core's own replacement with bare NULLs (10.0.2 and later), so it is given the typed SQL
+        // The provider expands a captured collection into VALUES rows here; an empty one leaves EF
+        // Core's own replacement with bare NULLs, or, with EF Core's switch Issue37216 set, a VALUES
+        // with no rows, which the SQL generator refuses, so it is given the typed SQL
         // that reads no rows before the guard judges the final tree.
         // RangeSet.Count is built here too, after EF Core's alias pass, so it can't be skipped silently either (#484).
         // An ExecuteUpdate that writes a date range PostgreSQL would store unreadable is refused here, as SaveChanges

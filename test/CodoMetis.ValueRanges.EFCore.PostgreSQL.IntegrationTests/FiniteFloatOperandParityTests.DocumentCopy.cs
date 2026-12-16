@@ -18,11 +18,9 @@ namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
 // types 'JsonTypePlaceholder' and 'MemoryStream'), so the rows are read through a context that leaves JDoc out, and
 // JDoc is compared as text. Npgsql's provider reads it from 10.0.4 on.
 //
-// EF Core 10.0.0 writes a complex property or collection renamed in JSON under its JSON name ("in", "sp") and reads it,
-// and copies it in ExecuteUpdate, under its CLR name ("Inner", "Spans"); from 10.0.1 on it uses the JSON name throughout
-// (dotnet/efcore#37009). The rows here hold each renamed part under both names, as a document another tool wrote may,
-// so every copy loads on either; the sweep at the end poisons one name at a time and holds the guard to the one EF Core
-// reads.
+// EF Core writes, reads and copies a complex property or collection renamed in JSON under its JSON name ("in", "sp").
+// The rows here hold each renamed part under its CLR name ("Inner", "Spans") too, as a document another tool wrote may:
+// the sweep at the end poisons one name at a time and holds the guard to the one EF Core reads.
 public sealed partial class FiniteFloatOperandParityTests
 {
     [TestMethod]
@@ -181,7 +179,7 @@ public sealed partial class FiniteFloatOperandParityTests
 
     /// <summary>
     /// A part of a JSON column that may be null, copied on a context that names its server version: Npgsql's provider
-    /// writes it with <c>jsonb_set_lax</c> from 10.0.3 on, and with <c>jsonb_set</c> before, and the copy is tested
+    /// writes it with <c>jsonb_set_lax</c> there, and with <c>jsonb_set</c> where no version is set, and the copy is tested
     /// either way (#979).
     /// </summary>
     [TestMethod]
@@ -209,17 +207,13 @@ public sealed partial class FiniteFloatOperandParityTests
     /// <summary>
     /// A complex property and a complex collection renamed in JSON, each holding a <c>NaN</c> under one of its two
     /// names, copied whole, as a part, merged with a setter of another part, and merged with a setter of that part
-    /// (#987). The statement is refused exactly where the row would not load: where the <c>NaN</c> is under the name
-    /// the EF Core under test reads, the CLR name on 10.0.0 and the JSON name from 10.0.1 on. Under the other name it
-    /// runs, and the row loads.
+    /// (#987). The statement is refused exactly where the row would not load: where the <c>NaN</c> is under the JSON
+    /// name, which EF Core reads. Under the CLR name it runs, and the row loads.
     /// </summary>
     [TestMethod]
     public async Task ExecuteUpdate_ThatCopiesARenamedPart_IsRefusedExactlyUnderTheNameEfCoreReads()
     {
         await using var fixture = await Fixture.Create("float_document_copy_renamed");
-        Assert.AreEqual(
-            RenamedComplexProperties.EfCoreReadsTheJsonName, fixture.ReadsRenamedComplexProperties,
-            $"EF Core {RenamedComplexProperties.EfCoreVersion} reads a renamed complex property under the other name than dotnet/efcore#37009 says");
         var third = fixture.Third;
         var cells = new List<string>();
 
@@ -239,7 +233,7 @@ public sealed partial class FiniteFloatOperandParityTests
         {
             var name  = $"{target}, a NaN under its {under} name, copied {copy}";
             string[] keys = [key, .. leaf];
-            var read  = (key == json) == fixture.ReadsRenamedComplexProperties;
+            var read  = key == json;
             await fixture.Restore();
             await fixture.Poison("Doc", keys, "[0,NaN]");
             var before = await fixture.Text(3, "\"Doc\"::text");
@@ -297,8 +291,7 @@ public sealed partial class FiniteFloatOperandParityTests
     /// passes: the JSON functions do not look at the text, so the statement with the <c>NaN</c> and no guard leaves
     /// that row with the <c>NaN</c> where the marker is. The refusal is owed where the marker reached row 3, that row
     /// loads, and it does not load with the <c>NaN</c> in its place. Where the marker row does not load, the statement
-    /// breaks the row whatever the value, and the cell is not asked. On EF Core 10.0.0 a part two keys deep is written
-    /// at the parent's CLR name, which a row EF Core 10.0.0 wrote does not have, so nothing reaches the row there.
+    /// breaks the row whatever the value, and the cell is not asked.
     /// </remarks>
     [TestMethod]
     public async Task ExecuteUpdate_ThatCopiesADocumentOrPart_IsRefusedExactlyWhereTheWriteReachesTheRow()
@@ -372,9 +365,9 @@ public sealed partial class FiniteFloatOperandParityTests
                 breaks = !await Loads();
             }
 
-            // EF Core 10.0.0 writes the part two keys deep under the parent's CLR name, which row 3 lacks here.
+            // A part two keys deep is written under the parent's JSON name, which row 3 holds here.
             if (form.Name.StartsWith("Maybe.Inner.Deep", StringComparison.Ordinal) && place.Name == "other.Maybe.Inner.Deep" && state.Name.StartsWith("row 3's Maybe as EF Core wrote it", StringComparison.Ordinal))
-                Assert.AreEqual(fixture.ReadsRenamedComplexProperties, reached, $"{name}: on EF Core {RenamedComplexProperties.EfCoreVersion} the part should {(fixture.ReadsRenamedComplexProperties ? "" : "not ")}reach the row");
+                Assert.IsTrue(reached, $"{name}: the part should reach the row");
 
             await Prepare(nan);
             var actual = await Outcome(form.Update);
@@ -447,20 +440,16 @@ public sealed partial class FiniteFloatOperandParityTests
     /// <para>
     /// EF Core 10 cannot read the complex type of the column declared <c>json</c> (see the top of this file), so for
     /// <c>JDoc</c> the reference is the same element in <c>Doc</c>, which has the same model, and a copy that ran is held to
-    /// row 1's text, byte for byte. The renamed complex property is poisoned under each of its two names: the fresh read
-    /// says which one the EF Core under test reads (the CLR name on 10.0.0, the JSON name from 10.0.1 on), and the grid
-    /// fails if a non-finite value under that name loads, or one under the other name does not.
+    /// row 1's text, byte for byte. The renamed complex property is poisoned under each of its two names: the grid fails
+    /// if a non-finite value under the JSON name loads, or one under the CLR name does not.
     /// </para>
     /// </remarks>
     [TestMethod]
     public async Task ExecuteUpdate_ThatCopiesADocumentOrPart_IsRefusedExactlyWhereTheSourceDoesNotLoad()
     {
         await using var fixture = await Fixture.Create("float_document_copy_grid");
-        Assert.AreEqual(
-            RenamedComplexProperties.EfCoreReadsTheJsonName, fixture.ReadsRenamedComplexProperties,
-            $"EF Core {RenamedComplexProperties.EfCoreVersion} reads a renamed complex property under the other name than dotnet/efcore#37009 says");
         var third = fixture.Third;
-        var (readName, unreadName) = fixture.ReadsRenamedComplexProperties ? ("in", "Inner") : ("Inner", "in");
+        const string readName = "in", unreadName = "Inner";
 
         string[] doubles = ["NaN", "Infinity", "-Infinity", "1E+400", "-1E+400", "1e-400", "0x1p4", "abc", "5e-324", "1e+39"];
         string[] singles = ["NaN", "Infinity", "1e39", "-1e39", "1e-46", "0x10", "abc", "1e-45", "3.4e+38"];
@@ -723,10 +712,7 @@ public sealed partial class FiniteFloatOperandParityTests
                 await seed.SaveChangesAsync();
             }
 
-            await using (var read = fixture.Context())
-                fixture.ReadsRenamedComplexProperties = (await read.Rows.AsNoTracking().SingleAsync(r => r.Id == 1)).Doc.Inner is { } inner && inner.R == CopySource(1).Doc.Inner.R;
-
-            // Each renamed part under its CLR name too, as another tool may write it: EF Core 10.0.0 reads that one.
+            // Each renamed part under its CLR name too, as another tool may write it.
             await fixture._context.Database.ExecuteSqlRawAsync(
                 """
                 UPDATE "CopyRows" SET
@@ -741,12 +727,6 @@ public sealed partial class FiniteFloatOperandParityTests
                                            .ToListAsync();
             return fixture;
         }
-
-        /// <summary>
-        /// Whether the EF Core under test reads a complex property renamed in JSON under its JSON name, as 10.0.1 and later
-        /// do, measured on a row EF Core wrote, before the CLR names are added.
-        /// </summary>
-        public bool ReadsRenamedComplexProperties { get; private set; }
 
         public string ConnectionString => _connectionString;
 
@@ -930,23 +910,6 @@ public sealed partial class FiniteFloatOperandParityTests
                 body.Property(b => b.ConvSet).HasConversion(v => "S" + v.ToString(), v => Float64Set.Parse(v.Substring(1), null));
             }
         }
-    }
-
-    /// <summary>
-    /// The name EF Core reads a complex property renamed in JSON under: its CLR name on EF Core 10.0.0, and its JSON
-    /// name from 10.0.1 on (dotnet/efcore#37009), unless the app sets that fix's switch back.
-    /// </summary>
-    private static class RenamedComplexProperties
-    {
-        /// <summary>The EF Core Relational version the test host resolved, as <c>major.minor.patch</c>.</summary>
-        public static Version EfCoreVersion { get; } = Version.Parse(
-            (typeof(Microsoft.EntityFrameworkCore.Query.SqlExpressions.SelectExpression).Assembly
-                 .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
-                 .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().Single().InformationalVersion).Split('+', '-')[0]);
-
-        public static bool EfCoreReadsTheJsonName
-            => EfCoreVersion >= new Version(10, 0, 1)
-            && !(AppContext.TryGetSwitch("Microsoft.EntityFrameworkCore.Issue37009", out var legacy) && legacy);
     }
 
     /// <summary><see cref="CopyContext"/> without JDoc, a type of its own so that EF Core caches its model apart.</summary>

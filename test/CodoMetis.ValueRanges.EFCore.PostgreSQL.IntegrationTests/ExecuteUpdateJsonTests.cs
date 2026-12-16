@@ -111,13 +111,12 @@ public sealed class ExecuteUpdateJsonTests
 
     // -- Null: refused, with a message of its own (#57) --
     //
-    // Measured against PostgreSQL 16 with the refusal disabled, on Npgsql EF 10.0.0 and 10.0.3, with the
+    // Measured against PostgreSQL 16 with the refusal disabled, on Npgsql EF 10.0.3, with the
     // version unset and with SetPostgresVersion(16, 0) (#303): a constant null and a null parameter reach
     // the server as to_jsonb(NULL) — the provider inlines a null parameter — inside jsonb_set, inside
-    // jsonb_set_lax (10.0.3, version 16) or inside COALESCE(…, 'null'::jsonb) (10.0.3, version unset),
+    // jsonb_set_lax (version 16) or inside COALESCE(…, 'null'::jsonb) (version unset),
     // and fail with 42804, the untyped NULL, every time. A value that may be null on some rows is typed
-    // (to_jsonb(CASE … THEN NULL ELSE @p END)). On 10.0.0 jsonb_set returns NULL for it, so the UPDATE
-    // wrote NULL as the whole document and failed only because "Doc" is NOT NULL (23502); on 10.0.3
+    // (to_jsonb(CASE … THEN NULL ELSE @p END)). For it
     // jsonb_set_lax or the COALESCE writes JSON null, and the row loads, as after SaveChanges
     // (npgsql/efcore.pg#3855). The non-null branch writes the JSON array on every patch, which is what
     // the refusal is for.
@@ -288,7 +287,7 @@ public sealed class ExecuteUpdateJsonTests
 
     /// <summary>
     /// A value the model does not prove non-null is NULL on some rows: a nullable column, and a nullable property of the
-    /// same document, which is copied as it is stored (#838, the port of #787). On Npgsql EF 10.0.3 and later each wrote JSON
+    /// same document, which is copied as it is stored (#838, the port of #787). Each wrote JSON
     /// <c>null</c> into the required property, and the row no longer loaded. Each is refused, the row keeps its value, and
     /// what the model proves non-null still runs.
     /// </summary>
@@ -357,8 +356,8 @@ public sealed class ExecuteUpdateJsonTests
 
     /// <summary>
     /// A <c>null</c> behind a condition into a range or multirange that is not nullable is refused, and the row
-    /// still loads (#774, the port of #732). Npgsql EF 10.0.3 and later wrote JSON <c>null</c> for it, after which
-    /// the row no longer loaded; on 10.0.0 to 10.0.2 <c>jsonb_set</c> gave NULL for the whole document.
+    /// still loads (#774, the port of #732). Npgsql wrote JSON <c>null</c> for it, after which
+    /// the row no longer loaded.
     /// </summary>
     [TestMethod]
     public async Task ANullBehindACondition_IntoARangeThatIsNotNullable_IsRefused_AndTheRowStillLoads()

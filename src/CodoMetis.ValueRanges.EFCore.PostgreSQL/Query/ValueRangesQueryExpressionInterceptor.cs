@@ -364,7 +364,7 @@ public sealed class ValueRangesQueryExpressionInterceptor : IQueryExpressionInte
     /// operand is not a range failed inside EF Core with an <see cref="ArgumentException"/> before any
     /// translator ran (#288). The static form has a declaring type that is not a collection, which EF
     /// Core's rewrite does not touch; <see cref="ValueRangesMethodCallTranslator"/> translates it to
-    /// <c>@&gt;</c> as before. On the 10.0.0 floor the instance call translated as it was, which is why
+    /// <c>@&gt;</c> as before. On earlier patches, the floor among them, the instance call translated as it was, which is why
     /// the SQL tests could not see the defect: <c>RangeSetContainsShapeTests</c> asserts the tree.
     /// </remarks>
     private sealed class RangeSetContainsRewriter : ExpressionVisitor

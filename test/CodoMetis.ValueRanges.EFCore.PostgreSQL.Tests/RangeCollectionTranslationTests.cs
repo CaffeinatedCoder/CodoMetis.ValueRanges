@@ -87,12 +87,9 @@ public sealed class RangeCollectionTranslationTests
 
     /// <summary>
     /// An empty captured collection sent one parameter per range expands to a <c>VALUES</c> with no
-    /// rows (#137). On EF Core 10.0.0 and 10.0.1 the plugin reads no rows for it: one row of typed
-    /// <c>NULL</c>s under <c>FALSE</c>, with the predicate folded away under it. EF Core 10.0.2 and
-    /// later read no rows for it themselves — a table-less <c>SELECT</c> of <c>NULL</c>s under
-    /// <c>WHERE FALSE</c> — and the plugin casts each <c>NULL</c> to the column's type, since a bare one
-    /// is <c>text</c> to PostgreSQL and fails the operator on it (#302). One SQL per shape, chosen by
-    /// the EF Core this host resolved (<see cref="EmptyCollectionSql"/>).
+    /// rows (#137). EF Core reads no rows for it itself, through a table-less <c>SELECT</c> of
+    /// <c>NULL</c>s under <c>WHERE FALSE</c>, and the plugin casts each <c>NULL</c> to the column's type,
+    /// since a bare one is <c>text</c> to PostgreSQL and fails the operator on it (#302).
     /// </summary>
     [TestMethod]
     public void AnyAlone_OverAnEmptyCapturedList_ReadsNoRows()
@@ -117,7 +114,7 @@ public sealed class RangeCollectionTranslationTests
 
     /// <summary>
     /// The same beside a <c>Contains</c>, which the empty list makes EF Core's own <c>FALSE</c>, folded
-    /// out of the <c>OR</c>; the <c>Any</c> reads no rows in the shape this host's EF Core gives it.
+    /// out of the <c>OR</c>; the <c>Any</c> reads no rows.
     /// </summary>
     [TestMethod]
     public void AnyBesideContains_OverAnEmptyCapturedList_ReadsNoRows()
@@ -133,9 +130,7 @@ public sealed class RangeCollectionTranslationTests
     /// EF Core gives the empty root its <c>_ord</c> ordering column too, typed like the elements, and
     /// the plugin cast it to <c>int4range</c> with them (#319). It is an integer when the list has
     /// elements, so a shape comparing it with one would have failed on the server for the empty list
-    /// only. Only the element column is cast; <c>_ord</c> is <c>0</c>, as on the EF Core 10.0.0 path.
-    /// That path is pinned too, so the test holds on whichever EF Core the host resolved; it reaches the
-    /// fix only on 10.0.2 and later (#325).
+    /// only. Only the element column is cast; <c>_ord</c> is <c>0</c>.
     /// </summary>
     [TestMethod]
     public void FirstOrDefault_OverAnEmptyCapturedList_KeepsTheOrderingColumnAnInteger()
@@ -145,9 +140,7 @@ public sealed class RangeCollectionTranslationTests
 
         var sql = context.Bookings.Select(b => empty.Where(w => w.Overlaps(b.Seats)).FirstOrDefault()).ToQueryString().ReplaceLineEndings(" ");
 
-        var from = EmptyCollectionSql.EfCoreReplacesTheEmptyValues
-            ? "FROM (         SELECT 0 AS _ord, NULL::int4range AS \"Value\"         WHERE FALSE     ) AS e     WHERE e.\"Value\" IS NOT NULL AND e.\"Value\" && b.\"Seats\""
-            : "FROM (VALUES (0, NULL::int4range)) AS e(_ord, \"Value\")     WHERE FALSE";
+        const string from = "FROM (         SELECT 0 AS _ord, NULL::int4range AS \"Value\"         WHERE FALSE     ) AS e     WHERE e.\"Value\" IS NOT NULL AND e.\"Value\" && b.\"Seats\"";
 
         Assert.AreEqual($"SELECT (     SELECT e.\"Value\"     {from}     ORDER BY e._ord     LIMIT 1) FROM \"Bookings\" AS b", sql);
     }
