@@ -150,7 +150,9 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
                 if (node is ScalarSubqueryExpression { Subquery.Projection: var projections })
                     foreach (var projection in projections) Visit(projection.Expression);
                 else if (node is not TableExpressionBase)
-                    base.Visit(node);
+                    try { base.Visit(node); }
+                    // What InZone() gives until a member of it is read, a node of Npgsql's NodaTime plugin, takes no visitor.
+                    catch (InvalidOperationException) { _sum = 1; }
                 _known[node] = own = _sum;
                 _sum = before;
             }

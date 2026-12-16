@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Text.RegularExpressions;
 using CodoMetis.ValueRanges.Core;
 using Microsoft.EntityFrameworkCore;
+using NodaTime;
 using Npgsql;
 
 namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
@@ -233,6 +234,14 @@ internal static class DatePartCarrierGrid
         private IEnumerable<DatePartExtremeGrid.Part> Parts()
         {
             foreach (var part in DatePartExtremeGrid.Parts(type)) yield return part;
+            var zone = DateTimeZoneProviders.Tzdb["Europe/Berlin"];
+            if (typeof(T) == typeof(Instant))
+            {
+                yield return new DatePartExtremeGrid.Part("InZone(zone).Hour", (Expression<Func<Instant, int>>)(i => i.InZone(zone).Hour));
+                yield return new DatePartExtremeGrid.Part("InZone(zone).LocalDateTime", (Expression<Func<Instant, LocalDateTime>>)(i => i.InZone(zone).LocalDateTime));
+            }
+            else if (typeof(T) == typeof(LocalDateTime))
+                yield return new DatePartExtremeGrid.Part("InZoneLeniently(zone).ToInstant()", (Expression<Func<LocalDateTime, Instant>>)(l => l.InZoneLeniently(zone).ToInstant()));
             if (typeof(T) == typeof(DateOnly))
             {
                 foreach (var days in new[] { DateOnly.MaxValue.DayNumber, -DateOnly.MaxValue.DayNumber })
@@ -420,7 +429,9 @@ internal static class DatePartCarrierGrid
         /// dates do, and the server fails (22008) before its result can be held at the first day.
         /// </summary>
         private bool Reaches(DatePartExtremeGrid.Part part, T value)
-            => !part.Name.Contains("-3652058", StringComparison.Ordinal) || Equals(value, type.Max) || Equals(value, type.Previous(type.Max));
+            => (!part.Name.Contains("-3652058", StringComparison.Ordinal) || Equals(value, type.Max) || Equals(value, type.Previous(type.Max)))
+            // A zone is a parameter, so the server computes the part, and NodaTime's first instant is below its first timestamp.
+            && !(part.Name.StartsWith("InZone", StringComparison.Ordinal) && Equals(value, type.Min));
 
         private async Task Asked<TPart>(DatePartExtremeGrid.Part part, List<CarrierRow<T, TRange, TRangeSet, TSet>> rows)
         {
