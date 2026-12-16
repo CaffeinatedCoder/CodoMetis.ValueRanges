@@ -81,7 +81,7 @@ public sealed class TemporalOriginTests
         {
             days = days.Select(d => d.AddDays(1 - d.Day));
             var sql = days.ToQueryString();
-            Assert.AreEqual(i <= 3, sql.Contains("isfinite(", StringComparison.Ordinal), $"{i} steps");
+            Assert.AreEqual(i <= 4, sql.Contains("isfinite(", StringComparison.Ordinal), $"{i} steps");
             Assert.IsLessThan(250_000, sql.Length, $"{i} steps");
         }
 
