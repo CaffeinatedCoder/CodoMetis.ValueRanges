@@ -408,6 +408,15 @@
     ]
   },
   {
+    "class": "FloatExitParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "memory over the loaded rows, every i / 100f from -3 to 3, for a float that leaves float beside a float range question: 22 values by 22 conversions and comparisons, projected, filtered and as a grouping key, and ten kinds of target column an ExecuteUpdate writes, with the question in the filter or in another setter",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
     "class": "FloatStatementParityTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
     "kind": "differential",

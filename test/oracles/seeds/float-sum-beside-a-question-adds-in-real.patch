@@ -4,15 +4,15 @@ Fails: ASumBesideAFloatQuestion_AddsAsMemoryDoes_AndIsAFloat (a column)
 History: shipped until 11.0.0-preview.5 for a column; #1016
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
-index 9ed76d3c..8f7516b8 100644
+index 4c720cff..895960e5 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
-@@ -84,7 +84,7 @@ internal static class FloatArithmetic
- 
-                 case SqlFunctionExpression { Name: "sum", Arguments: [var summed] } sum when IsHeldAsFloat(summed is DistinctExpression { Operand: var distinct } ? distinct : summed):
-                     var visited = (SqlFunctionExpression)base.VisitExtension(sum);
--                    return Cast(visited.Update(visited.Instance, [InDouble(visited.Arguments![0])]), sum.Type, _real);
-+                    return visited;
- 
-                 case SqlExpression constant when IsConstant(constant):
-                     return Cast(constant, typeof(float), _real);
+@@ -164,7 +164,7 @@ internal static class FloatArithmetic
+                     return function switch
+                     {
+                         // sum(real) adds in real; .NET adds in double and rounds once.
+-                        { Name: "sum" }                              => Cast(visited.Update(visited.Instance, [.. arguments.Select(InDouble)]), function.Type, _float4),
++                        { Name: "sum" }                              => visited.Update(visited.Instance, [.. arguments.Select(Real)]),
+                         _ when OfItsArguments.Contains(function.Name) => visited.Update(visited.Instance, [.. arguments.Select(Real)]),
+                         _ when OfARange(function)                    => visited,
+                         // PostgreSQL computes these in double precision, where .NET's MathF rounds the result to a float.

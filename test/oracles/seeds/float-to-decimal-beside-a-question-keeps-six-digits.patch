@@ -4,15 +4,15 @@ Fails: AStatementThatWritesBesideAFloatQuestion_StoresWhatMemoryComputes (a comp
 History: never shipped; #1016
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
-index 9ed76d3c..a2d5ba5b 100644
+index 4c720cff..a11e874c 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
-@@ -80,7 +80,7 @@ internal static class FloatArithmetic
+@@ -224,7 +224,7 @@ internal static class FloatArithmetic
  
-                 case SqlUnaryExpression { OperatorType: ExpressionType.Convert, Operand: var value } conversion
-                     when Underlying(node.Type) == typeof(decimal) && IsHeldAsFloat(value):
--                    return conversion.Update(Cast((SqlExpression)Visit(value), typeof(double), _double));
-+                    return conversion.Update((SqlExpression)Visit(value));
+         /// <summary>A float as <c>numeric</c>, through <c>double precision</c>: from <c>real</c> it keeps six digits.</summary>
+         private SqlUnaryExpression Decimal(SqlUnaryExpression conversion, SqlExpression value)
+-            => (SqlUnaryExpression)conversion.Update(Cast(Real(value), typeof(double), _double));
++            => (SqlUnaryExpression)conversion.Update(Real(value));
  
-                 case SqlFunctionExpression { Name: "sum", Arguments: [var summed] } sum when IsHeldAsFloat(summed is DistinctExpression { Operand: var distinct } ? distinct : summed):
-                     var visited = (SqlFunctionExpression)base.VisitExtension(sum);
+         private IReadOnlyList<SqlExpression> Own(IReadOnlyList<SqlExpression> arguments)
+             => [.. arguments.Select(argument => argument is SqlConstantExpression { Value: float } ? argument

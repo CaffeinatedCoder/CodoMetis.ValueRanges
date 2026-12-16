@@ -1,0 +1,18 @@
+Seed: what a function computes in double precision is compared with a constant typed real, so MathF.Sqrt(r.Small) >= 0.6f beside a float question is false at 0.36f
+Oracles: FloatExitParityTests
+Fails: AFloatThatLeavesFloat_IsConvertedAsDotNetConvertsIt_InEveryPosition (Sqrt, == Small + 0.1f)
+History: the first form of PR #1044; found by its review (#1016)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
+index 4c720cff..5aa2cc85 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
+@@ -168,7 +168,7 @@ internal static class FloatArithmetic
+                         _ when OfItsArguments.Contains(function.Name) => visited.Update(visited.Instance, [.. arguments.Select(Real)]),
+                         _ when OfARange(function)                    => visited,
+                         // PostgreSQL computes these in double precision, where .NET's MathF rounds the result to a float.
+-                        { IsBuiltIn: true }                          => Cast(visited.Update(visited.Instance, [.. arguments.Select(Real)]), function.Type, _float4),
++                        { IsBuiltIn: true }                          => visited.Update(visited.Instance, [.. arguments.Select(Real)]),
+                         _                                            => Cast(visited.Update(visited.Instance, Own(arguments)), function.Type, _float4)
+                     };
+ 

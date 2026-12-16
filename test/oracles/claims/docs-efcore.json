@@ -1746,6 +1746,20 @@
     ]
   },
   {
+    "id": "E99-float-statement-leaves-float-as-dotnet",
+    "source": "docs/efcore.md#float64range-and-the-custom-float8range-type",
+    "quote": "`(int)x.V` truncates, as C# does, where PostgreSQL rounds.",
+    "claim": "Beside a float range question, over every i / 100f from -3 to 3, 22 float values (columns kept as real, numeric, decimal, numeric(10,2), double precision; arithmetic, MathF functions, conditions, a mapped function) leave float as in .NET, projected, filtered and as a grouping key: (int), (short), (long), through double and decimal, Convert.ToInt32 and ToInt64 rounding, double, decimal comparisons, text, a mapped function's argument, and comparisons with constants and columns of every kind; and ExecuteUpdate stores memory's value into each of those columns, an int and a JSON property, with the question in the filter or in another setter only. A query filter with a question brings it into every query on the entity.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Contains"
+    ],
+    "heldBy": [
+      "FloatExitParityTests",
+      "FloatStatementSqlTests"
+    ]
+  },
+  {
     "id": "E99-float-stored-value-from-any-mapped-source-answers",
     "source": "docs/efcore.md#keep-nan-and-infinity-out-of-a-float-column",
     "quote": "A value read from a table answers this way as a column, as an element of an array column, as in `r.Limits.Any(v => r.Score.Contains(v))` or `r.Score.Contains(r.Limits[0])`, and as a property that only one type of a TPC hierarchy has. A slice of an array column, as in `r.Limits.Skip(1)`, and a value that a subquery picks are checked like a value the query computes. The columns of an entity that you map to a table-valued function with `HasDbFunction` are taken for stored values, so a function that computes a `NaN` answers in PostgreSQL's order too.",
