@@ -127,7 +127,9 @@ public sealed class RenumberedAliasParityTests
         new("Doc.Maybe = Doc.Maybe", null, s => s.SetProperty(x => x.P.Doc.Maybe, x => x.O.Doc.Maybe), (p, o) => p.Doc.Maybe = o.Doc.Maybe),
         new("Doc.Maybe = Stay", null, s => s.SetProperty(x => x.P.Doc.Maybe, x => x.O.Stay), (p, o) => p.Doc.Maybe = o.Stay),
         new("Doc.Period = MaybeDoc.Period", MayBeNull, s => s.SetProperty(x => x.P.Doc.Period, x => x.O.MaybeDoc!.Period), (_, _) => { }),
-        new("Doc.Period = Doc.Maybe", MayBeNull, s => s.SetProperty(x => x.P.Doc.Period, x => x.O.Doc.Maybe!), (_, _) => { })
+        new("Doc.Period = Doc.Maybe", MayBeNull, s => s.SetProperty(x => x.P.Doc.Period, x => x.O.Doc.Maybe!), (_, _) => { }),
+        new("Doc.Held = Doc.MaybeHeld", MayBeNull, s => s.SetProperty(x => x.P.Doc.Held, x => x.O.Doc.MaybeHeld!), (_, _) => { }),
+        new("Doc.MaybeHeld = Doc.MaybeHeld", null, s => s.SetProperty(x => x.P.Doc.MaybeHeld, x => x.O.Doc.MaybeHeld), (p, o) => p.Doc.MaybeHeld = o.Doc.MaybeHeld)
     ];
 
     /// <summary>
@@ -262,7 +264,7 @@ public sealed class RenumberedAliasParityTests
 
     private static string Written(IEnumerable<Post> posts)
         => string.Join("; ", posts.OrderBy(p => p.Id).Select(
-               p => $"{p.Id}: {p.Kept} {p.Score} {p.Doc.Period} {p.Doc.Maybe}"));
+               p => $"{p.Id}: {p.Kept} {p.Score} {p.Doc.Period} {p.Doc.Maybe} {p.Doc.Held.Inner} {p.Doc.MaybeHeld?.Inner}"));
 
     /// <summary>A session outside UTC, where a step of a day across the change of 2026-03-29 differs from memory's unless it is made in UTC.</summary>
     private static async Task Berlin(BlogContext context)
@@ -392,9 +394,10 @@ public sealed class RenumberedAliasParityTests
             Shift = DateTimeOffsetRange.CreateFinite(at.AddDays(1), at.AddDays(4)), Started = at.AddDays(v.Day % 6 - 1),
             Doc = new Doc
             {
-                Period = DateRange.CreateFinite(start, start.AddDays(v.Rank)), Maybe = v.Rank % 3 == 0 ? null : DateRange.CreateFinite(start, start.AddDays(v.Day))
+                Period = DateRange.CreateFinite(start, start.AddDays(v.Rank)), Maybe = v.Rank % 3 == 0 ? null : DateRange.CreateFinite(start, start.AddDays(v.Day)),
+                Held = new Held(DateRange.CreateFinite(start, start.AddDays(v.Rank + 20))), MaybeHeld = v.Rank % 4 == 0 ? null : new Held(DateRange.CreateFinite(start, start.AddDays(v.Day + 20)))
             },
-            MaybeDoc = v.Rank % 2 == 0 ? null : new Doc { Period = DateRange.CreateFinite(start, start.AddDays(v.Day)) }
+            MaybeDoc = v.Rank % 2 == 0 ? null : new Doc { Period = DateRange.CreateFinite(start, start.AddDays(v.Day)), Held = new Held(DateRange.CreateFinite(start, start.AddDays(v.Day))) }
         }).ToArray();
         foreach (var post in posts) post.Project.Posts.Add(post);
         var comments = values.Select(v => new Comment { Id = 100 - v.Id, Stars = v.Day % 5, Post = posts[v.Id - 1], PostId = v.Id }).ToArray();
@@ -427,12 +430,19 @@ public sealed class RenumberedAliasParityTests
         public Post O { get; set; } = null!;
     }
 
+    /// <summary>A type of the consumer's own, stored as a date range.</summary>
+    public sealed record Held(DateRange Inner);
+
     /// <summary>A complex type in a JSON column.</summary>
     public sealed class Doc
     {
         public DateRange Period { get; set; } = DateRange.Empty;
 
         public DateRange? Maybe { get; set; }
+
+        public Held Held { get; set; } = new(DateRange.Empty);
+
+        public Held? MaybeHeld { get; set; }
     }
 
     public sealed class Comment
@@ -531,7 +541,12 @@ public sealed class RenumberedAliasParityTests
             modelBuilder.Entity<Project>().Property(j => j.Id).ValueGeneratedNever();
             modelBuilder.Entity<Project>().OwnsOne(j => j.Office).ToTable("ProjectOffices");
 
-            static void Configure(ComplexPropertyBuilder<Doc> doc) => doc.ToJson();
+            static void Configure(ComplexPropertyBuilder<Doc> doc)
+            {
+                doc.ToJson();
+                doc.Property(d => d.Held).HasConversion(v => v.Inner, v => new Held(v));
+                doc.Property(d => d.MaybeHeld).HasConversion(v => v!.Inner, v => new Held(v));
+            }
 
             modelBuilder.Entity<Comment>().Property(c => c.Id).ValueGeneratedNever();
             var post = modelBuilder.Entity<Post>();
