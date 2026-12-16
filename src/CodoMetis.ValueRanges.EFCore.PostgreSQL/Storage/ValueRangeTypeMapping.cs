@@ -124,4 +124,8 @@ internal sealed class ValueRangeTypeMapping<TRange, T> : RelationalTypeMapping, 
     /// <inheritdoc />
     public TRange ParseStoreText(string text)
         => TRange.Parse(text, System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <inheritdoc />
+    public Microsoft.EntityFrameworkCore.Storage.Json.JsonValueReaderWriter ProviderDocument(Microsoft.EntityFrameworkCore.Storage.Json.JsonValueReaderWriter<TRange> literal)
+        => new ProviderLiteralJsonValueReaderWriter<TRange, NpgsqlRange<T>>(literal, (ValueConverter<TRange, NpgsqlRange<T>>)Converter!);
 }

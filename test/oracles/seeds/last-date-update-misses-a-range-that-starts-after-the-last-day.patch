@@ -1,0 +1,23 @@
+Seed: the last-day test of a value ExecuteUpdate builds in SQL reads its upper bound only, so a range that starts after the last day, [10000-01-01,), whose upper bound is NULL, is written with infinity conversions off and the row no longer loads (#852)
+Oracles: UnloadableDateRangeInfinityDisabledTests
+Fails: EveryDateRange_IsRefusedExactlyWhereItsRowWouldNotLoad: DateRange | computed | [10000-01-01,) | does not load
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+index ce54e155..e105fe16 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+@@ -327,6 +327,14 @@ internal static class LastDateUpdateRefusal
+                          ? value
+                          : new SqlFunctionExpression("datemultirange", [value], nullable: true, argumentsPropagateNullability: [true], typeof(string), null);
+         string[] readable = before is null ? ["{}", $"{{{after}}}"] : ["{}", $"{{{before}}}", $"{{{after}}}", $"{{{before},{after}}}"];
++        if (!infinities)
++            return new SqlBinaryExpression(
++                ExpressionType.GreaterThan,
++                new SqlFunctionExpression("upper", [value], nullable: true, argumentsPropagateNullability: [true], typeof(DateOnly), null),
++                new SqlFragmentExpression("'9999-12-31'::date"),
++                typeof(bool),
++                null);
++
+         return new SqlBinaryExpression(
+             ExpressionType.Equal,
+             new InExpression(

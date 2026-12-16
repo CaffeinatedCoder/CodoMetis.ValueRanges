@@ -12,8 +12,8 @@ namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTe
 /// column failed with <c>42883</c>, loadable values included. A list on a multirange column is still tested. A file of its own, so the fix cherry-picks onto <c>release/10.x</c>.
 /// </summary>
 /// <remarks>
-/// A range past the last day inside a <c>daterange[]</c> column is written by <c>ExecuteUpdate</c> as it was before
-/// #919. Npgsql maps no list of ranges to a domain over <c>datemultirange</c> or to a column spelled
+/// A range past the last day inside a <c>daterange[]</c> column is refused since #976, which tests the array range by range
+/// (<c>UnloadableDateRangeGrid</c>). Npgsql maps no list of ranges to a domain over <c>datemultirange</c> or to a column spelled
 /// <c>pg_catalog.datemultirange</c>, so a multirange reaches neither.
 /// </remarks>
 [TestClass]

@@ -1,0 +1,25 @@
+Seed: the JSON reader/writer of a range, range set or value set does not say it stands over the value Npgsql is sent, so EF Core hands a property behind a consumer's converter that value where the range is expected, and SaveChanges throws InvalidCastException (#892)
+Oracles: JsonConvertedPropertyTests
+Fails: EveryType_BehindAConverter_IsSavedLoadedFilteredAndUpdatedAsItselfInAJsonColumn: DateRange empty: InvalidCastException
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Storage/LiteralJsonValueReaderWriter.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Storage/LiteralJsonValueReaderWriter.cs
+index a7ad0729..e694ebda 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Storage/LiteralJsonValueReaderWriter.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Storage/LiteralJsonValueReaderWriter.cs
+@@ -46,7 +46,7 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Storage;
+ /// </para>
+ /// </remarks>
+ /// <typeparam name="TValue">The range, multirange or value set type.</typeparam>
+-public sealed class LiteralJsonValueReaderWriter<TValue> : JsonValueReaderWriter<TValue>, IJsonConvertedValueReaderWriter
++public sealed class LiteralJsonValueReaderWriter<TValue> : JsonValueReaderWriter<TValue>
+     where TValue : IFormattable, IParsable<TValue>
+ {
+     private static readonly PropertyInfo InstanceProperty =
+@@ -71,7 +71,4 @@ public sealed class LiteralJsonValueReaderWriter<TValue> : JsonValueReaderWriter
+     public override Expression ConstructorExpression => Expression.Property(null, InstanceProperty);
+ 
+     // What EF Core composes a consumer's converter over (#892, ProviderLiteralJsonValueReaderWriter).
+-    ValueConverter IJsonConvertedValueReaderWriter.Converter => Internal.StoreText<TValue>.Converter;
+-
+-    JsonValueReaderWriter ICompositeJsonValueReaderWriter.InnerReaderWriter => Internal.StoreText<TValue>.ProviderDocument(this);
+ }

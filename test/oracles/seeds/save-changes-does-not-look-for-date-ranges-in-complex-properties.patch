@@ -1,0 +1,18 @@
+Seed: SaveChanges decides by an entity's own properties whether a model writes a date range it may refuse, so a model whose only NpgsqlRange<DateTime> on a daterange column is in a complex property is not checked, and a range ending on 9999-12-31 is saved into a row that no longer loads (#976)
+Oracles: UnloadableDateRangeTests
+Fails: TheOnlyDateRangeOfAModel_InAComplexProperty_IsRefusedBySaveChanges: no exception
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesSaveChangesInterceptor.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesSaveChangesInterceptor.cs
+index a0b77273..86a0442e 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesSaveChangesInterceptor.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesSaveChangesInterceptor.cs
+@@ -87,8 +87,7 @@ internal sealed class ValueRangesSaveChangesInterceptor : ISaveChangesIntercepto
+     private static readonly ConditionalWeakTable<IModel, object> s_writesCoveredRanges = new();
+ 
+     private static bool Writes(ITypeBase type)
+-        => type.GetProperties().Any(property => HeldDateRanges.Of(property.FindRelationalTypeMapping(), property.ClrType) is { } held && LastDateRefusal.Covers(held.Element))
+-        || type.GetComplexProperties().Any(complex => Writes(complex.ComplexType));
++        => type.GetProperties().Any(property => HeldDateRanges.Of(property.FindRelationalTypeMapping(), property.ClrType) is { } held && LastDateRefusal.Covers(held.Element));
+ 
+     /// <summary>
+     /// What the property writes into its column is what is checked: its value as its mapping's converter makes it, where

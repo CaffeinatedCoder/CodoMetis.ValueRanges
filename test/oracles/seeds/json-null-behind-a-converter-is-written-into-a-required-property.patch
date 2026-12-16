@@ -1,0 +1,27 @@
+Seed: a null ExecuteUpdate writes into a JSON document is looked for by the value's CLR type only, so a required property of a consumer's type stored as a range or set through a converter is set to JSON null and the row no longer loads (#892)
+Oracles: JsonConvertedPropertyTests
+Fails: EveryType_BehindAConverter_IsSavedLoadedFilteredAndUpdatedAsItselfInAJsonColumn: DateRange empty, ExecuteUpdate from a null parameter: ran; AStructBehindAConverter_ReadFromANullableProperty_IsNotWrittenAsNull: no exception
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+index a7dacbc7..555ffb52 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+@@ -152,8 +152,7 @@ internal static class ValueSetSqlGuard
+     /// </summary>
+     private static bool HoldsALiteral(SqlExpression expression)
+         => IsSet(expression)
+-        || RangeTypeRegistry.TryGetByClrType(expression.Type, out _, out _)
+-        || expression.TypeMapping is { } mapping && JsonDocumentCopy.WrittenAs(mapping, expression.Type) is not null;
++        || RangeTypeRegistry.TryGetByClrType(expression.Type, out _, out _);
+ 
+     private static bool IsSet(SqlExpression expression) => SetTypeRegistry.TryGetByClrType(expression.Type, out _);
+ 
+@@ -540,7 +539,7 @@ internal static class ValueSetSqlGuard
+                     JsonSetter(column, document, path, segments);
+                     var named = written as IReadOnlyList<PathSegment> ?? (written as IEnumerable<PathSegment>)?.ToList();
+                     var property = JsonDocumentCopy.WrittenTo(column, set);
+-                    var target   = property is not null && JsonDocumentCopy.WrittenAs(property) is not null;
++                    var target   = false;
+ 
+                     // r => null, which Npgsql EF 10.0.3 and later write as 'null'::jsonb with no to_jsonb around it.
+                     if (target && Unwrap(serialized) is SqlConstantExpression { Value: "null" } && !property!.IsNullable)
