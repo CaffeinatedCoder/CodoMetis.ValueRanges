@@ -1,5 +1,4 @@
 using System.Linq.Expressions;
-using System.Text.RegularExpressions;
 using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
 using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.EntityFrameworkCore.Query.SqlExpressions;
@@ -36,7 +35,7 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// A step that can have no day in it, such as <c>AddHours</c>, is the same in every zone and is left as it is.
 /// </para>
 /// </remarks>
-internal static partial class StepInUtc
+internal static class StepInUtc
 {
     /// <summary><paramref name="statement"/> with every step that is this library's made in UTC.</summary>
     public static Expression Rewrite(Expression statement, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
@@ -182,16 +181,18 @@ internal static partial class StepInUtc
     private static bool CanHaveDays(SqlExpression interval) => interval switch
     {
         // What AddHours(1) and AddHours(n) write: INTERVAL '1 hours', CAST(n::text || ' hours' AS interval), n * INTERVAL '1 milliseconds'.
-        SqlFragmentExpression { Sql: var text }                                   => !OfHoursOrLess().IsMatch(text),
+        SqlFragmentExpression { Sql: var text }                                   => !OfHoursOrLess(text),
         SqlUnaryExpression { OperatorType: ExpressionType.Convert, Operand: var text } => CanHaveDays(text),
-        PgUnknownBinaryExpression { Right: SqlConstantExpression { Value: string unit } } => !OfHoursOrLess().IsMatch(unit + "'"),
-        SqlBinaryExpression { OperatorType: ExpressionType.Multiply, Right: SqlFragmentExpression { Sql: var text } } => !OfHoursOrLess().IsMatch(text),
+        PgUnknownBinaryExpression { Right: SqlConstantExpression { Value: string unit } } => !OfHoursOrLess(unit + "'"),
+        SqlBinaryExpression { OperatorType: ExpressionType.Multiply, Right: SqlFragmentExpression { Sql: var text } } => !OfHoursOrLess(text),
         SqlConstantExpression { Value: TimeSpan span }                            => span.Days != 0,
         _                                                                         => true
     };
 
-    [GeneratedRegex(@" (hours|mins|secs|milliseconds|microseconds)'$", RegexOptions.CultureInvariant)]
-    private static partial Regex OfHoursOrLess();
+    private static bool OfHoursOrLess(string text)
+        => HoursOrLess.Any(unit => text.EndsWith(unit, StringComparison.Ordinal));
+
+    private static readonly string[] HoursOrLess = [" hours'", " mins'", " secs'", " milliseconds'", " microseconds'"];
 
     /// <summary>The expressions directly under <paramref name="expression"/>.</summary>
     private static List<SqlExpression> Parts(SqlExpression expression)

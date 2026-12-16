@@ -272,6 +272,13 @@ column:
   `Union` the two are converted in UTC when the query also reads a bound or an element. Npgsql also refuses
   one you compute from a bound, such as `r.Wall.LowerBound()!.Value.AddHours(1) == r.CreatedAt`. A column
   declared as a domain over `timestamptz` is still compared in the session's time zone.
+- **A step of days or months is made in UTC.** PostgreSQL adds days and months on the session's clock, so
+  across a daylight-saving change the day after `2026-03-28 12:00+00` is `11:00+00` in a Berlin session. A
+  query that steps from a bound, `Clamp` or an element, with `AddDays`, `AddMonths`, `AddYears` or a
+  `TimeSpan`, makes the step in UTC, as memory does. So does one whose step goes into a range or a set, or is
+  compared with a bound: `DateTimeOffsetRange.CreateFinite(r.Start, r.Start + r.Planned)` stores the same
+  range in every session. Where a query uses one such step twice, both are made this way. A step on plain
+  columns that meets no range or set is Npgsql's, and follows the session's time zone.
 - **`DateTime.MaxValue` becomes `infinity`.** By default Npgsql maps `DateTime.MinValue` and
   `MaxValue` to PostgreSQL's `-infinity` and `infinity`. So a *finite* bound of `DateTime.MaxValue`
   becomes an explicit `infinity` bound in the database. That is still different from an
