@@ -1919,7 +1919,6 @@ PostgreSQL converted the value in the session's time zone. With `TimeZone = 'Eur
 | Query | Memory | 10.7.0 | 10.8.0 |
 |---|---|---|---|
 | `Where(r => r.Times.Contains(r.CreatedAt))` | matches | no match | matches |
-| `Where(r => r.Times.Values.Any(t => t == r.CreatedAt))` | matches | no match | matches |
 | `Where(r => r.Wall.LowerBound() == r.CreatedAt)` | matches | no match | matches |
 | `SetProperty(r => r.Times, r => r.Times.Add(r.CreatedAt))` | `{12:30}` | `{12:30,13:30}` | `{12:30}` |
 | `Where(r => r.Wall.Contains(r.CreatedAt))` | matches | fails with `42883` | matches |
