@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RunSettings>
+  <RunConfiguration>
+    <EnvironmentVariables>
+      <!-- Legacy mode reads a timestamptz in the process's time zone; the sessions use the same one. -->
+      <TZ>America/New_York</TZ>
+    </EnvironmentVariables>
+  </RunConfiguration>
+</RunSettings>
