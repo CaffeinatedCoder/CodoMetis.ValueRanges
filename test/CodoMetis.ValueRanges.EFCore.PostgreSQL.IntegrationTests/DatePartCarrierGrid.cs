@@ -296,13 +296,13 @@ internal static class DatePartCarrierGrid
                 var label    = $"{typeof(TRange).Name}.{name}";
                 string? Differs(string memory, string database) => memory == database ? null : $"memory [{memory}], database [{database}]";
 
-                if (!await Check($"{label} | final group by the part | {part.Name}", async db => Differs(
+                if (!await Check($"{label} | final group by the part | {part.Name}, grouped", async db => Differs(
                         bare, Groups((await Rows(db).Where(r => r.Id > 10 && r.Id < 30).GroupBy(read).ToListAsync()).Select(g => (Text(g.Key), g.Select(r => r.Id)))))))
                     continue;
 
-                await Check($"{label} | final group by the part as a nullable | {part.Name}", async db => Differs(
+                await Check($"{label} | final group by the part as a nullable | {part.Name}, grouped", async db => Differs(
                     all, Groups((await Rows(db).Where(r => r.Id > 10 && r.Id < 30 || r.Id == 41).GroupBy(nullable).ToListAsync()).Select(g => (Text(g.Key), g.Select(r => r.Id))))));
-                await Check($"{label} | final group by new {{ part, … }} | {part.Name}", async db => Differs(
+                await Check($"{label} | final group by new {{ part, … }} | {part.Name}, grouped", async db => Differs(
                     all, Groups((await Rows(db).Where(r => r.Id > 10 && r.Id < 30 || r.Id == 41).GroupBy(Keyed(nullable, (r, k) => new { Part = k, r.Flag })).ToListAsync())
                                     .Select(g => (Text(g.Key.Part), g.Select(r => r.Id))))));
             }
