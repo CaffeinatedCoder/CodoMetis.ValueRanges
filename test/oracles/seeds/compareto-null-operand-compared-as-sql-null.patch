@@ -4,12 +4,12 @@ Fails: every CompareTo comparison with a null operand that memory answers true (
 History: found by the pre-tag analysis (#179), fixed before 10.0.0 shipped (#220)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesQueryExpressionInterceptor.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesQueryExpressionInterceptor.cs
-index 2b10b08d..beeee4db 100644
+index 74b6182c..943b570e 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesQueryExpressionInterceptor.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesQueryExpressionInterceptor.cs
-@@ -58,7 +58,7 @@ public sealed class ValueRangesQueryExpressionInterceptor : IQueryExpressionInte
+@@ -61,7 +61,7 @@ public sealed class ValueRangesQueryExpressionInterceptor : IQueryExpressionInte
      public Expression QueryCompilationStarting(Expression queryExpression, QueryExpressionEventData eventData)
-         => CollectionParameterExpander.Expand(
+         => CollectionParameterExpander.Expand(FinalGroupingKey.Rewrite(
              RangeVariantConstantRetyper.Instance.Visit(
 -                NullOperandCompareToRewriter.Instance.Visit(
 +                (
