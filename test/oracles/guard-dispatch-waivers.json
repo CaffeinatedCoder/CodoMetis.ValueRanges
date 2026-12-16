@@ -58,16 +58,9 @@
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs",
     "member": "ValueSetSqlGuard.Walker.JsonSetter",
-    "arm": "default: foreach (var child in ChildCollector.Of(value)) if (child is SqlExpression sql) JsonSetter(column, sql, path, segments); break;",
+    "arm": "default: foreach (var child in ChildCollector.Of(value)) if (child is SqlExpression sql) JsonSetter(column, sql, path, segments, literal); break;",
     "verdict": "descends",
     "reason": "Walks every child of a setter's value for a to_jsonb of a set, range or range set."
-  },
-  {
-    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs",
-    "member": "ValueSetSqlGuard.Walker.JsonSetter",
-    "arm": "no else: if (CopiedAsStored(serialized) is { } copied && (IsSet(copied) || RangeTypeRegistry.TryGetByClrType(copied.Type, out _, out _)) && MayBeNull(copied, []) && TargetIsNullable(column, named ?? segments) is not true)",
-    "verdict": "descends",
-    "reason": "The refusal of a copied document property, bare or behind the last-day test (#939), that may be null into a required one; otherwise the walk goes on into the serialized value."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs",
@@ -182,13 +175,6 @@
     "reason": "A node that is not a jsonb_set or jsonb_set_lax writes no part, and its children were walked already. A part whose keys hold no date range or range set of a refused element type in the target's model is either a scalar property, whose value the to_jsonb and copied-element arms test, or a complex part that holds nothing to test. A target that is not the JSON column of a complex property is an owned JSON type, which EF Core refuses in ExecuteUpdate (docs/efcore.md); a target column that is not jsonb or json is refused by JsonDocumentCopy.Refused (#920, PR #957). The node as EF Core built it is the original of the visited one, so it is the same jsonb_set and the base it hands over is the one the part is written into (#1002)."
   },
   {
-    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs",
-    "member": "LastDateUpdateRefusal.Written.VisitExtension",
-    "arm": "default: return base.VisitExtension(node);",
-    "verdict": "fails-closed",
-    "reason": "Reads before the statement runs only a constant, or a parameter, whose value is a range the refusal reads: a registered range type held as its own store type, a value whose mapping's converter writes one, or Npgsql's range without a converter, a struct of the consumer's own included (ReadsEarly, #910), that the setter writes as it is (#877); Written.Visit descends into a value-typed node only where ReadsEarly holds, and Tested leaves out only what ReadsEarly read. Everything else falls through unread and is tested by Tested when the statement runs: a value computed in SQL, a column of the consumer's type converted to a date range included, is refused there (22P02, #867). The opposite case, a parameter read and refused though its column holds text that loads, is #896, not a passing arm."
-  },
-  {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatLengthWidening.cs",
     "member": "FloatLengthWidening.ReachFinder.Follow",
     "arm": "default: walker.VisitAll(table); break;",
@@ -204,10 +190,17 @@
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs",
-    "member": "LastDateRefusal.Register",
-    "arm": "no default: switch (value)",
+    "member": "LastDateRefusal.Refusal",
+    "arm": "_ => null",
     "verdict": "complete",
-    "reason": "Decided by the value's runtime CLR type, and nothing else can reach it: the SaveChanges interceptor hands it a property's value, or where the property has a converter, the value its converter writes when that is a type the refusal reads (#872, #873, PR #886); LastDateUpdateRefusal hands it constants and parameters of registered range types, and of a type whose converter writes one, as the converter writes it (#910)."
+    "reason": "Reached only where the mapping writes a date range of this element type (HeldDateRanges.Of, read by Check): the library's range, Npgsql's, or a set or list holding them at any depth, which the list arm descends into. What is left is a null element, which holds no range; and the value as the caller wrote it, asked only to name it in a message already decided."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs",
+    "member": "HeldDateRanges.Subtype",
+    "arm": "_ => null",
+    "verdict": "complete",
+    "reason": "Asked only for NpgsqlRange<DateTime> (#976), which Npgsql's range mapping, its multirange mapping and an array of the first write, each naming its subtype; no mapping at all says nothing about the column. A domain over daterange is the known limit: Npgsql's mapping gives it the subtype timestamp with time zone, so a range of DateTime there is not read (docs/efcore.md names NpgsqlRange<DateTime> on a daterange column only)."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SetElementSource.cs",
@@ -252,13 +245,6 @@
     "reason": "Only time maps onto another timeline (a timestamp on 2000-01-01); every other element is its own."
   },
   {
-    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeProviderConversion.cs",
-    "member": "RangeProviderConversion.RequireLoadable",
-    "arm": "_ => (T?)null",
-    "verdict": "complete",
-    "reason": "Empty, Infinite, UnboundedEnd and an exclusive end have no inclusive end to refuse."
-  },
-  {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs",
     "member": "FiniteFloatSql.Operand",
     "arm": "if (Plain(elementStoreType, typeMappingSource) is not { } plain || operand is SqlParameterExpression or SqlConstantExpression || IsDecided(operand)) return operand;",
@@ -296,9 +282,9 @@
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs",
     "member": "LastDateUpdateRefusal.Tested",
-    "arm": "if (Unwrapped(value) is SqlConstantExpression or SqlParameterExpression && ReadsEarly(value) || HeldDateElement(value) is not { } element || !LastDateRefusal.TestedInSql(element)) return value;",
+    "arm": "if (Held(value) is not { } held || Unwrapped(value) is SqlConstantExpression or SqlParameterExpression && Held(Unwrapped(value)) is not null) return value;",
     "verdict": "complete",
-    "reason": "Decides by what the value's mapping writes into the column (#919, PR #929): NpgsqlRange<T>, or a list of them, over a refused element type is tested whatever the column type is called. What passes writes something else, text holding the library's literal, which loads (#896), or no date range at all; and a bare value the early check read (ReadsEarly, the predicate Written descends and reads by, #910); and an element type LastDateRefusal does not test in SQL (#939), which has no last day the statement can move past."
+    "reason": "Decides by what the value's mapping writes into the column (HeldDateRanges, #919): Npgsql's range over a date type, a multirange or an array of them is tested whatever the column type is called. What passes writes something else, text holding the library's literal, which loads (#896), or no date range at all; or it is a bare value passed, which LastDateRefusal.Check read before the statement runs where it can be stored unreadable (Covers) and which otherwise loads, since its last day is sent as infinity and no value passed lies before its type's first day (#1015, #1019)."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs",

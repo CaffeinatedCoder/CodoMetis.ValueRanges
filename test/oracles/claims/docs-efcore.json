@@ -1577,6 +1577,34 @@
     ]
   },
   {
+    "id": "E99-array-of-date-ranges-tested-per-element",
+    "source": "docs/efcore.md#store-timestamp-ranges",
+    "quote": "`ExecuteUpdate` fails for a `daterange[]` column, or an array inside a JSON document, when one range in the value it copies or computes wouldn't load.",
+    "claim": "ExecuteUpdate that copies a DateRange[], NpgsqlRange<DateOnly>[] or NpgsqlRange<LocalDate>[] into a daterange[] column, serializes one into a JSON document or copies one from another document fails with 22P02 exactly where one element does not load, also beside a range that covers it; so does an array or List of DateRange, LocalDateRange, YearMonthRange or their range sets, configured by convention, through Property or behind a value converter, and with the conversions off such a list of range sets passed is refused with InvalidOperationException (#976).",
+    "oracle": "differential",
+    "surfaces": [
+      "DateRange.CreateFinite"
+    ],
+    "heldBy": [
+      "UnloadableDateRangeTests",
+      "UnloadableDateRangeInfinityDisabledTests"
+    ]
+  },
+  {
+    "id": "E99-computed-start-before-the-first-day-fails",
+    "source": "docs/efcore.md#store-timestamp-ranges",
+    "quote": "The statement fails the same way (`PostgresException`, `22P02`), and the row stays as it was.",
+    "claim": "ExecuteUpdate of a DateRange, a DateRangeSet or a property of either inside a JSON document with a bound the statement computes or copies from before 0001-01-01 fails with 22P02 and the row is unchanged; a LocalDateRange with the same bounds is written and loads; with the infinity conversions on and off (#1019).",
+    "oracle": "differential",
+    "surfaces": [
+      "DateRange.CreateUnboundedEnd"
+    ],
+    "heldBy": [
+      "UnloadableDateRangeTests",
+      "UnloadableDateRangeInfinityDisabledTests"
+    ]
+  },
+  {
     "id": "E99-continuous-length-runs-as-sql",
     "source": "docs/efcore.md#what-runs-where",
     "quote": "**`Length` on `TimeRange` and `DecimalRange` measures in the database as it does in memory.** `[09:00,17:30)` measures eight and a half hours and `[1.0,5.00)` measures `4.00`. The empty range measures zero, and a range unbounded on either side `null`.",
@@ -2044,6 +2072,34 @@
     ]
   },
   {
+    "id": "E99-json-null-in-a-required-property-names-the-type",
+    "source": "docs/efcore.md#put-a-range-or-set-inside-a-json-column",
+    "quote": "You get an `InvalidOperationException` that names the type: `The JSON document holds null where the model requires a value of type 'DateRangeSet'`.",
+    "claim": "For every discovered range, range set and value set type, a document holding JSON null in a required property, of the type itself or behind a value converter, fails to load with an InvalidOperationException starting with that sentence and naming the type; a nullable property holding JSON null loads as null (#789).",
+    "oracle": "exception",
+    "surfaces": [
+      "DateRangeSet.From"
+    ],
+    "heldBy": [
+      "JsonConvertedPropertyTests"
+    ]
+  },
+  {
+    "id": "E99-json-property-behind-a-converter",
+    "source": "docs/efcore.md#put-a-range-or-set-inside-a-json-column",
+    "quote": "The document holds the same text as for the range itself, and the table above applies.",
+    "claim": "For every discovered range, range set and value set type, a property inside a JSON column whose value converter stores the consumer's own type as it is saved, changed, set to null where nullable, loaded and filtered, and holds the text the library's own property beside it holds; ExecuteUpdate from a parameter, a column and another property writes both alike or fails both alike, also under DateStyle German and TimeZone Asia/Tokyo; a null, from a parameter, a constant, a nullable property or column, a branch, a subquery over no row or a nullable struct, is refused for a required property with the library type's message and written into a nullable one; a compiled model saves and loads it as the runtime model does; with the conversions off a range past the last day, and a NaN, is refused as for the library's type (#892).",
+    "oracle": "differential",
+    "surfaces": [
+      "DateRange.CreateFinite"
+    ],
+    "heldBy": [
+      "CompiledModelJsonTests",
+      "JsonConvertedPropertyTests",
+      "LastDateConvertedJsonPropertyTests"
+    ]
+  },
+  {
     "id": "E99-last-day-computed-in-sql-fails-with-the-conversions-on",
     "source": "docs/efcore.md#store-timestamp-ranges",
     "quote": "If the range ends on that day or starts after it, the statement fails (`PostgresException`, `22P02`), the message says the range would store `[2026-01-01,10000-01-01)`, and the row stays as it was.",
@@ -2102,7 +2158,7 @@
     "id": "E99-last-day-json-document-copy-message-names-the-element",
     "source": "docs/efcore.md#store-timestamp-ranges",
     "quote": "The error message names the property's type and the range that failed, such as `DateRange cannot reach past the last day […]; ExecuteUpdate would store [2026-01-01,10000-01-01)`.",
-    "claim": "When a copied JSON document or part holds one date range or range set past the last day, the PostgresException message is exactly 'malformed range literal: \"<that property's type> cannot reach past the last day with Npgsql.DisableDateTimeInfinityConversions set; ExecuteUpdate would store <that element's text>\"', quoting no other part of the document.",
+    "claim": "When a copied JSON document or part holds one date range or range set past the last day, the PostgresException message is exactly 'malformed range literal: \"<that property's type> cannot reach past the last day or before the first with Npgsql.DisableDateTimeInfinityConversions set; ExecuteUpdate would store <that element's text>\"', quoting no other part of the document.",
     "oracle": "claim",
     "surfaces": [
       "DateRangeSet.From"
@@ -2243,6 +2299,33 @@
       "MonthLengthParityTests",
       "MonthLengthInfinityDisabledTests",
       "TranslationSupportProbeTests"
+    ]
+  },
+  {
+    "id": "E99-npgsql-range-of-datetime-on-a-daterange-column",
+    "source": "docs/efcore.md#store-timestamp-ranges",
+    "quote": "An inclusive end at any other time on 9999-12-31 is sent as that day, so `SaveChanges` and `ExecuteUpdate` throw `InvalidOperationException` for it with the conversions on or off.",
+    "claim": "A type converted to NpgsqlRange<DateTime> on a daterange column, or to an array of it on daterange[], throws InvalidOperationException from SaveChanges and ExecuteUpdate exactly where the bound row does not load, with the conversions on and off; the same values on a tsrange column are written and load (#976).",
+    "oracle": "differential",
+    "surfaces": [
+      "DateRange.CreateFinite"
+    ],
+    "heldBy": [
+      "UnloadableDateRangeTests",
+      "UnloadableDateRangeInfinityDisabledTests"
+    ]
+  },
+  {
+    "id": "E99-npgsql-range-starting-after-the-last-day",
+    "source": "docs/efcore.md#store-timestamp-ranges",
+    "quote": "`(9999-12-31,)` is stored as `[10000-01-01,)`, so `SaveChanges` and `ExecuteUpdate` throw the same exception for it.",
+    "claim": "With the conversions off, an NpgsqlRange<DateOnly> or NpgsqlRange<LocalDate> with an exclusive start on the last day, alone, in a multirange and in a daterange[] column, throws InvalidOperationException from SaveChanges and from ExecuteUpdate with a parameter or a constant; over every pair of bounds at the extremes a value is refused exactly where the row it binds does not load (#1015).",
+    "oracle": "differential",
+    "surfaces": [
+      "DateRange.CreateUnboundedEnd"
+    ],
+    "heldBy": [
+      "UnloadableDateRangeInfinityDisabledTests"
     ]
   },
   {

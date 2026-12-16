@@ -3,10 +3,10 @@ Oracles: FiniteFloatOperandParityTests, LastDateRefusalTests
 Fails: ExecuteUpdate_ThatCopiesADocumentOrPartWithOneElementNotFinite_Fails_NamingItsTypeAndQuotingIt: Doc = other.Outer.Inner, its third item: the statement ran; ExecuteUpdate_ThatCopiesADocumentOrPartWithOneRangePastTheLastDay_Fails_NamingItsTypeAndQuotingIt: the same
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
-index c70f4a01..f56d17a8 100644
+index 0259d75e..7d988499 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
-@@ -96,7 +96,8 @@ internal static class JsonDocumentCopy
+@@ -233,7 +233,8 @@ internal static class JsonDocumentCopy
                  => @base is ColumnExpression column && column.Name == target.Name && column.TableAlias == target.TableAlias
                         ? null
                         : Whole(target, @base, documented) is { } tested ? function.Update(function.Instance, [tested, .. function.Arguments!.Skip(1)]) : null,
@@ -15,4 +15,4 @@ index c70f4a01..f56d17a8 100644
 +            _ => null
          };
  
-     private static void Collect(IComplexType type, string prefix, Func<Type, bool> wanted, List<(string, IProperty, Type)> found)
+     private static void Collect(IComplexType type, string prefix, Func<Type, bool> wanted, bool elements, List<(string, IProperty, Type)> found)
