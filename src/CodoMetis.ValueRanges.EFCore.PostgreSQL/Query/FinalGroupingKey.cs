@@ -35,6 +35,20 @@ internal static class FinalGroupingKey
     /// <summary>Stands for <paramref name="key"/> in a query, for <see cref="FinalGroupingKeyTranslator"/>.</summary>
     public static T? Key<T>(T? key) where T : struct => key;
 
+    /// <summary>The function <see cref="FinalGroupingKeyTranslator"/> emits until <see cref="Expand"/> takes it out.</summary>
+    public const string Placeholder = "valueranges_final_grouping_key_without_sql_guard";
+
+    /// <summary>The query with every <see cref="Placeholder"/> replaced by its argument, whose SQL is left as it is.</summary>
+    public static Expression Expand(Expression queryExpression) => new Expander().Visit(queryExpression);
+
+    private sealed class Expander : ExpressionVisitor
+    {
+        protected override Expression VisitExtension(Expression node)
+            => node is SqlFunctionExpression { Name: Placeholder, Arguments: [var key] }
+                   ? Visit(key)
+                   : base.VisitExtension(node);
+    }
+
     internal static readonly MethodInfo BoxedKeyMethod = typeof(FinalGroupingKey).GetMethod(nameof(BoxedKey))!;
 
     /// <summary>The same for a key declared as <see cref="object"/>, whose SQL alone says what the box holds.</summary>
@@ -285,9 +299,15 @@ internal static class FinalGroupingKey
 
 /// <summary>Declares the SQL of a <see cref="FinalGroupingKey.Key{T}"/> as the nullable type.</summary>
 /// <remarks>
-/// A conversion in the key's own store type. EF Core 10 writes it as a <c>CAST</c> to the type the key already has, which
-/// PostgreSQL drops while it parses the statement; EF Core 11 leaves it out of the text. A plain column stays as it is: EF
-/// Core throws for its <c>NULL</c> keys with and without this library.
+/// <para>
+/// EF Core reads the key's type when it translates the <c>GroupBy</c>, so the nullable type has to be on a node then. A
+/// conversion node would do it, and EF Core 10 writes every conversion as a <c>CAST</c> to the type mapping it inferred for
+/// the key, which can be narrower than the value: <c>numeric(10,2)</c> for <c>Rate * lower(x)</c>, <c>date</c> for
+/// <c>Day ?? lower(x)</c>. So the node is a placeholder function, declared as the nullable type, that
+/// <see cref="FinalGroupingKey.Expand"/> replaces by its argument on the final tree, from the decorated processor
+/// (<see cref="ValueRangesParameterBasedSqlProcessorFactory"/>). The SQL of the key is the SQL it would have had without
+/// this library. A plain column stays as it is: EF Core throws for its <c>NULL</c> keys with and without this library.
+/// </para>
 /// </remarks>
 internal sealed class FinalGroupingKeyTranslator(ISqlExpressionFactory sqlExpressionFactory) : IMethodCallTranslator
 {
@@ -306,6 +326,12 @@ internal sealed class FinalGroupingKeyTranslator(ISqlExpressionFactory sqlExpres
         return key is ColumnExpression { Column: not null } or JsonScalarExpression
             || !key.Type.IsValueType || Nullable.GetUnderlyingType(key.Type) is not null
                    ? key
-                   : new SqlUnaryExpression(ExpressionType.Convert, key, typeof(Nullable<>).MakeGenericType(key.Type), key.TypeMapping);
+                   : new SqlFunctionExpression(
+                       FinalGroupingKey.Placeholder,
+                       [key],
+                       nullable: true,
+                       argumentsPropagateNullability: [false],
+                       typeof(Nullable<>).MakeGenericType(key.Type),
+                       key.TypeMapping);
     }
 }

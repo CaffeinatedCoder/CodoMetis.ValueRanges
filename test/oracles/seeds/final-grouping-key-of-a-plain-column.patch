@@ -1,0 +1,19 @@
+Seed: the key of a GroupBy that is a plain column is declared as nullable like a computed one
+Oracles: FinalGroupingKeyTests
+Fails: the SQL of a final GroupBy over a plain column in a query that reads a range, which gets a subquery with a Key alias
+History: found by the review of the port of #1032: no test noticed the removal
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FinalGroupingKey.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FinalGroupingKey.cs
+index 71663d8a..bfdb054b 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FinalGroupingKey.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FinalGroupingKey.cs
+@@ -323,8 +323,7 @@ internal sealed class FinalGroupingKeyTranslator(ISqlExpressionFactory sqlExpres
+             return null;
+ 
+         var key = sqlExpressionFactory.ApplyDefaultTypeMapping(arguments[0]);
+-        return key is ColumnExpression { Column: not null } or JsonScalarExpression
+-            || !key.Type.IsValueType || Nullable.GetUnderlyingType(key.Type) is not null
++        return !key.Type.IsValueType || Nullable.GetUnderlyingType(key.Type) is not null
+                    ? key
+                    : new SqlFunctionExpression(
+                        FinalGroupingKey.Placeholder,

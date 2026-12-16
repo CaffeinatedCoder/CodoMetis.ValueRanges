@@ -583,5 +583,20 @@
     "needs": [
       "docker"
     ]
+  },
+  {
+    "class": "FinalGroupingKeyTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests",
+    "kind": "claim",
+    "against": "the SQL of the key of a GroupBy that ends the query, beside a column of another type (numeric(10,2), date, timestamp(0)): no CAST and nothing of the placeholder; and which keys the interceptor marks: one that reads a value of this library, not one that reads none, one without a scalar mapping or a plain column (#1047)"
+  },
+  {
+    "class": "FinalGroupingKeyMixedTypeTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "memory over the rows as loaded, for the groups of a GroupBy that ends the query keyed on a bound beside a column of another type (numeric(10,2), date, timestamp(0)), with values that a narrower type rounds or merges: alone, in a composite key, boxed, after Distinct and in a CASE (#1047)",
+    "needs": [
+      "docker"
+    ]
   }
 ]
