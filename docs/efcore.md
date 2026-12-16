@@ -281,6 +281,9 @@ column:
   that are equal stay equal. A query whose steps meet no range or set leaves them to Npgsql, and they follow
   the session's time zone, also where the query asks a range something else. With `AsSplitQuery()` each
   collection is a query of its own here: its steps follow the session unless one of them meets a range.
+  A step this package can't see stays on the session's clock: one inside raw SQL, a view or a database
+  function of your own. Compared with a step in LINQ, it can be an hour off across the change. Write such
+  a step as `(at AT TIME ZONE 'UTC' + interval '1 day') AT TIME ZONE 'UTC'`.
 - **`DateTime.MaxValue` becomes `infinity`.** By default Npgsql maps `DateTime.MinValue` and
   `MaxValue` to PostgreSQL's `-infinity` and `infinity`. So a *finite* bound of `DateTime.MaxValue`
   becomes an explicit `infinity` bound in the database. That is still different from an
