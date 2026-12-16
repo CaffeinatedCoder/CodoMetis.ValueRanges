@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Data.Common;
+using System.Linq.Expressions;
 using CodoMetis.ValueRanges.Core;
 using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
@@ -74,6 +75,16 @@ internal sealed class ValueRangeSetTypeMapping<TSet, TRange, T> : RelationalType
                         ranges => ranges.ToArray())),
                 StoreType),
             _toStore, _infinityText);
+
+    /// <summary>The C# of a default value or a seed: the provider's array of ranges (#858); see <see cref="ValueRangeTypeMapping{TRange,T}"/>.</summary>
+    public override Expression GenerateCodeLiteral(object value)
+        => ProviderRangeCodeLiteral.Ranges(value switch
+                                           {
+                                               TSet model                => RangeProviderConversion.ToProvider(model, _toStore),
+                                               NpgsqlRange<T>[] provider => provider,
+                                               _ => throw new InvalidOperationException(
+                                                        $"Cannot generate C# for a value of type '{value.GetType()}' in a '{StoreType}' column.")
+                                           });
 
     /// <inheritdoc />
     protected override void ConfigureParameter(DbParameter parameter)

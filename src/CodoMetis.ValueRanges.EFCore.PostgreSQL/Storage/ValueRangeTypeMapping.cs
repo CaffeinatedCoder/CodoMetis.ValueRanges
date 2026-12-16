@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Data.Common;
+using System.Linq.Expressions;
 using CodoMetis.ValueRanges.Core;
 using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -64,6 +65,19 @@ internal sealed class ValueRangeTypeMapping<TRange, T> : RelationalTypeMapping, 
         => new ValueRangeTypeMapping<TRange, T>(
             new RelationalTypeMappingParameters(new CoreTypeMappingParameters(typeof(NpgsqlRange<T>)), StoreType),
             _toStore, _infinityText);
+
+    /// <summary>
+    /// The C# of a default value or a seed: the provider's range, <c>new NpgsqlRange&lt;T&gt;(…)</c>, which is what
+    /// the snapshot's column holds, for a value of either type (#858).
+    /// </summary>
+    public override Expression GenerateCodeLiteral(object value)
+        => ProviderRangeCodeLiteral.Range(value switch
+                                          {
+                                              TRange model            => RangeProviderConversion.ToProvider(model, _toStore),
+                                              NpgsqlRange<T> provider => provider,
+                                              _ => throw new InvalidOperationException(
+                                                       $"Cannot generate C# for a value of type '{value.GetType()}' in a '{StoreType}' column.")
+                                          });
 
     /// <inheritdoc />
     protected override void ConfigureParameter(DbParameter parameter)
