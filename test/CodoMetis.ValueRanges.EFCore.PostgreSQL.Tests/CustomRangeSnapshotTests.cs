@@ -184,7 +184,7 @@ public sealed class CustomRangeSnapshotTests
     }
 
     /// <summary>The snapshot <c>migrations add</c> writes for the context, as the model the tools build from it.</summary>
-    private static (IRelationalModel Stored, string Code) Snapshot(DbContext context)
+    internal static (IRelationalModel Stored, string Code) Snapshot(DbContext context)
     {
         var code = DesignTimeServices(context).GetRequiredService<IMigrationsScaffolder>()
                                               .ScaffoldMigration("Initial", "Consumer.Migrations").SnapshotCode;

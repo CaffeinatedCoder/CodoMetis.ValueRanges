@@ -1,0 +1,17 @@
+Seed: the provider's range type is mapped only when a store type is given again, so the NpgsqlRange<T> property a snapshot writes for a JSON column, which has no column type, has no mapping and migrations remove throws half-way (#1021)
+Oracles: MigrationScaffoldTests
+Fails: MigrationsRemove_RestoresTheSnapshot_OfACustomRangeInAJsonColumn, with and without MapRange (the range sets), and ADefaultAndASeed_OfEveryCustomRangeAndRangeSet_ScaffoldAndLeaveNothingPending
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Storage/ValueRangesTypeMappingSourcePlugin.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Storage/ValueRangesTypeMappingSourcePlugin.cs
+index 21517992..f7fd3325 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Storage/ValueRangesTypeMappingSourcePlugin.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Storage/ValueRangesTypeMappingSourcePlugin.cs
+@@ -64,7 +64,7 @@ public sealed class ValueRangesTypeMappingSourcePlugin(INpgsqlSingletonOptions n
+     /// </summary>
+     private RelationalTypeMapping? FindProviderTypeMapping(Type clrType, string? storeType)
+     {
+-        if (!RangeTypeRegistry.TryGetByProviderClrType(clrType, out var definition, out var isSet))
++        if (storeType is null || !RangeTypeRegistry.TryGetByProviderClrType(clrType, out var definition, out var isSet))
+             return null;
+ 
+         var mapping = isSet ? definition.ProviderRangeSetTypeMapping : definition.ProviderRangeTypeMapping;
