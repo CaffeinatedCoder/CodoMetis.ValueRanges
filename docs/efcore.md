@@ -969,6 +969,12 @@ precision[]` column, and `Float32Set` a native `real[]` column.
 From 11.0.0-preview.2 on, migrations need no extra call. `migrations add` works every time for a
 `TimeRange`, `Float64Range` or `Float32Range` column, and for a range set column of these types.
 
+From 11.0.0 on that holds inside a `ToJson()` document as well, for `migrations remove` too, and a
+default value or a seed on such a column needs no `MapRange` either. In 11.0.0-preview.2 to
+11.0.0-preview.5, `migrations remove` throws half-way for a custom range in a document, after it has
+deleted the migration's files, and the next migration is empty. A default or a seed fails `migrations
+add` with `Cannot scaffold C# literals of type 'NpgsqlRange`1[...]'`; add the `MapRange` call below for it.
+
 Earlier versions (11.0.0-preview.1, and 10.4.0 and before) scaffold the first migration, and the
 next one that changes anything fails (`NullReferenceException`) and writes no migration. In those
 versions, add one `MapRange` call for each custom range type in your model:
@@ -988,6 +994,10 @@ Good to know:
   types fails with or without `MapRange`. Upgrade to get migrations for such a column.
 - **You can leave the call in after you upgrade.** With it, the migration and the database are the
   same, and your properties keep this package's mapping.
+- **A property of your own typed `NpgsqlRange<double>`, `<float>` or `<TimeOnly>`.** With a `MapRange`
+  call for its element type it keeps Npgsql's mapping, under the store type you chose. An
+  `NpgsqlRange<double>[]` property of yours maps to `float8multirange` even when you mapped the single
+  range to a type name of your own: Npgsql cannot map the array of a range you defined.
 - **Why it failed.** A migration snapshot records a `TimeRange` property under Npgsql's own type,
   `NpgsqlRange<TimeOnly>`, with the column type `timerange`. Nothing mapped that pair, so EF Core
   failed when it compared your model with the snapshot. This package maps the pair now
