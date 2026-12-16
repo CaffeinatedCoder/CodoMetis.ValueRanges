@@ -1,0 +1,17 @@
+Seed: an array of date ranges an ExecuteUpdate copies is written untested, so one element past the last day or before the first leaves a row that no longer loads (#976)
+Oracles: UnloadableDateRangeTests, UnloadableDateRangeInfinityDisabledTests
+Fails: EveryDateRange_IsRefusedExactlyWhereItsRowWouldNotLoad: NpgsqlRange<DateOnly>[] | computed | [2026-01-01,10000-01-01) | does not load
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+index ce54e155..8969b69a 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
+@@ -313,7 +313,7 @@ internal static class LastDateUpdateRefusal
+     /// </remarks>
+     private static SqlExpression Unloadable(SqlExpression value, HeldDateRanges held, bool inDocument, bool ofMonths)
+     {
+-        if (held.Shape is DateRangeShape.Array or DateRangeShape.MultirangeArray) return AnyElement(value, held, inDocument, ofMonths);
++        if (held.Shape is DateRangeShape.Array or DateRangeShape.MultirangeArray) return new SqlFragmentExpression("FALSE", typeof(bool), null);
+ 
+         var infinities = inDocument || StoreTemporal.InfinityConversions;
+         var before = LastDateRefusal.StartsInYearOne(held.Element) ? (infinities ? "(-infinity,0001-01-01)" : "(,0001-01-01)")

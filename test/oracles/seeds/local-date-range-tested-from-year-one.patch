@@ -1,0 +1,17 @@
+Seed: every date range an ExecuteUpdate computes is tested from 0001-01-01, the first day of DateOnly, so a LocalDateRange that starts in 44 BC, which loads, is refused (#1019)
+Oracles: UnloadableDateRangeTests, UnloadableDateRangeInfinityDisabledTests
+Fails: EveryDateRange_IsRefusedExactlyWhereItsRowWouldNotLoad: LocalDateRange | computed | [0044-03-01 BC,0001-12-01 BC) | refused | past the guards: loads
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeTypeDefinition.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeTypeDefinition.cs
+index 21aa772e..bd7b1e65 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeTypeDefinition.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/RangeTypeDefinition.cs
+@@ -56,7 +56,7 @@ internal sealed class RangeTypeDefinition<TRange, T> : IRangeTypeDefinition
+         // holds. With the infinity conversions off the writes refuse that range (#627); with them on only a
+         // date the statement computes reaches the server as that date, and ExecuteUpdate tests it there (#939).
+         if (exclusiveInfinity is { } last)
+-            LastDateRefusal.RegisterDateType(last.Max, startsInYearOne: last.Lower is not null);
++            LastDateRefusal.RegisterDateType(last.Max, startsInYearOne: true);
+ 
+         var toStore = (normalizeValue, storeValue) switch
+                       {

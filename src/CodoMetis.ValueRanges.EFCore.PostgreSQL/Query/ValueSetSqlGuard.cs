@@ -146,6 +146,15 @@ internal static class ValueSetSqlGuard
         return new CanonicalExpander(typeMappingSource, walker.DerivedColumns).Root(queryExpression);
     }
 
+    /// <summary>
+    /// Whether <paramref name="expression"/> is a range, range set or value set of the library, as itself or as what the
+    /// mapping of a consumer's type stores it as (<see cref="JsonDocumentCopy.WrittenAs(RelationalTypeMapping, Type)"/>).
+    /// </summary>
+    private static bool HoldsALiteral(SqlExpression expression)
+        => IsSet(expression)
+        || RangeTypeRegistry.TryGetByClrType(expression.Type, out _, out _)
+        || expression.TypeMapping is { } mapping && JsonDocumentCopy.WrittenAs(mapping, expression.Type) is not null;
+
     private static bool IsSet(SqlExpression expression) => SetTypeRegistry.TryGetByClrType(expression.Type, out _);
 
     private static SqlExpression? CardinalityComparedWithZero(SqlBinaryExpression comparison)
@@ -668,7 +677,16 @@ internal static class ValueSetSqlGuard
         /// Refuses <c>to_jsonb(set)</c> (or <c>to_json</c>) inside an <c>UPDATE</c> setter, naming the
         /// JSON path from the enclosing <c>jsonb_set</c> where there is one.
         /// </summary>
-        private static void JsonSetter(ColumnExpression column, SqlExpression? value, string? path, IReadOnlyList<PathSegment>? segments = null)
+        /// <param name="column">The JSON column the setter writes.</param>
+        /// <param name="value">What it writes, or a part of it.</param>
+        /// <param name="path">Where in the document, for the message.</param>
+        /// <param name="segments">The same, to look the property up.</param>
+        /// <param name="literal">
+        /// Whether the property written there holds a literal of the library, as the model says. It decides beside the value's
+        /// own type: a value of the consumer's type a converter stores as a range is no range by its CLR type, and one copied
+        /// from another property carries the document's mapping, so a JSON null went into a required property (#892).
+        /// </param>
+        private static void JsonSetter(ColumnExpression column, SqlExpression? value, string? path, IReadOnlyList<PathSegment>? segments = null, bool literal = false)
         {
             switch (value)
             {
@@ -677,20 +695,26 @@ internal static class ValueSetSqlGuard
 
                 // Npgsql EF 10.0.3 writes jsonb_set_lax on PostgreSQL 16 and later when the value may be
                 // null (npgsql/efcore.pg#3855).
-                case SqlFunctionExpression { Name: "jsonb_set" or "jsonb_set_lax" or "json_set", Arguments: [var document, SqlConstantExpression { Value: var written }, var serialized, ..] }:
+                case SqlFunctionExpression { Name: "jsonb_set" or "jsonb_set_lax" or "json_set", Arguments: [var document, SqlConstantExpression { Value: var written }, var serialized, ..] } set:
                     JsonSetter(column, document, path, segments);
                     var named = written as IReadOnlyList<PathSegment> ?? (written as IEnumerable<PathSegment>)?.ToList();
+                    var property = JsonDocumentCopy.WrittenTo(column, set);
+                    var target   = property is not null && JsonDocumentCopy.WrittenAs(property) is not null;
+
+                    // r => null, which Npgsql EF 10.0.3 and later write as 'null'::jsonb with no to_jsonb around it.
+                    if (target && Unwrap(serialized) is SqlConstantExpression { Value: "null" } && !property!.IsNullable)
+                        throw Refusal.NullIntoRequired(column.Name, named is null ? path : string.Join('.', named));
 
                     // A property of a document is copied as it is stored, r."Doc" -> 'MaybeSeats', with no to_jsonb: the
                     // JSON null of a nullable property, or the NULL of a missing one, is what the target then holds (#787).
                     // A date range copied so is behind the last-day test, CASE WHEN … THEN to_jsonb(<raise>) ELSE r."Doc" ->
                     // 'MaybeBlocks' END, which writes the copy on every row it doesn't raise on (#939).
                     if (CopiedAsStored(serialized) is { } copied
-                     && (IsSet(copied) || RangeTypeRegistry.TryGetByClrType(copied.Type, out _, out _))
+                     && (target || HoldsALiteral(copied))
                      && MayBeNull(copied, []) && TargetIsNullable(column, named ?? segments) is not true)
                         throw Refusal.MayBeNullIntoRequired(column.Name, named is null ? path : string.Join('.', named));
 
-                    JsonSetter(column, serialized, named is null ? path : string.Join('.', named), named ?? segments);
+                    JsonSetter(column, serialized, named is null ? path : string.Join('.', named), named ?? segments, target);
                     break;
 
                 // A range or range set that is NULL on some row writes JSON null there: behind a CASE that can give NULL, as
@@ -701,7 +725,7 @@ internal static class ValueSetSqlGuard
                 // converter writes as text (#1025); a value set written as its array is refused below in any case.
                 case SqlFunctionExpression { Name: "to_jsonb" or "to_json", Arguments: [var serialized] }
                     when Unwrap(serialized) is var maybe and not SqlConstantExpression
-                      && !WritesSetArray(maybe) && (IsSet(maybe) || RangeTypeRegistry.TryGetByClrType(maybe.Type, out _, out _)) && MayBeNull(maybe, []):
+                      && !WritesSetArray(maybe) && (literal || HoldsALiteral(maybe)) && MayBeNull(maybe, []):
                     if (TargetIsNullable(column, segments) is not true) throw Refusal.MayBeNullIntoRequired(column.Name, path);
                     break;
 
@@ -714,21 +738,10 @@ internal static class ValueSetSqlGuard
 
                 default:
                     foreach (var child in ChildCollector.Of(value))
-                        if (child is SqlExpression sql) JsonSetter(column, sql, path, segments);
+                        if (child is SqlExpression sql) JsonSetter(column, sql, path, segments, literal);
                     break;
             }
         }
-
-        /// <summary>
-        /// The value a setter writes, without the <c>COALESCE(…, 'null'::jsonb)</c> Npgsql EF 10.0.3 and later put around
-        /// one that may be null where they do not write <c>jsonb_set_lax</c>: on a context with no PostgreSQL version set,
-        /// or one below 16. A <c>??</c> in the query stands inside <c>to_jsonb</c> and is not this one.
-        /// </summary>
-        private static SqlExpression Written(SqlExpression serialized)
-            => Unwrap(serialized) is SqlFunctionExpression { Name: "COALESCE", Arguments: [var value, var nothing] }
-            && Unwrap(nothing) is SqlConstantExpression { Value: "null" }
-                   ? Unwrap(value)
-                   : Unwrap(serialized);
 
         /// <summary>
         /// Whether the property a JSON path names inside <paramref name="column"/> is nullable: the path is followed
@@ -891,13 +904,16 @@ internal static class ValueSetSqlGuard
         /// <summary>
         /// The property of a document a setter copies as it is stored, bare or behind the test
         /// <c>LastDateUpdateRefusal</c> puts around a date range: a <c>CASE</c> whose one branch raises through
-        /// <c>to_jsonb</c> and whose <c>ELSE</c> is the copy.
+        /// <c>to_jsonb</c> and whose <c>ELSE</c> is the copy. A property behind a consumer's converter is tested as a part of
+        /// the document, in a further <c>CASE jsonb_typeof(…) WHEN 'object' THEN … ELSE</c> the copy <c>END</c>
+        /// (<see cref="JsonDocumentCopy.Refused"/>), around the <c>COALESCE</c> <see cref="JsonDocumentCopy.WithoutJsonNull"/> names.
         /// </summary>
         private static JsonScalarExpression? CopiedAsStored(SqlExpression serialized)
-            => Written(serialized) switch
+            => JsonDocumentCopy.WithoutJsonNull(serialized) switch
             {
                 JsonScalarExpression copied => copied,
-                CaseExpression { Operand: null, WhenClauses: [{ Result: SqlFunctionExpression { Name: "to_jsonb" or "to_json" } }], ElseResult: JsonScalarExpression copied } => copied,
+                CaseExpression { Operand: null, WhenClauses: [{ Result: SqlFunctionExpression { Name: "to_jsonb" or "to_json" } }], ElseResult: { } copied } => CopiedAsStored(copied),
+                CaseExpression { Operand: not null, WhenClauses: [{ Result: var tested }], ElseResult: { } copied } when CopiedAsStored(tested) is not null => CopiedAsStored(copied),
                 _ => null
             };
     }
