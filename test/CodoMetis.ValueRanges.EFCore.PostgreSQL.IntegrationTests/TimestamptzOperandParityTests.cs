@@ -24,6 +24,7 @@ public sealed class TimestamptzOperandParityTests
     [
         ("set Contains", r => r.Walls.Contains(r.Utc)),
         ("set Contains, nullable", r => r.Walls.Contains(r.MaybeUtc!.Value)),
+        ("set Contains, timestamptz(3)", r => r.Walls.Contains(r.Milli)),
         ("set Contains, computed", r => r.Walls.Contains(r.Utc.AddMinutes(30))),
         ("set Contains, UtcDateTime", r => r.Walls.Contains(r.Moment.UtcDateTime)),
         ("set Add", r => r.Walls.Add(r.Utc).Count == r.Walls.Count),
@@ -38,6 +39,8 @@ public sealed class TimestamptzOperandParityTests
         ("factory", r => DateTimeRange.CreateFinite(r.Utc, r.Utc.AddHours(1), true, false) == r.Wall),
         ("lower ==", r => r.Wall.LowerBound() == r.Utc),
         ("lower ==, the other way round", r => r.Utc == r.Wall.LowerBound()),
+        ("lower == timestamptz(3)", r => r.Wall.LowerBound() == r.Milli),
+        ("greatest of timestamptz(3) and bound == timestamptz(3)", r => new[] { r.Milli, r.Wall.LowerBound()!.Value }.Max() == r.Milli),
         ("lower !=", r => r.Wall.LowerBound() != r.Utc),
         ("lower.Value <=", r => r.Wall.LowerBound()!.Value <= r.Utc),
         ("upper >", r => r.Wall.UpperBound() > r.Utc),
@@ -283,7 +286,8 @@ public sealed class TimestamptzOperandParityTests
                 .SetProperty(r => r.Doc.At, r => r.Wall.LowerBound()!.Value)
                 .SetProperty(r => r.Doc.Maybe, r => r.Id > 1 ? r.Wall.LowerBound() : r.Utc)
                 .SetProperty(r => r.MaybeUtc, r => r.Utc - (r.Slot.UpperBound()!.Value - r.Slot.LowerBound()!.Value))
-                .SetProperty(r => r.Moved, r => r.Wall.LowerBound()!.Value));
+                .SetProperty(r => r.Moved, r => r.Wall.LowerBound()!.Value)
+                .SetProperty(r => r.Milli, r => r.Wall.LowerBound()!.Value));
             var same = await context.Rows.CountAsync(r => r.Id < 4 && r.Doc.At == r.Wall.LowerBound() && r.Doc.At == r.Utc && r.Doc.Maybe == r.Utc);
             if (same != 3) differences.Add($"[{zone}] the JSON property equals its bound and the column in {same} of 3 rows");
             var after = await context.Rows.AsNoTracking().OrderBy(r => r.Id).ToListAsync();
@@ -297,6 +301,7 @@ public sealed class TimestamptzOperandParityTests
                 if (row.Doc.At != old.Wall.LowerBound() || row.Doc.Maybe != old.Utc) differences.Add($"[{zone}] row {row.Id}: Doc holds {row.Doc.At:O}, {row.Doc.Maybe:O}");
                 if (row.MaybeUtc != old.Utc.AddHours(-1)) differences.Add($"[{zone}] row {row.Id}: MaybeUtc holds {row.MaybeUtc:O}, memory {old.Utc.AddHours(-1):O}");
                 if (row.Moved != old.Wall.LowerBound()) differences.Add($"[{zone}] row {row.Id}: Moved holds {row.Moved:O}, the bound is {old.Wall.LowerBound():O}");
+                if (row.Milli != old.Wall.LowerBound()) differences.Add($"[{zone}] row {row.Id}: Milli holds {row.Milli:O}, the bound is {old.Wall.LowerBound():O}");
             }
         }
 
@@ -321,7 +326,7 @@ public sealed class TimestamptzOperandParityTests
     {
         ClockRow Row(int id, DateTime clock, DateTime utc) => new()
         {
-            Id = id, Walls = DateTimeSet.From([clock, clock.AddMinutes(30), clock.AddHours(-9)]), Utc = Utc(utc), MaybeUtc = id % 2 == 0 ? null : Utc(utc), Moved = Utc(utc),
+            Id = id, Walls = DateTimeSet.From([clock, clock.AddMinutes(30), clock.AddHours(-9)]), Utc = Utc(utc), Milli = Utc(utc), MaybeUtc = id % 2 == 0 ? null : Utc(utc), Moved = Utc(utc),
             Moment = new DateTimeOffset(utc, TimeSpan.Zero), Ts = clock, Wall = DateTimeRange.CreateFinite(clock, clock.AddHours(1), true, false),
             Slot = DateTimeRange.CreateFinite(clock, clock.AddHours(1), true, false),
             Shifts = DateTimeRangeSet.From([DateTimeRange.CreateFinite(clock, clock.AddHours(1), true, false)]),
@@ -340,7 +345,7 @@ public sealed class TimestamptzOperandParityTests
             // The last value, which both types store as infinity.
             new ClockRow
             {
-                Id = 6, Walls = DateTimeSet.From([DateTime.MaxValue]), Utc = Utc(DateTime.MaxValue.AddHours(-3)), Moved = Utc(Noon), Moment = new DateTimeOffset(Noon, TimeSpan.Zero), Ts = Noon,
+                Id = 6, Walls = DateTimeSet.From([DateTime.MaxValue]), Utc = Utc(DateTime.MaxValue.AddHours(-3)), Milli = Utc(Noon), Moved = Utc(Noon), Moment = new DateTimeOffset(Noon, TimeSpan.Zero), Ts = Noon,
                 Wall = DateTimeRange.CreateFinite(Noon, DateTime.MaxValue, true, true), Slot = DateTimeRange.CreateFinite(Noon, Noon.AddHours(1), true, false), Stamps = DateTimeSet<AuditStamp>.Empty, Stamp = Stamp(Noon)
             }
         ];
@@ -360,6 +365,10 @@ public sealed class TimestamptzOperandParityTests
         public DateTime Utc { get; set; }
 
         public DateTime? MaybeUtc { get; set; }
+
+        /// <summary><c>timestamp(3) with time zone</c>: a store type with a precision.</summary>
+        public DateTime Milli { get; set; }
+
         public DateTime Moved { get; set; }
         public TimeSpan Len { get; set; } = TimeSpan.FromHours(2);
         public DateTime[] Utcs { get; set; } = [];
@@ -391,6 +400,7 @@ public sealed class TimestamptzOperandParityTests
             var rows = modelBuilder.Entity<ClockRow>();
             rows.Property(r => r.Id).ValueGeneratedNever();
             rows.Property(r => r.Ts).HasColumnType("timestamp without time zone");
+            rows.Property(r => r.Milli).HasPrecision(3);
             rows.ComplexProperty(r => r.Doc, doc => doc.ToJson());
             rows.Property(r => r.Stamp).HasConversion(
                 v => DateTime.SpecifyKind(DateTime.Parse(v.ToString("O", null), System.Globalization.CultureInfo.InvariantCulture), DateTimeKind.Utc),
