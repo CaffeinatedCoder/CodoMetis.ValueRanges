@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <TargetFramework>net11.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <IsPackable>false</IsPackable>
+        <NoWarn>$(NoWarn);1591</NoWarn>
+    </PropertyGroup>
+
+    <!--
+        The reason this project exists. Npgsql reads Npgsql.EnableLegacyTimestampBehavior once per process,
+        so it cannot be flipped inside the other project's run. Written into this project's
+        runtimeconfig.json, it is set before any code runs, as a consumer's AppContext.SetSwitch at
+        startup would be. TheSwitchAndTheZone_AreInEffect checks it took, and the process time zone is set by ContainerLifecycle.
+    -->
+    <ItemGroup>
+        <RuntimeHostConfigurationOption Include="Npgsql.EnableLegacyTimestampBehavior" Value="true" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <PackageReference Include="MSTest" Version="4.5.3" />
+        <PackageReference Include="Testcontainers.PostgreSql" Version="4.17.0" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <Using Include="Microsoft.VisualStudio.TestTools.UnitTesting"/>
+    </ItemGroup>
+
+    <ItemGroup>
+        <!-- The shared container's image and the 10.x floor, one definition for every integration project (#215). -->
+        <Compile Include="..\CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests\PostgresServer.cs" Link="PostgresServer.cs" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\..\src\CodoMetis.ValueRanges.EFCore.PostgreSQL\CodoMetis.ValueRanges.EFCore.PostgreSQL.csproj" />
+    </ItemGroup>
+
+</Project>

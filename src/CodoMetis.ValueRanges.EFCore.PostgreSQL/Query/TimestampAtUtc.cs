@@ -30,12 +30,17 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// a list or a set operation such a pair is converted too where the statement reads a bound or an element, because what
 /// reads the list compares it with one.
 /// </para>
+/// <para>
+/// Not under Npgsql's <c>Npgsql.EnableLegacyTimestampBehavior</c> switch (#1086): there Npgsql reads a <c>timestamptz</c> as
+/// the process's local clock time, so memory compares local times, which PostgreSQL's own conversion in the session's time
+/// zone matches where the two zones are one. Nothing is converted then, and no step is moved to UTC (<see cref="StepInUtc"/>).
+/// </para>
 /// </remarks>
 internal static class TimestampAtUtc
 {
     /// <summary><paramref name="value"/> as the element a range or set holds under <paramref name="element"/>.</summary>
     public static SqlExpression Operand(SqlExpression value, RelationalTypeMapping? element, ISqlExpressionFactory sql)
-        => element is not null && Kinds.None.Of(value) is { } held && Kind(element) is { } wanted && held != wanted
+        => !Legacy && element is not null && Kinds.None.Of(value) is { } held && Kind(element) is { } wanted && held != wanted
                ? AtUtc(value, element, sql)
                : value;
 
@@ -44,10 +49,14 @@ internal static class TimestampAtUtc
     {
         // The first step of the processor, so every later one meets the part a query means and no placeholder (#1011).
         statement = TemporalOrigin.Resolve(statement, sql, typeMappingSource);
+        if (Legacy) return statement;
         // A step from a bound is made in UTC before anything below compares it.
         statement = StepInUtc.Rewrite(statement, sql, typeMappingSource);
         return FromLibrary(statement) ? new Rewriter(Kinds.In(statement), sql, typeMappingSource).Visit(statement) : statement;
     }
+
+    /// <summary>Whether Npgsql's legacy timestamp behaviour is on: read once, as Npgsql itself reads it.</summary>
+    internal static readonly bool Legacy = AppContext.TryGetSwitch("Npgsql.EnableLegacyTimestampBehavior", out var legacy) && legacy;
 
     internal static SqlExpression AtUtc(SqlExpression value, RelationalTypeMapping mapping, ISqlExpressionFactory sql)
         => new AtTimeZoneExpression(value, sql.ApplyDefaultTypeMapping(sql.Constant("UTC")), value.Type, mapping);
