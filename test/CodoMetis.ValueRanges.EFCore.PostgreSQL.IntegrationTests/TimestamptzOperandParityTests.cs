@@ -31,8 +31,9 @@ public sealed class TimestamptzOperandParityTests
         ("set Remove", r => r.Walls.Remove(r.Utc).Count == r.Walls.Count),
         ("set Remove, compared", r => r.Walls.Remove(r.Utc) == r.Walls),
         ("wrapper set Contains", r => r.Stamps.Contains(r.Stamp)),
-        ("element ==", r => r.Walls.Values.Any(v => v == r.Utc)),
-        ("element <", r => r.Walls.Values.Count(v => v < r.Utc) == 1),
+        // A set's elements, the pieces of Split and the ranges of a range set as a sequence (Walls.Values.Any(…),
+        // Split(…).Count(…), Shifts.Any(…)) are not translated on the 10.x line, which has no element subquery: EF Core
+        // refuses them, as 10.7.0 does, so the rows of main's copy that ask them are left out here (#1055).
         ("range Contains", r => r.Wall.Contains(r.Utc)),
         ("range set Contains", r => r.Shifts.Contains(r.Utc)),
         ("factory", r => DateTimeRange.CreateFinite(r.Utc, r.Utc.AddHours(1), true, false) == r.Wall),
@@ -54,7 +55,6 @@ public sealed class TimestamptzOperandParityTests
         ("distinct values of a list", r => new[] { r.Utc, r.Wall.LowerBound()!.Value }.Distinct().Count() == 1),
         ("set Contains over a list of both", r => new[] { r.Utc.AddDays(-400), r.Wall.LowerBound()!.Value }.Any(v => r.Walls.Contains(v))),
         ("array column Contains a bound", r => r.Utcs.Contains(r.Wall.LowerBound()!.Value)),
-        ("array column Contains an element", r => r.Walls.Values.Any(v => r.Utcs.Contains(v))),
         ("position of a bound in an array column", r => Array.IndexOf(r.Utcs, r.Wall.LowerBound()!.Value) == 0),
         ("value less a span of bounds", r => r.Utc - (r.Slot.UpperBound()!.Value - r.Slot.LowerBound()!.Value) == r.Utc.AddHours(-1)),
         ("span of bounds == span of both", r => r.Slot.UpperBound()!.Value - r.Slot.LowerBound()!.Value == r.Utc.AddHours(1) - r.Slot.LowerBound()!.Value),
@@ -77,8 +77,6 @@ public sealed class TimestamptzOperandParityTests
         ("list of two plain columns against a bound", r => new[] { r.Utc, r.Ts }.Any(v => v == r.Slot.LowerBound())),
         ("list of value, bound and plain column", r => new[] { r.Utc, r.Slot.UpperBound()!.Value, r.Ts }.Any(v => v == r.Slot.LowerBound())),
         ("JSON property == bound", r => r.Doc.At == r.Wall.LowerBound()),
-        ("pieces of Split", r => r.Slot.Split(TimeSpan.FromMinutes(30)).Count(s => s.LowerBound()!.Value <= r.Utc) == 1),
-        ("ranges of a set", r => r.Shifts.Any(s => s.Contains(r.Utc))),
         ("control: timestamp column", r => r.Walls.Contains(r.Ts) && r.Wall.LowerBound() == r.Ts)
     ];
 

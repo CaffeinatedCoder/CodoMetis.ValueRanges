@@ -239,14 +239,18 @@ internal static class TimestampAtUtc
         /// A bound written into a <c>timestamptz</c> property of a JSON document: <c>to_jsonb</c> of a <c>timestamp</c>
         /// writes no offset, and SQL then reads the property in the session's time zone.
         /// </summary>
+        /// <remarks>
+        /// Npgsql's provider 10 puts the value inside <c>COALESCE(…, 'null'::jsonb)</c> where it writes <c>jsonb_set</c>, not
+        /// <c>jsonb_set_lax</c> (no PostgreSQL version set, or one below 16), so the <c>to_jsonb</c> is looked for inside it.
+        /// </remarks>
         private SqlExpression Document(ColumnExpression column, SqlExpression value)
         {
             if (value is not SqlFunctionExpression { Arguments: { } arguments } function || JsonDocumentCopy.Into(function) is not var (@base, _)) return value;
 
             var written = arguments[2];
             if (JsonDocumentCopy.WrittenTo(column, function) is { } property && Kind(property.GetRelationalTypeMapping()) == true
-             && written is SqlFunctionExpression { Name: "to_jsonb", Arguments: [var scalar] } json && kinds.Of(scalar) == false && FromLibrary(scalar))
-                written = json.Update(json.Instance, [AtUtc(scalar, property.GetRelationalTypeMapping(), sql)]);
+             && JsonDocumentCopy.WithoutJsonNull(written) is SqlFunctionExpression { Name: "to_jsonb", Arguments: [var scalar] } json && kinds.Of(scalar) == false && FromLibrary(scalar))
+                written = (SqlExpression)ReplacingExpressionVisitor.Replace(json, json.Update(json.Instance, [AtUtc(scalar, property.GetRelationalTypeMapping(), sql)]), written);
 
             return function.Update(function.Instance, [Document(column, @base), arguments[1], written, .. arguments.Skip(3)]);
         }
