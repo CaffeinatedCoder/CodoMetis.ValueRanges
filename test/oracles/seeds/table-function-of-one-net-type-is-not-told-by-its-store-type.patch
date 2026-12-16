@@ -1,0 +1,17 @@
+Seed: of two mapped functions over text and varchar neither counts as the one PostgreSQL runs, so a comparison with a column only the other one collates is refused where 10.7.0 answered
+Oracles: RenumberedOverloadTests
+Fails: OfTwoOverloadsOfOneNetType_TheOneOfTheArgumentsStoreTypeCounts: case_of(text), Plain
+History: never shipped here; #1069
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TableColumns.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TableColumns.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TableColumns.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TableColumns.cs
+@@ -101,7 +101,7 @@
+                                 .ToList();
+             var taking   = named.Where(mapped => mapped.DbFunctions.Any(method => Takes(method, function.Arguments))).ToList();
+             var exact    = taking.Where(mapped => mapped.Parameters.Zip(function.Arguments).All(pair => pair.First.StoreType == pair.Second.TypeMapping?.StoreType)).ToList();
+-            return exact.Count > 0 ? exact : taking.Count > 0 ? taking : named;
++            return taking.Count > 0 ? taking : named;
+         }
+ 
+         private static bool Takes(IDbFunction method, IReadOnlyList<Expression> arguments)

@@ -1,0 +1,17 @@
+Seed: a mapped function whose argument EF Core simplified keeps no mapping where every column of the statement has one, so its stored NaN is taken for computed and the query fails
+Oracles: RenumberedOverloadTests
+Fails: AFunctionWhoseArgumentChanged_IsStillTheMappedOne
+History: never shipped here; #1069
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TableColumns.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TableColumns.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TableColumns.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TableColumns.cs
+@@ -47,7 +47,7 @@
+ 
+         public override Expression? Visit(Expression? node)
+         {
+-            Found |= node is ColumnExpression { Column: null } || node is not null && HasNoMapping(node);
++            Found |= node is ColumnExpression { Column: null };
+             return Found ? node : base.Visit(node);
+         }
+     }
