@@ -60,7 +60,7 @@ public sealed class ValueRangesQueryExpressionInterceptor : IQueryExpressionInte
                     RangeComparerRewriter.Instance.Visit(
                         RangeSetConversionRewriter.Instance.Visit(
                             RangeSetContainsRewriter.Instance.Visit(
-                                RangeSetOperatorRewriter.Instance.Visit(SpanFromRewriter.Instance.Visit(queryExpression)))))))),
+                                RangeSetOperatorRewriter.Instance.Visit(SpanFromRewriter.Instance.Visit(queryExpression))))))), eventData.Context),
             DefaultCollectionMode(eventData.Context));
 
     private static ParameterTranslationMode DefaultCollectionMode(DbContext? context)

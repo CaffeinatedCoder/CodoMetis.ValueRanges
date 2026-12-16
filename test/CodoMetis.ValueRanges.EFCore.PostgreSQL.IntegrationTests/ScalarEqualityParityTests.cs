@@ -61,6 +61,37 @@ public sealed class ScalarEqualityParityTests
     public Task ValueSetScalars_EqualWhatTheyEqualInMemory()
         => Run(nameof(SweepSet), [.. FuzzTypes.Sets.Select(t => new[] { t.Set, t.Element })], 1000);
 
+    /// <summary>A grouping key that reads no value of this library, in a query that does: EF Core's own, as it would be without it.</summary>
+    [TestMethod]
+    public async Task GroupingKeysOfTheModel_AnswerAsInMemoryBesideARangeQuestion()
+    {
+        ContainerLifecycle.RequireDatabase();
+
+        await using var db = new ScalarContext(s_connectionString);
+        db.AddRange(
+            new PlainRow { Id = 1, Range = DecimalRange.Parse("[1,2)", null), Number = 1, Place = new Place { Shelf = 1, Box = 2 } },
+            new PlainRow { Id = 2, Range = DecimalRange.Parse("[1,3)", null), Number = 0, Place = new Place { Shelf = 2, Box = 2 } },
+            new PlainRow { Id = 3, Range = DecimalRange.Parse("(,3)", null), Number = 1, Place = new Place { Shelf = 1, Box = 2 } },
+            new PlainRow { Id = 4, Range = DecimalRange.Empty, Number = 1, Place = new Place { Shelf = 4, Box = 2 } });
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var rows  = db.Set<PlainRow>().AsNoTracking().Where(r => r.Range.UpperBound() != null);
+        var local = (await db.Set<PlainRow>().AsNoTracking().ToListAsync()).Where(r => r.Range.UpperBound() != null).AsQueryable();
+
+        static string Text<TKey>(IEnumerable<IGrouping<TKey, int>> groups)
+            => string.Join(' ', groups.Select(g => $"{g.Key}:{string.Join(',', g.Order())}").Order(StringComparer.Ordinal));
+
+        Assert.AreEqual(Text(local.GroupBy(r => r.Place, r => r.Id)), Text(await rows.GroupBy(r => r.Place, r => r.Id).ToListAsync()), "a complex property");
+        Assert.AreEqual(
+            Text(local.Select(r => new { r.Id, r.Place, Low = r.Range.LowerBound() }).GroupBy(r => r.Place, r => r.Id)),
+            Text(await rows.Select(r => new { r.Id, r.Place, Low = r.Range.LowerBound() }).GroupBy(r => r.Place, r => r.Id).ToListAsync()), "a complex property projected beside a bound");
+        Assert.AreEqual(Text(local.GroupBy(r => (int?)(r.Number + 1), r => r.Id)), Text(await rows.GroupBy(r => (int?)(r.Number + 1), r => r.Id).ToListAsync()), "a computed key");
+        CollectionAssert.AreEquivalent(
+            local.GroupBy(r => (int?)(r.Number + 1), (k, g) => new { k, Is = k.Equals(1), Count = g.Count() }).ToList(),
+            await rows.GroupBy(r => (int?)(r.Number + 1), (k, g) => new { k, Is = k.Equals(1), Count = g.Count() }).ToListAsync(), "a computed key in a result selector");
+    }
+
     private static async Task Run(string sweep, IReadOnlyList<Type[]> types, int atLeast)
     {
         ContainerLifecycle.RequireDatabase();
@@ -314,7 +345,31 @@ public sealed class ScalarEqualityParityTests
             await Groups($"{name} as a grouping key after Distinct", rows => rows.Select(grouped).Distinct().GroupBy(d => d.Key), k => k, d => d.Id, _ => 0, read);
             await Groups($"{name} in a composite grouping key after Distinct", rows => rows.Select(grouped).Distinct().GroupBy(d => new { d.Number, d.Key }), k => k.Key, d => d.Id, r => r.Number, read);
             await Groups($"{name} as a grouping key after a join", rows => rows.Join(rows, a => a.Id, b => b.Id, (a, b) => b).Select(grouped).GroupBy(d => d.Key), k => k, d => d.Id, _ => 0, read);
+            await Groups($"{name} as a grouping key after Take", rows => rows.OrderBy(r => r.Id).Select(grouped).Take(1000).GroupBy(d => d.Key), k => k, d => d.Id, _ => 0, read);
+            await Groups($"{name} as a grouping key through EF.Property", rows => rows.Select(grouped).Distinct().GroupBy(d => EF.Property<TKey?>(d, "Key")), k => k, d => d.Id, _ => 0, read);
+            await Groups($"{name} as a boxed grouping key", rows => rows.GroupBy(Of((_, x, _) => (object?)x)), k => (TKey?)k, r => r.Id, _ => 0, read);
+            await Groups($"{name} boxed in a composite grouping key", rows => rows.GroupBy(Of((r, x, _) => new { r.Number, Key = (object?)x })), k => (TKey?)k.Key, r => r.Id, r => r.Number, read);
+            await Groups($"{name} boxed before Distinct", rows => rows.Select(Of((r, x, _) => new { r.Id, Key = (object?)x })).Distinct().GroupBy(d => d.Key), k => (TKey?)k, d => d.Id, _ => 0, read);
             await Groups($"{name} as a grouping key and element", rows => rows.GroupBy(nullableKey, grouped), k => k, d => d.Id, _ => 0, read);
+
+            // With a result selector the key is compared inside the statement.
+            var first = Rows.Select(read).First(v => v is not null)!.Value;
+            var id    = Expression.Lambda<Func<TRow, int>>(Expression.Property(key.Parameters[0], nameof(IScalarRow.Id)), key.Parameters);
+            List<Pair> Selected(Func<TRow, int> beside, Func<TKey?, int, int> answer)
+                => [.. Rows.GroupBy(r => (Key: read(r), beside(r))).Select(g => new Pair(g.Min(r => r.Id), answer(g.Key.Key, g.Count())))];
+            var equal = Selected(_ => 0, (k, count) => k is { } v && v.Equals(first) ? count : -1);
+            await Judge($"{name} GroupBy(x, (k, g) => k.Equals(@captured))",
+                        rows => rows.GroupBy(nullableKey, (k, g) => new Pair(g.Min(r => r.Id), k.Equals(first) ? g.Count() : -1)), equal);
+            await Judge($"{name} GroupBy(x, (k, g) => object.Equals(k, @captured))",
+                        rows => rows.GroupBy(nullableKey, (k, g) => new Pair(g.Min(r => r.Id), Equals(k, first) ? g.Count() : -1)), equal);
+            await Judge($"{name} GroupBy(x, element, (k, g) => k.Equals(@captured))",
+                        rows => rows.GroupBy(nullableKey, id, (k, g) => new Pair(g.Min(), k.Equals(first) ? g.Count() : -1)), equal);
+            await Judge($"{name} GroupBy(composite, (k, g) => k.Key.Equals(@captured))",
+                        rows => rows.GroupBy(withOther, (k, g) => new Pair(g.Min(r => r.Id), k.Key.Equals(first) ? g.Count() : -1)),
+                        Selected(r => r.Number, (k, count) => k is { } v && v.Equals(first) ? count : -1));
+            await Judge($"{name} GroupBy(x, (k, g) => rows.Count(r => k.Equals(column)))",
+                        rows => rows.GroupBy(nullableKey, (k, g) => new Pair(g.Min(r => r.Id), rows.Select(other).Count(y => k.Equals(y)))),
+                        Selected(_ => 0, (k, _) => Rows.Count(r => k is { } v && v.Equals(compare(r)))));
 
             await Judge($"{name} rows.Select(column).Contains(x.Value)",
                         rows => rows.Where(Of((_, x, _) => rows.Select(other).Contains(x!.Value))).Select(r => new Pair(r.Id, null)),
@@ -418,6 +473,24 @@ public sealed class ScalarEqualityParityTests
         public int Number { get; set; }
     }
 
+    private sealed class PlainRow
+    {
+        public int Id { get; set; }
+
+        public required DecimalRange Range { get; set; }
+
+        public int Number { get; set; }
+
+        public Place? Place { get; set; }
+    }
+
+    private record struct Place
+    {
+        public int Shelf { get; set; }
+
+        public int Box { get; set; }
+    }
+
     private sealed class ScalarContext(string connectionString) : DbContext
     {
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
@@ -432,6 +505,10 @@ public sealed class ScalarEqualityParityTests
 
             foreach (var (set, element, _) in FuzzTypes.Sets)
                 Map(typeof(SetScalarRow<,>).MakeGenericType(set, element), FuzzTypes.Name(set), set.IsGenericType ? null : element);
+
+            var plain = modelBuilder.Entity<PlainRow>();
+            plain.ToTable("scalar_plain").Property(r => r.Id).ValueGeneratedNever();
+            plain.ComplexProperty(r => r.Place);
 
             modelBuilder.HasPostgresRange("timerange", "time");
             modelBuilder.HasPostgresRange("float8range", "double precision");
