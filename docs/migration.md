@@ -1893,7 +1893,7 @@ These converters still work, with the same SQL:
   `DateOnly` stored as a `DateTime` at midnight in a `date` or `timestamp without time zone` column. The
   plugin writes and reads a few sample values through the converter to find out. A date kept as text or
   in a `timestamp without time zone` column works with a `DateSet` only. A `DateRange` fails with `42883`
-  there, as in 10.7.0.
+  there.
 
 Some queries that could answer rightly throw now:
 
