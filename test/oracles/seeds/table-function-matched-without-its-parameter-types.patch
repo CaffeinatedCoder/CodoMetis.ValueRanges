@@ -1,0 +1,16 @@
+Seed: a renumbered mapped function is taken for an overload with other parameter types, so a column of its own is judged by the other one's collation
+Oracles: RenumberedOverloadTests
+Fails: AFunctionsOverload_IsTheOneTheQueryCalls: shelf(integer), Plain
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TableColumns.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TableColumns.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TableColumns.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TableColumns.cs
+@@ -98,7 +98,7 @@
+                                 .Where(mapped => mapped.Name == function.Name && mapped.Schema == function.Schema && mapped.IsBuiltIn == function.IsBuiltIn
+                                               && mapped.Parameters.Count() == function.Arguments.Count && mapped.EntityTypeMappings.Any())
+                                 .ToList();
+-            var taking   = named.Where(mapped => mapped.DbFunctions.Any(method => Takes(method, function.Arguments))).ToList();
++            var taking   = named;
+             return taking.Count > 0 ? taking : named;
+         }
+ 

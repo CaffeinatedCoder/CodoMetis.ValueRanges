@@ -870,6 +870,12 @@
     "against": "the same query over the same rows in memory (the rows it finds, or a listed refusal), for 27 forms of a query (Take, Skip, Distinct, set operations, navigations, joins, FromSql, a join EF Core prunes) × 24 filters × SELECT, ExecuteUpdate and ExecuteDelete, and for ExecuteUpdate setters between two rows with the table written, the table read or neither renumbered, in a session outside UTC; and for a view, a mapped function and a TPC hierarchy, the SELECT of the same filter"
   },
   {
+    "class": "RenumberedOverloadTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "the same filter over the same rows in memory, or a listed refusal, for a mapped function that has overloads by parameter type, number of parameters or schema, whose entities are collated on different columns, in an ExecuteDelete that renumbers it; for overloads of one .NET type; and for an owned type in its own table, a split entity joined to itself and a function read twice"
+  },
+  {
     "class": "SqlGuardGridTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
     "kind": "differential",
