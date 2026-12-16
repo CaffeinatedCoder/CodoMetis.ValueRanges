@@ -79,6 +79,12 @@ public sealed class TimestamptzOperandParityTests
         ("JSON property == bound", r => r.Doc.At == r.Wall.LowerBound()),
         ("pieces of Split", r => r.Slot.Split(TimeSpan.FromMinutes(30)).Count(s => s.LowerBound()!.Value <= r.Utc) == 1),
         ("ranges of a set", r => r.Shifts.Any(s => s.Contains(r.Utc))),
+        // GREATEST and LEAST of two plain columns beside a bound: the column without a zone is read in UTC too (#1055).
+        ("least of two plain columns <= bound", r => new[] { r.Utc, r.Ts }.Min() <= r.Wall.LowerBound()),
+        ("greatest of two plain columns == bound", r => new[] { r.Utc, r.Ts }.Max() == r.Wall.LowerBound()),
+        ("greatest of value and bound == value", r => new[] { r.Utc, r.Wall.LowerBound()!.Value }.Max() == r.Utc),
+        ("coalesce of bound and value == value", r => (r.Open.LowerBound() ?? r.Utc) == r.Utc),
+        ("bounds all in an array column", r => new[] { r.Wall.LowerBound()!.Value }.All(x => r.Utcs.Contains(x))),
         ("control: timestamp column", r => r.Walls.Contains(r.Ts) && r.Wall.LowerBound() == r.Ts)
     ];
 
@@ -167,6 +173,70 @@ public sealed class TimestamptzOperandParityTests
             await context.Rows.Where(r => context.Rows.Where(x => x.Id < 4).Select(x => x.Wall.LowerBound()!.Value).Contains(r.Utc)).ExecuteDeleteAsync();
             var left = string.Join(",", (await context.Rows.Select(r => r.Id).ToListAsync()).Order());
             if (left != "4,5,6") differences.Add($"[{zone}] ExecuteDelete left [{left}], memory [4,5,6]");
+            await transaction.RollbackAsync();
+        }
+
+        Assert.IsEmpty(differences, string.Join(Environment.NewLine, differences));
+    }
+
+    /// <summary>
+    /// Values a query returns that bring a bound and a <c>timestamptz</c> value together, as memory has them by ticks. PostgreSQL
+    /// makes such a pair a <c>timestamptz</c>, so 10.7.0 returned it with <see cref="DateTimeKind.Utc"/>, and it can be saved
+    /// back into a <c>timestamptz</c> column, which refuses an unspecified <see cref="DateTimeKind"/> (#1055).
+    /// </summary>
+    private static IEnumerable<(string Name, Func<IQueryable<ClockRow>, IQueryable<DateTime>> Values)> Projections() =>
+    [
+        ("bound ?? value", q => q.OrderBy(r => r.Id).Select(r => r.Open.LowerBound() ?? r.Utc)),
+        ("condition, bound first", q => q.OrderBy(r => r.Id).Select(r => r.Id > 1 ? r.Wall.LowerBound()!.Value : r.Utc)),
+        ("condition, value first", q => q.OrderBy(r => r.Id).Select(r => r.Id > 1 ? r.Utc : r.Wall.LowerBound()!.Value)),
+        ("greatest of value and bound", q => q.OrderBy(r => r.Id).Select(r => new[] { r.Wall.LowerBound()!.Value, r.Utc }.Max())),
+        ("Concat, bound first", q => q.Select(r => r.Wall.LowerBound()!.Value).Concat(q.Select(r => r.Utc)).OrderBy(v => v)),
+        ("Union, bound first", q => q.Select(r => r.Wall.LowerBound()!.Value).Union(q.Select(r => r.Utc)).OrderBy(v => v)),
+        ("Except, bound first", q => q.Select(r => r.Wall.LowerBound()!.Value).Except(q.Where(r => r.Id < 3).Select(r => r.Utc)).OrderBy(v => v)),
+        ("Max of a condition", q => q.Where(r => r.Id < 6).GroupBy(r => r.Id % 2).OrderBy(g => g.Key).Select(g => g.Max(r => r.Id > 1 ? r.Wall.LowerBound()!.Value : r.Utc))),
+        ("GroupBy key", q => q.GroupBy(r => r.Id > 1 ? r.Wall.LowerBound()!.Value : r.Utc).Select(g => g.Key).OrderBy(v => v))
+    ];
+
+    [TestMethod]
+    public async Task AValueOfBothKinds_IsReturnedAsATimestamptz_InEverySession()
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await CompositionDatabase.Create("timestamptz_projections");
+        await using (var seed = new ClockContext(connectionString))
+        {
+            await seed.Database.EnsureCreatedAsync();
+            seed.Rows.AddRange(Rows());
+            await seed.SaveChangesAsync();
+        }
+
+        var differences = new List<string>();
+        foreach (var zone in Zones)
+        {
+            await using var context = new ClockContext(In(connectionString, zone));
+            var rows = await context.Rows.AsNoTracking().ToListAsync();
+            foreach (var (name, values) in Projections())
+            {
+                var expected = string.Join(",", values(rows.AsQueryable()).Select(v => v.Ticks));
+                List<DateTime> returned;
+                try { returned = await values(context.Rows).ToListAsync(); }
+                catch (Exception error)
+                {
+                    differences.Add($"[{zone}] {name}: {error.GetBaseException().GetType().Name} {error.GetBaseException().Message.Split('\n')[0]}");
+                    continue;
+                }
+
+                if (string.Join(",", returned.Select(v => v.Ticks)) != expected)
+                    differences.Add($"[{zone}] {name}: memory [{string.Join(", ", values(rows.AsQueryable()).Select(v => v.ToString("O")))}], the query [{string.Join(", ", returned.Select(v => v.ToString("O")))}]");
+                if (returned.Any(v => v.Kind != DateTimeKind.Utc))
+                    differences.Add($"[{zone}] {name}: returned Kind {string.Join(", ", returned.Select(v => v.Kind).Distinct())}, where PostgreSQL returns a timestamptz");
+            }
+
+            // What comes back is saved into a timestamptz column as it is.
+            await using var transaction = await context.Database.BeginTransactionAsync();
+            var row = await context.Rows.SingleAsync(r => r.Id == 1);
+            row.Moved = await context.Rows.Where(r => r.Id == 1).Select(r => r.Open.LowerBound() ?? r.Utc).SingleAsync();
+            try { await context.SaveChangesAsync(); }
+            catch (Exception error) { differences.Add($"[{zone}] saving the value back: {error.GetBaseException().GetType().Name} {error.GetBaseException().Message.Split('\n')[0]}"); }
             await transaction.RollbackAsync();
         }
 
