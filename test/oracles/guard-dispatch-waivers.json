@@ -58,16 +58,9 @@
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs",
     "member": "ValueSetSqlGuard.Walker.JsonSetter",
-    "arm": "default: foreach (var child in ChildCollector.Of(value)) if (child is SqlExpression sql) JsonSetter(column, sql, path, segments); break;",
+    "arm": "default: foreach (var child in ChildCollector.Of(value)) if (child is SqlExpression sql) JsonSetter(column, sql, path, segments, literal); break;",
     "verdict": "descends",
     "reason": "Walks every child of a setter's value for a to_jsonb of a set, range or range set."
-  },
-  {
-    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs",
-    "member": "ValueSetSqlGuard.Walker.JsonSetter",
-    "arm": "no else: if (CopiedAsStored(serialized) is { } copied && (IsSet(copied) || RangeTypeRegistry.TryGetByClrType(copied.Type, out _, out _)) && MayBeNull(copied, []) && TargetIsNullable(column, named ?? segments) is not true)",
-    "verdict": "descends",
-    "reason": "The refusal of a copied document property, bare or behind the last-day test (#939), that may be null into a required one; otherwise the walk goes on into the serialized value."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs",
