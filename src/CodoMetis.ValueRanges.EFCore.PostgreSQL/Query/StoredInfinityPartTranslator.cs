@@ -134,7 +134,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
 
         var read = _part.ForTheProvider(instance);
         return new StoredInfinityPart.Reading(
-            instance, origin == Origin.Library ? read : instance, read,
+            instance, read, read,
             extremes.Infinity ? _part.StandIn(instance, isMax: true) : null, extremes.Infinity ? _part.StandIn(instance, isMax: false) : null,
             new StoredInfinityPart.Arms(origin == Origin.Library, Constant: true, extremes.Infinity ? extremes.Max.Value : null, extremes.Infinity ? extremes.Min.Value : null, Steps: 0, StoredInfinityPart.Underlying(instance.Type), Temporal: true), []);
     }
