@@ -4,14 +4,14 @@ Fails: every grouping key whose rows include one without a value: the bounds, Cl
 History: Length, Clamp, the discrete upper bounds and DateRange's lower bound threw through 10.7.0; the other bounds would have from 11.0.0 on
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FinalGroupingKey.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FinalGroupingKey.cs
-index 2faf3534..54bb5c31 100644
+index f0955ca6..3c3b9f3c 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FinalGroupingKey.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FinalGroupingKey.cs
-@@ -98,6 +98,6 @@ internal sealed class FinalGroupingKeyTranslator(ISqlExpressionFactory sqlExpres
-         var key = sqlExpressionFactory.ApplyDefaultTypeMapping(arguments[0]);
+@@ -216,6 +216,6 @@ internal sealed class FinalGroupingKeyTranslator(ISqlExpressionFactory sqlExpres
          return key is ColumnExpression { Column: not null } or JsonScalarExpression
+             || !key.Type.IsValueType || Nullable.GetUnderlyingType(key.Type) is not null
                     ? key
--                   : new SqlUnaryExpression(ExpressionType.Convert, key, method.ReturnType, key.TypeMapping);
-+                   : new SqlUnaryExpression(ExpressionType.Convert, key, Nullable.GetUnderlyingType(method.ReturnType)!, key.TypeMapping);
+-                   : new SqlUnaryExpression(ExpressionType.Convert, key, typeof(Nullable<>).MakeGenericType(key.Type), key.TypeMapping);
++                   : new SqlUnaryExpression(ExpressionType.Convert, key, key.Type, key.TypeMapping);
      }
  }

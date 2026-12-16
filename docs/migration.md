@@ -2458,9 +2458,11 @@ It affected both bounds of `DecimalRange`, `Float64Range`, `Float32Range`, `Time
 `Int64Range`, `LocalDateRange` and `YearMonthRange`. `==` was right, so a query that uses it
 does not change.
 
-Check a final `Select` that calls `ToString()` on one of these bounds without `.Value`, too. 10.x read
-the bound and wrote the text in .NET, in the current culture. Now PostgreSQL writes it, as it does for a
-plain column and for `.Value.ToString()`:
+Check a final `Select` that calls `ToString()` without `.Value` on a bound of a `DecimalRange`,
+`Float64Range`, `Float32Range`, `DateTimeRange` or `DateTimeOffsetRange`, or on the lower bound of an
+`Int32Range` or `Int64Range`, too. The same goes for those bounds of its range set. 10.x read the bound
+and wrote the text in .NET, in the current culture. Now PostgreSQL writes it, as it does for a plain
+column and for `.Value.ToString()`:
 
 | `Select(r => r.X.LowerBound().ToString())` | 10.x | Now |
 |---|---|---|
@@ -2469,7 +2471,7 @@ plain column and for `.Value.ToString()`:
 | `new DateTime(2026, 1, 1, 9, 30, 0)` | `01/01/2026 09:30:00` | `2026-01-01 09:30:00` |
 
 The two dates are shown as the invariant culture writes them. To keep the .NET text, select the bound
-and call `ToString` on the loaded value.
+and call `ToString` on the loaded value. .NET still writes the text of the other types' bounds.
 
 ### Check date parts of bounds at the date extremes in queries
 
