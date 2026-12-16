@@ -354,7 +354,13 @@ public sealed class VerdictScriptTests
         }
 
         using var process = Process.Start(start)!;
-        if (stdin is not null) { process.StandardInput.Write(stdin); process.StandardInput.Close(); }
+        // The hook is off by default and then exits without reading its input, so the pipe can be closed before this writes
+        // (#1004). What the process did is in its exit code and output either way.
+        if (stdin is not null)
+        {
+            try { process.StandardInput.Write(stdin); process.StandardInput.Close(); }
+            catch (IOException) { }
+        }
         var output = process.StandardOutput.ReadToEndAsync();
         var error = process.StandardError.ReadToEndAsync();
         if (!process.WaitForExit(120_000)) { process.Kill(true); Assert.Fail($"{file} did not finish in two minutes"); }
