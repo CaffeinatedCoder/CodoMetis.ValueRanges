@@ -40,6 +40,9 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// among them, from becoming a cast in SQL — see <see cref="RangeSetConversionRewriter"/>.
 /// </para>
 /// <para>
+/// A ninth lets a <c>GroupBy</c> that ends the query group rows whose key has no answer — see <see cref="FinalGroupingKey"/>.
+/// </para>
+/// <para>
 /// The value set refusals — a server-computed <c>Union</c> consumed by an order- or
 /// multiplicity-sensitive operation, and <c>ExecuteUpdate</c> writing a value set into a JSON
 /// column — are not made here but on the translated SQL, by <see cref="ValueSetSqlGuard"/>: at the
@@ -51,13 +54,13 @@ public sealed class ValueRangesQueryExpressionInterceptor : IQueryExpressionInte
 {
     /// <inheritdoc />
     public Expression QueryCompilationStarting(Expression queryExpression, QueryExpressionEventData eventData)
-        => CollectionParameterExpander.Expand(
+        => CollectionParameterExpander.Expand(FinalGroupingKey.Rewrite(
             RangeVariantConstantRetyper.Instance.Visit(
                 NullOperandCompareToRewriter.Instance.Visit(
                     RangeComparerRewriter.Instance.Visit(
                         RangeSetConversionRewriter.Instance.Visit(
                             RangeSetContainsRewriter.Instance.Visit(
-                                RangeSetOperatorRewriter.Instance.Visit(SpanFromRewriter.Instance.Visit(queryExpression))))))),
+                                RangeSetOperatorRewriter.Instance.Visit(SpanFromRewriter.Instance.Visit(queryExpression)))))))),
             DefaultCollectionMode(eventData.Context));
 
     private static ParameterTranslationMode DefaultCollectionMode(DbContext? context)

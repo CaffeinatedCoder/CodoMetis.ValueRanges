@@ -615,6 +615,22 @@
     ]
   },
   {
+    "id": "E32-bound-groups-missing-under-null",
+    "source": "docs/efcore.md#read-bounds-merge-ranges-and-aggregate",
+    "quote": "puts the rows without the bound in a group",
+    "claim": "A GroupBy that ends the query on a bound, Clamp, Length or Count of any discovered range or range set type, as the key or in a composite one, gives the groups memory gives, the rows without the value in one under null (#1032).",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.LowerBound",
+      "RangeExtensions.UpperBound",
+      "*RangeSet.LowerBound",
+      "*RangeSet.UpperBound"
+    ],
+    "heldBy": [
+      "ScalarEqualityParityTests"
+    ]
+  },
+  {
     "id": "E32-bound-is-a-join-key",
     "source": "docs/efcore.md#read-bounds-merge-ranges-and-aggregate",
     "quote": "where a row without that bound joins nothing",

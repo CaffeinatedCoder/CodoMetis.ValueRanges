@@ -483,6 +483,26 @@ public sealed class QueryTranslationTests
     // -------------------------------------------------------------------------
 
     [TestMethod]
+    public void FinalGroupBy_OnABound_ReadsTheBoundItself()
+    {
+        // The key is declared as nullable to be read (#1032): the SQL says nothing of it.
+        var sql = Sql(db => db.Bookings.GroupBy(b => b.Period.UpperBound(), b => b.Id));
+
+        StringAssert.Contains(sql, " END AS \"Key\"");
+        Assert.DoesNotContain("END::", sql);
+        Assert.DoesNotContain("CAST(CASE", sql);
+    }
+
+    [TestMethod]
+    public void FinalGroupBy_OnAPlainColumn_IsLeftAsItIs()
+    {
+        var sql = Sql(db => db.Bookings.GroupBy(b => (int?)b.Id, b => b.Period));
+
+        Assert.DoesNotContain("\"Key\"", sql);
+        StringAssert.Contains(sql, "ORDER BY b.\"Id\"");
+    }
+
+    [TestMethod]
     public void RangeAgg_TranslatesToRangeAggAggregate()
     {
         var sql = Sql(db => db.Bookings

@@ -13,7 +13,7 @@ namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
 /// <summary>
 /// Every scalar the package reads from a range, a range set or a value set, wherever EF Core compares it as an object: as a
 /// key of <c>Join</c>, <c>GroupJoin</c>, <c>LeftJoin</c> and <c>RightJoin</c>, as a member of a composite key, in every form
-/// of <c>Equals</c>, and as the item of a <c>Contains</c> (#1032).
+/// of <c>Equals</c>, and as the item of a <c>Contains</c>; and as the key of a <c>GroupBy</c> that ends the query (#1032).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -25,7 +25,8 @@ namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
 /// The bounds, <c>Clamp</c> and <c>Length</c> of every discovered range type and the bounds and <c>Count</c> of its range set
 /// meet a column of their own type, with rows that match and rows that do not. A value without an answer, the bound of an
 /// empty range, equals nothing. Memory is the rule <c>value is { } v &amp;&amp; v.Equals(column)</c> over the rows as loaded:
-/// <c>.Value</c> throws there for a row without one.
+/// <c>.Value</c> throws there for a row without one. In a <c>GroupBy</c> those rows are a group, which EF Core cannot read
+/// unless the key is declared as nullable.
 /// </para>
 /// </remarks>
 [TestClass]
@@ -303,6 +304,18 @@ public sealed class ScalarEqualityParityTests
                 await Where($"{name} @nullables.Contains(x)", Of((_, x, _) => nullables.Contains(x)), Is);
             }
 
+            // A GroupBy that ends the query, where the rows without an answer are a group of their own.
+            var grouped   = Of((r, x, _) => new { r.Id, r.Number, Key = x });
+            var withOther = Of((r, x, _) => new { r.Number, Key = x });
+            await Groups($"{name} as a grouping key", rows => rows.GroupBy(nullableKey), k => k, r => r.Id, _ => 0, read);
+            await Groups($"{name} as a grouping key, tagged", rows => rows.GroupBy(nullableKey).TagWith("grouped").AsNoTracking(), k => k, r => r.Id, _ => 0, read);
+            await Groups($"{name} in a composite grouping key", rows => rows.GroupBy(withOther), k => k.Key, r => r.Id, r => r.Number, read);
+            await Groups($"{name} in an initialized grouping key", rows => rows.GroupBy(Of((r, x, _) => new Keyed<TKey> { Number = r.Number, Key = x })), k => k.Key, r => r.Id, r => r.Number, read);
+            await Groups($"{name} as a grouping key after Distinct", rows => rows.Select(grouped).Distinct().GroupBy(d => d.Key), k => k, d => d.Id, _ => 0, read);
+            await Groups($"{name} in a composite grouping key after Distinct", rows => rows.Select(grouped).Distinct().GroupBy(d => new { d.Number, d.Key }), k => k.Key, d => d.Id, r => r.Number, read);
+            await Groups($"{name} as a grouping key after a join", rows => rows.Join(rows, a => a.Id, b => b.Id, (a, b) => b).Select(grouped).GroupBy(d => d.Key), k => k, d => d.Id, _ => 0, read);
+            await Groups($"{name} as a grouping key and element", rows => rows.GroupBy(nullableKey, grouped), k => k, d => d.Id, _ => 0, read);
+
             await Judge($"{name} rows.Select(column).Contains(x.Value)",
                         rows => rows.Where(Of((_, x, _) => rows.Select(other).Contains(x!.Value))).Select(r => new Pair(r.Id, null)),
                         [.. Rows.Where(a => Rows.Any(b => Same(a, b))).Select(a => new Pair(a.Id, null))]);
@@ -327,8 +340,44 @@ public sealed class ScalarEqualityParityTests
             }
         }
 
+        /// <summary>The groups of a final <c>GroupBy</c>, each under the key its rows have in memory.</summary>
+        private async Task Groups<TGroupKey, TElement, TKey>(
+            string name, Func<IQueryable<TRow>, IQueryable<IGrouping<TGroupKey, TElement>>> query,
+            Func<TGroupKey, TKey?> keyOf, Func<TElement, int> idOf, Func<TRow, int> beside, Func<TRow, TKey?> read)
+            where TKey : struct, IEquatable<TKey>
+        {
+            _asked++;
+            try
+            {
+                var memory = Rows.GroupBy(r => (read(r), beside(r))).Select(g => g.Select(r => r.Id)).ToList();
+                Assert.IsGreaterThan(1, memory.Count, $"{Subject} {name}: more than one group");
+
+                await using var db = new ScalarContext(s_connectionString);
+                var groups   = await query(db.Set<TRow>().AsNoTracking()).ToListAsync();
+                var expected = Members(memory);
+                var actual   = Members(groups.Select(g => g.Select(idOf)));
+                if (expected != actual) _failures.Add($"{Subject} {name}: memory={expected}, database={actual}");
+                else if (groups.FirstOrDefault(g => !Equals(keyOf(g.Key), read(Rows.Single(r => r.Id == idOf(g.First()))))) is { } wrong)
+                    _failures.Add($"{Subject} {name}: the key of the group of row {idOf(wrong.First())} is {keyOf(wrong.Key)}");
+            }
+            catch (Exception exception)
+            {
+                _failures.Add($"{Subject} {name} threw {exception.GetType().Name}: {exception.Message.ReplaceLineEndings(" ")}");
+            }
+
+            static string Members(IEnumerable<IEnumerable<int>> groups)
+                => string.Join(' ', groups.Select(g => string.Join(',', g.Order())).Order(StringComparer.Ordinal));
+        }
+
         private static string Text(IEnumerable<Pair> pairs)
             => "[" + string.Join(' ', pairs.OrderBy(p => p.A).ThenBy(p => p.B).Select(p => $"{p.A?.ToString() ?? "-"}:{p.B?.ToString() ?? "-"}")) + "]";
+    }
+
+    private sealed class Keyed<TKey> where TKey : struct
+    {
+        public int Number { get; set; }
+
+        public TKey? Key { get; set; }
     }
 
     private sealed class Replace(ParameterExpression parameter, Expression with) : ExpressionVisitor
