@@ -211,6 +211,13 @@ internal static class DatePartCarrierGrid
                 catch (Exception exception) { outcome.NotWritten.Add($"{typeof(T).Name} row {id}: {(exception.InnerException ?? exception).Message.Split('\n')[0]}"); }
             }
 
+            // A range with no bound to read.
+            await using (var write = Open())
+            {
+                write.Add(new CarrierRow<T, TRange, TRangeSet, TSet> { Id = 41, Range = (TRange)typeof(TRange).GetProperty("Empty", BindingFlags.Public | BindingFlags.Static)!.GetValue(null)!, Seats = Int32Range.CreateFinite(1, 5), Day = (T)type.Mid });
+                await write.SaveChangesAsync();
+            }
+
             List<CarrierRow<T, TRange, TRangeSet, TSet>> shared;
             await using (var read = Open()) shared = await Rows(read).Where(r => r.Id > 10 && r.Id < 30).OrderBy(r => r.Id).ToListAsync();
             foreach (var row in shared) row.Other = rows.FirstOrDefault(r => r.Id == row.OtherId);
@@ -219,6 +226,9 @@ internal static class DatePartCarrierGrid
             {
                 await (Task)typeof(Grid<T, TRange, TRangeSet, TSet>).GetMethod(nameof(Shared), BindingFlags.NonPublic | BindingFlags.Instance)!
                             .MakeGenericMethod(part.Body.ReturnType).Invoke(this, [part, shared])!;
+                if (part.Body.ReturnType.IsValueType)
+                    await (Task)typeof(Grid<T, TRange, TRangeSet, TSet>).GetMethod(nameof(FinalGroups), BindingFlags.NonPublic | BindingFlags.Instance)!
+                                .MakeGenericMethod(part.Body.ReturnType).Invoke(this, [part, shared])!;
             }
 
             foreach (var part in InMemory())
@@ -254,6 +264,55 @@ internal static class DatePartCarrierGrid
                 }
             }
         }
+
+        /// <summary>
+        /// A <c>GroupBy</c> that ends the query, by a part of a bound: over rows that share bounds, the extremes among them, and
+        /// with a row that has none, whose group's key is <see langword="null"/> (#1032).
+        /// </summary>
+        private async Task FinalGroups<TPart>(DatePartExtremeGrid.Part part, List<CarrierRow<T, TRange, TRangeSet, TSet>> rows) where TPart : struct
+        {
+            // Npgsql types these as the value they are read from, on a column too, and EF Core cannot read the group's key.
+            if (part.Name is "InUtc().LocalDateTime" or "ToDateTimeUtc()" || typeof(T) == typeof(DateTimeOffset) && typeof(TPart) == typeof(DateTime)) return;
+
+            var body = (Expression<Func<T, TPart>>)part.Body;
+            foreach (var (name, bound) in new[] { ("LowerBound()", Bound(DatePartExtremeGrid.LowerBoundOfRange)), ("UpperBound()", Upper) })
+            {
+                var values = rows.Select(r => (r.Id, Value: bound.Compile()(r)!.Value)).ToList();
+                if (values.Any(v => !Reaches(part, v.Value))) continue;
+
+                List<(int Id, TPart? Key)> keys;
+                try { keys = [.. values.Select(v => (v.Id, (TPart?)body.Compile()(v.Value)))]; }
+                catch (Exception exception) when (exception is ArgumentException or OverflowException) { continue; } // a step memory refuses
+
+                static string Text(object? key) => DatePartExtremeGrid.Show(DatePartExtremeGrid.Stored(key));
+                static string Groups(IEnumerable<(string Key, IEnumerable<int> Ids)> groups)
+                    => string.Join("; ", groups.Select(g => $"{g.Key}: {string.Join(",", g.Ids.Order())}").Order(StringComparer.Ordinal));
+
+                var bare = Groups(keys.GroupBy(k => Text(k.Key)).Select(g => (g.Key, g.Select(k => k.Id))));
+                var all  = Groups(keys.Append((Id: 41, Key: (TPart?)null)).GroupBy(k => Text(k.Key)).Select(g => (g.Key, g.Select(k => k.Id))));
+
+                var read     = Over(Over(bound, (Expression<Func<T?, T>>)(u => u!.Value)), body);
+                var nullable = Over(read, (Expression<Func<TPart, TPart?>>)(k => k));
+                var label    = $"{typeof(TRange).Name}.{name}";
+                string? Differs(string memory, string database) => memory == database ? null : $"memory [{memory}], database [{database}]";
+
+                if (!await Check($"{label} | final group by the part | {part.Name}", async db => Differs(
+                        bare, Groups((await Rows(db).Where(r => r.Id > 10 && r.Id < 30).GroupBy(read).ToListAsync()).Select(g => (Text(g.Key), g.Select(r => r.Id)))))))
+                    continue;
+
+                await Check($"{label} | final group by the part as a nullable | {part.Name}", async db => Differs(
+                    all, Groups((await Rows(db).Where(r => r.Id > 10 && r.Id < 30 || r.Id == 41).GroupBy(nullable).ToListAsync()).Select(g => (Text(g.Key), g.Select(r => r.Id))))));
+                await Check($"{label} | final group by new {{ part, … }} | {part.Name}", async db => Differs(
+                    all, Groups((await Rows(db).Where(r => r.Id > 10 && r.Id < 30 || r.Id == 41).GroupBy(Keyed(nullable, (r, k) => new { Part = k, r.Flag })).ToListAsync())
+                                    .Select(g => (Text(g.Key.Part), g.Select(r => r.Id))))));
+            }
+        }
+
+        /// <summary><paramref name="key"/> with its second parameter replaced by <paramref name="part"/>.</summary>
+        private static Expression<Func<CarrierRow<T, TRange, TRangeSet, TSet>, TKey>> Keyed<TPart, TKey>(
+            Expression<Func<CarrierRow<T, TRange, TRangeSet, TSet>, TPart>> part, Expression<Func<CarrierRow<T, TRange, TRangeSet, TSet>, TPart, TKey>> key)
+            => Expression.Lambda<Func<CarrierRow<T, TRange, TRangeSet, TSet>, TKey>>(
+                Replace(key.Body, key.Parameters[1], Replace(part.Body, part.Parameters[0], key.Parameters[0])), key.Parameters[0]);
 
         private static int Same(int n) => n;
 

@@ -383,7 +383,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
 
     /// <summary>
     /// <paramref name="value"/> as Npgsql's part translators expect it: with the provider's mapping, and as its type rather
-    /// than the nullable a bound is (a <c>DateOnly?</c> fails their test for <c>DateOnly</c>). Itself where it is that already.
+    /// than a nullable (a <c>DateOnly?</c> fails their test for <c>DateOnly</c>). Itself where it is that already.
     /// </summary>
     public SqlExpression ForTheProvider(SqlExpression value)
         => ProviderMapping(value, Underlying(value.Type)) is { } provider

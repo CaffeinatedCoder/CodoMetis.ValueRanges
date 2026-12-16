@@ -1,0 +1,18 @@
+Seed: lower() and upper() are declared as the nullable element type again, so EF Core takes a bound and a column for two types and writes their Equals, and every join on a bound, as FALSE (#1032)
+Oracles: TranslatorDispatchSweepTests, ScalarEqualityParityTests
+Fails: TranslatorDispatchSweepTests, LowerBound() and UpperBound() of every range type and range set type, and Clamp; ScalarEqualityParityTests, every join, composite key and Equals over the lower bound of Int32Range, Int64Range, LocalDateRange and YearMonthRange and over both bounds of the continuous types, on the range and on its range set
+History: Equals was silent through 10.7.0; a join threw on EF Core 10 and became a silent ON FALSE on EF Core 11
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs
+index 769c96d3..06579ca9 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs
+@@ -1129,7 +1129,7 @@ internal sealed class ValueRangesMethodCallTranslator(
+             [argument],
+             nullable: true,
+             argumentsPropagateNullability: [false],
+-            definition.ElementClrType,
++            typeof(Nullable<>).MakeGenericType(definition.ElementClrType),
+             ElementMapping(definition));
+ 
+     /// <summary>

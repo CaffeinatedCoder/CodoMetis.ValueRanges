@@ -45,6 +45,9 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// value read out of a range, range set or value set (<see cref="StoredInfinityPartTranslator"/>).
 /// </para>
 /// <para>
+/// A tenth lets a <c>GroupBy</c> that ends the query group rows whose key has no answer — see <see cref="FinalGroupingKey"/>.
+/// </para>
+/// <para>
 /// The value set refusals — a server-computed <c>Union</c> consumed by an order- or
 /// multiplicity-sensitive operation, and <c>ExecuteUpdate</c> writing a value set into a JSON
 /// column — are not made here but on the translated SQL, by <see cref="ValueSetSqlGuard"/>: at the
@@ -56,13 +59,13 @@ public sealed class ValueRangesQueryExpressionInterceptor : IQueryExpressionInte
 {
     /// <inheritdoc />
     public Expression QueryCompilationStarting(Expression queryExpression, QueryExpressionEventData eventData)
-        => CollectionParameterExpander.Expand(
+        => CollectionParameterExpander.Expand(FinalGroupingKey.Rewrite(
             RangeVariantConstantRetyper.Instance.Visit(
                 NullOperandCompareToRewriter.Instance.Visit(
                     RangeComparerRewriter.Instance.Visit(
                         RangeSetConversionRewriter.Instance.Visit(
                             RangeSetContainsRewriter.Instance.Visit(
-                                RangeSetOperatorRewriter.Instance.Visit(SpanFromRewriter.Instance.Visit(Announced(SetElementQueryRewriter.Rewrite(queryExpression), eventData.Context)))))))),
+                                RangeSetOperatorRewriter.Instance.Visit(SpanFromRewriter.Instance.Visit(Announced(SetElementQueryRewriter.Rewrite(queryExpression), eventData.Context)))))))), eventData.Context),
             DefaultCollectionMode(eventData.Context));
 
     private static Expression Announced(Expression query, DbContext? context)

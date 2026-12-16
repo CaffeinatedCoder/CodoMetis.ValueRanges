@@ -1043,6 +1043,9 @@ release already made:
 - **EF Core: a `DateTime` column with a time zone, compared with a `DateTimeSet` or a bound of a
   `DateTimeRange`.** It is converted in UTC, where 10.7.0 used the session's time zone
   ([details](#check-datetime-columns-with-a-time-zone-compared-with-clock-times)).
+- **EF Core: `Equals` on a bound.** `r.Ints.LowerBound()!.Value.Equals(r.Number)` finds the rows that
+  match, where 10.7.0 finds none
+  ([details](#check-equals-on-a-bound-in-queries)).
 - **EF Core: a value from a column whose value converter changes it.** Compared with a range or a set, it
   fails the query, where 10.7.0 compared the stored value
   ([details](#check-value-converters-on-columns-you-compare-with-a-range-or-set)).
@@ -2487,6 +2490,38 @@ it inside. Before, they threw a bare `OverflowException`:
 
 `LiteralFormatException` is a `FormatException`, so a `catch (FormatException)` now catches these
 too. Replace a `catch (OverflowException)` around `Parse` with it.
+
+### Check `Equals` on a bound in queries
+
+Check EF Core queries that call `Equals`, not `==`, on `LowerBound()` or `UpperBound()` of a range or a
+range set. 10.7.0 took the bound and the value beside it for two types, and wrote the comparison as
+`FALSE`:
+
+| Query | Memory | 10.7.0 | Now |
+|---|---|---|---|
+| `Where(r => r.Ints.LowerBound()!.Value.Equals(r.Number))` | matching rows | no rows | matching rows |
+| `Where(r => !object.Equals(r.Ints.LowerBound(), r.Number))` | the other rows | every row | the other rows |
+| `rows.Join(rows, a => a.Ints.LowerBound()!.Value, b => b.Number, …)` | matching pairs | throws `InvalidOperationException` | matching pairs |
+
+It affected both bounds of `DecimalRange`, `Float64Range`, `Float32Range`, `TimeRange`, `DateTimeRange`,
+`DateTimeOffsetRange`, `LocalDateTimeRange` and `InstantRange`, and the lower bound of `Int32Range`,
+`Int64Range`, `LocalDateRange` and `YearMonthRange`. `==` was right, so a query that uses it
+does not change.
+
+Check a final `Select` that calls `ToString()` without `.Value` on a bound of a `DecimalRange`,
+`Float64Range`, `Float32Range`, `DateTimeRange` or `DateTimeOffsetRange`, or on the lower bound of an
+`Int32Range` or `Int64Range`, too. The same goes for those bounds of its range set. 10.x read the bound
+and wrote the text in .NET, in the current culture. Now PostgreSQL writes it, as it does for a plain
+column and for `.Value.ToString()`:
+
+| `Select(r => r.X.LowerBound().ToString())` | 10.x | Now |
+|---|---|---|
+| `1.5` under `de-DE` | `1,5` | `1.5` |
+| `DateTime.MinValue` | `01/01/0001 00:00:00` | `-infinity` |
+| `new DateTime(2026, 1, 1, 9, 30, 0)` | `01/01/2026 09:30:00` | `2026-01-01 09:30:00` |
+
+The two dates are shown as the invariant culture writes them. To keep the .NET text, select the bound
+and call `ToString` on the loaded value. .NET still writes the text of the other types' bounds.
 
 ### Check date parts of bounds at the date extremes in queries
 
