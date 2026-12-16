@@ -3,7 +3,7 @@ Oracles: FiniteFloatOperandParityTests, LastDateRefusalTests
 Fails: ExecuteUpdate_ThatCopiesADocumentOrPartWithOneElementNotFinite_Fails_NamingItsTypeAndQuotingIt: Doc, the third item: the statement ran; ExecuteUpdate_ThatCopiesADocumentOrPartWithOneRangePastTheLastDay_Fails_NamingItsTypeAndQuotingIt: the same
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
-index c5d42d37..f5f7af9e 100644
+index dcb1d494..51de41b6 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
 @@ -244,7 +244,7 @@ internal static class JsonDocumentCopy

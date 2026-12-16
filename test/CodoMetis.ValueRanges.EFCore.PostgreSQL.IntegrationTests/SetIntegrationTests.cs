@@ -394,8 +394,15 @@ public class SetIntegrationTests
         await using var connection = new NpgsqlConnection(ContainerLifecycle.ConnectionString);
         await connection.OpenAsync();
 
+        // A copy of the mapped table that only this connection sees. Other tests update "Reservations" while this one runs,
+        // and PostgreSQL does not use an index built over such updates (pg_index.indcheckxmin) until every transaction
+        // that was writing when it was built has ended, so the plan depended on the tests running beside it (#998).
         await using (var create = new NpgsqlCommand(
-                         "CREATE INDEX IF NOT EXISTS ix_reservations_tags_gin ON \"Reservations\" USING GIN (\"Tags\")",
+                         """
+                         CREATE TEMP TABLE reservations_gin (LIKE "Reservations");
+                         INSERT INTO reservations_gin SELECT * FROM "Reservations" WHERE "Id" = 8030;
+                         CREATE INDEX ix_reservations_tags_gin ON reservations_gin USING GIN ("Tags");
+                         """,
                          connection))
         {
             await create.ExecuteNonQueryAsync();
@@ -410,7 +417,7 @@ public class SetIntegrationTests
 
         var plan = new System.Text.StringBuilder();
         await using (var explain = new NpgsqlCommand(
-                         "EXPLAIN SELECT \"Id\" FROM \"Reservations\" WHERE \"Tags\" @> ARRAY['x']::text[]",
+                         "EXPLAIN SELECT \"Id\" FROM reservations_gin WHERE \"Tags\" @> ARRAY['x']::text[]",
                          connection))
         await using (var reader = await explain.ExecuteReaderAsync())
         {

@@ -110,14 +110,38 @@ public sealed class JsonConvertedPropertyTests
                 await Alike("a column", r => r.Doc.Value, r => r.Column, r => r.Doc.Plain, r => r.PlainColumn, next);
                 await Alike("another property", r => r.Doc.Value, r => r.Doc.Other, r => r.Doc.Plain, r => r.Doc.PlainOther, JsonHeldContext.Values<T>()[0]);
 
+                // Every way a null reaches the setter: refused for the required property, or the row no longer loads, and written
+                // into the nullable one. The row's nullable sources hold NULL by now.
+                JsonHeld<T>? none = null;
+                T? plainNone = null;
+                var noRow = context.Set<JsonHeldRow<T>>().Where(o => o.Id == -1);
+                foreach (var (form, from, plainFrom) in new (string, Expression<Func<JsonHeldRow<T>, JsonHeld<T>?>>, Expression<Func<JsonHeldRow<T>, T?>>)[]
+                         {
+                             ("a null parameter", r => none, r => plainNone),
+                             ("a null constant", r => null, r => null),
+                             ("a nullable property", r => r.Doc.Maybe, r => r.Doc.MaybePlain),
+                             ("a nullable column", r => r.MaybeColumn, r => r.MaybePlainColumn),
+                             ("a null branch", r => r.Id >= 0 ? null : r.Column, r => r.Id >= 0 ? null : r.PlainColumn),
+                             ("a subquery over no row", r => noRow.Select(o => o.Column).FirstOrDefault(), r => noRow.Select(o => o.PlainColumn).FirstOrDefault())
+                         })
+                {
+                    await Alike(form, r => r.Doc.Value, from!, r => r.Doc.Plain, plainFrom!, null!);
+                    await Alike(form + ", into a nullable property", r => r.Doc.Maybe!, from!, r => r.Doc.MaybePlain!, plainFrom!, null!, nullable: true);
+                }
+
                 // One statement per property, so a refusal of one says nothing of the other.
                 async Task Alike(
                     string form, Expression<Func<JsonHeldRow<T>, JsonHeld<T>>> converted, Expression<Func<JsonHeldRow<T>, JsonHeld<T>>> from,
-                    Expression<Func<JsonHeldRow<T>, T>> plain, Expression<Func<JsonHeldRow<T>, T>> plainFrom, T written)
+                    Expression<Func<JsonHeldRow<T>, T>> plain, Expression<Func<JsonHeldRow<T>, T>> plainFrom, T written, bool nullable = false)
                 {
                     var own    = await Run(() => rows.ExecuteUpdateAsync(s => s.SetProperty(plain, plainFrom)));
                     var behind = await Run(() => rows.ExecuteUpdateAsync(s => s.SetProperty(converted, from)));
                     if (own != behind) failures.Add($"{what}, ExecuteUpdate from {form}: {behind}; the library's type: {own}");
+                    else if (own == "ran" && nullable)
+                    {
+                        var doc = (await rows.AsNoTracking().SingleAsync()).Doc;
+                        if (doc.Maybe is not null || doc.MaybePlain is not null) failures.Add($"{what}, set from {form}: loads {doc.Maybe} and {doc.MaybePlain}");
+                    }
                     else if (own == "ran") await Same($"set from {form}", written);
                 }
 
@@ -137,6 +161,12 @@ public sealed class JsonConvertedPropertyTests
                 failures.Add($"{what}: {(error.InnerException ?? error).GetType().Name}: {(error.InnerException ?? error).Message.Split('\n')[0]}");
             }
         }
+
+        // A constant NULL into several rows at once, where PostgreSQL's jsonb_set_lax fails from the second row on (#800).
+        JsonHeld<T>? nothing = null;
+        await using var several = new JsonHeldContext();
+        var outcome = await Run(() => several.Set<JsonHeldRow<T>>().Where(r => r.Id < 900).ExecuteUpdateAsync(s => s.SetProperty(r => r.Doc.Maybe, nothing)));
+        if (outcome != "ran") failures.Add($"{name}: null into a nullable property of several rows: {outcome}");
     }
 
     /// <summary>
@@ -157,8 +187,8 @@ public sealed class JsonConvertedPropertyTests
             $$"""UPDATE "{{JsonHeldContext.Table(typeof(Float64Range))}}" SET "Doc" = "Doc" || jsonb_build_object('Other', '[1,NaN)', 'PlainOther', '[1,NaN)') WHERE "Id" = {0}""", id);
 
         var rows = context.Set<JsonHeldRow<Float64Range>>().Where(r => r.Id == id);
-        Assert.AreEqual(nameof(PostgresException), await Run(() => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Doc.Plain, r => r.Doc.PlainOther))), "the library's type");
-        Assert.AreEqual(nameof(PostgresException), await Run(() => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Doc.Value, r => r.Doc.Other))), "behind a converter");
+        StringAssert.StartsWith(await Run(() => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Doc.Plain, r => r.Doc.PlainOther))), nameof(PostgresException), "the library's type");
+        StringAssert.StartsWith(await Run(() => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Doc.Value, r => r.Doc.Other))), nameof(PostgresException), "behind a converter");
     }
 
     /// <summary>
@@ -179,10 +209,10 @@ public sealed class JsonConvertedPropertyTests
             $$"""UPDATE "{{JsonHeldContext.Table(typeof(YearMonthRange))}}" SET "Column" = '[2026-01-01,infinity)', "PlainColumn" = '[2026-01-01,infinity)', "Doc" = "Doc" || jsonb_build_object('Other', '[2026-01-01,infinity)', 'PlainOther', '[2026-01-01,infinity)') WHERE "Id" = {0}""", id);
 
         var rows = context.Set<JsonHeldRow<YearMonthRange>>().Where(r => r.Id == id);
-        Assert.AreEqual(nameof(PostgresException), await Run(() => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Doc.Plain, r => r.PlainColumn))), "a column, the library's type");
-        Assert.AreEqual(nameof(PostgresException), await Run(() => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Doc.Value, r => r.Column))), "a column, behind a converter");
-        Assert.AreEqual(nameof(PostgresException), await Run(() => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Doc.Plain, r => r.Doc.PlainOther))), "a property, the library's type");
-        Assert.AreEqual(nameof(PostgresException), await Run(() => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Doc.Value, r => r.Doc.Other))), "a property, behind a converter");
+        StringAssert.StartsWith(await Run(() => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Doc.Plain, r => r.PlainColumn))), nameof(PostgresException), "a column, the library's type");
+        StringAssert.StartsWith(await Run(() => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Doc.Value, r => r.Column))), nameof(PostgresException), "a column, behind a converter");
+        StringAssert.StartsWith(await Run(() => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Doc.Plain, r => r.Doc.PlainOther))), nameof(PostgresException), "a property, the library's type");
+        StringAssert.StartsWith(await Run(() => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Doc.Value, r => r.Doc.Other))), nameof(PostgresException), "a property, behind a converter");
     }
 
     private static async Task<string> Run(Func<Task<int>> statement)
@@ -194,7 +224,8 @@ public sealed class JsonConvertedPropertyTests
         }
         catch (Exception error) when (error is InvalidOperationException or PostgresException)
         {
-            return error.GetType().Name;
+            // With the message, but for the names of the properties: the two are refused for the same reason.
+            return $"{error.GetType().Name}: {error.Message.Split('\n')[0].Replace("Doc.MaybePlain", "Doc.Maybe", StringComparison.Ordinal).Replace("Doc.Plain", "Doc.Value", StringComparison.Ordinal)}";
         }
     }
 
@@ -250,6 +281,8 @@ public sealed class JsonHeldRow<T>
     public int Id { get; set; }
     public required JsonHeld<T> Column { get; set; }
     public required T PlainColumn { get; set; }
+    public JsonHeld<T>? MaybeColumn { get; set; }
+    public T? MaybePlainColumn { get; set; }
     public required JsonHeldDocument<T> Doc { get; set; }
 }
 
@@ -328,6 +361,7 @@ public sealed class JsonHeldContext : DbContext
             row.ToTable(Table(typeof(T)));
             row.Property(r => r.Id).ValueGeneratedNever();
             row.Property(r => r.Column).HasConversion(v => v.Inner, v => new JsonHeld<T>(v));
+            row.Property(r => r.MaybeColumn).HasConversion(v => v!.Inner, v => new JsonHeld<T>(v));
             row.ComplexProperty(r => r.Doc, doc =>
             {
                 doc.ToJson();

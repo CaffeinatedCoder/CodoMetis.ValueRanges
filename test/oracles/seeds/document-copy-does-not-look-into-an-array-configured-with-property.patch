@@ -3,7 +3,7 @@ Oracles: UnloadableDateRangeTests, UnloadableDateRangeInfinityDisabledTests
 Fails: EveryDateRange_IsRefusedExactlyWhereItsRowWouldNotLoad: Doc, daterange_array, Property | copied | does not load
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
-index c5d42d37..6b61c163 100644
+index dcb1d494..ad4082fc 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
 @@ -262,7 +262,7 @@ internal static class JsonDocumentCopy

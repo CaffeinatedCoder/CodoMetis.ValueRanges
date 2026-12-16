@@ -291,6 +291,15 @@
     ]
   },
   {
+    "class": "JsonTextThroughALibraryTypeTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "the value set in memory: a type of the consumer's own behind a converter composed through a DateRange, a Float64Range or a StringSet to text, inside a JSON column, set with ExecuteUpdate from a parameter, another property, another document's property and the whole document, which runs and loads equal",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
     "class": "JsonConvertedPropertyTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
     "kind": "differential",
