@@ -31,12 +31,30 @@ internal static class StringSetCollation
 
     public static bool ComparesBytes(string collation) => ByteOrder.Contains(collation);
 
+    /// <summary>
+    /// Whether two different names may be one collation: where their last parts agree, as in <c>ci</c> and
+    /// <c>public.ci</c>, or one is a column type whose <c>COLLATE</c> could not be read. Only a collation with itself is
+    /// no conflict in PostgreSQL.
+    /// </summary>
+    public static bool MayBeOne(string one, string other)
+        => one[(one.LastIndexOf('.') + 1)..] == other[(other.LastIndexOf('.') + 1)..] || OfStoreType(one) is not null || OfStoreType(other) is not null;
+
+    /// <summary>
+    /// Whether a store type is one of PostgreSQL's own text types or an array of one. Any other, a domain over text among
+    /// them, may bring a collation the model does not show.
+    /// </summary>
+    public static bool IsPlainText(string? storeType)
+        => storeType is null
+        || System.Text.RegularExpressions.Regex.IsMatch(
+               storeType, @"^\s*(text|varchar|character varying|character|char|bpchar)\s*(\(\s*\d+\s*\))?\s*(\[\]\s*)*(COLLATE\b.*)?$",
+               System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant | System.Text.RegularExpressions.RegexOptions.Singleline);
+
     /// <summary><see cref="StringSet"/> and <see cref="StringSet{TElement}"/>, the set types over <c>text</c>.</summary>
     public static bool IsStringSet(Type type)
         => type == typeof(StringSet) || type is { IsGenericType: true } && type.GetGenericTypeDefinition() == typeof(StringSet<>);
 
     /// <summary>
-    /// The annotation on a property whose collation may not compare bytes, naming it, for the query guard (#507). The
+    /// The annotation on a property with a collation, naming it, for the query guard (#507). The
     /// read-optimized model a query runs on drops collations, which only migrations need.
     /// </summary>
     public const string ElementAnnotation = "CodoMetis:ValueRanges:Collation";
@@ -307,16 +325,18 @@ internal sealed class StringSetCollationConvention : IModelFinalizingConvention
 
         foreach (var property in type.GetDeclaredProperties())
         {
-            if (property.GetCollation() is not { } collation || StringSetCollation.ComparesBytes(collation))
-                continue;
+            if (property.GetCollation() is not { } collation) continue;
 
             // A value from this column compared with a string set compares under its collation too, and the query
-            // guard has only the read-optimized model, which keeps no collation (#507).
+            // guard has only the read-optimized model, which keeps no collation (#507). A byte-order one is named as
+            // well: beside another collation in a list it leaves the list none, and the default gives way to it (#829).
             if (!StringSetCollation.IsStringSet(property.ClrType))
             {
                 property.Builder.HasAnnotation(StringSetCollation.ElementAnnotation, collation);
                 continue;
             }
+
+            if (StringSetCollation.ComparesBytes(collation)) continue;
 
             throw new InvalidOperationException(
                 $"'{type.DisplayName()}.{property.Name}' is a {property.ClrType.ShortDisplayName()} column with the collation "

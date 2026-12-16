@@ -3,9 +3,10 @@ Oracles: FiniteFloatOperandParityTests
 Fails: AStoredValueFromAnyMappedSource_Answers_AndAListTheQueryBuildsIsTested: a table-valued function
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+index c8788f5d..cbf0e917 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-@@ -181,7 +181,7 @@ internal static class FiniteFloatSql
+@@ -208,7 +208,7 @@ internal static class FiniteFloatSql
                  PgUnnestExpression { Array: var array } unnest
                      => column.Name == unnest.ColumnName && Bare(array) is ColumnExpression arrayColumn && Stored(arrayColumn, seen),
                  // An entity mapped to a table-valued function; a built-in one, such as generate_series, is computed.

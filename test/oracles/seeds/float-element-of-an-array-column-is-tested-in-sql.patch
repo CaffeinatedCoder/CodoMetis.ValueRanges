@@ -3,9 +3,10 @@ Oracles: FiniteFloatOperandParityTests
 Fails: AStoredValueFromAnyMappedSource_Answers_AndAListTheQueryBuildsIsTested: Values.Any(v => Score.Contains(v))
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+index c8788f5d..6bec890f 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-@@ -179,7 +179,7 @@ internal static class FiniteFloatSql
+@@ -206,7 +206,7 @@ internal static class FiniteFloatSql
                  TableExpression or FromSqlExpression => true,
                  // The element of an array column; unnest of a parameter or of an array the query builds is a list.
                  PgUnnestExpression { Array: var array } unnest
