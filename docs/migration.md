@@ -1765,7 +1765,7 @@ The database sees what the column stores. With money kept in cents,
 
 `ExecuteDelete` with such a filter deleted other rows than memory matches. It throws now too.
 
-The message names the column; from `ExecuteUpdate` it is the inner exception's. Load the rows and ask the
+The message names the column; from `ExecuteUpdate` it can be the inner exception's. Load the rows and ask the
 question in memory, or store the column without the converter. If `ExecuteUpdate` wrote ranges or sets
 from such a column, compute them again.
 

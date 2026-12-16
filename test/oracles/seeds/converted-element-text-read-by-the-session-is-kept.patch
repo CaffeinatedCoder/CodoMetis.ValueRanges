@@ -12,5 +12,5 @@ diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.
 -    private static readonly string[] ZonedFormats  = [.. MomentFormats.SelectMany(format => new[] { format + "zzz", format + "zz", format + "'Z'" })];
 +    private static readonly string[] ZonedFormats  = [.. MomentFormats.SelectMany(format => new[] { format + "zzz", format + "zz", format + "'Z'", format })];
  
-     private static DateTimeOffset? Exact(string text, string[] formats, DateTimeStyles styles)
-         => DateTimeOffset.TryParseExact(text, formats, CultureInfo.InvariantCulture, styles | DateTimeStyles.AssumeUniversal, out var read) ? read : null;
+     private static DateTimeOffset? Exact(string text, string[] formats)
+         => DateTimeOffset.TryParseExact(text, formats, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var read) ? read : null;
