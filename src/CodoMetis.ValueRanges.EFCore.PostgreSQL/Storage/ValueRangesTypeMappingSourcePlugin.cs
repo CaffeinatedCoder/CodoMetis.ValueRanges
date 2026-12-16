@@ -1,6 +1,9 @@
 using System.Collections.Frozen;
 using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
 using Microsoft.EntityFrameworkCore.Storage;
+using Npgsql.EntityFrameworkCore.PostgreSQL.Infrastructure.Internal;
+
+#pragma warning disable EF1001 // INpgsqlSingletonOptions: the consumer's MapRange calls are readable nowhere else (see StepsAside).
 
 namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Storage;
 
@@ -21,6 +24,17 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Storage;
 /// </remarks>
 public sealed class ValueRangesTypeMappingSourcePlugin : IRelationalTypeMappingSourcePlugin
 {
+    private readonly INpgsqlSingletonOptions? _npgsqlOptions;
+
+    /// <summary>Creates the plugin without the provider's options: it then never steps aside for a <c>MapRange</c> call.</summary>
+    public ValueRangesTypeMappingSourcePlugin()
+    {
+    }
+
+    /// <summary>Creates the plugin the way EF Core's service provider does, knowing the consumer's <c>MapRange</c> calls.</summary>
+    /// <param name="npgsqlOptions">The provider's singleton options.</param>
+    public ValueRangesTypeMappingSourcePlugin(INpgsqlSingletonOptions npgsqlOptions) => _npgsqlOptions = npgsqlOptions;
+
     // The range and multirange types PostgreSQL ships, which Npgsql maps with NpgsqlRange<T> itself.
     private static readonly FrozenSet<string> ProviderStoreTypes = new[]
     {
@@ -37,7 +51,7 @@ public sealed class ValueRangesTypeMappingSourcePlugin : IRelationalTypeMappingS
         if (clrType is not null)
         {
             if (!RangeTypeRegistry.TryGetByClrType(clrType, out var definition, out var isSet))
-                return storeType is null ? null : FindProviderTypeMapping(clrType, storeType);
+                return FindProviderTypeMapping(clrType, storeType);
 
             var mapping = isSet ? definition.RangeSetTypeMapping : definition.RangeTypeMapping;
 
@@ -54,16 +68,31 @@ public sealed class ValueRangesTypeMappingSourcePlugin : IRelationalTypeMappingS
     }
 
     /// <summary>
-    /// The mapping of the provider's type for a custom range or multirange store type, when
-    /// <paramref name="clrType"/> is that type; <see langword="null"/> for every other pair, and for the
-    /// store types the provider maps itself.
+    /// The mapping of the provider's type for a custom range or multirange, when
+    /// <paramref name="clrType"/> is that type and <paramref name="storeType"/> is its store type or none;
+    /// <see langword="null"/> for every other pair, and for the store types the provider maps itself.
+    /// A snapshot gives no store type for a property in a JSON column, which has no column of its own (#1021).
     /// </summary>
-    private static RelationalTypeMapping? FindProviderTypeMapping(Type clrType, string storeType)
+    private RelationalTypeMapping? FindProviderTypeMapping(Type clrType, string? storeType)
     {
-        if (ProviderStoreTypes.Contains(storeType) || !RangeTypeRegistry.TryGetByStoreType(storeType, out var definition, out var isSet))
+        if (!RangeTypeRegistry.TryGetByProviderClrType(clrType, out var definition, out var isSet))
             return null;
 
         var mapping = isSet ? definition.ProviderRangeSetTypeMapping : definition.ProviderRangeTypeMapping;
-        return mapping?.ClrType == clrType ? mapping : null;
+        if (mapping is null || ProviderStoreTypes.Contains(mapping.StoreType))
+            return null;
+
+        // A range of an element type the consumer mapped with MapRange is Npgsql's, under the store type they chose
+        // (for a property that names none): a plain NpgsqlRange<double> of theirs stays what it was. A multirange is not:
+        // Npgsql cannot map the array of a user-defined range, which is what failed in the snapshot.
+        if (storeType is null && !isSet && StepsAside(definition.ElementClrType))
+            return null;
+
+        return storeType is null || string.Equals(storeType, mapping.StoreType, StringComparison.OrdinalIgnoreCase)
+                   ? mapping
+                   : null;
     }
+
+    private bool StepsAside(Type elementType)
+        => _npgsqlOptions?.UserRangeDefinitions.Any(user => user.SubtypeClrType == elementType) == true;
 }

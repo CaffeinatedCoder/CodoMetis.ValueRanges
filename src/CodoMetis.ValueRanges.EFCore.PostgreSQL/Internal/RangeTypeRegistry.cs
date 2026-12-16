@@ -24,6 +24,7 @@ internal static class RangeTypeRegistry
         FrozenDictionary<Type, (IRangeTypeDefinition Definition, bool IsSet)>   ByClrType,
         FrozenDictionary<string, (IRangeTypeDefinition Definition, bool IsSet)> ByStoreType,
         FrozenDictionary<Type, IRangeTypeDefinition>                    ByElementType,
+        FrozenDictionary<Type, (IRangeTypeDefinition Definition, bool IsSet)>   ByProviderClrType,
         FrozenSet<Type>                                                 AggregateDeclaringTypes
     );
 
@@ -173,11 +174,24 @@ internal static class RangeTypeRegistry
 
         var byElementType = definitions.ToFrozenDictionary(definition => definition.ElementClrType);
 
+        // The provider's own type a snapshot names a column by (NpgsqlRange<T>, its array); a definition
+        // with none is not in it. Two definitions cannot share one: the element type is unique.
+        var byProviderClrType = definitions
+           .SelectMany(definition => new[]
+                                     {
+                                         (Mapping: definition.ProviderRangeTypeMapping,    Definition: definition, IsSet: false),
+                                         (Mapping: definition.ProviderRangeSetTypeMapping, Definition: definition, IsSet: true)
+                                     })
+           .Where(entry => entry.Mapping is not null)
+           .DistinctBy(entry => entry.Mapping!.ClrType)
+           .ToFrozenDictionary(entry => entry.Mapping!.ClrType, entry => (entry.Definition, entry.IsSet));
+
         return new Snapshot(
             definitions,
             byClrType,
             byStoreType,
             byElementType,
+            byProviderClrType,
             aggregateDeclaringTypes.ToFrozenSet());
     }
 
@@ -213,6 +227,26 @@ internal static class RangeTypeRegistry
     )
     {
         if (Current.ByStoreType.TryGetValue(storeType, out var entry))
+        {
+            (definition, isSet) = entry;
+            return true;
+        }
+
+        (definition, isSet) = (null, false);
+        return false;
+    }
+
+    /// <summary>
+    /// Looks up a definition by the provider's own type a migration snapshot records its columns as
+    /// (<c>NpgsqlRange&lt;T&gt;</c>, or its array for the set); <paramref name="isSet"/> tells which matched.
+    /// </summary>
+    public static bool TryGetByProviderClrType(
+        Type                                          clrType,
+        [NotNullWhen(true)] out IRangeTypeDefinition? definition,
+        out                     bool                  isSet
+    )
+    {
+        if (Current.ByProviderClrType.TryGetValue(clrType, out var entry))
         {
             (definition, isSet) = entry;
             return true;
