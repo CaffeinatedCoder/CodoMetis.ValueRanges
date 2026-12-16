@@ -1,0 +1,17 @@
+Seed: the to_jsonb of a bound written into a timestamptz JSON property is looked for only bare, so inside the COALESCE(…, 'null'::jsonb) of Npgsql's provider 10 it is written without an offset and read in the session's time zone, without an error
+Oracles: TimestamptzOperandParityTests
+Fails: ExecuteUpdate_StoresTheUtcClockTime_InEverySession: [America/New_York] the JSON property equals its bound and the column in 0 of 3 rows
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index 5f1b9f78..d0ae5465 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -249,7 +249,7 @@ internal static class TimestampAtUtc
+ 
+             var written = arguments[2];
+             if (JsonDocumentCopy.WrittenTo(column, function) is { } property && Kind(property.GetRelationalTypeMapping()) == true
+-             && JsonDocumentCopy.WithoutJsonNull(written) is SqlFunctionExpression { Name: "to_jsonb", Arguments: [var scalar] } json && kinds.Of(scalar) == false && FromLibrary(scalar))
++             && written is SqlFunctionExpression { Name: "to_jsonb", Arguments: [var scalar] } json && kinds.Of(scalar) == false && FromLibrary(scalar))
+                 written = (SqlExpression)ReplacingExpressionVisitor.Replace(json, json.Update(json.Instance, [AtUtc(scalar, property.GetRelationalTypeMapping(), sql)]), written);
+ 
+             return function.Update(function.Instance, [Document(column, @base), arguments[1], written, .. arguments.Skip(3)]);
