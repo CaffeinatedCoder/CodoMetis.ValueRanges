@@ -1789,7 +1789,9 @@ map it, as it did in 10.7.0. 11.0.0 says why.
 This applies only if you compare a string set with a string whose collation may not compare bytes, set
 with `UseCollation` or `EF.Functions.Collate`. Such a comparison throws, but the check missed the value
 when it came through a list written in the query, a collated array column or a table-valued function
-with one column, and in an `ExecuteDelete` that PostgreSQL runs as `WHERE "Id" IN (SELECT …)`. With
+with one column, and in an `ExecuteDelete` that PostgreSQL runs as `WHERE "Id" IN (SELECT …)`. EF Core
+writes every `ExecuteDelete` over an entity with an owned type in a table of its own
+(`OwnsOne(…).ToTable(…)`) that way, also a plain `Where(…).ExecuteDelete()`. With
 `Members = {A, b}` and `Owner` holding `a` under a case-insensitive collation:
 
 | Query | In memory | Before | Now |
@@ -1799,7 +1801,9 @@ with one column, and in an `ExecuteDelete` that PostgreSQL runs as `WHERE "Id" I
 | `Where(g => g.Members.Contains(g.OwnerNames[0]))`, with `OwnerNames` a collated `text[]` | no match | matched | throws `InvalidOperationException` |
 | `Where(g => db.NameOf(g.Owner).Any(n => g.Members.Contains(n.Name)))`, with `NameOf` a function that returns one column | no match | matched | throws `InvalidOperationException` |
 | `Where(g => g.Members.Contains(g.Owner)).OrderBy(g => g.Id).Take(5).ExecuteDelete()`, or a filter that also reads an optional navigation | deletes nothing | deleted the row | throws `InvalidOperationException` |
+| `Where(g => g.Members.Contains(g.Owner)).ExecuteDelete()`, with an owned type in its own table | deletes nothing | deleted the row | throws `InvalidOperationException` |
 | `projects.Select(p => p.Groups.Where(g => g.Members.Contains(g.Owner)).OrderBy(g => g.Id).FirstOrDefault())` | no group | the group | throws `InvalidOperationException` |
+| `groups.Join(groups, a => a.Id, b => b.Id, (a, b) => b).Where(b => b.Members.Contains(b.Owner))`, with `Group` split over two tables (`SplitToTable`) | no match | matched | throws `InvalidOperationException` |
 
 Any collation that doesn't compare bytes is refused here, also a deterministic one such as
 `UseCollation("en-x-icu")`, although 10.7.0 answered these queries as memory does: this line already
@@ -1812,11 +1816,61 @@ with one runs, as before. The check counts the properties of the entity the func
 function with several columns mapped to an entity with one property ran in 10.7.0 and throws now: map a
 second column, or collate the value `"C"`.
 
+You can map two functions with one name whose parameters have the same .NET type, such as `varchar` and
+`jsonb`, which are both a `string`. In the `ExecuteDelete` above the check then can't always tell which one
+runs, and a string set compared with a column that is collated in one of them throws, also where 10.7.0
+answered as memory does. An overload that takes the type the argument is sent as, `text` for a `string`,
+is known. Collate the value `"C"` here too.
+
 Some queries that threw run now. PostgreSQL compares bytes where a `Concat` puts a case-insensitive
 column beside one under `UseCollation("C")`, so it answers as memory does. A list of two such columns
 ran before and still runs. A `Concat` that adds a column typed with a domain is still refused, since the
 domain may bring a collation of its own. If you use a compiled model, generate it again, so that the
 check knows the `"C"` column.
+
+### Check value converters on columns you compare with a range or set
+
+Check EF Core queries that pass a column with a value converter of your own to a range, a range set or a
+value set, as in `r.Prices.Contains(r.Amount)`, `Clamp`, `Add` or `CreateFinite`.
+
+The database sees what the column stores. With money kept in cents,
+`HasConversion(v => (long)(v * 100m), v => v / 100m)`, an `Amount` of 1.25 is stored as 125. With
+`Price` = `[1,2)`, `Prices` = `{1.25,3}`, `Levels` = `[1,10)` and `Level` = 5, an `int` stored times 10:
+
+| Query | In memory | 10.7.0 | Now |
+|---|---|---|---|
+| `Where(r => r.Prices.Contains(r.Amount))` | matches | no match | throws `InvalidOperationException` |
+| `Where(r => r.Levels.Contains(r.Level))` | matches | no match | throws `InvalidOperationException` |
+| `Where(r => r.Price.Contains(r.Amount))` | matches | failed with `42883` | throws `InvalidOperationException` |
+| `ExecuteUpdate` that sets a range to `Int32Range.CreateFinite(r.Level, 100)` | `[5,100]` | stored `[50,100]` | throws `InvalidOperationException` |
+
+`ExecuteDelete` with such a filter deleted other rows than memory matches. It throws now too.
+
+The message names the column. Load the rows and ask the question in memory, or store the column without
+the converter. If `ExecuteUpdate` wrote ranges or sets
+from such a column, compute them again.
+
+These converters still work, with the same SQL:
+
+- **EF Core's own** between numbers, text and `Guid`, such as `HasConversion<string>()`.
+- **Yours, when PostgreSQL reads the stored value as your converter does.** Examples are
+  `v => v.ToUniversalTime()` on a `DateTimeOffset`, `v => v.Value` on an ID type, and a date as `yyyy-MM-dd`
+  text. A `DateTimeOffset` stored as a UTC `DateTime` works in a `timestamp with time zone` column, and a
+  `DateOnly` stored as a `DateTime` at midnight in a `date` or `timestamp without time zone` column. The
+  plugin writes and reads a few sample values through the converter to find out.
+
+Some queries that could answer rightly throw now:
+
+- **A date as other text, such as `MM/dd/yyyy`, or a `DateTimeOffset` as text without its offset.**
+  PostgreSQL reads it by the session's `DateStyle` or `TimeZone`, so it was right in some sessions only.
+  Write the date as `yyyy-MM-dd`, or use `HasConversion<string>()`.
+- **A `DateOnly` stored as a `DateTime` in a `timestamp with time zone` column, or at another time than
+  midnight.** PostgreSQL reads the first by the session's `TimeZone`, and `Days.Remove(r.Day)` removed
+  nothing for the second. Map the column as `date`.
+- **A converter that trims text, or drops fractions of a second, on read only.** The database compares the
+  text with its spaces, and the time with its fraction. Do the same on write, and update the stored rows.
+- **The length of a text the converter changes, `r.Levels.Contains(r.Code.Length)`.** It was right only
+  where the stored text is as long as the text you read.
 
 ### Check migrations of a custom range in a JSON column
 

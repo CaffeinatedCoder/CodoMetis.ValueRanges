@@ -1,0 +1,16 @@
+Seed: the ToString() of a value held as another text is compared as stored, so a Guid without hyphens is not found
+Oracles: ConvertedElementParityTests
+Fails: AConvertedElement_AnswersAsMemoryDoes_OrIsRefused: Guid as text without hyphens, ToString(): answered 0, where it must be refused
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+@@ -156,7 +156,7 @@
+         var model = Underlying(converter.ModelClrType);
+         var stored = Underlying(converter.ProviderClrType);
+         var asText = readAs == typeof(string) && stored == typeof(string) && model != typeof(string);
+-        if (!asText || IsItsText(converter, model))
++        if (asText || !asText || IsItsText(converter, model))
+         {
+             if (element is null && !(model.IsEnum && IsNumber(stored)) && !Samples.ContainsKey(model)) return;
+             if (Keeps(mapping, converter, element, instant: readAs == typeof(DateTimeOffset) && model == typeof(DateTime) && IsZoned(mapping.StoreType))) return;

@@ -1534,6 +1534,20 @@
     ]
   },
   {
+    "id": "E99-converted-element-keeps-the-value-or-is-refused",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "So when money is kept in cents, `r.Price.Contains(r.Amount)` would compare 125 with `[1,2)`, and the query throws (`InvalidOperationException`) before any SQL is sent.",
+    "claim": "An element operand read from a column with a value converter (range, range set and value set Contains, Add, Remove, Clamp, a factory, a calendar year; computed, coalesced and cast) answers as memory does for EF Core's own value-keeping converters and for one whose written samples PostgreSQL reads, in every session, as the converter reads them (the same type, a wrapper's primitive, or another type such as a UTC DateTime for a DateTimeOffset), under two sessions, and throws naming the column for every other one, also in ExecuteUpdate and ExecuteDelete (#1012, #1050).",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Contains",
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "ConvertedElementParityTests"
+    ]
+  },
+  {
     "id": "E99-execute-delete-over-foreign-nan-deletes-what-the-query-selects",
     "source": "docs/efcore.md#keep-nan-and-infinity-out-of-a-float-column",
     "quote": "`ExecuteDelete` deletes the rows that the same query selects.",

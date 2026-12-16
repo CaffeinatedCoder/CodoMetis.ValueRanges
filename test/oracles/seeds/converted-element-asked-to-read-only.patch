@@ -1,0 +1,16 @@
+Seed: a converter is asked to read samples it never wrote, so one that lower-cases on write and on read is refused
+Oracles: ConvertedElementParityTests
+Fails: AConvertedElement_AnswersAsMemoryDoes_OrIsRefused: string lower-cased on write and on read: InvalidOperationException
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+@@ -208,7 +208,7 @@
+                 continue; // The converter, or the type it makes, does not take this value.
+             }
+ 
+-            if (value is null || written is null) continue;
++            if (value is null || written is null || !wrote) continue;
+             wrote = true;
+             if (Reads(written) is not { } same) unchanged = unchanged && Same(written, value, mapping.StoreType);
+             else if (same) read = true;

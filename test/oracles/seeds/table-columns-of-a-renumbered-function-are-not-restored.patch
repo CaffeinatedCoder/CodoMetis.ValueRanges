@@ -1,18 +1,17 @@
 Seed: a mapped table-valued function whose alias EF Core renumbered, or whose argument it rewrote, keeps no mapping, so its columns are taken for uncollated and for computed, and one that returns several columns for one that returns one
-Oracles: RenumberedAliasParityTests, StringSetCollationIntegrationTests, FiniteFloatOperandParityTests
+Oracles: RenumberedAliasParityTests, StringSetCollationIntegrationTests, FiniteFloatOperandParityTests, RenumberedOverloadTests
 Fails: AViewAFunctionAndAHierarchy_AreGuardedInARenumberedStatementToo: a function's Ci; AValueReadFromATableValuedFunction_IsRejected_WhereTheFunctionPassesItsArgumentsCollationOn: Take: refused; AStoredValueFromAnyMappedSource_Answers_AndAListTheQueryBuildsIsTested: a rewritten argument
 History: never shipped here; #1060
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TableColumns.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TableColumns.cs
-index af742fae..f472412b 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TableColumns.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TableColumns.cs
-@@ -96,7 +96,7 @@ internal static class TableColumns
-                                   .Where(mapped => mapped.Name == function.Name && mapped.Schema == function.Schema && mapped.IsBuiltIn == function.IsBuiltIn
-                                                 && mapped.Parameters.Count() == function.Arguments.Count && mapped.EntityTypeMappings.Any())
-                                   .ToList();
--            return candidates is [var only] ? only : null;
-+            return candidates is [var only, _] ? only : null;
+@@ -101,7 +101,7 @@
+                                 .ToList();
+             var taking   = named.Where(mapped => mapped.DbFunctions.Any(method => Takes(method, function.Arguments))).ToList();
+             var exact    = taking.Where(mapped => mapped.Parameters.Zip(function.Arguments).All(pair => pair.First.StoreType == pair.Second.TypeMapping?.StoreType)).ToList();
+-            return exact.Count > 0 ? exact : taking.Count > 0 ? taking : named;
++            return exact.Count > named.Count ? taking : [];
          }
-     }
- }
+ 
+         private static bool Takes(IDbFunction method, IReadOnlyList<Expression> arguments)
