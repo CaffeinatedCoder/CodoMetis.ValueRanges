@@ -149,13 +149,32 @@ internal static class FiniteFloatSql
         }
     }
 
+    /// <summary>
+    /// <paramref name="element"/> with what it reads visited. EF Core 10.0.0, the floor of this line, throws
+    /// <see cref="IndexOutOfRangeException"/> from its own visit where an index after a property name changes, as in
+    /// <c>r.Doc.Values[…]</c> with a float question in the index (#1048); 10.0.1 fixed it.
+    /// </summary>
+    private static JsonScalarExpression Element(JsonScalarExpression element, ExpressionVisitor visitor)
+    {
+        var json = (SqlExpression)visitor.Visit(element.Json);
+        var path = element.Path.Select(segment => segment.ArrayIndex is { } index ? new PathSegment((SqlExpression)visitor.Visit(index)) : segment).ToList();
+        return json == element.Json && path.SequenceEqual(element.Path)
+                   ? element
+                   : new JsonScalarExpression(json, path, element.Type, element.TypeMapping, element.IsNullable);
+    }
+
     private sealed class ColumnDecider(
         Dictionary<string, List<TableExpressionBase>> tables, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource) : ExpressionVisitor
     {
         protected override Expression VisitExtension(Expression node)
         {
-            if (node is not SqlFunctionExpression { Name: ColumnOperand, Arguments: [var operand] })
+            if (node is JsonScalarExpression element) return Element(element, this);
+
+            if (node is not SqlFunctionExpression { Name: ColumnOperand, Arguments: [var asked] })
                 return base.VisitExtension(node);
+
+            // Another float question may stand inside the operand, as in the index of an array's element (#1018).
+            var operand = (SqlExpression)Visit(asked);
 
             if (Bare(operand) is ColumnExpression column && Stored(column, []))
                 return operand;
@@ -188,8 +207,9 @@ internal static class FiniteFloatSql
                 // The element of an array column; unnest of a parameter or of an array the query builds is a list.
                 PgUnnestExpression { Array: var array } unnest
                     => column.Name == unnest.ColumnName && Bare(array) is ColumnExpression arrayColumn && Stored(arrayColumn, seen),
-                // An entity mapped to a table-valued function; a built-in one, such as generate_series, is computed.
-                TableValuedFunctionExpression { StoreFunction: not null } => true,
+                // An entity mapped to a table-valued function; a built-in one, such as generate_series, is computed. EF
+                // Core drops the mapping where it rewrote an argument, f(COALESCE(r."Plain", 0)).
+                TableValuedFunctionExpression { StoreFunction: not null } or TableValuedFunctionExpression { IsBuiltIn: false } => true,
                 SelectExpression select              => Passes(select, column.Name, seen),
                 SetOperationBase operation           => Arms(operation).All(arm => Passes(arm, column.Name, seen)),
                 _                                    => false
@@ -271,6 +291,7 @@ internal static class FiniteFloatSql
             => node switch
             {
                 SqlUnaryExpression { OperatorType: ExpressionType.Convert } when !FloatType(node.Type) => node,
+                JsonScalarExpression element => Element(element, this),
                 _ when IsFloat(node) => new SqlUnaryExpression(ExpressionType.Convert, (SqlExpression)node, typeof(float), float4),
                 _                    => base.VisitExtension(node)
             };

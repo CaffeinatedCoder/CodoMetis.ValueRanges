@@ -522,8 +522,11 @@ Good to know:
   message names the collation. That covers `Contains`, `Add`, `Remove`, `==` and the subset operators,
   in `ExecuteUpdate` too. To compare such a value as memory does, write
   `g.Members.Contains(EF.Functions.Collate(g.Owner, "C"))`. A collation the column type declares,
-  `HasColumnType("text COLLATE \"ci\"")`, counts as the column's, also for a property inside a JSON
-  column, which PostgreSQL reads under it. A collation that a domain brings is not seen: a column typed
+  `HasColumnType("text COLLATE \"ci\"")`, counts as the column's, also for a property of a collection
+  inside a JSON column, which PostgreSQL reads under it. The collation stays with a value that the
+  query reads from a list, `new[] { g.Owner }.Any(n => g.Members.Contains(n))`, or from a table-valued
+  function mapped to an entity with one property. One mapped to several properties gives each the
+  default collation and runs. A collation that a domain brings is not seen: a column typed
   with a domain such as `CREATE DOMAIN ci_text AS text COLLATE "ci"` is compared under the domain's
   collation, without an error, so write `EF.Functions.Collate(g.Owner, "C")` there yourself. From
   11.0.0 on, a query that compares a string set with a domain-typed column is refused.

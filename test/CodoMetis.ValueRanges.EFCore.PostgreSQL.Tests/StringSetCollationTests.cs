@@ -117,6 +117,184 @@ public sealed class StringSetCollationTests
     }
 
     /// <summary>
+    /// A set operation's column takes the collation PostgreSQL derives from both arms, whichever comes first and whatever
+    /// the first arm's own column is mapped with (#1017): <c>COLLATE "ci"</c> in one arm wins over the <c>"C"</c> of the
+    /// other arm's column. With the mapped column first, its collation was taken for the whole. Two columns with
+    /// different collations and no <c>COLLATE</c> give a <c>Concat</c> none, which compares bytes and runs.
+    /// </summary>
+    [TestMethod]
+    public void AColumnOfASetOperation_TakesTheCollationOfBothArms_InEitherOrder()
+    {
+        using var context = new CollationContext(model =>
+        {
+            model.Entity<Post>().Property(p => p.Owner).UseCollation("case_insensitive");
+            model.Entity<Post>().Property(p => p.Plain).UseCollation("C");
+        });
+
+        var bytes = context.Posts.Select(p => new { p.Id, p.Tags, Name = p.Plain });
+        var explicitly = context.Posts.Select(p => new { p.Id, p.Tags, Name = EF.Functions.Collate(p.Plain, "case_insensitive") });
+        var mapped = context.Posts.Select(p => new { p.Id, p.Tags, Name = p.Owner });
+        var computed = context.Posts.Select(p => new { p.Id, p.Tags, Name = p.Owner + "!" });
+
+        foreach (var (arm, other) in new[] { ("COLLATE", explicitly), ("a mapped column", mapped), ("a concatenation", computed) })
+        foreach (var (first, second, order) in new[] { (bytes, other, "last"), (other, bytes, "first") })
+        foreach (var (op, combined) in new[]
+                 {
+                     ("Union", first.Union(second)), ("Concat", first.Concat(second)), ("Intersect", first.Intersect(second)), ("Except", first.Except(second)),
+                     ("Concat, limited", first.Concat(second).OrderBy(r => r.Id).Take(5)), ("Concat, then Concat with the same", first.Concat(second).Concat(other))
+                 })
+        {
+            var what = $"{op}, {arm} {order}";
+            if (arm != "COLLATE" && (op == "Concat" || op == "Concat, limited"))
+            {
+                StringAssert.Contains(combined.Where(r => r.Tags.Contains(r.Name)).ToQueryString(), "@> ARRAY[", what);
+                StringAssert.Contains(combined.Select(r => r.Tags.Remove(r.Name)).ToQueryString(), "array_remove(", what);
+                continue;
+            }
+
+            var e = Assert.ThrowsExactly<InvalidOperationException>(() => combined.Where(r => r.Tags.Contains(r.Name)).ToQueryString(), what);
+            StringAssert.Contains(e.Message, "with a value under the collation 'case_insensitive'", what);
+            Assert.ThrowsExactly<InvalidOperationException>(() => combined.Select(r => r.Tags.Remove(r.Name)).ToQueryString(), $"{what}, Remove");
+
+            // Collated "C" where it is used, it compares as memory does.
+            StringAssert.Contains(combined.Where(r => r.Tags.Contains(EF.Functions.Collate(r.Name, "C"))).ToQueryString(), "COLLATE \"C\"]", what);
+        }
+
+        // Each step's result is a column: an explicit "C" counts in its own step and not in the next (#1017), and a nested
+        // Concat is written without parentheses, so it is read from the left as well.
+        var c = context.Posts.Select(p => new { p.Id, p.Tags, Name = EF.Functions.Collate(p.Plain, "C") });
+        foreach (var (what, query) in new[]
+                 {
+                     ("COLLATE C, ci, ci, ci", c.Concat(mapped).Concat(mapped).Concat(mapped)), ("ci, COLLATE C, ci, ci", mapped.Concat(c).Concat(mapped).Concat(mapped)),
+                     ("C, (ci, ci)", bytes.Concat(mapped.Concat(mapped)))
+                 })
+            Assert.ThrowsExactly<InvalidOperationException>(() => query.Where(r => r.Tags.Contains(r.Name)).ToQueryString(), what);
+        foreach (var (what, query) in new[]
+                 {
+                     ("COLLATE C, ci", c.Concat(mapped)), ("ci, COLLATE C, ci", mapped.Concat(c).Concat(mapped)), ("(ci, ci) limited, C", mapped.Concat(mapped).OrderBy(r => r.Id).Take(5).Concat(bytes))
+                 })
+            StringAssert.Contains(query.Where(r => r.Tags.Contains(r.Name)).ToQueryString(), "@> ARRAY[", what);
+
+        // Two arms that compare bytes run.
+        StringAssert.Contains(bytes.Concat(bytes).Where(r => r.Tags.Contains(r.Name)).ToQueryString(), "@> ARRAY[");
+    }
+
+    [TestMethod]
+    public void AnElementReadFromAList_TakesItsCollationWithIt()
+    {
+        // A list written in the query is a VALUES source. The guard read the collation of a derived table's columns
+        // only, so the list's values compared under their own collation without a word (#829, ported as #1049).
+        using var context = new CollationContext(model =>
+        {
+            model.Entity<Post>().Property(p => p.Owner).UseCollation("case_insensitive");
+            model.Entity<Post>().Property(p => p.OwnerNames).UseCollation("case_insensitive");
+        });
+
+        foreach (var (what, query) in new (string, Func<IQueryable<Post>>)[]
+                 {
+                     ("a list of one", () => context.Posts.Where(p => new[] { p.Owner }.Any(n => p.Tags.Contains(n)))),
+                     ("a list in a list", () => context.Posts.Where(p => new[] { p.Owner }.Any(n => new[] { n, p.Plain }.Any(m => p.Tags.Contains(m))))),
+                     ("a list of two", () => context.Posts.Where(p => new[] { p.Plain, p.Owner }.Any(n => p.Tags.Contains(n)))),
+                     ("a computed row", () => context.Posts.Where(p => new[] { p.Plain, p.Owner + "x" }.Any(n => p.Tags.Contains(n)))),
+                     ("All", () => context.Posts.Where(p => new[] { p.Owner, "q" }.All(n => !p.Tags.Contains(n)))),
+                     ("Count", () => context.Posts.Where(p => new[] { p.Owner, "q" }.Count(n => p.Tags.Contains(n)) > 0)),
+                     ("Remove", () => context.Posts.Where(p => new[] { p.Owner, "q" }.Any(n => p.Tags.Remove(n).Count == 1))),
+                     // One value picked from the list by a subquery: the comparison is judged before its operands
+                     // are walked, so the list has to be read first.
+                     ("First of an ordered list", () => context.Posts.Where(p => p.Tags.Contains(new[] { p.Owner, "q" }.OrderBy(n => n).First()))),
+                     ("Max of a list", () => context.Posts.Where(p => p.Tags.Contains(new[] { p.Owner, "q" }.Max()!))),
+                     // An element of a collated array column.
+                     ("an element of a collated array", () => context.Posts.Where(p => p.Tags.Contains(p.OwnerNames[0]))),
+                     ("an element of a collated array, computed index", () => context.Posts.Where(p => p.Tags.Contains(p.OwnerNames[p.Id % 2])))
+                 })
+        {
+            var e = Assert.ThrowsExactly<InvalidOperationException>(() => query().ToQueryString(), what);
+            StringAssert.Contains(e.Message, "'case_insensitive'", what);
+        }
+
+        // Sources whose values compare bytes run as before: uncollated columns and constants, an uncollated array
+        // column, the elements of a JSON array, and a collated value given "C" in the list.
+        static string Sql(IQueryable<Post> query) => string.Join(' ', query.ToQueryString().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
+        StringAssert.Contains(Sql(context.Posts.Where(p => new[] { p.Plain, "q" }.Any(n => p.Tags.Contains(n)))),
+                              """FROM (VALUES (p."Plain"), ('q')) AS v("Value") WHERE p."Tags" @> ARRAY[v."Value"]::text[]""");
+        StringAssert.Contains(Sql(context.Posts.Where(p => p.Aliases.Any(n => p.Tags.Contains(n)))),
+                              """FROM unnest(p."Aliases") AS a(value) WHERE p."Tags" @> ARRAY[a.value]::text[]""");
+        StringAssert.Contains(Sql(context.Posts.Where(p => p.Doc.Names.Any(n => p.Tags.Contains(n)))),
+                              """FROM jsonb_array_elements_text(p."Doc" -> 'Names') WITH ORDINALITY AS n(element) WHERE p."Tags" @> ARRAY[n.element]::text[]""");
+        StringAssert.Contains(Sql(context.Posts.Where(p => p.Tags.Contains(new[] { p.Plain, "q" }.OrderBy(n => n).First()))), "FROM (VALUES (p.\"Plain\"), ('q')) AS v(\"Value\")");
+        StringAssert.Contains(Sql(context.Posts.Where(p => p.Tags.Contains(p.Aliases[0]))), "p.\"Tags\" @> ARRAY[p.\"Aliases\"[1]]::text[]");
+        StringAssert.Contains(Sql(context.Posts.Where(p => new[] { EF.Functions.Collate(p.Owner, "C") }.Any(n => p.Tags.Contains(n)))),
+                              """FROM (VALUES (CAST(p."Owner" COLLATE "C" AS text))) AS v("Value")""");
+    }
+
+    /// <summary>
+    /// PostgreSQL passes its arguments' collation on to a table-valued function that returns one column, and gives each
+    /// column of one that returns several its type's own (#854, #829). The model shows what the entity maps, so a function
+    /// mapped to one column is refused and one mapped to several runs, also where EF Core rewrote the argument.
+    /// </summary>
+    [TestMethod]
+    public void AValueReadFromATableValuedFunction_TakesItsArgumentsCollation_IfItMapsOneColumn()
+    {
+        using var context = new CollationContext(model =>
+        {
+            model.Entity<Post>().Property(p => p.Owner).UseCollation("case_insensitive");
+            model.Entity<OwnerName>().HasNoKey().ToTable((string?)null);
+            model.Entity<SingleName>().HasNoKey().ToTable((string?)null);
+            model.HasDbFunction(typeof(CollationContext).GetMethod(nameof(CollationContext.NamesOf))!).HasName("names_of");
+            model.HasDbFunction(typeof(CollationContext).GetMethod(nameof(CollationContext.NameOf))!).HasName("name_of");
+        });
+
+        foreach (var (what, query) in new (string, Func<IQueryable<Post>>)[]
+                 {
+                     ("one column", () => context.Posts.Where(p => context.NameOf(p.Owner).Any(n => p.Tags.Contains(n.Name)))),
+                     ("one column, a computed argument", () => context.Posts.Where(p => context.NameOf(p.Owner + "!").Any(n => p.Tags.Contains(n.Name))))
+                 })
+        {
+            var e = Assert.ThrowsExactly<InvalidOperationException>(() => query().ToQueryString(), what);
+            StringAssert.Contains(e.Message, "'case_insensitive'", what);
+        }
+
+        foreach (var (what, query) in new (string, Func<IQueryable<Post>>)[]
+                 {
+                     ("two columns", () => context.Posts.Where(p => context.NamesOf(p.Owner).Any(n => p.Tags.Contains(n.Name)))),
+                     ("two columns, a subquery as the argument",
+                      () => context.Posts.Where(p => context.NamesOf(context.Posts.OrderBy(o => o.Id).Select(o => o.Owner).First()).Any(n => p.Tags.Contains(n.Name)))),
+                     ("one column, an argument under \"C\"", () => context.Posts.Where(p => context.NameOf(EF.Functions.Collate(p.Owner, "C")).Any(n => p.Tags.Contains(n.Name)))),
+                     ("one column, given \"C\"", () => context.Posts.Where(p => context.NameOf(p.Owner).Any(n => p.Tags.Contains(EF.Functions.Collate(n.Name, "C")))))
+                 })
+            StringAssert.Contains(query().ToQueryString(), "p.\"Tags\" @> ARRAY[n.\"Name\"", what);
+    }
+
+    /// <summary>
+    /// A single property of a JSON column is read with <c>->></c>, as text under no collation, whatever its column type
+    /// declares, so it compares bytes also behind a set operation or a grouping (#924, ported as #1048). Beside another
+    /// value in a list EF Core casts to that type, <c>'a'::text COLLATE "ci"</c>, which does put the collation on it.
+    /// </summary>
+    [TestMethod]
+    public void AJsonPropertyWhoseColumnTypeDeclaresACollation_ComparesBytes_UnlessAListCastsToIt()
+    {
+        using var context = new JsonMembersContext();
+        var typed = context.Posts.Select(p => new { p.Id, p.Tags, Name = p.Doc.Typed });
+
+        foreach (var (what, query) in new[]
+                 {
+                     ("directly", typed), ("Concat", typed.Concat(typed)), ("Union", typed.Union(typed)), ("Distinct", typed.Distinct()),
+                     ("Concat with a plain one", typed.Concat(context.Posts.Select(p => new { p.Id, p.Tags, Name = p.Doc.Plain }))),
+                     ("limited", typed.OrderBy(x => x.Id).Take(5)), ("a grouping key", typed.GroupBy(x => x).Select(g => g.Key))
+                 })
+        {
+            StringAssert.Contains(query.Where(x => x.Tags.Contains(x.Name)).ToQueryString(), "@> ARRAY[", what);
+            StringAssert.Contains(query.Select(x => x.Tags.Remove(x.Name)).ToQueryString(), "array_remove(", what);
+        }
+
+        var cast = context.Posts.Where(p => new[] { "a", p.Doc.Typed }.Any(n => p.Tags.Contains(n)));
+        StringAssert.Contains(Assert.ThrowsExactly<InvalidOperationException>(() => cast.ToQueryString()).Message, "'case_insensitive'");
+        StringAssert.Contains(context.Posts.Where(p => new[] { "a", p.Doc.Typed }.Any(n => n.Length > 1)).ToQueryString(), "'a'::text COLLATE \"case_insensitive\"",
+                              "the cast is the server's reason to compare under it");
+    }
+
+    /// <summary>
     /// A property of a JSON column whose column type declares a collation is read through a column definition list that
     /// declares it, <c>jsonb_to_recordset(…) AS ("Typed" text COLLATE "case_insensitive")</c>, and compares under it:
     /// the guard took the function's arguments' collation, which a document has none of, and the query answered as the
@@ -254,6 +432,8 @@ public sealed class StringSetCollationTests
         public StringSet Tags { get; set; } = StringSet.Empty;
 
         public List<PostMember> Members { get; set; } = [];
+
+        public PostMember Doc { get; set; } = new();
     }
 
     public sealed class PostMember
@@ -276,12 +456,19 @@ public sealed class StringSetCollationTests
                              .ReplaceService<IModelCacheKeyFactory, PerInstanceModelCacheKey>();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
-            => modelBuilder.Entity<MemberPost>().OwnsMany(p => p.Members, members =>
+        {
+            modelBuilder.Entity<MemberPost>().OwnsMany(p => p.Members, members =>
             {
                 members.ToJson();
                 members.Property(m => m.Typed).HasColumnType(typedColumnType);
                 members.Property(m => m.Named).UseCollation("case_insensitive");
             });
+            modelBuilder.Entity<MemberPost>().ComplexProperty(p => p.Doc, doc =>
+            {
+                doc.ToJson();
+                doc.Property(m => m.Typed).HasColumnType(typedColumnType);
+            });
+        }
     }
 
     public sealed class Post
@@ -294,6 +481,10 @@ public sealed class StringSetCollationTests
 
         public string Plain { get; set; } = "";
 
+        public string[] OwnerNames { get; set; } = [];
+
+        public string[] Aliases { get; set; } = [];
+
         public StringSet<TestKey> Keys { get; set; } = StringSet<TestKey>.Empty;
 
         public PostDoc Doc { get; set; } = new();
@@ -302,11 +493,29 @@ public sealed class StringSetCollationTests
     public sealed class PostDoc
     {
         public StringSet Labels { get; set; } = StringSet.Empty;
+
+        public List<string> Names { get; set; } = [];
+    }
+
+    public sealed class OwnerName
+    {
+        public string Name { get; set; } = "";
+
+        public int Position { get; set; }
+    }
+
+    public sealed class SingleName
+    {
+        public string Name { get; set; } = "";
     }
 
     private sealed class CollationContext(Action<ModelBuilder> configure) : DbContext
     {
         public DbSet<Post> Posts => Set<Post>();
+
+        public IQueryable<OwnerName> NamesOf(string owner) => FromExpression(() => NamesOf(owner));
+
+        public IQueryable<SingleName> NameOf(string owner) => FromExpression(() => NameOf(owner));
 
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
             => optionsBuilder.UseNpgsql("Host=localhost;Database=valueranges_tests;Username=postgres", npgsql => npgsql.UseValueRanges())

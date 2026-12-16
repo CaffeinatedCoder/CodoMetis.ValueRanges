@@ -507,10 +507,25 @@
     ]
   },
   {
+    "class": "StringSetCollationDerivationTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "pg_collation_for over a column of every nesting of three Concat inputs, a fixed random choice of Concat and Union trees of up to five inputs, and every list of two or three values: refused exactly where the column folds case, and otherwise the answer of the same query collated \"C\"",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
+    "class": "FiniteFloatNestedOperandTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests",
+    "kind": "claim",
+    "against": "the SQL of a float range or set question whose operand holds another one, over twelve kinds of operand: no placeholder of the SQL guard is left in it, and a stored element is passed as it is"
+  },
+  {
     "class": "StringSetCollationTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests",
     "kind": "exception",
-    "against": "the documented rejections of a collation that may not compare bytes on a string set comparison: on the set column when the model is built, EF.Functions.Collate over the set, and a value compared with the set under its column's collation or EF.Functions.Collate, directly, through a derived table's or a set operation's column, a concatenation or a CASE result, on the runtime model; a byte-order collation, an explicit \"C\" and a CASE that only tests the column translate"
+    "against": "the documented rejections of a collation that may not compare bytes on a string set comparison: on the set column when the model is built, EF.Functions.Collate over the set, and a value compared with the set under its column's collation or EF.Functions.Collate, directly, through a derived table's or a set operation's column, a list's column, an element of a collated array or a column of a function mapped to one, a concatenation or a CASE result, on the runtime model; a single JSON property, a function mapped to several columns, a byte-order collation, an explicit \"C\" and a CASE that only tests the column translate"
   },
   {
     "class": "MessageCultureTests",
