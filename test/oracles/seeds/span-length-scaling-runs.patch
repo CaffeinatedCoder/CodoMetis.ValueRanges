@@ -4,15 +4,14 @@ Fails: every scaling form by a double column or expression, in a projection, a f
 History: #967, found by verifying the refusal inventory (R23)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs
-index 6ad82de8..a43d54c2 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs
-@@ -109,7 +109,7 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
+@@ -115,7 +115,7 @@
                                  FiniteFloatSql.Setters(
                                      LastDateUpdateRefusal.Check(
                                          FloatLengthWidening.Retype(
--                                            FiniteFloatSql.Columns(FloatArithmetic.Rewrite(SpanLength.Check(TimestampAtUtc.Rewrite(Statement.Known(DeleteStatement.Open(inner.Process(queryExpression, parametersDecorator))), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource), Dependencies.TypeMappingSource), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource),
-+                                            FiniteFloatSql.Columns(FloatArithmetic.Rewrite((TimestampAtUtc.Rewrite(Statement.Known(DeleteStatement.Open(inner.Process(queryExpression, parametersDecorator))), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource)), Dependencies.TypeMappingSource), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource),
+-                                            FiniteFloatSql.Columns(FloatArithmetic.Rewrite(SpanLength.Check(TimestampAtUtc.Rewrite(TableColumns.Restore(Statement.Known(DeleteStatement.Open(inner.Process(queryExpression, parametersDecorator))), model), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource), Dependencies.TypeMappingSource), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource),
++                                            FiniteFloatSql.Columns(FloatArithmetic.Rewrite((TimestampAtUtc.Rewrite(TableColumns.Restore(Statement.Known(DeleteStatement.Open(inner.Process(queryExpression, parametersDecorator))), model), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource)), Dependencies.TypeMappingSource), Dependencies.SqlExpressionFactory, Dependencies.TypeMappingSource),
                                              Dependencies.TypeMappingSource),
                                          parametersDecorator),
                                      Dependencies.SqlExpressionFactory,

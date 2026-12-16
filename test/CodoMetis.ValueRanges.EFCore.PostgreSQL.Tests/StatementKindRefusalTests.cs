@@ -22,7 +22,7 @@ public sealed class StatementKindRefusalTests
     {
         using var context = new GuardContext();
         var dependencies = context.GetService<RelationalParameterBasedSqlProcessorDependencies>();
-        var processor = new ValueRangesParameterBasedSqlProcessorFactory(new UnknownRootFactory(dependencies), dependencies)
+        var processor = new ValueRangesParameterBasedSqlProcessorFactory(new UnknownRootFactory(dependencies), dependencies, context.Model)
                         .Create(new RelationalParameterBasedSqlProcessorParameters(useRelationalNulls: false, ParameterTranslationMode.Parameter));
 
         var refusal = Assert.Throws<InvalidOperationException>(
