@@ -87,6 +87,11 @@ public sealed class TimestamptzOperandParityTests
         ("bound a day on < UtcNow", r => r.Wall.LowerBound()!.Value.AddDays(1) < DateTime.UtcNow),
         ("element a day on == value a day on", r => r.Id != 6 && r.Walls.Values.Any(v => v.AddDays(1) == r.Utc.AddDays(1))),
         ("bound a day on == timestamptz(3) a day on", r => r.Wall.LowerBound()!.Value.AddDays(1) == r.Milli.AddDays(1)),
+        // A step of a node of both kinds holds a timestamptz, which its first arm does not say (#1092).
+        ("bound ?? value, a day on == value a day on", r => r.Id != 6 && (r.Open.LowerBound() ?? r.Utc).AddDays(1) == r.Utc.AddDays(1)),
+        ("bound or value, an hour on == value an hour on", r => (r.Id < 0 ? r.Wall.LowerBound()!.Value : r.Utc).AddHours(1) == r.Utc.AddHours(1)),
+        ("greatest of bound and value, a day on == value a day on", r => r.Id != 6 && new[] { r.Wall.LowerBound()!.Value, r.Utc }.Max().AddDays(1) == r.Utc.AddDays(1)),
+        ("date of bound ?? value == date of value", r => (r.Open.LowerBound() ?? r.Utc).Date == r.Utc.Date),
         ("pieces of Split", r => r.Slot.Split(TimeSpan.FromMinutes(30)).Count(s => s.LowerBound()!.Value <= r.Utc) == 1),
         ("ranges of a set", r => r.Shifts.Any(s => s.Contains(r.Utc))),
         // GREATEST and LEAST of two plain columns beside a bound: the column without a zone is read in UTC too (#1055).
@@ -312,6 +317,16 @@ public sealed class TimestamptzOperandParityTests
                 if (row.Moved != old.Wall.LowerBound()) differences.Add($"[{zone}] row {row.Id}: Moved holds {row.Moved:O}, the bound is {old.Wall.LowerBound():O}");
                 if (row.Milli != old.Wall.LowerBound()) differences.Add($"[{zone}] row {row.Id}: Milli holds {row.Milli:O}, the bound is {old.Wall.LowerBound():O}");
             }
+
+            // A step of a node of both kinds, written and matched (#1092).
+            await using var stepped = await context.Database.BeginTransactionAsync();
+            await context.Rows.Where(r => r.Id < 4).ExecuteUpdateAsync(s => s.SetProperty(r => r.Moved, r => (r.Open.LowerBound() ?? r.Utc).AddHours(1)));
+            var moved = await context.Rows.AsNoTracking().Where(r => r.Id < 4).OrderBy(r => r.Id).Select(r => r.Moved).ToListAsync();
+            var wanted = before.Where(r => r.Id < 4).Select(r => r.Open.LowerBound() ?? r.Utc).Select(v => v.AddHours(1)).ToList();
+            if (!moved.SequenceEqual(wanted)) differences.Add($"[{zone}] Moved = (Open.Lower ?? Utc).AddHours(1) holds {string.Join(" ", moved.Select(v => v.ToString("O")))}, memory {string.Join(" ", wanted.Select(v => v.ToString("O")))}");
+            var deleted = await context.Rows.Where(r => r.Id != 6 && (r.Open.LowerBound() ?? r.Utc).AddDays(1) == r.Utc.AddDays(1)).ExecuteDeleteAsync();
+            if (deleted != 5) differences.Add($"[{zone}] ExecuteDelete of (Open.Lower ?? Utc).AddDays(1) == Utc.AddDays(1) removed {deleted} rows, memory 5");
+            await stepped.RollbackAsync();
         }
 
         Assert.IsEmpty(differences, string.Join(Environment.NewLine, differences));

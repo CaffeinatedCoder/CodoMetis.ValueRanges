@@ -33,7 +33,8 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// <para>
 /// Not under Npgsql's <c>Npgsql.EnableLegacyTimestampBehavior</c> switch (#1086): there Npgsql reads a <c>timestamptz</c> as
 /// the process's local clock time, so memory compares local times, which PostgreSQL's own conversion in the session's time
-/// zone matches where the two zones are one. Nothing is converted then, and no step is moved to UTC (<see cref="StepInUtc"/>).
+/// zone matches where the two zones are one. Nothing is converted then, and no step of a <see cref="DateTime"/> is moved to
+/// UTC (<see cref="StepInUtc"/>); a <see cref="DateTimeOffset"/> is an instant in either mode, and its step still is.
 /// </para>
 /// </remarks>
 internal static class TimestampAtUtc
@@ -49,9 +50,10 @@ internal static class TimestampAtUtc
     {
         // The first step of the processor, so every later one meets the part a query means and no placeholder (#1011).
         statement = TemporalOrigin.Resolve(statement, sql, typeMappingSource);
+        // A step from a bound is made in UTC before anything below compares it. Under the legacy switch a DateTime is read
+        // as the process's clock, so only a DateTimeOffset's step is (#1092).
+        statement = StepInUtc.Rewrite(statement, sql, typeMappingSource, dateTimes: !Legacy);
         if (Legacy) return statement;
-        // A step from a bound is made in UTC before anything below compares it.
-        statement = StepInUtc.Rewrite(statement, sql, typeMappingSource);
         return FromLibrary(statement) ? new Rewriter(Kinds.In(statement), sql, typeMappingSource).Visit(statement) : statement;
     }
 
@@ -76,8 +78,11 @@ internal static class TimestampAtUtc
 
     /// <summary>
     /// What kind of timestamp an expression of a statement is. Its mapping does not say: the difference of two timestamps
-    /// is an interval, and Npgsql gives it the mapping and the CLR type of its left side, which every sum, list and derived
-    /// column built over it then declares too. So a span is followed from where it is made to where it is used.
+    /// is an interval, and Npgsql gave it the mapping and the CLR type of its left side, which every sum, list and derived
+    /// column built over it then declared too. So a span is followed from where it is made to where it is used. EF Core 11
+    /// and 10 type the difference of two bounds as an interval already, so that rule decides no answer today and no seed
+    /// holds it: it stays as a guard against a provider that types it by its left side again. A node of both kinds and a
+    /// step of one are read as what they hold, which <see cref="StepInUtc"/> asks before the rewrite (#1092).
     /// </summary>
     internal sealed class Kinds : ExpressionVisitor
     {
@@ -119,6 +124,10 @@ internal static class TimestampAtUtc
                 _ when Arms(value) is { } arms                                                   => declared || arms.Any(arm => Of(arm) == true),
                 SqlFunctionExpression { Name: "max" or "min", Arguments: [var argument] }        => Of(argument) ?? declared,
                 ScalarSubqueryExpression { Subquery.Projection: [var only] }                     => Of(only.Expression) ?? declared,
+                // A step holds what it steps from: a step of a node of both kinds is declared as its first arm (#1092).
+                SqlBinaryExpression { OperatorType: ExpressionType.Add or ExpressionType.Subtract, Left: var from, Right: var by } when Of(by) is null
+                                                                                                 => Of(from) ?? declared,
+                SqlFunctionExpression { Name: "date_trunc", Arguments: [_, var truncated, ..] }  => Of(truncated) ?? declared,
                 _                                                                                => declared
             };
         }
@@ -241,6 +250,10 @@ internal static class TimestampAtUtc
             {
                 ("COALESCE" or "GREATEST" or "LEAST", _) when kinds.Mixes(function)
                                                                         => ((SqlFunctionExpression)function.Update(function.Instance, [.. arguments.Select(Zoned)])).ApplyTypeMapping(KindMapping(true)),
+                // Npgsql truncates a timestamptz in UTC, with a third argument; a value of both kinds was declared as its first arm (#1092).
+                ("date_trunc", [var unit, var truncated]) when kinds.Of(truncated) == true && Kind(function.TypeMapping) == false
+                                                                        => (SqlFunctionExpression)sql.Function("date_trunc", [unit, truncated, sql.Constant("UTC", typeMappingSource.FindMapping(typeof(string))!)],
+                                                                               nullable: true, argumentsPropagateNullability: [false, true, false], function.Type, KindMapping(true)),
                 ("array_position" or "array_append" or "array_remove", [var array, var item, ..])
                                                                         => function.Update(function.Instance, [array, Element(array, item), .. arguments.Skip(2)]),
                 ("array_prepend", [var item, var array])                => function.Update(function.Instance, [Element(array, item), array]),
@@ -414,7 +427,7 @@ internal static class TimestampAtUtc
         public override Expression? Visit(Expression? node)
         {
             if (Found) return node;
-            if (node is SqlExpression { TypeMapping: { } mapping } && Kind(mapping) is not null && ConvertedElement.IsOwn(mapping)) Found = true;
+            if (node is SqlExpression { TypeMapping: { } mapping } value && Kind(mapping) is not null && (ConvertedElement.IsOwn(mapping) || StoredInfinityPart.WasOwn(value))) Found = true;
             return Found ? node : base.Visit(node);
         }
     }

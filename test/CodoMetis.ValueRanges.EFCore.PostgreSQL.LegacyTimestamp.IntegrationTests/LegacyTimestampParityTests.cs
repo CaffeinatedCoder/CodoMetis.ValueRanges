@@ -30,6 +30,8 @@ public sealed class LegacyTimestampParityTests
         ("bound ?? value", r => (r.Open.LowerBound() ?? r.Created) == r.Wall.LowerBound()),
         ("condition of bound and value", r => (r.Id > 3 ? r.Wall.LowerBound()!.Value : r.Created) == r.Created),
         ("a day after the bound == a day after the value", r => r.Wall.LowerBound()!.Value.AddDays(1) == r.Created.AddDays(1)),
+        // A DateTimeOffset is an instant in either mode: its step is made in UTC, as memory steps it (#1092).
+        ("offset bound a day on == the instant a day later", r => r.Span.LowerBound()!.Value.AddDays(1) == r.Later),
         ("control: timestamp column", r => r.Walls.Contains(r.Clock) && r.Wall.LowerBound() == r.Clock)
     ];
 
@@ -172,8 +174,10 @@ public sealed class LegacyTimestampParityTests
         LegacyRow Row(int id, DateTime created, DateTime bound) => new()
         {
             Id = id, Created = DateTime.SpecifyKind(created, DateTimeKind.Local), Moved = DateTime.SpecifyKind(created, DateTimeKind.Local), Clock = bound,
-            Wall = DateTimeRange.CreateFinite(bound, bound.AddHours(1), true, false), Walls = DateTimeSet.From([bound, bound.AddMinutes(30)])
+            Wall = DateTimeRange.CreateFinite(bound, bound.AddHours(1), true, false), Walls = DateTimeSet.From([bound, bound.AddMinutes(30)]),
+            Span = DateTimeOffsetRange.CreateFinite(Instant(created), Instant(created).AddHours(1), true, false), Later = Instant(created).AddHours(24)
         };
+        DateTimeOffset Instant(DateTime clock) => new(DateTime.SpecifyKind(clock, DateTimeKind.Unspecified), TimeSpan.Zero);
 
         var winter = new DateTime(2026, 1, 15, 12, 0, 0);
         var summer = new DateTime(2026, 7, 15, 12, 0, 0);
@@ -205,6 +209,10 @@ public sealed class LegacyTimestampParityTests
         public DateTimeRange Wall { get; set; } = DateTimeRange.Empty;
         public DateTimeRange Open { get; set; } = DateTimeRange.Infinite;
         public DateTimeSet Walls { get; set; } = DateTimeSet.Empty;
+        public DateTimeOffsetRange Span { get; set; } = DateTimeOffsetRange.Empty;
+
+        /// <summary>The instant 24 hours after <see cref="Span"/>'s lower bound.</summary>
+        public DateTimeOffset Later { get; set; }
     }
 
     private sealed class LegacyContext(string connectionString) : DbContext

@@ -4,14 +4,14 @@ Fails: in a Berlin session LowerBound()!.Value.AddDays(1) of a range from 2026-0
 History: #1013, on the session's clock through 10.7.0
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index e68193b4..3870eac8 100644
+index 6f824186..312c523c 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-@@ -51,7 +51,6 @@ internal static class TimestampAtUtc
+@@ -52,7 +52,6 @@ internal static class TimestampAtUtc
          statement = TemporalOrigin.Resolve(statement, sql, typeMappingSource);
+         // A step from a bound is made in UTC before anything below compares it. Under the legacy switch a DateTime is read
+         // as the process's clock, so only a DateTimeOffset's step is (#1092).
+-        statement = StepInUtc.Rewrite(statement, sql, typeMappingSource, dateTimes: !Legacy);
          if (Legacy) return statement;
-         // A step from a bound is made in UTC before anything below compares it.
--        statement = StepInUtc.Rewrite(statement, sql, typeMappingSource);
          return FromLibrary(statement) ? new Rewriter(Kinds.In(statement), sql, typeMappingSource).Visit(statement) : statement;
      }
- 

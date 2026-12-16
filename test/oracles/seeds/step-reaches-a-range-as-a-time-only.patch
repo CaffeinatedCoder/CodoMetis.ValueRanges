@@ -4,11 +4,11 @@ Fails: in a Berlin session r.Hours.Contains(r.Dto.AddDays(1).Hour) and r.Dto.Add
 History: #1013, found by the review of PR #1043
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
-index 0f34a63a..3470a114 100644
+index 82c73ece..3b4e921b 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
-@@ -153,7 +153,7 @@ internal static class StepInUtc
-     private static bool IsOwn(SqlExpression value) => value.TypeMapping is { } mapping && ConvertedElement.IsOwn(mapping);
+@@ -157,7 +157,7 @@ internal static class StepInUtc
+     private static bool IsOwn(SqlExpression value) => value.TypeMapping is { } mapping && (ConvertedElement.IsOwn(mapping) || StoredInfinityPart.WasOwn(value));
  
      /// <summary>Whether an expression is a value and not a test: what a condition asks to pick a value is no part of it.</summary>
 -    private static bool IsValue(SqlExpression value) => value.Type != typeof(bool) && value.Type != typeof(bool?);

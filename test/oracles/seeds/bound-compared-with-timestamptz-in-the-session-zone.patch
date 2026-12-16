@@ -3,13 +3,13 @@ Oracles: TimestamptzOperandParityTests
 Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/New_York] lower ==: memory [1,2,3], the query [4]
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index e68193b4..da1f0a2b 100644
+index 6f824186..1787cdd3 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-@@ -52,7 +52,7 @@ internal static class TimestampAtUtc
+@@ -54,7 +54,7 @@ internal static class TimestampAtUtc
+         // as the process's clock, so only a DateTimeOffset's step is (#1092).
+         statement = StepInUtc.Rewrite(statement, sql, typeMappingSource, dateTimes: !Legacy);
          if (Legacy) return statement;
-         // A step from a bound is made in UTC before anything below compares it.
-         statement = StepInUtc.Rewrite(statement, sql, typeMappingSource);
 -        return FromLibrary(statement) ? new Rewriter(Kinds.In(statement), sql, typeMappingSource).Visit(statement) : statement;
 +        return statement;
      }
