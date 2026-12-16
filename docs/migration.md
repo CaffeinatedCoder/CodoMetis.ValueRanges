@@ -1761,3 +1761,31 @@ It affected both bounds of `DecimalRange`, `Float64Range`, `Float32Range`, `Time
 `DateTimeOffsetRange`, `LocalDateTimeRange` and `InstantRange`, and the lower bound of `Int32Range`,
 `Int64Range`, `LocalDateRange` and `YearMonthRange`. `==` was right, so a query that uses it
 does not change.
+
+Three more results change with it:
+
+- **A `GroupBy` that ends the query.** `GroupBy(r => r.Ints.Length).ToListAsync()` threw
+  `InvalidOperationException` in 10.7.0 as soon as one row had no value, such as `Length` of a range without an end. It
+  threw the same for `Clamp`, for `LowerBound()` of a `DateRange`, and for `UpperBound()` of an
+  `Int32Range`, a `DateRange` and a `LocalDateRange`. Now those rows form a group with the key `null`,
+  as in memory.
+- **`Average` over the lower bound of an `Int32Range` or `Int64Range`.** 10.7.0 cut the result to a
+  whole number: `2` where the bounds are 2, 5, 3, 1 and 3 and the average is `2.8`. Now it is `2.8`.
+  `Sum` was right.
+- **`ToString()` on a bound without `.Value`, in a final `Select`.** PostgreSQL writes the text now, as it
+  does for a plain column, where 10.7.0 wrote it in .NET with the current culture. This applies to the
+  bounds of `DecimalRange`, `Float64Range`, `Float32Range`, `DateTimeRange` and `DateTimeOffsetRange`,
+  to the lower bound of `Int32Range` and `Int64Range`, and to those bounds of a `RangeSet`:
+
+| `Select(r => r.X.LowerBound().ToString())`, under `de-DE` | 10.7.0 | 10.8.0 |
+|---|---|---|
+| a `Float32Range` bound of 2.5 | `2,5` | `2.5` |
+| a `DateTimeRange` bound of 2026-01-02 | `02.01.2026 00:00:00` | `2026-01-02 00:00:00` |
+| a `DateTimeOffsetRange` bound of 2026-01-02 | `02.01.2026 00:00:00 +00:00` | `2026-01-02 00:00:00+00` |
+
+To keep the .NET text, select the bound and call `ToString` on the loaded value.
+
+The SQL of these queries changes a little. `Average` over an `int` or `long` bound reads
+`avg(lower(x)::double precision)`, `Sum` over an `int` bound ends in `::int`, and the key of a `GroupBy`
+that ends the query is written `CAST(… AS <its own type>)`, which PostgreSQL drops while it parses
+the statement.

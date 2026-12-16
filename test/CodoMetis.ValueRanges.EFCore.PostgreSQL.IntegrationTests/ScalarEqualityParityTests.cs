@@ -22,7 +22,8 @@ namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
 /// about the forms here.
 /// </para>
 /// <para>
-/// The bounds, <c>Clamp</c> and <c>Length</c> of every discovered range type and the bounds and <c>Count</c> of its range set
+/// The bounds and <c>Clamp</c> of every discovered range type, the <c>Length</c> of <see cref="Int32Range"/> and <see cref="Int64Range"/>
+/// (the only ones this line translates) and the bounds and <c>Count</c> of its range set, and a value set's <c>Count</c>,
 /// meet a column of their own type, with rows that match and rows that do not. A value without an answer, the bound of an
 /// empty range, equals nothing. Memory is the rule <c>value is { } v &amp;&amp; v.Equals(column)</c> over the rows as loaded:
 /// <c>.Value</c> throws there for a row without one. In a <c>GroupBy</c> those rows are a group, which EF Core cannot read
@@ -192,30 +193,7 @@ public sealed class ScalarEqualityParityTests
                 Expression.Convert(Expression.Property(Expression.Property(count, "Set"), "Count"), typeof(int?)), count),
             r => r.Number);
 
-        // An element is reached inside a question only. A wrapper's own column needs a converter of the consumer's; it is asked
-        // for with captured values.
-        var loaded = sweep.Rows[2].Set.Values;
-        foreach (var wanted in new[] { loaded[0], loaded[^1] })
-        {
-            List<T> list = [wanted];
-            await sweep.Where("Values.Any(v => v.Equals(@captured))", r => r.Set.Values.Any(v => v.Equals(wanted)));
-            await sweep.Where("Values.Any(v => @captured.Equals(v))", r => r.Set.Values.Any(v => wanted.Equals(v)));
-            await sweep.Where("Values.Any(v => object.Equals(v, @captured))", r => r.Set.Values.Any(v => Equals(v, wanted)));
-            await sweep.Where("Values.Any(v => object.Equals(@captured, v))", r => r.Set.Values.Any(v => Equals(wanted, v)));
-            await sweep.Where("Values.Any(v => !v.Equals(@captured))", r => r.Set.Values.Any(v => !v.Equals(wanted)));
-            await sweep.Where("Values.Any(v => @captured.Contains(v))", r => r.Set.Values.Any(v => list.Contains(v)));
-            await sweep.Keys("Values.Count(v => v.Equals(@captured))", r => (int?)r.Set.Values.Count(v => v.Equals(wanted)), r => r.Number);
-        }
-
-        if (!typeof(TSet).IsGenericType)
-        {
-            await sweep.Where("Values.Any(v => v.Equals(column))", r => r.Set.Values.Any(v => v.Equals(r.Item)));
-            await sweep.Where("Values.Any(v => column.Equals(v))", r => r.Set.Values.Any(v => r.Item.Equals(v)));
-            await sweep.Where("Values.Any(v => object.Equals(v, column))", r => r.Set.Values.Any(v => Equals(v, r.Item)));
-            await sweep.Where("Values.Any(v => object.Equals(column, v))", r => r.Set.Values.Any(v => Equals(r.Item, v)));
-            await sweep.Where("!Values.Any(v => v.Equals(column))", r => !r.Set.Values.Any(v => v.Equals(r.Item)));
-        }
-
+        // Set elements are no query surface on this line: `Values` is not translated, so only a set's Count is held here.
         return sweep.Result;
     }
 

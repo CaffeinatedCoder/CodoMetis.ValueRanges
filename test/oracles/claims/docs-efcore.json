@@ -634,7 +634,7 @@
     "id": "E32-bound-is-a-join-key",
     "source": "docs/efcore.md#read-bounds-merge-ranges-and-aggregate",
     "quote": "where a row without that bound joins nothing",
-    "claim": "Every bound, Clamp, Length and Count of every discovered range and range set type, and a value set's Count and elements, equals a column or a captured value of its type where EF Core compares them as objects (Join, GroupJoin, LeftJoin and RightJoin keys on either side, a composite key, every form of Equals, the item of a Contains), as it does in memory, and a value that is missing equals nothing (#1032).",
+    "claim": "Every bound and Clamp of every discovered range and range set type, the Length of Int32Range and Int64Range, the Count of every range set and value set type, equals a column or a captured value of its type where EF Core compares them as objects (Join, GroupJoin, LeftJoin and RightJoin keys on either side, a composite key, every form of Equals, the item of a Contains), as it does in memory, and a value that is missing equals nothing (#1032, #1047).",
     "oracle": "differential",
     "surfaces": [
       "RangeExtensions.LowerBound",

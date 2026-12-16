@@ -1,7 +1,7 @@
 Seed: the key of a GroupBy that ends the query is declared as the type under the nullable again, so EF Core cannot read it for a row without a value (#1032)
 Oracles: ScalarEqualityParityTests
-Fails: every grouping key whose rows include one without a value: the bounds, Clamp and Length of every range type and the bounds of its range set
-History: Length, Clamp, the discrete upper bounds and DateRange's lower bound threw through 10.7.0; the other bounds would have from 11.0.0 on
+Fails: every grouping key whose rows include one without a value: the bounds and Clamp of every range type, the Length of Int32Range and Int64Range, and the bounds of its range set
+History: Length, Clamp, the discrete upper bounds and DateRange's lower bound threw through 10.7.0
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FinalGroupingKey.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FinalGroupingKey.cs
 index f0955ca6..3c3b9f3c 100644

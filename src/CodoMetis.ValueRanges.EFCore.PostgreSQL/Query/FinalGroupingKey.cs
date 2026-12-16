@@ -285,7 +285,8 @@ internal static class FinalGroupingKey
 
 /// <summary>Declares the SQL of a <see cref="FinalGroupingKey.Key{T}"/> as the nullable type.</summary>
 /// <remarks>
-/// A conversion in the key's own store type, which EF Core takes out of the SQL again. A plain column stays as it is: EF
+/// A conversion in the key's own store type. EF Core 10 writes it as a <c>CAST</c> to the type the key already has, which
+/// PostgreSQL drops while it parses the statement; EF Core 11 leaves it out of the text. A plain column stays as it is: EF
 /// Core throws for its <c>NULL</c> keys with and without this library.
 /// </remarks>
 internal sealed class FinalGroupingKeyTranslator(ISqlExpressionFactory sqlExpressionFactory) : IMethodCallTranslator

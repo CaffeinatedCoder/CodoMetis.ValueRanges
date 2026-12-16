@@ -485,12 +485,12 @@ public sealed class QueryTranslationTests
     [TestMethod]
     public void FinalGroupBy_OnABound_ReadsTheBoundItself()
     {
-        // The key is declared as nullable to be read (#1032): the SQL says nothing of it.
+        // The key is declared as nullable to be read (#1032). EF Core 10 writes the conversion as a CAST to the type the key
+        // has already, which PostgreSQL drops: the bound is the same expression, and nothing else changes in the SQL.
         var sql = Sql(db => db.Bookings.GroupBy(b => b.Period.UpperBound(), b => b.Id));
 
-        StringAssert.Contains(sql, " END AS \"Key\"");
+        StringAssert.Contains(sql, "ELSE upper(b.\"Period\") - 1\n    END AS date) AS \"Key\"");
         Assert.DoesNotContain("END::", sql);
-        Assert.DoesNotContain("CAST(CASE", sql);
     }
 
     [TestMethod]
