@@ -53,8 +53,8 @@ maintained.
 
 | Version | Supported |
 |---|---|
-| 10.7.x | ✅ |
-| < 10.7 | ❌ |
+| 10.8.x | ✅ |
+| < 10.8 | ❌ |
 
 Previews (`11.0.0-preview.N`) are not supported versions and have no row: a fix reaches a preview
 in the next preview.

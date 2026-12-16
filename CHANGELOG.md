@@ -11,6 +11,8 @@ A version's section is the GitHub release's notes. Each line is one change: what
 to do about it, and a link to the guide with the detail. [CONTRIBUTING.md](CONTRIBUTING.md#changelog)
 has the rules.
 
+## [10.9.0]
+
 ## [10.8.0] — 2026-12-16
 
 Some calls answer differently: [Changed answers in 10.8.0](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/v10.8.0/docs/migration.md#changed-answers-in-1080).
