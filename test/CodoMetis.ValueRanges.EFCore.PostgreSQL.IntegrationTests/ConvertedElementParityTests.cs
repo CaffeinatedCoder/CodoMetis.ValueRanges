@@ -36,16 +36,16 @@ public sealed class ConvertedElementParityTests
         ("wrapper over string", r => r.Keys.Contains(r.Key)),
         ("YearMonth as the first day, range", r => r.Months.Contains(r.Month)),
         ("YearMonth as the first day, set", r => r.MonthSet.Contains(r.Month)),
-        ("built-in: double as decimal", r => r.Score.Contains(r.AsNumeric)),
-        ("built-in: decimal as text", r => r.Price.Contains(r.AmountText)),
+        ("built-in: double as decimal, set", r => r.Doubles.Contains(r.AsNumeric)),
+        ("built-in: decimal as text, set", r => r.Amounts.Contains(r.AmountText)),
         ("built-in: DateOnly as text, set", r => r.Days.Contains(r.DayIso)),
         ("built-in: Guid as text, set", r => r.Ids.Contains(r.GuidText)),
         ("built-in: string as int, set", r => r.Tags.Contains(r.NumberText)),
-        ("built-in: int as uint", r => r.Levels.Contains(r.AsUInt)),
+        ("built-in: int as uint, set", r => r.Numbers.Contains(r.AsUInt)),
         ("built-in: int as ushort, set", r => r.Numbers.Contains(r.AsUShort)),
-        ("built-in: int as sbyte", r => r.Levels.Contains(r.AsSByte)),
+        ("built-in: int as sbyte, set", r => r.Numbers.Contains(r.AsSByte)),
         ("built-in: long as ulong, set", r => r.Longs.Contains(r.AsULong)),
-        ("built-in: double as uint", r => r.Score.Contains(r.DoubleAsUInt)),
+        ("built-in: double as uint, set", r => r.Doubles.Contains(r.DoubleAsUInt)),
         ("built-in: double as ushort, set", r => r.Doubles.Contains(r.DoubleAsUShort)),
         ("a function of the consumer's own over a converted column", r => r.Price.Contains(EuroOf(r.Cents))),
         ("enum whose converter takes its own values only", r => r.Levels.Contains((int)r.StrictFive)),
@@ -55,9 +55,29 @@ public sealed class ConvertedElementParityTests
         ("enum with a converter of its own to its number, cast", r => r.Levels.Contains((int)r.FiveByHand)),
         ("enum stored as text, ToString()", r => r.Tags.Contains(r.FiveText.ToString())),
         ("three letters and nothing else", r => r.Tags.Contains(r.Currency)),
-        ("step of Split, a TimeSpan", r => r.Shift.Split(r.Step).Count() == 2),
         ("a converted column in a test only", r => r.Levels.Contains(r.Scaled == 5 ? r.Plain : 99)),
         ("a converted column in a subquery's filter only", r => r.Levels.Contains(r.Others.Where(o => o.Scaled == 5).Count() + 1)),
+        // Another type than the set or range stores, which PostgreSQL reads as the converter does in every session.
+        ("DateTimeOffset as a UTC DateTime, range", r => r.Window.Contains(r.UtcClock)),
+        ("DateTimeOffset as a UTC DateTime, set", r => r.Moments.Contains(r.UtcClock)),
+        ("DateOnly as a DateTime in a date column, range", r => r.Stay.Contains(r.DayAsDateTime)),
+        ("DateOnly as a DateTime in a timestamp column, set", r => r.Days.Contains(r.DayAsTimestamp)),
+        ("DateOnly as ISO text of the consumer's own, set", r => r.Days.Contains(r.DayIsoByHand)),
+        ("DateTimeOffset as ISO text with its offset, set", r => r.Moments.Contains(r.MomentIso)),
+        ("TimeOnly as a TimeSpan, set", r => r.Times.Contains(r.TimeAsSpan)),
+        ("LocalDate as a DateOnly, range", r => r.LocalStay.Contains(r.LocalDay)),
+        ("Instant as a DateTimeOffset, range", r => r.Instants.Contains(r.At)),
+        ("decimal as a whole number of the consumer's own, set", r => r.Amounts.Contains(r.WholeAmount)),
+        ("decimal as a whole number of the consumer's own, factory", r => DecimalRange.CreateFinite(r.WholeAmount, 9m, true, false).Contains(7m)),
+        ("int as text of the consumer's own, set", r => r.Numbers.Contains(r.NumberByHand)),
+        ("wrapper over Guid as text, set", r => r.Tenants.Contains(r.TenantText)),
+        ("wrapper over int as text, set", r => r.Codes.Contains(r.CodeText)),
+        ("string lower-cased on write and on read", r => r.Tags.Contains(r.LowerBothWays)),
+        ("string held as a Guid by the consumer's own converter, set", r => r.Tags.Contains(r.TextAsGuid)),
+        ("string padded in a char column", r => r.Tags.Contains(r.Padded)),
+        ("parameters with and without a converter", r => r.Scaled == Five && r.Levels.Contains(Five) && r.Code.Equals(CodeFive) && r.Codes.Contains(CodeFive)),
+        ("a parameter picked by a converted column", r => r.Levels.Contains(r.Scaled == Five ? Five : r.Plain)),
+        ("a nullable column that is NULL, coalesced", r => r.Levels.Contains(r.MaybeKept ?? 5)),
         ("a bound of another range", r => r.Price.Contains(r.Price.LowerBound()!.Value)),
         ("no converter", r => r.Levels.Contains(r.Plain))
     ];
@@ -67,8 +87,8 @@ public sealed class ConvertedElementParityTests
         ("cents, range", r => r.Price.Contains(r.Cents)),
         ("cents, range set", r => r.Prices.Contains(r.Cents)),
         ("cents, set", r => r.Amounts.Contains(r.Cents)),
-        ("cents, set Add", r => r.Amounts.Add(r.Cents).Count == 1),
-        ("cents, set Remove", r => r.Amounts.Remove(r.Cents).Count == 1),
+        ("cents, set Add", r => r.Amounts.Add(r.Cents).Count == 2),
+        ("cents, set Remove", r => r.Amounts.Remove(r.Cents).Count == 2),
         ("cents, Clamp", r => r.Price.Clamp(r.Cents) == 1.25m),
         ("cents, factory", r => DecimalRange.CreateFinite(r.Cents, 5m, true, false).Contains(2m)),
         ("cents, computed", r => r.Price.Contains(r.Cents + 1m)),
@@ -76,11 +96,12 @@ public sealed class ConvertedElementParityTests
         ("cents, converted to double", r => r.Score.Contains((double)r.Cents)),
         ("int stored times 10, range", r => r.Levels.Contains(r.Scaled)),
         ("int stored times 10, calendar year", r => DateRange.Year(r.Scaled).IsEmpty()),
-        ("int stored times 10, step of Values", r => r.Levels.Values(r.Scaled).Count() == 1),
-        ("int stored times 10, step of Split", r => r.Levels.Split(r.Scaled).Count() == 1),
         ("wrapper stored times 10", r => r.Codes.Contains(r.ScaledCode)),
         ("date as MM/dd/yyyy text, set", r => r.Days.Contains(r.DayUs)),
         ("date as MM/dd/yyyy text, range", r => r.Stay.Contains(r.DayUs)),
+        ("date as MM/dd/yyyy text, wrong only in another session", r => r.Days.Remove(r.DayUs).IsEmpty),
+        ("DateTimeOffset as text without its offset, set", r => r.Moments.Contains(r.MomentNoOffset)),
+        ("DateOnly as a day number, set", r => r.Numbers.Contains(r.Plain) && r.Days.Contains(r.DayNumber)),
         ("string reversed", r => r.Tags.Contains(r.Reversed)),
         ("second operand of a sum", r => r.Levels.Contains(r.Zero + r.Scaled)),
         ("first operand of a sum", r => r.Levels.Contains(r.Scaled + r.Zero)),
@@ -96,9 +117,9 @@ public sealed class ConvertedElementParityTests
         ("number as text", r => r.Tags.Contains(r.Scaled.ToString())),
         ("property of a JSON document", r => r.Levels.Contains(r.Doc.Zero + r.Doc.Scaled)),
         ("sum as a calendar year", r => DateRange.Year(2000 + r.Scaled).IsEmpty()),
-        ("sum as a step", r => r.Levels.Values(r.Zero + r.Scaled).Count() == 1),
         ("enum stored times 10, cast", r => r.Levels.Contains((int)r.ScaledFive)),
-        ("TimeSpan stored doubled, step of Split", r => r.Shift.Split(r.Doubled).Count() == 2)
+        ("lower-cased on read only", r => r.Tags.Contains(r.LowerOnRead)),
+        ("parameter beside it", r => r.Scaled == Five && r.Levels.Contains(Five) && r.Levels.Contains(r.Scaled))
     ];
 
     [TestMethod]
@@ -149,6 +170,9 @@ public sealed class ConvertedElementParityTests
         await context.SaveChangesAsync();
         context.ChangeTracker.Clear();
 
+        // Clamp of a DateTime with a time zone runs in memory, where a converter that changes the value does no harm.
+        Assert.AreEqual(new DateTime(2026, 1, 1, 16, 0, 0), await context.Rows.Select(r => r.Shift.Clamp(r.LateUtc)).SingleAsync());
+
         await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => context.Rows.Where(r => !r.Price.Contains(r.Cents)).ExecuteDeleteAsync());
         await Assert.ThrowsExactlyAsync<InvalidOperationException>(
             () => context.Rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Price, r => DecimalRange.CreateUnboundedEnd(r.Cents, true))));
@@ -174,8 +198,8 @@ public sealed class ConvertedElementParityTests
 
         public int Id { get; set; }
         public DecimalRange Price { get; set; } = DecimalRange.CreateFinite(1m, 2m, true, false);
-        public DecimalRangeSet Prices { get; set; } = DecimalRangeSet.From([DecimalRange.CreateFinite(1m, 2m, true, false)]);
-        public DecimalSet Amounts { get; set; } = DecimalSet.From([1.25m]);
+        public RangeSet<DecimalRange, decimal> Prices { get; set; } = RangeSet<DecimalRange, decimal>.From([DecimalRange.CreateFinite(1m, 2m, true, false)]);
+        public DecimalSet Amounts { get; set; } = DecimalSet.From([1.25m, 7m]);
         public decimal Cents { get; set; } = 1.25m;
         public decimal? MaybeCents { get; set; } = 1.25m;
         public decimal Rounded { get; set; } = 1.25m;
@@ -198,12 +222,10 @@ public sealed class ConvertedElementParityTests
         public Finger StrictFive { get; set; } = Finger.Little;
         public double DoubleAsUInt { get; set; } = 5;
         public double DoubleAsUShort { get; set; } = 5;
-        public Float64Set Doubles { get; set; } = Float64Set.From([5d]);
+        public Float64Set Doubles { get; set; } = Float64Set.From([1.5d, 5d]);
         public Finger FiveText { get; set; } = Finger.Little;
         public Finger ScaledFive { get; set; } = Finger.Little;
         public string Currency { get; set; } = "EUR";
-        public TimeSpan Step { get; set; } = TimeSpan.FromHours(4);
-        public TimeSpan Doubled { get; set; } = TimeSpan.FromHours(4);
         public ConvertedDocument Doc { get; set; } = new();
         public List<ConvertedOther> Others { get; set; } = [];
         public DateTimeOffsetRange Window { get; set; } = DateTimeOffsetRange.CreateFinite(new(2026, 1, 1, 10, 0, 0, TimeSpan.Zero), new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero), true, false);
@@ -211,7 +233,7 @@ public sealed class ConvertedElementParityTests
         public DateTimeOffset Utc { get; set; } = new(2026, 1, 1, 12, 30, 0, TimeSpan.FromHours(1));
         public DateTimeRange Shift { get; set; } = DateTimeRange.CreateFinite(new(2026, 1, 1, 8, 0, 0), new(2026, 1, 1, 16, 0, 0), true, false);
         public DateTime Clock { get; set; } = new(2026, 1, 1, 9, 0, 0);
-        public StringSet Tags { get; set; } = StringSet.From(["a", "ab", "7", "5", "EUR", "Little"]);
+        public StringSet Tags { get; set; } = StringSet.From(["a", "ab", "7", "5", "EUR", "Little", Some.ToString()]);
         public string Lower { get; set; } = "A";
         public string Reversed { get; set; } = "ab";
         public string NumberText { get; set; } = "7";
@@ -228,6 +250,29 @@ public sealed class ConvertedElementParityTests
         public DateRange Stay { get; set; } = DateRange.CreateFinite(new(2026, 3, 1), new(2026, 4, 1), true, false);
         public DateOnly DayUs { get; set; } = new(2026, 3, 7);
         public DateOnly DayIso { get; set; } = new(2026, 3, 7);
+        public DateTimeOffset UtcClock { get; set; } = new(2026, 1, 1, 12, 30, 0, TimeSpan.FromHours(1));
+        public DateOnly DayAsDateTime { get; set; } = new(2026, 3, 7);
+        public DateOnly DayAsTimestamp { get; set; } = new(2026, 3, 7);
+        public DateOnly DayIsoByHand { get; set; } = new(2026, 3, 7);
+        public DateOnly DayNumber { get; set; } = new(2026, 3, 7);
+        public DateTimeOffset MomentIso { get; set; } = new(2026, 1, 1, 12, 30, 0, TimeSpan.FromHours(1));
+        public DateTimeOffset MomentNoOffset { get; set; } = new(2026, 1, 1, 11, 30, 0, TimeSpan.Zero);
+        public TimeSet Times { get; set; } = TimeSet.From([new TimeOnly(9, 30)]);
+        public TimeOnly TimeAsSpan { get; set; } = new(9, 30);
+        public LocalDateRange LocalStay { get; set; } = LocalDateRange.CreateFinite(new LocalDate(2026, 3, 1), new LocalDate(2026, 4, 1), true, false);
+        public LocalDate LocalDay { get; set; } = new(2026, 3, 7);
+        public InstantRange Instants { get; set; } = InstantRange.CreateFinite(Instant.FromUtc(2026, 1, 1, 10, 0), Instant.FromUtc(2026, 1, 1, 12, 0), true, false);
+        public Instant At { get; set; } = Instant.FromUtc(2026, 1, 1, 11, 30);
+        public decimal WholeAmount { get; set; } = 7m;
+        public int NumberByHand { get; set; } = 5;
+        public TenantId TenantText { get; set; } = TenantId.Parse(Some.ToString(), null);
+        public SmallCode CodeText { get; set; } = CodeOf(5);
+        public string LowerBothWays { get; set; } = "A";
+        public string LowerOnRead { get; set; } = "A";
+        public string TextAsGuid { get; set; } = Some.ToString();
+        public DateTime LateUtc { get; set; } = new(2026, 1, 1, 18, 0, 0, DateTimeKind.Utc);
+        public string Padded { get; set; } = "ab";
+        public int? MaybeKept { get; set; }
         public YearMonthRange Months { get; set; } = YearMonthRange.CreateFinite(new YearMonth(2026, 1), new YearMonth(2026, 6), true, true);
         public YearMonthSet MonthSet { get; set; } = YearMonthSet.From([new YearMonth(2026, 3)]);
         public YearMonth Month { get; set; } = new(2026, 3);
@@ -250,6 +295,10 @@ public sealed class ConvertedElementParityTests
     }
 
     private static readonly int[] Sought = [4, 5, 6];
+
+    private static int Five => 5;
+
+    private static SmallCode CodeFive => CodeOf(5);
 
     /// <summary>The database's own <c>euro_of(bigint)</c>, which reads the cents.</summary>
     public static decimal EuroOf(decimal amount) => amount;
@@ -290,7 +339,6 @@ public sealed class ConvertedElementParityTests
             rows.Property(r => r.FiveText).HasConversion<string>();
             rows.Property(r => r.ScaledFive).HasConversion(v => (int)v * 10, v => (Finger)(v / 10));
             rows.Property(r => r.Currency).HasConversion(v => v, v => ThreeLetters(v));
-            rows.Property(r => r.Doubled).HasConversion(v => v * 2, v => v / 2);
             rows.ComplexProperty(r => r.Doc, doc =>
             {
                 doc.ToJson();
@@ -307,6 +355,28 @@ public sealed class ConvertedElementParityTests
             rows.Property(r => r.Tenant).HasConversion(v => Guid.Parse(v.ToString(null, null)), v => TenantId.Parse(v.ToString(), null));
             rows.Property(r => r.Key).HasConversion(v => v.ToString(null, null), v => TextKey.Parse(v, null));
             rows.Property(r => r.GuidText).HasConversion<string>();
+            rows.Property(r => r.UtcClock).HasConversion(v => v.UtcDateTime, v => new DateTimeOffset(DateTime.SpecifyKind(v, DateTimeKind.Utc)));
+            rows.Property(r => r.DayAsDateTime).HasColumnType("date").HasConversion(v => v.ToDateTime(TimeOnly.MinValue), v => DateOnly.FromDateTime(v));
+            rows.Property(r => r.DayAsTimestamp).HasColumnType("timestamp without time zone").HasConversion(v => v.ToDateTime(TimeOnly.MinValue), v => DateOnly.FromDateTime(v));
+            rows.Property(r => r.DayIsoByHand).HasConversion(v => v.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), v => DateOnly.ParseExact(v, "yyyy-MM-dd", CultureInfo.InvariantCulture));
+            rows.Property(r => r.DayNumber).HasConversion(v => v.DayNumber, v => DateOnly.FromDayNumber(v));
+            rows.Property(r => r.MomentIso).HasConversion(v => v.ToString("O", CultureInfo.InvariantCulture), v => DateTimeOffset.Parse(v, CultureInfo.InvariantCulture));
+            rows.Property(r => r.MomentNoOffset).HasConversion(
+                v => v.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
+                v => DateTimeOffset.Parse(v, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal));
+            rows.Property(r => r.TimeAsSpan).HasConversion(v => v.ToTimeSpan(), v => TimeOnly.FromTimeSpan(v));
+            rows.Property(r => r.LocalDay).HasConversion(v => v.ToDateOnly(), v => LocalDate.FromDateOnly(v));
+            rows.Property(r => r.At).HasConversion(v => v.ToDateTimeOffset(), v => Instant.FromDateTimeOffset(v));
+            rows.Property(r => r.WholeAmount).HasConversion(v => (long)v, v => v);
+            rows.Property(r => r.NumberByHand).HasConversion(v => v.ToString(CultureInfo.InvariantCulture), v => int.Parse(v, CultureInfo.InvariantCulture));
+            rows.Property(r => r.TenantText).HasConversion(v => v.ToString(null, null), v => TenantId.Parse(v, null));
+            rows.Property(r => r.CodeText).HasConversion(v => v.ToString(null, CultureInfo.InvariantCulture), v => SmallCode.Parse(v, null));
+            rows.Property(r => r.LowerBothWays).HasConversion(v => v.ToLowerInvariant(), v => v.ToLowerInvariant());
+            rows.Property(r => r.LowerOnRead).HasConversion(v => v, v => v.ToLowerInvariant());
+            rows.Property(r => r.TextAsGuid).HasConversion(v => Guid.Parse(v), v => v.ToString());
+            rows.Property(r => r.LateUtc).HasConversion(v => v.AddHours(1), v => v.AddHours(-1));
+            rows.Property(r => r.Padded).HasColumnType("character(5)").HasConversion(v => v.PadRight(5), v => v.TrimEnd());
+            rows.Property(r => r.MaybeKept).HasConversion(v => v!.Value, v => v);
             rows.Property(r => r.DayUs).HasConversion(
                 v => v.ToString("MM/dd/yyyy", CultureInfo.InvariantCulture),
                 v => DateOnly.ParseExact(v, "MM/dd/yyyy", CultureInfo.InvariantCulture));

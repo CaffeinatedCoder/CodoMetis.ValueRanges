@@ -1,0 +1,16 @@
+Seed: a converter that takes none of the samples is refused without being asked to read the type it stores, so a string held as a Guid, which 10.7.0 answered, throws
+Oracles: ConvertedElementParityTests
+Fails: AConvertedElement_AnswersAsMemoryDoes_OrIsRefused: string held as a Guid by the consumer's own converter, set: InvalidOperationException
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+@@ -219,7 +219,7 @@
+         if (wrote) return read || unchanged;
+ 
+         // It writes none of them, as a Guid held in a string, so it is asked to read values of the type it stores.
+-        if (!Samples.TryGetValue(stored, out samples)) return false;
++        if (stored != compared || !Samples.TryGetValue(stored, out samples)) return false;
+         foreach (var sample in samples)
+         {
+             if (Reads(sample) is not { } same) continue;

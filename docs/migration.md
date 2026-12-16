@@ -1747,6 +1747,44 @@ column beside one under `UseCollation("C")`, or where `EF.Functions.Collate(…,
 of it, so these answer as memory does. A list of two such columns ran before and still runs. If you use
 a compiled model, generate it again, so that the check knows the `"C"` column.
 
+### Check value converters on columns you compare with a range or set
+
+Check EF Core queries that pass a column with a value converter of your own to a range, a range set or a
+value set, as in `r.Prices.Contains(r.Amount)`, `Clamp`, `Add` or `CreateFinite`.
+
+The database sees what the column stores. With money kept in cents,
+`HasConversion(v => (long)(v * 100m), v => v / 100m)`, an `Amount` of 1.25 is stored as 125. With
+`Price` = `[1,2)`, `Prices` = `{1.25,3}`, `Levels` = `[1,10)` and `Level` = 5, an `int` stored times 10:
+
+| Query | In memory | 10.7.0 | Now |
+|---|---|---|---|
+| `Where(r => r.Prices.Contains(r.Amount))` | matches | no match | throws `InvalidOperationException` |
+| `Where(r => r.Levels.Contains(r.Level))` | matches | no match | throws `InvalidOperationException` |
+| `Where(r => r.Price.Contains(r.Amount))` | matches | failed with `42883` | throws `InvalidOperationException` |
+| `ExecuteUpdate` that sets a range to `Int32Range.CreateFinite(r.Level, 100)` | `[5,100]` | stored `[50,100]` | throws `InvalidOperationException` |
+
+`ExecuteDelete` with such a filter deleted other rows than memory matches. It throws now too.
+
+The message names the column; from `ExecuteUpdate` it is the inner exception's. Load the rows and ask the
+question in memory, or store the column without the converter. If `ExecuteUpdate` wrote ranges or sets
+from such a column, compute them again.
+
+These converters still work, with the same SQL:
+
+- **EF Core's own** between numbers, text and `Guid`, such as `HasConversion<string>()`.
+- **Yours, when PostgreSQL reads the stored value as your converter does.** Examples are
+  `v => v.ToUniversalTime()` on a `DateTimeOffset`, `v => v.Value` on an ID type, a `DateTimeOffset` stored
+  as a UTC `DateTime`, a `DateOnly` stored as a `DateTime`, and a date as `yyyy-MM-dd` text. The plugin
+  writes and reads a few sample values through the converter to find out.
+
+Some queries that could answer rightly throw now:
+
+- **A date as other text, such as `MM/dd/yyyy`, or a `DateTimeOffset` as text without its offset.**
+  PostgreSQL reads it by the session's `DateStyle` or `TimeZone`, so it was right in some sessions only.
+  Write the date as `yyyy-MM-dd`, or use `HasConversion<string>()`.
+- **The length of a text the converter changes, `r.Levels.Contains(r.Code.Length)`.** It was right only
+  where the stored text is as long as the text you read.
+
 ### Check migrations of a custom range in a JSON column
 
 A `TimeRange`, `Float64Range`, `Float32Range` or `RangeSet` of them inside a `ToJson()` document had no

@@ -346,8 +346,9 @@ internal sealed class ValueRangesMethodCallTranslator(
         // A value whose time zone differs from the range's elements runs in memory (MixesTimeZones).
         if (generic == ClampMethod)
         {
-            var value = ApplyElementMapping(arguments[1], definition);
-            return MixesTimeZones(value, definition) ? null : ClampFunction(Range(0), value, definition);
+            // Asked before the value's converter is: in memory one that changes the value does no harm (#1012).
+            if (MixesTimeZones(Unwrap(arguments[1]), definition)) return null;
+            return ClampFunction(Range(0), ApplyElementMapping(arguments[1], definition), definition);
         }
 
         return null;

@@ -598,5 +598,14 @@
     "needs": [
       "docker"
     ]
+  },
+  {
+    "class": "ConvertedElementParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "memory over the loaded row, for an element operand whose column has a value converter (#1012, #1050): range, range set and value set operations, Clamp, a factory and a calendar year, the column bare and in any place of an expression (either operand of a sum or ??, an arm of a condition, a function, a cast, a subquery, a JSON property), under two sessions × converters that keep the value (EF Core's own, to UTC, rounded, lower-cased, a wrapper's and YearMonth's to the stored primitive, and to another type PostgreSQL reads alike in every session), which answer as memory does, and converters that change it or write text the session reads (cents, times 10, reversed text, a date as MM/dd/yyyy, a moment without its offset), which are refused naming the column, also in ExecuteUpdate and ExecuteDelete",
+    "needs": [
+      "docker"
+    ]
   }
 ]

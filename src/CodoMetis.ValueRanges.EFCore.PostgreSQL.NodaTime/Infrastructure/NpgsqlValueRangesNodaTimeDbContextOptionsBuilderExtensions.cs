@@ -1,6 +1,7 @@
 using CodoMetis.ValueRanges;
 using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
 using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.NodaTime.Internal;
+using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 using NodaTime;
 using NodaTime.Text;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Infrastructure;
@@ -221,6 +222,15 @@ public static class NpgsqlValueRangesNodaTimeDbContextOptionsBuilderExtensions
         ConvertedElement.RegisterSamples(Duration.FromHours(1), Duration.FromSeconds(90));
         ConvertedElement.RegisterSamples(new LocalTime(1, 2, 3), new LocalTime(13, 30));
         ConvertedElement.RegisterSamples(Instant.FromUtc(2026, 1, 1, 1, 2, 3), Instant.FromUtc(2026, 7, 1, 13, 30));
+
+        // What each is stored as beside the BCL's types, which a converter may use in its place.
+        ConvertedElement.RegisterPlain<LocalDate>(value => value.ToDateOnly());
+        ConvertedElement.RegisterPlain<LocalDateTime>(value => value.ToDateTimeUnspecified());
+        ConvertedElement.RegisterPlain<LocalTime>(value => value.ToTimeOnly());
+        ConvertedElement.RegisterPlain<Instant>(value => value.ToDateTimeOffset());
+        ConvertedElement.RegisterPlain<OffsetDateTime>(value => value.ToDateTimeOffset());
+        ConvertedElement.RegisterPlain<ZonedDateTime>(value => value.ToDateTimeOffset());
+        ConvertedElement.RegisterPlain<Duration>(value => value.ToTimeSpan());
 
         return optionsBuilder.UseNodaTime().UseValueRanges();
     }
