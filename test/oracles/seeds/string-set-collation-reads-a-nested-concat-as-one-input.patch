@@ -4,10 +4,10 @@ Fails: AColumnOfASetOperation_TakesTheCollationOfBothArms_InEitherOrder (C, (ci,
 History: never shipped; #1017
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
-index 77db6412..4cc0f399 100644
+index 0c4d3f14..076f9490 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
-@@ -423,7 +423,7 @@ internal static class ValueSetSqlGuard
+@@ -432,7 +432,7 @@ internal static class ValueSetSqlGuard
          private static IEnumerable<SelectExpression> Inputs(SetOperationBase operation)
              => new[] { operation.Source1, operation.Source2 }.SelectMany(
                  source => source is { Tables: [SetOperationBase nested], IsDistinct: false, Predicate: null, GroupBy: [], Having: null, Orderings: [], Limit: null, Offset: null }

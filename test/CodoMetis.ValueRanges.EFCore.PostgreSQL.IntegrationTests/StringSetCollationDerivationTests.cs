@@ -132,6 +132,68 @@ public sealed class StringSetCollationDerivationTests
         NpgsqlConnection.ClearPool(connection);
     }
 
+    /// <summary>
+    /// A function that returns a domain over text gives its result the collation of its text arguments, and only without
+    /// one the domain's, which folds case and which the model does not show. Read directly or through a row source, the
+    /// second is refused, where it matched <c>{A,b}</c> with <c>"a"</c>, and the first runs.
+    /// </summary>
+    [TestMethod]
+    public async Task AFunctionReturningADomain_TakesItsTextArgumentsCollation_AndIsRefusedWithoutOne()
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await Seeded("collation_domain_function");
+        await using var context = new RowsContext(connectionString);
+        var rows = context.Rows.AsNoTracking();
+
+        var without = rows.Select(r => new Named { Id = r.Id, Members = r.Members, Name = RowsContext.NameOf(r.Id) });
+        var with    = rows.Select(r => new Named { Id = r.Id, Members = r.Members, Name = RowsContext.Echo(r.Free) });
+        var json    = rows.Select(r => new Named { Id = r.Id, Members = r.Members, Name = RowsContext.OfDocument(r.Document) });
+
+        Assert.AreEqual("ci3", (await without.Select(x => RowsContext.CollationOf(x.Name)).FirstAsync())?.Trim('"'), "name_of(Id)");
+        Assert.AreEqual("default", (await with.Select(x => RowsContext.CollationOf(x.Name)).FirstAsync())?.Trim('"'), "echo(Free)");
+        Assert.AreEqual("ci3", (await json.Select(x => RowsContext.CollationOf(x.Name)).FirstAsync())?.Trim('"'), "of_document(Document), a jsonb argument");
+
+        IEnumerable<(string What, IQueryable<Named> Query)> Carriers(IQueryable<Named> source) =>
+        [
+            ("directly", source), ("Concat", source.Concat(source)), ("Concat with the default", source.Concat(rows.Select(r => new Named { Id = r.Id, Members = r.Members, Name = r.Free }))),
+            ("limited", source.OrderBy(x => x.Id).Take(50)),
+            ("Distinct, joined", rows.Join(source.Select(x => new { x.Id, x.Name }).Distinct(), r => r.Id, x => x.Id, (r, x) => new Named { Id = r.Id, Members = r.Members, Name = x.Name })),
+            ("GroupBy key", source.GroupBy(x => new { x.Id, x.Members, x.Name }).Select(g => new Named { Id = g.Key.Id, Members = g.Key.Members, Name = g.Key.Name }))
+        ];
+
+        foreach (var (source, function) in new[] { (without, "name_of"), (json, "of_document") })
+        foreach (var (what, query) in Carriers(source))
+        {
+            foreach (var refused in new Func<Task>[] { () => query.Where(x => x.Members.Contains(x.Name)).Select(x => x.Id).ToListAsync(), () => query.Select(x => x.Members.Remove(x.Name)).ToListAsync() })
+            {
+                var e = await Assert.ThrowsExactlyAsync<InvalidOperationException>(refused, $"{function}, {what}");
+                StringAssert.Contains(e.Message, $"the result of '{function}', whose type 'folding_text'");
+            }
+
+            Assert.IsNotEmpty(await query.Where(x => x.Members.Contains(EF.Functions.Collate(x.Name, "C"))).Select(x => x.Id).ToListAsync(), $"{function}, {what}, under \"C\"");
+        }
+
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+            () => rows.Where(r => new[] { RowsContext.NameOf(r.Id), "q" }.Any(n => r.Members.Contains(n))).Select(r => r.Id).ToListAsync(), "a list");
+
+        foreach (var (what, query) in Carriers(with))
+        {
+            var loaded = await query.Select(x => new { x.Id, x.Members, x.Name }).ToListAsync();
+            CollectionAssert.AreEqual(
+                loaded.Where(x => x.Members.Contains(x.Name)).Select(x => x.Id).Order().ToList(),
+                (await query.Where(x => x.Members.Contains(x.Name)).Select(x => x.Id).ToListAsync()).Order().ToList(), $"echo, {what}");
+            CollectionAssert.AreEqual(
+                loaded.Select(x => $"{x.Id} {x.Members.Remove(x.Name)}").Order(StringComparer.Ordinal).ToList(),
+                (await query.Select(x => new { x.Id, Left = x.Members.Remove(x.Name) }).ToListAsync()).Select(x => $"{x.Id} {x.Left}").Order(StringComparer.Ordinal).ToList(), $"echo, {what}, Remove");
+        }
+
+        // An enum has no collation; mapped as text, which the message says, the function runs.
+        CollectionAssert.AreEqual(new[] { 2, 4 }, await rows.Where(r => r.Members.Contains(RowsContext.MoodOf(r.Id))).OrderBy(r => r.Id).Select(r => r.Id).ToListAsync(), "mood_of");
+
+        await using var connection = new NpgsqlConnection(connectionString);
+        NpgsqlConnection.ClearPool(connection);
+    }
+
     /// <summary>What the server gives a column, what the guard did with it, and the disagreements.</summary>
     private sealed class Tally
     {
@@ -199,10 +261,15 @@ public sealed class StringSetCollationDerivationTests
             CREATE COLLATION ci3 (provider = icu, locale = 'und-u-ks-level2', deterministic = false);
             CREATE DOMAIN folding_text AS text COLLATE ci3;
             CREATE DOMAIN plain_text AS text;
+            CREATE TYPE mood AS ENUM ('a', 'A');
+            CREATE FUNCTION name_of(id integer) RETURNS folding_text LANGUAGE sql IMMUTABLE AS $$ SELECT (CASE id WHEN 2 THEN 'A' WHEN 3 THEN 'c' ELSE 'a' END)::folding_text $$;
+            CREATE FUNCTION echo(v text) RETURNS folding_text LANGUAGE sql IMMUTABLE AS $$ SELECT v::folding_text $$;
+            CREATE FUNCTION of_document(v jsonb) RETURNS folding_text LANGUAGE sql IMMUTABLE AS $$ SELECT (v #>> ARRAY[]::text[])::folding_text $$;
+            CREATE FUNCTION mood_of(id integer) RETURNS mood LANGUAGE sql IMMUTABLE AS $$ SELECT 'a'::mood $$;
             """);
         await context.Database.EnsureCreatedAsync();
         foreach (var (id, members, name) in new[] { (1, StringSet.From("A", "b"), "a"), (2, StringSet.From("a", "b"), "A"), (3, StringSet.From("c"), "c"), (4, StringSet.From("a"), "a") })
-            context.Rows.Add(new Row { Id = id, Members = members, Login = name, Owner = name, Free = name, Posix = name, Other = name, Folding = name, Plain = name });
+            context.Rows.Add(new Row { Id = id, Members = members, Login = name, Owner = name, Free = name, Posix = name, Other = name, Folding = name, Plain = name, Document = $"\"{name}\"" });
         await context.SaveChangesAsync();
         return connectionString;
     }
@@ -257,6 +324,9 @@ public sealed class StringSetCollationDerivationTests
 
         /// <summary>A domain over <c>text</c> without one.</summary>
         public string Plain { get; set; } = "";
+
+        /// <summary>A string kept as <c>jsonb</c>, which has no collation.</summary>
+        public string Document { get; set; } = "";
     }
 
     private sealed class RowsContext(string connectionString) : DbContext
@@ -265,11 +335,24 @@ public sealed class StringSetCollationDerivationTests
 
         public static string? CollationOf(string value) => throw new NotSupportedException();
 
+        public static string NameOf(int id) => throw new NotSupportedException();
+
+        public static string Echo(string value) => throw new NotSupportedException();
+
+        public static string OfDocument(string document) => throw new NotSupportedException();
+
+        public static string MoodOf(int id) => throw new NotSupportedException();
+
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) => CompositionDatabase.Configure(optionsBuilder, connectionString);
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             modelBuilder.HasDbFunction(() => CollationOf(default!)).HasName("pg_collation_for").IsBuiltIn();
+            modelBuilder.HasDbFunction(() => NameOf(default)).HasName("name_of").HasStoreType("folding_text");
+            modelBuilder.HasDbFunction(() => Echo(default!)).HasName("echo").HasStoreType("folding_text");
+            var ofDocument = modelBuilder.HasDbFunction(() => OfDocument(default!)).HasName("of_document").HasStoreType("folding_text");
+            ofDocument.HasParameter("document").HasStoreType("jsonb");
+            modelBuilder.HasDbFunction(() => MoodOf(default)).HasName("mood_of").HasStoreType("text");
             modelBuilder.HasCollation("case_insensitive", locale: "und-u-ks-level2", provider: "icu", deterministic: false);
             modelBuilder.HasCollation("ci2", locale: "und-u-ks-level2", provider: "icu", deterministic: false);
             modelBuilder.Entity<Row>(row =>
@@ -281,6 +364,7 @@ public sealed class StringSetCollationDerivationTests
                 row.Property(r => r.Other).UseCollation("ci2");
                 row.Property(r => r.Folding).HasColumnType("folding_text");
                 row.Property(r => r.Plain).HasColumnType("plain_text");
+                row.Property(r => r.Document).HasColumnType("jsonb");
             });
         }
     }

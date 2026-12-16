@@ -1893,6 +1893,10 @@ two sides PostgreSQL goes from the first to the last, and each result counts as 
 So an explicit `"C"` on the first side doesn't reach the third. If the third side is case-insensitive, the query
 may throw. Collate the value where you compare it, `g.Members.Contains(EF.Functions.Collate(x.Name, "C"))`.
 
+The result of a function that returns a domain over `text`, mapped with `HasStoreType("ci_text")`, throws too
+when the function has no text argument. Up to 10.7.0 such a query ran and compared under the domain's collation,
+which your model doesn't show. Collate the result with `EF.Functions.Collate(value, "C")`.
+
 A column of a table-valued function you map to an entity with `HasDbFunction` counts too. With
 `Owner` under a case-insensitive collation, `NamesOf(g.Owner).Any(n => g.Members.Contains(n.Name))`
 ran in 10.7.0 and 11.0.0-preview.5. From 11.0.0 it throws `InvalidOperationException` and names the

@@ -601,6 +601,8 @@ Good to know:
   changes it, or write `EF.Functions.Collate(value, "C")`. For a property inside a JSON column only the
   column type and `EF.Functions.Collate` work, because PostgreSQL reads the property as its column type
   says. A PostgreSQL enum type runs once your model declares it, with `HasPostgresEnum` or `MapEnum`.
+  A function that returns such a domain takes the collation of its text arguments. Without a text
+  argument, comparing a string set with its result throws too: write `EF.Functions.Collate(value, "C")`.
 - **A column of a table-valued function brings its arguments' collation.** When you compare a string
   set with a column of a function you map to an entity with `HasDbFunction`, the query throws if an
   argument's collation may not compare bytes, whatever the function returns. PostgreSQL gives the

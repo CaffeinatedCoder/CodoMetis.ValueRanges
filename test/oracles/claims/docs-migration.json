@@ -136,6 +136,20 @@
     ]
   },
   {
+    "id": "M31-string-set-compared-with-a-domain-function",
+    "source": "docs/migration.md#check-string-set-columns-with-a-collation",
+    "quote": "The result of a function that returns a domain over `text`, mapped with `HasStoreType(\"ci_text\")`, throws too when the function has no text argument.",
+    "claim": "Contains and Remove of a StringSet with the result of a mapped scalar function whose store type is a domain over text throw InvalidOperationException naming the function when it has no argument PostgreSQL collates (an integer, a jsonb), directly and through Concat, a row limit, a Distinct join and a GroupBy key; with a text argument they run and answer as memory does, and collated \"C\" they run.",
+    "oracle": "exception",
+    "surfaces": [
+      "ValueSetExtensions.Contains",
+      "ValueSetExtensions.Remove"
+    ],
+    "heldBy": [
+      "StringSetCollationDerivationTests"
+    ]
+  },
+  {
     "id": "M31-string-set-compared-with-a-set-operation-column",
     "source": "docs/migration.md#check-string-set-columns-with-a-collation",
     "quote": "With more than two sides PostgreSQL goes from the first to the last, and each result counts as a plain column for the next.",

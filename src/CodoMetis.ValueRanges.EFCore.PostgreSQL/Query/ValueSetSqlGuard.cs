@@ -554,13 +554,30 @@ internal static class ValueSetSqlGuard
             ScalarSubqueryExpression { Subquery: { Projection: [var only] } subquery } => Collation(subquery, only.Expression),
             PgNewArrayExpression array => Collation(array.Expressions),
             _ when !Collatable(expression) => Collations.Default,
-            SqlFunctionExpression { Arguments: { } arguments } => Collation(arguments.Where(Collatable)),
-            SqlBinaryExpression binary => Collation(new[] { binary.Left, binary.Right }.Where(Collatable)),
-            SqlUnaryExpression { OperatorType: ExpressionType.Convert } convert when Collatable(convert.Operand) => Collation(convert.Operand),
+            // A value sent as it is has no collation of its own, and a JSON property read with ->> is text under the default.
+            SqlConstantExpression or SqlParameterExpression or JsonScalarExpression => Collations.Default,
+            SqlFunctionExpression { Arguments: { } arguments } => OfInputs(expression, arguments),
             // Any other text node, an array's element or slice among them: what its text inputs carry, as for a
             // function. A node kind without an arm here was taken for uncollated (#829).
-            _ => Collation(ChildCollector.Of(expression).OfType<SqlExpression>().Where(Collatable))
+            _ => OfInputs(expression, ChildCollector.Of(expression).OfType<SqlExpression>())
         };
+
+        /// <summary>
+        /// What a function or another operator takes from its text inputs, as PostgreSQL derives it, and only without one its
+        /// own type's: <c>name_of(g."Id")</c>, a function that returns a domain over text, compares under the domain's
+        /// collation, which the model does not show.
+        /// </summary>
+        private Collations OfInputs(SqlExpression expression, IEnumerable<SqlExpression> inputs)
+        {
+            var texts = inputs.Where(Collatable).ToList();
+            var taken = Collation(texts);
+
+            // A string the model keeps as jsonb or an enum is no text input: PostgreSQL gives those types no collation.
+            return taken.IsDefault && !texts.Any(text => StringSetCollation.IsTextType(text.TypeMapping?.StoreType))
+                && StringSetCollation.UnknownTextType(expression.TypeMapping?.StoreType, expression is SqlFunctionExpression { Name: var name } ? Refusal.ResultOf + $"'{name}'" : null) is { } unknown
+                       ? Collations.Of(unknown)
+                       : taken;
+        }
 
         /// <summary>
         /// The collations of <paramref name="projected"/>, a column of <paramref name="subquery"/>, after the subquery's
@@ -1479,7 +1496,18 @@ internal static class ValueSetSqlGuard
           + "which compares ordinally, and Remove in ExecuteUpdate would delete elements memory keeps. Collate the value "
           + "with EF.Functions.Collate(value, \"C\"), or compare in memory.");
 
-        public static InvalidOperationException UnknownTextType(string storeType, string? column, bool json) => new(
+        /// <summary>What a function's result is called where a column's property would be named.</summary>
+        public const string ResultOf = "the result of ";
+
+        public static InvalidOperationException UnknownTextType(string storeType, string? column, bool json) => column?.StartsWith(ResultOf, StringComparison.Ordinal) == true
+            ? new InvalidOperationException(
+                $"A string set cannot be compared with {column}, whose type '{storeType}' is not one of PostgreSQL's text types. A domain "
+              + "over text can carry a collation the model does not show, and PostgreSQL compares under it, so under a case- or "
+              + "accent-insensitive one Contains, the subset operators, == and Remove would answer differently from memory, which "
+              + "compares ordinally. Collate the value with EF.Functions.Collate(value, \"C\"). "
+              + $"If '{storeType}' is a PostgreSQL enum type, which has no collation, map the function with HasStoreType(\"text\") instead "
+              + "(docs/efcore.md#store-a-value-set-in-an-array-column).")
+            : new(
             $"A string set cannot be compared with {(column is null ? "a value" : column.StartsWith("the ", StringComparison.Ordinal) ? column : $"'{column}'")}, "
           + $"whose column type '{storeType}' is not one of PostgreSQL's text types. A domain over text can carry a collation the "
           + "model does not show, and PostgreSQL compares under it, so under a case- or accent-insensitive one Contains, the "

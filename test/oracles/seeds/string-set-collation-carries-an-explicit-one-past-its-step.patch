@@ -4,10 +4,10 @@ Fails: AColumnOfASetOperation_TakesTheCollationOfBothArms_InEitherOrder (COLLATE
 History: shipped until 11.0.0-preview.5; #1017, the second review of PR #1036
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
-index 77db6412..3914e53d 100644
+index 0c4d3f14..a8e514e7 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
-@@ -222,7 +222,7 @@ internal static class ValueSetSqlGuard
+@@ -231,7 +231,7 @@ internal static class ValueSetSqlGuard
                  !refuseConflict    ? _candidates.Select(candidate => candidate.InConflict ? default : candidate)
                  : settled.Count > 0 ? settled
                                      : _candidates.Select(candidate => new Candidate(candidate.Name)),

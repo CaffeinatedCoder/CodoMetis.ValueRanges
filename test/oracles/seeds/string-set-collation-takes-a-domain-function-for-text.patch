@@ -1,0 +1,18 @@
+Seed: a function without a text argument is taken to return text under the default collation, where PostgreSQL gives the result its own type's, so a string set compared with a function that returns a domain over text answers under the domain's collation
+Oracles: StringSetCollationDerivationTests
+Fails: AFunctionReturningADomain_TakesItsTextArgumentsCollation_AndIsRefusedWithoutOne (name_of, directly: no exception)
+History: shipped for the direct comparison; #1017, the third review of PR #1036
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+index 0c4d3f14..6bdba3e1 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+@@ -575,7 +575,7 @@ internal static class ValueSetSqlGuard
+             // A string the model keeps as jsonb or an enum is no text input: PostgreSQL gives those types no collation.
+             return taken.IsDefault && !texts.Any(text => StringSetCollation.IsTextType(text.TypeMapping?.StoreType))
+                 && StringSetCollation.UnknownTextType(expression.TypeMapping?.StoreType, expression is SqlFunctionExpression { Name: var name } ? Refusal.ResultOf + $"'{name}'" : null) is { } unknown
+-                       ? Collations.Of(unknown)
++                       ? Collations.Default
+                        : taken;
+         }
+ 

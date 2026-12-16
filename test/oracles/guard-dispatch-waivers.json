@@ -51,9 +51,9 @@
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs",
     "member": "ValueSetSqlGuard.Walker.Collation",
-    "arm": "_ => Collation(ChildCollector.Of(expression).OfType<SqlExpression>().Where(Collatable))",
+    "arm": "_ => OfInputs(expression, ChildCollector.Of(expression).OfType<SqlExpression>())",
     "verdict": "descends",
-    "reason": "Any other text node takes the collation of its text inputs, as a function does (#829)."
+    "reason": "Any other text node takes the collation of its text inputs, as a function does (#829), and without one its own type's, refused where that type is not one of PostgreSQL's text types (#1017)."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs",
