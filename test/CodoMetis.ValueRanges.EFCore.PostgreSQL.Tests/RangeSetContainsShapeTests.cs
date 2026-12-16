@@ -6,7 +6,7 @@ namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests;
 
 /// <summary>
 /// The form a <c>RangeSet.Contains</c> call has when EF Core's preprocessor receives it, held without
-/// a database so that a revert of the interceptor's rewrite fails here on the EF Core 10.0.2 floor.
+/// a database so that a revert of the interceptor's rewrite fails here on the EF Core 10.0.4 floor.
 /// </summary>
 /// <remarks>
 /// The EF Core 10 patch that carries dotnet/efcore#37081 (10.0.15) rewrites every one-argument

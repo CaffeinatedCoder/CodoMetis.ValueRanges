@@ -11,9 +11,9 @@ index 3e6b8ad..289d66b 100644
      {
          // A float operand that is computed keeps the mapping it has, so the finite check runs in SQL (#827).
 -        var mapped = FiniteFloatSql.Operand(
--            sqlExpressionFactory.ApplyTypeMapping(Unwrap(expression), ElementMapping(definition)),
+-            sqlExpressionFactory.ApplyTypeMapping(ConvertedElement.Require(Unwrap(expression), ElementMapping(definition)), ElementMapping(definition)),
 -            definition.ElementStoreType, sqlExpressionFactory, typeMappingSource);
-+        var mapped = sqlExpressionFactory.ApplyTypeMapping(Unwrap(expression), ElementMapping(definition));
++        var mapped = sqlExpressionFactory.ApplyTypeMapping(ConvertedElement.Require(Unwrap(expression), ElementMapping(definition)), ElementMapping(definition));
  
          return NeedsExplicitCast(mapped, definition)
                     ? sqlExpressionFactory.Convert(mapped, definition.ElementClrType, ElementMapping(definition))

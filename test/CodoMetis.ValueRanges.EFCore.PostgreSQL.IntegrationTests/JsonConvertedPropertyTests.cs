@@ -49,15 +49,9 @@ public sealed class JsonConvertedPropertyTests
 
     private static IEnumerable<Type> Types => JsonHeldContext.Types;
 
-    private static bool WritesJsonNull
-        => typeof(Microsoft.EntityFrameworkCore.NpgsqlDbContextOptionsBuilderExtensions).Assembly
-                                                                                        .GetCustomAttribute<AssemblyInformationalVersionAttribute>()!
-                                                                                        .InformationalVersion.Split('+', '-')[0] is var version
-        && Version.Parse(version) >= new Version(10, 0, 3);
-
     /// <summary>
     /// With no PostgreSQL version set, Npgsql writes a value that may be null as <c>COALESCE(…, 'null'::jsonb)</c>, and with
-    /// version 16 through <c>jsonb_set_lax</c> (from its 10.0.3 on), and the guards look at both forms.
+    /// version 16 through <c>jsonb_set_lax</c>, and the guards look at both forms.
     /// </summary>
     [TestMethod]
     [DataRow(null, DisplayName = "no version set")]
@@ -150,10 +144,10 @@ public sealed class JsonConvertedPropertyTests
                 {
                     var own    = await Run(() => rows.ExecuteUpdateAsync(s => s.SetProperty(plain, plainFrom)));
                     var behind = await Run(() => rows.ExecuteUpdateAsync(s => s.SetProperty(converted, from)));
-                    // A null reaches no required property, the library's type or the consumer's. Npgsql EF 10.0.3 and later write r => null as
+                    // A null reaches no required property, the library's type or the consumer's. Npgsql writes r => null as
                     // 'null'::jsonb, which a nullable property takes.
                     if (written is null && !nullable && own == "ran") failures.Add($"{what}, the library's type from {form}: ran");
-                    if (nullable && form.StartsWith("a null constant", StringComparison.Ordinal) && WritesJsonNull && own != "ran")
+                    if (nullable && form.StartsWith("a null constant", StringComparison.Ordinal) && own != "ran")
                         failures.Add($"{what}, the library's type from {form}: {own}");
                     if (own != behind) failures.Add($"{what}, ExecuteUpdate from {form}: {behind}; the library's type: {own}");
                     else if (own == "ran" && nullable)
@@ -214,7 +208,7 @@ public sealed class JsonConvertedPropertyTests
         StringAssert.StartsWith(await Run(() => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Doc.Plain, r => r.Doc.PlainOther))), nameof(PostgresException), "the library's type");
         StringAssert.StartsWith(await Run(() => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Doc.Value, r => r.Doc.Other))), nameof(PostgresException), "behind a converter");
 
-        // From a nullable property of another row, whose copy Npgsql EF 10.0.3 writes as COALESCE(…, 'null'::jsonb) where no
+        // From a nullable property of another row, whose copy Npgsql writes as COALESCE(…, 'null'::jsonb) where no
         // PostgreSQL version is set.
         await context.Database.ExecuteSqlRawAsync(
             $$"""INSERT INTO "{{JsonHeldContext.Table(typeof(Float64Range))}}" SELECT {0}, "Column", "PlainColumn", "MaybeColumn", "MaybePlainColumn", "Doc" || jsonb_build_object('Maybe', '[1,NaN)', 'MaybePlain', '[1,NaN)') FROM "{{JsonHeldContext.Table(typeof(Float64Range))}}" WHERE "Id" = {1}""", id + 10, id);

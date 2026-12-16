@@ -100,11 +100,8 @@ public sealed class UpdateTestContext(int? postgresMajor = null, params IInterce
 /// <para>
 /// Every test runs once per shape Npgsql writes the setter in, and the refusal must name the property
 /// path in both (#303). With the version unset (<c>null</c>), which Npgsql EF 10 takes for PostgreSQL 14,
-/// every 10.x patch writes <c>jsonb_set</c>; Npgsql EF 10.0.3 wraps a value that may be null in
-/// <c>COALESCE(…, 'null'::jsonb)</c>. With PostgreSQL 16 configured (<c>16</c>), Npgsql EF 10.0.3 writes
-/// <c>jsonb_set_lax</c> (npgsql/efcore.pg#3855) — but 10.0.0–10.0.2 still write <c>jsonb_set</c>, so on
-/// the 10.0.2 floor this repository pins, the second leg repeats the first. It exercises
-/// <c>jsonb_set_lax</c> only where the test host resolves Npgsql EF 10.0.3 or later.
+/// it writes <c>jsonb_set</c> and wraps a value that may be null in <c>COALESCE(…, 'null'::jsonb)</c>. With
+/// PostgreSQL 16 configured (<c>16</c>), it writes <c>jsonb_set_lax</c> for such a value (npgsql/efcore.pg#3855).
 /// </para>
 /// </remarks>
 [TestClass]
@@ -187,10 +184,8 @@ public sealed class ExecuteUpdateGuardTests
 
     // -- Null gets its own message (#57); what PostgreSQL does with each is measured in ExecuteUpdateJsonTests --
     //
-    // Until 10.1.0 a value that may be null on some row was refused for a second reason, "writes NULL as
-    // the whole document": jsonb_set returns NULL for a NULL value. That holds before Npgsql EF 10.0.3 only,
-    // which writes such a value through jsonb_set_lax or coalesces it to JSON null, so only the JSON array
-    // is refused (#303).
+    // Npgsql writes a value that may be null on some row through jsonb_set_lax or coalesces it to JSON null, so only
+    // the JSON array is refused (#303).
 
     private const string ArrayReason = "stores a JSON array";
     private const string NullReason  = "cannot type the untyped NULL (42804)";
@@ -339,8 +334,8 @@ public sealed class ExecuteUpdateGuardTests
 
     // -- A range that is not nullable: a NULL behind a condition is refused (#774, the port of #732) --
     //
-    // A NULL constant into a range fails in Npgsql (42804). Behind a conditional the NULL is typed, so Npgsql EF
-    // 10.0.3 and later write JSON null on the rows where the condition holds, into a property the row then reads
+    // A NULL constant into a range fails in Npgsql (42804). Behind a conditional the NULL is typed, so Npgsql
+    // writes JSON null on the rows where the condition holds, into a property the row then reads
     // a value from.
 
     [TestMethod]

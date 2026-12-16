@@ -1,0 +1,17 @@
+Seed: where the arguments do not decide between two mapped functions, the column without a collation is taken, so a comparison that may run under the other one's passes
+Oracles: RenumberedOverloadTests
+Fails: AnOverloadTheArgumentsDoNotDecide_IsRefused_WhereACollationIsAskedFor: pick(varchar), Word and Plain
+History: never shipped here; #1069
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TableColumns.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TableColumns.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TableColumns.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TableColumns.cs
+@@ -120,7 +120,7 @@
+                         .OrderBy(held => held.PropertyMappings.Select(mapping => StringSetCollation.OfElement(mapping.Property)).FirstOrDefault(name => name is not null) switch
+                         {
+                             null     => 1,
+-                            var name => StringSetCollation.ComparesBytes(name) ? 2 : 0
++                            var name => StringSetCollation.ComparesBytes(name) ? 2 : 3
+                         })
+                         .ThenBy(held => held.Table.Columns.Count())
+                         .FirstOrDefault();

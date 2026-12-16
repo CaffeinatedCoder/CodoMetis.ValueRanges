@@ -9,11 +9,11 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The packages depend on <c>Npgsql.EntityFrameworkCore.PostgreSQL</c> 10.0.0 or later, with no upper
+/// The packages depend on <c>Npgsql.EntityFrameworkCore.PostgreSQL</c> 10.0.3 or later, with no upper
 /// bound, so an application that moves to EF Core 11 and keeps them restores and builds without a
 /// warning. It then failed at the first context with a <see cref="TypeLoadException"/> naming an Npgsql
 /// type, not this package and not the way out. An upper bound would not keep it out either: an EF Core
-/// 11 prerelease sorts below 11.0.0 and is inside <c>[10.0.0, 11.0.0)</c>, and a direct reference to a
+/// 11 prerelease sorts below 11.0.0 and is inside <c>[10.0.4, 11.0.0)</c>, and a direct reference to a
 /// release wins over a transitive ceiling with NU1608, which is only a warning. So every registration
 /// entry point calls <see cref="ThrowIfUnsupported"/> first, before it touches a provider type, and the
 /// application fails at startup with the name of the packages that serve its EF Core.

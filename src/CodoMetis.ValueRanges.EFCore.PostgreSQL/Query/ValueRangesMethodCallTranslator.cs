@@ -346,8 +346,9 @@ internal sealed class ValueRangesMethodCallTranslator(
         // A value whose time zone differs from the range's elements runs in memory (MixesTimeZones).
         if (generic == ClampMethod)
         {
-            var value = ApplyElementMapping(arguments[1], definition);
-            return MixesTimeZones(value, definition) ? null : ClampFunction(Range(0), value, definition);
+            // Asked before the value's converter is: in memory one that changes the value does no harm (#1012).
+            if (MixesTimeZones(Unwrap(arguments[1]), definition)) return null;
+            return ClampFunction(Range(0), ApplyElementMapping(arguments[1], definition), definition);
         }
 
         return null;
@@ -701,7 +702,7 @@ internal sealed class ValueRangesMethodCallTranslator(
         var name = $"{definition.RangeClrType.Name}.{method.Name}";
 
         var operands = method.GetParameters()
-                             .Select((parameter, index) => parameter.ParameterType == typeof(int) ? sqlExpressionFactory.ApplyTypeMapping(Unwrap(arguments[index]), IntMapping)
+                             .Select((parameter, index) => parameter.ParameterType == typeof(int) ? sqlExpressionFactory.ApplyTypeMapping(ConvertedElement.Require(Unwrap(arguments[index]), IntMapping), IntMapping)
                                                          : parameter.ParameterType == date        ? ApplyElementMapping(arguments[index], definition)
                                                                                                   : throw MissingArm.For(method, parameter.ParameterType))
                              .ToArray();
@@ -958,7 +959,7 @@ internal sealed class ValueRangesMethodCallTranslator(
     {
         // A float operand that is computed keeps the mapping it has, so the finite check runs in SQL (#827).
         var mapped = FiniteFloatSql.Operand(
-            sqlExpressionFactory.ApplyTypeMapping(Unwrap(expression), ElementMapping(definition)),
+            sqlExpressionFactory.ApplyTypeMapping(ConvertedElement.Require(Unwrap(expression), ElementMapping(definition)), ElementMapping(definition)),
             definition.ElementStoreType, sqlExpressionFactory, typeMappingSource);
 
         return NeedsExplicitCast(mapped, definition)

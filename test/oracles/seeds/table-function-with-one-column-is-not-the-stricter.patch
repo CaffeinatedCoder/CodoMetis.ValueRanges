@@ -1,0 +1,17 @@
+Seed: where the arguments do not decide between a function with one column and one with several, the one with several is taken, so the argument's collation is not seen and the comparison runs under it
+Oracles: RenumberedOverloadTests
+Fails: AnOverloadTheArgumentsDoNotDecide_IsRefused_WhereACollationIsAskedFor: label(varchar), with one column
+History: never shipped here; #1069
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TableColumns.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TableColumns.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TableColumns.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TableColumns.cs
+@@ -122,7 +122,7 @@
+                             null     => 1,
+                             var name => StringSetCollation.ComparesBytes(name) ? 2 : 0
+                         })
+-                        .ThenBy(held => held.Table.Columns.Count())
++                        .ThenByDescending(held => held.Table.Columns.Count())
+                         .FirstOrDefault();
+     }
+ }

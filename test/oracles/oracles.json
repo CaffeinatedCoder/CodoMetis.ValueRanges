@@ -516,6 +516,15 @@
     ]
   },
   {
+    "class": "RenumberedOverloadTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "the same filter over the same rows in memory, or a listed refusal, for a mapped function that has overloads by parameter type, number of parameters or schema, whose entities are collated on different columns, in an ExecuteDelete that renumbers it; for overloads of one .NET type; and for an owned type in its own table, a split entity joined to itself and a function read twice",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
     "class": "StringSetCollationDerivationTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
     "kind": "differential",
@@ -604,6 +613,15 @@
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
     "kind": "differential",
     "against": "the row read back, with Npgsql's infinity conversions on (#1005): an ExecuteUpdate that copies one JSON property holding a DateRange or a range set that a value converter stores as text of its own runs, stores the source's text byte for byte and loads, as in 10.7.0; a plain DateRange past the last day copied the same way is refused",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
+    "class": "ConvertedElementParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "memory over the loaded row, for an element operand whose column has a value converter (#1012, #1050): range, range set and value set operations, Clamp, a factory and a calendar year, the column bare and in any place of an expression (either operand of a sum or ??, an arm of a condition, a function, a cast, a subquery, a JSON property), under two sessions × converters that keep the value (EF Core's own, to UTC, rounded, lower-cased, a wrapper's and YearMonth's to the stored primitive, and to another type PostgreSQL reads alike in every session), which answer as memory does, and converters that change it or write text the session reads (cents, times 10, reversed text, a date as MM/dd/yyyy, a moment without its offset), which are refused naming the column, also in ExecuteUpdate and ExecuteDelete",
     "needs": [
       "docker"
     ]

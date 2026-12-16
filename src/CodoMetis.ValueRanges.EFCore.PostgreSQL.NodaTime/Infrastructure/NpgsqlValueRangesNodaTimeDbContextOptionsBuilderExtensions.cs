@@ -234,6 +234,22 @@ public static class NpgsqlValueRangesNodaTimeDbContextOptionsBuilderExtensions
         StoredInfinityPart.RegisterStoreValue<LocalDateTime>(NodaStoreTemporal.Truncate);
         StoredInfinityPart.RegisterStoreValue<Instant>(NodaStoreTemporal.Truncate);
 
+        // What a value converter on an operand's column is asked to read (#1012). A YearMonth keeps the first of a month only.
+        ConvertedElement.RegisterSamples(new LocalDate(2026, 1, 1), new LocalDate(2026, 3, 1), new LocalDate(2024, 2, 29));
+        ConvertedElement.RegisterSamples(new LocalDateTime(2026, 1, 1, 1, 2, 3), new LocalDateTime(2026, 7, 1, 13, 30), new LocalDateTime(2026, 7, 1, 13, 30, 5, 250));
+        ConvertedElement.RegisterSamples(Duration.FromHours(1), Duration.FromSeconds(90), Duration.FromMilliseconds(1250));
+        ConvertedElement.RegisterSamples(new LocalTime(1, 2, 3), new LocalTime(13, 30), new LocalTime(13, 30, 5, 250));
+        ConvertedElement.RegisterSamples(Instant.FromUtc(2026, 1, 1, 1, 2, 3), Instant.FromUtc(2026, 7, 1, 13, 30), Instant.FromUtc(2026, 7, 1, 13, 30, 5) + Duration.FromMilliseconds(250));
+
+        // What each is stored as beside the BCL's types, which a converter may use in its place.
+        ConvertedElement.RegisterPlain<LocalDate>(value => value.ToDateOnly());
+        ConvertedElement.RegisterPlain<LocalDateTime>(value => value.ToDateTimeUnspecified());
+        ConvertedElement.RegisterPlain<LocalTime>(value => value.ToTimeOnly());
+        ConvertedElement.RegisterPlain<Instant>(value => value.ToDateTimeOffset());
+        ConvertedElement.RegisterPlain<OffsetDateTime>(value => value.ToDateTimeOffset());
+        ConvertedElement.RegisterPlain<ZonedDateTime>(value => value.ToDateTimeOffset());
+        ConvertedElement.RegisterPlain<Duration>(value => value.ToTimeSpan());
+
         return optionsBuilder.UseNodaTime().UseValueRanges();
     }
 }

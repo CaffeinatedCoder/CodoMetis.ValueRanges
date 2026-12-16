@@ -118,6 +118,32 @@
     ]
   },
   {
+    "id": "M35-execute-delete-owned-type-in-its-own-table",
+    "source": "docs/migration.md#check-string-sets-compared-with-a-collated-value-from-a-list",
+    "quote": "EF Core writes every `ExecuteDelete` over an entity with an owned type in a table of its own (`OwnsOne(…).ToTable(…)`) that way, also a plain `Where(…).ExecuteDelete()`.",
+    "claim": "A plain ExecuteDelete over an entity with an owned type in its own table, and a SELECT that joins an entity split over two tables to itself, throw InvalidOperationException naming the collation where a StringSet is compared under a case-insensitive one, and answer as memory where it is not.",
+    "oracle": "differential",
+    "surfaces": [
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "RenumberedOverloadTests"
+    ]
+  },
+  {
+    "id": "M35-mapped-function-overloads",
+    "source": "docs/migration.md#check-string-sets-compared-with-a-collated-value-from-a-list",
+    "quote": "An overload that takes the type the argument is sent as, `text` for a `string`, is known.",
+    "claim": "In an ExecuteDelete written as a subquery a mapped function is told from others of its name by schema, number, .NET types and store types of its parameters, so a StringSet comparison is judged by its own column's collation; where the arguments do not decide it throws if either column is collated, and runs under an explicit COLLATE \"C\".",
+    "oracle": "differential",
+    "surfaces": [
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "RenumberedOverloadTests"
+    ]
+  },
+  {
     "id": "M35-string-set-beside-two-collations-runs",
     "source": "docs/migration.md#check-string-sets-compared-with-a-collated-value-from-a-list",
     "quote": "PostgreSQL compares bytes where a `Concat` puts a case-insensitive column beside one under `UseCollation(\"C\")`, so it answers as memory does. A list of two such columns ran before and still runs. A `Concat` that adds a column typed with a domain is still refused, since the domain may bring a collation of its own.",

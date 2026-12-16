@@ -11,7 +11,7 @@ namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
 /// </summary>
 /// <remarks>
 /// EF Core 10.0.0 and 10.0.1 wrote <c>COALESCE(lower(x), 0)</c> over a projection typed as the type under the nullable
-/// (dotnet/efcore#37178, fixed in 10.0.2), which the bound is since #1047. 10.8.0 requires EF Core 10.0.2.
+/// (dotnet/efcore#37178, fixed in 10.0.2), which the bound is since #1047. 10.8.0 requires EF Core 10.0.4.
 /// </remarks>
 [TestClass]
 public sealed class DefaultIfEmptyBoundTests

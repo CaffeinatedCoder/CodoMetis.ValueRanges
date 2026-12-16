@@ -22,9 +22,9 @@
             the EF Core version the provider resolves, and the Roslyn they bring, which compiles the generated
             model in-process (CompiledModelJsonTests). Test-only: the shipping package never references it.
         -->
-        <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.2" />
+        <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.4" />
         <!--
-            Design 10.0.2 (the EF Core floor) reaches System.Security.Cryptography.Xml and .Pkcs 9.0.0 through
+            Design 10.0.4 (the EF Core floor) reaches System.Security.Cryptography.Xml and .Pkcs 9.0.0 through
             MSBuild and Roslyn's workspaces, which NuGet audit reports as vulnerable (NU1902, NU1903). Test
             projects only; no shipping package restores either (#560).
         -->
@@ -47,6 +47,7 @@
                  Link="WrapperElements.cs" />
         <!-- The probe values per element type, shared for the same reason (CapturedCollectionProbeTests). -->
         <Compile Include="..\CodoMetis.ValueRanges.Conventions.Tests\RangeProbes.cs" Link="RangeProbes.cs" />
+        <Compile Include="..\CodoMetis.ValueRanges.Tests\LocalTimeZone.cs" Link="LocalTimeZone.cs" />
         <Compile Include="..\CodoMetis.ValueRanges.Conventions.Tests\RangeCensus.cs" Link="RangeCensus.cs" />
         <Compile Include="..\CodoMetis.ValueRanges.Conventions.Tests\SetProbes.cs" Link="SetProbes.cs" />
     </ItemGroup>

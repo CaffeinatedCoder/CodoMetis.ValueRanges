@@ -1262,15 +1262,11 @@ document or collection that it copies, as in `SetProperty(x => x.R.Doc, x => x.O
 loaded. Now the statement fails (`PostgresException`, `22P02`) and no row changes. A part of a copied document that another setter of the same statement writes over,
 as `Doc.Items` in `SetProperty(x => x.R.Doc, x => x.Other.Outer.Inner).SetProperty(x => x.R.Doc.Items,
 x => x.Other.Doc.Items)`, never reaches the row and isn't tested. The same holds for a part written into a
-document that is `NULL`, or below a key that the document doesn't hold as an object, such as a renamed
-property in a row EF Core 10.0.0 wrote: PostgreSQL leaves the row as it was, and the statement runs as
-it did in 10.7.0.
+document that is `NULL`, or below a key that the document doesn't hold as an object, such as a JSON
+`null`: PostgreSQL leaves the row as it was, and the statement runs as it did in 10.7.0.
 
-A complex property or collection that you renamed with `HasJsonPropertyName` is tested under the name
-EF Core reads it under. EF Core 10.0.0 writes it under its JSON name, but reads it, and copies it, under
-its CLR name. So on 10.0.0 a `NaN` under the CLR name fails the copy, and one under the JSON name, which
-10.0.0 never reads, is copied as it was in 10.7.0, and the row loads. From EF Core 10.0.1 on, the JSON
-name is read and tested.
+A complex property or collection that you renamed with `HasJsonPropertyName` is tested under its JSON
+name, the one EF Core reads it under. A `NaN` under another name is copied, and the row loads.
 
 Inside a JSON document another tool can store more than a `NaN` or an infinity. A copy of a document, a
 part of one or one property inside it also fails when a float range, range set or set there holds
@@ -1373,12 +1369,36 @@ value.
 
 `SetProperty(c => c.Terms.Period, c => null!)` is refused as well for a property that isn't nullable. On
 Npgsql's provider 10.0.3 and later, 10.7.0 wrote JSON `null` on every row, and none of them loaded again.
-Up to 10.0.2 it is as it was: refused for a value set, and for a range the whole document becomes `NULL`,
-which a required column refuses (`23502`). From 10.0.3 on a nullable property still takes the `null`.
+A nullable property still takes the `null`.
 
 Rows an earlier release wrote this way hold JSON `null` in the property.
 [Changed answers in 10.7.0](#changed-answers-in-1070) shows how to find and repair them. For a value
 set, the empty value is `'"{}"'`, as for a multirange.
+
+### Look for JSON documents `ExecuteUpdate` cleared
+
+This applies only if you set one property of a nullable JSON column (`ToJson()`) to `null` with
+`ExecuteUpdate`, and your project ran on Npgsql's EF Core provider 10.0.0 to 10.0.2. A project that
+referenced only `CodoMetis.ValueRanges.EFCore.PostgreSQL` 10.7.0 got provider 10.0.0.
+
+```csharp
+db.Contracts.ExecuteUpdate(s => s.SetProperty(c => c.Terms!.Notes, c => null));
+```
+
+Up to 10.0.2 the provider stored SQL `NULL` as the whole document, with one row updated and no error. It
+did so for a property of any type, not only for a range. 10.8.0 requires provider 10.0.3, which sets the
+one property:
+
+| The value set in `Terms`, a nullable JSON column | 10.7.0 with provider 10.0.0 | 10.8.0 |
+|---|---|---|
+| `c => null`, on a range, an `int?` or a `string` | `Terms` is `NULL` | `Terms` is kept, the property is `null` |
+| a nullable column that is `NULL`, on a range or an `int?` | `Terms` is `NULL` | `Terms` is kept, the property is `null` |
+| `c => c.Id > 0 ? null : c.Period`, on a range | `Terms` is `NULL` | `Terms` is kept, the property is `null` |
+| `c => null`, on a value set | throws `InvalidOperationException` | `Terms` is kept, the property is `null` |
+
+To find rows that lost their document, look for `"Terms" IS NULL` where your app always writes one. The
+document can't be rebuilt from the row, so restore it from a backup. If your project names the provider
+or EF Core itself, [raise the version](#move-to-npgsqls-provider-1003-or-later).
 
 ### Check `ExecuteDelete` over a joined query
 
@@ -1447,11 +1467,11 @@ copied a range past the last day that another tool stored there, and the row no 
 statement fails (`PostgresException`, `22P02`). A part of a copied document that another setter of the
 same statement writes over never reaches the row and isn't tested. The same holds for a part written
 into a document that is `NULL`, or below a key that the document doesn't hold as an object, such as a
-renamed property in a row EF Core 10.0.0 wrote: PostgreSQL leaves the row as it was, and the statement
+JSON `null`: PostgreSQL leaves the row as it was, and the statement
 runs as it did in 10.7.0. A document this library wrote, such as one ending on
 `9999-12-31]`, at `infinity]` or holding a year before 1, is copied as it is. A range inside a complex
-property renamed with `HasJsonPropertyName` is tested under the name EF Core reads it under, the CLR
-name on EF Core 10.0.0 ([Check float values a query computes](#check-float-values-a-query-computes)).
+property renamed with `HasJsonPropertyName` is tested under its JSON name
+([Check float values a query computes](#check-float-values-a-query-computes)).
 
 A type of your own that a value converter writes into a date range or range set column is checked the
 same way, whether the converter writes a `DateRange`, a range set, or Npgsql's `NpgsqlRange<DateOnly>`
@@ -1769,7 +1789,9 @@ map it, as it did in 10.7.0. 11.0.0 says why.
 This applies only if you compare a string set with a string whose collation may not compare bytes, set
 with `UseCollation` or `EF.Functions.Collate`. Such a comparison throws, but the check missed the value
 when it came through a list written in the query, a collated array column or a table-valued function
-with one column, and in an `ExecuteDelete` that PostgreSQL runs as `WHERE "Id" IN (SELECT …)`. With
+with one column, and in an `ExecuteDelete` that PostgreSQL runs as `WHERE "Id" IN (SELECT …)`. EF Core
+writes every `ExecuteDelete` over an entity with an owned type in a table of its own
+(`OwnsOne(…).ToTable(…)`) that way, also a plain `Where(…).ExecuteDelete()`. With
 `Members = {A, b}` and `Owner` holding `a` under a case-insensitive collation:
 
 | Query | In memory | Before | Now |
@@ -1779,7 +1801,9 @@ with one column, and in an `ExecuteDelete` that PostgreSQL runs as `WHERE "Id" I
 | `Where(g => g.Members.Contains(g.OwnerNames[0]))`, with `OwnerNames` a collated `text[]` | no match | matched | throws `InvalidOperationException` |
 | `Where(g => db.NameOf(g.Owner).Any(n => g.Members.Contains(n.Name)))`, with `NameOf` a function that returns one column | no match | matched | throws `InvalidOperationException` |
 | `Where(g => g.Members.Contains(g.Owner)).OrderBy(g => g.Id).Take(5).ExecuteDelete()`, or a filter that also reads an optional navigation | deletes nothing | deleted the row | throws `InvalidOperationException` |
+| `Where(g => g.Members.Contains(g.Owner)).ExecuteDelete()`, with an owned type in its own table | deletes nothing | deleted the row | throws `InvalidOperationException` |
 | `projects.Select(p => p.Groups.Where(g => g.Members.Contains(g.Owner)).OrderBy(g => g.Id).FirstOrDefault())` | no group | the group | throws `InvalidOperationException` |
+| `groups.Join(groups, a => a.Id, b => b.Id, (a, b) => b).Where(b => b.Members.Contains(b.Owner))`, with `Group` split over two tables (`SplitToTable`) | no match | matched | throws `InvalidOperationException` |
 
 Any collation that doesn't compare bytes is refused here, also a deterministic one such as
 `UseCollation("en-x-icu")`, although 10.7.0 answered these queries as memory does: this line already
@@ -1792,11 +1816,61 @@ with one runs, as before. The check counts the properties of the entity the func
 function with several columns mapped to an entity with one property ran in 10.7.0 and throws now: map a
 second column, or collate the value `"C"`.
 
+You can map two functions with one name whose parameters have the same .NET type, such as `varchar` and
+`jsonb`, which are both a `string`. In the `ExecuteDelete` above the check then can't always tell which one
+runs, and a string set compared with a column that is collated in one of them throws, also where 10.7.0
+answered as memory does. An overload that takes the type the argument is sent as, `text` for a `string`,
+is known. Collate the value `"C"` here too.
+
 Some queries that threw run now. PostgreSQL compares bytes where a `Concat` puts a case-insensitive
 column beside one under `UseCollation("C")`, so it answers as memory does. A list of two such columns
 ran before and still runs. A `Concat` that adds a column typed with a domain is still refused, since the
 domain may bring a collation of its own. If you use a compiled model, generate it again, so that the
 check knows the `"C"` column.
+
+### Check value converters on columns you compare with a range or set
+
+Check EF Core queries that pass a column with a value converter of your own to a range, a range set or a
+value set, as in `r.Prices.Contains(r.Amount)`, `Clamp`, `Add` or `CreateFinite`.
+
+The database sees what the column stores. With money kept in cents,
+`HasConversion(v => (long)(v * 100m), v => v / 100m)`, an `Amount` of 1.25 is stored as 125. With
+`Price` = `[1,2)`, `Prices` = `{1.25,3}`, `Levels` = `[1,10)` and `Level` = 5, an `int` stored times 10:
+
+| Query | In memory | 10.7.0 | Now |
+|---|---|---|---|
+| `Where(r => r.Prices.Contains(r.Amount))` | matches | no match | throws `InvalidOperationException` |
+| `Where(r => r.Levels.Contains(r.Level))` | matches | no match | throws `InvalidOperationException` |
+| `Where(r => r.Price.Contains(r.Amount))` | matches | failed with `42883` | throws `InvalidOperationException` |
+| `ExecuteUpdate` that sets a range to `Int32Range.CreateFinite(r.Level, 100)` | `[5,100]` | stored `[50,100]` | throws `InvalidOperationException` |
+
+`ExecuteDelete` with such a filter deleted other rows than memory matches. It throws now too.
+
+The message names the column. Load the rows and ask the question in memory, or store the column without
+the converter. If `ExecuteUpdate` wrote ranges or sets
+from such a column, compute them again.
+
+These converters still work, with the same SQL:
+
+- **EF Core's own** between numbers, text and `Guid`, such as `HasConversion<string>()`.
+- **Yours, when PostgreSQL reads the stored value as your converter does.** Examples are
+  `v => v.ToUniversalTime()` on a `DateTimeOffset`, `v => v.Value` on an ID type, and a date as `yyyy-MM-dd`
+  text. A `DateTimeOffset` stored as a UTC `DateTime` works in a `timestamp with time zone` column, and a
+  `DateOnly` stored as a `DateTime` at midnight in a `date` or `timestamp without time zone` column. The
+  plugin writes and reads a few sample values through the converter to find out.
+
+Some queries that could answer rightly throw now:
+
+- **A date as other text, such as `MM/dd/yyyy`, or a `DateTimeOffset` as text without its offset.**
+  PostgreSQL reads it by the session's `DateStyle` or `TimeZone`, so it was right in some sessions only.
+  Write the date as `yyyy-MM-dd`, or use `HasConversion<string>()`.
+- **A `DateOnly` stored as a `DateTime` in a `timestamp with time zone` column, or at another time than
+  midnight.** PostgreSQL reads the first by the session's `TimeZone`, and `Days.Remove(r.Day)` removed
+  nothing for the second. Map the column as `date`.
+- **A converter that trims text, or drops fractions of a second, on read only.** The database compares the
+  text with its spaces, and the time with its fraction. Do the same on write, and update the stored rows.
+- **The length of a text the converter changes, `r.Levels.Contains(r.Code.Length)`.** It was right only
+  where the stored text is as long as the text you read.
 
 ### Check migrations of a custom range in a JSON column
 
@@ -1914,28 +1988,35 @@ later step goes on from there. On a range ending on 9999-12-30, with `n = 2`:
 
 ## Changes in 10.8.0
 
-### Move to EF Core 10.0.2 or later
+### Move to Npgsql's provider 10.0.3 or later
 
-This applies only if your project pins `Microsoft.EntityFrameworkCore` or
-`Microsoft.EntityFrameworkCore.Relational` to 10.0.0 or 10.0.1, directly or through central package
-management. 10.8.0 of `CodoMetis.ValueRanges.EFCore.PostgreSQL` depends on
-`Microsoft.EntityFrameworkCore.Relational` 10.0.2 or later. On EF Core 10.0.0 and 10.0.1, a
-`DefaultIfEmpty` over a bound would give `0` where memory gives `null`
-([dotnet/efcore#37178](https://github.com/dotnet/efcore/issues/37178), fixed in 10.0.2). Npgsql's EF Core
-provider stays at 10.0.0 or later.
+This applies only if your project pins `Npgsql.EntityFrameworkCore.PostgreSQL` below 10.0.3, or an EF
+Core package below 10.0.4, directly or through central package management. 10.8.0 of
+`CodoMetis.ValueRanges.EFCore.PostgreSQL` requires provider 10.0.3, and that provider requires
+`Microsoft.EntityFrameworkCore` and `Microsoft.EntityFrameworkCore.Relational` 10.0.4. There are two
+reasons:
+
+- Up to 10.0.2 the provider clears the whole JSON document when `ExecuteUpdate` sets one property of it
+  to `null` ([Look for JSON documents `ExecuteUpdate` cleared](#look-for-json-documents-executeupdate-cleared)).
+- On EF Core 10.0.0 and 10.0.1, a `DefaultIfEmpty` over a bound would give `0` where memory gives `null`
+  ([dotnet/efcore#37178](https://github.com/dotnet/efcore/issues/37178)).
 
 Restored against the packed 10.8.0 packages, with the project on `net10.0`:
 
 | The project references | Restore |
 |---|---|
-| no EF Core package | works, EF Core 10.0.2 |
-| `Microsoft.EntityFrameworkCore` 10.0.0 | fails with `NU1605`, a downgrade of `Microsoft.EntityFrameworkCore` from 10.0.2 to 10.0.0 |
-| `Microsoft.EntityFrameworkCore` 10.0.1 | fails with `NU1605`, from 10.0.2 to 10.0.1 |
-| `Microsoft.EntityFrameworkCore.Relational` 10.0.0 | fails with `NU1605`, a downgrade of `Microsoft.EntityFrameworkCore.Relational` from 10.0.2 to 10.0.0 |
-| `Microsoft.EntityFrameworkCore` 10.0.14 | works; `Microsoft.EntityFrameworkCore.Relational` stays at 10.0.2 unless you reference it too |
-| `Microsoft.EntityFrameworkCore` 10.0.0 in `Directory.Packages.props` | fails with `NU1605`, as the direct reference does |
+| neither the provider nor EF Core | works, provider 10.0.3 and EF Core 10.0.4 |
+| `Npgsql.EntityFrameworkCore.PostgreSQL` 10.0.0 or 10.0.2 | fails with `NU1605`, a downgrade of `Npgsql.EntityFrameworkCore.PostgreSQL` from 10.0.3 |
+| `Microsoft.EntityFrameworkCore` 10.0.2 | fails with `NU1605`, a downgrade of `Microsoft.EntityFrameworkCore` from 10.0.4 to 10.0.2 |
+| `Microsoft.EntityFrameworkCore.Relational` 10.0.2 | fails with `NU1605`, a downgrade of `Microsoft.EntityFrameworkCore.Relational` from 10.0.4 to 10.0.2 |
+| `Microsoft.EntityFrameworkCore` 10.0.4 | works, provider 10.0.3 |
+| the provider 10.0.3 and `Microsoft.EntityFrameworkCore` 10.0.14 | works; `Microsoft.EntityFrameworkCore.Relational` stays at 10.0.4 unless you reference it too |
+| the provider 10.0.0 or `Microsoft.EntityFrameworkCore` 10.0.2, with the version in `Directory.Packages.props` | fails with `NU1605`, as the direct reference does |
+| nothing, with the provider 10.0.0 in `Directory.Packages.props` | works, provider 10.0.3; with `CentralPackageTransitivePinningEnabled` it fails with `NU1109` |
 
-To move, raise the pin to any later 10.0 patch, and the other EF Core packages you reference with it
-(`Microsoft.EntityFrameworkCore.Design`, `Microsoft.EntityFrameworkCore.Relational`, the SQL Server or
-SQLite provider if you have one). Nothing in your code changes. The satellite package
-`CodoMetis.ValueRanges.EFCore.PostgreSQL.NodaTime` takes the requirement through the package above.
+To move, raise the provider's pin to 10.0.3 or a later 10.0 patch, and the EF Core packages you
+reference to 10.0.4 or later, all to the same version (`Microsoft.EntityFrameworkCore.Design`,
+`Microsoft.EntityFrameworkCore.Relational`, the SQL Server or SQLite provider if you have one). Provider
+10.0.4 needs EF Core 10.0.15 or later. Nothing in your code changes.
+`CodoMetis.ValueRanges.EFCore.PostgreSQL.NodaTime` requires
+`Npgsql.EntityFrameworkCore.PostgreSQL.NodaTime` 10.0.3 the same way.
