@@ -49,9 +49,7 @@ internal static class FloatLengthWidening
     /// <summary>Gives every value that reaches a float length in <paramref name="queryExpression"/> its <c>NaN</c> check.</summary>
     public static Expression Retype(Expression queryExpression, IRelationalTypeMappingSource typeMappingSource)
     {
-        var tables = new TableFinder();
-        tables.Visit(queryExpression);
-        var reach = new ReachFinder(tables.ByAlias);
+        var reach = new ReachFinder(RowSources.ByAlias(queryExpression));
         reach.Visit(queryExpression);
 
         return reach.Parameters.Count + reach.Constants.Count == 0
@@ -64,24 +62,6 @@ internal static class FloatLengthWidening
     /// collection's mapping from its element's, and the processor has no model to hand it.
     /// </summary>
     private static readonly IModel NoModel = new ModelBuilder(new ConventionSet()).FinalizeModel();
-
-    /// <summary>The tables of a command by alias, which EF Core keeps unique over the whole command.</summary>
-    private sealed class TableFinder : ExpressionVisitor
-    {
-        public Dictionary<string, List<TableExpressionBase>> ByAlias { get; } = new(StringComparer.Ordinal);
-
-        protected override Expression VisitExtension(Expression node)
-        {
-            // A join carries its table's alias; the table itself is visited below it.
-            if (node is TableExpressionBase { Alias: { } alias } table and not JoinExpressionBase)
-            {
-                if (!ByAlias.TryGetValue(alias, out var tables)) ByAlias.Add(alias, tables = []);
-                tables.Add(table);
-            }
-
-            return base.VisitExtension(node);
-        }
-    }
 
     /// <summary>What a value is computed from: the parameters, the constants, and the first float length's mapping.</summary>
     private sealed class Sources
@@ -153,23 +133,14 @@ internal static class FloatLengthWidening
 
         private static void Follow(TableExpressionBase table, string column, SourceWalker walker)
         {
+            if (RowSources.Of(table, column) is { } computed)
+            {
+                foreach (var value in computed) walker.Visit(value);
+                return;
+            }
+
             switch (table)
             {
-                case SelectExpression select:
-                    Project(select, IndexOf(select, column), walker);
-                    break;
-                case SetOperationBase operation:
-                    // The arms have the same columns in the same order; the first one names them.
-                    var index = IndexOf(operation.Source1, column);
-                    Project(operation.Source1, index, walker);
-                    Project(operation.Source2, index, walker);
-                    break;
-                case ValuesExpression { RowValues: { } rows } values:
-                    var position = values.ColumnNames.ToList().IndexOf(column);
-                    foreach (var row in rows)
-                        if (position >= 0 && position < row.Values.Count) walker.Visit(row.Values[position]);
-                        else walker.Visit(row);
-                    break;
                 case ValuesExpression { ValuesParameter: { } parameter }:
                     walker.Visit(parameter);
                     break;
@@ -185,21 +156,6 @@ internal static class FloatLengthWidening
                     walker.VisitAll(table);
                     break;
             }
-        }
-
-        private static int IndexOf(SelectExpression select, string column)
-        {
-            for (var i = 0; i < select.Projection.Count; i++)
-                if (select.Projection[i].Alias == column) return i;
-            return -1;
-        }
-
-        /// <summary>One column of a subquery, or all of them where it has none of that name.</summary>
-        private static void Project(SelectExpression select, int index, SourceWalker walker)
-        {
-            if (index >= 0 && index < select.Projection.Count) walker.Visit(select.Projection[index].Expression);
-            else
-                foreach (var projection in select.Projection) walker.Visit(projection.Expression);
         }
     }
 

@@ -98,8 +98,9 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
         // A root of any other kind is refused before the steps run, so none of them passes it unseen (#871).
         // A range or range set an ExecuteUpdate writes into a JSON document is printed as under the defaults, whatever the
         // session's DateStyle, TimeZone or extra_float_digits says (#938). It runs after the guards, which know to_jsonb(range).
+        // A placeholder none of the steps replaced is refused by name instead of failing on the server (#1018).
         public override Expression Process(Expression queryExpression, ParametersCacheDecorator parametersDecorator)
-            => DeleteStatement.Close(SetElementSubquery.Expand(
+            => DeleteStatement.Close(Placeholder.Refuse(SetElementSubquery.Expand(
                 MultirangeCount.Expand(
                     JsonRangeText.Rewrite(
                         ValueSetSqlGuard.Check(
@@ -117,6 +118,6 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
                         Dependencies.TypeMappingSource),
                     Dependencies.SqlExpressionFactory),
                 Dependencies.SqlExpressionFactory,
-                Dependencies.TypeMappingSource));
+                Dependencies.TypeMappingSource)));
     }
 }

@@ -3,14 +3,15 @@ Oracles: FiniteFloatOperandParityTests, SqlGuardGridTests
 Fails: AStoredValueFromAnyMappedSource_Answers_AndAListTheQueryBuildsIsTested: a table-valued function
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+index 5f93c354..88b4c185 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-@@ -181,7 +181,7 @@ internal static class FiniteFloatSql
+@@ -162,7 +162,7 @@ internal static class FiniteFloatSql
                  PgUnnestExpression { Array: var array } unnest
                      => column.Name == unnest.ColumnName && Bare(array) is ColumnExpression arrayColumn && Stored(arrayColumn, seen),
                  // An entity mapped to a table-valued function; a built-in one, such as generate_series, is computed.
 -                TableValuedFunctionExpression { StoreFunction: not null } => true,
 +                TableValuedFunctionExpression { StoreFunction: not null } => false,
-                 SelectExpression select              => Passes(select, column.Name, seen),
-                 SetOperationBase operation           => Arms(operation).All(arm => Passes(arm, column.Name, seen)),
+                 // A nested set operation is among its arm's own tables and is followed from there.
+                 SelectExpression or SetOperationBase => RowSources.Of(source, column.Name) is { } projected && projected.All(value => Passes(value, seen)),
                  _                                    => false

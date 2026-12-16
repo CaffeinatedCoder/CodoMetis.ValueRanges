@@ -601,6 +601,8 @@ Good to know:
   changes it, or write `EF.Functions.Collate(value, "C")`. For a property inside a JSON column only the
   column type and `EF.Functions.Collate` work, because PostgreSQL reads the property as its column type
   says. A PostgreSQL enum type runs once your model declares it, with `HasPostgresEnum` or `MapEnum`.
+  A function that returns such a domain takes the collation of its text arguments. Without a text
+  argument, comparing a string set with its result throws too: write `EF.Functions.Collate(value, "C")`.
 - **A column of a table-valued function brings its arguments' collation.** When you compare a string
   set with a column of a function you map to an entity with `HasDbFunction`, the query throws if an
   argument's collation may not compare bytes, whatever the function returns. PostgreSQL gives the
@@ -1442,7 +1444,10 @@ Good to know:
   multiplies or divides a length throws (`InvalidOperationException`) before any SQL is sent. That
   holds for a constant, a captured value and a column alike, as in `Length!.Value / 2`,
   `Length!.Value * r.Factor` or a `Split` step such as `b.Opening.Split(b.Opening.Length!.Value / 2)`.
-  It holds in a filter, a `Select` and an `ExecuteUpdate` setter. PostgreSQL scales an `interval` at
+  It holds in a filter, a `Select` and an `ExecuteUpdate` setter. A list a query projects counts as one
+  value: after `Select(b => new { b.Factor, Spans = new[] { b.Buffer, b.Opening.Length!.Value } })`, both
+  `x.Spans[0] / x.Factor` and `x.Spans[1] / x.Factor` throw. To scale `b.Buffer`, project it as its own
+  column, `new { b.Factor, b.Buffer, … }`. PostgreSQL scales an `interval` at
   the microsecond, where .NET computes ticks in `double`, and it returns a value where a `TimeSpan`
   overflows. So the query would answer differently from memory without an error. In a filter, move
   the number to the other side: `Length > TimeSpan.FromHours(2)` instead of

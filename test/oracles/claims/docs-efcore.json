@@ -2497,7 +2497,7 @@
     "id": "E99-scaled-timespan-length-throws",
     "source": "docs/efcore.md#what-runs-where",
     "quote": "A query that multiplies or divides a length throws (`InvalidOperationException`) before any SQL is sent.",
-    "claim": "A TimeSpan or Duration Length multiplied or divided by anything (a constant, a captured value, a column of any numeric type, an expression, another span), in either order, directly or through a sum, a CASE or a COALESCE, throws InvalidOperationException before any SQL is sent, in a filter, a projection, an ExecuteUpdate setter and as a Split step; a Length plus a TimeSpan runs as SQL.",
+    "claim": "A TimeSpan or Duration Length multiplied or divided by anything (a constant, a captured value, a column of any numeric type, an expression, another span), in either order, directly or through a sum, a CASE, a COALESCE or a row source (a projection, either arm of a set operation, a GroupBy key, a VALUES list, an element of a projected array, #1014), throws InvalidOperationException before any SQL is sent, in a filter, a projection, an ExecuteUpdate setter and as a Split step; a Length plus a TimeSpan runs as SQL.",
     "oracle": "exception",
     "surfaces": [
       "TimeRange.Length",

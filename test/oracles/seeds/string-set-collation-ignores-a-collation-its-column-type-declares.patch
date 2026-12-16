@@ -3,14 +3,14 @@ Oracles: StringSetCollationTests, SqlGuardGridTests
 Fails: AnElementReadFromAJsonColumnList_TakesTheCollationItsColumnTypeDeclares (Contains: no exception), ACollationSpelledAsPostgreSqlAllows_IsRefusedOnATableColumnAndAJsonElement (the JSON element)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
-index 71e07f79..2b678f1d 100644
+index 77db6412..e153693f 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
-@@ -301,7 +301,7 @@ internal static class ValueSetSqlGuard
+@@ -381,7 +381,7 @@ internal static class ValueSetSqlGuard
                          foreach (var column in columns)
                          {
                              if (StringSetCollation.OfStoreType(column.TypeMapping?.StoreType) is { } declared)
--                                _collatedColumns[(listed, column.Name)] = (declared, false);
+-                                _collatedColumns[(listed, column.Name)] = Collations.Of(declared);
 +                                _ = declared;
                              _jsonProperties[(listed, column.Name)] = JsonProperty(function.Arguments.FirstOrDefault(), column.Name);
                          }

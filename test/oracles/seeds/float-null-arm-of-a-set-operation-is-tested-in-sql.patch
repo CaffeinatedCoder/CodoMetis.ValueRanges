@@ -3,10 +3,11 @@ Oracles: FiniteFloatOperandParityTests, SqlGuardGridTests
 Fails: AStoredValueFromAnyMappedSource_Answers_AndAListTheQueryBuildsIsTested: a property only Dog has
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+index 5f93c354..46e35699 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
-@@ -198,7 +198,7 @@ internal static class FiniteFloatSql
-             && Bare(projected) switch
+@@ -177,7 +177,7 @@ internal static class FiniteFloatSql
+             => Bare(projected) switch
                 {
                     ColumnExpression inner                       => Stored(inner, seen),
 -                   SqlConstantExpression { Value: null }        => true,

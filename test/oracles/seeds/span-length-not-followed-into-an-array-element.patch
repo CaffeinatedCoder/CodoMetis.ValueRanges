@@ -1,0 +1,19 @@
+Seed: the search for a span length stops at an array, so a length read back as an element of an array an inner query projects, s0."Spans"[2], is scaled in SQL, at the microsecond
+Oracles: LengthArithmeticParityTests
+Fails: ALengthScaledThroughARowSource_IsRefused_AndAStoredSpanIsNot: every array element carrier runs
+History: #1014
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SpanLength.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SpanLength.cs
+index 86f83a84..725b0390 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SpanLength.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SpanLength.cs
+@@ -77,8 +77,7 @@ internal static class SpanLength
+     /// projected array, <c>s0."Spans"[2]</c>, is reached through the array (#1014).
+     /// </summary>
+     private static bool IsSpan(Type type)
+-        => SpanTypes.ContainsKey(type)
+-        || (type.IsArray ? type.GetElementType() : type.GenericTypeArguments is [var only] ? only : null) is { } held && IsSpan(held);
++        => SpanTypes.ContainsKey(Nullable.GetUnderlyingType(type) ?? type);
+ 
+     /// <summary>
+     /// The length <paramref name="value"/> is computed from, where it is a span computed from one, or

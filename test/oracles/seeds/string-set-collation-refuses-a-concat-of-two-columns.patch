@@ -1,0 +1,18 @@
+Seed: a Concat of a column with UseCollation("C") and a case-insensitive one, neither with COLLATE, is taken to compare under the case-insensitive collation, and a query PostgreSQL answers as memory does is refused
+Oracles: StringSetCollationTests
+Fails: AColumnOfASetOperation_TakesTheCollationOfBothArms_InEitherOrder: Concat, a mapped column last
+History: #1017, the review of PR #1036
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+index 77db6412..fdafa4a7 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+@@ -409,7 +409,7 @@ internal static class ValueSetSqlGuard
+             {
+                 var next = Collation(input.Projection[column].Expression);
+                 result = result is not { } before ? next
+-                       : Collations.Common([before, next]).AsColumn(refuseConflict: operation is not UnionExpression { IsDistinct: false });
++                       : Collations.Common([before, next]).AsColumn(refuseConflict: true);
+             }
+ 
+             return result!.Value;

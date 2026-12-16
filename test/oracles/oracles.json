@@ -744,6 +744,12 @@
     ]
   },
   {
+    "class": "StringSetCollationDerivationTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "pg_collation_for over a column of every nesting of three Concat inputs, a fixed random choice of Concat and Union trees of up to five inputs, and every list of two or three values: refused exactly where the column folds case, and otherwise the answer of the same query collated \"C\""
+  },
+  {
     "class": "StringSetCollationTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests",
     "kind": "exception",
