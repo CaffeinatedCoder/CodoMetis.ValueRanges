@@ -2075,12 +2075,13 @@
     "id": "E99-json-property-behind-a-converter",
     "source": "docs/efcore.md#put-a-range-or-set-inside-a-json-column",
     "quote": "The document holds the same text as for the range itself, and the table above applies.",
-    "claim": "For every discovered range, range set and value set type, a property inside a JSON column whose value converter stores the consumer's own type as it is saved, changed, set to null where nullable, loaded and filtered, and holds the text the library's own property beside it holds; ExecuteUpdate from a parameter, a column and another property writes both alike or fails both alike, also under DateStyle German and TimeZone Asia/Tokyo; with the conversions off a range past the last day, and a NaN, is refused as for the library's type (#892).",
+    "claim": "For every discovered range, range set and value set type, a property inside a JSON column whose value converter stores the consumer's own type as it is saved, changed, set to null where nullable, loaded and filtered, and holds the text the library's own property beside it holds; ExecuteUpdate from a parameter, a column and another property writes both alike or fails both alike, also under DateStyle German and TimeZone Asia/Tokyo; a null, from a parameter, a constant, a nullable property or column, a branch, a subquery over no row or a nullable struct, is refused for a required property with the library type's message and written into a nullable one; a compiled model saves and loads it as the runtime model does; with the conversions off a range past the last day, and a NaN, is refused as for the library's type (#892).",
     "oracle": "differential",
     "surfaces": [
       "DateRange.CreateFinite"
     ],
     "heldBy": [
+      "CompiledModelJsonTests",
       "JsonConvertedPropertyTests",
       "LastDateConvertedJsonPropertyTests"
     ]

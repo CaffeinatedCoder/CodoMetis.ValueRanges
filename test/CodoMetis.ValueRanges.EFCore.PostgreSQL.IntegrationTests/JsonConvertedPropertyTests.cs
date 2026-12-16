@@ -192,6 +192,66 @@ public sealed class JsonConvertedPropertyTests
     }
 
     /// <summary>
+    /// A struct of the consumer's own, whose value <c>MaybeDay!.Value</c> is not nullable in C# and may be missing in the
+    /// document: written into a required property it fails, and the row still loads.
+    /// </summary>
+    [TestMethod]
+    public async Task AStructBehindAConverter_ReadFromANullableProperty_IsNotWrittenAsNull()
+    {
+        ContainerLifecycle.RequireDatabase();
+        await using var context = new StructContext();
+        await context.Database.ExecuteSqlRawAsync("DROP TABLE IF EXISTS json_struct_held; CREATE TABLE json_struct_held (\"Id\" integer PRIMARY KEY, \"Doc\" jsonb NOT NULL)");
+        context.Add(new StructRow { Id = 1 });
+        await context.SaveChangesAsync();
+        context.ChangeTracker.Clear();
+
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => context.Rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Doc.Day, r => r.Doc.MaybeDay!.Value)));
+        StringAssert.Contains(refused.Message, "'Doc.Day' inside a JSON column to null");
+        Assert.AreEqual(new StructRow().Doc.Day, (await context.Rows.AsNoTracking().SingleAsync()).Doc.Day);
+
+        Assert.AreEqual(1, await context.Rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Doc.MaybeDay, r => r.Doc.Day)));
+        Assert.AreEqual(new StructRow().Doc.Day, (await context.Rows.AsNoTracking().SingleAsync()).Doc.MaybeDay);
+    }
+
+    public readonly record struct Day(DateRange Range);
+
+    public sealed class StructRow
+    {
+        public int Id { get; set; }
+        public StructDocument Doc { get; set; } = new();
+    }
+
+    public sealed class StructDocument
+    {
+        public Day Day { get; set; } = new(DateRange.CreateFinite(new DateOnly(2026, 1, 1), new DateOnly(2026, 1, 1)));
+        public Day? MaybeDay { get; set; }
+    }
+
+    private sealed class StructContext : DbContext
+    {
+        public DbSet<StructRow> Rows => Set<StructRow>();
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+            => optionsBuilder.UseNpgsql(ContainerLifecycle.ConnectionString!, npgsql => npgsql.UseValueRanges());
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            var converter = new Microsoft.EntityFrameworkCore.Storage.ValueConversion.ValueConverter<Day, DateRange>(v => v.Range, v => new Day(v));
+            modelBuilder.Entity<StructRow>(row =>
+            {
+                row.ToTable("json_struct_held");
+                row.Property(r => r.Id).ValueGeneratedNever();
+                row.ComplexProperty(r => r.Doc, doc =>
+                {
+                    doc.ToJson();
+                    doc.Property(d => d.Day).HasConversion(converter);
+                    doc.Property(d => d.MaybeDay).HasConversion(converter);
+                });
+            });
+        }
+    }
+
+    /// <summary>
     /// A month range another tool stored as <c>[2026-01-01,infinity)</c>, which does not load (#976), behind a converter: from
     /// a column and from another property the statement fails, as for the library's type.
     /// </summary>

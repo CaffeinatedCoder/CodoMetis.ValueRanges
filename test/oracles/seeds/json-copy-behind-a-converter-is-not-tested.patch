@@ -3,10 +3,10 @@ Oracles: JsonConvertedPropertyTests, LastDateConvertedJsonPropertyTests
 Fails: AFloatRangeBehindAConverter_HoldingNaNInAnotherProperty_IsNotCopied: behind a converter: ran; AConvertedRangeInADocument_IsSavedToTheLastDay_AndRefusedWhereExecuteUpdateWouldWritePastIt: from a document: no exception
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
-index c5d42d37..42878d51 100644
+index 0259d75e..f8d93fee 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
-@@ -347,7 +347,7 @@ internal static class JsonDocumentCopy
+@@ -351,7 +351,7 @@ internal static class JsonDocumentCopy
          SqlExpression? into = null,
          bool elements = false)
      {
