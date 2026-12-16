@@ -2442,7 +2442,8 @@ too. Replace a `catch (OverflowException)` around `Parse` with it.
 
 Check EF Core queries that read a part of `LowerBound()`, `UpperBound()` or `Clamp` of a date or time
 range, or of a bound of its range set, such as `Year`, `Month`, `Day`, `DayOfWeek`, `DayNumber` or
-`AddDays(…)`. Only bounds at the first or last value of their type answer differently.
+`AddDays(…)`. That includes a bound the query projects first, combines in `??` or `?:`, or reads from a
+subquery or `Distinct()`. Only bounds at the first or last value of their type answer differently.
 
 With its infinity conversions on, Npgsql stores `DateOnly.MinValue` and `MaxValue`, and the first and
 last values of `DateTime`, `DateTimeOffset`, `LocalDate`, `LocalDateTime` and `Instant`, as

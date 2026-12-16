@@ -22,7 +22,14 @@ namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
 /// </para>
 /// <para>
 /// <b>The control</b> sends a plain column through every carrier, in a query that reads a bound of another column beside it:
-/// its SQL is, text for text, the SQL of the query without that bound, which the plugin leaves alone.
+/// its SQL is, text for text, the SQL of the query without that bound, which the plugin leaves alone. A part nobody
+/// translates is computed in memory in a final <c>Select</c>, as it is written, of a plain column, of a place and behind an
+/// optional navigation.
+/// </para>
+/// <para>
+/// <b>Many rows.</b> The carriers read one row each, with its id. <c>Shared</c> asks over rows that share a bound and
+/// projects no id, and compares every row: where EF Core did not find the value in a subquery again, it added the range's
+/// column to <c>DISTINCT</c>, and the query gave duplicates.
 /// </para>
 /// </remarks>
 internal static class DatePartCarrierGrid
@@ -168,7 +175,40 @@ internal static class DatePartCarrierGrid
             }
 
             List<CarrierRow<T, TRange, TRangeSet, TSet>> rows;
-            await using (var read = Open()) rows = await Rows(read).OrderBy(r => r.Id).ToListAsync();
+            await using (var read = Open()) rows = await Rows(read).Where(r => r.Id < 10).OrderBy(r => r.Id).ToListAsync();
+
+            // Every bound twice, with another one on the other side.
+            var (a, b)  = (type.Mid, type.Next(type.Mid));
+            var (t, u)  = (type.Next(b), type.Next(type.Next(b)));
+            var sharing = new[] { (a, t), (b, t), (a, u), (b, u), (a, type.Max), (b, type.Max), (type.Min, t), (type.Min, u) };
+            for (var i = 0; i < sharing.Length; i++)
+            {
+                await using var write = Open();
+                write.Add(new CarrierRow<T, TRange, TRangeSet, TSet>
+                {
+                    Id      = 11 + i,
+                    Range   = (TRange)DatePartExtremeGrid.Range(type, sharing[i].Item1, sharing[i].Item2),
+                    Seats   = Int32Range.CreateFinite(1, 5),
+                    Day     = (T)(i % 2 == 0 ? t : type.Mid),
+                    OtherId = i % 3 == 0 ? 3 : null
+                });
+                try { await write.SaveChangesAsync(); }
+                catch (Exception exception) { outcome.NotWritten.Add($"{typeof(T).Name} row {11 + i}: {(exception.InnerException ?? exception).Message.Split('\n')[0]}"); }
+            }
+
+            List<CarrierRow<T, TRange, TRangeSet, TSet>> shared;
+            await using (var read = Open()) shared = await Rows(read).Where(r => r.Id > 10).OrderBy(r => r.Id).ToListAsync();
+            foreach (var row in shared) row.Other = rows.FirstOrDefault(r => r.Id == row.OtherId);
+
+            foreach (var part in Parts())
+            {
+                await (Task)typeof(Grid<T, TRange, TRangeSet, TSet>).GetMethod(nameof(Shared), BindingFlags.NonPublic | BindingFlags.Instance)!
+                            .MakeGenericMethod(part.Body.ReturnType).Invoke(this, [part, shared])!;
+            }
+
+            foreach (var part in InMemory())
+                await (Task)typeof(Grid<T, TRange, TRangeSet, TSet>).GetMethod(nameof(Evaluated), BindingFlags.NonPublic | BindingFlags.Instance)!
+                            .MakeGenericMethod(part.Body.ReturnType).Invoke(this, [part, shared])!;
 
             foreach (var part in Parts())
                 await (Task)typeof(Grid<T, TRange, TRangeSet, TSet>).GetMethod(nameof(Asked), BindingFlags.NonPublic | BindingFlags.Instance)!
@@ -188,6 +228,175 @@ internal static class DatePartCarrierGrid
                     // As a parameter the step down fails for every row: the arm for the first day holds DATE '0001-01-01' + @n,
                     // which PostgreSQL computes while it plans, and its dates end in 4713 BC (22008).
                     if (days > 0) yield return new DatePartExtremeGrid.Part($"AddDays(@n = {days})", step);
+                }
+            }
+        }
+
+        private static int Same(int n) => n;
+
+        /// <summary>Every part, and what no translator knows: a method of the BCL's alone, and an argument only memory computes.</summary>
+        private IEnumerable<DatePartExtremeGrid.Part> InMemory()
+        {
+            foreach (var part in Parts()) yield return part;
+            var (offset, ticks, span) = (TimeSpan.FromHours(5), 3L, TimeSpan.FromHours(-2));
+            DatePartExtremeGrid.Part P<TPart>(string name, Expression<Func<T, TPart>> body) => new(name, body);
+            if (typeof(T) == typeof(DateTimeOffset))
+            {
+                yield return P("ToOffset(@p)", (Expression<Func<T, DateTimeOffset>>)(object)(Expression<Func<DateTimeOffset, DateTimeOffset>>)(d => d.ToOffset(offset)));
+                yield return P("AddTicks(@p)", (Expression<Func<T, DateTimeOffset>>)(object)(Expression<Func<DateTimeOffset, DateTimeOffset>>)(d => d.AddTicks(ticks)));
+                yield return P("Add(@p)", (Expression<Func<T, DateTimeOffset>>)(object)(Expression<Func<DateTimeOffset, DateTimeOffset>>)(d => d.Add(span)));
+                yield return P("Subtract(@p)", (Expression<Func<T, DateTimeOffset>>)(object)(Expression<Func<DateTimeOffset, DateTimeOffset>>)(d => d.Subtract(span)));
+            }
+            else if (typeof(T) == typeof(DateTime))
+            {
+                yield return P("AddTicks(@p)", (Expression<Func<T, DateTime>>)(object)(Expression<Func<DateTime, DateTime>>)(d => d.AddTicks(ticks)));
+                yield return P("AddDays(1).AddTicks(@p)", (Expression<Func<T, DateTime>>)(object)(Expression<Func<DateTime, DateTime>>)(d => d.AddDays(1).AddTicks(ticks)));
+                yield return P("ToString(format)", (Expression<Func<T, string>>)(object)(Expression<Func<DateTime, string>>)(d => d.ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture)));
+            }
+            else if (typeof(T) == typeof(DateOnly))
+            {
+                yield return P("AddDays(Same(d.Day))", (Expression<Func<T, DateOnly>>)(object)(Expression<Func<DateOnly, DateOnly>>)(d => d.AddDays(Same(d.Day))));
+                yield return P("AddDays(1).ToString(format)", (Expression<Func<T, string>>)(object)(Expression<Func<DateOnly, string>>)(d => d.AddDays(1).ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture)));
+            }
+        }
+
+        /// <summary>
+        /// A final <c>Select</c> of a part of a plain column, of one behind an optional navigation, and of a bound, over rows
+        /// away from the last and first days: memory's answer, whether the database or EF Core computes it.
+        /// </summary>
+        private async Task Evaluated<TPart>(DatePartExtremeGrid.Part part, List<CarrierRow<T, TRange, TRangeSet, TSet>> rows)
+        {
+            // Npgsql reads these as another type on a plain column too (the direct grid's note).
+            if (typeof(T) == typeof(DateTimeOffset) && typeof(TPart) == typeof(DateTime)) return;
+
+            var body     = (Expression<Func<T, TPart>>)part.Body;
+            var nullable = typeof(TPart).IsValueType ? typeof(Nullable<>).MakeGenericType(typeof(TPart)) : typeof(TPart);
+            var row      = Expression.Parameter(typeof(CarrierRow<T, TRange, TRangeSet, TSet>), "r");
+            var other    = Expression.Property(row, nameof(CarrierRow<T, TRange, TRangeSet, TSet>.Other));
+            Expression Of(Expression value) => Expression.Convert(Replace(body.Body, body.Parameters[0], value), nullable);
+
+            // Npgsql's own on a column: a final Select of these reads the timestamp PostgreSQL makes of date + interval, and of
+            // ToDateTimeUtc() as a nullable the Instant it is read from.
+            var npgsqls = part.Name == "ToDateTimeUtc()" || typeof(T) == typeof(DateOnly) && (part.Name.StartsWith("AddMonths", StringComparison.Ordinal) || part.Name.StartsWith("AddYears", StringComparison.Ordinal));
+            foreach (var (name, read) in new (string, Expression)[]
+                     {
+                         ("column", Of(Expression.Property(row, nameof(CarrierRow<T, TRange, TRangeSet, TSet>.Day)))),
+                         ("column of an optional navigation", Of(Expression.Property(other, nameof(CarrierRow<T, TRange, TRangeSet, TSet>.Day)))),
+                         ("test ? column of an optional navigation : null", Expression.Condition(
+                             Expression.NotEqual(other, Expression.Constant(null, other.Type)), Of(Expression.Property(other, nameof(CarrierRow<T, TRange, TRangeSet, TSet>.Day))), Expression.Constant(null, nullable))),
+                         ("UpperBound()", Of(Expression.Property(Replace(Upper.Body, Upper.Parameters[0], row), "Value"))),
+                     })
+            {
+                if (npgsqls && name != "UpperBound()") continue;
+                var inMemory = name.StartsWith("column of", StringComparison.Ordinal)
+                                   ? Expression.Condition(Expression.Equal(other, Expression.Constant(null, other.Type)), Expression.Constant(null, nullable), read)
+                                   : read;
+                await (Task)typeof(Grid<T, TRange, TRangeSet, TSet>).GetMethod(nameof(Compared), BindingFlags.NonPublic | BindingFlags.Instance)!.MakeGenericMethod(nullable)
+                            .Invoke(this, [$"{typeof(TRange).Name} | {name} | {part.Name}, evaluated", Expression.Lambda(read, row), Expression.Lambda(inMemory, row),
+                                           rows.Where(r => !Equals(Upper.Compile()(r), type.Max) && !Equals(Upper.Compile()(r), type.Previous(type.Max))).ToList()])!;
+            }
+        }
+
+        private async Task Compared<TPart>(
+            string label, Expression<Func<CarrierRow<T, TRange, TRangeSet, TSet>, TPart>> read, Expression<Func<CarrierRow<T, TRange, TRangeSet, TSet>, TPart>> inMemory,
+            List<CarrierRow<T, TRange, TRangeSet, TSet>> rows)
+        {
+            var ids = rows.Select(r => r.Id).ToArray();
+            List<TPart> expected;
+            try { expected = [.. rows.Select(inMemory.Compile())]; }
+            catch (Exception exception) when (exception is ArgumentException or OverflowException) { return; } // a step memory refuses
+            await Check(label, async db =>
+            {
+                // The bound beside it makes the plugin look at the query.
+                var answers = await Rows(db).Where(r => ids.Contains(r.Id) && r.Seats!.LowerBound() > 0).OrderBy(r => r.Id).Select(read).ToListAsync();
+                return Same(answers.Cast<object?>(), expected.Cast<object?>(), ordered: true);
+            });
+        }
+
+        private static string? Same(IEnumerable<object?> answers, IEnumerable<object?> expected, bool ordered)
+        {
+            static IEnumerable<string> Shown(IEnumerable<object?> values) => values.Select(v => Show(DatePartExtremeGrid.Stored(v)));
+            // A DateTime's kind is not part of its equality, and Npgsql reads no offset or NodaTime's type for some.
+            static string Show(object? value) => DatePartExtremeGrid.Show(value is DateTime time ? DateTime.SpecifyKind(time, DateTimeKind.Unspecified) : value);
+            var (database, memory) = (Shown(answers), Shown(expected));
+            if (!ordered) (database, memory) = (database.Order(StringComparer.Ordinal), memory.Order(StringComparer.Ordinal));
+            var (d, m) = (string.Join(", ", database), string.Join(", ", memory));
+            return d == m ? null : $"memory [{m}], database [{d}]";
+        }
+
+        private static readonly Expression<Func<CarrierRow<T, TRange, TRangeSet, TSet>, T?>> Upper = Bound(DatePartExtremeGrid.UpperBoundOfRange);
+
+        private static Expression<Func<CarrierRow<T, TRange, TRangeSet, TSet>, T?>> Bound(MethodInfo method)
+        {
+            var row = Expression.Parameter(typeof(CarrierRow<T, TRange, TRangeSet, TSet>), "r");
+            return Expression.Lambda<Func<CarrierRow<T, TRange, TRangeSet, TSet>, T?>>(
+                Expression.Call(method.MakeGenericMethod(typeof(T)), Expression.Property(row, nameof(CarrierRow<T, TRange, TRangeSet, TSet>.Range))), row);
+        }
+
+        /// <summary>Queries over rows that share a bound, none with an id, each compared with memory row by row.</summary>
+        private async Task Shared<TPart>(DatePartExtremeGrid.Part part, List<CarrierRow<T, TRange, TRangeSet, TSet>> rows)
+        {
+            var body = (Expression<Func<T, TPart>>)part.Body;
+            foreach (var (name, bound) in new[] { ("LowerBound()", Bound(DatePartExtremeGrid.LowerBoundOfRange)), ("UpperBound()", Upper) })
+            {
+                if (rows.Select(bound.Compile()).Any(v => v is null || !Reaches(part, v.Value))) continue;
+                var value  = Over(bound, (Expression<Func<T?, T>>)(u => u!.Value));
+                var probe  = value.Compile()(rows[0]);
+                object? answer;
+                try { answer = body.Compile()(probe); } catch (Exception exception) when (exception is ArgumentException or OverflowException) { continue; }
+                var test   = Test(body, answer);
+                var ofKey  = Over((Expression<Func<Counted<T>, T>>)(x => x.Key), body);
+                var column = Over((CarrierRow<T, TRange, TRangeSet, TSet> r) => r.Day, body);
+                Expression<Func<T, bool>> equal = Expression.Lambda<Func<T, bool>>(Expression.Equal(body.Parameters[0], Expression.Constant(probe, typeof(T))), body.Parameters[0]);
+
+                IQueryable<T> Values(IQueryable<CarrierRow<T, TRange, TRangeSet, TSet>> all) => all.Select(value);
+                IQueryable<Counted<T>> Groups(IQueryable<CarrierRow<T, TRange, TRangeSet, TSet>> all)
+                    => all.GroupBy(value).Select(g => new Counted<T> { Key = g.Key, Count = g.Count() });
+
+                var questions = new List<(string, Func<IQueryable<CarrierRow<T, TRange, TRangeSet, TSet>>, IQueryable<object?>>)>
+                {
+                    ("Distinct, ordered by the part", all => Values(all).Distinct().OrderBy(body).Select(v => (object?)v)),
+                    ("Distinct, the part", all => Values(all).Distinct().Select(body).Select(v => (object?)v)),
+                    ("Distinct, Take, ordered by the part", all => Values(all).Distinct().OrderBy(v => v).Take(50).OrderBy(body).Select(v => (object?)v)),
+                    ("Distinct, joined on the part", all => Values(all).Distinct().Join(all, body, column, (v, r) => (object?)v)),
+                    ("Distinct, grouped by the part", all => Values(all).Distinct().GroupBy(body).Select(g => (object?)g.Count())),
+                    ("the part, Distinct", all => Values(all).Select(body).Distinct().Select(v => (object?)v)),
+                    ("group key, ordered by the part", all => Groups(all).OrderBy(ofKey).Select(x => (object?)x.Count)),
+                    ("group key, Take, ordered by the part", all => Groups(all).OrderBy(x => x.Key).Take(50).OrderBy(ofKey).Select(x => (object?)x.Key)),
+                    ("group key, Take, joined on the part", all => Groups(all).OrderBy(x => x.Key).Take(50).Join(all, ofKey, column, (x, r) => (object?)x.Key)),
+                };
+                if (test is not null)
+                {
+                    var both = Expression.Lambda<Func<T, bool>>(Expression.AndAlso(test.Body, Replace(equal.Body, equal.Parameters[0], test.Parameters[0])), test.Parameters[0]);
+                    questions.AddRange(
+                    [
+                        ("Distinct, filtered", all => Values(all).Distinct().Where(test).Select(v => (object?)v)),
+                        ("Distinct, Take, filtered", all => Values(all).Distinct().OrderBy(v => v).Take(50).Where(test).Select(v => (object?)v)),
+                        ("Distinct, Take, filtered with the value", all => Values(all).Distinct().OrderBy(v => v).Take(50).Where(both).Select(v => (object?)v)),
+                        ("Distinct, ordered by the part, filtered by the value", all => Values(all).Distinct().OrderBy(body).Where(equal).Select(v => (object?)v)),
+                        ("group key, Take, filtered", all => Groups(all).OrderBy(x => x.Key).Take(50).Where(Over((Expression<Func<Counted<T>, T>>)(x => x.Key), test)).Select(x => (object?)x.Key)),
+                        ("group key, Take, filtered with the value", all => Groups(all).OrderBy(x => x.Key).Take(50).Where(Over((Expression<Func<Counted<T>, T>>)(x => x.Key), both)).Select(x => (object?)x.Count)),
+                    ]);
+                }
+
+                await using var translation = Open();
+                var translates = true;
+                try { _ = Values(Rows(translation)).OrderBy(body).ToQueryString(); } catch (Exception exception) when (exception is InvalidOperationException or NotSupportedException) { translates = false; }
+
+                foreach (var (question, ask) in questions)
+                {
+                    // EF Core applies DISTINCT before a part it computes in memory, and Npgsql reads these two as another type.
+                    if (question == "the part, Distinct" && !translates
+                     || question is "the part, Distinct" or "Distinct, the part" && typeof(T) == typeof(DateTimeOffset) && typeof(TPart) == typeof(DateTime)
+                     // Npgsql types these as the value they are read from, on a column too, and EF Core cannot read the group's key.
+                     || question == "Distinct, grouped by the part" && part.Name is "InUtc().LocalDateTime" or "ToDateTimeUtc()" or "DateTime" or "UtcDateTime"
+                     // Boxed, an enum is read as the number it is stored as.
+                     || question is "the part, Distinct" or "Distinct, the part" && typeof(TPart).IsEnum) continue;
+
+                    List<object?> expected;
+                    try { expected = [.. ask(rows.AsQueryable())]; }
+                    catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or OverflowException) { continue; } // a step memory refuses, or a part with no order
+                    await Check($"{typeof(TRange).Name}.{name} | {question} | {part.Name}, shared", async db => Same(await ask(Rows(db).Where(r => r.Id > 10)).ToListAsync(), expected, ordered: false));
                 }
             }
         }
@@ -317,7 +526,6 @@ internal static class DatePartCarrierGrid
                 catch (Exception exception) { return "throws " + exception.GetType().Name; }
             }
 
-            var untranslated = Sql(() => Rows(db).Where(Over((CarrierRow<T, TRange, TRangeSet, TSet> r) => r.Day, test)).ToQueryString()).StartsWith("throws", StringComparison.Ordinal);
             foreach (var (carrier, query) in
                      RowCarriers.SelectMany(c => new (string, Func<IQueryable<CarrierRow<T, TRange, TRangeSet, TSet>>, IQueryable>)[]
                                 {
@@ -334,8 +542,6 @@ internal static class DatePartCarrierGrid
                 var alone  = Sql(() => query(Rows(db).Where(r => r.Id < 10)).ToQueryString());
                 var beside = Sql(() => query(Rows(db).Where(r => r.Id < 10 && r.Seats!.LowerBound() > 0)).ToQueryString());
                 Interlocked.Increment(ref outcome.ControlAsked);
-                // A part Npgsql does not translate runs in memory in a final Select, which reads the value for it as well.
-                if (untranslated && carrier.EndsWith("projected", StringComparison.Ordinal)) continue;
                 if (!beside.StartsWith("throws", StringComparison.Ordinal) && !Beside.IsMatch(beside)) outcome.Failures.Add($"the control of {carrier} reads no bound:\n{beside}");
                 // A part of a derived table's Instant that Npgsql cannot read back may run here, since its type is known.
                 if (!alone.StartsWith("throws", StringComparison.Ordinal) && Beside.Replace(beside, "") != alone)
@@ -395,6 +601,18 @@ public sealed class CarrierRow<T, TRange, TRangeSet, TSet>
     public T? Missing { get; set; }
 
     public int Flag { get; set; }
+
+    public int? OtherId { get; set; }
+
+    public CarrierRow<T, TRange, TRangeSet, TSet>? Other { get; set; }
+}
+
+/// <summary>A grouping's key and the rows that share it.</summary>
+public sealed class Counted<T>
+{
+    public T Key { get; set; } = default!;
+
+    public int Count { get; set; }
 }
 
 /// <summary>One table per temporal element type.</summary>
@@ -427,6 +645,7 @@ internal sealed class CarrierDbContext(string connectionString, string database)
             var row = modelBuilder.Entity(typeof(CarrierRow<,,,>).MakeGenericType(type.Element, type.Range, type.RangeSet, type.Set));
             row.ToTable($"carrier_{type.Element.Name}");
             row.Property(nameof(CarrierRow<int, object, object, object>.Id)).ValueGeneratedNever();
+            row.HasOne(nameof(CarrierRow<int, object, object, object>.Other)).WithMany().HasForeignKey(nameof(CarrierRow<int, object, object, object>.OtherId));
             if (type.Element == typeof(DateTime))
             {
                 row.Property(nameof(CarrierRow<int, object, object, object>.Day)).HasColumnType("timestamp without time zone");

@@ -43,7 +43,7 @@ internal static class TimestampAtUtc
     public static Expression Rewrite(Expression statement, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
     {
         // The first step of the processor, so every later one meets the part a query means and no placeholder (#1011).
-        statement = TemporalOrigin.Resolve(statement);
+        statement = TemporalOrigin.Resolve(statement, sql, typeMappingSource);
         return FromLibrary(statement) ? new Rewriter(Kinds.In(statement), sql, typeMappingSource).Visit(statement) : statement;
     }
 

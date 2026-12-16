@@ -258,9 +258,9 @@ public static class NpgsqlValueRangesNodaTimeDbContextOptionsBuilderExtensions
 
         // ... and an answer as a constant at the store's resolution: LocalDateTime.MaxIsoValue's TimeOfDay is
         // 23:59:59.999999999, which a time literal would round to 24:00.
-        StoredInfinityPartRewriter.RegisterStoreValue<LocalTime>(NodaStoreTemporal.Truncate);
-        StoredInfinityPartRewriter.RegisterStoreValue<LocalDateTime>(NodaStoreTemporal.Truncate);
-        StoredInfinityPartRewriter.RegisterStoreValue<Instant>(NodaStoreTemporal.Truncate);
+        StoredInfinityPart.RegisterStoreValue<LocalTime>(NodaStoreTemporal.Truncate);
+        StoredInfinityPart.RegisterStoreValue<LocalDateTime>(NodaStoreTemporal.Truncate);
+        StoredInfinityPart.RegisterStoreValue<Instant>(NodaStoreTemporal.Truncate);
 
         // What a value converter on an operand's column is asked to read (#1012). A YearMonth keeps the first of a month only.
         ConvertedElement.RegisterSamples(new LocalDate(2026, 1, 1), new LocalDate(2026, 3, 1), new LocalDate(2024, 2, 29));

@@ -1,7 +1,12 @@
 using System.Linq.Expressions;
+using System.Runtime.CompilerServices;
+using CodoMetis.ValueRanges.Core;
 using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.EntityFrameworkCore.Query.SqlExpressions;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 
@@ -29,40 +34,40 @@ internal enum Origin
 /// </para>
 /// <para>
 /// One thing a translator cannot see is what a derived table (<c>DISTINCT</c>, <c>LIMIT</c>, <c>UNION</c>) projects: it is
-/// given the column only. There both forms are kept, <c>placeholder(value, library, plain)</c>, and
+/// given the column only. There both readings are kept, and
 /// <see cref="Resolve"/> picks one in the finished statement, following each column to its projection. It runs from the
 /// decorated processor; without that the placeholder reaches PostgreSQL, which has no such function, so it fails closed.
 /// </para>
 /// </remarks>
 internal static class TemporalOrigin
 {
-    /// <summary>A part of a value read in both ways, until <see cref="Resolve"/> picks one.</summary>
-    public const string Placeholder = "valueranges_temporal_origin_without_sql_guard";
+    /// <summary>A part of a value (<see cref="StoredInfinityPart.Pack"/>), until <see cref="Resolve"/> writes it.</summary>
+    public const string Placeholder = "valueranges_temporal_part_without_sql_guard";
+
+    [ThreadStatic] private static (bool Place, bool SetOperation) _compiling;
 
     /// <summary>
-    /// <paramref name="plain"/> for a plain <paramref name="value"/>, <paramref name="library"/> for one of this library,
-    /// and for a column of a derived table both, for <see cref="Resolve"/>. After a set operation a column that names a
-    /// table's may hold the other side's values, so it is decided there too.
+    /// Tells the translators what the query about to be translated holds, which they are not shown. EF Core translates it
+    /// on this thread after its interceptors. A query without a place leaves a derived table's column alone; after a set
+    /// operation a column that names a table's may hold the other side's values.
     /// </summary>
-    public static SqlExpression Choose(SqlExpression value, bool setOperation, SqlExpression plain, Func<SqlExpression> library, ISqlExpressionFactory sql)
-        => Of(value, column => column.Column is null || setOperation ? Origin.Derived : Origin.Plain) switch
-        {
-            Origin.Plain   => plain,
-            Origin.Library => library(),
-            _              => Undecided(value, plain, library(), sql)
-        };
-
-    /// <summary><c>placeholder(value, library, plain)</c>. A function, because EF Core merges a <c>CASE</c> with one inside or around it.</summary>
-    private static SqlFunctionExpression Undecided(SqlExpression value, SqlExpression plain, SqlExpression library, ISqlExpressionFactory sql)
+    public static void Compiling(Expression query, IModel? model)
     {
-        library = sql.ApplyDefaultTypeMapping(plain.TypeMapping is { } mapping ? sql.ApplyTypeMapping(library, mapping) : library);
-        return new SqlFunctionExpression(
-            Placeholder, [value, library, sql.ApplyTypeMapping(plain, library.TypeMapping)], nullable: true, argumentsPropagateNullability: [false, false, false],
-            plain.Type, library.TypeMapping);
+        var places = new PlaceFinder();
+        places.Visit(query);
+        foreach (var filter in model is null ? [] : Filters.GetValue(model, FiltersOf).Value!) places.Visit(filter);
+        _compiling = (places.Place, places.SetOperation);
     }
 
+    private static readonly ConditionalWeakTable<IModel, StrongBox<Expression[]>> Filters = [];
+
+    /// <summary>The query filters of a model, which EF Core adds to a query after its interceptors.</summary>
+    private static StrongBox<Expression[]> FiltersOf(IModel model)
+        => new([.. model.GetEntityTypes().SelectMany(entity => entity.GetDeclaredQueryFilters()).Select(filter => filter.Expression).OfType<Expression>()]);
+
     /// <summary>Where <paramref name="value"/> comes from, as far as a translator can see.</summary>
-    public static Origin Of(SqlExpression value) => Of(value, column => column.Column is null ? Origin.Derived : Origin.Plain);
+    public static Origin Of(SqlExpression value)
+        => Of(value, column => _compiling.Place && (column.Column is null || _compiling.SetOperation) ? Origin.Derived : Origin.Plain);
 
     /// <summary>The highest origin of the parts of <paramref name="value"/> that can be its value: a test picks one and is none.</summary>
     private static Origin Of(SqlExpression value, Func<ColumnExpression, Origin> column)
@@ -72,12 +77,12 @@ internal static class TemporalOrigin
         return parts.Found;
     }
 
-    /// <summary><paramref name="statement"/> with every placeholder decided by what the derived tables project.</summary>
-    public static Expression Resolve(Expression statement)
+    /// <summary><paramref name="statement"/> with every part written, as its value calls for.</summary>
+    public static Expression Resolve(Expression statement, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
     {
         var finder = new PlaceholderFinder();
         finder.Visit(statement);
-        return finder.Found ? new Resolver(Sources.In(statement)).Visit(statement) : statement;
+        return finder.Found ? new Resolver(Sources.In(statement), new StoredInfinityPart(sql, typeMappingSource)).Visit(statement) : statement;
     }
 
     private sealed class Parts(Func<ColumnExpression, Origin> column) : ExpressionVisitor
@@ -101,6 +106,10 @@ internal static class TemporalOrigin
                     Found = (Origin)Math.Max((int)Found, (int)column(leaf));
                     return node;
 
+                // Its other arguments are the same value again, and a constant that is no SQL.
+                case SqlFunctionExpression { Name: Placeholder, Arguments: [var of, ..] }:
+                    return Visit(of);
+
                 case CaseExpression condition:
                     foreach (var clause in condition.WhenClauses) Visit(clause.Result);
                     Visit(condition.ElseResult);
@@ -114,6 +123,12 @@ internal static class TemporalOrigin
                 case SqlBinaryExpression arithmetic:
                     if (IsTemporal(arithmetic.Left)) Visit(arithmetic.Left);
                     if (IsTemporal(arithmetic.Right)) Visit(arithmetic.Right);
+                    return node;
+
+                // A bound is made of a range, and a date of dates: the numbers make_date takes are none, whoever counted them.
+                case SqlFunctionExpression { Arguments: { } arguments }:
+                    foreach (var argument in arguments)
+                        if (IsTemporal(argument) || argument.TypeMapping is { } given && ConvertedElement.IsOwn(given)) Visit(argument);
                     return node;
 
                 default:
@@ -130,7 +145,7 @@ internal static class TemporalOrigin
 
         public override Expression? Visit(Expression? node)
         {
-            Found |= node is SqlFunctionExpression { Name: Placeholder };
+            Found |= node is SqlFunctionExpression { Name: Placeholder or StoredInfinityPart.ProviderPlaceholder };
             return Found ? node : base.Visit(node);
         }
     }
@@ -186,12 +201,44 @@ internal static class TemporalOrigin
         }
     }
 
-    /// <summary>Puts the reading its value calls for in the place of each placeholder.</summary>
-    private sealed class Resolver(Sources sources) : ExpressionVisitor
+    /// <summary>Whether a query reads a temporal value out of a type of this library, and whether it has a set operation.</summary>
+    private sealed class PlaceFinder : ExpressionVisitor
+    {
+        public bool Place { get; private set; }
+
+        public bool SetOperation { get; private set; }
+
+        protected override Expression VisitMethodCall(MethodCallExpression node)
+        {
+            var method = node.Method;
+            Place |= method.DeclaringType == typeof(RangeExtensions)
+                       && method.Name is nameof(RangeExtensions.LowerBound) or nameof(RangeExtensions.UpperBound) or nameof(RangeExtensions.Clamp)
+                  || node.Object is not null
+                       && method.Name is "LowerBound" or "UpperBound"
+                       && RangeTypeRegistry.TryGetBySetMember(method.DeclaringType, out _)
+                  || method.IsGenericMethod && method.GetGenericMethodDefinition() == SetElements.ElementMethod;
+            SetOperation |= (method.DeclaringType == typeof(Queryable) || method.DeclaringType == typeof(Enumerable))
+                         && method.Name is nameof(Queryable.Concat) or nameof(Queryable.Union) or nameof(Queryable.Intersect) or nameof(Queryable.Except);
+            return base.VisitMethodCall(node);
+        }
+    }
+
+    /// <summary>Writes each part from the inside out: a part's value may be one itself, handed on by a derived table or a condition.</summary>
+    private sealed class Resolver(Sources sources, StoredInfinityPart part) : ExpressionVisitor
     {
         protected override Expression VisitExtension(Expression node)
-            => node is SqlFunctionExpression { Name: Placeholder, Arguments: [var value, var library, var plain] }
-                   ? Visit(sources.IsLibrary(value) ? library : plain)!
-                   : base.VisitExtension(node);
+        {
+            if (node is SqlFunctionExpression packed && StoredInfinityPart.Unpack(packed) is { } reading)
+            {
+                if (!reading.Arms.Library && !sources.IsLibrary(reading.Value)) return Visit(reading.Plain)!;
+
+                var written = (SqlFunctionExpression)base.VisitExtension(packed);
+                return part.Answer(StoredInfinityPart.Unpack(written)!);
+            }
+
+            return base.VisitExtension(node) is var visited && visited is SqlFunctionExpression { Name: StoredInfinityPart.ProviderPlaceholder, Arguments: [var value] } typed
+                       ? part.ProviderValue(value, typed.Type)
+                       : visited;
+        }
     }
 }

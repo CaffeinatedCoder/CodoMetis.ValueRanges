@@ -37,22 +37,24 @@ public sealed class TemporalOriginTests
         StringAssert.Contains(OfADerivedColumn(context), TemporalOrigin.Placeholder + "(");
     }
 
-    /// <summary>A package that replaces the preprocessor's factory drops the decorator: the interceptor runs the step instead.</summary>
+    /// <summary>What is made of a bound, but is none: a span, and a date made of its numbers.</summary>
     [TestMethod]
-    public void AReplacedPreprocessorFactory_StillAnswersThePart()
-    {
-        using var context = new StayContext(replace: typeof(IQueryTranslationPreprocessorFactory));
-        Assert.IsInstanceOfType<PlainPreprocessorFactory>(context.GetService<IQueryTranslationPreprocessorFactory>());
-        StringAssert.Contains(OfADerivedColumn(context), "isfinite(");
-        StringAssert.Contains(context.Stays.Where(s => s.Stay.UpperBound()!.Value.Month == 12).ToQueryString(), "isfinite(");
-    }
-
-    [TestMethod]
-    public void TheDecorator_IsRegistered()
+    public void ASpanOrADateMadeOfNumbers_IsNoBound()
     {
         using var context = new StayContext();
-        Assert.IsInstanceOfType<ValueRangesQueryTranslationPreprocessorFactory>(context.GetService<IQueryTranslationPreprocessorFactory>());
-        StringAssert.Contains(OfADerivedColumn(context), "isfinite(");
+        var made = context.Stays.Select(s => new DateOnly(s.Stay.UpperBound()!.Value.Year, 1, 1).Month).ToQueryString();
+        StringAssert.Contains(made, "date_part('month', make_date(");
+        var span = context.Stays.Select(s => (s.Wall.UpperBound()!.Value - s.Wall.LowerBound()!.Value).TotalDays).ToQueryString();
+        Assert.IsFalse(span.Contains("isfinite(", StringComparison.Ordinal), span);
+    }
+
+    /// <summary>The provider's own plugins are asked after this package's, whichever way round the two were added.</summary>
+    [TestMethod]
+    public void ThePartTranslator_IsTheFirstPlugin()
+    {
+        using var context = new StayContext();
+        Assert.AreEqual("MemberPlugin", context.GetService<IEnumerable<IMemberTranslatorPlugin>>().First().GetType().Name);
+        Assert.AreEqual("MethodPlugin", context.GetService<IEnumerable<IMethodCallTranslatorPlugin>>().First().GetType().Name);
     }
 
     /// <summary>The column is typed by the plain date of the first side, so only what the derived table projects tells.</summary>
@@ -66,6 +68,8 @@ public sealed class TemporalOriginTests
         public DateRange Stay { get; set; } = DateRange.Empty;
 
         public DateOnly Day { get; set; }
+
+        public DateTimeRange Wall { get; set; } = DateTimeRange.Empty;
     }
 
     private sealed class StayContext(bool filtered = false, Type? replace = null) : DbContext
@@ -78,8 +82,6 @@ public sealed class TemporalOriginTests
                           .ReplaceService<IModelCacheKeyFactory, PerFilterModel>();
             if (replace == typeof(IRelationalParameterBasedSqlProcessorFactory))
                 optionsBuilder.ReplaceService<IRelationalParameterBasedSqlProcessorFactory, PlainProcessorFactory>();
-            if (replace == typeof(IQueryTranslationPreprocessorFactory))
-                optionsBuilder.ReplaceService<IQueryTranslationPreprocessorFactory, PlainPreprocessorFactory>();
         }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -102,12 +104,5 @@ public sealed class TemporalOriginTests
 
         private sealed class PlainProcessor(RelationalParameterBasedSqlProcessorDependencies dependencies, RelationalParameterBasedSqlProcessorParameters parameters)
             : RelationalParameterBasedSqlProcessor(dependencies, parameters);
-    }
-
-    private sealed class PlainPreprocessorFactory(QueryTranslationPreprocessorDependencies dependencies, RelationalQueryTranslationPreprocessorDependencies relational)
-        : IQueryTranslationPreprocessorFactory
-    {
-        public QueryTranslationPreprocessor Create(QueryCompilationContext queryCompilationContext)
-            => new RelationalQueryTranslationPreprocessor(dependencies, relational, queryCompilationContext);
     }
 }

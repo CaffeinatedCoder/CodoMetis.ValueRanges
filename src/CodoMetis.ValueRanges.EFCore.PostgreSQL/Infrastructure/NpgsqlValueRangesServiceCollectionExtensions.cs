@@ -47,8 +47,8 @@ public static class NpgsqlValueRangesServiceCollectionExtensions
         // UseNodaTime(), takes Duration's ahead of this package's member translator and rounds twice (#967, #1008).
         ValueRangesParameterBasedSqlProcessorFactory.Decorate(serviceCollection);
 
-        // A part of a temporal value is wrapped in the query as EF Core translates it, after its own preprocessing (#1011).
-        ValueRangesQueryTranslationPreprocessorFactory.Decorate(serviceCollection);
+        // A part of a bound or an element is this package's before it is another translator's (#940, #1011).
+        StoredInfinityPartTranslator.Register(serviceCollection);
 
         return serviceCollection;
     }
