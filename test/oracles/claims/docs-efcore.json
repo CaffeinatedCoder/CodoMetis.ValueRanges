@@ -1568,8 +1568,8 @@
   {
     "id": "E99-date-parts-cost",
     "source": "docs/efcore.md#what-runs-where",
-    "quote": "Over 200,000 date ranges on PostgreSQL 16, `UpperBound()!.Value.Month == 12` took 24 ms where 10.7.0 took 15 ms, and a comparison with `UpperBound()!.Value.AddDays(7)` 35 ms where it took 12 ms.",
-    "claim": "Measured once with EXPLAIN ANALYZE (median of seven runs, sequential scan, no parallel workers) for #1054; a measurement, not held by a test.",
+    "quote": "Over 200,000 date ranges on PostgreSQL 16, with every bound finite:",
+    "claim": "Measured once from the client for the review of PR #1070 (median of seven CountAsync runs of each query in the table over the same 200,000 rows, against release/10.x and this branch on one machine); a measurement, not held by a test.",
     "oracle": "claim",
     "surfaces": [
       "RangeExtensions.UpperBound"
