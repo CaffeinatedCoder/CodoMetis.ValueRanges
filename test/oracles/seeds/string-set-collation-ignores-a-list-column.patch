@@ -1,0 +1,18 @@
+Seed: the guard does not register the collation of a VALUES column, so a string set compared with a collated value read from a list written in the query runs under that collation
+Oracles: StringSetCollationTests, StringSetCollationIntegrationTests, StringSetCollationDerivationTests
+Fails: AnElementReadFromAList_TakesItsCollationWithIt: a list of one: no exception; AList_IsRefusedExactlyWhereItsColumnFoldsCase
+History: shipped from 10.4.0 until 10.7.0; #829, ported as #1049
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+index 2cd98671..0741f96a 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+@@ -342,7 +342,7 @@ internal static class ValueSetSqlGuard
+                     // parameter has no rows to read, and a parameter has the default collation.
+                     if (table is ValuesExpression { Alias: { } list, RowValues: { } rows } values)
+                         for (var i = 0; i < values.ColumnNames.Count; i++)
+-                            _collatedColumns[(list, values.ColumnNames[i])] = Collation(rows.Where(row => i < row.Values.Count).Select(row => row.Values[i]).Where(Collatable)).AsColumn();
++                            _ = Collation(rows.Where(row => i < row.Values.Count).Select(row => row.Values[i]).Where(Collatable)).AsColumn();
+ 
+                     // unnest(g."OwnerNames"), or a function mapped with HasDbFunction: the collation of the text arguments.
+                     else if (table.Alias is { } function)

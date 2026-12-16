@@ -1439,7 +1439,7 @@
     "id": "E89-string-set-compared-with-a-collated-value",
     "source": "docs/efcore.md#store-a-value-set-in-an-array-column",
     "quote": "So a query throws when it compares a string set with a value from a column whose collation may not compare bytes, or with `EF.Functions.Collate(value, …)` under one, and the message names the collation.",
-    "claim": "A query comparing a StringSet with a value whose column is configured with a collation other than C, POSIX, ucs_basic, pg_c_utf8 or default, or with EF.Functions.Collate(value, such a collation) - through Contains, Add, Remove, ==, the subset operators and ExecuteUpdate with Remove, directly or through a derived table's or set operation's column, a concatenation, a CASE result or a scalar subquery - throws InvalidOperationException naming the collation, on a runtime and a compiled model, and leaves the row unchanged; EF.Functions.Collate(value, \"C\"), a byte-order column and a CASE that only tests the column translate and answer as memory does.",
+    "claim": "A query comparing a StringSet with a value whose column is configured with a collation other than C, POSIX, ucs_basic, pg_c_utf8 or default, or with EF.Functions.Collate(value, such a collation) - through Contains, Add, Remove, ==, the subset operators and ExecuteUpdate with Remove, directly or through a derived table's, set operation's or written list's column, an element of a collated array column, a concatenation, a CASE result or a scalar subquery - throws InvalidOperationException naming the collation, on a runtime and a compiled model, and leaves the row unchanged; EF.Functions.Collate(value, \"C\"), a byte-order column and a CASE that only tests the column translate and answer as memory does.",
     "oracle": "exception",
     "surfaces": [
       "ValueSetExtensions.Contains",
@@ -2078,8 +2078,8 @@
   {
     "id": "E99-string-set-column-type-collation-counts",
     "source": "docs/efcore.md#store-a-value-set-in-an-array-column",
-    "quote": "A collation the column type declares, `HasColumnType(\"text COLLATE \\\"ci\\\"\")`, counts as the column's, also for a property inside a JSON column, which PostgreSQL reads under it.",
-    "claim": "A string set compared with a value from a column whose column type declares a collation that may not compare bytes, a table column or a property of a JSON column read through a column definition list, throws InvalidOperationException naming the collation; EF.Functions.Collate(value, \"C\") answers as memory does.",
+    "quote": "A collation the column type declares, `HasColumnType(\"text COLLATE \\\"ci\\\"\")`, counts as the column's, also for a property of a collection inside a JSON column, which PostgreSQL reads under it.",
+    "claim": "A string set compared with a value from a column whose column type declares a collation that may not compare bytes, a table column or a property of a JSON column read through a column definition list, throws InvalidOperationException naming the collation; EF.Functions.Collate(value, \"C\") answers as memory does. A single property of a JSON column, read with ->>, compares bytes and runs, directly and through a set operation, Distinct or a grouping key.",
     "oracle": "exception",
     "surfaces": [
       "ValueSetExtensions.Contains",
@@ -2088,6 +2088,22 @@
     "heldBy": [
       "StringSetCollationTests",
       "StringSetCollationIntegrationTests"
+    ]
+  },
+  {
+    "id": "E99-string-set-compared-with-a-table-function-column",
+    "source": "docs/efcore.md#store-a-value-set-in-an-array-column",
+    "quote": "The collation stays with a value that the query reads from a list, `new[] { g.Owner }.Any(n => g.Members.Contains(n))`, or from a table-valued function mapped to an entity with one property. One mapped to several properties gives each the default collation and runs.",
+    "claim": "A StringSet compared with a value from a VALUES list is refused exactly where pg_collation_for gives the list's column a collation that folds case; compared with the column of a table-valued function given a collated argument it throws InvalidOperationException naming the collation when the function is mapped to one column, and answers as memory does when it is mapped to two, also where EF Core rewrote the argument.",
+    "oracle": "exception",
+    "surfaces": [
+      "ValueSetExtensions.Contains",
+      "ValueSetExtensions.Remove"
+    ],
+    "heldBy": [
+      "StringSetCollationTests",
+      "StringSetCollationIntegrationTests",
+      "StringSetCollationDerivationTests"
     ]
   }
 ]

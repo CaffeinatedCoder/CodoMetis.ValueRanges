@@ -67,6 +67,8 @@ public sealed class StatementGuardParityTests
             "not a guard: it writes the part of a date or time a translator left to the finished statement; "
           + "DatePartExtremeParityTests holds it, in a setter and in a DELETE too",
         ["DeleteStatement.Open"]  = "not a guard: the rebuild of Npgsql's DELETE this sweep holds",
+        ["TableColumns.Restore"]  = "refuses nothing: it gives a column of a renumbered table its table's column back (#1060); RenumberedAliasParityTests "
+                                  + "asks the guards that read it in every statement",
         ["DeleteStatement.Close"] = "not a guard: the rebuild of Npgsql's DELETE this sweep holds"
     };
 
