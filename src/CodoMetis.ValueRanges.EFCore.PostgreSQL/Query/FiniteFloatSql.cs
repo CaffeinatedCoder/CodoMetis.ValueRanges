@@ -608,6 +608,11 @@ internal static class FiniteFloatSql
     internal static bool PassesThrough(Microsoft.EntityFrameworkCore.Storage.ValueConversion.ValueConverter? converter, Type stored)
         => converter?.GetType() is { IsGenericType: true } composed && composed.GetGenericArguments() is [_, var middle, _] && middle == stored;
 
+    /// <summary>Whether EF Core built <paramref name="converter"/> from a property's converter and its mapping's own.</summary>
+    internal static bool IsComposed(Microsoft.EntityFrameworkCore.Storage.ValueConversion.ValueConverter? converter)
+        => converter?.GetType() is { IsGenericType: true } type
+        && type.GetGenericTypeDefinition().FullName == "Microsoft.EntityFrameworkCore.Storage.ValueConversion.Internal.CompositeValueConverter`3";
+
     /// <summary>Whether <paramref name="value"/> is held as <paramref name="storeType"/>; one without a mapping is taken to be.</summary>
     internal static bool HeldAs(SqlExpression value, string storeType)
         => value.TypeMapping?.StoreType is not { } held || string.Equals(held, storeType, StringComparison.OrdinalIgnoreCase);

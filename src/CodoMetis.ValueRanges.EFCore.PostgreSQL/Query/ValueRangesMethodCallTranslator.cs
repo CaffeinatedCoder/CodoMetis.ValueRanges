@@ -701,7 +701,7 @@ internal sealed class ValueRangesMethodCallTranslator(
         var name = $"{definition.RangeClrType.Name}.{method.Name}";
 
         var operands = method.GetParameters()
-                             .Select((parameter, index) => parameter.ParameterType == typeof(int) ? sqlExpressionFactory.ApplyTypeMapping(Unwrap(arguments[index]), IntMapping)
+                             .Select((parameter, index) => parameter.ParameterType == typeof(int) ? sqlExpressionFactory.ApplyTypeMapping(ConvertedElement.Require(Unwrap(arguments[index]), IntMapping), IntMapping)
                                                          : parameter.ParameterType == date        ? ApplyElementMapping(arguments[index], definition)
                                                                                                   : throw MissingArm.For(method, parameter.ParameterType))
                              .ToArray();
@@ -958,7 +958,7 @@ internal sealed class ValueRangesMethodCallTranslator(
     {
         // A float operand that is computed keeps the mapping it has, so the finite check runs in SQL (#827).
         var mapped = FiniteFloatSql.Operand(
-            sqlExpressionFactory.ApplyTypeMapping(Unwrap(expression), ElementMapping(definition)),
+            sqlExpressionFactory.ApplyTypeMapping(ConvertedElement.Require(Unwrap(expression), ElementMapping(definition)), ElementMapping(definition)),
             definition.ElementStoreType, sqlExpressionFactory, typeMappingSource);
 
         return NeedsExplicitCast(mapped, definition)
