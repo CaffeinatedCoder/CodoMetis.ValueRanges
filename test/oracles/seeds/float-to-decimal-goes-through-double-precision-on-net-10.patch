@@ -1,0 +1,45 @@
+Seed: a float computed beside a float question goes to decimal through double precision, as on main, fifteen digits where .NET 10 keeps seven, so (decimal)0.2f answers 0.200000002980232 where 10.7.0 answered 0.2 as memory does
+Oracles: FloatStatementParityTests, FloatExitParityTests
+Fails: AStatementThatWritesBesideAFloatQuestion_StoresWhatMemoryComputes (a computed decimal), AFloatThatLeavesFloat_IsConvertedAsDotNetConvertsIt_InEveryPosition ((int)(decimal), (decimal) > 0.255m)
+History: main's rule of #1016, measured against .NET 10 while porting it as #1051
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
+index 5ce6f8be..9ed561d0 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
+@@ -29,8 +29,10 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
+ /// </para>
+ /// <para>
+ /// So a <c>float</c> is a <c>real</c> everywhere in the statement, and wherever it leaves <c>float</c> it is converted as .NET
+-/// converts it. To <c>decimal</c>, or into a column that keeps a <c>float</c> as <c>numeric</c>, it goes through <c>double
+-/// precision</c>: <c>real</c> to <c>numeric</c> keeps six digits. To an integer it is truncated, where PostgreSQL rounds.
++/// converts it. To <c>decimal</c>, or into a column that keeps a <c>float</c> as <c>numeric</c>, it is converted as EF Core
++/// writes it, <c>real</c> to <c>numeric</c>, which keeps six digits where .NET 10 keeps seven: main goes through <c>double
++/// precision</c>, as .NET 11 converts exactly, which on .NET 10 changes answers 10.7.0 gets right (#1051). To an integer it is
++/// truncated, where PostgreSQL rounds.
+ /// What a function computes in <c>double precision</c>, <c>sqrt</c>, is rounded to <c>real</c>, as <c>MathF</c> rounds it.
+ /// <c>sum(real)</c> adds in <c>real</c>, where .NET adds in <c>double</c> and rounds once, so the values are added in
+ /// <c>double precision</c>. A property kept as <c>numeric</c>, <c>double precision</c> or text is a <c>real</c> once it is
+@@ -130,7 +132,7 @@ internal static class FloatArithmetic
+         /// <summary>
+         /// A float in the type its mapping holds it in: <c>real</c>, or for a property kept as <c>numeric</c>, <c>double
+         /// precision</c> or text, that. <c>real</c> reaches <c>numeric</c> through <c>double precision</c>, because the direct
+-        /// conversion keeps six digits.
++        /// conversion keeps six digits and the column must give the float back.
+         /// </summary>
+         private SqlExpression As(RelationalTypeMapping? mapping, SqlExpression value)
+         {
+@@ -260,7 +262,12 @@ internal static class FloatArithmetic
+             return to == typeof(decimal) ? Decimal(conversion, of) : conversion.Update(Real(of));
+         }
+ 
+-        /// <summary>A float as <c>numeric</c>, through <c>double precision</c>: from <c>real</c> it keeps six digits.</summary>
++        /// <summary>
++        /// A float as <c>numeric</c>, computed in <c>real</c> and converted as EF Core converts it. On main it goes through
++        /// <c>double precision</c>, as .NET 11 converts a <c>float</c> to <c>decimal</c> exactly; .NET 10 keeps seven
++        /// significant digits, so <c>(decimal)0.2f</c> is <c>0.2</c>, which that way would answer as <c>0.200000002980232</c> where
++        /// 10.7.0 answered as memory does (#1051).
++        /// </summary>
+         private SqlUnaryExpression Decimal(SqlUnaryExpression conversion, SqlExpression value)
+             => (SqlUnaryExpression)conversion.Update(Cast(Real(value), typeof(double), _double));
+ 

@@ -126,7 +126,7 @@ public sealed class FloatStatementParityTests
 
     /// <summary>
     /// What an <c>ExecuteUpdate</c> stores beside a float question: a <c>float</c> and a <c>double</c> as memory computes
-    /// them, a <c>decimal</c> to the fifteen digits PostgreSQL converts. An <c>ExecuteDelete</c> removes memory's rows.
+    /// them, a <c>decimal</c> to the six digits PostgreSQL converts <c>real</c> to. An <c>ExecuteDelete</c> removes memory's rows.
     /// </summary>
     [TestMethod]
     public async Task AStatementThatWritesBesideAFloatQuestion_StoresWhatMemoryComputes()
@@ -153,8 +153,8 @@ public sealed class FloatStatementParityTests
             Assert.AreEqual(row.Small + 0.7f, now.Maybe, $"row {row.Id}, a nullable float");
             Assert.AreEqual((double)product, now.Wider, $"row {row.Id}, a float widened");
             Assert.AreEqual(row.Small * 0.3, now.Computed, $"row {row.Id}, a double");
-            Assert.AreEqual(FifteenDigits(product), now.Dec, $"row {row.Id}, a computed decimal");
-            Assert.AreEqual(FifteenDigits(row.Small), now.Plain, $"row {row.Id}, a stored float as decimal");
+            Assert.AreEqual(SixDigits(product), now.Dec, $"row {row.Id}, a computed decimal");
+            Assert.AreEqual(SixDigits(row.Small), now.Plain, $"row {row.Id}, a stored float as decimal");
             Assert.AreEqual(product, float.Parse(now.Text, CultureInfo.InvariantCulture), $"row {row.Id}, text");
             Assert.AreEqual(Float32Range.CreateFinite(product, product, true, true), now.Ratio, $"row {row.Id}, a range");
         }
@@ -167,7 +167,7 @@ public sealed class FloatStatementParityTests
         foreach (var row in rows)
         {
             var sum = row.Small + 0.1f;
-            Assert.AreEqual((sum, (double)sum, FifteenDigits(sum)), (stored[row.Id].Sum, stored[row.Id].Wider, stored[row.Id].Dec), $"row {row.Id}, joined");
+            Assert.AreEqual((sum, (double)sum, SixDigits(sum)), (stored[row.Id].Sum, stored[row.Id].Wider, stored[row.Id].Dec), $"row {row.Id}, joined");
         }
 
         await context.Rows.Where(r => Wide.Contains(r.Small) && r.Wider <= r.Small + 0.1f && r.Small <= 0.2f).ExecuteDeleteAsync();
@@ -175,8 +175,9 @@ public sealed class FloatStatementParityTests
             rows.Where(r => !(r.Small <= 0.2f)).Select(r => r.Id).Order().ToList(),
             await context.Rows.Select(r => r.Id).OrderBy(id => id).ToListAsync(), "ExecuteDelete");
 
-        // PostgreSQL converts double precision to numeric at fifteen significant digits, real at six.
-        static decimal FifteenDigits(float value) => decimal.Parse(((double)value).ToString("G15", CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture);
+        // On 10.x a float goes to decimal as EF Core converts it, real to numeric, which keeps six significant digits. .NET 10
+        // keeps seven, and main's way through double precision fifteen, which changed answers 10.7.0 gets right (#1051).
+        static decimal SixDigits(float value) => decimal.Parse(value.ToString("G6", CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture);
     }
 
     /// <summary>
