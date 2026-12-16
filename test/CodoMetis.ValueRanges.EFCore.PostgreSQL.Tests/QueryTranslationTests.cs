@@ -496,10 +496,10 @@ public sealed class QueryTranslationTests
     [TestMethod]
     public void FinalGroupBy_OnAPlainColumn_IsLeftAsItIs()
     {
-        var sql = Sql(db => db.Bookings.GroupBy(b => (int?)b.Id, b => b.Period));
+        var sql = Sql(db => db.Bookings.GroupBy(b => (DateOnly?)b.Day, b => b.Period));
 
         Assert.DoesNotContain("\"Key\"", sql);
-        StringAssert.Contains(sql, "ORDER BY b.\"Id\"");
+        StringAssert.Contains(sql, "ORDER BY b.\"Day\"");
     }
 
     [TestMethod]
