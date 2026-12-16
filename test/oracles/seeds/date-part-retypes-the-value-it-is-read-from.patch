@@ -1,0 +1,17 @@
+Seed: the value a part is read from is retyped while EF Core still translates, so it is not the expression the query projects any more
+Oracles: DatePartExtremeParityTests
+Fails: rows.Select(r => r.Range.UpperBound()!.Value).Distinct().OrderBy(part) gives each bound once per row of the table: EF Core adds the range's column to DISTINCT
+History: #1011, the first form of its fix, found by the review of PR #1041
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+index aecce86b..bf9a467d 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+@@ -132,6 +132,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
+ 
+         if (instance.TypeMapping is null) instance = sqlExpressionFactory.ApplyTypeMapping(instance, typeMappingSource.FindMapping(extremes.ClrType, extremes.StoreType));
+ 
++        instance = _part.ProviderValue(instance, StoredInfinityPart.Underlying(instance.Type));
+         var read = _part.ForTheProvider(instance);
+         return new StoredInfinityPart.Reading(
+             instance, origin == Origin.Library ? read : instance, read,

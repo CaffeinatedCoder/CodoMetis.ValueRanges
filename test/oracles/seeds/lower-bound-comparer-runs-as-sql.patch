@@ -4,10 +4,10 @@ Fails: RangeLowerBoundComparer<TRange, T>.Compare on every range type: classifie
 History: shipped through 10.2.0, fixed in 10.3.0 (#396) and 11.0.0
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesQueryExpressionInterceptor.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesQueryExpressionInterceptor.cs
-index 9048c0ef..ca7d244d 100644
+index 2b10b08d..d417cec5 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesQueryExpressionInterceptor.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesQueryExpressionInterceptor.cs
-@@ -60,7 +60,7 @@ public sealed class ValueRangesQueryExpressionInterceptor : IQueryExpressionInte
+@@ -59,7 +59,7 @@ public sealed class ValueRangesQueryExpressionInterceptor : IQueryExpressionInte
          => CollectionParameterExpander.Expand(
              RangeVariantConstantRetyper.Instance.Visit(
                  NullOperandCompareToRewriter.Instance.Visit(
@@ -15,4 +15,4 @@ index 9048c0ef..ca7d244d 100644
 +                    (
                          RangeSetConversionRewriter.Instance.Visit(
                              RangeSetContainsRewriter.Instance.Visit(
-                                 RangeSetOperatorRewriter.Instance.Visit(SpanFromRewriter.Instance.Visit(Parts(SetElementQueryRewriter.Rewrite(queryExpression), eventData.Context)))))))),
+                                 RangeSetOperatorRewriter.Instance.Visit(SpanFromRewriter.Instance.Visit(Announced(SetElementQueryRewriter.Rewrite(queryExpression), eventData.Context)))))))),

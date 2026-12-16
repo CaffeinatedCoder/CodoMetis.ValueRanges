@@ -4,15 +4,15 @@ Fails: AddDays(@n = 1).Day of DateOnly.MaxValue reads 1 (10000-01-01) where the 
 History: #940, found by the review of PR #996
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
-index e13339ae..9d2faab8 100644
+index aecce86b..ce5bf90d 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
-@@ -77,7 +77,7 @@ internal sealed class StoredInfinityPartTranslator(ISqlExpressionFactory sqlExpr
-                 read, setOperation, plain, () => Answer(read, type, answered, hasMax ? atMax : null, hasMin ? atMin : null), sqlExpressionFactory);
+@@ -90,7 +90,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
+         }
  
-         if (generic == StoredInfinityPartRewriter.WithinMethod)
--            return Within(arguments[0], type);
-+            return arguments[0];
+         // A value on the way is held in the domain, so the next step goes on from its edge.
+-        SqlExpression Held(SqlExpression value) => reading.Arms.Steps == 0 ? value : _part.Within(value, reading.Arms.Type);
++        SqlExpression Held(SqlExpression value) => reading.Arms.Steps >= 0 ? value : _part.Within(value, reading.Arms.Type);
  
-         if (generic == StoredInfinityPartRewriter.AsStoredMethod
-          && arguments is [var stored, SqlConstantExpression { Value: bool fromMax }, SqlConstantExpression { Value: bool fromMin }])
+         // A string, or another class, has no arms: it is Npgsql's reading of the value as it is stored.
+         if (!returnType.IsValueType)

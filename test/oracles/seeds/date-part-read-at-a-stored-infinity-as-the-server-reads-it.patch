@@ -3,16 +3,16 @@ Oracles: DatePartExtremeParityTests
 Fails: UpperBound()!.Value.Month of a range ending on DateOnly.MaxValue keeps no row; Year fails with 22003; Values().Count(d => d.Month == 12) counts one fewer
 History: #940, read the infinity as it is until 11.0.0
 
-diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartRewriter.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartRewriter.cs
-index 45514e22..c3895fa6 100644
---- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartRewriter.cs
-+++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartRewriter.cs
-@@ -161,7 +161,7 @@ internal sealed class StoredInfinityPartRewriter : ExpressionVisitor
-         var constant = ConstantArguments(node, value);
-         Expression? Arm(StoredInfinity.Extreme extreme, bool isMax)
-         {
--            if (!extremes.Infinity) return null;
-+            if (extremes.StoreType.Length > 0) return null;
-             if (constant)
-                 return Answer(node, value, extreme.Value) is { } answer && !ReadAsTheInfinity(answer, isMax) ? Expression.Constant(answer, node.Type) : null;
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
+index fc4e820f..6da033b4 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
+@@ -213,7 +213,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
  
+         var atMax = At(isMax: true);
+         var atMin = At(isMax: false);
+-        if (atMax is null && atMin is null) return answered;
++        if (atMax is null && atMin is null || arms.Steps > 0) return answered;
+ 
+         var extremes = StoredInfinity.For(of)!;
+         var clauses = new List<CaseWhenClause>

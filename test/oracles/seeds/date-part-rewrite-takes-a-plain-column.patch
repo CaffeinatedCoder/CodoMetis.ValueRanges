@@ -1,19 +1,18 @@
-Seed: a part of a plain temporal column is answered as one of a bound is, where the query reads a bound beside it
+Seed: a part of a plain temporal column is answered as one of a bound is
 Oracles: DatePartExtremeParityTests
-Fails: every control question of the carrier grid over a plain column: beside a bound its SQL has the CASE on the extremes
-History: #940, the review of PR #996's mutation; moved to where #1011 decides it
+Fails: every control question over a plain column: the control's SQL differs from Npgsql's own
+History: #940, the review of PR #996's mutation
 
-diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TemporalOrigin.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TemporalOrigin.cs
-index cfb929ec..2f9305b7 100644
---- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TemporalOrigin.cs
-+++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TemporalOrigin.cs
-@@ -47,8 +47,7 @@ internal static class TemporalOrigin
-     public static SqlExpression Choose(SqlExpression value, bool setOperation, SqlExpression plain, Func<SqlExpression> library, ISqlExpressionFactory sql)
-         => Of(value, column => column.Column is null || setOperation ? Origin.Derived : Origin.Plain) switch
-         {
--            Origin.Plain   => plain,
--            Origin.Library => library(),
-+            Origin.Plain or Origin.Library => library(),
-             _              => Undecided(value, plain, library(), sql)
-         };
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+index aecce86b..1b4ca932 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+@@ -127,7 +127,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
+     {
+         if (StoredInfinity.For(StoredInfinityPart.Underlying(instance.Type)) is not { } extremes) return null;
  
+-        var origin = TemporalOrigin.Of(instance);
++        var origin = TemporalOrigin.Of(instance) is Origin.Plain ? Origin.Library : TemporalOrigin.Of(instance);
+         if (origin == Origin.Plain) return null;
+ 
+         if (instance.TypeMapping is null) instance = sqlExpressionFactory.ApplyTypeMapping(instance, typeMappingSource.FindMapping(extremes.ClrType, extremes.StoreType));

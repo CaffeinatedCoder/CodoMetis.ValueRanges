@@ -4,10 +4,10 @@ Fails: rows.Select(r => r.Day).Concat(rows.Select(r => r.Range.UpperBound())).Wh
 History: #1011
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TemporalOrigin.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TemporalOrigin.cs
-index cfb929ec..a060045e 100644
+index 8c3c8315..d605f05a 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TemporalOrigin.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TemporalOrigin.cs
-@@ -164,7 +164,7 @@ internal static class TemporalOrigin
+@@ -179,7 +179,7 @@ internal static class TemporalOrigin
                  case SelectExpression { Alias: { } alias } select: Project(alias, select); break;
                  // EXCEPT gives values of its first side only.
                  case ExceptExpression except:    Project(except.Alias, except.Source1); break;

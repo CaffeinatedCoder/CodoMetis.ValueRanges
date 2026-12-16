@@ -4,15 +4,15 @@ Fails: Select(r => new { r.Id, U = r.Missing ?? r.Range.UpperBound()!.Value }).D
 History: #1011, read the infinity through every carrier until 11.0.0
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TemporalOrigin.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TemporalOrigin.cs
-index cfb929ec..2815b438 100644
+index 8c3c8315..c510f409 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TemporalOrigin.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TemporalOrigin.cs
-@@ -45,7 +45,7 @@ internal static class TemporalOrigin
-     /// table's may hold the other side's values, so it is decided there too.
-     /// </summary>
-     public static SqlExpression Choose(SqlExpression value, bool setOperation, SqlExpression plain, Func<SqlExpression> library, ISqlExpressionFactory sql)
--        => Of(value, column => column.Column is null || setOperation ? Origin.Derived : Origin.Plain) switch
-+        => Of(value, column => setOperation ? Origin.Derived : Origin.Plain) switch
-         {
-             Origin.Plain   => plain,
-             Origin.Library => library(),
+@@ -67,7 +67,7 @@ internal static class TemporalOrigin
+ 
+     /// <summary>Where <paramref name="value"/> comes from, as far as a translator can see.</summary>
+     public static Origin Of(SqlExpression value)
+-        => Of(value, column => _compiling.Place && (column.Column is null || _compiling.SetOperation) ? Origin.Derived : Origin.Plain);
++        => Of(value, column => _compiling.Place && _compiling.SetOperation ? Origin.Derived : Origin.Plain);
+ 
+     /// <summary>The highest origin of the parts of <paramref name="value"/> that can be its value: a test picks one and is none.</summary>
+     private static Origin Of(SqlExpression value, Func<ColumnExpression, Origin> column)
