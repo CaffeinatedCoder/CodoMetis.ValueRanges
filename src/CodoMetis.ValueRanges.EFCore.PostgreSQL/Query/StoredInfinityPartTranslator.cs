@@ -73,9 +73,10 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
         // A comparison is not a part: its other operand may be an infinity too, which a finite stand-in is not.
         if (method.Name is nameof(Equals) or "CompareTo") return null;
 
-        // DateOnly.FromDateTime(x) and TimeOnly.FromDateTime(x) are parts of x, written the other way round.
-        return method is { IsStatic: true, Name: nameof(DateOnly.FromDateTime) } && arguments is [var subject]
-                   ? Part(subject, method, [], method.ReturnType, (value, _) => Provider(null, [value]))
+        // DateOnly.FromDateTime(x), TimeOnly.FromDateTime(x) and DateTime.SpecifyKind(x, kind) are parts of x, written the other
+        // way round. Npgsql's translators of them know only its own mappings, as those of an instance member do (#949).
+        return method is { IsStatic: true, Name: nameof(DateOnly.FromDateTime) or nameof(DateTime.SpecifyKind) } && arguments.Count > 0
+                   ? Part(arguments[0], method, [.. arguments.Skip(1)], method.ReturnType, (value, given) => Provider(null, [value, .. given]))
                    : Part(instance, method, arguments, method.ReturnType, Provider);
 
         SqlExpression? Provider(SqlExpression? value, IReadOnlyList<SqlExpression> given)
@@ -98,6 +99,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
          || (StoredInfinityPart.Unpack(instance) ?? (Unfinished.TryGetValue(instance, out var pending) ? pending : Begin(instance))) is not { } reading
             // The difference of two timestamps is an interval, which Npgsql gives its left side's type: TotalDays is no part of a date.
          || StoredInfinityPart.As(reading, member is MethodInfo { IsStatic: true } from ? from.GetParameters()[0].ParameterType : member.DeclaringType) is not { } read) return null;
+        var viewed = !ReferenceEquals(read, reading);
         reading = read;
 
         SqlExpression? Ask(SqlExpression value, IReadOnlyList<SqlExpression>? given = null)
@@ -120,8 +122,10 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
         var asked = reading.Arms.TooLarge ? reading.Plain : Held(reading.Finite);
         if (Ask(asked, reading.Arms.TooLarge ? null : In(part => part.Finite)) is not { } finite) return null;
 
-        // The same value under another .NET type, as Instant.InUtc() gives: it stays the node it was.
-        if (ReferenceEquals(finite, asked)) return Ask(instance);
+        // The same value under another .NET type, as Instant.InUtc() gives: it stays the node it was. Any other member Npgsql
+        // answers with the value itself, DateTimeOffset.UtcDateTime, is packed like every part, so it is read with the provider's
+        // mapping and not the library's.
+        if (viewed && ReferenceEquals(finite, asked)) return Ask(instance);
 
         var plain = Ask(reading.Plain);
         if (plain is null) return null;
@@ -148,6 +152,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
 
         var mapping = finite.TypeMapping ?? plain.TypeMapping
                    ?? (StoredInfinity.For(returnType) is { } extremes ? typeMappingSource.FindMapping(returnType, extremes.StoreType) : typeMappingSource.FindMapping(finite.Type));
+
         if (mapping is null) return reading.Arms.Library ? finite : null;
 
         SqlExpression? Mapped(SqlExpression? value) => value is null ? null : sqlExpressionFactory.ApplyTypeMapping(value, mapping);
@@ -164,7 +169,8 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
     /// <summary>The start of a chain: <paramref name="instance"/> as a temporal value of this library, or one that may be; <see langword="null"/> for any other.</summary>
     private StoredInfinityPart.Reading? Begin(SqlExpression instance)
     {
-        if (StoredInfinity.For(StoredInfinityPart.Underlying(instance.Type)) is not { } extremes) return null;
+        var type = StoredInfinityPart.Underlying(instance.Type);
+        if ((StoredInfinity.For(type, instance.TypeMapping?.StoreType) ?? StoredInfinity.For(type)) is not { } extremes) return null;
 
         var origin = TemporalOrigin.Of(instance);
         if (origin == Origin.Plain) return null;

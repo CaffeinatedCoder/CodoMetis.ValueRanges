@@ -114,6 +114,8 @@ internal static class DatePartExtremeGrid
                 P<DateOnly, DateOnly>("AddYears(1)", d => d.AddYears(1)),
                 P<DateOnly, DateOnly>("AddYears(-1)", d => d.AddYears(-1)),
                 P<DateOnly, DateTime>("ToDateTime(00:00)", d => d.ToDateTime(TimeOnly.MinValue)),
+                // A static member that reads the value as its argument, and the review of PR #1070's silent edge.
+                P<DateOnly, DateOnly>("FromDateTime(ToDateTime(12:00))", d => DateOnly.FromDateTime(d.ToDateTime(new TimeOnly(12, 0)))),
                 Q<DateOnly, DateOnly>("AddDays(@n = 1)", 1, n => d => d.AddDays(n)),
                 Q<DateOnly, DateOnly>("AddDays(@n = -1)", -1, n => d => d.AddDays(n)),
                 Q<DateOnly, int>("AddDays(@n = -1).Day", -1, n => d => d.AddDays(n).Day),
@@ -129,6 +131,7 @@ internal static class DatePartExtremeGrid
                 P<DateTime, DateTime>("AddHours(-1)", d => d.AddHours(-1)),
                 P<DateTime, DateTime>("AddMonths(-1)", d => d.AddMonths(-1)),
                 P<DateTime, DateTime>("AddYears(1)", d => d.AddYears(1)),
+                P<DateTime, DateTime>("SpecifyKind(Unspecified)", d => DateTime.SpecifyKind(d, DateTimeKind.Unspecified)),
                 Q<DateTime, DateTime>("AddHours(@n = 1)", 1, n => d => d.AddHours(n)),
                 Q<DateTime, DateTime>("AddHours(@n = -1)", -1, n => d => d.AddHours(n)),
                 .. Shifts<DateTime>("AddHours", n => d => d.AddHours(n), (a, b) => d => d.AddHours(a).AddHours(b), n => d => d.AddHours(n).Hour),
@@ -154,6 +157,8 @@ internal static class DatePartExtremeGrid
                 P<LocalDate, LocalDate>("PlusMonths(-1)", d => d.PlusMonths(-1)),
                 P<LocalDate, LocalDate>("PlusYears(1)", d => d.PlusYears(1)),
                 P<LocalDate, LocalDateTime>("AtMidnight()", d => d.AtMidnight()),
+                // A constant arm before 4713 BC is no literal PostgreSQL reads (22009), as the review of PR #1070 found.
+                P<LocalDate, LocalDateTime>("At(09:00)", d => d.At(new LocalTime(9, 0))),
                 Q<LocalDate, LocalDate>("PlusDays(@n = -1)", -1, n => d => d.PlusDays(n)),
                 Q<LocalDate, LocalDate>("PlusDays(@n = 1)", 1, n => d => d.PlusDays(n)),
             ]),
@@ -164,6 +169,7 @@ internal static class DatePartExtremeGrid
                 P<LocalDateTime, LocalDateTime>("PlusDays(1)", d => d.PlusDays(1)),
                 P<LocalDateTime, LocalDateTime>("PlusDays(-1)", d => d.PlusDays(-1)),
                 P<LocalDateTime, LocalDateTime>("PlusHours(-1)", d => d.PlusHours(-1)),
+                P<LocalDateTime, LocalDateTime>("Date.At(12:00)", d => d.Date.At(LocalTime.Noon)),
                 Q<LocalDateTime, LocalDateTime>("PlusHours(@n = -1)", -1, n => d => d.PlusHours(n)),
                 Q<LocalDateTime, LocalDateTime>("PlusHours(@n = 1)", 1, n => d => d.PlusHours(n)),
             ]),
@@ -181,6 +187,7 @@ internal static class DatePartExtremeGrid
                 P<Instant, int>("InUtc().Hour", d => d.InUtc().Hour),
                 P<Instant, LocalDateTime>("InUtc().LocalDateTime", d => d.InUtc().LocalDateTime),
                 P<Instant, LocalDate>("InUtc().Date", d => d.InUtc().Date),
+                P<Instant, LocalDateTime>("InUtc().Date.At(09:00)", d => d.InUtc().Date.At(new LocalTime(9, 0))),
                 P<Instant, DateTime>("ToDateTimeUtc()", d => d.ToDateTimeUtc()),
             ]),
     ];
@@ -544,6 +551,9 @@ internal static class DatePartExtremeGrid
         try
         {
             answer = part.Body.Compile().DynamicInvoke(element);
+            // NodaTime's first values are below PostgreSQL's 4713 BC, and so is a part of one that is no extreme, such as
+            // At(09:00): no value the store holds. It reads as the -infinity it is computed from, as in 10.7.0.
+            if (BeforeTheStore(answer) is { } first) (answer, documented) = (first, true);
             return true;
         }
         catch (TargetInvocationException)
@@ -562,6 +572,18 @@ internal static class DatePartExtremeGrid
             return false;
         }
     }
+
+    /// <summary>
+    /// The first value of a NodaTime type where <paramref name="answer"/> is before 4713 BC and is not that value, while the
+    /// server holds it as <c>-infinity</c>; <see langword="null"/> for any other answer.
+    /// </summary>
+    private static object? BeforeTheStore(object? answer) => !InfinityConversions ? null : answer switch
+    {
+        LocalDate day when day.Year < -4712 && day != LocalDate.MinIsoValue                 => LocalDate.MinIsoValue,
+        LocalDateTime time when time.Year < -4712 && time != LocalDateTime.MinIsoValue      => LocalDateTime.MinIsoValue,
+        Instant point when point.InUtc().Year < -4712 && point != Instant.MinValue           => Instant.MinValue,
+        _                                                                                    => null
+    };
 
     /// <summary>Makes each <c>Add…</c> step of a BCL temporal value give the extreme where it would leave the type's domain.</summary>
     private sealed class Saturating : ExpressionVisitor
@@ -640,10 +662,12 @@ internal static class DatePartExtremeGrid
     /// <paramref name="value"/> as the server holds it, to the microsecond (<c>docs/architecture.md#domain-width-and-the-boundary</c>,
     /// Precision): <see cref="DateTime.MaxValue"/>'s <c>TimeOfDay</c>, 23:59:59.9999999, and the 23:59:59.999999 a row one
     /// day earlier loads are one answer there. The extremes stay as they are while the server holds them as infinities; with
-    /// the conversions off it holds them to the microsecond too.
+    /// the conversions off it holds them to the microsecond too. A NodaTime value before 4713 BC that is no extreme is held as
+    /// <c>-infinity</c>, its type's first value.
     /// </summary>
     internal static object? Stored(object? value) => value switch
     {
+        _ when BeforeTheStore(value) is { } first                             => first,
         TimeSpan span                                                         => new TimeSpan(span.Ticks / 10 * 10),
         TimeOnly time                                                         => new TimeOnly(time.Ticks / 10 * 10),
         DateTime time when !InfinityConversions || time != DateTime.MinValue && time != DateTime.MaxValue => new DateTime(time.Ticks / 10 * 10, time.Kind),

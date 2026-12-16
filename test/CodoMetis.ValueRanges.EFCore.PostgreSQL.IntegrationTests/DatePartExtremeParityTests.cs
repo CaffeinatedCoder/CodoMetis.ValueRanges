@@ -95,6 +95,75 @@ public sealed class DatePartExtremeParityTests
         await DatePartCarrierGrid.NullArguments(ContainerLifecycle.ServerConnectionString!, "valueranges_date_part_null_steps");
     }
 
+    /// <summary>
+    /// A bound carried by an array the query builds, by a scalar subquery or by the first side of an <c>EXCEPT</c> is still
+    /// this library's, so its part answers as memory does at the last value. Each of these reaches a branch of its own in
+    /// <c>TemporalOrigin</c>, which the carrier grid does not (review of PR #1070, point 6).
+    /// </summary>
+    [TestMethod]
+    public async Task ABoundThroughAnArrayASubqueryOrAnExcept_AnswersAsInMemory()
+    {
+        ContainerLifecycle.RequireServer();
+        const string database = "valueranges_date_part_origins";
+        await CarrierDbContext.EnsureDatabase(ContainerLifecycle.ServerConnectionString!, database);
+        await using var db = new CarrierDbContext(ContainerLifecycle.ServerConnectionString!, database);
+
+        var first = new DateOnly(2026, 1, 5);
+        DateOnly[] ends = [DateOnly.MaxValue, new(2026, 6, 1), DateOnly.MaxValue, new(2026, 12, 3)];
+        db.AddRange(ends.Select((end, i) => new CarrierRow<DateOnly, DateRange, RangeSet<DateRange, DateOnly>>
+        {
+            Id = i + 1, Range = DateRange.CreateFinite(first, end, true, true), Day = i == 3 ? DateOnly.MaxValue : new DateOnly(2026, 3, 1),
+            Missing = i == 1 ? new DateOnly(2026, 6, 1) : null
+        }));
+        await db.SaveChangesAsync();
+
+        var rows   = db.Set<CarrierRow<DateOnly, DateRange, RangeSet<DateRange, DateOnly>>>().AsNoTracking();
+        var loaded = await rows.OrderBy(r => r.Id).ToListAsync();
+        var n      = 0;
+
+        var questions = new (string Name, IQueryable<int> Query, IEnumerable<int> Memory)[]
+        {
+            ("an array the query builds, Any", rows.Where(r => new[] { r.Range!.UpperBound()!.Value, r.Day }.Any(d => d.Month == 12)).Select(r => r.Id),
+             loaded.Where(r => new[] { r.Range!.UpperBound()!.Value, r.Day }.Any(d => d.Month == 12)).Select(r => r.Id)),
+            ("an array the query builds, Max", rows.Where(r => new[] { r.Range!.UpperBound()!.Value.AddDays(n), r.Day }.Max().Month == 12).Select(r => r.Id),
+             loaded.Where(r => new[] { r.Range!.UpperBound()!.Value.AddDays(n), r.Day }.Max().Month == 12).Select(r => r.Id)),
+            ("a scalar subquery", rows.Where(r => rows.Where(o => o.Id == r.Id).Select(o => o.Missing ?? o.Range!.UpperBound()).First()!.Value.Month == 12).Select(r => r.Id),
+             loaded.Where(r => (r.Missing ?? r.Range!.UpperBound())!.Value.Month == 12).Select(r => r.Id)),
+            ("the first side of an EXCEPT", rows.Select(r => r.Range!.UpperBound()).Except(rows.Select(r => r.Missing)).Where(d => d!.Value.Month == 12).Select(d => d!.Value.Day),
+             loaded.Select(r => r.Range!.UpperBound()).Except(loaded.Select(r => r.Missing)).Where(d => d!.Value.Month == 12).Select(d => d!.Value.Day)),
+        };
+
+        var failures = new List<string>();
+        foreach (var (name, query, memory) in questions)
+        {
+            string answer;
+            try { answer = string.Join(",", (await query.ToListAsync()).Order()); }
+            catch (Exception exception) { answer = exception.GetType().Name + ": " + exception.Message.Split('\n')[0]; }
+            var expected = string.Join(",", memory.Order());
+            if (answer != expected) failures.Add($"{name}: memory [{expected}], database [{answer}]");
+        }
+
+        // A plain column stays Npgsql's, which reads no month from the infinity DateOnly.MaxValue is stored as, where the query
+        // that carries it reads a bound elsewhere: in the filter of a scalar subquery, or on the second side of an EXCEPT.
+        var controls = new (string Name, IQueryable<int> Query, IQueryable<int> Plain)[]
+        {
+            ("a plain column through a scalar subquery that filters by a bound",
+             rows.Where(r => rows.Where(o => o.Id == r.Id && o.Range!.UpperBound() != null).Select(o => o.Day).First().Month == 12).Select(r => r.Id),
+             rows.Where(r => rows.Where(o => o.Id == r.Id && o.Flag == 0).Select(o => o.Day).First().Month == 12).Select(r => r.Id)),
+            ("a plain column on the first side of an EXCEPT whose second side is a bound",
+             rows.Select(r => (DateOnly?)r.Day).Except(rows.Where(r => r.Id == 2).Select(r => r.Range!.UpperBound())).Where(d => d!.Value.Month == 12).Select(d => d!.Value.Day),
+             rows.Select(r => (DateOnly?)r.Day).Except(rows.Where(r => r.Id == 2).Select(r => r.Missing)).Where(d => d!.Value.Month == 12).Select(d => d!.Value.Day)),
+        };
+
+        foreach (var (name, query, plain) in controls)
+        {
+            var (answer, expected) = (string.Join(",", (await query.ToListAsync()).Order()), string.Join(",", (await plain.ToListAsync()).Order()));
+            if (answer != expected) failures.Add($"{name}: a plain column alone [{expected}], beside a bound [{answer}]");
+        }
+
+        Assert.IsEmpty(failures, string.Join('\n', failures));
+    }
+
     /// <summary>A <c>DELETE</c> finds the rows memory finds, directly and through a subquery.</summary>
     [TestMethod]
     public async Task ADelete_ByAPartOfABound_TakesTheRowsMemoryTakes()

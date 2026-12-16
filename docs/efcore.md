@@ -1214,11 +1214,27 @@ Good to know:
 - **A step past the first or last value gives that value.** `DateOnly.MaxValue.AddDays(1)` throws in
   memory. In the database it is `DateOnly.MaxValue`, and a later step goes on from there. That holds
   with `Npgsql.DisableDateTimeInfinityConversions` set too.
-- **A part of a bound takes longer on a scan.** Over 200,000 date ranges on PostgreSQL 16,
-  `UpperBound()!.Value.Month == 12` took 24 ms where 10.7.0 took 15 ms, and a comparison with
-  `UpperBound()!.Value.AddDays(7)` 35 ms where it took 12 ms. A step computed from the value itself,
-  such as `d.AddDays(1 - d.Day)`, reads it several times. Nest more than about three of them and the query
-  runs as in 10.7.0: right, except for a bound at the first or last value.
+- **A step that lands on the last value is that value.** `UpperBound()!.Value.AddDays(1)` of a range
+  ending on 9999-12-30 is `DateOnly.MaxValue`, which Npgsql stores as `infinity`, so it equals
+  `DateOnly.MaxValue` as it does in memory. The same step from a plain date column gives the finite
+  9999-12-31, which does not.
+- **Some parts fail on a plain column too, and on a bound as well.** Npgsql compares a
+  `timestamp with time zone` with a `timestamp without time zone` only after you convert one of them, so
+  `UpperBound()!.Value.UtcDateTime > r.At` of a `DateTimeOffsetRange` against a `timestamp` column
+  throws `NotSupportedException`, as `r.Moment.UtcDateTime > r.At` does.
+- **A part of a bound takes longer on a scan.** Over 200,000 date ranges on PostgreSQL 16, with every
+  bound finite:
+
+  | Query | 10.7.0 | 10.8.0 |
+  |---|---|---|
+  | `UpperBound()!.Value.Month == 12` | 11 ms | 15 ms |
+  | `UpperBound()!.Value.AddDays(7) > day` | 8 ms | 22 ms |
+  | the last day of the bound's month, `d.AddDays(1 - d.Day).AddMonths(1).AddDays(-1)` | 23 ms | 29 ms |
+  | the last day of its calendar page, a week further | 41 ms | 48 ms |
+
+  A step computed from the value itself, such as `d.AddDays(1 - d.Day)`, reads it several times. Nest
+  more than about four of them and the query runs as in 10.7.0: right, except for a bound at the first or
+  last value.
 - **`DateRange.Month`, `Quarter`, `Year` and `IsoWeek` over a column build the same range in the
   database as in memory.** `DateRange.Month(b.Day)` gives the month that holds each row's day, so
   you can filter, join and sort by it. The first period starts at `-infinity` and the last ends at

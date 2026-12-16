@@ -198,8 +198,17 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
     public SqlExpression? Arm(Reading reading, bool isMax)
         => !reading.Arms.Constant ? isMax ? reading.AtMax : reading.AtMin
          : (isMax ? reading.Arms.Max : reading.Arms.Min) is { } answer && AtTheStoresResolution(answer) is { } stored
-               ? sqlExpressionFactory.Constant(stored, reading.Arms.Type, reading.Finite.TypeMapping)
+               ? Literal(stored, reading.Arms.Type, reading.Finite.TypeMapping)
                : null;
+
+    /// <summary>
+    /// A constant of memory's answer, with a mapping of its own type in the store type of <paramref name="mapping"/>. Npgsql finds
+    /// the mapping of <c>AT TIME ZONE</c> by its store type alone, which the NodaTime plugin answers with its own: the
+    /// <see cref="DateTime"/> of <c>DateTimeOffset.DateTime</c> carries a <c>LocalDateTime</c>'s, which cannot write it.
+    /// </summary>
+    private SqlExpression Literal(object answer, Type type, RelationalTypeMapping? mapping)
+        => sqlExpressionFactory.Constant(answer, type,
+            mapping is null || mapping.ClrType == answer.GetType() ? mapping : typeMappingSource.FindMapping(answer.GetType(), mapping.StoreType) ?? mapping);
 
     private sealed class Inliner(SqlExpression value, Func<Reading, SqlExpression?> arm) : ExpressionVisitor
     {
@@ -321,10 +330,14 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
         {
             return exception is ArgumentException && member is MethodInfo step && step.ReturnType == value.GetType()
                 && arguments is [{ } by, ..] && Sign(by) is var sign and not 0 && StoredInfinity.For(value.GetType()) is { } extremes
-                       ? sign > 0 ? extremes.Max.Value : extremes.Min.Value
+                       ? Kind(sign > 0 ? extremes.Max.Value : extremes.Min.Value, value)
                        : null;
         }
     }
+
+    /// <summary>An extreme of the kind of the value a step was taken from: a UTC <see cref="DateTime"/> stays one.</summary>
+    private static object Kind(object extreme, object value)
+        => extreme is DateTime time && value is DateTime from ? DateTime.SpecifyKind(time, from.Kind) : extreme;
 
     private static int Sign(object by) => by switch
     {
@@ -368,7 +381,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
                 return (isMax ? reading.AtMax : reading.AtMin) is { } computed ? (Stored(computed, fromMax: isMax, fromMin: !isMax), true) : (null, false);
 
             return (isMax ? arms.Max : arms.Min) is { } answer && AtTheStoresResolution(answer) is { } stored
-                       ? (sqlExpressionFactory.Constant(stored, type), !ReadAsTheInfinity(stored, isMax))
+                       ? (Literal(stored, type, reading.Finite.TypeMapping is { } own && own.ClrType != stored.GetType() ? own : null), !ReadAsTheInfinity(stored, isMax))
                        : (null, false);
         }
 
@@ -383,7 +396,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
             clauses.Add(new CaseWhenClause(tests.Aggregate(sqlExpressionFactory.OrElse), sqlExpressionFactory.Constant(null, type, reading.Finite.TypeMapping)));
         if (differs)
         {
-            var extremes = StoredInfinity.For(of)!;
+            var extremes = StoredInfinity.For(of, value.TypeMapping?.StoreType) ?? StoredInfinity.For(of)!;
             clauses.Add(new CaseWhenClause(sqlExpressionFactory.Function("isfinite", [value], nullable: true, argumentsPropagateNullability: [true], typeof(bool)), answered));
             if (atMax.Arm is { } max) clauses.Add(new CaseWhenClause(sqlExpressionFactory.Equal(value, sqlExpressionFactory.Constant(extremes.Max.Value, of)), max));
             if (atMin.Arm is { } min) clauses.Add(new CaseWhenClause(sqlExpressionFactory.Equal(value, sqlExpressionFactory.Constant(extremes.Min.Value, of)), min));
@@ -430,10 +443,11 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
 
     /// <summary>
     /// <paramref name="value"/>'s mapping, or for a value Npgsql has not typed yet (<c>DateOnly.AddMonths</c> is a
-    /// conversion whose mapping it infers later), the provider's mapping for the store type <paramref name="extremes"/> names.
+    /// conversion whose mapping it infers later), or one of another CLR type (AT TIME ZONE, whose mapping Npgsql finds by its
+    /// store type alone), the provider's mapping for the store type <paramref name="extremes"/> names.
     /// </summary>
     public RelationalTypeMapping? MappingOf(SqlExpression value, Type type, StoredInfinity.Extremes extremes)
-        => value.Type == type && value.TypeMapping is { } own ? own : typeMappingSource.FindMapping(type, extremes.StoreType);
+        => value.Type == type && value.TypeMapping is { } own && own.ClrType == type ? own : typeMappingSource.FindMapping(type, extremes.StoreType);
 
     /// <summary>
     /// <c>LEAST(GREATEST(v, min), max)</c> over the finite stand-ins: a step past the domain held at its edge, from which the

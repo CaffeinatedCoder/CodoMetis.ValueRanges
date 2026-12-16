@@ -2019,6 +2019,13 @@ later step goes on from there. On a range ending on 9999-12-30, with `n = 2`:
   so does the SQL of a step. `Month` of a `DateRange`'s lower bound threw `UnreachableException` in
   10.7.0, and runs now.
 - **A plain date column is unchanged.** It is Npgsql's own, and reads nothing from an infinity.
+- **A part 10.7.0 ran in memory may run in the database now.** Where Npgsql could not translate a part of
+  a bound, a final `Select` computed it in memory. It runs as SQL now, as it does on a plain column, and
+  gives the database's answer. On a range of `DateTime`, `UpperBound()!.Value.Date.ToUniversalTime()`,
+  `ToLocalTime()` and `TimeZoneInfo.ConvertTimeToUtc(…)` read the session's time zone, not the
+  machine's. `Date.ToString()` gives PostgreSQL's text, `2026-03-15 00:00:00`. On a
+  `LocalDateTimeRange`, `UpperBound()!.Value.Date - day` is a `Period` in days, `P40D`, where memory
+  gives `P1M12D`. If you need memory's answer, call `AsEnumerable()` before the `Select`.
 
 ## Changes in 10.8.0
 
