@@ -105,8 +105,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
                    ?? (StoredInfinity.For(returnType) is { } extremes ? typeMappingSource.FindMapping(returnType, extremes.StoreType) : typeMappingSource.FindMapping(finite.Type));
         if (mapping is null) return reading.Arms.Library ? finite : null;
 
-        // Npgsql's cast back to date is kept, which EF Core would drop as one between equal types.
-        SqlExpression? Mapped(SqlExpression? value) => value is null ? null : _part.Typed(sqlExpressionFactory.ApplyTypeMapping(value, mapping));
+        SqlExpression? Mapped(SqlExpression? value) => value is null ? null : sqlExpressionFactory.ApplyTypeMapping(value, mapping);
 
         var constants = arguments.Select(a => (a as SqlConstantExpression)?.Value).ToArray();
         var constant  = reading.Arms.Constant && arguments.All(a => a is SqlConstantExpression);

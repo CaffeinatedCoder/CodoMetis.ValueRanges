@@ -4,10 +4,10 @@ Fails: UpperBound()!.Value.AddDays(@n = -3652058) fails with 22008 for a bound a
 History: #1054, found by its differential against 10.7.0; main leaves it as it is
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
-index d1a2bbdd..ff14da90 100644
+index 06221225..d5f96264 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
-@@ -443,7 +443,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
+@@ -426,7 +426,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
                           ? Finite(text, type, mapping)
                           // The first value is read from the row, GREATEST('-infinity', '0001-01-01'): PostgreSQL computes a step from a
                           // constant while it plans, for every row, and one of 4,700 years down ends before its first date (22008).

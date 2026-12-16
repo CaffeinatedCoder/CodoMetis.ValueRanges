@@ -4,7 +4,7 @@ Fails: UpperBound()!.Value.AddDays(r.Seats.LowerBound()!.Value).AddDays(0) of a 
 History: #1054, only on release/10.x, where a step is held by LEAST and GREATEST
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
-index d1a2bbdd..7d886cc1 100644
+index 06221225..404d5a43 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
 @@ -307,7 +307,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact

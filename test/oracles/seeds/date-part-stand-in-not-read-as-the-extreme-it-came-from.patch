@@ -4,7 +4,7 @@ Fails: AddHours(@n = 0) and AddHours(@a = -1).AddHours(@b = 1) of a DateTimeRang
 History: #940, found by the review of PR #996
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
-index d1a2bbdd..c009b261 100644
+index 06221225..20ac703f 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
 @@ -398,7 +398,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact

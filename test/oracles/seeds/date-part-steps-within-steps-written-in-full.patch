@@ -4,7 +4,7 @@ Fails: six steps of d.AddDays(1 - d.Day) over a bound write millions of characte
 History: #1054; main refuses such a query
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
-index d1a2bbdd..daac2aad 100644
+index 06221225..6f07ef24 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
 @@ -91,7 +91,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact

@@ -4,7 +4,7 @@ Fails: UpperBound()!.Value.Month of a range ending on DateOnly.MaxValue keeps no
 History: #1054 (#940), read the infinity as it is until 10.8.0
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
-index d1a2bbdd..739a5606 100644
+index 06221225..afc86d5e 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
 @@ -301,7 +301,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact

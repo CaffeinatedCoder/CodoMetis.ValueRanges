@@ -4,7 +4,7 @@ Fails: UpperBound()!.Value.AddDays(-3652058) at DateOnly.MaxValue is 9999-12-31,
 History: #1011
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
-index d1a2bbdd..8564a948 100644
+index 06221225..4686d60d 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
 @@ -268,7 +268,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact

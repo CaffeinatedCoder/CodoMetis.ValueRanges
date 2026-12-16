@@ -4,7 +4,7 @@ Fails: AddDays(@n = 1).Day of DateOnly.MaxValue reads 1 (10000-01-01) where the 
 History: #940, found by the review of PR #996
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
-index 954be94d..e250d517 100644
+index d6f18844..d5082321 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
 @@ -90,7 +90,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS

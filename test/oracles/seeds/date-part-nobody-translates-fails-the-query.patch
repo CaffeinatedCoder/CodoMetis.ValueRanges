@@ -4,7 +4,7 @@ Fails: Select(r => r.Range.UpperBound()!.Value.Nanosecond), and ToOffset, AddTic
 History: #1011, found by the review of PR #1041
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
-index 954be94d..64547428 100644
+index d6f18844..9a11a3a8 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
 @@ -96,7 +96,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS

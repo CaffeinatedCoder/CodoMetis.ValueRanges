@@ -66,8 +66,8 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
 
     /// <summary>
     /// What a part is made of: the value it is read from, the part as Npgsql writes it of a plain value
-    /// (<paramref name="Plain"/>), the part of a finite value held in the domain at each step, the part at each extreme, as SQL and as memory's own answer, and the
-    /// arguments of its steps.
+    /// (<paramref name="Plain"/>), the part of a finite value held in the domain at each step, the part at each extreme, as SQL
+    /// and as memory's own answer, and the arguments of its steps.
     /// </summary>
     public sealed record Reading(
         SqlExpression Value, SqlExpression Plain, SqlExpression Finite, SqlExpression? AtMax, SqlExpression? AtMin, Arms Arms, IReadOnlyList<SqlExpression> Arguments);
@@ -373,7 +373,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
         if (ExtremesOf(value, type) is not { } extremes || MappingOf(value, type, extremes) is not { } mapping)
             return value;
 
-        value = Typed(sqlExpressionFactory.ApplyTypeMapping(value, mapping));
+        value = sqlExpressionFactory.ApplyTypeMapping(value, mapping);
         if (extremes.Min.Text is { } min) value = Of("GREATEST", value, Finite(min, type, mapping), type, mapping);
         if (extremes.Max.Text is { } max) value = Of("LEAST", value, Finite(max, type, mapping), type, mapping);
         return value;
@@ -394,7 +394,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
         if ((value.TypeMapping is { StoreType: var storeType } ? StoredInfinity.For(type, storeType) : StoredInfinity.For(type)) is not { } extremes || MappingOf(value, type, extremes) is not { } mapping)
             return value;
 
-        value = Typed(sqlExpressionFactory.ApplyTypeMapping(value, mapping));
+        value = sqlExpressionFactory.ApplyTypeMapping(value, mapping);
         var clauses = new List<CaseWhenClause>();
         if (extremes.Max.Text is { } max)
             clauses.Add(new CaseWhenClause(
@@ -410,23 +410,6 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
                 extremes.Infinity ? sqlExpressionFactory.Constant(extremes.Min.Value, type, mapping) : Finite(min, type, mapping)));
         return clauses.Count == 0 ? value : sqlExpressionFactory.Case(clauses, value);
     }
-
-    /// <summary>
-    /// <paramref name="value"/> with a cast to <c>date</c> kept in its SQL. <c>date + interval</c> is a <c>timestamp</c> in
-    /// PostgreSQL, but Npgsql types the sum it writes for <c>DateOnly.AddMonths</c> with the date's own mapping inside its
-    /// <c>CAST(… AS date)</c>; once the cast is typed <c>date</c> too, the SQL generator takes it for a no-op and drops it,
-    /// and a final <c>Select</c> reads a <c>timestamp</c> as a <see cref="DateOnly"/> (<c>InvalidCastException</c>). The sum
-    /// is retyped as the <c>timestamp</c> it is.
-    /// </summary>
-    public SqlExpression Typed(SqlExpression value)
-        => value is SqlUnaryExpression { OperatorType: ExpressionType.Convert, Operand: SqlBinaryExpression { OperatorType: ExpressionType.Add or ExpressionType.Subtract } sum } cast
-        && cast.TypeMapping?.StoreType == "date"
-        && !IsWholeNumber(sum.Left.Type) && !IsWholeNumber(sum.Right.Type) // date + integer is a date already
-        && typeMappingSource.FindMapping(typeof(DateTime), "timestamp without time zone") is { } timestamp
-               ? cast.Update(new SqlBinaryExpression(sum.OperatorType, sum.Left, sum.Right, typeof(DateTime), timestamp))
-               : value;
-
-    private static bool IsWholeNumber(Type type) => (Nullable.GetUnderlyingType(type) ?? type) is var t && (t == typeof(int) || t == typeof(long) || t == typeof(short));
 
     /// <summary><c>CAST('text' AS store type)</c>, typed with <paramref name="mapping"/>.</summary>
     private SqlExpression Finite(string text, Type type, RelationalTypeMapping mapping)

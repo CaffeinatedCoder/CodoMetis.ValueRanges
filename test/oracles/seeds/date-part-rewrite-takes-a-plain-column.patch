@@ -4,10 +4,10 @@ Fails: every control question over a plain column: the control's SQL differs fro
 History: #940, the review of PR #996's mutation
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
-index 954be94d..0a2add6f 100644
+index d6f18844..dbfdf22a 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
-@@ -127,7 +127,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
+@@ -126,7 +126,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
      {
          if (StoredInfinity.For(StoredInfinityPart.Underlying(instance.Type)) is not { } extremes) return null;
  
