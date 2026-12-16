@@ -1259,6 +1259,11 @@ WHERE CASE WHEN doc #>> '{Months}' ~ '[0-9]{5}|infinity\)'
       ELSE false END;
 ```
 
+- **For a JSON column, run `SET DateStyle = 'ISO';` first.** Its statements write the new text with
+  `::text`, and PostgreSQL prints a date in the session's `DateStyle`. Under `German, DMY` they write
+  `[01.01.2026,)` or `[01.01.2026,infinity]`, which doesn't load. The text they read is ISO, so the
+  `SET` changes only what they write. A document that holds a non-ISO date needs
+  [its own repair](#check-ranges-executeupdate-wrote-into-a-json-column-under-another-datestyle) first.
 - **Run them for every date range and range set property of every JSON column.** Replace `bookings`,
   `doc` and the property with your table, column and property. For a nested property, write its path,
   such as `'{Stay,Period}'`, in every place.
@@ -1331,6 +1336,11 @@ WHERE CASE WHEN doc #>> '{Period}' ~ '[0-9]{5}'
       ELSE false END;
 ```
 
+- **For a JSON column, run `SET DateStyle = 'ISO';` first.** Its statements write the new text with
+  `::text`, and PostgreSQL prints a date in the session's `DateStyle`. Under `German, DMY` they write
+  `[01.01.2026,)` or `[01.01.2026,infinity]`, which doesn't load. The text they read is ISO, so the
+  `SET` changes only what they write. A document that holds a non-ISO date needs
+  [its own repair](#check-ranges-executeupdate-wrote-into-a-json-column-under-another-datestyle) first.
 - **Run them for every `daterange` and `datemultirange` column, and every date range property of a
   JSON column, that holds a `DateRange`, `LocalDateRange` or a range set of them.** Replace `bookings`,
   `period`, `blocked`, `doc` and `Period` with your names. The `WHERE` clause of the first two is the test
@@ -1787,8 +1797,9 @@ WHERE (doc #>> '{Tags}')::text[]
    <> ARRAY(SELECT x FROM unnest((doc #>> '{Tags}')::text[]) AS u(x) ORDER BY convert_to(x, 'UTF8'));
 ```
 
-- **Run it for every string set property of every JSON column.** Replace `bookings`, `doc` and
-  `Tags` with your table, column and property.
+- **Run it for every string set property of a JSON column that holds one document.** Replace
+  `bookings`, `doc` and `Tags` with your table, column and property. A column that holds a
+  collection of documents needs [the statement below](#a-collection-of-documents).
 - **For a nested property, write its path.** `'{Address,Tags}'` in all four places rewrites `Tags`
   inside `Address`.
 - **A document without the property, or with `null` there, is left alone.**
@@ -1796,6 +1807,36 @@ WHERE (doc #>> '{Tags}')::text[]
   written whole when you change a property inside it, and its sets are then in the new order. A
   `text[]` column and a document mapped as an owned entity keep the old order, because EF Core
   writes only what changed.
+
+#### A collection of documents
+
+A `ComplexCollection(…, d => d.ToJson())` is stored as a JSON array, and `doc #>> '{Tags}'` of an
+array is NULL. The statement above finds no row (`UPDATE 0`) and `==` stays `false` in the database.
+This statement rewrites the `Tags` property of every element of the array in the `jsonb` column `doc`,
+and keeps the order of the elements:
+
+```sql
+UPDATE bookings AS b
+SET doc = (
+    SELECT jsonb_agg(CASE WHEN jsonb_typeof(e.item -> 'Tags') = 'string'
+        THEN jsonb_set(e.item, '{Tags}', to_jsonb(
+            ARRAY(SELECT x FROM unnest((e.item ->> 'Tags')::text[]) AS u(x) ORDER BY convert_to(x, 'UTF8'))::text))
+        ELSE e.item END ORDER BY e.ord)
+    FROM jsonb_array_elements(b.doc) WITH ORDINALITY AS e(item, ord))
+WHERE CASE WHEN jsonb_typeof(b.doc) = 'array' THEN EXISTS (
+    SELECT 1 FROM jsonb_array_elements(b.doc) AS e(item)
+    WHERE jsonb_typeof(e.item -> 'Tags') = 'string'
+      AND (e.item ->> 'Tags')::text[]
+       <> ARRAY(SELECT x FROM unnest((e.item ->> 'Tags')::text[]) AS u(x) ORDER BY convert_to(x, 'UTF8')))
+    ELSE false END;
+```
+
+- **It touches only the documents with an element in the old order.** An empty array, a `null`
+  document and an element without the property, or with `null` there, are left alone.
+- **Replace `bookings`, `doc` and `Tags`** with your table, column and property.
+- **The date repairs for a JSON column don't reach a collection either.** They read one path, such as
+  `doc #>> '{Period}'`, which is NULL for an array, so the last-day statement reports `UPDATE 0`. This
+  statement shows the form to adapt: rewrite each element, and keep the order.
 
 ### Check value set `Union` and `Remove` over NULL in queries
 
@@ -2296,8 +2337,10 @@ Now the constant is typed `real` (`0.1::float4`), and PostgreSQL computes as .NE
 | `Where(r => r.Ratio.Contains(r.Small + 0.1f))`, on a `Float32Range` | fails with `42883` | answers as memory does |
 
 The same goes for two more forms. A constant you write with `EF.Constant` was sent bare, so the
-database computed `r.Small + EF.Constant(k)` in `double precision` for any float range, range set or
-set, one ulp away for some values. A `float` value you hand to a `Float64Range`, `Float64RangeSet` or
+database computed `r.Small + EF.Constant(k)` in `double precision`. On a `Float32Range` or a
+`Float32RangeSet` that failed (`42883`, `operator does not exist: float4range @> double precision`),
+as the first table shows for `0.1f`. On a `Float32Set` and the three `Float64` types the query ran, one
+ulp away for some values. A `float` value you hand to a `Float64Range`, `Float64RangeSet` or
 `Float64Set` is computed by .NET in `float` and then widened to `double`, while the database computed it
 in `double precision`, which gives another `double` for almost every value. A value you convert to
 `decimal` or an integer on the way is computed as before, as EF Core writes it:
@@ -2305,7 +2348,7 @@ in `double precision`, which gives another `double` for almost every value. A va
 | Query | Before | Now |
 |---|---|---|
 | `Where(r => r.Score.Contains(r.Small + 0.011305857f))`, with `Small = 0.079958126f` and `Score = [0.09126397967338562, 0.09126397967338562]` | no row | the row, as memory answers |
-| `Where(r => r.Ratio.Contains(r.Small + EF.Constant(k)))`, with `Small = 0.09224757f`, `k = 0.011305857f` and `Ratio = [0.10355343, 0.10355343]` | no row | the row, as memory answers |
+| `Where(r => r.Ratio.Contains(r.Small + EF.Constant(k)))`, on a `Float32Range` with `Small = 0.09224757f`, `k = 0.011305857f` and `Ratio = [0.10355343, 0.10355343]` | fails with `42883` | the row, as memory answers |
 
 A parameter in the same place, `r.Small + offset`, was already sent as `real`.
 

@@ -379,6 +379,49 @@ public sealed class LastDateComputedInSqlTests
             => (await db.Database.SqlQuery<IdText>($"SELECT \"Id\", doc::text AS \"Text\" FROM bookings_computed").ToListAsync()).ToDictionary(r => r.Id, r => r.Text);
     }
 
+    /// <summary>
+    /// The JSON statement of the same section writes its text in the session's <c>DateStyle</c> (#1009): the guide says
+    /// to run <c>SET DateStyle = 'ISO';</c> first, and on a connection that was in <c>German, DMY</c> that makes the
+    /// difference between a document that loads and one that doesn't.
+    /// </summary>
+    [TestMethod]
+    public async Task TheJsonStatement_WritesIsoText_OnlyAfterTheSetTheGuideNames()
+    {
+        ContainerLifecycle.RequireDatabase();
+        var guide = File.ReadAllText(Path.Combine(RepositoryRoot().FullName, "docs", "migration.md"));
+        var start = guide.IndexOf(RepairSection, StringComparison.Ordinal);
+        var section = guide[start..guide.IndexOf("\n### ", start + RepairSection.Length, StringComparison.Ordinal)];
+        StringAssert.Contains(section, "`SET DateStyle = 'ISO';`", "The section names the SET.");
+
+        await using var db = new RepairContext();
+        await db.Database.ExecuteSqlRawAsync(
+            "DROP TABLE IF EXISTS bookings_datestyle; CREATE TABLE bookings_datestyle (\"Id\" integer PRIMARY KEY, period daterange NOT NULL, blocked datemultirange NOT NULL, doc jsonb NOT NULL)");
+        var statement = Escaped(RepairStatements()[2].Replace("bookings_computed", "bookings_datestyle"));
+
+        await db.Database.OpenConnectionAsync();
+        try
+        {
+            async Task<string> RunUnder(string set)
+            {
+                await db.Database.ExecuteSqlRawAsync("DELETE FROM bookings_datestyle");
+                await db.Database.ExecuteSqlRawAsync(
+                    "INSERT INTO bookings_datestyle VALUES (11, '[2026-01-01,10000-01-01)', '{{}}', jsonb_build_object('Period', '[2026-01-01,10000-01-01)'::text))");
+                await db.Database.ExecuteSqlRawAsync("SET DateStyle = 'German, DMY'");
+                if (set.Length > 0) await db.Database.ExecuteSqlRawAsync(set);
+                Assert.AreEqual(1, await db.Database.ExecuteSqlRawAsync(statement));
+                await db.Database.ExecuteSqlRawAsync("SET DateStyle = 'ISO'");
+                return (await db.Database.SqlQuery<string>($"SELECT doc ->> 'Period' AS \"Value\" FROM bookings_datestyle").SingleAsync());
+            }
+
+            Assert.AreEqual("[01.01.2026,infinity]", await RunUnder(""), "Without the SET the statement writes the session's German text.");
+            Assert.AreEqual("[2026-01-01,infinity]", await RunUnder("SET DateStyle = 'ISO';"), "With the SET it writes ISO text, which loads.");
+        }
+        finally
+        {
+            await db.Database.CloseConnectionAsync();
+        }
+    }
+
     public sealed record IdText(int Id, string Text);
 
     /// <summary>The <c>sql</c> blocks of the guide's section, in order: range column, range set column, a range inside a JSON column.</summary>
