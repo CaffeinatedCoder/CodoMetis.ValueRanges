@@ -1,0 +1,16 @@
+Seed: a timestamptz read as local time is compared by its clock time where a DateTimeOffset range asks for the moment, so the query throws in every process zone but UTC
+Oracles: ConvertedElementParityTests
+Fails: ATimestampReadAsLocalTime_IsComparedAsTheMomentItIs_WhateverTheProcessZone: InvalidOperationException
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+@@ -182,7 +182,7 @@
+         if (ComputesAlike(operand, converter, model, stored, place))
+         {
+             if (element is null && !(model.IsEnum && IsNumber(stored)) && !Samples.ContainsKey(model)) return;
+-            if (Keeps(mapping, converter, element, instant: place.ReadAs == typeof(DateTimeOffset) && model == typeof(DateTime) && IsZoned(mapping.StoreType))) return;
++            if (Keeps(mapping, converter, element, instant: place.ReadAs == typeof(DateOnly) && model == typeof(DateTime) && IsZoned(mapping.StoreType))) return;
+         }
+ 
+         throw new InvalidOperationException(

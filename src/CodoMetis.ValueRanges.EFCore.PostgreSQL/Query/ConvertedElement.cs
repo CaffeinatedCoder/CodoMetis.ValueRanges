@@ -124,7 +124,7 @@ internal static class ConvertedElement
             if (node is SqlExpression sql)
             {
                 if (Underlying(sql.Type) == typeof(bool)) return node;
-                Check(sql, Underlying(sql.Type) == Underlying(operand.Type) ? element : null, _place);
+                Check(sql, Underlying(sql.Type) == Underlying(operand.Type) ? element : null, _place, operand);
             }
 
             var outer = _place;
@@ -171,7 +171,7 @@ internal static class ConvertedElement
         public Type? ReadAs => Reader is null ? null : Underlying(Reader.Type);
     }
 
-    private static void Check(SqlExpression operand, RelationalTypeMapping? element, Place place)
+    private static void Check(SqlExpression operand, RelationalTypeMapping? element, Place place, SqlExpression whole)
     {
         if (operand.TypeMapping is not { Converter: { } converter } mapping || IsOwn(mapping) || BuiltIn(converter)) return;
 
@@ -186,7 +186,7 @@ internal static class ConvertedElement
         }
 
         throw new InvalidOperationException(
-            $"{Name(operand, converter)} is stored through a value converter from {converter.ModelClrType.Name} to {converter.ProviderClrType.Name} that "
+            $"{Name(operand is SqlConstantExpression or SqlParameterExpression ? whole : operand, converter)} is stored through a value converter from {converter.ModelClrType.Name} to {converter.ProviderClrType.Name} that "
           + "changes the value, or that cannot be shown to keep it. The database would compare what the column stores, where memory compares "
           + "what the converter reads, and answer differently without an error. Read the rows and ask the question in memory, or store the "
           + "column without that converter (#1012).");
@@ -198,8 +198,12 @@ internal static class ConvertedElement
     /// </summary>
     private static bool ComputesAlike(SqlExpression part, ValueConverter converter, Type model, Type stored, Place place)
     {
-        // EF Core writes a constant beside a converted part through the part's converter: r.Whole + 1.5m adds 1.
-        if (part is SqlConstantExpression { Value: { } constant }) return Returns(converter, constant);
+        // EF Core writes a constant or a parameter beside a converted part through the part's converter: r.Whole + 1.5m adds
+        // 1. One that reads each value as it is stored, as a text lower-cased on write, changes what it is compared with too.
+        if (part is SqlConstantExpression or SqlParameterExpression && (model != stored || Samples.TryGetValue(stored, out var held) && !held.All(value => ReadsAsStored(converter, value))))
+            return part is SqlConstantExpression { Value: var constant }
+                       ? constant is null || Returns(converter, constant)
+                       : !Samples.TryGetValue(model, out var values) || values.All(value => Returns(converter, value));
 
         if (place.ReadAs == typeof(string) && stored == typeof(string) && model != typeof(string) && !IsItsText(converter, model)) return false;
         if (model == stored) return true;
@@ -222,7 +226,7 @@ internal static class ConvertedElement
         if (place.ReadAs == typeof(DateTimeOffset) && model == typeof(DateTime) && stored != typeof(DateTimeOffset)) return false;
 
         // What is read of it, as its hour, is UTC's in SQL and its offset's in memory.
-        return place.ReadAs is null || place.ReadAs == typeof(DateTimeOffset) || model != typeof(DateTimeOffset)
+        return place.ReadAs is null || place.ReadAs == typeof(DateTimeOffset) && place.Reader is not AtTimeZoneExpression || model != typeof(DateTimeOffset)
             || Samples[model].All(sample => Read(converter, sample) is not DateTimeOffset { Offset: var offset } || offset == TimeSpan.Zero);
     }
 
@@ -233,6 +237,12 @@ internal static class ConvertedElement
     {
         try { return converter.ConvertFromProvider(converter.ConvertToProvider(value)); }
         catch (Exception) { return null; }
+    }
+
+    private static bool ReadsAsStored(ValueConverter converter, object value)
+    {
+        try { return converter.ConvertFromProvider(value) is not { } read || read.Equals(value); }
+        catch (Exception) { return true; }
     }
 
     /// <summary>Whether <paramref name="value"/> is the same once the converter has written and read it; one it does not take says nothing.</summary>

@@ -1,0 +1,16 @@
+Seed: a step or a year kept as text reaches generate_series or make_date as text, so the query fails with 42883
+Oracles: ConvertedElementParityTests
+Fails: AConvertedElement_AnswersAsMemoryDoes_OrIsRefused: step of Values, an int as text of the consumer's own: PostgresException 42883
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+@@ -105,7 +105,7 @@
+     public static SqlExpression Argument(SqlExpression number, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
+     {
+         var checkedNumber = sql.ApplyDefaultTypeMapping(Require(number, null));
+-        return checkedNumber.TypeMapping is { Converter: not null } held && typeMappingSource.FindMapping(Underlying(number.Type)) is { } plain && held.StoreType != plain.StoreType
++        return checkedNumber.TypeMapping is { Converter: not null } held && typeMappingSource.FindMapping(Underlying(number.Type)) is { } plain && held.StoreType == plain.StoreType
+                    ? sql.Convert(checkedNumber, number.Type, plain)
+                    : checkedNumber;
+     }

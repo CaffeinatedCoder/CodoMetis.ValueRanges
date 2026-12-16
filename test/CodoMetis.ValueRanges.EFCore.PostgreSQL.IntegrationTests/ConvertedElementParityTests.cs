@@ -64,6 +64,14 @@ public sealed class ConvertedElementParityTests
         ("step of Split, a TimeSpan", r => r.Shift.Split(r.Step).Count() == 2),
         ("step of Split, a Duration as a TimeSpan", r => r.Instants.Split(r.StepByHand).Count() == 2),
         ("step of Values, an int of the consumer's own as it is", r => r.Levels.Values(r.StepSame).Count() == 2),
+        ("step of Values, an int as text of the consumer's own", r => r.Levels.Values(r.NumberByHand).Count() == 2),
+        ("step of Split, an int as a double of the consumer's own", r => r.Levels.Split(r.NumberAsDouble).Count() == 2),
+        ("calendar year, an int as text of the consumer's own", r => DateRange.Year(r.YearText).Contains(new DateOnly(2026, 3, 7))),
+        ("built-in: calendar year, an int as text", r => DateRange.Year(r.YearBuiltIn).Contains(new DateOnly(2026, 3, 7))),
+        ("decimal as a whole number, plus a whole constant", r => r.Amounts.Contains(r.WholeAmount + 0m)),
+        ("DateOnly as ISO text, the latest", r => r.Days.Contains(r.Others.Max(o => o.DayText))),
+        ("DateTimeOffset as a UTC DateTime, a day on", r => r.Window.Contains(r.UtcClock.AddDays(1).AddDays(-1))),
+        ("DateTimeOffset as a UTC DateTime, its hour", r => r.Numbers.Add(11).Contains(r.UtcClock.Hour)),
         ("a converted column in a test only", r => r.Levels.Contains(r.Scaled == 5 ? r.Plain : 99)),
         ("a converted column in a subquery's filter only", r => r.Levels.Contains(r.Others.Where(o => o.Scaled == 5).Count() + 1)),
         // Another type than the set or range stores, which PostgreSQL reads as the converter does in every session.
@@ -145,6 +153,14 @@ public sealed class ConvertedElementParityTests
         ("int stored times 10, step of Split", r => r.Levels.Split(r.Scaled).Count() == 1),
         ("sum as a step", r => r.Levels.Values(r.Zero + r.Scaled).Count() == 1),
         ("TimeSpan stored doubled, step of Split", r => r.Shift.Split(r.Doubled).Count() == 2),
+        ("int as text, the greater of two", r => r.Numbers.Contains(Math.Max(r.NumberByHand, r.NumberByHand))),
+        ("decimal as a whole number, plus a fraction", r => r.Amounts.Contains(r.WholeAmount + 1.5m)),
+        ("decimal as a whole number, divided", r => r.Amounts.Contains(r.WholeAmount / 2m)),
+        ("decimal as a double", r => r.Amounts.Contains(r.AmountAsDouble)),
+        ("double as text, cast to decimal", r => r.Amounts.Contains((decimal)r.DoubleText)),
+        ("DateTimeOffset read with another offset, its hour", r => r.Numbers.Contains(r.AheadOfUtc.Hour)),
+        ("DateTime as text, read as a moment", r => r.Window.Contains(r.ClockText)),
+        ("a constant its converter changes", r => r.Numbers.Contains(r.LowerBothWays.IndexOf("B"))),
         ("lower-cased on read only", r => r.Tags.Contains(r.LowerOnRead)),
         ("parameter beside it", r => r.Scaled == Five && r.Levels.Contains(Five) && r.Levels.Contains(r.Scaled))
     ];
@@ -288,6 +304,13 @@ public sealed class ConvertedElementParityTests
         public Finger FiveText { get; set; } = Finger.Little;
         public Finger ScaledFive { get; set; } = Finger.Little;
         public string Currency { get; set; } = "EUR";
+        public int NumberAsDouble { get; set; } = 5;
+        public int YearText { get; set; } = 2026;
+        public int YearBuiltIn { get; set; } = 2026;
+        public decimal AmountAsDouble { get; set; } = 1.25m;
+        public double DoubleText { get; set; } = 1.25;
+        public DateTimeOffset AheadOfUtc { get; set; } = new(2026, 1, 1, 11, 30, 0, TimeSpan.Zero);
+        public DateTime ClockText { get; set; } = new(2026, 1, 1, 11, 30, 0);
         public TimeSpan Step { get; set; } = TimeSpan.FromHours(4);
         public TimeSpan Doubled { get; set; } = TimeSpan.FromHours(4);
         public Duration StepByHand { get; set; } = Duration.FromHours(1);
@@ -394,6 +417,7 @@ public sealed class ConvertedElementParityTests
         public int Zero { get; set; }
         public int Scaled { get; set; } = 5;
         public string Name { get; set; } = "a";
+        public DateOnly DayText { get; set; } = new(2026, 3, 7);
     }
 
     private static readonly int[] Sought = [4, 5, 6];
@@ -445,6 +469,14 @@ public sealed class ConvertedElementParityTests
             rows.Property(r => r.Currency).HasConversion(v => v, v => ThreeLetters(v));
             rows.Property(r => r.Doubled).HasConversion(v => v * 2, v => v / 2);
             rows.Property(r => r.StepByHand).HasConversion(v => v.ToTimeSpan(), v => Duration.FromTimeSpan(v));
+            rows.Property(r => r.NumberAsDouble).HasConversion(v => (double)v, v => (int)v);
+            rows.Property(r => r.YearText).HasConversion(v => v.ToString(CultureInfo.InvariantCulture), v => int.Parse(v, CultureInfo.InvariantCulture));
+            rows.Property(r => r.YearBuiltIn).HasConversion<string>();
+            rows.Property(r => r.AmountAsDouble).HasConversion(v => (double)v, v => (decimal)v);
+            rows.Property(r => r.DoubleText).HasConversion(v => v.ToString("R", CultureInfo.InvariantCulture), v => double.Parse(v, CultureInfo.InvariantCulture));
+            rows.Property(r => r.AheadOfUtc).HasConversion(v => v.UtcDateTime, v => new DateTimeOffset(v.Ticks, TimeSpan.Zero).ToOffset(TimeSpan.FromHours(2)));
+            rows.Property(r => r.ClockText).HasConversion(v => v.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture), v => DateTime.Parse(v, CultureInfo.InvariantCulture));
+            modelBuilder.Entity<ConvertedOther>().Property(o => o.DayText).HasConversion(v => v.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), v => DateOnly.ParseExact(v, "yyyy-MM-dd", CultureInfo.InvariantCulture));
             rows.Property(r => r.StepSame).HasConversion(v => v, v => v);
             rows.ComplexProperty(r => r.Doc, doc =>
             {

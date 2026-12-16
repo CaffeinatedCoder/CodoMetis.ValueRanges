@@ -1,0 +1,16 @@
+Seed: a converter that stores another type than the range or set does is refused whatever PostgreSQL reads, so a DateTimeOffset held as a UTC DateTime, which 10.7.0 answered, throws
+Oracles: ConvertedElementParityTests
+Fails: AConvertedElement_AnswersAsMemoryDoes_OrIsRefused: DateTimeOffset as a UTC DateTime, range: InvalidOperationException
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+@@ -293,7 +293,7 @@
+ 
+         // The type PostgreSQL compares as, and the samples of it.
+         var compared = Underlying(own?.ProviderClrType ?? element?.ClrType ?? converter.ModelClrType);
+-        if (!Samples.TryGetValue(compared, out var samples)) return stored == compared;
++        if (!Samples.TryGetValue(compared, out var samples) || stored != compared) return stored == compared;
+ 
+         // Written first: what a column holds went through the converter, so one that lower-cases both ways keeps the value.
+         bool wrote = false, read = false, unchanged = true;

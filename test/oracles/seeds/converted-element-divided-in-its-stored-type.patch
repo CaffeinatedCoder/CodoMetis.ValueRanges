@@ -1,0 +1,16 @@
+Seed: a decimal kept as a whole number is divided as one, so 7 / 2 is 3
+Oracles: ConvertedElementParityTests
+Fails: AConvertedElement_AnswersAsMemoryDoes_OrIsRefused: decimal as a whole number, divided: answered 0, where it must be refused
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+@@ -217,7 +217,7 @@
+         {
+             // A whole number is divided without its fraction, and a double held in another type is rounded elsewhere. A
+             // float is computed as one whatever holds it (FloatArithmetic).
+-            if (arithmetic.OperatorType == ExpressionType.Divide && IsWhole(model) != IsWhole(stored)) return false;
++            if (arithmetic.OperatorType == ExpressionType.Modulo && IsWhole(model) != IsWhole(stored)) return false;
+             if (model == typeof(double) && !IsWhole(stored)) return false;
+         }
+ 
