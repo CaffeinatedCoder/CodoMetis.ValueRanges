@@ -1,0 +1,26 @@
+Seed: the key of a GroupBy with a result selector is declared as nullable too, where the selector compares it, so Equals on it is written as FALSE (#1032)
+Oracles: ScalarEqualityParityTests
+Fails: k.Equals and object.Equals on the key in the result selector of every GroupBy overload that has one, over every bound, Clamp, Length and Count
+History: never released; found by the second review of PR #1035
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FinalGroupingKey.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FinalGroupingKey.cs
+index f0955ca6..c4442c2b 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FinalGroupingKey.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FinalGroupingKey.cs
+@@ -51,7 +51,6 @@ internal static class FinalGroupingKey
+         }
+ 
+         if (method.Name != nameof(Queryable.GroupBy)
+-         || !ReturnsTheGroups(method)
+          || call.Arguments[1] is not UnaryExpression { NodeType: ExpressionType.Quote, Operand: LambdaExpression key }
+          || context is null)
+             return query;
+@@ -63,7 +62,7 @@ internal static class FinalGroupingKey
+     }
+ 
+     /// <summary>Whether an overload has no result selector: one gives a sequence of what the selector makes, a type parameter.</summary>
+-    private static bool ReturnsTheGroups(MethodInfo groupBy)
++    internal static bool ReturnsTheGroups(MethodInfo groupBy)
+         => !groupBy.GetGenericMethodDefinition().ReturnType.GetGenericArguments()[0].IsGenericParameter;
+ 
+     private sealed class Wrapper(LibraryKey library, DbContext context)

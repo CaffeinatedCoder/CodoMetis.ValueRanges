@@ -30,7 +30,7 @@
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs",
     "member": "ValueSetSqlGuard.Walker.Table",
-    "arm": "default: var inputs = ChildCollector.Of(table).ToList(); foreach (var child in inputs) Visit(child); if (table.Alias is { } source && Collation(inputs.OfType<SqlExpression>().Where(Collatable)) is { } taken) _collatedSources[source] = taken; if (table is PgTableValuedFunctionExpression { Alias: { } listed, ColumnInfos: { } columns } function) foreach (var column in columns) { if (StringSetCollation.OfStoreType(column.TypeMapping?.StoreType) is { } declared) _collatedColumns[(listed, column.Name)] = (declared, false); _jsonProperties[(listed, column.Name)] = JsonProperty(function.Arguments.FirstOrDefault(), column.Name); } break;",
+    "arm": "default: var arguments = ChildCollector.Of(table).ToList(); foreach (var child in arguments) Visit(child); if (table.Alias is { } source && Collation(arguments.OfType<SqlExpression>().Where(Collatable)).AsColumn() is var taken && !taken.IsDefault) _collatedSources[source] = table is TableValuedFunctionExpression { IsBuiltIn: false } ? taken.OrDefault() : taken; if (table is PgTableValuedFunctionExpression { Alias: { } listed, ColumnInfos: { } columns } function) foreach (var column in columns) { if (StringSetCollation.OfStoreType(column.TypeMapping?.StoreType) is { } declared) _collatedColumns[(listed, column.Name)] = Collations.Of(declared); _jsonProperties[(listed, column.Name)] = JsonProperty(function.Arguments.FirstOrDefault(), column.Name); } break;",
     "verdict": "decided",
     "reason": "A table-valued function or provider source takes the collation of its text arguments, as a scalar function's result does, also for a function mapped to an entity (#829, the owner's decision on #854). A column definition list's own COLLATE is read too, jsonb_to_recordset(…) AS (\"Typed\" text COLLATE \"ci\") (#905) and names the property it reads for a refusal, and a column whose type is not a text type of PostgreSQL's own is refused as of unknown collation (#914)."
   },
@@ -44,16 +44,16 @@
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs",
     "member": "ValueSetSqlGuard.Walker.Collation",
-    "arm": "_ when !Collatable(expression) => null",
+    "arm": "_ when !Collatable(expression) => Collations.Default",
     "verdict": "complete",
     "reason": "An operand whose mapping does not write text (Converter?.ProviderClrType ?? ClrType is neither string nor string[], and its store type is not text, character or varchar) carries no collation into the comparison: a string converted to integer or date is not text in the column. A StringSet<T> element converted to text is, and a text column whose type is not one of PostgreSQL's own text types, a domain over text, is refused by ColumnCollation as of unknown collation unless the model gives it a byte-order collation (#914, the review of PR #874). citext without a cast is not comparable with text[] (42883)."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs",
     "member": "ValueSetSqlGuard.Walker.Collation",
-    "arm": "_ => Collation(ChildCollector.Of(expression).OfType<SqlExpression>().Where(Collatable))",
+    "arm": "_ => OfInputs(expression, ChildCollector.Of(expression).OfType<SqlExpression>())",
     "verdict": "descends",
-    "reason": "Any other text node takes the collation of its text inputs, as a function does (#829)."
+    "reason": "Any other text node takes the collation of its text inputs, as a function does (#829), and without one its own type's, refused where that type is not one of PostgreSQL's text types (#1017)."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs",
@@ -322,13 +322,6 @@
     "reason": "A length is rejected where it is scaled as a span (#967). Past a node that is not a span, a predicate or a number such as TotalSeconds, the value is a bool or a number, not a length: the guide's 'TotalHours and the other Total* members of a length run in the database as they do in memory' covers the number, and arithmetic on it is PostgreSQL's as for any number, which LengthArithmeticParityTests judges against a column holding memory's value. Found stops a search that has its answer."
   },
   {
-    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SpanLength.cs",
-    "member": "SpanLength.LengthFinder.Follow",
-    "arm": "default: new TableWalker(this).Visit(table); break;",
-    "verdict": "descends",
-    "reason": "A row source with no arm of its own (a function's table, a VALUES from a parameter, raw SQL, a kind nobody has listed) is searched whole by TableWalker, so a length anywhere in it is found; the listed arms are a subquery's projection, both arms of a set operation, a VALUES row by position (seed span-length-not-followed-into-values) and a mapped table, which holds what is stored."
-  },
-  {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs",
     "member": "TimestampAtUtc.Kind",
     "arm": "_ => null",
@@ -391,5 +384,61 @@
     "arm": "no default: switch (node)",
     "verdict": "descends",
     "reason": "Only collects the derived columns that hold a span; every node is then visited. The sources named are the ones that name a column for an expression; a table holds what its mapping says."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TemporalOrigin.cs",
+    "member": "TemporalOrigin.Sources.Visit",
+    "arm": "no default: switch (node)",
+    "verdict": "descends",
+    "reason": "Only collects the derived columns that can hold a bound or an element; every node is then visited. The sources named are the ones that name a column for an expression; a table, or raw SQL, holds values of its own, whose parts are Npgsql's."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs",
+    "member": "StoredInfinityPart.Arm",
+    "arm": "argument is SqlConstantExpression { TypeMapping: ArmsMapping } ? … : argument",
+    "verdict": "complete",
+    "reason": "The one constant of this package's own mapping stands for no arm; any other argument is the arm, as it was packed."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs",
+    "member": "StoredInfinityPart.Step",
+    "arm": "_ => null",
+    "verdict": "complete",
+    "reason": "A translator is handed a property or a method. A field of a date would get no arm, so its part is read as the server reads it."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs",
+    "member": "StoredInfinityPart.Sign",
+    "arm": "_ => 0",
+    "verdict": "complete",
+    "reason": "A step of another type has no direction to saturate in: no arm is written, and the value keeps its infinity, which is the documented answer past the domain."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs",
+    "member": "StoredInfinityPart.Typed",
+    "arm": "value is SqlUnaryExpression { OperatorType: ExpressionType.Convert, Operand: SqlBinaryExpression { OperatorType: ExpressionType.Add or ExpressionType.Subtract } sum } cast && cast.TypeMapping?.StoreType == \"date\" && !IsWholeNumber(sum.Left.Type) && !IsWholeNumber(sum.Right.Type) // date + integer is a date already && typeMappingSource.FindMapping(typeof(DateTime), \"timestamp without time zone\") is { } timestamp ? … : value",
+    "verdict": "complete",
+    "reason": "The sum under a cast to date that Npgsql writes for AddMonths and AddYears is the only one it types as a date while PostgreSQL makes a timestamp of it; any other value is typed as what it is."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs",
+    "member": "StoredInfinityPart.ProviderValue",
+    "arm": "_ => value",
+    "verdict": "complete",
+    "reason": "The value's store type is the provider's already (ProviderMapping), so nothing is left to write: only its mapping is this library's."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs",
+    "member": "StoredInfinityPart.NullWithItsValue",
+    "arm": "_ => false",
+    "verdict": "fails-closed",
+    "reason": "An expression it does not know is taken for one that may be NULL where its value is not, so EF Core writes a test for NULL that may be needless and drops none."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/RowSources.cs",
+    "member": "RowSources.Of",
+    "arm": "_ => null",
+    "verdict": "fails-closed",
+    "reason": "Says 'not known' and decides nothing; each caller has its own answer for it. SpanLength searches the whole source for a length, FloatLengthWidening counts every value in it, and the column decider of FiniteFloatSql takes it for not stored and tests the column (#1014)."
   }
 ]

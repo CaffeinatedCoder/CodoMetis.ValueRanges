@@ -1,0 +1,17 @@
+Seed: an operand passed as it is, or tested, is not looked into, so a float question inside the index of an array element, r."Values"[CASE WHEN r."Score" @> r."Plain" THEN 1 ELSE 0 END + 1], keeps its placeholder and the query is refused
+Oracles: FiniteFloatOperandParityTests
+Fails: AStoredValueFromAnyMappedSource_Answers_AndAListTheQueryBuildsIsTested: Score.Contains(Values[Score.Contains(Plain) ? 1 : 0])
+History: #1018
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+index 5f93c354..9303f73f 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+@@ -128,7 +128,6 @@ internal static class FiniteFloatSql
+                 return base.VisitExtension(node);
+ 
+             // An operand holds operands of its own, r."Values"[CASE WHEN r."Score" @> … THEN 1 ELSE 0 END + 1] (#1018).
+-            operand = (SqlExpression)Visit(operand);
+ 
+             if (Bare(operand) is ColumnExpression column && Stored(column, []))
+                 return operand;

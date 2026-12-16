@@ -524,6 +524,14 @@ public sealed class LengthArithmeticParityTests
                     rows.GroupBy(r => r.Id % 2 == 0 ? r.Stored : r.Local.Length!.Value).Select(g => g.Key.TotalSeconds),
                     loaded.Select(r => r.Id % 2 == 0 ? r.Stored : r.Local.Length!.Value).Distinct().Select(x => x.TotalSeconds));
 
+        // An element of a projected array (#1014).
+        await Agree("new[] { Stored, Local.Length }[1].TotalHours",
+                    rows.Select(r => new { r.Id, Spans = new[] { r.Stored, r.Local.Length!.Value } }).Distinct().Select(x => new { x.Id, Span = x.Spans[1] + TimeSpan.Zero }).Select(x => x.Span.TotalHours),
+                    lengths.Select(x => x.TotalHours));
+        await Agree("new[] { Stored, Local.Length }[Id % 2].TotalDays",
+                    rows.Select(r => new { r.Id, Spans = new[] { r.Stored, r.Local.Length!.Value } }).Distinct().Select(x => new { x.Id, Span = x.Spans[x.Id % 2] }).Distinct().Select(x => x.Span.TotalDays),
+                    loaded.Select(r => (r.Id % 2 == 0 ? r.Stored : r.Local.Length!.Value).TotalDays));
+
         if (nodaTime)
         {
             var windows   = loaded.Select(r => r.Window!.Length!.Value).ToList();
@@ -542,6 +550,112 @@ public sealed class LengthArithmeticParityTests
         Assert.IsGreaterThan(0, compared, "No query ran.");
         Candidates.Verdict(Oracle, failures, "Total* of a length reached through a column, against memory",
                            method: nameof(TotalsOfALengthThroughAColumn_AnswerWhatMemoryAnswers));
+    }
+
+    /// <summary>
+    /// A length multiplied or divided is refused whatever row source it comes through (#1014): a list in a <c>VALUES</c>,
+    /// an element of a projected array, a subquery's projection, either arm of a set operation, a <c>GroupBy</c> key. The
+    /// array element ran: the search for the length stopped at the array. A stored span through the same sources is
+    /// Npgsql's own to scale and still runs.
+    /// </summary>
+    [TestMethod]
+    [DataRow(false, DisplayName = "without the NodaTime package")]
+    [DataRow(true, DisplayName = "with the NodaTime package")]
+    public async Task ALengthScaledThroughARowSource_IsRefused_AndAStoredSpanIsNot(bool nodaTime)
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await Seed();
+        await using var db = new ScaleContext(connectionString, nodaTime);
+        var rows = db.Rows.AsNoTracking();
+
+        var failures = new List<string>();
+        var judged   = 0;
+
+        void Judge<T>(string carrier, IQueryable<Spanned<T>> source, Func<IQueryable<Spanned<T>>, (string Op, IQueryable Query)[]> scaled, bool refused)
+        {
+            foreach (var (op, query) in scaled(source))
+            {
+                judged++;
+                Disposition disposition;
+                string? why = null;
+                try { _ = query.ToQueryString(); disposition = Disposition.Runs; }
+                catch (Exception e) when (e is not AssertFailedException) { (disposition, why) = Classify(Unwrap(e)); }
+                // A list, two arms or rows hold the length beside another span, and the message does not say which was scaled.
+                if (disposition == Disposition.Refused && (carrier.Contains("array", StringComparison.Ordinal) || carrier == "Concat, last")
+                 && why?.Contains("read from a list or a set operation that holds", StringComparison.Ordinal) != true)
+                    failures.Add($"{typeof(T).Name} {op} through {carrier}: the message names the length alone: {why}");
+                if (disposition != (refused ? Disposition.Refused : Disposition.Runs))
+                    failures.Add($"{typeof(T).Name} {op} through {carrier}, {(refused ? "a length" : "a stored span")}: {disposition} {why}");
+            }
+        }
+
+        void Carriers<T>(
+            Expression<Func<ScaleRow, T>> length, Expression<Func<ScaleRow, T>> stored, Func<IQueryable<Spanned<T>>, (string, IQueryable)[]> scaled)
+        {
+            foreach (var (value, refused) in new[] { (length, true), (stored, false) })
+            {
+                Expression<Func<ScaleRow, TResult>> With<TResult>(Expression<Func<T, T, ScaleRow, TResult>> form)
+                {
+                    var row  = value.Parameters[0];
+                    var body = new Replace(form.Parameters[2], row).Visit(form.Body);
+                    body = new Replace(form.Parameters[0], value.Body).Visit(body);
+                    body = new Replace(form.Parameters[1], new Replace(stored.Parameters[0], row).Visit(stored.Body)).Visit(body);
+                    return Expression.Lambda<Func<ScaleRow, TResult>>(body, row);
+                }
+
+                var own   = rows.Select(With((v, s, r) => new Spanned<T> { Id = r.Id, Factor = r.Factor, Span = v }));
+                var other = rows.Select(With((v, s, r) => new Spanned<T> { Id = r.Id, Factor = r.Factor, Span = s }));
+
+                Judge("a projection, limited", own.OrderBy(x => x.Id).Take(5), scaled, refused);
+                Judge("a projection, Distinct", own.Distinct(), scaled, refused);
+                Judge("Concat, first", own.Concat(other), scaled, refused);
+                Judge("Concat, last", other.Concat(own), scaled, refused);
+                Judge("Union, last", other.Union(own), scaled, refused);
+                Judge("Except, last", other.Except(own), scaled, refused);
+                Judge("a GroupBy key", rows.GroupBy(With((v, s, r) => new { r.Id, r.Factor, Span = v }))
+                                           .Select(g => new Spanned<T> { Id = g.Key.Id, Factor = g.Key.Factor, Span = g.Key.Span }), scaled, refused);
+
+                var arrays = rows.Select(With((v, s, r) => new { r.Id, r.Factor, Spans = new[] { s, v } }));
+                Judge("an array element, Distinct", arrays.Distinct().Select(x => new Spanned<T> { Id = x.Id, Factor = x.Factor, Span = x.Spans[1] }), scaled, refused);
+                Judge("an array element by a column", arrays.Distinct().Select(x => new Spanned<T> { Id = x.Id, Factor = x.Factor, Span = x.Spans[x.Id % 2] }), scaled, refused);
+                Judge("an array element, limited", arrays.OrderBy(x => x.Id).Take(5).Select(x => new Spanned<T> { Id = x.Id, Factor = x.Factor, Span = x.Spans[1] }), scaled, refused);
+                Judge("an array element two tables deep",
+                      arrays.Distinct().OrderBy(x => x.Id).Take(5).Select(x => new { x.Id, x.Factor, x.Spans }).Distinct()
+                            .Select(x => new Spanned<T> { Id = x.Id, Factor = x.Factor, Span = x.Spans[1] }), scaled, refused);
+                Judge("an array element, Concat, last",
+                      rows.Select(With((v, s, r) => new { r.Id, r.Factor, Spans = new[] { s, s } })).Concat(arrays)
+                          .Select(x => new Spanned<T> { Id = x.Id, Factor = x.Factor, Span = x.Spans[1] }), scaled, refused);
+                Judge("a VALUES list",
+                      rows.Select(With((v, s, r) => new { r.Id, r.Factor, Span = new[] { s, v }.OrderBy(x => x).First() }))
+                          .Select(x => new Spanned<T> { Id = x.Id, Factor = x.Factor, Span = x.Span }), scaled, refused);
+            }
+        }
+
+        Carriers(r => r.Local.Length!.Value, r => r.Stored, q => [("/", q.Select(x => x.Span / x.Factor)), ("*", q.Select(x => x.Span * x.Factor)), ("/ in a filter", q.Where(x => x.Span / x.Factor > SpanPivot))]);
+        Carriers(r => r.Offset.Length!.Value, r => r.Stored, q => [("/", q.Select(x => x.Span / x.Factor)), ("*", q.Select(x => x.Span * x.Factor))]);
+        Carriers(r => r.Slot.Length!.Value, r => r.Stored, q => [("/", q.Select(x => x.Span / x.Factor)), ("*", q.Select(x => x.Span * x.Factor))]);
+        if (nodaTime)
+            Carriers(r => r.Window!.Length!.Value, r => r.StoredDuration, q => [("/", q.Select(x => x.Span / x.Factor)), ("*", q.Select(x => x.Span * x.Factor)), ("/ in a filter", q.Where(x => x.Span / x.Factor > DurationPivot))]);
+
+        // A stored span in a list beside a length is refused with it; as a column of its own it runs.
+        var mixed = rows.Select(r => new { r.Id, r.Factor, r.Stored, Spans = new[] { r.Stored, r.Local.Length!.Value } }).Distinct();
+        var e = Assert.ThrowsExactly<InvalidOperationException>(() => mixed.Select(x => x.Spans[0] / x.Factor).ToQueryString());
+        StringAssert.StartsWith(e.Message, "A TimeSpan read from a list or a set operation that holds DateTimeRange.Length is divided in a query");
+        StringAssert.Contains(e.Message, "project it as a column of its own");
+        _ = mixed.Select(x => x.Stored / x.Factor).ToQueryString();
+
+        Assert.IsGreaterThan(0, judged, "No query was judged.");
+        Assert.IsEmpty(failures, $"{failures.Count} of {judged}:{Environment.NewLine}{string.Join(Environment.NewLine, failures)}");
+    }
+
+    /// <summary>A span a row source carried, and the factor beside it.</summary>
+    private sealed class Spanned<T>
+    {
+        public int Id { get; set; }
+
+        public double Factor { get; set; }
+
+        public T Span { get; set; } = default!;
     }
 
     private enum Context

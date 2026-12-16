@@ -4,15 +4,15 @@ Fails: Contains, Remove and Add over a value from a case_insensitive column, a c
 History: shipped until 10.4.0 (#483 checked the set side only); fixed by #507
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
-index 71e07f79..d66f18f5 100644
+index 77db6412..fb1cb598 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
-@@ -411,8 +411,6 @@ internal static class ValueSetSqlGuard
+@@ -524,8 +524,6 @@ internal static class ValueSetSqlGuard
                      && StringSetCollation.IsStringSet(collated.Type) && !StringSetCollation.ComparesBytes(own))
                      throw Refusal.Collation(own);
  
--            if (Collation(operands) is { Name: var name } && !StringSetCollation.ComparesBytes(name))
+-            if (Collation(operands).NotByBytes is { } name)
 -                throw StringSetCollation.OfUnknownTextType(name) is var (storeType, column, json) ? Refusal.UnknownTextType(storeType, column, json) : Refusal.ElementCollation(name);
          }
  
-         /// <summary>
+         /// <summary>The collations PostgreSQL may derive for one operator over the operands.</summary>

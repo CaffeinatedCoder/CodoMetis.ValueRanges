@@ -292,6 +292,9 @@ internal static class StringSetCollation
             : UnknownTextTypeMarker + storeType + "\0" + column + "\0" + (json ? "json" : "");
     }
 
+    /// <summary>Whether a store type, or an array of it, is one of PostgreSQL's text types that have a collation; <c>true</c> where none is known.</summary>
+    public static bool IsTextType(string? storeType) => storeType is null || TypeName(storeType) is { } name && CollatedText.Contains(name);
+
     /// <summary>The extension types Npgsql maps a string to, which an extension installs in a schema of its choosing.</summary>
     private static readonly HashSet<string> ExtensionText = ["citext", "ltree", "lquery", "ltxtquery"];
 
@@ -339,11 +342,16 @@ internal static class StringSetCollation
 
     // PostgreSQL's own text types, whose collation the model or the default gives, and the built-in or common extension
     // types Npgsql maps a string to that carry no collation at all. Anything else is a domain or a type of its own.
-    private static readonly HashSet<string> BuiltInText =
+    private static readonly HashSet<string> CollatedText =
     [
         "text", "character varying", "varchar", "character", "char", "bpchar", "citext", "name",
         "char varying", "national character", "national character varying", "national char", "national char varying",
-        "nchar", "nchar varying",
+        "nchar", "nchar varying"
+    ];
+
+    private static readonly HashSet<string> BuiltInText =
+    [
+        .. CollatedText,
         "json", "jsonb", "jsonpath", "xml", "uuid", "inet", "cidr", "macaddr", "macaddr8", "bit", "bit varying", "varbit",
         "tsvector", "tsquery", "ltree", "lquery", "ltxtquery", "regconfig"
     ];

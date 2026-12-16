@@ -11,6 +11,6 @@ diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethod
              nullable: true,
 -            argumentsPropagateNullability: [false],
 +            argumentsPropagateNullability: [true],
-             typeof(Nullable<>).MakeGenericType(definition.ElementClrType),
+             definition.ElementClrType,
              ElementMapping(definition));
  

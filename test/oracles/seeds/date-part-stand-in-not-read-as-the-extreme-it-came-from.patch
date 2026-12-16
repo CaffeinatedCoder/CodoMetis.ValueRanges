@@ -3,11 +3,11 @@ Oracles: DatePartExtremeParityTests
 Fails: AddHours(@n = 0) and AddHours(@a = -1).AddHours(@b = 1) of a DateTimeRange or DateTimeOffsetRange bound at MaxValue keep no row, where memory and main keep it
 History: #940, found by the review of PR #996
 
-diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
-index e629f44a..f156e1d9 100644
---- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
-+++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
-@@ -128,7 +128,7 @@ internal sealed class StoredInfinityPartTranslator(ISqlExpressionFactory sqlExpr
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
+index fc4e820f..20c7e85e 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
+@@ -271,7 +271,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
          var clauses = new List<CaseWhenClause>();
          if (extremes.Max.Text is { } max)
              clauses.Add(new CaseWhenClause(

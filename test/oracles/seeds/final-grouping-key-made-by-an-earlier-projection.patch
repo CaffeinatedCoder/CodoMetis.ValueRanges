@@ -1,0 +1,18 @@
+Seed: a grouping key that is an object an earlier projection made is not looked into, so a bound it holds is not declared as nullable and cannot be read for a row without it (#1032)
+Oracles: ScalarEqualityParityTests
+Fails: the key of a let, and an object as the key after Distinct, nested, in a composite key or made by an initializer, over every bound, Clamp and Length
+History: never released; found by the third review of PR #1035
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FinalGroupingKey.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FinalGroupingKey.cs
+index 82018a41..6ba17743 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FinalGroupingKey.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FinalGroupingKey.cs
+@@ -145,7 +145,7 @@ internal static class FinalGroupingKey
+         /// </summary>
+         public Expression? Rebuild(Expression key)
+         {
+-            if (key is NewExpression or MemberInitExpression) return null;
++            if (key.Type != typeof(void)) return null;
+ 
+             List<Expression> made = [];
+             if (!Made(key, made, []) || made.Count == 0) return null;

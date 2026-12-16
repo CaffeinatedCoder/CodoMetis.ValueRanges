@@ -72,19 +72,28 @@ internal static class SpanLength
             return copy;
         });
 
-    private static bool IsSpan(Type type) => SpanTypes.ContainsKey(Nullable.GetUnderlyingType(type) ?? type);
+    /// <summary>
+    /// Whether a value of <paramref name="type"/> is a span or holds them, as an array or a list does: an element of a
+    /// projected array, <c>s0."Spans"[2]</c>, is reached through the array (#1014).
+    /// </summary>
+    private static bool IsSpan(Type type)
+        => SpanTypes.ContainsKey(type)
+        || (type.IsArray ? type.GetElementType() : type.GenericTypeArguments is [var only] ? only : null) is { } held && IsSpan(held);
 
     /// <summary>
     /// The length <paramref name="value"/> is computed from, where it is a span computed from one, or
     /// <see langword="null"/>. A column is followed into the subquery that projects it where
-    /// <paramref name="tables"/> are known.
+    /// <paramref name="tables"/> are known. An array or a list is one value: a length anywhere in it is reached.
     /// </summary>
     public static Mark? Reached(SqlExpression? value, IReadOnlyDictionary<string, List<TableExpressionBase>>? tables = null)
+        => Search(value, tables)?.Found;
+
+    private static LengthFinder? Search(SqlExpression? value, IReadOnlyDictionary<string, List<TableExpressionBase>>? tables)
     {
         if (value is null || !IsSpan(value.Type)) return null;
         var finder = new LengthFinder(tables);
         finder.Visit(value);
-        return finder.Found;
+        return finder.Found is null ? null : finder;
     }
 
     /// <summary>Walks the nodes typed as a span, and the columns that hold one, for a marked mapping.</summary>
@@ -108,6 +117,9 @@ internal static class SpanLength
 
         public Mark? Found { get; private set; }
 
+        /// <summary>Whether the length is one of several values the searched one may be: of a list, or of an arm or a row.</summary>
+        public bool Among { get; private set; }
+
         public override Expression? Visit(Expression? node)
         {
             if (Found is not null || node is not SqlExpression sql || !IsSpan(sql.Type)) return node;
@@ -127,15 +139,23 @@ internal static class SpanLength
             // A subquery's value is its projection, over its own row sources.
             if (node is ScalarSubqueryExpression { Subquery: var subquery })
             {
-                var tables = new TableFinder();
-                tables.Visit(subquery);
-                foreach (var (alias, list) in tables.ByAlias) _tables.TryAdd(alias, list);
+                foreach (var (alias, list) in RowSources.ByAlias(subquery)) _tables.TryAdd(alias, list);
 
                 foreach (var projection in subquery.Projection) Visit(projection.Expression);
                 return node;
             }
 
-            return base.Visit(node);
+            return SpanTypes.ContainsKey(Nullable.GetUnderlyingType(sql.Type) ?? sql.Type) ? base.Visit(node) : OneOf(() => base.Visit(node));
+        }
+
+        /// <summary>Searches what holds several values, so a length found there is only one of them.</summary>
+        private Expression? OneOf(Func<Expression?> search)
+        {
+            var outside = Among;
+            Among = true;
+            var searched = search();
+            if (Found is null) Among = outside;
+            return searched;
         }
 
         private void Follow(ColumnExpression column)
@@ -144,37 +164,18 @@ internal static class SpanLength
 
             foreach (var table in candidates)
             {
-                switch (table)
-                {
-                    case SelectExpression select:
-                        Project(select, column.Name);
-                        break;
-                    case SetOperationBase operation:
-                        Project(operation.Source1, column.Name);
-                        Project(operation.Source2, column.Name);
-                        break;
-                    case ValuesExpression { RowValues: { } rows } values:
-                        var position = values.ColumnNames.ToList().IndexOf(column.Name);
-                        foreach (var row in rows)
-                            if (position >= 0 && position < row.Values.Count) Visit(row.Values[position]);
-                            else new TableWalker(this).Visit(row);
-                        break;
-                    case TableExpression:
-                        // A mapped table's column holds what is stored, which is no length.
-                        break;
-                    default:
-                        // A function's table, a VALUES from a parameter, raw SQL, a kind nobody has listed: which part of it
-                        // the column comes from is its own to know, so a length anywhere in it counts.
-                        new TableWalker(this).Visit(table);
-                        break;
-                }
-            }
-        }
+                // A mapped table's column holds what is stored, which is no length.
+                if (table is TableExpression) continue;
 
-        private void Project(SelectExpression select, string column)
-        {
-            foreach (var projection in select.Projection)
-                if (projection.Alias == column) Visit(projection.Expression);
+                // Of a function's table, a VALUES from a parameter, raw SQL, a kind nobody has listed, which part the column
+                // comes from is its own to know, so a length anywhere in it counts.
+                if (RowSources.Of(table, column.Name) is { } computed)
+                {
+                    if (computed.Count == 1) Visit(computed[0]);
+                    else OneOf(() => { foreach (var value in computed) Visit(value); return null; });
+                }
+                else new TableWalker(this).Visit(table);
+            }
         }
     }
 
@@ -196,10 +197,9 @@ internal static class SpanLength
     /// </summary>
     public static Expression Check(Expression queryExpression, ISqlExpressionFactory sql, IRelationalTypeMappingSource mappings)
     {
-        var tables = new TableFinder();
-        tables.Visit(queryExpression);
-        new ScalingFinder(tables.ByAlias).Visit(queryExpression);
-        return new TotalsRewriter(tables.ByAlias, sql, mappings).Visit(queryExpression);
+        var tables = RowSources.ByAlias(queryExpression);
+        new ScalingFinder(tables).Visit(queryExpression);
+        return new TotalsRewriter(tables, sql, mappings).Visit(queryExpression);
     }
 
     /// <summary>
@@ -257,37 +257,23 @@ internal static class SpanLength
         protected override Expression VisitExtension(Expression node)
         {
             if (node is SqlBinaryExpression { OperatorType: ExpressionType.Multiply or ExpressionType.Divide or ExpressionType.Modulo } binary
-             && (Reached(binary.Left, tables) ?? Reached(binary.Right, tables)) is { } mark)
-                throw Scaled(mark, binary.OperatorType);
+             && (Search(binary.Left, tables) ?? Search(binary.Right, tables)) is { Found: { } mark, Among: var among })
+                throw Scaled(mark, among, binary.OperatorType);
 
             return base.VisitExtension(node);
         }
     }
 
-    /// <summary>The tables of a command by alias, which EF Core keeps unique over the whole command.</summary>
-    private sealed class TableFinder : ExpressionVisitor
-    {
-        public Dictionary<string, List<TableExpressionBase>> ByAlias { get; } = new(StringComparer.Ordinal);
-
-        protected override Expression VisitExtension(Expression node)
-        {
-            if (node is TableExpressionBase { Alias: { } alias } table and not JoinExpressionBase)
-            {
-                if (!ByAlias.TryGetValue(alias, out var list)) ByAlias.Add(alias, list = []);
-                list.Add(table);
-            }
-
-            return base.VisitExtension(node);
-        }
-    }
-
-    private static InvalidOperationException Scaled(Mark mark, ExpressionType op)
+    private static InvalidOperationException Scaled(Mark mark, bool among, ExpressionType op)
     {
         var span = mark.Totals.ClrType.Name;
         var verb = op == ExpressionType.Multiply ? "multiplied" : "divided";
         return new InvalidOperationException(
-            $"{mark.RangeName}.Length is {verb} in a query. PostgreSQL scales an interval at the microsecond and does not stop "
-          + $"where a {span} overflows, so the answer would differ from memory without an error. Read the length and scale "
+            (among ? $"A {span} read from a list or a set operation that holds {mark.RangeName}.Length" : $"{mark.RangeName}.Length")
+          + $" is {verb} in a query. PostgreSQL scales an interval at the microsecond and does not stop "
+          + $"where a {span} overflows, so the answer would differ from memory without an error. "
+          + (among ? $"To scale a {span} that is no length, project it as a column of its own. " : "")
+          + $"Read the length and scale "
           + $"the {span} in memory, or compare the length with a {span} scaled the other way, "
           + $"as in 'Length > limit * 2' for 'Length / 2 > limit' (#967).");
     }

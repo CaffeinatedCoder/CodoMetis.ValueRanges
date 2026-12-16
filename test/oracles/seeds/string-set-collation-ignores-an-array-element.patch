@@ -3,15 +3,15 @@ Oracles: StringSetCollationTests
 Fails: AnElementReadFromAList_TakesItsCollationWithIt: an element of a collated array: no exception
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
-index 4a657ab4..6d9b038a 100644
+index 0c4d3f14..0f5b9c48 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
-@@ -432,7 +432,7 @@ internal static class ValueSetSqlGuard
-             SqlUnaryExpression { OperatorType: ExpressionType.Convert } convert when Collatable(convert.Operand) => Collation(convert.Operand),
+@@ -559,7 +559,7 @@ internal static class ValueSetSqlGuard
+             SqlFunctionExpression { Arguments: { } arguments } => OfInputs(expression, arguments),
              // Any other text node, an array's element or slice among them: what its text inputs carry, as for a
              // function. A node kind without an arm here was taken for uncollated (#829).
--            _ => Collation(ChildCollector.Of(expression).OfType<SqlExpression>().Where(Collatable))
-+            _ => null
+-            _ => OfInputs(expression, ChildCollector.Of(expression).OfType<SqlExpression>())
++            _ => Collations.Default
          };
  
          /// <summary>

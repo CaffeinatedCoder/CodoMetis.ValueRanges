@@ -102,6 +102,67 @@ public sealed class StringSetCollationIntegrationTests
     }
 
     /// <summary>
+    /// A set operation's column compares under the collation PostgreSQL derives from both arms (#1017): an explicit
+    /// <c>COLLATE</c> in either arm wins over the other arm's column, whichever comes first. Under a case-insensitive one
+    /// the query is rejected, where it matched <c>{A,b}</c> with <c>"a"</c>; under <c>"C"</c> it answers as memory does.
+    /// </summary>
+    [TestMethod]
+    public async Task AValueFromASetOperation_ComparesUnderTheCollationOfBothArms_InEitherOrder()
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await CompositionDatabase.Create("collation_set_operation");
+        await using var context = new MembersContext(connectionString);
+        await context.Database.EnsureCreatedAsync();
+        context.Groups.AddRange(
+            new MemberGroup { Id = 1, Members = StringSet.From("A", "b"), Owner = "a", Login = "a" },
+            new MemberGroup { Id = 2, Members = StringSet.From("a", "b"), Owner = "a", Login = "A" },
+            new MemberGroup { Id = 3, Members = StringSet.From("c"), Owner = "c", Login = "c" });
+        await context.SaveChangesAsync();
+        var loaded = await context.Groups.AsNoTracking().ToListAsync();
+
+        var login    = context.Groups.Select(g => new { g.Id, g.Members, Name = g.Login });
+        var owner    = context.Groups.Select(g => new { g.Id, g.Members, Name = g.Owner });
+        var loginCi  = context.Groups.Select(g => new { g.Id, g.Members, Name = EF.Functions.Collate(g.Login, "case_insensitive") });
+        var loginC   = context.Groups.Select(g => new { g.Id, g.Members, Name = EF.Functions.Collate(g.Login, "C") });
+        var logins   = loaded.Select(g => new { g.Id, g.Members, Name = g.Login }).ToList();
+        var owners   = loaded.Select(g => new { g.Id, g.Members, Name = g.Owner }).ToList();
+
+        foreach (var (order, first, second) in new[] { ("last", login, loginCi), ("first", loginCi, login) })
+        foreach (var (op, query) in new[] { ("Union", first.Union(second)), ("Concat", first.Concat(second)), ("Intersect", first.Intersect(second)), ("Except", first.Except(second)) })
+        {
+            var e = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => query.Where(x => x.Members.Contains(x.Name)).ToListAsync(), $"{op}, COLLATE {order}");
+            StringAssert.Contains(e.Message, "'case_insensitive'", $"{op}, COLLATE {order}");
+        }
+
+        // Neither says COLLATE: a third arm that is case-insensitive again gives its collation to the column.
+        var twice = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => login.Concat(owner).Concat(owner).Where(x => x.Members.Contains(x.Name)).ToListAsync());
+        StringAssert.Contains(twice.Message, "'case_insensitive'");
+
+        // The other way round: an explicit "C" beside a case-insensitive column.
+        foreach (var (what, query, memory) in new[]
+                 {
+                     ("Union, C last", owner.Union(loginC), owners.Union(logins)), ("Union, C first", loginC.Union(owner), logins.Union(owners)),
+                     ("Concat, C last", owner.Concat(loginC), owners.Concat(logins)), ("Concat, C first", loginC.Concat(owner), logins.Concat(owners)),
+                     ("Intersect, C last", owner.Intersect(loginC), owners.Intersect(logins)), ("Intersect, C first", loginC.Intersect(owner), logins.Intersect(owners)),
+                     ("Except, C last", owner.Except(loginC), owners.Except(logins)), ("Except, C first", loginC.Except(owner), logins.Except(owners)),
+                     // Two columns and no COLLATE: the column of a UNION ALL has no collation then, and compares bytes.
+                     ("Concat, implicit, ci last", login.Concat(owner), logins.Concat(owners)), ("Concat, implicit, ci first", owner.Concat(login), owners.Concat(logins)),
+                     ("Concat, implicit, limited, ci last", login.Concat(owner).OrderBy(x => x.Id).Take(50), logins.Concat(owners)),
+                     ("Concat, implicit, limited, ci first", owner.Concat(login).OrderBy(x => x.Id).Take(50), owners.Concat(logins)),
+                     ("Concat of three, C last", owner.Concat(login).Concat(login), owners.Concat(logins).Concat(logins))
+                 })
+            Assert.AreEqual(
+                string.Join(", ", memory.Where(x => x.Members.Contains(x.Name)).Select(x => $"{x.Id} {x.Name}").Order(StringComparer.Ordinal)),
+                string.Join(", ", (await query.Where(x => x.Members.Contains(x.Name)).ToListAsync()).Select(x => $"{x.Id} {x.Name}").Order(StringComparer.Ordinal)),
+                what);
+
+        // A set operation compares under it too, and stores what memory builds.
+        Assert.AreEqual(
+            string.Join(", ", logins.Concat(owners).Select(x => x.Members.Add(x.Name).ToString()).Order(StringComparer.Ordinal)),
+            string.Join(", ", (await login.Concat(owner).Select(x => x.Members.Add(x.Name)).ToListAsync()).Select(x => x.ToString()).Order(StringComparer.Ordinal)));
+    }
+
+    /// <summary>
     /// A value read from a list written in the query takes its collation with it (#829). The guard learned the
     /// collation of a derived table's columns and not of a <c>VALUES</c> list's, so
     /// <c>new[] { g.Owner }.Any(n =&gt; g.Members.Contains(n))</c> ran and answered as the case-insensitive collation
@@ -130,8 +191,6 @@ public sealed class StringSetCollationIntegrationTests
             }
 
             await Rejected(() => context.Groups.AnyAsync(g => new[] { g.Owner }.Any(n => g.Members.Contains(n))), "one Owner, Any(Contains)");
-            await Rejected(() => context.Groups.AnyAsync(g => new[] { g.Owner, g.Login }.Any(n => g.Members.Contains(n))), "Owner and Login, Any(Contains)");
-            await Rejected(() => context.Groups.AnyAsync(g => new[] { g.Login, g.Owner + "x" }.Any(n => g.Members.Contains(n))), "Login and Owner + x, Any(Contains)");
             await Rejected(() => context.Groups.AnyAsync(g => new[] { g.Owner, "q" }.All(n => !g.Members.Contains(n))), "All(!Contains)");
             await Rejected(() => context.Groups.AnyAsync(g => new[] { g.Owner, "q" }.Count(n => g.Members.Contains(n)) > 0), "Count(Contains)");
             await Rejected(() => context.Groups.AnyAsync(g => new[] { g.Owner, "q" }.Any(n => g.Members.Remove(n).Count == 1)), "Any(Remove.Count)");
@@ -143,6 +202,11 @@ public sealed class StringSetCollationIntegrationTests
             // The same lists of values that compare bytes answer as memory does: a column collated "C", a constant,
             // a captured list, and a collated value given "C" in the list.
             var names = new[] { "a", "A" };
+            // Rows under two different collations leave the list's column none, and it compares bytes (#1017).
+            Assert.AreEqual(new[] { "a", "a" }.Any(stored.Contains),
+                            await context.Groups.AnyAsync(g => new[] { g.Owner, g.Login }.Any(n => g.Members.Contains(n))), "Owner and Login");
+            Assert.AreEqual(new[] { "a", "ax" }.Any(stored.Contains),
+                            await context.Groups.AnyAsync(g => new[] { g.Login, g.Owner + "x" }.Any(n => g.Members.Contains(n))), "Login and Owner + x");
             Assert.AreEqual(new[] { "a" }.Any(stored.Contains),
                             await context.Groups.AnyAsync(g => new[] { g.Login }.Any(n => g.Members.Contains(n))), "one Login");
             Assert.AreEqual(new[] { "a", "q" }.Any(stored.Contains),

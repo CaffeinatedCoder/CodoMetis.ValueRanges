@@ -117,36 +117,7 @@ internal static class FiniteFloatSql
     /// <c>DELETE</c> included, so a column of a derived table can be followed to what it projects.
     /// </summary>
     internal static Dictionary<string, List<TableExpressionBase>> TablesOf(Expression expression)
-    {
-        var tables = new Tables();
-        tables.Visit(expression);
-        return tables.ByAlias;
-    }
-
-    /// <summary>The row sources of a command by alias, which EF Core keeps unique over the whole command.</summary>
-    private sealed class Tables : ExpressionVisitor
-    {
-        public Dictionary<string, List<TableExpressionBase>> ByAlias { get; } = new(StringComparer.Ordinal);
-
-        protected override Expression VisitExtension(Expression node)
-        {
-            // The target of an UPDATE or a DELETE is not among the children its expression shows a visitor.
-            if (node is UpdateExpression { Table: var updated }) Add(updated);
-            if (node is DeleteExpression { Table: var deleted }) Add(deleted);
-
-            // A join carries its table's alias; the table itself is visited below it.
-            if (node is TableExpressionBase table and not JoinExpressionBase) Add(table);
-
-            return base.VisitExtension(node);
-        }
-
-        private void Add(TableExpressionBase table)
-        {
-            if (table.Alias is not { } alias) return;
-            if (!ByAlias.TryGetValue(alias, out var tables)) ByAlias.Add(alias, tables = []);
-            if (!tables.Contains(table)) tables.Add(table);
-        }
-    }
+        => RowSources.ByAlias(expression);
 
     private sealed class ColumnDecider(
         Dictionary<string, List<TableExpressionBase>> tables, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource) : ExpressionVisitor
@@ -155,6 +126,9 @@ internal static class FiniteFloatSql
         {
             if (node is not SqlFunctionExpression { Name: ColumnOperand, Arguments: [var operand] })
                 return base.VisitExtension(node);
+
+            // An operand holds operands of its own, r."Values"[CASE WHEN r."Score" @> … THEN 1 ELSE 0 END + 1] (#1018).
+            operand = (SqlExpression)Visit(operand);
 
             if (Bare(operand) is ColumnExpression column && Stored(column, []))
                 return operand;
@@ -189,20 +163,18 @@ internal static class FiniteFloatSql
                     => column.Name == unnest.ColumnName && Bare(array) is ColumnExpression arrayColumn && Stored(arrayColumn, seen),
                 // An entity mapped to a table-valued function; a built-in one, such as generate_series, is computed.
                 TableValuedFunctionExpression { StoreFunction: not null } => true,
-                SelectExpression select              => Passes(select, column.Name, seen),
-                SetOperationBase operation           => Arms(operation).All(arm => Passes(arm, column.Name, seen)),
+                // A nested set operation is among its arm's own tables and is followed from there.
+                SelectExpression or SetOperationBase => RowSources.Of(source, column.Name) is { } projected && projected.All(value => Passes(value, seen)),
                 _                                    => false
             });
         }
 
         /// <summary>
-        /// Whether <paramref name="select"/> passes on a stored value as <paramref name="name"/>, or adds one that is
-        /// not a value the guard is for: a NULL, as in the arm of a TPC type that lacks the property, or a finite
-        /// constant.
+        /// Whether <paramref name="projected"/> passes on a stored value, or is one that is not a value the guard is for: a
+        /// NULL, as in the arm of a TPC type that lacks the property, or a finite constant.
         /// </summary>
-        private bool Passes(SelectExpression select, string name, HashSet<(string, string)> seen)
-            => select.Projection.FirstOrDefault(projection => projection.Alias == name)?.Expression is { } projected
-            && Bare(projected) switch
+        private bool Passes(SqlExpression projected, HashSet<(string, string)> seen)
+            => Bare(projected) switch
                {
                    ColumnExpression inner                       => Stored(inner, seen),
                    SqlConstantExpression { Value: null }        => true,
@@ -210,9 +182,6 @@ internal static class FiniteFloatSql
                    SqlConstantExpression { Value: float value }  => float.IsFinite(value),
                    _                                            => false
                };
-
-        /// <summary>The arms of a set operation; a nested one is among its own tables and is followed from there.</summary>
-        private static IEnumerable<SelectExpression> Arms(SetOperationBase operation) => [operation.Source1, operation.Source2];
     }
 
     /// <summary>

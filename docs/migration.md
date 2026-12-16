@@ -1043,6 +1043,9 @@ release already made:
 - **EF Core: a `DateTime` column with a time zone, compared with a `DateTimeSet` or a bound of a
   `DateTimeRange`.** It is converted in UTC, where 10.7.0 used the session's time zone
   ([details](#check-datetime-columns-with-a-time-zone-compared-with-clock-times)).
+- **EF Core: `Equals` on a bound.** `r.Ints.LowerBound()!.Value.Equals(r.Number)` finds the rows that
+  match, where 10.7.0 finds none
+  ([details](#check-equals-on-a-bound-in-queries)).
 - **EF Core: a value from a column whose value converter changes it.** Compared with a range or a set, it
   fails the query, where 10.7.0 compared the stored value
   ([details](#check-value-converters-on-columns-you-compare-with-a-range-or-set)).
@@ -1880,6 +1883,23 @@ this query matched the row where memory finds no match. Since 11.0.0 it throws
 |---|---|---|---|
 | `Where(g => new[] { g.Owner }.Any(n => g.Members.Contains(n)))` | no match | matched | throws |
 
+A list of values under two different collations, one of them byte-order such as `"C"`, has none of its own.
+PostgreSQL then compares bytes, and the query runs.
+
+A value that comes through a `Concat`, `Union`, `Intersect` or `Except` takes its collation from both sides,
+whichever comes first. An explicit `EF.Functions.Collate` on either side wins over the other side's column.
+Up to 10.7.0 a first side whose column has a collation of its own, `UseCollation("C")`, hid it, so such a
+query ran and matched as the second side's collation compares. Since 11.0.0 it throws
+`InvalidOperationException` as well. A `Concat` of two columns, one with a byte-order collation such as `"C"`
+and one case-insensitive, runs: PostgreSQL gives its column no collation and compares bytes. With more than
+two sides PostgreSQL goes from the first to the last, and each result counts as a plain column for the next.
+So an explicit `"C"` on the first side doesn't reach the third. If the third side is case-insensitive, the query
+may throw. Collate the value where you compare it, `g.Members.Contains(EF.Functions.Collate(x.Name, "C"))`.
+
+The result of a function that returns a domain over `text`, mapped with `HasStoreType("ci_text")`, throws too
+when the function has no text argument. Up to 10.7.0 such a query ran and compared under the domain's collation,
+which your model doesn't show. Collate the result with `EF.Functions.Collate(value, "C")`.
+
 A column of a table-valued function you map to an entity with `HasDbFunction` counts too. With
 `Owner` under a case-insensitive collation, `NamesOf(g.Owner).Any(n => g.Members.Contains(n.Name))`
 ran in 10.7.0 and 11.0.0-preview.5. From 11.0.0 it throws `InvalidOperationException` and names the
@@ -2471,11 +2491,44 @@ it inside. Before, they threw a bare `OverflowException`:
 `LiteralFormatException` is a `FormatException`, so a `catch (FormatException)` now catches these
 too. Replace a `catch (OverflowException)` around `Parse` with it.
 
+### Check `Equals` on a bound in queries
+
+Check EF Core queries that call `Equals`, not `==`, on `LowerBound()` or `UpperBound()` of a range or a
+range set. 10.7.0 took the bound and the value beside it for two types, and wrote the comparison as
+`FALSE`:
+
+| Query | Memory | 10.7.0 | Now |
+|---|---|---|---|
+| `Where(r => r.Ints.LowerBound()!.Value.Equals(r.Number))` | matching rows | no rows | matching rows |
+| `Where(r => !object.Equals(r.Ints.LowerBound(), r.Number))` | the other rows | every row | the other rows |
+| `rows.Join(rows, a => a.Ints.LowerBound()!.Value, b => b.Number, …)` | matching pairs | throws `InvalidOperationException` | matching pairs |
+
+It affected both bounds of `DecimalRange`, `Float64Range`, `Float32Range`, `TimeRange`, `DateTimeRange`,
+`DateTimeOffsetRange`, `LocalDateTimeRange` and `InstantRange`, and the lower bound of `Int32Range`,
+`Int64Range`, `LocalDateRange` and `YearMonthRange`. `==` was right, so a query that uses it
+does not change.
+
+Check a final `Select` that calls `ToString()` without `.Value` on a bound of a `DecimalRange`,
+`Float64Range`, `Float32Range`, `DateTimeRange` or `DateTimeOffsetRange`, or on the lower bound of an
+`Int32Range` or `Int64Range`, too. The same goes for those bounds of its range set. 10.x read the bound
+and wrote the text in .NET, in the current culture. Now PostgreSQL writes it, as it does for a plain
+column and for `.Value.ToString()`:
+
+| `Select(r => r.X.LowerBound().ToString())` | 10.x | Now |
+|---|---|---|
+| `1.5` under `de-DE` | `1,5` | `1.5` |
+| `DateTime.MinValue` | `01/01/0001 00:00:00` | `-infinity` |
+| `new DateTime(2026, 1, 1, 9, 30, 0)` | `01/01/2026 09:30:00` | `2026-01-01 09:30:00` |
+
+The two dates are shown as the invariant culture writes them. To keep the .NET text, select the bound
+and call `ToString` on the loaded value. .NET still writes the text of the other types' bounds.
+
 ### Check date parts of bounds at the date extremes in queries
 
 Check EF Core queries that read a part of `LowerBound()`, `UpperBound()` or `Clamp` of a date or time
 range, or of a bound of its range set, such as `Year`, `Month`, `Day`, `DayOfWeek`, `DayNumber` or
-`AddDays(…)`. Only bounds at the first or last value of their type answer differently.
+`AddDays(…)`. That includes a bound the query projects first, combines in `??` or `?:`, or reads from a
+subquery or `Distinct()`. Only bounds at the first or last value of their type answer differently.
 
 With its infinity conversions on, Npgsql stores `DateOnly.MinValue` and `MaxValue`, and the first and
 last values of `DateTime`, `DateTimeOffset`, `LocalDate`, `LocalDateTime` and `Instant`, as

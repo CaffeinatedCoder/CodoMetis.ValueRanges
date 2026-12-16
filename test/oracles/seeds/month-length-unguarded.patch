@@ -9,7 +9,7 @@ index d762234..ff6251c 100644
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMemberTranslator.cs
 @@ -254,9 +254,9 @@ internal sealed class ValueRangesMemberTranslator(
                  argumentsPropagateNullability: [true, true],
-                 typeof(TimeSpan?));
+                 typeof(TimeSpan));
  
 -            condition = sqlExpressionFactory.AndAlso(
 -                condition,
