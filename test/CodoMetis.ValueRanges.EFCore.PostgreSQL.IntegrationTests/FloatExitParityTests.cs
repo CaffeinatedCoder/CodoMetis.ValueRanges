@@ -189,6 +189,27 @@ public sealed class FloatExitParityTests
         await Closed(connectionString);
     }
 
+    /// <summary>
+    /// A float written into text with a maximum length that it does not fit is refused, as 10.7.0 and SaveChanges refuse it.
+    /// An explicit cast to varchar(4) cuts the text short instead, and stored "0.12" for 0.125 (#1051).
+    /// </summary>
+    [TestMethod]
+    public async Task AFloatWrittenIntoTextTooShortForIt_IsRefused_NotCut()
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await Seeded("float_exit_brief");
+        await using var context = new ExitContext(connectionString);
+
+        foreach (var (where, question) in new (string, Expression<Func<Row, bool>>)[] { ("a filter", r => Wide.Contains(r.Small)), ("no question", r => r.Small > 0f) })
+        {
+            var refused = await Assert.ThrowsAsync<PostgresException>(() => context.Rows.Where(question).ExecuteUpdateAsync(s => s.SetProperty(r => r.Brief, r => r.Small * 0f + 0.125f)), where);
+            Assert.AreEqual(PostgresErrorCodes.StringDataRightTruncation, refused.SqlState, where);
+        }
+
+        Assert.AreEqual(0, await context.Rows.CountAsync(r => r.Brief != 0f), "no row changed");
+        await Closed(connectionString);
+    }
+
     /// <summary>A query filter that asks a float range brings the rule into every query on the entity, as documented.</summary>
     [TestMethod]
     public async Task AQueryFilterThatAsksAFloatRange_BringsTheRuleIntoEveryQuery()
@@ -270,6 +291,9 @@ public sealed class FloatExitParityTests
         /// <summary>Converted to <c>string</c>.</summary>
         public float Text { get; set; }
 
+        /// <summary>Text of at most four characters.</summary>
+        public float Brief { get; set; }
+
         public double Wider { get; set; }
 
         public decimal Exact { get; set; }
@@ -319,6 +343,7 @@ public sealed class FloatExitParityTests
                 row.Property(r => r.Short).HasConversion<decimal>().HasPrecision(10, 2);
                 row.Property(r => r.Double).HasConversion<double>();
                 row.Property(r => r.Text).HasConversion<string>();
+                row.Property(r => r.Brief).HasConversion<string>().HasMaxLength(4);
                 row.ComplexProperty(r => r.Document, document => document.ToJson());
             });
         }
