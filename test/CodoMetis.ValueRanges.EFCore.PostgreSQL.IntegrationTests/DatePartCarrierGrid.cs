@@ -22,7 +22,9 @@ namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
 /// </para>
 /// <para>
 /// <b>The control</b> sends a plain column through every carrier, in a query that reads a bound of another column beside it:
-/// its SQL is, text for text, the SQL of the query without that bound, which the plugin leaves alone. A part nobody
+/// its SQL is, text for text, the SQL of the query without that bound, which the plugin leaves alone. Where EF Core asks
+/// whether the part is NULL, as for <c>!=</c>, the two are compared by what they answer, over a plain column at both extremes,
+/// where Npgsql's part is NULL and its column is not. A part nobody
 /// translates is computed in memory in a final <c>Select</c>, as it is written, of a plain column, of a place and behind an
 /// optional navigation.
 /// </para>
@@ -196,8 +198,20 @@ internal static class DatePartCarrierGrid
                 catch (Exception exception) { outcome.NotWritten.Add($"{typeof(T).Name} row {11 + i}: {(exception.InnerException ?? exception).Message.Split('\n')[0]}"); }
             }
 
+            // A plain column at each extreme, beside an ordinary bound.
+            foreach (var (id, day) in new[] { (31, type.Min), (32, type.Max), (33, type.Mid) })
+            {
+                await using var write = Open();
+                write.Add(new CarrierRow<T, TRange, TRangeSet, TSet>
+                {
+                    Id = id, Range = (TRange)DatePartExtremeGrid.Range(type, a, t), Seats = Int32Range.CreateFinite(1, 5), Day = (T)day
+                });
+                try { await write.SaveChangesAsync(); }
+                catch (Exception exception) { outcome.NotWritten.Add($"{typeof(T).Name} row {id}: {(exception.InnerException ?? exception).Message.Split('\n')[0]}"); }
+            }
+
             List<CarrierRow<T, TRange, TRangeSet, TSet>> shared;
-            await using (var read = Open()) shared = await Rows(read).Where(r => r.Id > 10).OrderBy(r => r.Id).ToListAsync();
+            await using (var read = Open()) shared = await Rows(read).Where(r => r.Id > 10 && r.Id < 30).OrderBy(r => r.Id).ToListAsync();
             foreach (var row in shared) row.Other = rows.FirstOrDefault(r => r.Id == row.OtherId);
 
             foreach (var part in Parts())
@@ -396,7 +410,7 @@ internal static class DatePartCarrierGrid
                     List<object?> expected;
                     try { expected = [.. ask(rows.AsQueryable())]; }
                     catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or OverflowException) { continue; } // a step memory refuses, or a part with no order
-                    await Check($"{typeof(TRange).Name}.{name} | {question} | {part.Name}, shared", async db => Same(await ask(Rows(db).Where(r => r.Id > 10)).ToListAsync(), expected, ordered: false));
+                    await Check($"{typeof(TRange).Name}.{name} | {question} | {part.Name}, shared", async db => Same(await ask(Rows(db).Where(r => r.Id > 10 && r.Id < 30)).ToListAsync(), expected, ordered: false));
                 }
             }
         }
@@ -414,6 +428,7 @@ internal static class DatePartCarrierGrid
             var first = part.Name is "Month" or "Hour" or "Date" or "AddDays(1)" or "AddHours(@n = -1)" or "PlusDays(1)" || part.Name.StartsWith("InUtc().M", StringComparison.Ordinal);
 
             await Control(part.Name, body);
+            await NullTests(part.Name, body);
 
             foreach (var (name, place, every) in Places())
             {
@@ -547,6 +562,52 @@ internal static class DatePartCarrierGrid
                 if (!alone.StartsWith("throws", StringComparison.Ordinal) && Beside.Replace(beside, "") != alone)
                     outcome.Failures.Add($"column {typeof(T).Name} | {carrier} | {name}: beside a bound the SQL is\n{beside}\n-- and without it --\n{alone}");
             }
+        }
+
+        /// <summary>
+        /// The questions that ask whether the part is NULL, of a plain column at both extremes through every carrier: beside a
+        /// bound the query answers, or fails, as it does without.
+        /// </summary>
+        private async Task NullTests<TPart>(string name, Expression<Func<T, TPart>> part)
+        {
+            Expression<Func<CarrierRow<T, TRange, TRangeSet, TSet>, T?>> place = r => r.Day;
+            object? probe;
+            try { probe = part.Compile()((T)type.Mid); } catch (Exception exception) when (exception is ArgumentException or OverflowException) { return; }
+            if (Test(part, probe) is not { } equal) return;
+
+            var parameter = equal.Parameters[0];
+            var unequal   = Expression.Lambda<Func<T, bool>>(Expression.NotEqual(((BinaryExpression)equal.Body).Left, ((BinaryExpression)equal.Body).Right), parameter);
+            var not       = Expression.Lambda<Func<T, bool>>(Expression.Not(equal.Body), parameter);
+            var text      = typeof(TPart) == typeof(int)
+                                ? Expression.Lambda<Func<T, string>>(Expression.Add(Expression.Constant("m"), Expression.Convert(part.Body, typeof(object)), typeof(string).GetMethod(nameof(string.Concat), [typeof(object), typeof(object)])), part.Parameters[0])
+                                : null;
+
+            var questions = new List<(string, Func<IQueryable<T>, IQueryable<object?>>)>
+            {
+                ("!=", values => values.Where(unequal).Select(v => (object?)v)),
+                ("!(==)", values => values.Where(not).Select(v => (object?)v)),
+                ("projected !=", values => values.Select(unequal).Select(v => (object?)v)),
+                ("projected ==", values => values.Select(equal).Select(v => (object?)v)),
+            };
+            if (text is not null) questions.Add(("text", values => values.Select(text)));
+
+            foreach (var (carrier, values) in RowCarriers.Select(c => (c.Name, (Func<IQueryable<CarrierRow<T, TRange, TRangeSet, TSet>>, CarrierDbContext, IQueryable<T>>)((rows, db) => rows.Select(c.Value(place, db)))))
+                                                         .Concat(QueryCarriers.Select(c => (c.Name, (Func<IQueryable<CarrierRow<T, TRange, TRangeSet, TSet>>, CarrierDbContext, IQueryable<T>>)((rows, db) => c.Values(rows, place, db))))))
+                foreach (var (question, ask) in questions)
+                {
+                    async Task<string> Answer(bool beside)
+                    {
+                        await using var db = Open();
+                        var rows = beside ? Rows(db).Where(r => r.Id > 30 && r.Seats!.LowerBound() > 0) : Rows(db).Where(r => r.Id > 30);
+                        try { return string.Join(", ", (await ask(values(rows, db)).ToListAsync()).Select(DatePartExtremeGrid.Show).Order(StringComparer.Ordinal)); }
+                        catch (Exception exception) { return "throws " + exception.GetType().Name; }
+                    }
+
+                    var (alone, beside) = (await Answer(false), await Answer(true));
+                    Interlocked.Increment(ref outcome.ControlAsked);
+                    if (alone != beside && !alone.StartsWith("throws", StringComparison.Ordinal))
+                        outcome.Failures.Add($"column {typeof(T).Name} | {carrier} | {name}, {question}: without a bound in the query [{alone}], beside one [{beside}]");
+                }
         }
 
         /// <summary>Runs <paramref name="question"/>; <see langword="false"/> when EF Core does not translate it.</summary>

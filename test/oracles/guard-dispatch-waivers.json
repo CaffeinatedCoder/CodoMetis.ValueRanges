@@ -447,5 +447,12 @@
     "arm": "_ => value",
     "verdict": "complete",
     "reason": "The value's store type is the provider's already (ProviderMapping), so nothing is left to write: only its mapping is this library's."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs",
+    "member": "StoredInfinityPart.NullWithItsValue",
+    "arm": "_ => false",
+    "verdict": "fails-closed",
+    "reason": "An expression it does not know is taken for one that may be NULL where its value is not, so EF Core writes a test for NULL that may be needless and drops none."
   }
 ]

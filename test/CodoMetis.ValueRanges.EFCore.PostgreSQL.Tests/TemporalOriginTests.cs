@@ -1,5 +1,7 @@
+using System.Linq.Expressions;
 using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Query;
 
@@ -48,6 +50,52 @@ public sealed class TemporalOriginTests
         Assert.IsFalse(span.Contains("isfinite(", StringComparison.Ordinal), span);
     }
 
+    /// <summary>A query an application's interceptor compiles during ours, on the same thread, does not change how ours is read.</summary>
+    [TestMethod]
+    [DataRow(false, DisplayName = "one that runs")]
+    [DataRow(true, DisplayName = "one that fails to translate")]
+    public void AQueryCompiledInBetween_LeavesTheOuterOneAsItIs(bool fails)
+    {
+        var inner = 0;
+        using var context = new StayContext(nested: () =>
+        {
+            if (inner++ > 0) return;
+            using var other = new StayContext();
+            if (fails) Assert.ThrowsExactly<InvalidOperationException>(() => other.Stays.Where(s => s.Day.ToString("zz") == "q").ToQueryString());
+            else other.Stays.Select(s => s.Day.Month).ToQueryString();
+        });
+        StringAssert.Contains(OfADerivedColumn(context), "isfinite(");
+        Assert.AreEqual(1, inner);
+    }
+
+    /// <summary>A plain column beside a bound keeps Npgsql's test for NULL, which its part is at a stored infinity while the column is not.</summary>
+    [TestMethod]
+    public void APlainPart_KeepsItsOwnNullTest()
+    {
+        using var context = new StayContext();
+        var sql = context.Stays.Where(s => s.Id > 4).Concat(context.Stays.Where(s => s.Id < 2))
+                         .Where(s => s.Day.Month != 3 && s.Stay.LowerBound()!.Value.Month > 0).ToQueryString();
+        StringAssert.Contains(sql, "date_part('month', u.\"Day\")::int <> 3 OR date_part('month', u.\"Day\")::int IS NULL");
+    }
+
+    /// <summary>A step computed from the value itself reads it several times, and each step within a step all of that again.</summary>
+    [TestMethod]
+    public void StepsWithinSteps_AreRefusedBeforeTheirSqlGrowsTooLarge()
+    {
+        using var context = new StayContext();
+        var days = context.Stays.Select(s => s.Stay.LowerBound()!.Value);
+        days = days.Select(d => d.AddDays(1 - d.Day)).Select(d => d.AddDays(1 - d.Day));
+        StringAssert.Contains(days.ToQueryString(), "isfinite(");
+
+        days = days.Select(d => d.AddDays(1 - d.Day)).Select(d => d.AddDays(1 - d.Day)).Select(d => d.AddDays(1 - d.Day));
+        StringAssert.Contains(Assert.ThrowsExactly<InvalidOperationException>(() => days.ToQueryString()).Message, "compute the rest in memory");
+
+        // A plain column is Npgsql's, however deep.
+        days = context.Stays.Where(s => s.Stay.LowerBound() != null).Select(s => s.Day);
+        for (var i = 0; i < 5; i++) days = days.Select(d => d.AddDays(1 - d.Day));
+        Assert.IsFalse(days.ToQueryString().Contains("isfinite(", StringComparison.Ordinal));
+    }
+
     /// <summary>The provider's own plugins are asked after this package's, whichever way round the two were added.</summary>
     [TestMethod]
     public void ThePartTranslator_IsTheFirstPlugin()
@@ -72,7 +120,7 @@ public sealed class TemporalOriginTests
         public DateTimeRange Wall { get; set; } = DateTimeRange.Empty;
     }
 
-    private sealed class StayContext(bool filtered = false, Type? replace = null) : DbContext
+    private sealed class StayContext(bool filtered = false, Type? replace = null, Action? nested = null) : DbContext
     {
         public DbSet<Stayed> Stays => Set<Stayed>();
 
@@ -80,6 +128,7 @@ public sealed class TemporalOriginTests
         {
             optionsBuilder.UseNpgsql("Host=localhost;Database=valueranges_tests;Username=postgres", npgsql => npgsql.UseValueRanges())
                           .ReplaceService<IModelCacheKeyFactory, PerFilterModel>();
+            if (nested is not null) optionsBuilder.AddInterceptors(new Compiles(nested));
             if (replace == typeof(IRelationalParameterBasedSqlProcessorFactory))
                 optionsBuilder.ReplaceService<IRelationalParameterBasedSqlProcessorFactory, PlainProcessorFactory>();
         }
@@ -90,6 +139,15 @@ public sealed class TemporalOriginTests
         }
 
         public bool Filtered => filtered;
+    }
+
+    private sealed class Compiles(Action nested) : IQueryExpressionInterceptor
+    {
+        public Expression QueryCompilationStarting(Expression queryExpression, QueryExpressionEventData eventData)
+        {
+            nested();
+            return queryExpression;
+        }
     }
 
     private sealed class PerFilterModel : IModelCacheKeyFactory

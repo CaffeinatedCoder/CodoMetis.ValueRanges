@@ -1716,7 +1716,7 @@
     "id": "E99-date-parts-through-a-carrier",
     "source": "docs/efcore.md#what-runs-where",
     "quote": "It makes no difference what the query does with the value in between: a bound you project first, combine with a column in `??` or `?:`, or read from a subquery, a `Distinct()` or a `Concat` answers the same.",
-    "claim": "Every part the grid asks, over LowerBound(), UpperBound(), Clamp, the bounds of a range set and an element of a value set, answers as memory does in a filter and in a final Select, and where the carrier is an expression over the row in an ExecuteUpdate setter, when the value reaches it through any of the carriers of DatePartCarrierGrid (projection, named type, ?? and ?: with the bound on either side, First() and Max() of a subquery, a grouping's key and aggregate, Distinct, Take, Concat, Union, Intersect, a lateral join, and a derived table over another), at both extremes and away from them, with the conversions on and off, and over rows that share a bound with no id projected (Distinct, Distinct with Take and a grouping's key with Take, each ordered, filtered, grouped and joined by the part), where every row is compared, except the cells registered as candidates of #989. A plain column through the same carriers has the SQL it has without a bound in the query, text for text.",
+    "claim": "Every part the grid asks, over LowerBound(), UpperBound(), Clamp, the bounds of a range set and an element of a value set, answers as memory does in a filter and in a final Select, and where the carrier is an expression over the row in an ExecuteUpdate setter, when the value reaches it through any of the carriers of DatePartCarrierGrid (projection, named type, ?? and ?: with the bound on either side, First() and Max() of a subquery, a grouping's key and aggregate, Distinct, Take, Concat, Union, Intersect, a lateral join, and a derived table over another), at both extremes and away from them, with the conversions on and off, and over rows that share a bound with no id projected (Distinct, Distinct with Take and a grouping's key with Take, each ordered, filtered, grouped and joined by the part), where every row is compared, except the cells registered as candidates of #989. A plain column through the same carriers has the SQL it has without a bound in the query, text for text, and where EF Core asks whether its part is NULL (!=, a negation, a projected test, text concatenation) the answer it has without one, at both extremes.",
     "oracle": "differential",
     "surfaces": [
       "RangeExtensions.LowerBound",
@@ -1728,6 +1728,19 @@
     "heldBy": [
       "DatePartExtremeParityTests",
       "DatePartExtremeInfinityDisabledTests"
+    ]
+  },
+  {
+    "id": "E99-date-parts-within-date-parts-refused",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "A step computed from the value itself, such as `d.AddDays(1 - d.Day)`, reads it several times, so such steps within steps grow quickly: about four deep the query is refused (`InvalidOperationException`).",
+    "claim": "Two such steps within one another over a bound translate, five are refused before any SQL is written, with a message that says to compute the rest in memory, and five over a plain column beside a bound translate as Npgsql writes them.",
+    "oracle": "claim",
+    "surfaces": [
+      "RangeExtensions.LowerBound"
+    ],
+    "heldBy": [
+      "TemporalOriginTests"
     ]
   },
   {

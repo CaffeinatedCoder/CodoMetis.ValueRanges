@@ -48,7 +48,7 @@ internal static class TemporalOrigin
 
     /// <summary>
     /// Tells the translators what the query about to be translated holds, which they are not shown. EF Core translates it
-    /// on this thread after its interceptors. A query without a place leaves a derived table's column alone; after a set
+    /// on this thread right after <see cref="ValueRangesQueryTranslationPreprocessorFactory"/> has told. A query without a place leaves a derived table's column alone; after a set
     /// operation a column that names a table's may hold the other side's values.
     /// </summary>
     public static void Compiling(Expression query, IModel? model)

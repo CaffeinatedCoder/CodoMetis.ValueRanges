@@ -95,9 +95,69 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
             new SqlConstantExpression(reading.Arms with { }, typeof(Arms), ArmsMapping.Instance),
             reading.AtMax ?? None, reading.AtMin ?? None, .. reading.Arguments
         ];
-        // NULL where the value or an argument of a step is. The readings do not say: at an infinity Npgsql's is NULL.
+        if (Size.Of(arguments) > LargestPart)
+            throw new InvalidOperationException(
+                "A date or time is computed from parts of itself, step within step, so deep that its SQL would have millions of characters "
+              + "('x.AddDays(1 - x.Day)' reads x several times, and each further step of the kind reads all of that again). Select the bound itself and compute the rest "
+              + "in memory, or do it in one step (#1011).");
+
+        // This library's part is NULL where the value or an argument of a step is. Npgsql's, which a value that may be plain
+        // can turn out to be, says for itself: its date_part is NULL at a stored infinity too, where the value is not.
+        var withItsValue = reading.Arms.Library || NullWithItsValue(reading.Plain, reading.Value);
         return new SqlFunctionExpression(
-            TemporalOrigin.Placeholder, arguments, nullable: true, argumentsPropagateNullability: arguments.Select((_, i) => i is 0 or > 5).ToArray(), reading.Finite.Type, mapping);
+            TemporalOrigin.Placeholder, arguments, nullable: true, argumentsPropagateNullability: arguments.Select((_, i) => withItsValue && i is 0 or > 5).ToArray(),
+            reading.Finite.Type, mapping);
+    }
+
+    /// <summary>Whether EF Core takes <paramref name="part"/> for NULL only where <paramref name="value"/> or an argument of a step is.</summary>
+    private static bool NullWithItsValue(SqlExpression part, SqlExpression value)
+        => part.Equals(value) || part switch
+        {
+            ColumnExpression or SqlConstantExpression or SqlParameterExpression or SqlFragmentExpression => true,
+            SqlUnaryExpression { OperatorType: ExpressionType.Convert, Operand: var operand }             => NullWithItsValue(operand, value),
+            AtTimeZoneExpression { Operand: var operand }                                                 => NullWithItsValue(operand, value),
+            SqlBinaryExpression { Left: var left, Right: var right }                                      => NullWithItsValue(left, value) && NullWithItsValue(right, value),
+            SqlFunctionExpression { Arguments: { } arguments, ArgumentsPropagateNullability: { } propagates } function
+                => !function.IsNullable || propagates.All(p => p) && arguments.All(a => NullWithItsValue(a, value)),
+            // Says more often NULL than it may be: one test for NULL more, and no answer less.
+            _ => false
+        };
+
+    /// <summary>The most nodes a part may have, each counted as often as the SQL writes it.</summary>
+    private const long LargestPart = 100_000;
+
+    /// <summary>How large a tree is when it is written out: a node met again counts again, and is walked once.</summary>
+    private sealed class Size : ExpressionVisitor
+    {
+        private readonly Dictionary<Expression, long> _known = new(ReferenceEqualityComparer.Instance);
+        private long _sum;
+
+        public static long Of(IEnumerable<SqlExpression> expressions)
+        {
+            var size = new Size();
+            foreach (var expression in expressions) size.Visit(expression);
+            return size._sum;
+        }
+
+        public override Expression? Visit(Expression? node)
+        {
+            if (node is null) return null;
+            if (!_known.TryGetValue(node, out var own))
+            {
+                var before = _sum;
+                _sum = 1;
+                // A query that is still being translated is not walked, only what it projects.
+                if (node is ScalarSubqueryExpression { Subquery.Projection: var projections })
+                    foreach (var projection in projections) Visit(projection.Expression);
+                else if (node is not TableExpressionBase)
+                    base.Visit(node);
+                _known[node] = own = _sum;
+                _sum = before;
+            }
+
+            _sum = Math.Min(_sum + own, long.MaxValue / 2);
+            return node;
+        }
     }
 
     private static readonly SqlConstantExpression None = new(null, typeof(Arms), ArmsMapping.Instance);

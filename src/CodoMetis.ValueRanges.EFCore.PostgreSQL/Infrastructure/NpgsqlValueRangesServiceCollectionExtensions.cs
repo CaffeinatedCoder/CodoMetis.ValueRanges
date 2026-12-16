@@ -49,6 +49,7 @@ public static class NpgsqlValueRangesServiceCollectionExtensions
 
         // A part of a bound or an element is this package's before it is another translator's (#940, #1011).
         StoredInfinityPartTranslator.Register(serviceCollection);
+        ValueRangesQueryTranslationPreprocessorFactory.Decorate(serviceCollection);
 
         return serviceCollection;
     }

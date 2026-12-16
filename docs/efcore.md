@@ -1296,7 +1296,9 @@ Good to know:
   `TimeOfDay` of `DateTime.MaxValue`, is read to the microsecond, as every stored time is. The rewritten
   part costs time on a scan: over 200,000 date ranges on PostgreSQL 16, `UpperBound()!.Value.Month == 12`
   took 21 ms where it took 15 ms before, and `UpperBound()!.Value.AddDays(n) > day` 30 ms where it took
-  10 ms.
+  10 ms. A step computed from the value itself, such as `d.AddDays(1 - d.Day)`, reads it several times, so
+  such steps within steps grow quickly: about four deep the query is refused
+  (`InvalidOperationException`). Select the bound and compute the rest in memory.
 - **A question about a range's pieces runs in the database.** Write
   `b.Opening.Split(TimeSpan.FromMinutes(30)).Count(slot => slot.Overlaps(lunch))`, `Split(7).Any(…)` or
   `Split(1m).All(…)` on a range column and PostgreSQL cuts the range with `generate_series`. Each piece
