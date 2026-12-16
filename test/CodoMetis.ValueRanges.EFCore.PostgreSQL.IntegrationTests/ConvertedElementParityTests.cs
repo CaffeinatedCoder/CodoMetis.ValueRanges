@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Linq.Expressions;
 using CodoMetis.ValueRanges.Conventions.Tests;
 using CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests.Composition;
+using CodoMetis.ValueRanges.Tests;
 using Microsoft.EntityFrameworkCore;
 using NodaTime;
 using Npgsql;
@@ -74,6 +75,11 @@ public sealed class ConvertedElementParityTests
         ("wrapper over int as text, set", r => r.Codes.Contains(r.CodeText)),
         ("string lower-cased on write and on read", r => r.Tags.Contains(r.LowerBothWays)),
         ("string held as a Guid by the consumer's own converter, set", r => r.Tags.Contains(r.TextAsGuid)),
+        ("DateOnly as a DateTime at noon in a date column, set", r => r.Days.Remove(r.NoonInDate).IsEmpty),
+        ("id of five digits as a long, set", r => r.Orders.Contains(r.OrderLong)),
+        ("id of five digits as text, set", r => r.Orders.Contains(r.OrderText)),
+        ("Guid as its own text, ToString()", r => r.Tags.Contains(r.GuidByHand.ToString())),
+        ("whole seconds on write", r => r.Shift.Contains(r.SecondsOnWrite)),
         ("string padded in a char column", r => r.Tags.Contains(r.Padded)),
         ("parameters with and without a converter", r => r.Scaled == Five && r.Levels.Contains(Five) && r.Code.Equals(CodeFive) && r.Codes.Contains(CodeFive)),
         ("a parameter picked by a converted column", r => r.Levels.Contains(r.Scaled == Five ? Five : r.Plain)),
@@ -102,6 +108,15 @@ public sealed class ConvertedElementParityTests
         ("date as MM/dd/yyyy text, wrong only in another session", r => r.Days.Remove(r.DayUs).IsEmpty),
         ("DateTimeOffset as text without its offset, set", r => r.Moments.Contains(r.MomentNoOffset)),
         ("DateOnly as a day number, set", r => r.Numbers.Contains(r.Plain) && r.Days.Contains(r.DayNumber)),
+        ("DateOnly as a DateTime at noon, set", r => r.Days.Remove(r.Noon).IsEmpty),
+        ("DateOnly as a UTC DateTime in a timestamptz column, set", r => r.Days.Contains(r.DayZoned)),
+        ("DateTimeOffset as a DateTime in a timestamp column, set", r => r.Moments.Contains(r.MomentUnzoned)),
+        ("Guid as text without hyphens, ToString()", r => r.Tags.Contains(r.GuidPacked.ToString())),
+        ("Guid as text without hyphens, concatenated", r => r.Tags.Contains(r.GuidPacked + "")),
+        ("padded number, ToString()", r => r.Tags.Contains(r.PaddedNumber.ToString())),
+        ("enum as a letter, ToString()", r => r.Tags.Contains(r.Letter.ToString())),
+        ("trimmed on read only", r => r.Tags.Contains(r.TrimmedOnRead)),
+        ("whole seconds on read only", r => r.Shift.Contains(r.SecondsOnRead)),
         ("string reversed", r => r.Tags.Contains(r.Reversed)),
         ("second operand of a sum", r => r.Levels.Contains(r.Zero + r.Scaled)),
         ("first operand of a sum", r => r.Levels.Contains(r.Scaled + r.Zero)),
@@ -184,6 +199,41 @@ public sealed class ConvertedElementParityTests
         var row = await context.Rows.AsNoTracking().SingleAsync();
         Assert.AreEqual(new ConvertedRow().Price, row.Price);
         Assert.AreEqual(new ConvertedRow().Codes, row.Codes);
+    }
+
+    /// <summary>
+    /// A converter to local time gives the same moment in every process zone, and a <see cref="DateTimeOffset"/> is compared
+    /// by its moment. UTC, the zone of CI, would not tell.
+    /// </summary>
+    [TestMethod]
+    [DoNotParallelize]
+    public async Task ATimestampReadAsLocalTime_IsComparedAsTheMomentItIs_WhateverTheProcessZone()
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await CompositionDatabase.Create("converted_elements_zone");
+        using var zone = LocalTimeZone.UseBerlin();
+        foreach (var options in Sessions)
+        {
+            await using var context = new ConvertedContext(new NpgsqlConnectionStringBuilder(connectionString) { Options = options }.ConnectionString);
+            if (await context.Database.EnsureCreatedAsync())
+            {
+                context.Rows.Add(new ConvertedRow { Id = 1 });
+                await context.SaveChangesAsync();
+                context.ChangeTracker.Clear();
+            }
+
+            var row = await context.Rows.AsNoTracking().SingleAsync();
+            Assert.AreEqual(DateTimeKind.Local, row.LocalRead.Kind);
+            Assert.AreEqual(12, row.LocalRead.Hour, "Berlin, an hour ahead");
+            Assert.IsTrue(row.Window.Contains(row.LocalRead));
+
+            Assert.AreEqual(1, await context.Rows.CountAsync(r => r.Window.Contains(r.LocalRead)), $"range [{options}]");
+            Assert.AreEqual(1, await context.Rows.CountAsync(r => r.Moments.Contains(r.Id == 1 ? r.LocalRead : r.Utc)), $"set, in a condition [{options}]");
+
+            // As a DateTime it is a clock time, which the database does not have.
+            var clocks = DateTimeSet.From(new DateTime(2026, 1, 1, 12, 30, 0));
+            await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => context.Rows.CountAsync(r => clocks.Contains(r.LocalRead)));
+        }
     }
 
     private static SmallCode CodeOf(int value) => SmallCode.Parse(value.ToString(CultureInfo.InvariantCulture), null);
@@ -271,6 +321,21 @@ public sealed class ConvertedElementParityTests
         public string LowerOnRead { get; set; } = "A";
         public string TextAsGuid { get; set; } = Some.ToString();
         public DateTime LateUtc { get; set; } = new(2026, 1, 1, 18, 0, 0, DateTimeKind.Utc);
+        public DateOnly Noon { get; set; } = new(2026, 3, 7);
+        public DateOnly NoonInDate { get; set; } = new(2026, 3, 7);
+        public DateOnly DayZoned { get; set; } = new(2026, 3, 7);
+        public DateTimeOffset MomentUnzoned { get; set; } = new(2026, 1, 1, 11, 30, 0, TimeSpan.Zero);
+        public Int32Set<OrderNumber> Orders { get; set; } = Int32Set<OrderNumber>.From([new OrderNumber(54321)]);
+        public OrderNumber OrderLong { get; set; } = new(54321);
+        public OrderNumber OrderText { get; set; } = new(54321);
+        public Guid GuidByHand { get; set; } = Some;
+        public Guid GuidPacked { get; set; } = Some;
+        public int PaddedNumber { get; set; } = 5;
+        public Finger Letter { get; set; } = Finger.Little;
+        public string TrimmedOnRead { get; set; } = " ab";
+        public DateTime SecondsOnWrite { get; set; } = new(2026, 1, 1, 9, 0, 0, 500);
+        public DateTime SecondsOnRead { get; set; } = new(2026, 1, 1, 9, 0, 0, 500);
+        public DateTime LocalRead { get; set; } = new(2026, 1, 1, 11, 30, 0, DateTimeKind.Utc);
         public string Padded { get; set; } = "ab";
         public int? MaybeKept { get; set; }
         public YearMonthRange Months { get; set; } = YearMonthRange.CreateFinite(new YearMonth(2026, 1), new YearMonth(2026, 6), true, true);
@@ -279,6 +344,27 @@ public sealed class ConvertedElementParityTests
     }
 
     public enum Finger : byte { None, Thumb, Index, Middle, Ring, Little }
+
+    /// <summary>An id that takes five digits only, so it rejects most numbers.</summary>
+    public readonly record struct OrderNumber : IFormattable, IParsable<OrderNumber>, IComparable<OrderNumber>
+    {
+        public OrderNumber(int value) => Value = value is >= 10_000 and <= 99_999 ? value : throw new ArgumentOutOfRangeException(nameof(value));
+
+        public int Value { get; }
+
+        public static OrderNumber Parse(string s, IFormatProvider? provider) => new(int.Parse(s, CultureInfo.InvariantCulture));
+
+        public static bool TryParse(string? s, IFormatProvider? provider, out OrderNumber result)
+        {
+            var parsed = int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) && value is >= 10_000 and <= 99_999;
+            result = parsed ? new OrderNumber(value) : default;
+            return parsed;
+        }
+
+        public int CompareTo(OrderNumber other) => Value.CompareTo(other.Value);
+
+        public string ToString(string? format, IFormatProvider? formatProvider) => Value.ToString(format, CultureInfo.InvariantCulture);
+    }
 
     public sealed class ConvertedDocument
     {
@@ -304,6 +390,8 @@ public sealed class ConvertedElementParityTests
     public static decimal EuroOf(decimal amount) => amount;
 
     private static Finger Defined(int value) => Enum.IsDefined((Finger)value) ? (Finger)value : throw new ArgumentOutOfRangeException(nameof(value));
+
+    private static DateTime WholeSeconds(DateTime value) => new(value.Ticks / TimeSpan.TicksPerSecond * TimeSpan.TicksPerSecond);
 
     private static string ThreeLetters(string code) => code.Length == 3 && code.All(char.IsUpper) ? code : throw new FormatException(code);
 
@@ -375,6 +463,20 @@ public sealed class ConvertedElementParityTests
             rows.Property(r => r.LowerOnRead).HasConversion(v => v, v => v.ToLowerInvariant());
             rows.Property(r => r.TextAsGuid).HasConversion(v => Guid.Parse(v), v => v.ToString());
             rows.Property(r => r.LateUtc).HasConversion(v => v.AddHours(1), v => v.AddHours(-1));
+            rows.Property(r => r.Noon).HasColumnType("timestamp without time zone").HasConversion(v => v.ToDateTime(new TimeOnly(12, 0)), v => DateOnly.FromDateTime(v));
+            rows.Property(r => r.NoonInDate).HasColumnType("date").HasConversion(v => v.ToDateTime(new TimeOnly(12, 0)), v => DateOnly.FromDateTime(v));
+            rows.Property(r => r.DayZoned).HasConversion(v => v.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc), v => DateOnly.FromDateTime(v));
+            rows.Property(r => r.MomentUnzoned).HasColumnType("timestamp without time zone").HasConversion(v => DateTime.SpecifyKind(v.UtcDateTime, DateTimeKind.Unspecified), v => new DateTimeOffset(v.Ticks, TimeSpan.Zero));
+            rows.Property(r => r.OrderLong).HasConversion(v => (long)v.Value, v => new OrderNumber((int)v));
+            rows.Property(r => r.OrderText).HasConversion(v => v.Value.ToString(CultureInfo.InvariantCulture), v => new OrderNumber(int.Parse(v, CultureInfo.InvariantCulture)));
+            rows.Property(r => r.GuidByHand).HasConversion(v => v.ToString(), v => Guid.Parse(v));
+            rows.Property(r => r.GuidPacked).HasConversion(v => v.ToString("N"), v => Guid.Parse(v));
+            rows.Property(r => r.PaddedNumber).HasConversion(v => v.ToString("D5", CultureInfo.InvariantCulture), v => int.Parse(v, CultureInfo.InvariantCulture));
+            rows.Property(r => r.Letter).HasConversion(v => v.ToString().Substring(0, 2), v => Enum.GetValues<Finger>().First(finger => finger.ToString().StartsWith(v)));
+            rows.Property(r => r.TrimmedOnRead).HasConversion(v => v, v => v.Trim());
+            rows.Property(r => r.SecondsOnWrite).HasColumnType("timestamp").HasConversion(v => WholeSeconds(v), v => v);
+            rows.Property(r => r.SecondsOnRead).HasColumnType("timestamp").HasConversion(v => v, v => WholeSeconds(v));
+            rows.Property(r => r.LocalRead).HasConversion(v => v.ToUniversalTime(), v => v.ToLocalTime());
             rows.Property(r => r.Padded).HasColumnType("character(5)").HasConversion(v => v.PadRight(5), v => v.TrimEnd());
             rows.Property(r => r.MaybeKept).HasConversion(v => v!.Value, v => v);
             rows.Property(r => r.DayUs).HasConversion(

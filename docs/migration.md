@@ -1824,15 +1824,21 @@ These converters still work, with the same SQL:
 
 - **EF Core's own** between numbers, text and `Guid`, such as `HasConversion<string>()`.
 - **Yours, when PostgreSQL reads the stored value as your converter does.** Examples are
-  `v => v.ToUniversalTime()` on a `DateTimeOffset`, `v => v.Value` on an ID type, a `DateTimeOffset` stored
-  as a UTC `DateTime`, a `DateOnly` stored as a `DateTime`, and a date as `yyyy-MM-dd` text. The plugin
-  writes and reads a few sample values through the converter to find out.
+  `v => v.ToUniversalTime()` on a `DateTimeOffset`, `v => v.Value` on an ID type, and a date as `yyyy-MM-dd`
+  text. A `DateTimeOffset` stored as a UTC `DateTime` works in a `timestamp with time zone` column, and a
+  `DateOnly` stored as a `DateTime` at midnight in a `date` or `timestamp without time zone` column. The
+  plugin writes and reads a few sample values through the converter to find out.
 
 Some queries that could answer rightly throw now:
 
 - **A date as other text, such as `MM/dd/yyyy`, or a `DateTimeOffset` as text without its offset.**
   PostgreSQL reads it by the session's `DateStyle` or `TimeZone`, so it was right in some sessions only.
   Write the date as `yyyy-MM-dd`, or use `HasConversion<string>()`.
+- **A `DateOnly` stored as a `DateTime` in a `timestamp with time zone` column, or at another time than
+  midnight.** PostgreSQL reads the first by the session's `TimeZone`, and `Days.Remove(r.Day)` removed
+  nothing for the second. Map the column as `date`.
+- **A converter that trims text, or drops fractions of a second, on read only.** The database compares the
+  text with its spaces, and the time with its fraction. Do the same on write, and update the stored rows.
 - **The length of a text the converter changes, `r.Levels.Contains(r.Code.Length)`.** It was right only
   where the stored text is as long as the text you read.
 

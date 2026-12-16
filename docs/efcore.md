@@ -1160,8 +1160,10 @@ Good to know:
 - **A value you compare with a range or set can come from a column with a value converter, if the
   converter keeps the value.** `HasConversion<string>()`, `HasConversion<decimal>()` and EF Core's other
   conversions between numbers, text and `Guid` keep it. So does a converter of your own when PostgreSQL
-  reads the stored value as the converter does, such as `v => v.ToUniversalTime()`, an ID type's
-  `v => v.Value` or a `DateOnly` written as a `DateTime`. The database only sees what the column stores.
+  reads the stored value as the converter does, such as `v => v.ToUniversalTime()` or an ID type's
+  `v => v.Value`. A `DateOnly` may be stored as a `DateTime` at midnight in a `date` or
+  `timestamp without time zone` column, and a `DateTimeOffset` as a UTC `DateTime` in a
+  `timestamp with time zone` column. The database only sees what the column stores.
   So when money is kept in cents, `r.Price.Contains(r.Amount)` would compare 125 with `[1,2)`, and the
   query throws (`InvalidOperationException`) before any SQL is sent. The message names the column. That
   holds for ranges, range sets and value sets, in a filter, a `Select`, `ExecuteUpdate` and
@@ -1169,11 +1171,18 @@ Good to know:
   such as `r.Base + r.Amount`.
 - **The plugin recognizes your own converter by writing and reading a few sample values through it.** One
   that changes only rare values isn't noticed, and neither is one that stores another value for `null`
-  alone. One that rejects every sample is refused, unless it makes a type of your own. Two more values
-  aren't checked: an ID type you cast to a number, as in `(int)r.OrderId`, and what you pass to a database
-  function you mapped with `HasDbFunction`, which gets the stored value. EF Core handles two cases itself,
-  and uses the stored value there: a comparison such as `r.Price.LowerBound() == r.Amount`, and a column
-  that a `Concat` or `Union` of two queries builds from columns with different converters.
+  alone. One that rejects every sample is refused, unless it makes a type of your own and stores the type
+  the set stores. Two more values aren't checked: a type of your own that you cast to a number, as in
+  `(int)r.OrderId` or `(decimal)r.Total`, and what you pass to a database function you mapped with
+  `HasDbFunction`. Both use the stored value, so a `Total` kept in cents is compared in cents.
+- **The database computes with what the column stores.** A number stored as text is ordered as text, so
+  `Math.Max(r.A, r.B)` or a subquery's `Max` picks `9` over `10`. A `decimal` stored as a whole number is
+  added and divided as one, so `r.Total + 1.5m` loses the half. That holds for `HasConversion<string>()`
+  and `HasConversion<long>()` too. `ToString()` of a value that your converter stores as another text,
+  such as a `Guid` without hyphens or a number padded with zeros, throws.
+- **EF Core handles two cases of a converted column itself, and uses the stored value there.** They are a
+  comparison such as `r.Price.LowerBound() == r.Amount`, and a column that a `Concat` or `Union` of two
+  queries builds from columns with different converters.
 - **`Length` on `Int32Range` and `Int64Range` counts in the database as it does in memory.** `[1,10]`
   measures 10, the empty range 0, and a range unbounded on either side `null`. An `Int64Range` whose
   count is larger than `long.MaxValue` measures `null` too, so you can filter and sort by `Length`.
