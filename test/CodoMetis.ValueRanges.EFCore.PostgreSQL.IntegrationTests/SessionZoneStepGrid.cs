@@ -60,6 +60,7 @@ internal static class SessionZoneStepGrid
                 Wall  = DateTimeRange.CreateFinite(pair.From.DateTime, pair.To.DateTime, true, true),
                 Dto   = pair.From,
                 Utc   = pair.From.UtcDateTime,
+                Local = pair.From.DateTime,
                 Moment = Instant.FromDateTimeOffset(pair.From),
                 Step  = TimeSpan.FromDays(2),
                 Gap   = Duration.FromDays(2),
@@ -162,9 +163,13 @@ internal static class SessionZoneStepGrid
         [
             ("filter", q => q.Where(r => r.Dto.AddDays(1) > r.Dto + r.Step).Select(r => r.Id)),
             ("projection", q => q.Select(r => new { A = r.Dto.AddDays(n), B = r.Dto.AddMonths(1).Hour, C = r.Utc.AddYears(1), D = r.Moment + r.Gap })),
+            ("comparisons", q => q.Where(r => r.Dto.AddDays(1) != At(3, 29, 12) && !(r.Dto.AddMonths(1) <= r.Maybe) && r.Maybe!.Value.AddDays(1) != r.Dto).Select(r => r.Id)),
+            ("projected bool", q => q.Select(r => new { A = r.Maybe!.Value.AddDays(1) != r.Dto, B = r.Dto.AddDays(1) == r.Dto + r.Step })),
             ("order", q => q.OrderBy(r => r.Dto.AddDays(r.N)).Select(r => r.Id)),
             ("Distinct", q => q.Select(r => r.Dto.AddDays(1)).Distinct().OrderBy(x => x).Take(3)),
             ("Concat", q => q.Select(r => r.Dto.AddDays(1)).Concat(q.Select(r => r.Dto.AddMonths(1))).Where(x => x != At(3, 29, 12))),
+            ("carried, then stepped", q => q.Select(r => new { r.Id, U = r.Maybe ?? r.Dto }).Distinct().OrderBy(x => x.Id).Take(5).Select(x => x.U.AddDays(1))),
+            ("final group", q => q.GroupBy(r => r.Dto.AddDays(1))),
             ("group", q => q.GroupBy(r => r.Dto.AddDays(1)).Select(g => new { g.Key, C = g.Count() })),
             ("?? and ?:", q => q.Select(r => r.Id > 2 ? r.Maybe ?? r.Dto.AddDays(1) : r.Dto - r.Step)),
             ("subquery", q => q.Where(r => q.Any(o => o.Dto.AddDays(1) == r.Dto)).Select(r => r.Id)),
@@ -262,7 +267,7 @@ internal static class SessionZoneStepGrid
         /// <summary>A step through what hides where it came from, and parts of it, those EF Core computes in memory included.</summary>
         public async Task Parts(List<ZoneRow> rows)
         {
-            var offset = TimeSpan.FromHours(5);
+            var (offset, two) = (TimeSpan.FromHours(5), TimeSpan.FromDays(2));
             await Same("carried, then stepped", rows, q => q.Select(r => new { U = r.Inst.LowerBound()!.Value }).Distinct().OrderBy(x => x.U).Take(50).Select(x => (object?)x.U.AddDays(1)));
             await Same("carried beside a column, then stepped", rows, q => q.Select(r => new { r.Id, U = r.Maybe ?? r.Inst.LowerBound()!.Value }).Distinct().OrderBy(x => x.Id).Take(50).Select(x => (object?)x.U.AddDays(1)));
             await Same("column stepped, carried, then met", rows, q => q.Select(r => new { r.Inst, E = r.Dto.AddDays(2) }).OrderBy(x => x.E).Take(50).Where(x => x.Inst.Contains(x.E)).Select(x => (object?)x.E));
@@ -276,6 +281,10 @@ internal static class SessionZoneStepGrid
             await Same("Hour after a step", rows, q => q.Select(r => new { r.Id, H = r.Inst.LowerBound()!.Value.AddDays(1).Hour, M = r.Inst.LowerBound()!.Value.AddMonths(1).Hour }).Select(x => (object?)(x.H * 100 + x.M)));
             await Same("Date after a step", rows, q => q.Where(r => r.Inst.LowerBound()!.Value.AddDays(1).Date == At(3, 29, 0).DateTime).Select(r => (object?)r.Id));
             await Same("month end", rows, q => q.Select(r => (object?)r.Inst.LowerBound()!.Value.AddDays(1 - r.Inst.LowerBound()!.Value.Day).AddMonths(1).AddDays(-1)));
+            // A bound less or with another value, whose types Npgsql once took for something else (#1027).
+            await Same("spans", rows, q => q.Select(r => new { A = r.Inst.LowerBound()!.Value - r.Dto, B = r.Inst.UpperBound()!.Value - r.Inst.LowerBound()!.Value, C = r.Wall.UpperBound()!.Value - r.Local, D = r.Call.UpperBound()!.Value - r.Moment }), v => (object?)v);
+            await Same("spans, filtered", rows, q => q.Where(r => r.Wall.UpperBound()!.Value - r.Local == two && r.Call.UpperBound()!.Value - r.Moment == r.Gap && r.Inst.UpperBound()!.Value - r.Dto == r.Step).Select(r => (object?)r.Id));
+            await Same("wall steps", rows, q => q.Select(r => new { A = r.Wall.LowerBound()!.Value + two, B = r.Wall.UpperBound()!.Value - r.Step, C = r.Wall.LowerBound()!.Value.AddDays(1) }), v => (object?)v);
             await Same("in memory: ToOffset", rows, q => q.Select(r => r.Inst.LowerBound()!.Value.AddDays(1).ToOffset(offset)), v => (object?)v);
             await Same("in memory: Ticks", rows, q => q.Select(r => r.Inst.LowerBound()!.Value.AddDays(1).Ticks), v => (object?)v);
             await Same("in memory: text", rows, q => q.Select(r => r.Inst.LowerBound()!.Value.AddDays(1).ToString("O", CultureInfo.InvariantCulture)), v => (object?)v);
@@ -378,6 +387,8 @@ public sealed class ZoneRow
 
     public DateTime Utc { get; set; }
 
+    public DateTime Local { get; set; }
+
     public Instant Moment { get; set; }
 
     public TimeSpan Step { get; set; }
@@ -399,5 +410,9 @@ internal sealed class ZoneContext(string connectionString) : DbContext
 
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) => optionsBuilder.UseNpgsql(connectionString, npgsql => npgsql.UseValueRangesNodaTime());
 
-    protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.Entity<ZoneRow>().Property(r => r.Id).ValueGeneratedNever();
+    protected override void OnModelCreating(ModelBuilder modelBuilder) 
+    {
+        modelBuilder.Entity<ZoneRow>().Property(r => r.Id).ValueGeneratedNever();
+        modelBuilder.Entity<ZoneRow>().Property(r => r.Local).HasColumnType("timestamp without time zone");
+    }
 }
