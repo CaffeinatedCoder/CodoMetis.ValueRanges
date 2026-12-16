@@ -69,7 +69,9 @@ public sealed class StatementGuardParityTests
         ["DeleteStatement.Open"]  = "not a guard: the rebuild of Npgsql's DELETE this sweep holds",
         ["TableColumns.Restore"]  = "refuses nothing: it gives a column of a renumbered table its table's column back (#1060); RenumberedAliasParityTests "
                                   + "asks the guards that read it in every statement",
-        ["DeleteStatement.Close"] = "not a guard: the rebuild of Npgsql's DELETE this sweep holds"
+        ["DeleteStatement.Close"] = "not a guard: the rebuild of Npgsql's DELETE this sweep holds",
+        ["FloatArithmetic.Rewrite"] = "refuses nothing: it types the float constants of a statement that asks a float range or set (#1016); "
+                                  + "FloatStatementParityTests holds it in every statement"
     };
 
     private static readonly double[] Values = [double.NaN, 1.5];
