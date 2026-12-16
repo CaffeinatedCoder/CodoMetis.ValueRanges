@@ -267,8 +267,23 @@ internal static class LastDateUpdateRefusal
             [new SqlFragmentExpression($"'{value.Type.Name} {Refusal}'"), value],
             nullable: false, argumentsPropagateNullability: [false, false], typeof(string), null);
 
+        var unloadable = Unloadable(value, held, inDocument, OfMonths(value));
+        if (held.Shape is DateRangeShape.Array or DateRangeShape.MultirangeArray)
+        {
+            // Raised inside the condition, CASE WHEN CASE WHEN <test> THEN <raise> IS NULL ELSE FALSE END THEN NULL ELSE v END,
+            // so that the value alone gives the statement its type. A DateRange[] without a column type is mapped to
+            // daterange[], but Npgsql binds one as a multirange, so the column it saves into is a datemultirange: a raise
+            // cast to the mapping's type does not match that column (42804, #1065). unnest takes either.
+            var store = held.Shape == DateRangeShape.Array ? "daterange[]" : "datemultirange[]";
+            var raise = new SqlUnaryExpression(ExpressionType.Convert, message, typeof(string), new StringTypeMapping(store, null));
+            var raised = new CaseExpression(
+                [new CaseWhenClause(unloadable, new SqlUnaryExpression(ExpressionType.Equal, raise, typeof(bool), s_bool))],
+                new SqlFragmentExpression("FALSE", typeof(bool), s_bool));
+            return new CaseExpression([new CaseWhenClause(raised, new SqlFragmentExpression("NULL", value.Type, value.TypeMapping))], value);
+        }
+
         return new CaseExpression(
-            [new CaseWhenClause(Unloadable(value, held, inDocument, OfMonths(value)), new SqlUnaryExpression(ExpressionType.Convert, message, value.Type, value.TypeMapping))],
+            [new CaseWhenClause(unloadable, new SqlUnaryExpression(ExpressionType.Convert, message, value.Type, value.TypeMapping))],
             value);
     }
 
