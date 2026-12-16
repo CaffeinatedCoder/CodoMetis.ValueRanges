@@ -63,6 +63,9 @@ public sealed class StatementGuardParityTests
         ["FinalGroupingKey.Expand"] =
             "not a guard: it takes the placeholder of a final GroupBy's key out of a SELECT, and an UPDATE or a DELETE has none; "
           + "FinalGroupingKeyTests and FinalGroupingKeyMixedTypeTests hold it",
+        ["TemporalOrigin.Resolve"] =
+            "not a guard: it writes the part of a date or time a translator left to the finished statement; "
+          + "DatePartExtremeParityTests holds it, in a setter and in a DELETE too",
         ["DeleteStatement.Open"]  = "not a guard: the rebuild of Npgsql's DELETE this sweep holds",
         ["DeleteStatement.Close"] = "not a guard: the rebuild of Npgsql's DELETE this sweep holds"
     };
