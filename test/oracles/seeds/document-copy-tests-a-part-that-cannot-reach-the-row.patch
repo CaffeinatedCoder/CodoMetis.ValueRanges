@@ -1,6 +1,6 @@
-Seed: a part setter's test is asked whether or not the part reaches the row, so a merged setter whose base is NULL, and a part two keys deep whose parent the target lacks, is a JSON null, or (on EF Core 10.0.0) holds under its JSON name only, is refused where 10.7.0 ran the statement and the row loads (#992)
+Seed: a part setter's test is asked whether or not the part reaches the row, so a merged setter whose base is NULL, and a part two keys deep whose parent the target lacks or is a JSON null, is refused where 10.7.0 ran the statement and the row loads (#992)
 Oracles: FiniteFloatOperandParityTests, LastDateRefusalTests
-Fails: ExecuteUpdate_ThatCopiesADocumentOrPart_IsRefusedExactlyWhereTheWriteReachesTheRow (both classes): 10 cells at the floor (EF Core 10.0.0), 8 on EF Core 10.0.14, refused where the row loads
+Fails: ExecuteUpdate_ThatCopiesADocumentOrPart_IsRefusedExactlyWhereTheWriteReachesTheRow (both classes): 8 cells, refused where the row loads
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
 index cef099e4..cd826e23 100644

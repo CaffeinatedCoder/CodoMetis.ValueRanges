@@ -23,5 +23,5 @@ index a7dacbc7..555ffb52 100644
 -                    var target   = property is not null && JsonDocumentCopy.WrittenAs(property) is not null;
 +                    var target   = false;
  
-                     // r => null, which Npgsql EF 10.0.3 and later write as 'null'::jsonb with no to_jsonb around it.
+                     // r => null, which Npgsql writes as 'null'::jsonb with no to_jsonb around it.
                      if (target && Unwrap(serialized) is SqlConstantExpression { Value: "null" } && !property!.IsNullable)

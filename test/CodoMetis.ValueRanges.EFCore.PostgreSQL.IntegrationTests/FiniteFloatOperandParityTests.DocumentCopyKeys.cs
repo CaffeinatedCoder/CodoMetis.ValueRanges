@@ -11,11 +11,6 @@ namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
 // marker included, where EF Core's statement runs. The JSON paths a whole copy is tested by name the parent too, and
 // with the setting off a key holding a backslash or a double quote made every whole copy of the document fail with
 // 42601.
-//
-// EF Core 10.0.0 writes a renamed complex property under its JSON name but reads it, and writes a path to it, under its
-// CLR name (dotnet/efcore#37009): there the part setter's path names the plain CLR name, which a row EF Core wrote does
-// not hold, so nothing reaches the row, and a whole copy is tested under the CLR name, which holds no bad value. The
-// cells are asked at the floor too, with those answers asserted by the EF Core version, as the renamed sweep does.
 public sealed partial class FiniteFloatOperandParityTests
 {
     /// <summary>
@@ -27,8 +22,7 @@ public sealed partial class FiniteFloatOperandParityTests
     /// read as an escape in EF Core's own path too, where the source's part is then missing and the statement fails
     /// with 23502 (measured with the marker on <c>origin/main</c> as well), so there the statement with the bad value
     /// must answer as it does with the marker. A whole copy of the document, under both settings, copies the marker
-    /// and refuses the bad value under every parent. On EF Core 10.0.0 no part reaches the row and no whole copy is
-    /// refused, since the parent's JSON name is never read there.
+    /// and refuses the bad value under every parent.
     /// </summary>
     [TestMethod]
     public async Task ExecuteUpdate_ThatCopiesAPartBelowAQuotedParent_IsRefusedExactlyWhereTheWriteReachesTheRow()
@@ -36,7 +30,6 @@ public sealed partial class FiniteFloatOperandParityTests
         var cells   = new List<string>();
         var answers = new List<string>();
         var (asked, owed, notAsked) = (0, 0, 0);
-        var readsJson = RenamedComplexProperties.EfCoreReadsTheJsonName;
 
         foreach (var conforming in new[] { true, false })
         {
@@ -70,19 +63,13 @@ public sealed partial class FiniteFloatOperandParityTests
             {
                 var name = $"standard_conforming_strings {(conforming ? "on" : "off")}; {parent.Json}.Deep.{bad.Leaf}; {state.Name}";
                 // EF Core's own path reads a backslash as an escape with the setting off.
-                var escaped = readsJson && !conforming && parent.Json.Contains('\\', StringComparison.Ordinal);
+                var escaped = !conforming && parent.Json.Contains('\\', StringComparison.Ordinal);
 
                 await Prepare(bad.Marker);
                 var reference = await Outcome(parent.Update);
                 var reached   = reference == "ran" && await Holds(bad.Marker);
                 var loads     = await Loads();
-                if (!readsJson)
-                {
-                    // EF Core 10.0.0 writes at the CLR name, which row 3 does not hold: nothing reaches the row.
-                    if (reached)
-                        cells.Add($"{name}: on EF Core {RenamedComplexProperties.EfCoreVersion} the marker reached the row, written at the parent's CLR name");
-                }
-                else if (!escaped)
+                if (!escaped)
                 {
                     // A JSON null parent is a row that no longer loads, whatever the statement writes: not asked.
                     var landed = state.Name == "none";
@@ -142,11 +129,11 @@ public sealed partial class FiniteFloatOperandParityTests
                 }
 
                 // The bad value in the marker's place: the refusal is owed where the row then no longer loads, which is
-                // under every parent where EF Core reads the JSON name, and under none on EF Core 10.0.0.
+                // under every parent.
                 await context.Database.ExecuteSqlRawAsync("UPDATE \"KeyRows\" SET \"Doc\" = replace(\"Doc\"::text, {0}, {1})::jsonb WHERE \"Id\" = 3", bad.Marker, bad.Bad);
                 var breaks = !await Loads();
-                if (breaks != readsJson)
-                    cells.Add($"{name}: on EF Core {RenamedComplexProperties.EfCoreVersion} the copied bad value {(breaks ? "breaks" : "does not break")} the row");
+                if (!breaks)
+                    cells.Add($"{name}: the copied bad value does not break the row");
 
                 await Restore();
                 await Poison(parent.Json, bad.Leaf, bad.Bad);
@@ -188,7 +175,7 @@ public sealed partial class FiniteFloatOperandParityTests
         }
 
         Console.WriteLine(string.Join(Environment.NewLine, [$"Quoted parents: {asked} cells, {owed} owed a refusal, {notAsked} not asked", .. answers]));
-        Assert.IsTrue((readsJson ? owed > 0 : owed == 0) && asked - owed > 0, $"the sweep asked {asked} cells, {owed} of them owed a refusal, on EF Core {RenamedComplexProperties.EfCoreVersion}");
+        Assert.IsTrue(owed > 0 && asked - owed > 0, $"the sweep asked {asked} cells, {owed} of them owed a refusal");
         Assert.AreEqual(0, cells.Count, string.Join(Environment.NewLine, [$"{cells.Count} of {asked} cells ({owed} owed a refusal, {notAsked} not asked):", .. cells]));
 
         static async Task<string> Outcome(Func<Task<int>> update)
@@ -270,9 +257,8 @@ public sealed partial class FiniteFloatOperandParityTests
         public KeyParent Brace { get; set; } = new();
 
         /// <summary>
-        /// A range renamed in JSON to a name a path must quote with a backslash, <c>n"x</c>. Every EF Core 10 reads a
-        /// renamed scalar under its JSON name, 10.0.0 included, so every whole copy's paths hold a backslash at the floor
-        /// too, where the parents above are named by their CLR names.
+        /// A range renamed in JSON to a name a path must quote with a backslash, <c>n"x</c>: a scalar beside the
+        /// parents above.
         /// </summary>
         public Float64Range Named { get; set; } = Float64Range.Empty;
     }

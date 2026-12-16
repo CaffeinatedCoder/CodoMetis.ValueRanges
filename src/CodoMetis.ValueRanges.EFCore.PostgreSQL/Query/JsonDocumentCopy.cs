@@ -303,8 +303,8 @@ internal static class JsonDocumentCopy
                : null;
 
     /// <summary>
-    /// What a setter stores, without the <c>COALESCE(…, 'null'::jsonb)</c> Npgsql EF 10.0.3 and later put around a value
-    /// that may be null where they do not write <c>jsonb_set_lax</c>: on a context with no PostgreSQL version set, or one
+    /// What a setter stores, without the <c>COALESCE(…, 'null'::jsonb)</c> Npgsql puts around a value
+    /// that may be null where it does not write <c>jsonb_set_lax</c>: on a context with no PostgreSQL version set, or one
     /// below 16. A <c>??</c> in the query stands inside <c>to_jsonb</c> and is not this one.
     /// </summary>
     internal static SqlExpression WithoutJsonNull(SqlExpression value)
@@ -352,11 +352,9 @@ internal static class JsonDocumentCopy
     /// type's JSON name, which is what the query pipeline asks for (#987).
     /// </summary>
     /// <remarks>
-    /// EF Core 10.0.0 keeps <c>HasJsonPropertyName</c> on the complex property, writes the JSON under that name, and
-    /// reads and copies it under the complex type's, which is the CLR name there; from 10.0.1 on both are the JSON name
-    /// (dotnet/efcore#37009), unless the app turns its switch <c>Microsoft.EntityFrameworkCore.Issue37009</c> back on.
-    /// The complex type's name follows each of these, so no EF Core version is compared: a value under the name the
-    /// property writes but EF Core never reads cannot keep the row from loading, and is not tested.
+    /// The complex property's own name is the same one, unless the app sets EF Core's switch
+    /// <c>Microsoft.EntityFrameworkCore.Issue37009</c>: EF Core then writes the JSON under the property's name and reads
+    /// and copies it under the complex type's, the CLR name (dotnet/efcore#37009). The type's name is right either way.
     /// </remarks>
     private static string Key(IComplexProperty complex) => complex.ComplexType.GetJsonPropertyName() ?? complex.Name;
 

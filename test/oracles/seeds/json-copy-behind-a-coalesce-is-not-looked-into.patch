@@ -1,0 +1,20 @@
+Seed: a copied JSON property is not looked for inside the COALESCE(…, 'null'::jsonb) Npgsql's provider puts around a value that may be null when no PostgreSQL version is set, so the guards do not take it for a copy (#892)
+Oracles: JsonConvertedPropertyTests
+Fails: EveryType_BehindAConverter_IsSavedLoadedFilteredAndUpdatedAsItselfInAJsonColumn, no version set (344 failures): DateRange empty, the library's type from a nullable property: ran; AFloatRangeBehindAConverter_HoldingNaNInAnotherProperty_IsNotCopied: nullable, behind a converter: ran; AStructBehindAConverter_ReadFromANullableProperty_IsNotWrittenAsNull: no exception
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
+index 82ed1777..ba88ccba 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
+@@ -308,10 +308,7 @@ internal static class JsonDocumentCopy
+     /// below 16. A <c>??</c> in the query stands inside <c>to_jsonb</c> and is not this one.
+     /// </summary>
+     internal static SqlExpression WithoutJsonNull(SqlExpression value)
+-        => Unwrapped(value) is SqlFunctionExpression { Name: "COALESCE", Arguments: [var written, var nothing] }
+-        && Unwrapped(nothing) is SqlConstantExpression { Value: "null" }
+-               ? Unwrapped(written)
+-               : Unwrapped(value);
++        => Unwrapped(value);
+ 
+     private static SqlExpression Unwrapped(SqlExpression value)
+         => value is SqlUnaryExpression { OperatorType: ExpressionType.Convert, Operand: var operand } ? Unwrapped(operand) : value;
