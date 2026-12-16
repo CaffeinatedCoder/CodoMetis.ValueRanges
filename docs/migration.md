@@ -1872,6 +1872,32 @@ Some queries that could answer rightly throw now:
 - **The length of a text the converter changes, `r.Levels.Contains(r.Code.Length)`.** It was right only
   where the stored text is as long as the text you read.
 
+### Check `DateTime` columns with a time zone compared with clock times
+
+This applies only if your database sessions use a time zone other than UTC. Check EF Core queries that
+compare a `DateTime` column with a `DateTimeSet`, or with a bound of a `DateTimeRange`, and
+`ExecuteUpdate` calls that add one to a `DateTimeSet`. Npgsql stores a `DateTime` as
+`timestamp with time zone` unless you map it otherwise, and `DateTime.UtcNow` in a query has that type too.
+
+PostgreSQL converted the value in the session's time zone. With `TimeZone = 'Europe/Berlin'`, `Times` =
+`{2026-01-15 12:30}`, `Wall` starting then, and `CreatedAt` = 12:30 UTC:
+
+| Query | Memory | 10.7.0 | 10.8.0 |
+|---|---|---|---|
+| `Where(r => r.Times.Contains(r.CreatedAt))` | matches | no match | matches |
+| `Where(r => r.Times.Values.Any(t => t == r.CreatedAt))` | matches | no match | matches |
+| `Where(r => r.Wall.LowerBound() == r.CreatedAt)` | matches | no match | matches |
+| `SetProperty(r => r.Times, r => r.Times.Add(r.CreatedAt))` | `{12:30}` | `{12:30,13:30}` | `{12:30}` |
+| `Where(r => r.Wall.Contains(r.CreatedAt))` | matches | fails with `42883` | matches |
+
+Now the value is converted in UTC, in every session. A set that `ExecuteUpdate` changed this way may hold
+times that are off by the session's offset. The set doesn't say which those are, so write it again from its
+source. In a comparison of two columns, the bound is the side that is converted. An index on the column with
+the time zone is still used, and one on the bound, such as `upper("Wall")`, isn't. Compared with
+`DateTime.UtcNow`, the index on the bound is used. A statement that sets a column with a time zone from a bound, such as
+`SetProperty(r => r.StartedAt, r => r.Wall.LowerBound()!.Value)`, stored a shifted time too, and now stores
+the bound as UTC.
+
 ### Check migrations of a custom range in a JSON column
 
 A `TimeRange`, `Float64Range`, `Float32Range` or `RangeSet` of them inside a `ToJson()` document had no

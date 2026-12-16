@@ -110,15 +110,6 @@ internal static class JsonDocumentCopy
     }
 
     /// <summary>
-    /// The scalar property of the JSON column <paramref name="target"/> that <paramref name="function"/>, a
-    /// <c>jsonb_set</c>, writes; <see langword="null"/> where it writes anything else, or the model does not say.
-    /// </summary>
-    public static IProperty? WrittenTo(ColumnExpression target, SqlFunctionExpression function)
-        => target.Column is { } stored && function.Arguments is [_, SqlConstantExpression { Value: IEnumerable<PathSegment> segments }, ..]
-               ? PropertyAt(stored, [.. segments])
-               : null;
-
-    /// <summary>
     /// A setter's value tested as a document it writes whole (#920): a parameter or a constant is left as it is, EF
     /// Core serialized it from memory; a <c>jsonb_set</c> chain over the target column itself writes parts only, which
     /// the part test sees one by one; a chain over anything else, another row's document or a part of one, has that
