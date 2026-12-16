@@ -10,7 +10,7 @@ namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.LegacyTimestamp.IntegrationTes
 /// conversion is made (#1086). Npgsql reads such a column as the process's local clock time there, so memory compares
 /// local times, which the session's conversion matches where the two zones are one. Converted in UTC, a value an hour
 /// apart from its bound in Berlin's winter matched it, and a day added to it across the change to summer time landed an
-/// hour off, without an error.
+/// hour off, without an error. What 10.7.0 refuses in this mode is held refused the same way (<see cref="Refused"/>).
 /// </summary>
 [TestClass]
 public sealed class LegacyTimestampParityTests
@@ -22,8 +22,6 @@ public sealed class LegacyTimestampParityTests
         ("set Add, compared", r => r.Walls.Add(r.Created) == r.Walls),
         ("set Remove", r => r.Walls.Remove(r.Created).Count == r.Walls.Count),
         ("element ==", r => r.Walls.Values.Any(v => v == r.Created)),
-        ("range Contains", r => r.Wall.Contains(r.Created)),
-        ("factory", r => DateTimeRange.CreateFinite(r.Created, r.Created.AddHours(1), true, false) == r.Wall),
         ("lower ==", r => r.Wall.LowerBound() == r.Created),
         ("lower ==, the other way round", r => r.Created == r.Wall.LowerBound()),
         ("upper >", r => r.Wall.UpperBound() > r.Created),
@@ -32,8 +30,19 @@ public sealed class LegacyTimestampParityTests
         ("bound ?? value", r => (r.Open.LowerBound() ?? r.Created) == r.Wall.LowerBound()),
         ("condition of bound and value", r => (r.Id > 3 ? r.Wall.LowerBound()!.Value : r.Created) == r.Created),
         ("a day after the bound == a day after the value", r => r.Wall.LowerBound()!.Value.AddDays(1) == r.Created.AddDays(1)),
-        ("the range a day on Contains the value a day on", r => r.Wall.Shift(TimeSpan.FromDays(1)).Contains(r.Created.AddDays(1))),
         ("control: timestamp column", r => r.Walls.Contains(r.Clock) && r.Wall.LowerBound() == r.Clock)
+    ];
+
+    /// <summary>
+    /// What 10.7.0 refuses here too, and how: a <c>tsrange</c> has no operator or constructor for a <c>timestamptz</c>
+    /// (<c>42883</c>), and <c>Shift</c> by a <see cref="TimeSpan"/> is not translated. Nothing is converted to make them
+    /// run, as nothing was; they are held so that none starts to answer otherwise unnoticed.
+    /// </summary>
+    private static IEnumerable<(string Name, Expression<Func<LegacyRow, bool>> Where, string Refusal)> Refused() =>
+    [
+        ("range Contains", r => r.Wall.Contains(r.Created), "42883"),
+        ("factory", r => DateTimeRange.CreateFinite(r.Created, r.Created.AddHours(1), true, false) == r.Wall, "42883"),
+        ("the range a day on Contains the value a day on", r => r.Wall.Shift(TimeSpan.FromDays(1)).Contains(r.Created.AddDays(1)), "not translated")
     ];
 
     [TestMethod]
@@ -64,6 +73,15 @@ public sealed class LegacyTimestampParityTests
             if (answered != expected) differences.Add($"{name}: memory [{expected}], the query [{answered}]");
         }
 
+        foreach (var (name, where, refusal) in Refused())
+        {
+            string answered;
+            try { answered = "answered [" + string.Join(",", await context.Rows.Where(where).Select(r => r.Id).ToListAsync()) + "]"; }
+            catch (PostgresException error) { answered = error.SqlState; }
+            catch (InvalidOperationException error) when (error.Message.Contains("could not be translated", StringComparison.Ordinal)) { answered = "not translated"; }
+            if (answered != refusal) differences.Add($"{name}: 10.7.0 refuses it ({refusal}), the query {answered}");
+        }
+
         // A value looked up among the bounds of other rows.
         var inBounds = string.Join(",", rows.Where(r => rows.Select(x => x.Wall.LowerBound()!.Value).Contains(r.Created)).Select(r => r.Id));
         var queried  = string.Join(",", await context.Rows.Where(r => context.Rows.Select(x => x.Wall.LowerBound()!.Value).Contains(r.Created)).OrderBy(r => r.Id).Select(r => r.Id).ToListAsync());
@@ -84,7 +102,6 @@ public sealed class LegacyTimestampParityTests
         {
             await context.Rows.ExecuteUpdateAsync(s => s
                 .SetProperty(r => r.Walls, r => r.Walls.Add(r.Created))
-                .SetProperty(r => r.Open, r => DateTimeRange.CreateUnboundedEnd(r.Created, true))
                 .SetProperty(r => r.Moved, r => r.Wall.LowerBound()!.Value));
             var after = await context.Rows.AsNoTracking().OrderBy(r => r.Id).ToListAsync();
             await transaction.RollbackAsync();
@@ -92,9 +109,20 @@ public sealed class LegacyTimestampParityTests
             foreach (var (old, row) in before.Zip(after))
             {
                 if (row.Walls != old.Walls.Add(old.Created)) differences.Add($"row {row.Id}: Walls holds {row.Walls}, memory {old.Walls.Add(old.Created)}");
-                if (row.Open != DateTimeRange.CreateUnboundedEnd(old.Created, true)) differences.Add($"row {row.Id}: Open holds {row.Open}, memory {DateTimeRange.CreateUnboundedEnd(old.Created, true)}");
                 if (row.Moved != old.Wall.LowerBound()) differences.Add($"row {row.Id}: Moved holds {row.Moved:O}, the bound is {old.Wall.LowerBound():O}");
             }
+        }
+
+        // A range built from the column: tsrange has no constructor for a timestamptz, in 10.7.0 as here.
+        await using (var transaction = await context.Database.BeginTransactionAsync())
+        {
+            try
+            {
+                await context.Rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Open, r => DateTimeRange.CreateUnboundedEnd(r.Created, true)));
+                differences.Add("Open = CreateUnboundedEnd(Created) ran, where 10.7.0 refuses it (42883)");
+            }
+            catch (PostgresException error) when (error.SqlState == "42883") { }
+            await transaction.RollbackAsync();
         }
 
         await using (var transaction = await context.Database.BeginTransactionAsync())
