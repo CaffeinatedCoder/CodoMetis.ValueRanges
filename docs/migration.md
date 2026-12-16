@@ -1262,15 +1262,11 @@ document or collection that it copies, as in `SetProperty(x => x.R.Doc, x => x.O
 loaded. Now the statement fails (`PostgresException`, `22P02`) and no row changes. A part of a copied document that another setter of the same statement writes over,
 as `Doc.Items` in `SetProperty(x => x.R.Doc, x => x.Other.Outer.Inner).SetProperty(x => x.R.Doc.Items,
 x => x.Other.Doc.Items)`, never reaches the row and isn't tested. The same holds for a part written into a
-document that is `NULL`, or below a key that the document doesn't hold as an object, such as a renamed
-property in a row EF Core 10.0.0 wrote: PostgreSQL leaves the row as it was, and the statement runs as
-it did in 10.7.0.
+document that is `NULL`, or below a key that the document doesn't hold as an object, such as a JSON
+`null`: PostgreSQL leaves the row as it was, and the statement runs as it did in 10.7.0.
 
-A complex property or collection that you renamed with `HasJsonPropertyName` is tested under the name
-EF Core reads it under. EF Core 10.0.0 writes it under its JSON name, but reads it, and copies it, under
-its CLR name. So on 10.0.0 a `NaN` under the CLR name fails the copy, and one under the JSON name, which
-10.0.0 never reads, is copied as it was in 10.7.0, and the row loads. From EF Core 10.0.1 on, the JSON
-name is read and tested.
+A complex property or collection that you renamed with `HasJsonPropertyName` is tested under its JSON
+name, the one EF Core reads it under. A `NaN` under another name is copied, and the row loads.
 
 Inside a JSON document another tool can store more than a `NaN` or an infinity. A copy of a document, a
 part of one or one property inside it also fails when a float range, range set or set there holds
@@ -1373,12 +1369,36 @@ value.
 
 `SetProperty(c => c.Terms.Period, c => null!)` is refused as well for a property that isn't nullable. On
 Npgsql's provider 10.0.3 and later, 10.7.0 wrote JSON `null` on every row, and none of them loaded again.
-Up to 10.0.2 it is as it was: refused for a value set, and for a range the whole document becomes `NULL`,
-which a required column refuses (`23502`). From 10.0.3 on a nullable property still takes the `null`.
+A nullable property still takes the `null`.
 
 Rows an earlier release wrote this way hold JSON `null` in the property.
 [Changed answers in 10.7.0](#changed-answers-in-1070) shows how to find and repair them. For a value
 set, the empty value is `'"{}"'`, as for a multirange.
+
+### Look for JSON documents `ExecuteUpdate` cleared
+
+This applies only if you set one property of a nullable JSON column (`ToJson()`) to `null` with
+`ExecuteUpdate`, and your project ran on Npgsql's EF Core provider 10.0.0 to 10.0.2. A project that
+referenced only `CodoMetis.ValueRanges.EFCore.PostgreSQL` 10.7.0 got provider 10.0.0.
+
+```csharp
+db.Contracts.ExecuteUpdate(s => s.SetProperty(c => c.Terms!.Notes, c => null));
+```
+
+Up to 10.0.2 the provider stored SQL `NULL` as the whole document, with one row updated and no error. It
+did so for a property of any type, not only for a range. 10.8.0 requires provider 10.0.3, which sets the
+one property:
+
+| The value set in `Terms`, a nullable JSON column | 10.7.0 with provider 10.0.0 | 10.8.0 |
+|---|---|---|
+| `c => null`, on a range, an `int?` or a `string` | `Terms` is `NULL` | `Terms` is kept, the property is `null` |
+| a nullable column that is `NULL`, on a range or an `int?` | `Terms` is `NULL` | `Terms` is kept, the property is `null` |
+| `c => c.Id > 0 ? null : c.Period`, on a range | `Terms` is `NULL` | `Terms` is kept, the property is `null` |
+| `c => null`, on a value set | throws `InvalidOperationException` | `Terms` is kept, the property is `null` |
+
+To find rows that lost their document, look for `"Terms" IS NULL` where your app always writes one. The
+document can't be rebuilt from the row, so restore it from a backup. If your project names the provider
+or EF Core itself, [raise the version](#move-to-npgsqls-provider-1003-or-later).
 
 ### Check `ExecuteDelete` over a joined query
 
@@ -1447,11 +1467,11 @@ copied a range past the last day that another tool stored there, and the row no 
 statement fails (`PostgresException`, `22P02`). A part of a copied document that another setter of the
 same statement writes over never reaches the row and isn't tested. The same holds for a part written
 into a document that is `NULL`, or below a key that the document doesn't hold as an object, such as a
-renamed property in a row EF Core 10.0.0 wrote: PostgreSQL leaves the row as it was, and the statement
+JSON `null`: PostgreSQL leaves the row as it was, and the statement
 runs as it did in 10.7.0. A document this library wrote, such as one ending on
 `9999-12-31]`, at `infinity]` or holding a year before 1, is copied as it is. A range inside a complex
-property renamed with `HasJsonPropertyName` is tested under the name EF Core reads it under, the CLR
-name on EF Core 10.0.0 ([Check float values a query computes](#check-float-values-a-query-computes)).
+property renamed with `HasJsonPropertyName` is tested under its JSON name
+([Check float values a query computes](#check-float-values-a-query-computes)).
 
 A type of your own that a value converter writes into a date range or range set column is checked the
 same way, whether the converter writes a `DateRange`, a range set, or Npgsql's `NpgsqlRange<DateOnly>`
@@ -1841,28 +1861,34 @@ The SQL of two more queries changes a little. `Average` over an `int` or `long` 
 
 ## Changes in 10.8.0
 
-### Move to EF Core 10.0.2 or later
+### Move to Npgsql's provider 10.0.3 or later
 
-This applies only if your project pins `Microsoft.EntityFrameworkCore` or
-`Microsoft.EntityFrameworkCore.Relational` to 10.0.0 or 10.0.1, directly or through central package
-management. 10.8.0 of `CodoMetis.ValueRanges.EFCore.PostgreSQL` depends on
-`Microsoft.EntityFrameworkCore.Relational` 10.0.2 or later. On EF Core 10.0.0 and 10.0.1, a
-`DefaultIfEmpty` over a bound would give `0` where memory gives `null`
-([dotnet/efcore#37178](https://github.com/dotnet/efcore/issues/37178), fixed in 10.0.2). Npgsql's EF Core
-provider stays at 10.0.0 or later.
+This applies only if your project pins `Npgsql.EntityFrameworkCore.PostgreSQL` below 10.0.3, or an EF
+Core package below 10.0.4, directly or through central package management. 10.8.0 of
+`CodoMetis.ValueRanges.EFCore.PostgreSQL` requires provider 10.0.3, and that provider requires
+`Microsoft.EntityFrameworkCore` and `Microsoft.EntityFrameworkCore.Relational` 10.0.4. There are two
+reasons:
+
+- Up to 10.0.2 the provider clears the whole JSON document when `ExecuteUpdate` sets one property of it
+  to `null` ([Look for JSON documents `ExecuteUpdate` cleared](#look-for-json-documents-executeupdate-cleared)).
+- On EF Core 10.0.0 and 10.0.1, a `DefaultIfEmpty` over a bound would give `0` where memory gives `null`
+  ([dotnet/efcore#37178](https://github.com/dotnet/efcore/issues/37178)).
 
 Restored against the packed 10.8.0 packages, with the project on `net10.0`:
 
 | The project references | Restore |
 |---|---|
-| no EF Core package | works, EF Core 10.0.2 |
-| `Microsoft.EntityFrameworkCore` 10.0.0 | fails with `NU1605`, a downgrade of `Microsoft.EntityFrameworkCore` from 10.0.2 to 10.0.0 |
-| `Microsoft.EntityFrameworkCore` 10.0.1 | fails with `NU1605`, from 10.0.2 to 10.0.1 |
-| `Microsoft.EntityFrameworkCore.Relational` 10.0.0 | fails with `NU1605`, a downgrade of `Microsoft.EntityFrameworkCore.Relational` from 10.0.2 to 10.0.0 |
-| `Microsoft.EntityFrameworkCore` 10.0.14 | works; `Microsoft.EntityFrameworkCore.Relational` stays at 10.0.2 unless you reference it too |
-| `Microsoft.EntityFrameworkCore` 10.0.0 in `Directory.Packages.props` | fails with `NU1605`, as the direct reference does |
+| neither the provider nor EF Core | works, provider 10.0.3 and EF Core 10.0.4 |
+| `Npgsql.EntityFrameworkCore.PostgreSQL` 10.0.0 or 10.0.2 | fails with `NU1605`, a downgrade of `Npgsql.EntityFrameworkCore.PostgreSQL` from 10.0.3 |
+| `Microsoft.EntityFrameworkCore` 10.0.2 | fails with `NU1605`, a downgrade of `Microsoft.EntityFrameworkCore` from 10.0.4 to 10.0.2 |
+| `Microsoft.EntityFrameworkCore.Relational` 10.0.2 | fails with `NU1605`, a downgrade of `Microsoft.EntityFrameworkCore.Relational` from 10.0.4 to 10.0.2 |
+| `Microsoft.EntityFrameworkCore` 10.0.4 | works, provider 10.0.3 |
+| the provider 10.0.3 and `Microsoft.EntityFrameworkCore` 10.0.14 | works; `Microsoft.EntityFrameworkCore.Relational` stays at 10.0.4 unless you reference it too |
+| the provider 10.0.0 or `Microsoft.EntityFrameworkCore` 10.0.2, with the version in `Directory.Packages.props` | fails with `NU1605`, as the direct reference does |
+| nothing, with the provider 10.0.0 in `Directory.Packages.props` | works, provider 10.0.3; with `CentralPackageTransitivePinningEnabled` it fails with `NU1109` |
 
-To move, raise the pin to any later 10.0 patch, and the other EF Core packages you reference with it
-(`Microsoft.EntityFrameworkCore.Design`, `Microsoft.EntityFrameworkCore.Relational`, the SQL Server or
-SQLite provider if you have one). Nothing in your code changes. The satellite package
-`CodoMetis.ValueRanges.EFCore.PostgreSQL.NodaTime` takes the requirement through the package above.
+To move, raise the provider's pin to 10.0.3 or a later 10.0 patch, and the EF Core packages you
+reference to 10.0.4 or later, all to the same version (`Microsoft.EntityFrameworkCore.Design`,
+`Microsoft.EntityFrameworkCore.Relational`, the SQL Server or SQLite provider if you have one). Nothing
+in your code changes. `CodoMetis.ValueRanges.EFCore.PostgreSQL.NodaTime` requires
+`Npgsql.EntityFrameworkCore.PostgreSQL.NodaTime` 10.0.3 the same way.

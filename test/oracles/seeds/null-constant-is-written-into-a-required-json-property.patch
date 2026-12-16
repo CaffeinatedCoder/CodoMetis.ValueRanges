@@ -1,0 +1,17 @@
+Seed: r => null, which Npgsql's provider writes as 'null'::jsonb with no to_jsonb around it, is not refused for a required range, range set or value set inside a JSON column, so the document holds JSON null there and the row no longer loads (#892)
+Oracles: JsonConvertedPropertyTests
+Fails: TBD
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+index fe2686f4..57a6eba2 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+@@ -543,7 +543,7 @@ internal static class ValueSetSqlGuard
+                     var target   = property is not null && JsonDocumentCopy.WrittenAs(property) is not null;
+ 
+                     // r => null, which Npgsql writes as 'null'::jsonb with no to_jsonb around it.
+-                    if (target && Unwrap(serialized) is SqlConstantExpression { Value: "null" } && !property!.IsNullable)
++                    if (target && Unwrap(serialized) is SqlConstantExpression { Value: null } && !property!.IsNullable)
+                         throw Refusal.NullIntoRequired(column.Name, named is null ? path : string.Join('.', named));
+ 
+                     // A property of a document is copied as it is stored, r."Doc" -> 'MaybeSeats', with no to_jsonb: the

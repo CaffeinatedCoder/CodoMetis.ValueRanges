@@ -38,7 +38,7 @@ VALUERANGES_POSTGRES_IMAGE=postgres:18-alpine dotnet test test/CodoMetis.ValueRa
 
 A server older than 16 fails every test that needs it, with the server's version in the message.
 
-The EF packages are built against their floor (Npgsql EF 10.0.0 and EF Core 10.0.2), but a consumer's
+The EF packages are built against their floor (Npgsql EF 10.0.3, which brings EF Core 10.0.4), but a consumer's
 application resolves the newest patch. CI therefore runs the four EF test projects twice: on the floor,
 and with the test hosts floated to the newest published EF Core and Npgsql EF 10 patch while `src/`
 stays on the floor (`test/Directory.Build.targets`). Both are required. To run the float locally, pass
@@ -49,7 +49,8 @@ dotnet test test/CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests -p:EfFloat=10.0.1
 ```
 
 A floor-only CI missed #302 that way: an empty captured list failed on the server on every EF Core
-patch from 10.0.2 on.
+patch from 10.0.2 on, while the floor was 10.0.0. The two runs may share a version of Npgsql EF, as they
+do at 10.0.3; EF Core still differs.
 
 The packages target `net10.0`, and a `net11.0` application runs them on the .NET 11 runtime. CI
 therefore runs the unit and convention suites a second time on .NET 11, with every test host rolled

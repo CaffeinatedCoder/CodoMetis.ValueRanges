@@ -1,6 +1,6 @@
 Seed: the JSON path a whole document copy is tested by is a plain string literal whose keys quote " and \ with backslashes, so with standard_conforming_strings off every whole copy of a document whose model holds a property renamed to such a name fails with 42601, the finite marker included, where the setting on runs it (#1002)
 Oracles: FiniteFloatOperandParityTests
-Fails: ExecuteUpdate_ThatCopiesAPartBelowAQuotedParent_IsRefusedExactlyWhereTheWriteReachesTheRow: standard_conforming_strings off; Doc = other.Doc: the marker failed (42601: invalid hexadecimal character sequence of jsonpath input), at the floor through the renamed range n"x and from EF Core 10.0.1 on through every quoted parent
+Fails: ExecuteUpdate_ThatCopiesAPartBelowAQuotedParent_IsRefusedExactlyWhereTheWriteReachesTheRow: standard_conforming_strings off; Doc = other.Doc: the marker failed (42601: invalid hexadecimal character sequence of jsonpath input), under every quoted parent
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs

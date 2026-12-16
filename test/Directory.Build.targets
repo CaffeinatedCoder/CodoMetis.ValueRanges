@@ -2,19 +2,19 @@
     <!--
         Floats the EF test projects to a newer EF Core and Npgsql EF patch than the floor, for one run:
 
-            dotnet test <project> -p:EfFloat=10.0.13 -p:NpgsqlEfFloat=10.0.3
+            dotnet test <project> -p:EfFloat=10.0.14 -p:NpgsqlEfFloat=10.0.3
 
         A consumer of the EF packages resolves the newest patch, while src/ compiles against the floor
-        it ships (Npgsql EF 10.0.0 and EF Core 10.0.2). Direct references in a test project
+        it ships (Npgsql EF 10.0.3, which brings EF Core 10.0.4). Direct references in a test project
         win over the ones it reaches through src/, so the test host loads the newer assemblies while
         the plugin stays built against the floor: exactly a consumer's situation. #302 came in through
         that gap — every floor run was green, and an empty captured list failed on the server on every
-        EF Core patch from 10.0.2 on. CI's newest-patch legs pass both properties (dotnet.yml, #297).
+        EF Core patch from 10.0.2 on, while the floor was 10.0.0. CI's newest-patch legs pass both properties (dotnet.yml, #297).
 
         Without EfFloat nothing changes, and the floor stays what every other run tests. NpgsqlEfFloat
-        is set alongside it because Npgsql EF 10.0.1 and later require EF Core 10.0.4 or newer, so
-        floating EF Core alone would not move the provider, and floating the provider alone would
-        move EF Core to whatever it resolves rather than to a version the run names. Design is a
+        is set alongside it, though the newest patch may be the floor's own version (10.0.3): floating EF
+        Core alone would not move the provider once a newer one is out, and floating the provider alone
+        would leave EF Core at whatever it resolves rather than at a version the run names. Design is a
         direct reference of two of these projects and must match EF Core, so it is updated, not added.
 
         The condition matches the project name rather than listing projects, so a new EF test project
