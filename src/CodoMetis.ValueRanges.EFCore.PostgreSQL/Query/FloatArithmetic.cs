@@ -143,6 +143,8 @@ internal static class FloatArithmetic
                 Kind.Real    => real,
                 // Without the property's precision, which rounds when the value is stored and not before.
                 Kind.Numeric => Cast(Cast(real, typeof(double), _double), value.Type, mapping!.WithPrecisionAndScale(null, null).WithStoreTypeAndSize("numeric", size: null)),
+                // Without the property's length: a cast to varchar(4) cuts the text short, where the assignment refuses it (#1051).
+                Kind.Text    => Cast(real, value.Type, mapping!.WithStoreTypeAndSize(mapping.StoreTypeNameBase, size: null)),
                 _            => Cast(real, value.Type, mapping!)
             };
         }
