@@ -266,6 +266,30 @@ public sealed class ChangelogFragmentTests
         Assert.AreEqual("## [9.9.0]\n\nOne thing changed.\n\n### Changed answers\n\n- EF Core: shared.\n", Join("root"));
     }
 
+    /// <summary>
+    /// <c>main</c> pins no link when it dates a version (#878, #899): its own sections link
+    /// <c>blob/main/</c>, the guide that describes them, and the generated introduction does too. A
+    /// 10.x section from <see cref="ChangelogFragments.FirstPinnedVersion"/> on arrives from the carry
+    /// with its tag links, which <c>ChangelogConventionTests</c> holds.
+    /// </summary>
+    [TestMethod]
+    public void Release_LeavesMainsLinksToMain()
+    {
+        var main = ChangelogFragments.LineBlob;
+        ChangelogFragment[] fragments =
+            [Fragment("7.md", $"---\nsection: Changed answers\npackages: core\n---\n- Ranges: x ([Migration]({main}docs/migration.md#a), [Guide]({main}docs/ranges.md#b)).\n")];
+        const string opened = "## [11.1.0]\n\n## [11.0.0] — 2026-01-01\n";
+
+        string Join(string? date) =>
+            ChangelogFragments.Text(ChangelogFragments.Assemble("CHANGELOG.md", opened, "11.1.0", "root", fragments, date, []));
+
+        var body = $"Some calls answer differently: [Changed answers in 11.1.0]({main}docs/migration.md#changed-answers-in-1110).\n\n"
+                 + $"### Changed answers\n\n- Ranges: x ([Migration]({main}docs/migration.md#a), [Guide]({main}docs/ranges.md#b)).\n\n## [11.0.0] — 2026-01-01\n";
+
+        Assert.AreEqual("## [11.1.0]\n\n" + body, Join(null));
+        Assert.AreEqual("## [11.1.0] — 2026-02-02\n\n" + body, Join("2026-02-02"));
+    }
+
     [TestMethod]
     [DataRow("12.md", "section: Fixed\npackages: core\n---\n- Ranges: x.\n", "opens with a '---' line")]
     [DataRow("fix.md", "---\nsection: Fixed\npackages: core\n---\n- Ranges: x.\n", "named after the issue")]

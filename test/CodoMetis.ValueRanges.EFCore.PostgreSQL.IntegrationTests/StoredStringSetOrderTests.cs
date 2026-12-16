@@ -77,6 +77,32 @@ public sealed class StoredStringSetOrderTests
     }
 
     [TestMethod]
+    public async Task AStringSetInAJsonCollection_InTheOldOrder_IsRewrittenByTheGuidesCollectionStatement_AndNotByTheDocumentStatement()
+    {
+        var connectionString = await Seeded();
+        await using var db = new OrderContext(connectionString);
+        var others = await Scalar(connectionString, "SELECT string_agg(doc::text, ';' ORDER BY \"Id\") FROM collection_bookings WHERE \"Id\" <> 1");
+
+        Assert.AreEqual(OldOrderLiteral, await Scalar(connectionString, "SELECT doc -> 0 ->> 'Tags' FROM collection_bookings WHERE \"Id\" = 1"), "The element as 10.x stored it.");
+        Assert.AreEqual(TheSet, (await db.CollectionBookings.AsNoTracking().SingleAsync(b => b.Id == 1)).Items[0].Tags, "Loading sorts the set.");
+
+        // The path of the document statement finds nothing in an array, as the guide says.
+        Assert.AreEqual(0, await db.Database.ExecuteSqlRawAsync(Escaped(GuideStatements()[1].Replace("bookings", "collection_bookings"))), "The document statement over a collection.");
+        Assert.AreEqual(OldOrderLiteral, await Scalar(connectionString, "SELECT doc -> 0 ->> 'Tags' FROM collection_bookings WHERE \"Id\" = 1"), "Still in the old order.");
+
+        var statement = Escaped(GuideStatements()[2].Replace("bookings", "collection_bookings"));
+        Assert.AreEqual(1, await db.Database.ExecuteSqlRawAsync(statement), "The statement touches only the document with an element in the old order.");
+        Assert.AreEqual(TheSet.ToString(), await Scalar(connectionString, "SELECT doc -> 0 ->> 'Tags' FROM collection_bookings WHERE \"Id\" = 1"), "The element, rewritten.");
+        Assert.AreEqual(0, await db.Database.ExecuteSqlRawAsync(statement), "A second run finds nothing.");
+        Assert.AreEqual(others, await Scalar(connectionString, "SELECT string_agg(doc::text, ';' ORDER BY \"Id\") FROM collection_bookings WHERE \"Id\" <> 1"), "Another document changed.");
+
+        var rows = await db.CollectionBookings.AsNoTracking().OrderBy(b => b.Id).ToListAsync();
+        CollectionAssert.AreEqual(new[] { TheSet, TheSet, StringSet.Empty }, rows[0].Items.Select(i => i.Tags).ToArray(), "Row 1 keeps its elements, in order.");
+        CollectionAssert.AreEqual(new[] { Awkward, TheSet }, rows[1].Items.Select(i => i.Tags).ToArray(), "Row 2.");
+        Assert.IsEmpty(rows[2].Items, "Row 3, an empty collection.");
+    }
+
+    [TestMethod]
     public async Task SavingTheEntity_RewritesTheSet_OnlyWhereTheGuideSaysSo()
     {
         var connectionString = await Seeded();
@@ -139,7 +165,16 @@ public sealed class StoredStringSetOrderTests
             db.OwnedBookings.Add(new OwnedBooking { Id = index + 1, Doc = new OwnedDocument { Tags = sets[index] } });
         }
 
+        db.CollectionBookings.Add(new CollectionBooking { Id = 1, Items = [new Element { Tags = TheSet }, new Element { Tags = TheSet }, new Element { Tags = StringSet.Empty }] });
+        db.CollectionBookings.Add(new CollectionBooking { Id = 2, Items = [new Element { Tags = Awkward }, new Element { Tags = TheSet }] });
+        db.CollectionBookings.Add(new CollectionBooking { Id = 3, Items = [] });
+
         await db.SaveChangesAsync();
+
+        // Element 0 of collection row 1 as 10.x wrote it.
+        await db.Database.ExecuteSqlRawAsync(
+            "UPDATE collection_bookings SET doc = jsonb_set(doc, '{{0,Tags}}', to_jsonb(@p0::text)) WHERE \"Id\" = 1",
+            OldOrderLiteral);
 
         // Row 1 as 10.x wrote it.
         await db.Database.ExecuteSqlRawAsync(
@@ -154,7 +189,7 @@ public sealed class StoredStringSetOrderTests
         return connectionString;
     }
 
-    /// <summary>The <c>sql</c> blocks of the guide's section, in order: the column's statement, then the document's.</summary>
+    /// <summary>The <c>sql</c> blocks of the guide's section, in order: the column's statement, the document's, then the collection's.</summary>
     private static List<string> GuideStatements()
     {
         var guide = File.ReadAllText(Path.Combine(RepositoryRoot().FullName, "docs", "migration.md"));
@@ -170,7 +205,7 @@ public sealed class StoredStringSetOrderTests
             statements.Add(body[from..body.IndexOf("```", from, StringComparison.Ordinal)]);
         }
 
-        Assert.HasCount(2, statements, "The section should give one statement for a text[] column and one for a JSON column.");
+        Assert.HasCount(3, statements, "The section should give one statement for a text[] column, one for a JSON document and one for a JSON collection.");
         return statements;
     }
 
@@ -224,6 +259,17 @@ public sealed class StoredStringSetOrderTests
         public StringSet Tags { get; set; } = StringSet.Empty;
     }
 
+    private sealed class CollectionBooking
+    {
+        public int Id { get; set; }
+        public List<Element> Items { get; set; } = [];
+    }
+
+    private sealed class Element
+    {
+        public StringSet Tags { get; set; } = StringSet.Empty;
+    }
+
     private sealed class OwnedBooking
     {
         public int Id { get; set; }
@@ -242,6 +288,8 @@ public sealed class StoredStringSetOrderTests
 
         public DbSet<OwnedBooking> OwnedBookings => Set<OwnedBooking>();
 
+        public DbSet<CollectionBooking> CollectionBookings => Set<CollectionBooking>();
+
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
             => CompositionDatabase.Configure(optionsBuilder, connectionString);
 
@@ -258,6 +306,13 @@ public sealed class StoredStringSetOrderTests
                     doc.ToJson("doc");
                     doc.ComplexProperty(d => d.Inner);
                 });
+            });
+
+            modelBuilder.Entity<CollectionBooking>(booking =>
+            {
+                booking.ToTable("collection_bookings");
+                booking.Property(b => b.Id).ValueGeneratedNever();
+                booking.ComplexCollection(b => b.Items, items => items.ToJson("doc"));
             });
 
             modelBuilder.Entity<OwnedBooking>(booking =>
