@@ -1,0 +1,18 @@
+Seed: a part keeps the mapping Npgsql gave AT TIME ZONE by store type, which the NodaTime plugin answers with an Instant's
+Oracles: DatePartReleaseParityTests
+Fails: DateTime.SpecifyKind((r.MissT ?? r.Call.UpperBound())!.Value, Utc).ToLocalTime() in a final Select throws "No coercion operator is defined between types NodaTime.Instant and Nullable<DateTime>"
+History: review of PR #1102, finding 4
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+index d5048abe..0f79e857 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+@@ -163,7 +163,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
+         // Npgsql finds the mapping of AT TIME ZONE by its store type alone, which the NodaTime plugin answers with its own: the
+         // DateTime of SpecifyKind(x, Utc) carries an Instant's, which cannot read it. The mapping is the part's type's in that
+         // store type (review of PR #1102).
+-        if (mapping.ClrType != StoredInfinityPart.Underlying(returnType) && finite.Type == returnType
++        if (mapping.ClrType == typeof(void) && finite.Type == returnType
+          && typeMappingSource.FindMapping(StoredInfinityPart.Underlying(returnType), mapping.StoreType) is { } own)
+             mapping = own;
+ 

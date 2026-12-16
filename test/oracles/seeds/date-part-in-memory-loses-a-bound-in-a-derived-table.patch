@@ -4,15 +4,15 @@ Fails: Date.ToUniversalTime(), Date.ToLocalTime(), ConvertTimeToUtc(Date) and To
 History: #1081, the second review of PR #1070
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
-index 1766f0db..8e3acfd2 100644
+index 7552128b..796b065b 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
-@@ -230,7 +230,7 @@ internal static class DatePartInMemory
+@@ -278,7 +278,7 @@ internal static class DatePartInMemory
+                     return Row(source);
  
                  if (method.Name is nameof(Queryable.Select) && call.Arguments.Count == 2 && Unquote(call.Arguments[1]) is { Parameters.Count: 1 } selector)
-                 {
--                    try { return [.. Elements(call.Arguments[0]).Select(element => new Substitute(selector.Parameters[0], element).Visit(selector.Body)!)]; }
-+                    try { return Row(call); }
-                     // A projection over elements it cannot follow is a row of its own.
-                     catch (ArgumentException) { return Row(call); }
-                 }
+-                    return Each(Elements(call.Arguments[0]), element => new Substitute(selector.Parameters[0], element).Visit(selector.Body)!, call);
++                    return Row(call);
+ 
+                 if (method.Name is nameof(Queryable.Concat) or nameof(Queryable.Union) or nameof(Queryable.Intersect) or nameof(Queryable.Except) && call.Arguments.Count == 2)
+                     return [.. Elements(call.Arguments[0]).Concat(Elements(call.Arguments[1])).Take(MostAlternatives)];

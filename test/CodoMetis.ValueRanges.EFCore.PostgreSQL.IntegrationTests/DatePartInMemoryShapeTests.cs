@@ -45,6 +45,16 @@ public sealed class DatePartInMemoryShapeTests
         CollectionAssert.AreEquivalent(rows.Select(r => (r.PLD!.Value - Period.FromDays(1)).At(nine)).ToList(), dates);
     });
 
+    /// <summary>A query that reads no bound is left as it is: a plain column's text is Npgsql's SQL, as without this package.</summary>
+    [TestMethod]
+    public void AQueryThatReadsNoBound_KeepsNpgsqlsSql() => InProcessZone(db =>
+    {
+        var sql = db.Rows.Where(r => r.Kind == 0).Concat(db.Rows.Where(r => r.Kind == 1)).Select(r => r.PT!.Value.ToString()).ToQueryString();
+        StringAssert.Contains(sql, "::text", "the text of a plain column is no longer Npgsql's SQL:\n" + sql);
+        var zone = db.Rows.Select(r => r.PT!.Value.Date.ToUniversalTime()).ToQueryString();
+        StringAssert.Contains(zone, "timestamp with time zone", "the change of zone of a plain column is no longer Npgsql's SQL:\n" + zone);
+    });
+
     /// <summary>The key of a GroupBy on a bound is the bound: its parts kept in memory are kept in memory there too.</summary>
     [TestMethod]
     public void AGroupByKey_OnABound_AnswersAsMemory() => InProcessZone(db =>

@@ -1,0 +1,18 @@
+Seed: the key of a GroupBy is not followed to the bound it groups by, so its parts run in SQL
+Oracles: DatePartInMemoryShapeTests, DatePartReleaseParityTests
+Fails: GroupBy(r => r.Call.UpperBound()).Select(g => g.Key!.Value.ToString()) gives PostgreSQL text, Date.ToLocalTime() of the key the session zone, Date - LocalDate a Period of 292,251 years, Date + LocalTime throws
+History: review of PR #1102, finding 5
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+index 7552128b..16e77cf5 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+@@ -284,7 +284,7 @@ internal static class DatePartInMemory
+                     return [.. Elements(call.Arguments[0]).Concat(Elements(call.Arguments[1])).Take(MostAlternatives)];
+ 
+                 // A group's key is its key selector's value of the rows it groups.
+-                if (method.Name is nameof(Queryable.GroupBy) && call.Arguments.Count is 2 or 3
++                if (method.Name is nameof(Queryable.GroupJoin) && call.Arguments.Count is 2 or 3
+                  && Unquote(call.Arguments[1]) is { Parameters.Count: 1 } key && ElementType(call.Type) is { IsGenericType: true } grouping
+                  && grouping.GetGenericTypeDefinition() == typeof(IGrouping<,>))
+                 {
