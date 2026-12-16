@@ -10,7 +10,7 @@ diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.
              }
  
 -            if (value is null || written is null) continue;
-+            if (value is null || written is not null) continue;
++            if (value is null || written is null || !wrote) continue;
              wrote = true;
              if (Reads(written) is not { } same) unchanged = unchanged && Same(written, value, mapping.StoreType);
              else if (same) read = true;
