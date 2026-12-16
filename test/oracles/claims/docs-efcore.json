@@ -1476,6 +1476,94 @@
     ]
   },
   {
+    "id": "E99-date-parts-at-a-stored-infinity",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "So the plugin answers a part such as `Year`, `Month`, `DayOfWeek` or `TimeOfDay`, and a step such as `AddDays`, when it is read from `LowerBound()`, `UpperBound()` or `Clamp` of a range or from a bound of a range set: `r.Stay.UpperBound()!.Value.Month` of a range ending on `DateOnly.MaxValue` is 12.",
+    "claim": "Every property and translated step (with a constant or a parameter argument) of DateOnly, DateTime, DateTimeOffset, LocalDate, LocalDateTime and Instant, read from LowerBound(), UpperBound() and Clamp of the range and the bounds of its range set, answers in a filter and in a final Select as memory does over the loaded row, at the first value, the last value and away from both, with Npgsql's infinity conversions on and off, except the cells registered as candidates of #989.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.LowerBound",
+      "RangeExtensions.UpperBound",
+      "RangeExtensions.Clamp",
+      "RangeSet.LowerBound",
+      "RangeSet.UpperBound"
+    ],
+    "heldBy": [
+      "DatePartExtremeParityTests",
+      "DatePartExtremeInfinityDisabledTests"
+    ]
+  },
+  {
+    "id": "E99-date-parts-cost",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "Over 200,000 date ranges on PostgreSQL 16, `UpperBound()!.Value.Month == 12` took 24 ms where 10.7.0 took 15 ms, and a comparison with `UpperBound()!.Value.AddDays(7)` 35 ms where it took 12 ms.",
+    "claim": "Measured once with EXPLAIN ANALYZE (median of seven runs, sequential scan, no parallel workers) for #1054; a measurement, not held by a test.",
+    "oracle": "claim",
+    "surfaces": [
+      "RangeExtensions.UpperBound"
+    ],
+    "heldBy": []
+  },
+  {
+    "id": "E99-date-parts-past-the-extreme",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "In the database it is `DateOnly.MaxValue`, and a later step goes on from there.",
+    "claim": "Every step past the domain of DateOnly, DateTime and DateTimeOffset read from a bound, alone, before a part or in a chain that passes the extreme and comes back, from the extreme or from an ordinary value, answers as memory does with each such step saturated at the extreme, with the conversions on and off.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.UpperBound"
+    ],
+    "heldBy": [
+      "DatePartExtremeParityTests",
+      "DatePartExtremeInfinityDisabledTests"
+    ]
+  },
+  {
+    "id": "E99-date-parts-plain-column-is-npgsqls",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "A plain date column is Npgsql's, and still reads nothing from an infinity.",
+    "claim": "Every part the grids ask of a plain date or timestamp column has the SQL it has with Npgsql alone, and through every carrier beside a bound the SQL it has without the bound, text for text.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.UpperBound"
+    ],
+    "heldBy": [
+      "DatePartExtremeParityTests"
+    ]
+  },
+  {
+    "id": "E99-date-parts-through-a-carrier",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "You can project the bound first, combine it with a column in `??` or `?:`, or read it from a subquery, a `Distinct()` or a `Concat`, and the answer is the same.",
+    "claim": "The same parts answer as memory does when the value reaches them through any carrier of DatePartCarrierGrid (projection, named type, ?? and ?: with the bound on either side, First() and Max() of a subquery, a grouping's key and aggregate, Distinct, Take, Concat, Union, Intersect, a lateral join, a derived table over another), in a filter, a final Select, a setter, and over rows that share a bound, where every row is compared, except the cells registered as candidates of #989.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.LowerBound",
+      "RangeExtensions.UpperBound",
+      "RangeExtensions.Clamp",
+      "RangeSet.LowerBound",
+      "RangeSet.UpperBound"
+    ],
+    "heldBy": [
+      "DatePartExtremeParityTests",
+      "DatePartExtremeInfinityDisabledTests"
+    ]
+  },
+  {
+    "id": "E99-date-parts-within-date-parts",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "Nest more than about three of them and the query runs as in 10.7.0: right, except for a bound at the first or last value.",
+    "claim": "One to three steps d.AddDays(1 - d.Day) within one another over a bound are answered by a CASE over the extremes, four to six have the SQL without one, below 250,000 characters each, and the last day of a calendar page runs and answers as memory does.",
+    "oracle": "claim",
+    "surfaces": [
+      "RangeExtensions.LowerBound"
+    ],
+    "heldBy": [
+      "TemporalOriginTests",
+      "DatePartExtremeParityTests"
+    ]
+  },
+  {
     "id": "E99-execute-delete-over-foreign-nan-deletes-what-the-query-selects",
     "source": "docs/efcore.md#keep-nan-and-infinity-out-of-a-float-column",
     "quote": "`ExecuteDelete` deletes the rows that the same query selects.",

@@ -1,0 +1,18 @@
+Seed: a bound a part is read from keeps the library's element mapping and nullable type, which Npgsql's part translators do not recognize
+Oracles: DatePartExtremeParityTests, DatePartExtremeInfinityDisabledTests
+Fails: every part of a DateTimeRange or DateTimeOffsetRange bound throws UnreachableException at every value
+History: #1054 (#949), loud until 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+index 954be94d..8631a09c 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+@@ -132,7 +132,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
+ 
+         if (instance.TypeMapping is null) instance = sqlExpressionFactory.ApplyTypeMapping(instance, typeMappingSource.FindMapping(extremes.ClrType, extremes.StoreType));
+ 
+-        var read = _part.ForTheProvider(instance);
++        var read = instance;
+         return new StoredInfinityPart.Reading(
+             instance, read, read,
+             extremes.Infinity ? _part.StandIn(instance, isMax: true) : null, extremes.Infinity ? _part.StandIn(instance, isMax: false) : null,

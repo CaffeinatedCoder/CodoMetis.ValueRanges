@@ -3,15 +3,15 @@ Oracles: StatementGuardParityTests
 Fails: every ExecuteDelete over a joined subquery whose step builds a placeholder or refuses (42883, or rows deleted where the SELECT refuses), and every ExecuteDelete over a stored NaN in a float column (22P02)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs
-index 45e66913..95c25bee 100644
+index bec43b22..00ef28e5 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs
-@@ -98,7 +98,7 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
-                             FiniteFloatSql.Setters(
+@@ -103,7 +103,7 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
                                  LastDateUpdateRefusal.Check(
                                      FiniteFloatSql.Columns(
--                                        FinalGroupingKey.Expand(DeleteStatement.Open(inner.Process(queryExpression, parametersDecorator))),
-+                                        FinalGroupingKey.Expand(inner.Process(queryExpression, parametersDecorator)),
+                                         TemporalOrigin.Resolve(
+-                                            FinalGroupingKey.Expand(DeleteStatement.Open(inner.Process(queryExpression, parametersDecorator))),
++                                            FinalGroupingKey.Expand(inner.Process(queryExpression, parametersDecorator)),
+                                             Dependencies.SqlExpressionFactory,
+                                             Dependencies.TypeMappingSource),
                                          Dependencies.SqlExpressionFactory,
-                                         Dependencies.TypeMappingSource),
-                                     parametersDecorator),

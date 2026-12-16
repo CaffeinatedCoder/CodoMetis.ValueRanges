@@ -598,5 +598,29 @@
     "needs": [
       "docker"
     ]
+  },
+  {
+    "class": "DatePartExtremeParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "memory over the loaded row, for every property and translated arithmetic of every temporal element type the library stores at an infinity (DateOnly, DateTime, DateTimeOffset, LocalDate, LocalDateTime, Instant), read from a range's bounds and Clamp and a range set's bounds, at both extremes and away from them, as a predicate and in a final Select, directly and through every carrier of DatePartCarrierGrid (projection, ??, ?:, subquery, derived table, set operation), with Npgsql's infinity conversions on; a plain column is the control, whose SQL is Npgsql's own (#1054, #1056)",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
+    "class": "DatePartExtremeInfinityDisabledTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTests",
+    "kind": "differential",
+    "against": "the same grids as DatePartExtremeParityTests with Npgsql.DisableDateTimeInfinityConversions set, where no extreme is stored as an infinity and no arm is written (#1054, #1056)",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
+    "class": "TemporalOriginTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests",
+    "kind": "claim",
+    "against": "the SQL of a part of a date or time, without a database: whose value is a bound's and whose a plain column's, through a query filter, a Concat, a replaced processor and a query compiled in between, and the size of steps within steps (#1056)"
   }
 ]

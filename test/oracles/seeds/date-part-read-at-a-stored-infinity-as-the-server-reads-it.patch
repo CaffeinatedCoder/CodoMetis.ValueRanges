@@ -1,0 +1,18 @@
+Seed: a part of a temporal value read from a bound or Clamp at a stored infinity is read from the infinity, as Npgsql translates it, rather than answered as memory
+Oracles: DatePartExtremeParityTests
+Fails: UpperBound()!.Value.Month of a range ending on DateOnly.MaxValue keeps no row; Year fails with 22003
+History: #1054 (#940), read the infinity as it is until 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
+index d1a2bbdd..739a5606 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
+@@ -301,7 +301,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
+         }
+ 
+         var (atMax, atMin) = (At(isMax: true), At(isMax: false));
+-        var differs = atMax.Differs || atMin.Differs;
++        var differs = false;
+         // With an arm for each infinity only NULL is left, whose every part is NULL.
+         var otherwise = differs && atMax.Arm is not null && atMin.Arm is not null ? null : answered;
+ 

@@ -1794,6 +1794,45 @@ the loaded value.
 The SQL of two more queries changes a little. `Average` over an `int` or `long` bound reads
 `avg(lower(x)::double precision)`, and `Sum` over an `int` bound ends in `::int`.
 
+### Check date parts of bounds at the first and last values
+
+Check EF Core queries that read a part of `LowerBound()`, `UpperBound()` or `Clamp` of a date or time
+range, or of a bound of its range set, such as `Year`, `Month`, `DayOfWeek` or `AddDays(…)`. That
+includes a bound the query projects first, combines in `??` or `?:`, or reads from a subquery or
+`Distinct()`. Only bounds at the first or last value of their type, and steps past it, answer
+differently.
+
+Npgsql stores those two values as `-infinity` and `infinity`, and PostgreSQL reads no part from them:
+
+| Query, on a range ending on `DateOnly.MaxValue` | Memory | 10.7.0 | 10.8.0 |
+|---|---|---|---|
+| `Where(r => r.Stay.UpperBound()!.Value.Month == 12)` | matches | no match | matches |
+| `Where(r => r.Stay.UpperBound()!.Value.AddDays(-1) == new DateOnly(9999, 12, 30))` | matches | no match | matches |
+| `Where(r => r.Stay.UpperBound()!.Value.Year == 9999)` | matches | throws `PostgresException` (`22003`) | matches |
+| `Where(r => r.Stay.UpperBound()!.Value.DayNumber > 0)` | matches | throws `PostgresException` (`22008`) | matches |
+
+A part of a `DateTimeRange` or `DateTimeOffsetRange` bound threw `UnreachableException` in 10.7.0 for
+every value. Now it runs.
+
+A step past the first or last value throws in memory. In the database it gives that value now, and a
+later step goes on from there. On a range ending on 9999-12-30, with `n = 2`:
+
+| Query | 10.7.0 | 10.8.0 |
+|---|---|---|
+| `Select(r => r.Stay.UpperBound()!.Value.AddDays(n))` | throws `ArgumentOutOfRangeException` | 9999-12-31 |
+| `Where(r => r.Stay.UpperBound()!.Value.AddDays(n) == DateOnly.MaxValue)` | no match | matches |
+| `Where(r => r.Stay.UpperBound()!.Value.AddDays(n).Year == 10000)` | matches | no match |
+| `Select(r => r.Stay.UpperBound()!.Value.AddDays(n).AddDays(-n))` | 9999-12-30 | 9999-12-29 |
+
+- **An index on such an expression has to be built again.** The SQL of the part is another one now, so
+  an index on the expression 10.7.0 wrote is no longer used. Build it on the expression
+  `ToQueryString()` prints.
+- **With `Npgsql.DisableDateTimeInfinityConversions` set,** nothing is stored as an infinity, and a part
+  such as `Month` was right and keeps its SQL. Steps past the first or last value change as above, and
+  so does the SQL of a step. `Month` of a `DateRange`'s lower bound threw `UnreachableException` in
+  10.7.0, and runs now.
+- **A plain date column is unchanged.** It is Npgsql's own, and reads nothing from an infinity.
+
 ## Changes in 10.8.0
 
 ### Move to EF Core 10.0.2 or later

@@ -1,0 +1,18 @@
+Seed: a part of a bound no translator knows fails the query instead of running in memory, where a final Select computes it as it is written
+Oracles: DatePartExtremeParityTests
+Fails: Select(r => r.Range.UpperBound()!.Value.Nanosecond), and ToOffset, AddTicks and Ticks of a DateTimeOffsetRange's bound
+History: #1011, found by the review of PR #1041
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+index 954be94d..64547428 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+@@ -96,7 +96,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
+         if (!returnType.IsValueType)
+             return reading.Arms.Library ? Ask(reading.Arms.Steps == 0 ? reading.Finite : instance) : null;
+ 
+-        if (Ask(reading.Arms.TooLarge ? reading.Plain : Held(reading.Finite)) is not { } finite) return null;
++        if (Ask(reading.Arms.TooLarge ? reading.Plain : Held(reading.Finite)) is not { } finite) throw new InvalidOperationException("No translator knows this part.");
+ 
+         var plain = reading.Arms is { Library: true, Steps: 0 } or { TooLarge: true } ? finite : Ask(reading.Plain);
+         if (plain is null) return null;

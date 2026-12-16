@@ -69,8 +69,13 @@ with every parameter. `DomainBoundaryDivergenceTests` pins the three values.
 `LocalDate.MinIsoValue` / `MaxIsoValue` as `-infinity` / `infinity` (the store rule, `StoreTemporal`),
 so a `daterange` bounded at an extreme holds a sentinel where the model holds a date. Every operator
 that compares the sentinel with itself still agrees — equality, containment, the bound accessors, and
-anything read back, since the reader turns the sentinel into the extreme again. Adjacency is the one
-that does not: no finite date is next to `-infinity`, so the model's step from `0001-01-01` to
+anything read back, since the reader turns the sentinel into the extreme again. A part of the value,
+such as its month, is read from the sentinel in a query, and PostgreSQL reads none from it; the plugin
+answers it as memory does where the value came out of a range or a range set. A translator of the part
+asks the value's SQL where it came from (`StoredInfinityPartTranslator`, `TemporalOrigin`, #1054), so it
+does not matter how the query carried it. What it writes around the value is built in the finished
+statement: until then the value stays the node it was translated to, by which EF Core finds it again when
+it moves the query into a subquery. Adjacency is the one that does not agree: no finite date is next to `-infinity`, so the model's step from `0001-01-01` to
 `0001-01-02` has no counterpart there.
 
 | Construction | This model | PostgreSQL (`Npgsql.DisableDateTimeInfinityConversions` off) |
