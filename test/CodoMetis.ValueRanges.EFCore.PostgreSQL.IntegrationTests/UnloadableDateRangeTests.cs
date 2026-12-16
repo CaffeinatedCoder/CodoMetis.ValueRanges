@@ -96,11 +96,74 @@ public sealed class UnloadableDateRangeTests
         CollectionAssert.AreEqual(rows.Select(r => r.Repaired).ToList(), repaired);
     }
 
+    /// <summary>
+    /// A <c>DateRange[]</c> or <c>List&lt;DateRange&gt;</c> with no column type is mapped to <c>daterange[]</c>, but Npgsql binds
+    /// it as a multirange, so a <c>datemultirange</c> column is the one it saves into. A statement that copies it runs, and one
+    /// that would leave the row unreadable fails as for any other array (#1065).
+    /// </summary>
+    [TestMethod]
+    public async Task AnArrayWithoutAColumnType_OnADatemultirangeColumn_IsCopied_AndTestedPerRange()
+    {
+        ContainerLifecycle.RequireDatabase();
+        var week = DateRange.CreateFinite(new DateOnly(2026, 1, 1), new DateOnly(2026, 1, 7));
+        var open = DateRange.CreateFinite(new DateOnly(2027, 1, 1), DateOnly.MaxValue, true, true);
+        await using var context = new MultirangeArrayContext();
+        await context.Database.ExecuteSqlRawAsync(
+            "DROP TABLE IF EXISTS multirange_array; CREATE TABLE multirange_array (\"Id\" integer PRIMARY KEY, \"Array\" datemultirange NOT NULL, \"List\" datemultirange NOT NULL)");
+        context.AddRange(new MultirangeArrayRow { Id = 1 }, new MultirangeArrayRow { Id = 2, Array = [week, open], List = [week, open] });
+        await context.SaveChangesAsync();
+        context.ChangeTracker.Clear();
+
+        var pairs = context.Rows.Where(r => r.Id == 1).Join(context.Rows.Where(o => o.Id == 2), r => 1, o => 1, (r, o) => new { R = r, O = o });
+        Assert.AreEqual(1, await pairs.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Array, x => x.O.Array).SetProperty(x => x.R.List, x => x.O.List)));
+        var copied = await context.Rows.AsNoTracking().SingleAsync(r => r.Id == 1);
+        CollectionAssert.AreEqual(new[] { week, open }, copied.Array);
+        CollectionAssert.AreEqual(new[] { week, open }, copied.List);
+
+        await context.Database.ExecuteSqlRawAsync(
+            "UPDATE multirange_array SET \"Array\" = '{{[2020-01-01,2020-02-01),[2026-01-01,10000-01-01)}}', \"List\" = '{{[0001-12-31 BC,2026-01-01)}}' WHERE \"Id\" = 2");
+        foreach (var (name, stored, statement) in new (string, string, Func<Task<int>>)[]
+                 {
+                     ("array", "10000-01-01", () => pairs.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.Array, x => x.O.Array))),
+                     ("list", "0001-12-31 BC", () => pairs.ExecuteUpdateAsync(s => s.SetProperty(x => x.R.List, x => x.O.List)))
+                 })
+        {
+            var raised = await Assert.ThrowsAsync<PostgresException>(statement, name);
+            Assert.AreEqual(PostgresErrorCodes.InvalidTextRepresentation, raised.SqlState, name);
+            StringAssert.Contains(raised.MessageText, "cannot reach past the last day or before the first", name);
+            StringAssert.Contains(raised.MessageText, stored, name);
+        }
+
+        CollectionAssert.AreEqual(new[] { week, open }, (await context.Rows.AsNoTracking().SingleAsync(r => r.Id == 1)).Array);
+    }
+
     private static string RepositoryRoot()
     {
         var folder = new DirectoryInfo(AppContext.BaseDirectory);
         while (folder is not null && !File.Exists(Path.Combine(folder.FullName, "CodoMetis.ValueRanges.slnx"))) folder = folder.Parent;
         return folder?.FullName ?? throw new InvalidOperationException("No CodoMetis.ValueRanges.slnx above the test's folder.");
+    }
+
+    public sealed class MultirangeArrayRow
+    {
+        public int Id { get; set; }
+        public DateRange[] Array { get; set; } = [];
+        public List<DateRange> List { get; set; } = [];
+    }
+
+    private sealed class MultirangeArrayContext : DbContext
+    {
+        public DbSet<MultirangeArrayRow> Rows => Set<MultirangeArrayRow>();
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+            => optionsBuilder.UseNpgsql(ContainerLifecycle.ConnectionString!, npgsql => npgsql.UseValueRanges());
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+            => modelBuilder.Entity<MultirangeArrayRow>(row =>
+            {
+                row.ToTable("multirange_array");
+                row.Property(r => r.Id).ValueGeneratedNever();
+            });
     }
 
     public sealed class FirstDayRow
