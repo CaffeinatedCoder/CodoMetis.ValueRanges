@@ -1,17 +1,17 @@
-Seed: with infinity conversions on, a date range an ExecuteUpdate builds in SQL is tested as with them off, upper(v) > 9999-12-31, which infinity is, so a range ending on the last day sent as infinity, which loads, is refused
+Seed: with infinity conversions on, a date range an ExecuteUpdate builds in SQL is tested as with them off, where infinity lies past the last day, so a range ending on the last day sent as infinity, which loads, is refused
 Oracles: LastDateComputedInSqlTests, SqlGuardGridLastDayTests
 Fails: ValuesSentAsInfinity_AndCopiesOfThem_AreWrittenAsBefore_AndLoad: 22P02 for [infinity,)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-index d13d0873..0180a191 100644
+index f5527dd9..fddc2e26 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LastDateUpdateRefusal.cs
-@@ -257,7 +257,7 @@ internal static class LastDateUpdateRefusal
-          || !LastDateRefusal.TestedInSql(element))
-             return value;
+@@ -305,7 +305,7 @@ internal static class LastDateUpdateRefusal
+     {
+         if (held.Shape is DateRangeShape.Array or DateRangeShape.MultirangeArray) return AnyElement(value, held, inDocument, ofMonths);
  
--        var pastTheLastDay = StoreTemporal.InfinityConversions ? PastTheLastDayBeforeInfinity(value) : PastTheLastDay(value);
-+        var pastTheLastDay = PastTheLastDay(value);
-         var message = new SqlFunctionExpression(
-             "concat",
-             [new SqlFragmentExpression($"'{value.Type.Name} {Refusal}'"), value],
+-        var infinities = inDocument || StoreTemporal.InfinityConversions;
++        var infinities = false;
+         var before = LastDateRefusal.StartsInYearOne(held.Element) ? (infinities ? "(-infinity,0001-01-01)" : "(,0001-01-01)")
+                    : infinities                                   ? null
+                                                                   : "(,4714-11-24 BC)";

@@ -69,7 +69,7 @@ internal sealed class RangeTypeDefinition<TRange, T, TSet> : IRangeTypeDefinitio
         // holds. With the infinity conversions off the writes refuse that range (#627); with them on only a
         // date the statement computes reaches the server as that date, and ExecuteUpdate tests it there (#939).
         if (exclusiveInfinity is { } last)
-            LastDateRefusal.RegisterDateType(last.Max);
+            LastDateRefusal.RegisterDateType(last.Max, startsInYearOne: last.Lower is not null);
 
         var toStore = (normalizeValue, storeValue) switch
                       {
