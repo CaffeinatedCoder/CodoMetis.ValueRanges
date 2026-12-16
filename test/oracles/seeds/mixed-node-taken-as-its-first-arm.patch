@@ -1,0 +1,17 @@
+Seed: a node that brings both timestamp kinds together is known by its declared type, its first arm's, so a comparison outside converts the timestamptz it holds a second time, in the session's time zone, without an error
+Oracles: TimestamptzOperandParityTests
+Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/New_York] greatest of value and bound == value: memory [1,2,3,4,5,6], the query [...]
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index ca17e23a..fe25f49a 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -101,7 +101,7 @@ internal static class TimestampAtUtc
+             if (value is ColumnExpression column && _zoned.Contains((column.TableAlias, column.Name))) return true;
+             return value switch
+             {
+-                _ when Arms(value) is { } arms                                                   => declared || arms.Any(arm => Of(arm) == true),
++                _ when Arms(value) is { } arms                                                   => declared,
+                 SqlFunctionExpression { Name: "max" or "min", Arguments: [var argument] }        => Of(argument) ?? declared,
+                 ScalarSubqueryExpression { Subquery.Projection: [var only] }                     => Of(only.Expression) ?? declared,
+                 _                                                                                => declared
