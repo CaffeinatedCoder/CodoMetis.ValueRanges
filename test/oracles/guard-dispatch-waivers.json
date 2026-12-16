@@ -510,5 +510,26 @@
     "arm": "_ => null",
     "verdict": "fails-closed",
     "reason": "Says 'not known' and decides nothing; each caller has its own answer for it. SpanLength searches the whole source for a length, FloatLengthWidening counts every value in it, and the column decider of FiniteFloatSql takes it for not stored and tests the column (#1014)."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs",
+    "member": "StepInUtc.Finder.Visit",
+    "arm": "no default: switch (node)",
+    "verdict": "descends",
+    "reason": "Collects the steps and the values that meet; every node is then visited. Every SQL expression is asked, and the sources named are the ones that bring values of two queries or rows to one column."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs",
+    "member": "StepInUtc.Finder.From",
+    "arm": "_ => Parts(value)",
+    "verdict": "descends",
+    "reason": "Any other expression is made of the expressions directly under it, whatever its kind."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs",
+    "member": "StepInUtc.CanHaveDays",
+    "arm": "_ => true",
+    "verdict": "fails-closed",
+    "reason": "An interval it cannot read is taken for one with days: stepping it in UTC is right for every interval, and needless for hours."
   }
 ]

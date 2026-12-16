@@ -1044,6 +1044,9 @@ release already made:
 - **EF Core: a `DateTime` column with a time zone, compared with a `DateTimeSet` or a bound of a
   `DateTimeRange`.** It is converted in UTC, where 10.7.0 used the session's time zone
   ([details](#check-datetime-columns-with-a-time-zone-compared-with-clock-times)).
+- **EF Core: a step of days or months from a bound, or into a range, in a session outside UTC.** It is made
+  in UTC, where 10.7.0 made it on the session's clock
+  ([details](#check-steps-of-days-or-months-in-sessions-outside-utc)).
 - **EF Core: `Equals` on a bound.** `r.Ints.LowerBound()!.Value.Equals(r.Number)` finds the rows that
   match, where 10.7.0 finds none
   ([details](#check-equals-on-a-bound-in-queries)).
@@ -2131,6 +2134,31 @@ the time zone is still used, and one on the bound, such as `upper("Wall")`, isn'
 `DateTime.UtcNow`, the index on the bound is used. A statement that sets a column with a time zone from a bound, such as
 `SetProperty(r => r.StartedAt, r => r.Wall.LowerBound()!.Value)`, stored a shifted time too, and now stores
 the bound as UTC.
+
+### Check steps of days or months in sessions outside UTC
+
+This applies only if your database sessions use a time zone with daylight saving. Check EF Core queries
+that add days, months, years or a `TimeSpan` to a bound or an element of a `DateTimeOffset` or `Instant`
+type, and `ExecuteUpdate` calls that build such a range from a column and a step.
+
+PostgreSQL adds the days of an interval on the session's clock. With `TimeZone = 'Europe/Berlin'`, whose
+clocks change on 2026-03-29, `Booked` = `[2026-03-28 12:00Z, 2026-03-30 12:00Z)`, `Start` = its start and
+`Planned` two days:
+
+| Query | Memory | Before | Now |
+|---|---|---|---|
+| `Select(r => r.Booked.LowerBound()!.Value.AddDays(1))` | `03-29 12:00Z` | `03-29 11:00Z` | `03-29 12:00Z` |
+| `Where(r => r.Booked.LowerBound()!.Value + r.Booked.Length!.Value == r.Booked.UpperBound()!.Value)` | matches | no match | matches |
+| `SetProperty(r => r.Booked, r => DateTimeOffsetRange.CreateFinite(r.Start, r.Start + r.Planned))` | ends `03-30 12:00Z` | ends `03-30 11:00Z` | ends `03-30 12:00Z` |
+
+Now the step is made in UTC, in every session. A range that `ExecuteUpdate` stored this way may be an hour
+short or long. The range doesn't say so: write it again from its columns. `AddHours` and smaller steps were
+right before.
+
+A query that has such a step makes all its steps from a column with a time zone in UTC, those that meet no
+range among them. So in `Where(r => r.Booked.Contains(r.Start.AddDays(1))).Select(r => r.Seen.AddDays(1))`
+the second step changes too, across a daylight-saving change. A query whose steps meet no range or set is
+unchanged and still follows the session's clock.
 
 ### Check questions about a set's elements in a final `Select`
 
