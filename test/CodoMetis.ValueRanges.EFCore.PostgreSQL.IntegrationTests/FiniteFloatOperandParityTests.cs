@@ -994,10 +994,10 @@ public sealed partial class FiniteFloatOperandParityTests
                      ("a table-valued function", context.ReadingsFrom(1).Where(r => r.Score.Contains(r.Plain)).Select(r => r.Id), "1,2"),
                      ("a table-valued function, an array element", context.ReadingsFrom(1).Where(r => r.Score.Contains(r.Values[0])).Select(r => r.Id), "1,2"),
                      // An index that asks a float question itself (#1018): the element is still passed as it is stored.
-                     ("Score.Contains(Values[a question ? 0 : 1])", readings.Where(r => r.Score.Contains(r.Values[r.Score.Contains(r.Score.LowerBound()!.Value) ? 0 : 1])).Select(r => r.Id), "1,2"),
+                     ("Score.Contains(Values[a question ? 0 : 1])", readings.Where(r => r.Score.Contains(r.Values[r.Score.Contains(r.Plain) ? 0 : 1])).Select(r => r.Id), "1,2"),
                      // EF Core forgets the function's mapping where it rewrote the argument (#1048).
                      ("a table-valued function, a rewritten argument",
-                      readings.Where(r => context.ReadingsFrom(r.Values.Select(v => (int?)r.Id).FirstOrDefault() ?? 9).Any(f => f.Id == r.Id && r.Score.Contains(f.Plain))).Select(r => r.Id), "1,2"),
+                      readings.Where(r => context.ReadingsFrom(readings.Where(o => o.Id == r.Id).Select(o => (int?)o.Id).FirstOrDefault() ?? 9).Any(f => f.Id == r.Id && r.Score.Contains(f.Plain))).Select(r => r.Id), "1,2"),
                      // Its columns are taken for stored values: one it computes answers in PostgreSQL's order too.
                      ("a table-valued function that computes the NaN", context.ReadingsTimesNan().Where(r => r.Score.Contains(r.Plain)).Select(r => r.Id), "1")
                  })
