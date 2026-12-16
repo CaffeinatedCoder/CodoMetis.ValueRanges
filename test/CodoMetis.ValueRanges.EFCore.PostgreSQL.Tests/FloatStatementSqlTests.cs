@@ -153,9 +153,12 @@ public sealed class FloatStatementSqlTests
         {
             var alone  = Assert.Throws<Exception>(() => context.Rows.Where(where).ToQueryString(), $"{what}, alone");
             var beside = Assert.Throws<Exception>(() => context.Rows.Where(r => r.Ratio.Contains(r.Small)).Where(where).ToQueryString(), $"{what}, beside a question");
-            Assert.AreEqual((alone.GetType(), alone.Message), (beside.GetType(), beside.Message), what);
+            // On 10.x a float range's Length is not translated, so both are EF Core's refusal, whose text quotes the query.
+            Assert.AreEqual((alone.GetType(), Unquoted(alone.Message)), (beside.GetType(), Unquoted(beside.Message)), what);
         }
     }
+
+    private static string Unquoted(string message) => System.Text.RegularExpressions.Regex.Replace(message, "The LINQ expression '.*?' could not", "The LINQ expression could not", System.Text.RegularExpressions.RegexOptions.Singleline);
 
     private sealed class Row
     {

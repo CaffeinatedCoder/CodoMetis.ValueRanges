@@ -36,10 +36,10 @@ public sealed partial class FiniteFloatOperandParityTests
                 K       = i % 2,
                 Small   = small,
                 Ratio   = Float32Range.CreateFinite(memory, memory, true, true),
-                Ratios  = Float32RangeSet.From([Float32Range.CreateFinite(memory, memory, true, true)]),
+                Ratios  = RangeSet<Float32Range, float>.From([Float32Range.CreateFinite(memory, memory, true, true)]),
                 Lights  = Float32Set.From([memory]),
                 Score   = Float64Range.CreateFinite(memory, memory, true, true),
-                Bands   = Float64RangeSet.From([Float64Range.CreateFinite(memory, memory, true, true)]),
+                Bands   = RangeSet<Float64Range, double>.From([Float64Range.CreateFinite(memory, memory, true, true)]),
                 Weights = Float64Set.From([(double)memory])
             });
         }
@@ -183,13 +183,13 @@ public sealed partial class FiniteFloatOperandParityTests
 
         public Float32Range Ratio { get; set; } = Float32Range.Empty;
 
-        public Float32RangeSet Ratios { get; set; } = Float32RangeSet.Empty;
+        public RangeSet<Float32Range, float> Ratios { get; set; } = RangeSet<Float32Range, float>.Empty;
 
         public Float32Set Lights { get; set; } = Float32Set.Empty;
 
         public Float64Range Score { get; set; } = Float64Range.Empty;
 
-        public Float64RangeSet Bands { get; set; } = Float64RangeSet.Empty;
+        public RangeSet<Float64Range, double> Bands { get; set; } = RangeSet<Float64Range, double>.Empty;
 
         public Float64Set Weights { get; set; } = Float64Set.Empty;
 
@@ -199,10 +199,10 @@ public sealed partial class FiniteFloatOperandParityTests
     private static readonly (string Name, Expression<Func<Carried, bool>> Where)[] CarrierTargets =
     [
         ("Float32Range.Contains", x => x.Ratio.Contains(x.V)),
-        ("Float32RangeSet.Contains", x => x.Ratios.Contains(x.V)),
+        ("RangeSet<Float32Range, float>.Contains", x => x.Ratios.Contains(x.V)),
         ("Float32Set.Contains", x => x.Lights.Contains(x.V)),
         ("Float64Range.Contains", x => x.Score.Contains(x.V)),
-        ("Float64RangeSet.Contains", x => x.Bands.Contains(x.V)),
+        ("RangeSet<Float64Range, double>.Contains", x => x.Bands.Contains(x.V)),
         ("Float64Set.Contains", x => x.Weights.Contains(x.V))
     ];
 
