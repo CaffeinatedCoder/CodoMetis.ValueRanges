@@ -4,7 +4,7 @@ Fails: every part of a DateTimeRange or DateTimeOffsetRange bound throws Unreach
 History: #940, loud on main and release/10.x until 11.0.0
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
-index aecce86b..622b5203 100644
+index e174f83b..33d902c4 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
 @@ -132,7 +132,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
@@ -14,5 +14,5 @@ index aecce86b..622b5203 100644
 -        var read = _part.ForTheProvider(instance);
 +        var read = instance;
          return new StoredInfinityPart.Reading(
-             instance, origin == Origin.Library ? read : instance, read,
+             instance, read, read,
              extremes.Infinity ? _part.StandIn(instance, isMax: true) : null, extremes.Infinity ? _part.StandIn(instance, isMax: false) : null,

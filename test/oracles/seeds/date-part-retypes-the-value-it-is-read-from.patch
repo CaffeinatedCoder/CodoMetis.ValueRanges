@@ -4,7 +4,7 @@ Fails: rows.Select(r => r.Range.UpperBound()!.Value).Distinct().OrderBy(part) gi
 History: #1011, the first form of its fix, found by the review of PR #1041
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
-index aecce86b..bf9a467d 100644
+index e174f83b..ebc27bcd 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
 @@ -132,6 +132,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
@@ -14,4 +14,4 @@ index aecce86b..bf9a467d 100644
 +        instance = _part.ProviderValue(instance, StoredInfinityPart.Underlying(instance.Type));
          var read = _part.ForTheProvider(instance);
          return new StoredInfinityPart.Reading(
-             instance, origin == Origin.Library ? read : instance, read,
+             instance, read, read,
