@@ -1357,9 +1357,10 @@ Good to know:
   `TimeZoneInfo.ConvertTime…` read the session's time zone, `ToString()` gives PostgreSQL's text and
   `LocalDate - LocalDate` is a `Period` in days. So a final `Select` computes these in memory where they
   read a step of a bound, `UpperBound()!.Value.Date.ToUniversalTime()`, and `ToString()` of a `DateTime`
-  or `DateTimeOffset` bound too, also after `Distinct()`, `Concat` or `Take`; a filter or an ordering by
-  one is refused (`InvalidOperationException`). Of the bound itself, `ToUniversalTime()` and the others
-  are Npgsql's SQL. `UpperBound()!.Value.UtcDateTime` of a `DateTimeOffsetRange` compared with a
+  or `DateTimeOffset` bound too, also after `Distinct()`, `Concat`, `Take` or as the key of a `GroupBy`.
+  A filter, an ordering or a grouping by one runs the SQL a plain column runs. Of the bound itself,
+  `ToUniversalTime()`, `LocalDateTime` and the others are Npgsql's SQL.
+  `UpperBound()!.Value.UtcDateTime` of a `DateTimeOffsetRange` compared with a
   `timestamp` column, or written into one, converts in the session's time zone, as PostgreSQL does.
 - **A question about a range's pieces runs in the database.** Write
   `b.Opening.Split(TimeSpan.FromMinutes(30)).Count(slot => slot.Overlaps(lunch))`, `Split(7).Any(…)` or

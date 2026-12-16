@@ -1,4 +1,4 @@
-// Ported from the probe of the review of PR #1070 (2026-12-16), whose answers against the published 10.7.0 are the baseline in
+// Ported from the probe of the review of PR #1102 (2026-12-16), whose answers against the published 10.7.0 are the baseline in
 // test/oracles/release-10.7.0-date-parts.tsv: the keys of a cell must stay as the probe wrote them, so the code keeps its form.
 #pragma warning disable CS8600, CS8602, CS8603, CS8604, CS8625
 using System.Globalization;
@@ -13,46 +13,55 @@ namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
 
 /// <summary>
 /// Memory against the published 10.7.0, in a final <c>Select</c> and every other clause, with the process's time zone
-/// (America/New_York) differing from the session's (UTC, Europe/Berlin): every answer 10.7.0 gave equal to memory, this
-/// line gives equal to memory too (review of PR #1070, #1081). A part of a bound compared with a plain column, as
-/// <c>TemporalMemberParityTests</c> does, cannot see an answer 10.7.0 computed in memory and that now runs in SQL, nor an
-/// arm built in the process's zone.
+/// differing from the session's (America/New_York against UTC and Europe/Berlin) and equal to it (UTC, America/New_York):
+/// every answer 10.7.0 gave equal to memory, this line gives equal to memory too (reviews of PRs #1070 and #1102, #1081).
+/// A part of a bound compared with a plain column, as <c>TemporalMemberParityTests</c> does, cannot see an answer 10.7.0
+/// computed in memory and that now runs in SQL, nor an arm built in the process's zone, nor a refusal of what 10.7.0
+/// translated where both zones are one.
 /// </summary>
 /// <remarks>
-/// The grid is the review's probe: six range types, nine rows from ordinary values to the first and last ones, eight carriers
-/// of a bound (bounds, <c>Clamp</c>, <c>??</c>, <c>?:</c>, a subquery, a plain column beside a bound), and the questions a
-/// final <c>Select</c>, a nullable one, <c>Where</c>, <c>OrderBy</c>, <c>GroupBy</c>, a join, two parts in one query,
-/// <c>ExecuteUpdate</c>, <c>ExecuteDelete</c> and three derived tables. The baseline holds the cells where 10.7.0 equalled
-/// memory and memory did not throw; a cell where 10.7.0 was wrong or memory throws is not judged here. A plain column is
-/// Npgsql's, whose answers moved with the provider: beside a bound it must answer as alone.
+/// The grid is the probe of the review of PR #1102: six range types, nine rows from ordinary values to the first and last
+/// ones, eight carriers of a bound (bounds, <c>Clamp</c>, <c>??</c>, <c>?:</c>, a subquery, a plain column beside a bound),
+/// and the questions a final <c>Select</c>, one followed by an ordering, a nullable one, <c>Where</c> against a parameter and
+/// an <c>EF.Constant</c>, <c>OrderBy</c>, <c>GroupBy</c>, a join, two parts in one query, <c>ExecuteUpdate</c> into a column
+/// and into a JSON document, <c>ExecuteDelete</c>, derived tables (<c>Distinct</c>, <c>Concat</c>, <c>Take</c>, joins) and
+/// the key of a <c>GroupBy</c> on the bound. The baseline holds the cells where 10.7.0 equalled memory and memory did not
+/// throw. A plain column is Npgsql's, whose answers moved with the provider: beside a bound it must answer as alone. The
+/// settings that are per process (<c>Npgsql.DisableDateTimeInfinityConversions</c>, legacy timestamps) are the review's
+/// probe's alone, run by hand before a push.
 /// </remarks>
 // It sets the process's time zone, which every test of the process reads.
 [TestClass]
 [DoNotParallelize]
 public sealed class DatePartReleaseParityTests
 {
-    private const string ProcessZone = "America/New_York";
+    /// <summary>The settings of the baseline's columns, in order.</summary>
+    private static readonly (string Process, string Session)[] Settings =
+        [("America/New_York", "UTC"), ("America/New_York", "Europe/Berlin"), ("America/New_York", "America/New_York"), ("UTC", "UTC")];
 
     public TestContext TestContext { get; set; } = null!;
 
     [TestMethod]
-    [DataRow("UTC")]
-    [DataRow("Europe/Berlin")]
-    public void EveryAnswer107GaveAsMemory_StaysMemorys(string session)
+    [DataRow("America/New_York", "UTC")]
+    [DataRow("America/New_York", "Europe/Berlin")]
+    [DataRow("America/New_York", "America/New_York")]
+    [DataRow("UTC", "UTC")]
+    public void EveryAnswer107GaveAsMemory_StaysMemorys(string process, string session)
     {
         ContainerLifecycle.RequireServer();
+        var setting = Array.IndexOf(Settings, (process, session));
+        Assert.IsGreaterThanOrEqualTo(0, setting, "the setting has no column in the baseline");
         var before = Environment.GetEnvironmentVariable("TZ");
         var culture = (CultureInfo.CurrentCulture, CultureInfo.CurrentUICulture);
         // The baseline's text of a value is the invariant culture's, as the probe wrote it.
         (CultureInfo.CurrentCulture, CultureInfo.CurrentUICulture) = (CultureInfo.InvariantCulture, CultureInfo.InvariantCulture);
-        Environment.SetEnvironmentVariable("TZ", ProcessZone);
+        Environment.SetEnvironmentVariable("TZ", process);
         TimeZoneInfo.ClearCachedData();
         try
         {
-            Assert.AreEqual(ProcessZone, TimeZoneInfo.Local.Id, "the process's time zone could not be set");
-            Assert.AreNotEqual(TimeZoneInfo.Local.GetUtcOffset(new DateTime(2026, 1, 1)), TimeZoneInfo.FindSystemTimeZoneById(session).GetUtcOffset(new DateTime(2026, 1, 1)));
+            Assert.AreEqual(process, TimeZoneInfo.Local.Id, "the process's time zone could not be set");
 
-            var database = "valueranges_release_" + session.Replace("/", "_", StringComparison.Ordinal).ToLowerInvariant();
+            var database = "valueranges_release_" + (process + "_" + session).Replace("/", "_", StringComparison.Ordinal).ToLowerInvariant();
             using (var admin = new NpgsqlConnection(ContainerLifecycle.ServerConnectionString))
             {
                 admin.Open();
@@ -71,42 +80,47 @@ public sealed class DatePartReleaseParityTests
             var grid    = new ReleaseGrid(written, only: null);
             grid.All();
 
+            // Two values can be written alike (a ZonedDateTime to the second), so a cell is its key and memory's answer.
             var answers = new Dictionary<string, (string Memory, string Answer)>(StringComparer.Ordinal);
             foreach (var line in written.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries))
             {
                 var cells = line.TrimEnd('\r').Split('\t');
-                // Two values can be written alike (a ZonedDateTime to the second), so a cell is its key and memory's answer.
-                answers[string.Join('\t', cells[..5])] = (cells[4], cells[5]);
+                answers[string.Join('\t', cells[..4]) + '\t' + Hash(cells[4])] = (cells[4], cells[5]);
             }
+
+            string? Alone(string key) => answers.GetValueOrDefault(key).Answer;
 
             var (held, failures, drift) = (0, new List<string>(), new List<string>());
             foreach (var line in File.ReadLines(Baseline()))
             {
                 if (line.StartsWith('#')) continue;
                 var cells = line.Split('\t');
-                if (cells[0] != session) continue;
-                var key = string.Join('\t', cells[1..5]);
-                held++;
-                if (!answers.TryGetValue(key + '\t' + cells[5], out var now)) { drift.Add($"{key}: memory [{cells[5]}] is no longer asked"); continue; }
-
-                // A plain column is Npgsql's, whose answers moved with the provider (EF Core 11): it answers as memory does, or as
-                // the same column does without a bound in the query. Concat-plain-bound has a bound on one side, and is judged as one.
-                if (cells[3] is "Plain" or "Plain+b" || cells[3].EndsWith("-plain+b", StringComparison.Ordinal))
+                if (cells[4 + setting] == "-") continue;
+                var key = string.Join('\t', cells[..4]);
+                foreach (var memory in cells[4 + setting].Split(','))
                 {
-                    var alone = cells[3].StartsWith("Plain", StringComparison.Ordinal)
-                        ? answers.GetValueOrDefault($"{cells[1]}\t{cells[2]}\tPlain\t{cells[4]}\t{cells[5]}").Answer
-                        : answers.Where(a => a.Key.StartsWith($"{cells[1]}\t{cells[2]}\tPlain\tS\t", StringComparison.Ordinal)).Select(a => a.Value.Answer).FirstOrDefault();
-                    if (now.Answer != now.Memory && now.Answer != alone)
-                        failures.Add($"{key.Replace('\t', ' ')}: memory and 10.7.0 [{now.Memory}], a plain column alone [{alone}], now [{now.Answer}]");
-                    continue;
-                }
+                    held++;
+                    if (!answers.TryGetValue(key + '\t' + memory, out var now)) { drift.Add($"{key}: memory [{memory}] is no longer asked"); continue; }
 
-                if (now.Answer != now.Memory) failures.Add($"{key.Replace('\t', ' ')}: memory and 10.7.0 [{now.Memory}], now [{now.Answer}]");
+                    // A plain column is Npgsql's, whose answers moved with the provider (EF Core 11): it answers as memory does, or as
+                    // the same column does without a bound in the query. Concat-plain-bound has a bound on one side, and is judged as one.
+                    if (cells[2] is "Plain" or "Plain+b" || cells[2].EndsWith("-plain+b", StringComparison.Ordinal))
+                    {
+                        var alone = cells[2].StartsWith("Plain", StringComparison.Ordinal)
+                            ? Alone($"{cells[0]}\t{cells[1]}\tPlain\t{cells[3]}\t{memory}")
+                            : answers.Where(a => a.Key.StartsWith($"{cells[0]}\t{cells[1]}\tPlain\tS\t", StringComparison.Ordinal)).Select(a => a.Value.Answer).FirstOrDefault();
+                        if (now.Answer != now.Memory && now.Answer != alone)
+                            failures.Add($"{key.Replace('\t', ' ')}: memory and 10.7.0 [{now.Memory}], a plain column alone [{alone}], now [{now.Answer}]");
+                        continue;
+                    }
+
+                    if (now.Answer != now.Memory) failures.Add($"{key.Replace('\t', ' ')}: memory and 10.7.0 [{now.Memory}], now [{now.Answer}]");
+                }
             }
 
-            TestContext.WriteLine($"{session}: {grid.Cells} cells asked, {held} held by 10.7.0's answers");
+            TestContext.WriteLine($"{process} > {session}: {grid.Cells} cells asked, {held} held by 10.7.0's answers");
             Assert.IsEmpty(drift, "the grid no longer asks what the baseline holds:\n" + string.Join('\n', drift.Take(50)));
-            Assert.IsGreaterThan(1500, held, "too few cells are held");
+            Assert.IsGreaterThan(3000, held, "too few cells are held");
             Candidates.Verdict(nameof(DatePartReleaseParityTests), failures, $"{failures.Count} answers 10.7.0 gave as memory differ now", shown: 200,
                                method: nameof(EveryAnswer107GaveAsMemory_StaysMemorys));
         }
@@ -117,6 +131,9 @@ public sealed class DatePartReleaseParityTests
             (CultureInfo.CurrentCulture, CultureInfo.CurrentUICulture) = culture;
         }
     }
+
+    /// <summary>The first 12 hex digits of the SHA-256 of <paramref name="text"/>, as the baseline holds memory's answer.</summary>
+    private static string Hash(string text) => Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)))[..12];
 
     private static string Baseline()
     {
@@ -139,8 +156,21 @@ public sealed class RP2<T>
     public T B { get; set; } = default!;
 }
 
+public sealed class ReleaseDoc
+{
+    public int JInt { get; set; }
+    public long JLong { get; set; }
+    public DateOnly JD { get; set; }
+    public DateTime JT { get; set; }
+    public DateTimeOffset JO { get; set; }
+    public TimeOnly JTO { get; set; }
+    public TimeSpan JTS { get; set; }
+    public string JS { get; set; } = "";
+}
+
 public sealed class ReleaseRow
 {
+    public ReleaseDoc Doc { get; set; } = new();
     public int Id { get; set; }
     public int Kind { get; set; }
     public bool Bounded { get; set; }
@@ -190,6 +220,7 @@ public sealed class ReleaseDb : DbContext
         e.Property(r => r.WT).HasColumnType("timestamp without time zone");
         e.Property(r => r.MissT).HasColumnType("timestamp without time zone");
         e.Property(r => r.PT).HasColumnType("timestamp without time zone");
+        e.ComplexProperty(r => r.Doc, c => c.ToJson());
     });
 }
 
@@ -206,7 +237,7 @@ public static class ReleaseSeed
         {
             DateRange.CreateFinite(new(2026, 1, 15), new(2026, 12, 5)),
             DateRange.CreateFinite(new(2024, 2, 29), new(2026, 3, 31)),
-            DateRange.CreateFinite(new(2026, 1, 1), DateOnly.MaxValue),
+            off ? DateRange.CreateFinite(new(2026, 1, 1), DateOnly.MaxValue, true, false) : DateRange.CreateFinite(new(2026, 1, 1), DateOnly.MaxValue),
             DateRange.CreateFinite(new(2026, 1, 1), new(9999, 12, 30), true, false),
             DateRange.CreateFinite(DateOnly.MinValue, new(2026, 5, 5)),
             DateRange.CreateFinite(new(1, 1, 2), new(2026, 5, 5)),
@@ -243,9 +274,9 @@ public static class ReleaseSeed
         {
             LocalDateRange.CreateFinite(L(2026, 1, 15), L(2026, 12, 5)),
             LocalDateRange.CreateFinite(L(2024, 2, 29), L(2026, 3, 31)),
-            LocalDateRange.CreateFinite(L(2026, 1, 1), LocalDate.MaxIsoValue),
+            off ? LocalDateRange.CreateFinite(L(2026, 1, 1), LocalDate.MaxIsoValue, true, false) : LocalDateRange.CreateFinite(L(2026, 1, 1), LocalDate.MaxIsoValue),
             LocalDateRange.CreateFinite(L(2026, 1, 1), L(9999, 12, 30), true, false),
-            LocalDateRange.CreateFinite(LocalDate.MinIsoValue, L(2026, 5, 5)),
+            LocalDateRange.CreateFinite(off ? L(-4712, 1, 1) : LocalDate.MinIsoValue, L(2026, 5, 5)),
             LocalDateRange.CreateFinite(L(1, 1, 2), L(2026, 5, 5)),
             LocalDateRange.CreateFinite(L(2026, 12, 31), L(2027, 1, 1), true, false),
             LocalDateRange.CreateFinite(L(2026, 6, 15), L(2026, 6, 21)),
@@ -258,7 +289,7 @@ public static class ReleaseSeed
             LocalDateTimeRange.CreateFinite(LT(T(2024, 2, 29)), LT(T(2026, 1, 31, 12))),
             LocalDateTimeRange.CreateFinite(LT(T(2026, 1, 1)), LocalDateTime.MaxIsoValue),
             LocalDateTimeRange.CreateFinite(LT(T(2026, 1, 1)), LT(maxT6.AddTicks(-10))),
-            LocalDateTimeRange.CreateFinite(LocalDateTime.MinIsoValue, LT(T(2026, 5, 5, 5, 5))),
+            LocalDateTimeRange.CreateFinite(off ? new LocalDateTime(-4712, 1, 1, 0, 0) : LocalDateTime.MinIsoValue, LT(T(2026, 5, 5, 5, 5))),
             LocalDateTimeRange.CreateFinite(LT(T(1, 1, 1, 0, 0, 1)), LT(T(2026, 5, 5))),
             LocalDateTimeRange.CreateFinite(LT(T(2026, 12, 31, 23, 30)), LT(T(2027, 1, 1, 1))),
             LocalDateTimeRange.CreateFinite(LT(T(2026, 6, 15, 12)), LT(T(2026, 6, 16))),
@@ -271,7 +302,7 @@ public static class ReleaseSeed
             InstantRange.CreateFinite(I(T(2024, 2, 29)), I(T(2026, 1, 31, 12))),
             InstantRange.CreateFinite(I(T(2026, 1, 1)), Instant.MaxValue),
             InstantRange.CreateFinite(I(T(2026, 1, 1)), I(maxT6.AddTicks(-10))),
-            InstantRange.CreateFinite(Instant.MinValue, I(T(2026, 5, 5, 5, 5))),
+            InstantRange.CreateFinite(off ? new LocalDateTime(-4712, 1, 1, 0, 0).InUtc().ToInstant() : Instant.MinValue, I(T(2026, 5, 5, 5, 5))),
             InstantRange.CreateFinite(I(T(1, 1, 1, 0, 0, 1)), I(T(2026, 5, 5))),
             InstantRange.CreateFinite(I(T(2026, 12, 31, 23, 30)), I(T(2027, 1, 1, 1))),
             InstantRange.CreateFinite(I(T(2026, 6, 15, 12)), I(T(2026, 6, 16))),
@@ -303,6 +334,7 @@ public sealed class ReleaseGrid(TextWriter output, string? only)
     private List<ReleaseRow> _rows = null!;
 
     private static readonly DateTimeZone Zone = DateTimeZoneProviders.Tzdb["Asia/Tokyo"];
+    public static readonly TimeZoneInfo Tz = TimeZoneInfo.FindSystemTimeZoneById("Asia/Tokyo");
 
     public void All()
     {
@@ -317,6 +349,9 @@ public sealed class ReleaseGrid(TextWriter output, string? only)
             Q((DateOnly x) => x.AddDays(1)), Q((DateOnly x) => x.AddDays(-1)), Q((DateOnly x) => x.AddDays(n)), Q((DateOnly x) => x.AddMonths(1)), Q((DateOnly x) => x.AddYears(-1)),
             Q((DateOnly x) => x.AddDays(1 - x.Day).AddMonths(1).AddDays(-1)), Q((DateOnly x) => x.AddDays(7).Month), Q((DateOnly x) => x.ToDateTime(t9)), Q((DateOnly x) => x.ToDateTime(TimeOnly.MinValue).Year),
             Q((DateOnly x) => x.ToString()),
+            Q((DateOnly x) => x.AddDays(EF.Constant(n))), Q((DateOnly x) => x.AddDays(EF.Constant(n)).Month), Q((DateOnly x) => x.ToDateTime(t9, DateTimeKind.Utc)), Q((DateOnly x) => x.ToDateTime(t9, DateTimeKind.Utc).AddHours(1)),
+            Q((DateOnly x) => x.ToDateTime(t9).ToUniversalTime()), Q((DateOnly x) => x.ToDateTime(t9).ToString()), Q((DateOnly x) => x.ToDateTime(t9).TimeOfDay),
+            Q((DateOnly x) => x.AddDays(1 - x.AddDays(1 - x.AddMonths(-1).AddDays(1 - x.Day).Day).Day).AddDays(-1).Day), Q((DateOnly x) => x.AddDays(-x.AddDays(-x.AddDays(-x.AddDays(-x.Day).Day).Day).Day)),
         ]);
 
         Run("T", r => r.PT, r => r.Call.UpperBound(), r => r.Call.LowerBound(), r => r.Call.Clamp(DateTime.MaxValue), r => r.MissT ?? r.Call.UpperBound(),
@@ -327,6 +362,11 @@ public sealed class ReleaseGrid(TextWriter output, string? only)
             Q((DateTime x) => x.Date.ToUniversalTime()), Q((DateTime x) => x.Date.ToLocalTime()), Q((DateTime x) => TimeZoneInfo.ConvertTimeToUtc(x.Date)), Q((DateTime x) => x.Date.ToString()),
             Q((DateTime x) => x.ToUniversalTime()), Q((DateTime x) => x.ToLocalTime()), Q((DateTime x) => TimeZoneInfo.ConvertTimeToUtc(x)), Q((DateTime x) => x.ToString()),
             Q((DateTime x) => DateOnly.FromDateTime(x)), Q((DateTime x) => DateTime.SpecifyKind(x, DateTimeKind.Utc)), Q((DateTime x) => x.Date.AddDays(n).Day),
+            Q((DateTime x) => TimeOnly.FromDateTime(x)), Q((DateTime x) => DateTime.SpecifyKind(x, DateTimeKind.Local)), Q((DateTime x) => DateTime.SpecifyKind(x, DateTimeKind.Utc).AddDays(1)),
+            Q((DateTime x) => DateTime.SpecifyKind(x, DateTimeKind.Utc).ToLocalTime()), Q((DateTime x) => TimeZoneInfo.ConvertTime(x.Date, TimeZoneInfo.Utc, Tz)), Q((DateTime x) => TimeZoneInfo.ConvertTimeFromUtc(x.Date, Tz)),
+            Q((DateTime x) => x.AddDays(1).ToLocalTime().Hour), Q((DateTime x) => x.Date.ToString("yyyy-MM-dd")), Q((DateTime x) => x.ToString("o")), Q((DateTime x) => x.AddHours(EF.Constant(n))),
+            Q((DateTime x) => x.AddDays(EF.Constant(n)).Date), Q((DateTime x) => x.Date.TimeOfDay), Q((DateTime x) => x.AddHours(1).TimeOfDay), Q((DateTime x) => DateOnly.FromDateTime(x).AddDays(1)),
+            Q((DateTime x) => x.AddDays(1 - x.AddDays(1 - x.AddMonths(-1).AddDays(1 - x.Day).Day).Day).AddDays(-1).Day),
         ]);
 
         Run("O", r => r.PO, r => r.Inst.UpperBound(), r => r.Inst.LowerBound(), r => r.Inst.Clamp(DateTimeOffset.MaxValue), r => r.MissO ?? r.Inst.UpperBound(),
@@ -335,6 +375,10 @@ public sealed class ReleaseGrid(TextWriter output, string? only)
             Q((DateTimeOffset x) => x.Year), Q((DateTimeOffset x) => x.Month), Q((DateTimeOffset x) => x.Day), Q((DateTimeOffset x) => x.Hour), Q((DateTimeOffset x) => x.DayOfWeek), Q((DateTimeOffset x) => x.DayOfYear),
             Q((DateTimeOffset x) => x.UtcDateTime), Q((DateTimeOffset x) => x.DateTime), Q((DateTimeOffset x) => x.Date), Q((DateTimeOffset x) => x.AddDays(1)), Q((DateTimeOffset x) => x.AddMonths(1)),
             Q((DateTimeOffset x) => x.ToUnixTimeSeconds()), Q((DateTimeOffset x) => x.DateTime.AddDays(1)), Q((DateTimeOffset x) => x.Date.ToUniversalTime()), Q((DateTimeOffset x) => x.ToString()),
+            Q((DateTimeOffset x) => x.ToLocalTime()), Q((DateTimeOffset x) => x.ToUniversalTime()), Q((DateTimeOffset x) => x.AddDays(1).ToUniversalTime()), Q((DateTimeOffset x) => x.AddDays(1).ToLocalTime().Hour),
+            Q((DateTimeOffset x) => x.TimeOfDay), Q((DateTimeOffset x) => x.DateTime.TimeOfDay), Q((DateTimeOffset x) => x.UtcDateTime.TimeOfDay), Q((DateTimeOffset x) => x.UtcDateTime.AddDays(1)),
+            Q((DateTimeOffset x) => x.UtcDateTime.Year), Q((DateTimeOffset x) => x.LocalDateTime), Q((DateTimeOffset x) => x.ToString("o")), Q((DateTimeOffset x) => x.AddDays(EF.Constant(n))),
+            Q((DateTimeOffset x) => TimeZoneInfo.ConvertTime(x, Tz)), Q((DateTimeOffset x) => x.UtcDateTime.ToLocalTime()),
         ]);
 
         Run("LD", r => r.PLD, r => r.NStay.UpperBound(), r => r.NStay.LowerBound(), r => r.NStay.Clamp(LocalDate.MaxIsoValue), r => r.MissLD ?? r.NStay.UpperBound(),
@@ -344,6 +388,8 @@ public sealed class ReleaseGrid(TextWriter output, string? only)
             Q((LocalDate x) => x.PlusDays(1)), Q((LocalDate x) => x.PlusDays(-1)), Q((LocalDate x) => x.PlusMonths(1)), Q((LocalDate x) => x.PlusDays(n)),
             Q((LocalDate x) => x.At(lt9)), Q((LocalDate x) => x.At(new LocalTime(9, 0))), Q((LocalDate x) => x.AtMidnight()), Q((LocalDate x) => x - jan1), Q((LocalDate x) => x.PlusDays(1 - x.Day)),
             Q((LocalDate x) => x.ToString()),
+            Q((LocalDate x) => x + lt9), Q((LocalDate x) => x.Minus(jan1)), Q((LocalDate x) => x.PlusDays(1) - jan1), Q((LocalDate x) => x.At(lt9).PlusHours(1)), Q((LocalDate x) => x.At(lt9).Hour),
+            Q((LocalDate x) => (x - Period.FromDays(1)).At(lt9)), Q((LocalDate x) => x.PlusDays(EF.Constant(n))), Q((LocalDate x) => x.At(EF.Constant(lt9))), Q((LocalDate x) => x.AtMidnight().TimeOfDay),
         ]);
 
         Run("LT", r => r.PLT, r => r.NCall.UpperBound(), r => r.NCall.LowerBound(), r => r.NCall.Clamp(LocalDateTime.MaxIsoValue), r => r.MissLT ?? r.NCall.UpperBound(),
@@ -353,6 +399,8 @@ public sealed class ReleaseGrid(TextWriter output, string? only)
             Q((LocalDateTime x) => x.Date), Q((LocalDateTime x) => x.TimeOfDay), Q((LocalDateTime x) => x.PlusDays(1)), Q((LocalDateTime x) => x.PlusHours(1)),
             Q((LocalDateTime x) => x.InUtc()), Q((LocalDateTime x) => x.InUtc().ToInstant()), Q((LocalDateTime x) => x.Date - jan1), Q((LocalDateTime x) => x.InZoneLeniently(Zone)),
             Q((LocalDateTime x) => x.InZoneLeniently(Zone).ToInstant()), Q((LocalDateTime x) => x.Date.At(LocalTime.Noon)), Q((LocalDateTime x) => x.ToString()),
+            Q((LocalDateTime x) => x.Date.Minus(jan1)), Q((LocalDateTime x) => x.Date + LocalTime.Noon), Q((LocalDateTime x) => x.InUtc().ToDateTimeUtc()), Q((LocalDateTime x) => x.PlusHours(EF.Constant(n))),
+            Q((LocalDateTime x) => x.InZoneStrictly(DateTimeZone.Utc)), Q((LocalDateTime x) => x.PlusDays(1).Date.At(LocalTime.Noon)), Q((LocalDateTime x) => x.InUtc().Date),
         ]);
 
         Run("I", r => r.PI, r => r.NInst.UpperBound(), r => r.NInst.LowerBound(), r => r.NInst.Clamp(Instant.MaxValue), r => r.MissI ?? r.NInst.UpperBound(),
@@ -362,6 +410,8 @@ public sealed class ReleaseGrid(TextWriter output, string? only)
             Q((Instant x) => x.InUtc().Date), Q((Instant x) => x.InUtc().LocalDateTime), Q((Instant x) => x.InZone(Zone).LocalDateTime), Q((Instant x) => x.InZone(Zone).Year),
             Q((Instant x) => x.InZone(Zone)), Q((Instant x) => x.Plus(Duration.FromDays(1))), Q((Instant x) => x.ToUnixTimeSeconds()), Q((Instant x) => x.InUtc().Date.At(new LocalTime(9, 0))),
             Q((Instant x) => x.ToDateTimeUtc()), Q((Instant x) => x.ToString()),
+            Q((Instant x) => x.InUtc().LocalDateTime.Date - jan1), Q((Instant x) => x.InZone(Zone).Date), Q((Instant x) => x.InZone(Zone).TimeOfDay), Q((Instant x) => x.InUtc().TimeOfDay),
+            Q((Instant x) => x.Plus(EF.Constant(Duration.FromHours(1)))), Q((Instant x) => x.InUtc().Date.At(LocalTime.Noon).InUtc()), Q((Instant x) => x.ToDateTimeOffset()),
         ]);
     }
 
@@ -404,6 +454,7 @@ public sealed class ReleaseGrid(TextWriter output, string? only)
         Cells++;
         if (result.StartsWith('!')) Errors++;
         output.WriteLine($"{key}\t{memory}\t{result}");
+        output.Flush();
     }
 
     internal static string Fmt(object? o) => o switch
@@ -453,7 +504,7 @@ public sealed class ReleaseQuestion<TB, TO>(string name, Expression<Func<TB, TO>
         Expression<Func<ReleaseRow, TB?>> coalesce, Expression<Func<ReleaseRow, TB?>> cond, Expression<Func<ReleaseDb, ReleaseRow, TB?>> sub)
     {
         var rows = grid.Rows.Where(r => r.Bounded).OrderBy(r => r.Kind).ToList();
-        var mem = q.Compile();
+        var mem = ((Expression<Func<TB, TO>>)ReleaseStripEf.Strip(q)).Compile();
         string M(Func<ReleaseRow, TB?> carrier, ReleaseRow r) => ReleaseGrid.Try(() => ReleaseGrid.Fmt(mem(carrier(r)!.Value)));
         var upperC = upper.Compile(); var lowerC = lower.Compile();
 
@@ -474,6 +525,11 @@ public sealed class ReleaseQuestion<TB, TO>(string name, Expression<Func<TB, TO>
             grid.Write(key + "\tS", string.Join(" ", rows.Select(r => $"{r.Kind}={M(memory, r)}")),
                 ReleaseGrid.Try(() => string.Join(" ", src.OrderBy(r => r.Kind).Select(Pair(expr)).ToList().Select(p => $"{Kind(p.Id)}={ReleaseGrid.Fmt(p.V)}"))));
 
+            // SO: final Select followed by OrderBy on the id
+            if (cname is "U" or "Clamp" or "??")
+                grid.Write(key + "\tSO", string.Join(" ", rows.Select(r => $"{r.Kind}={M(memory, r)}")),
+                    ReleaseGrid.Try(() => string.Join(" ", src.Select(Pair(expr)).OrderBy(p => p.Id).ToList().Select(p => $"{Kind(p.Id)}={ReleaseGrid.Fmt(p.V)}"))));
+
             // W: Where equal to each distinct answer
             var values = rows.Select(r => { try { return (true, (object?)mem(memory(r)!.Value)); } catch { return (false, null); } }).ToList();
             var memFails = values.Any(v => !v.Item1);
@@ -485,6 +541,8 @@ public sealed class ReleaseQuestion<TB, TO>(string name, Expression<Func<TB, TO>
                 var eq = EqualTo(expr, holder);
                 if (eq is null) continue;
                 grid.Write(key + "\tW=" + ReleaseGrid.Fmt(v), memIds, ReleaseGrid.Try(() => string.Join(",", src.Where(eq).Select(r => r.Kind).ToList().Order())));
+                if (EqualToEfConstant(expr, holder) is { } eqc)
+                    grid.Write(key + "\tWC=" + ReleaseGrid.Fmt(v), memIds, ReleaseGrid.Try(() => string.Join(",", src.Where(eqc).Select(r => r.Kind).ToList().Order())));
             }
 
             if (cname is "U" or "??" or "?:")
@@ -497,7 +555,7 @@ public sealed class ReleaseQuestion<TB, TO>(string name, Expression<Func<TB, TO>
                     var body = Expression.Condition(Expression.Equal(b, Expression.Constant(null, typeof(TB?))), Expression.Constant(null, nt),
                         Expression.Convert(ReleaseGrid.Inline(q, Expression.Property(b, "Value")), nt));
                     var lam = Expression.Lambda(body, R);
-                    var memN = lam.Compile();
+                    var memN = ((LambdaExpression)ReleaseStripEf.Strip(lam)).Compile();
                     grid.Write(key + "\tSN", string.Join(" ", grid.Rows.OrderBy(r => r.Kind).Select(r => $"{r.Kind}={ReleaseGrid.Try(() => ReleaseGrid.Fmt(memN.DynamicInvoke(r)))}")),
                         ReleaseGrid.Try(() => SelectNullable(db, lam)));
                 }
@@ -532,6 +590,20 @@ public sealed class ReleaseQuestion<TB, TO>(string name, Expression<Func<TB, TO>
                             var back = db.Rows.AsNoTracking().Where(r => r.Bounded).OrderBy(r => r.Kind).ToList();
                             tx.Rollback();
                             return string.Join(" ", back.Select(r => $"{r.Kind}={ReleaseGrid.Fmt(tm(r))}"));
+                        }));
+                }
+                // UpdJ: ExecuteUpdate into a JSON column
+                if (JTarget() is { } jt)
+                {
+                    var jm = jt.Compile();
+                    grid.Write(key + "\tUpdJ", string.Join(" ", rows.Select(r => $"{r.Kind}={M(memory, r)}")),
+                        ReleaseGrid.Try(() =>
+                        {
+                            using var tx = db.Database.BeginTransaction();
+                            db.Rows.Where(r => r.Bounded).ExecuteUpdate(s => s.SetProperty(jt, expr));
+                            var back = db.Rows.AsNoTracking().Where(r => r.Bounded).OrderBy(r => r.Kind).ToList();
+                            tx.Rollback();
+                            return string.Join(" ", back.Select(r => $"{r.Kind}={ReleaseGrid.Fmt(jm(r))}"));
                         }));
                 }
                 // D: ExecuteDelete where equal to the last value's answer
@@ -578,13 +650,48 @@ public sealed class ReleaseQuestion<TB, TO>(string name, Expression<Func<TB, TO>
                 ("Concat-plain+b", () => srcB.Where(r => r.N > 0).Select(pp).Concat(srcB.Where(r => r.N <= 0).Select(pp))),
                 ("Take-plain+b", () => srcB.OrderBy(r => r.Kind).Select(pp).Take(100)),
                 ("Concat-plain-bound", () => srcB.Where(r => r.N > 0).Select(pp).Concat(srcB.Where(r => r.N <= 0).Select(pu))),
+                ("Join", () => src.Join(db.Rows, a => a.Id, b => b.Id, JoinSel(upper))),
+                ("SelectMany", () => src.SelectMany(a => db.Rows.Where(b => b.Id == a.Id), JoinSel(upper))),
+                ("OrderByAfter", () => src.Select(pu).OrderBy(p => p.Id)),
             };
             foreach (var (dn, make) in derived)
                 grid.Write($"{key}\t{dn}\tS", memory, ReleaseGrid.Try(() => string.Join(" ", make().Select(onX).ToList().OrderBy(p => p.Id).Select(p => $"{p.Id}={ReleaseGrid.Fmt(p.V)}"))));
+            // GroupBy on the bound, then the part of the key
+            {
+                var g = Expression.Parameter(typeof(IGrouping<TB?, ReleaseRow>), "g");
+                var onKey = Expression.Lambda<Func<IGrouping<TB?, ReleaseRow>, TO>>(ReleaseGrid.Inline(q, Expression.Property(Expression.Property(g, "Key"), "Value")), g);
+                var memG = string.Join(" ", rows.Select(r => upperC(r)).Distinct().Select(b => ReleaseGrid.Try(() => ReleaseGrid.Fmt(mem(b!.Value)))).Order());
+                grid.Write($"{key}\tGroupKey\tS", memG, ReleaseGrid.Try(() => string.Join(" ", src.GroupBy(upper).Select(onKey).ToList().Select(v => ReleaseGrid.Fmt(v)).Order())));
+            }
         }
     }
 
     private static int Kind(int id) => id;
+
+    private static Expression<Func<ReleaseRow, ReleaseRow, RP<TB?>>> JoinSel(Expression<Func<ReleaseRow, TB?>> upper)
+    {
+        var a = Expression.Parameter(typeof(ReleaseRow), "a"); var b = Expression.Parameter(typeof(ReleaseRow), "b");
+        return Expression.Lambda<Func<ReleaseRow, ReleaseRow, RP<TB?>>>(Expression.MemberInit(Expression.New(typeof(RP<TB?>)),
+            Expression.Bind(typeof(RP<TB?>).GetProperty("Id")!, Expression.Property(a, "Kind")), Expression.Bind(typeof(RP<TB?>).GetProperty("V")!, ReleaseGrid.Inline(upper, b))), a, b);
+    }
+
+    private static Expression<Func<ReleaseRow, bool>>? EqualToEfConstant(Expression<Func<ReleaseRow, TO>> e, ReleaseHolder<TO> holder)
+    {
+        Expression left = e.Body, right = Expression.Call(typeof(EF).GetMethod(nameof(EF.Constant))!.MakeGenericMethod(typeof(TO)), Expression.Field(Expression.Constant(holder), "Value"));
+        if (typeof(TO).IsEnum) { left = Expression.Convert(left, typeof(int)); right = Expression.Convert(right, typeof(int)); }
+        try { return Expression.Lambda<Func<ReleaseRow, bool>>(Expression.Equal(left, right), e.Parameters[0]); }
+        catch (InvalidOperationException) { return null; }
+    }
+
+    private static Expression<Func<ReleaseRow, TO>>? JTarget()
+    {
+        var name = typeof(TO) == typeof(int) ? nameof(ReleaseDoc.JInt) : typeof(TO) == typeof(long) ? nameof(ReleaseDoc.JLong) : typeof(TO) == typeof(DateOnly) ? nameof(ReleaseDoc.JD)
+            : typeof(TO) == typeof(DateTime) ? nameof(ReleaseDoc.JT) : typeof(TO) == typeof(DateTimeOffset) ? nameof(ReleaseDoc.JO) : typeof(TO) == typeof(TimeOnly) ? nameof(ReleaseDoc.JTO)
+            : typeof(TO) == typeof(TimeSpan) ? nameof(ReleaseDoc.JTS) : typeof(TO) == typeof(string) ? nameof(ReleaseDoc.JS) : null;
+        if (name is null) return null;
+        var r = Expression.Parameter(typeof(ReleaseRow), "r");
+        return Expression.Lambda<Func<ReleaseRow, TO>>(Expression.Property(Expression.Property(r, nameof(ReleaseRow.Doc)), name), r);
+    }
 
     private static Expression<Func<ReleaseRow, RP<TO>>> Pair(Expression<Func<ReleaseRow, TO>> e)
         => Expression.Lambda<Func<ReleaseRow, RP<TO>>>(Expression.MemberInit(Expression.New(typeof(RP<TO>)),
@@ -638,4 +745,11 @@ public sealed class ReleaseQuestion<TB, TO>(string name, Expression<Func<TB, TO>
 public sealed class ReleaseHolder<T>
 {
     public T Value = default!;
+}
+
+public sealed class ReleaseStripEf : ExpressionVisitor
+{
+    public static Expression Strip(Expression e) => new ReleaseStripEf().Visit(e)!;
+    protected override Expression VisitMethodCall(MethodCallExpression node)
+        => node.Method.DeclaringType == typeof(EF) && node.Method.Name == nameof(EF.Constant) ? Visit(node.Arguments[0])! : base.VisitMethodCall(node);
 }

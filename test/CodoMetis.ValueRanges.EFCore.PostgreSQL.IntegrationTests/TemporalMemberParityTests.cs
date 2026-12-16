@@ -68,12 +68,15 @@ public sealed class TemporalMemberParityTests
             foreach (var chain in Chains(subject.Type))
             {
                 members.TryAdd(chain.Name, 0);
-                // What the library keeps in memory, as 10.7.0 did, answers as memory does and is refused in a filter, where a
-                // plain column runs Npgsql's SQL: DatePartReleaseParityTests holds it against 10.7.0 (#1093).
-                if (KeptInMemory.Finds(chain.Of(subject.Bounds[0]))) { kept.TryAdd(chain.Name, 0); continue; }
+                // What the library keeps in memory in a final Select, as 10.7.0 did, answers as memory does there, where a plain
+                // column runs Npgsql's SQL: DatePartReleaseParityTests holds it against 10.7.0 (#1093). In a filter it runs the
+                // SQL a plain column runs (review of PR #1102).
+                var inMemory = KeptInMemory.Finds(chain.Of(subject.Bounds[0]));
+                if (inMemory) kept.TryAdd(chain.Name, 0);
                 var column = chain.Of(subject.Column);
                 foreach (var (form, ask) in Forms(chain.Type))
                 {
+                    if (inMemory && form.StartsWith("Select", StringComparison.Ordinal)) continue;
                     var expected = ask(column, null, out var value);
                     if (expected.StartsWith('!')) continue;
                     answered.TryAdd(chain.Name, 0);

@@ -72,6 +72,26 @@ internal static class DatePartInMemory
             }
         });
 
+    /// <summary>The number of the part numbered by the key, lifted: <see langword="null"/> where the value it reads is.</summary>
+    private static readonly ConcurrentDictionary<int, int> LiftedParts = new();
+
+    private static int Lifted(int part, Type[] arguments, Type result)
+        => LiftedParts.GetOrAdd(part, _ =>
+        {
+            ParameterExpression[] parameters = [.. arguments.Select((t, i) => Expression.Parameter(t, "a" + i.ToString(System.Globalization.CultureInfo.InvariantCulture)))];
+            Delegate inner;
+            lock (DelegatesLock) inner = Delegates[part];
+            var body = Expression.Condition(Expression.Equal(parameters[0], Expression.Constant(null, parameters[0].Type)), Expression.Constant(null, result),
+                Expression.Convert(Expression.Invoke(Expression.Constant(inner), parameters), result));
+            var compiled = Expression.Lambda(body, parameters).Compile();
+            lock (DelegatesLock)
+            {
+                Delegates.Add(compiled);
+                Compiled = [.. Delegates];
+                return Delegates.Count - 1;
+            }
+        });
+
     /// <summary><paramref name="query"/> with the members above marked where they read a bound.</summary>
     public static Expression Mark(Expression query)
         // A query that reads no bound is left as it is, and so is one whose last operator is no Select.
@@ -177,6 +197,20 @@ internal static class DatePartInMemory
             return _inFinal > 0 && visited is MemberExpression { Expression: { } instance } access && KindOf(access.Member) is var kind and not Kind.None
                 && Mark(access, access.Member, kind, instance, []) is { } marked
                        ? marked
+                       : visited;
+        }
+
+        protected override Expression VisitUnary(UnaryExpression node)
+        {
+            var visited = base.VisitUnary(node);
+            // (TimeSpan?)bound.Value.TimeOfDay: EF Core has removed the null test around it (bound == null ? null : …), which SQL
+            // answers by itself, so the part is called lifted: NULL where the value it reads is (review of PR #1102).
+            return visited is UnaryExpression { NodeType: ExpressionType.Convert, Operand: MethodCallExpression { Method.IsGenericMethod: true } call } convert
+                && OfMethods.Contains(call.Method.GetGenericMethodDefinition())
+                && Nullable.GetUnderlyingType(convert.Type) == call.Type && Nullable.GetUnderlyingType(call.Arguments[0].Type) is not null
+                && call.Arguments[^1] is ConstantExpression { Value: int part }
+                       ? Expression.Call(call.Method.GetGenericMethodDefinition().MakeGenericMethod([.. call.Method.GetGenericArguments()[..^1], convert.Type]),
+                           [.. call.Arguments.Take(call.Arguments.Count - 1), Expression.Constant(Lifted(part, [.. call.Method.GetGenericArguments()[..^1]], convert.Type))])
                        : visited;
         }
 

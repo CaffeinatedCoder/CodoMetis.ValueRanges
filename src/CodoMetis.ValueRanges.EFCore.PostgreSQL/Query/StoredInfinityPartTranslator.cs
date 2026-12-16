@@ -160,6 +160,13 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
 
         if (mapping is null) return reading.Arms.Library ? finite : null;
 
+        // Npgsql finds the mapping of AT TIME ZONE by its store type alone, which the NodaTime plugin answers with its own: the
+        // DateTime of SpecifyKind(x, Utc) carries an Instant's, which cannot read it. The mapping is the part's type's in that
+        // store type (review of PR #1102).
+        if (mapping.ClrType != StoredInfinityPart.Underlying(returnType) && finite.Type == returnType
+         && typeMappingSource.FindMapping(StoredInfinityPart.Underlying(returnType), mapping.StoreType) is { } own)
+            mapping = own;
+
         // The bound itself under another .NET type, DateTimeOffset.UtcDateTime: typed as 10.7.0 typed it toward a timestamp
         // column, and bound as Npgsql binds the type (#1081).
         if (!viewed && ReferenceEquals(finite, asked) && finite.Type != StoredInfinityPart.Underlying(returnType)

@@ -1748,13 +1748,14 @@
   {
     "id": "E99-date-parts-in-memory-as-in-10x",
     "source": "docs/efcore.md#what-runs-where",
-    "quote": "So a final `Select` computes these in memory where they read a step of a bound, `UpperBound()!.Value.Date.ToUniversalTime()`, and `ToString()` of a `DateTime` or `DateTimeOffset` bound too, also after `Distinct()`, `Concat` or `Take`; a filter or an ordering by one is refused (`InvalidOperationException`).",
-    "claim": "Every cell where the published 10.7.0 answered as memory does, over six range types, nine rows, eight carriers and every clause, in a process in New York with a UTC and a Berlin session, answers as memory does (test/oracles/release-10.7.0-date-parts.tsv), and every other date and time member of a bound answers as a plain column does.",
+    "quote": "So a final `Select` computes these in memory where they read a step of a bound, `UpperBound()!.Value.Date.ToUniversalTime()`, and `ToString()` of a `DateTime` or `DateTimeOffset` bound too, also after `Distinct()`, `Concat`, `Take` or as the key of a `GroupBy`.",
+    "claim": "Every cell where the published 10.7.0 answered as memory does, over six range types, nine rows, eight carriers and every clause, in a process in New York with a UTC, a Berlin and a New York session and in a UTC process with a UTC session, answers as memory does (test/oracles/release-10.7.0-date-parts.tsv); the shapes a part is followed through (a set operation, a GroupBy key, a nullable Select) answer as memory does; and every other date and time member of a bound answers as a plain column does, in a filter too.",
     "oracle": "differential",
     "surfaces": [
       "RangeExtensions.UpperBound"
     ],
     "heldBy": [
+      "DatePartInMemoryShapeTests",
       "DatePartReleaseParityTests",
       "TemporalMemberParityTests"
     ]
