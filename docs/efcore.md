@@ -1173,6 +1173,9 @@ Good to know:
   `v => v.Value`. A `DateOnly` may be stored as a `DateTime` at midnight in a `date` or
   `timestamp without time zone` column, and a `DateTimeOffset` as a UTC `DateTime` in a
   `timestamp with time zone` column. The database only sees what the column stores.
+  A `DateRange` asks a `date` column only: a `DateOnly` kept as text (`HasConversion<string>()` or
+  `yyyy-MM-dd` of your own) or in a `timestamp without time zone` column works with a `DateSet`, and a
+  range fails with `42883` (`operator does not exist: daterange @> text`).
   So when money is kept in cents, `r.Price.Contains(r.Amount)` would compare 125 with `[1,2)`, and the
   query throws (`InvalidOperationException`) before any SQL is sent. The message names the column. That
   holds for ranges, range sets and value sets, in a filter, a `Select`, `ExecuteUpdate` and
