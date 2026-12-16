@@ -76,6 +76,39 @@ internal static class FinalGroupingKey
                    : call.Update(null, [source, Expression.Quote(Expression.Lambda(key.Type, body, key.Parameters)), .. call.Arguments.Skip(2)]);
     }
 
+    /// <summary>
+    /// EF Core 10.0.0 and 10.0.1 take a SQL expression typed as the type under the nullable for a non-nullable value and write
+    /// <c>COALESCE(x, 0)</c> over a <c>DefaultIfEmpty</c> of it (dotnet/efcore#37178, fixed in 10.0.2): a row that has no bound
+    /// got <c>0</c>, not <c>null</c>. The projected bound is declared as nullable there, as a grouping key is.
+    /// </summary>
+    private static readonly bool CoalescesNullableProjections = typeof(DbContext).Assembly
+        .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion is { } text
+        && Version.TryParse(text.Split('+', '-')[0], out var version) && version < new Version(10, 0, 2);
+
+    /// <summary>Marks the selector of a <c>Select(…).DefaultIfEmpty()</c> that reads a bound, where EF Core would turn its <c>NULL</c> into a zero.</summary>
+    public static Expression RewriteDefaultIfEmpty(Expression query, DbContext? context)
+        => CoalescesNullableProjections && context is not null ? new DefaultIfEmptyMarker(context).Visit(query) : query;
+
+    private sealed class DefaultIfEmptyMarker(DbContext context) : ExpressionVisitor
+    {
+        protected override Expression VisitMethodCall(MethodCallExpression node)
+        {
+            if (node is { Method: { Name: nameof(Queryable.DefaultIfEmpty), DeclaringType: var type }, Arguments: [MethodCallExpression { Method.Name: nameof(Queryable.Select), Arguments: [var source, var selected] } select] }
+                && (type == typeof(Queryable) || type == typeof(Enumerable))
+                && (selected is UnaryExpression { Operand: LambdaExpression quoted } ? quoted : selected as LambdaExpression) is { } selector)
+            {
+                var body = new Wrapper(new LibraryKey(source, context.Model), context).Wrap(selector.Body);
+                if (body != selector.Body)
+                {
+                    var lambda = Expression.Lambda(selector.Type, body, selector.Parameters);
+                    return node.Update(null, [select.Update(null, [Visit(source), selected is UnaryExpression ? Expression.Quote(lambda) : lambda])]);
+                }
+            }
+
+            return base.VisitMethodCall(node);
+        }
+    }
+
     /// <summary>Whether an overload has no result selector: one gives a sequence of what the selector makes, a type parameter.</summary>
     private static bool ReturnsTheGroups(MethodInfo groupBy)
         => !groupBy.GetGenericMethodDefinition().ReturnType.GetGenericArguments()[0].IsGenericParameter;

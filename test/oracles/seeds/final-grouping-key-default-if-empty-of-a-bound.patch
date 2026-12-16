@@ -1,0 +1,25 @@
+Seed: the projected bound of a DefaultIfEmpty is not declared as nullable, so EF Core 10.0.0 and 10.0.1 write COALESCE(lower(x), 0) over it
+Oracles: DefaultIfEmptyBoundTests
+Fails: a parent without a child, and a child whose range has no such bound, are 0 where memory says null (EF Core 10.0.0 and 10.0.1; the floor runs it)
+History: found by the review of the port of #1032: the bound has been typed as the type under the nullable since #1032, and EF Core fixed dotnet/efcore#37178 in 10.0.2
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesQueryExpressionInterceptor.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesQueryExpressionInterceptor.cs
+index 57ffe43b..da2c20a0 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesQueryExpressionInterceptor.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesQueryExpressionInterceptor.cs
+@@ -54,13 +54,13 @@ public sealed class ValueRangesQueryExpressionInterceptor : IQueryExpressionInte
+ {
+     /// <inheritdoc />
+     public Expression QueryCompilationStarting(Expression queryExpression, QueryExpressionEventData eventData)
+-        => CollectionParameterExpander.Expand(FinalGroupingKey.Rewrite(FinalGroupingKey.RewriteDefaultIfEmpty(
++        => CollectionParameterExpander.Expand(FinalGroupingKey.Rewrite(
+             RangeVariantConstantRetyper.Instance.Visit(
+                 NullOperandCompareToRewriter.Instance.Visit(
+                     RangeComparerRewriter.Instance.Visit(
+                         RangeSetConversionRewriter.Instance.Visit(
+                             RangeSetContainsRewriter.Instance.Visit(
+-                                RangeSetOperatorRewriter.Instance.Visit(SpanFromRewriter.Instance.Visit(queryExpression))))))), eventData.Context), eventData.Context),
++                                RangeSetOperatorRewriter.Instance.Visit(SpanFromRewriter.Instance.Visit(queryExpression))))))), eventData.Context),
+             DefaultCollectionMode(eventData.Context));
+ 
+     private static ParameterTranslationMode DefaultCollectionMode(DbContext? context)

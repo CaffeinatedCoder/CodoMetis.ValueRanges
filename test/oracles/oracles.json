@@ -598,5 +598,14 @@
     "needs": [
       "docker"
     ]
+  },
+  {
+    "class": "DefaultIfEmptyBoundTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "memory over the rows as loaded, for a DefaultIfEmpty over the bound of an Int32Range and a DecimalRange in a SelectMany, with a parent that has no child and a child whose range has no such bound (#1047)",
+    "needs": [
+      "docker"
+    ]
   }
 ]
