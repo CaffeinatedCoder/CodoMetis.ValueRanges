@@ -9,8 +9,8 @@ namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
 /// The collation the guard derives for a column of a set operation and of a list is the one PostgreSQL gives it
 /// (#1017, #829, ported as #1049), held against <c>pg_collation_for</c> over every nesting of three inputs, a fixed random
 /// choice of larger trees and every list of two or three values: a string set compared under a collation that folds case is
-/// refused, and under any other it runs and answers as the same query collated <c>"C"</c>. A domain over <c>text</c> is not
-/// among the inputs: this line does not see the collation a domain brings (<c>docs/efcore.md</c>).
+/// refused, and under any other it runs and answers as the same query collated <c>"C"</c>. A domain over <c>text</c> has a
+/// test of its own: this line does not see the collation a domain brings (<c>docs/efcore.md</c>).
 /// </summary>
 [TestClass]
 public sealed class StringSetCollationDerivationTests
@@ -130,6 +130,64 @@ public sealed class StringSetCollationDerivationTests
         NpgsqlConnection.ClearPool(connection);
     }
 
+    /// <summary>
+    /// A domain over text may bring a collation the model does not show. Beside a column the guard knows to fold case, a
+    /// set operation never runs under a collation that folds it: <c>C.Concat(ci).Concat(domain)</c>, whose first two inputs
+    /// leave the column none, takes the domain's. Without such a column it runs, as the domain on its own does.
+    /// </summary>
+    [TestMethod]
+    public async Task ASetOperationWithADomain_NeverRunsUnderItsCollation_BesideAColumnThatFoldsCase()
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await Seeded("collation_derived_domain");
+        await using var context = new RowsContext(connectionString);
+        var rows = context.Rows.AsNoTracking();
+
+        Tree[] inputs =
+        [
+            new("C", rows.Select(r => new Named { Id = r.Id, Members = r.Members, Name = r.Login })),
+            new("ci", rows.Select(r => new Named { Id = r.Id, Members = r.Members, Name = r.Owner })),
+            new("COLLATE C", rows.Select(r => new Named { Id = r.Id, Members = r.Members, Name = EF.Functions.Collate(r.Login, "C") })),
+            new("default", rows.Select(r => new Named { Id = r.Id, Members = r.Members, Name = r.Free })),
+            new("domain", rows.Select(r => new Named { Id = r.Id, Members = r.Members, Name = r.Folding })),
+            new("a function's domain", rows.Select(r => new Named { Id = r.Id, Members = r.Members, Name = RowsContext.NameOf(r.Id) }))
+        ];
+
+        var wrong = new List<string>();
+        var (ran, refused, unseen) = (0, 0, 0);
+        foreach (var a in inputs)
+        foreach (var b in inputs)
+        foreach (var c in inputs)
+        foreach (var (name, query) in new[]
+                 {
+                     ($"{a.Name}, {b.Name}, {c.Name}", a.Query.Concat(b.Query).Concat(c.Query)),
+                     ($"({a.Name}, {b.Name}) limited, {c.Name}", a.Query.Concat(b.Query).OrderBy(x => x.Id).Take(50).Concat(c.Query))
+                 })
+        {
+            if (!name.Contains("domain", StringComparison.Ordinal)) continue;
+            var collation = (await query.Select(x => RowsContext.CollationOf(x.Name)).FirstAsync())?.Trim('"') ?? "none";
+            var folds = collation is "ci3" or "case_insensitive";
+            try
+            {
+                await query.Where(x => x.Members.Contains(x.Name)).Select(x => x.Id).ToListAsync();
+                ran++;
+                if (!folds) continue;
+                unseen++;
+                if (name.Split(", ").Any(input => input.Trim('(').Split(')')[0] == "ci")) wrong.Add($"{name}: ran under {collation}");
+            }
+            catch (InvalidOperationException) { refused++; }
+        }
+
+        var tally = $"{ran} ran, {refused} refused, {unseen} ran under the domain's collation";
+        Console.WriteLine(tally);
+        Assert.IsEmpty(wrong, $"{tally}:{Environment.NewLine}{string.Join(Environment.NewLine, wrong)}");
+        Assert.IsGreaterThan(50, ran, tally);
+        Assert.IsGreaterThan(50, refused, tally);
+
+        await using var connection = new NpgsqlConnection(connectionString);
+        NpgsqlConnection.ClearPool(connection);
+    }
+
     /// <summary>What the server gives a column, what the guard did with it, and the disagreements.</summary>
     private sealed class Tally
     {
@@ -191,9 +249,15 @@ public sealed class StringSetCollationDerivationTests
     {
         var connectionString = await CompositionDatabase.Create(database);
         await using var context = new RowsContext(connectionString);
+        await context.Database.ExecuteSqlRawAsync(
+            """
+            CREATE COLLATION ci3 (provider = icu, locale = 'und-u-ks-level2', deterministic = false);
+            CREATE DOMAIN folding_text AS text COLLATE ci3;
+            CREATE FUNCTION name_of(id integer) RETURNS folding_text LANGUAGE sql IMMUTABLE AS $$ SELECT (CASE id WHEN 2 THEN 'A' WHEN 3 THEN 'c' ELSE 'a' END)::folding_text $$;
+            """);
         await context.Database.EnsureCreatedAsync();
         foreach (var (id, members, name) in new[] { (1, StringSet.From("A", "b"), "a"), (2, StringSet.From("a", "b"), "A"), (3, StringSet.From("c"), "c"), (4, StringSet.From("a"), "a") })
-            context.Rows.Add(new Row { Id = id, Members = members, Login = name, Owner = name, Free = name, Posix = name, Other = name });
+            context.Rows.Add(new Row { Id = id, Members = members, Login = name, Owner = name, Free = name, Posix = name, Other = name, Folding = name });
         await context.SaveChangesAsync();
         return connectionString;
     }
@@ -242,6 +306,9 @@ public sealed class StringSetCollationDerivationTests
 
         /// <summary>Case-insensitive, under another name.</summary>
         public string Other { get; set; } = "";
+
+        /// <summary>A domain over <c>text</c> with a case-insensitive collation of its own.</summary>
+        public string Folding { get; set; } = "";
     }
 
     private sealed class RowsContext(string connectionString) : DbContext
@@ -250,11 +317,14 @@ public sealed class StringSetCollationDerivationTests
 
         public static string? CollationOf(string value) => throw new NotSupportedException();
 
+        public static string NameOf(int id) => throw new NotSupportedException();
+
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) => CompositionDatabase.Configure(optionsBuilder, connectionString);
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             modelBuilder.HasDbFunction(() => CollationOf(default!)).HasName("pg_collation_for").IsBuiltIn();
+            modelBuilder.HasDbFunction(() => NameOf(default)).HasName("name_of").HasStoreType("folding_text");
             modelBuilder.HasCollation("case_insensitive", locale: "und-u-ks-level2", provider: "icu", deterministic: false);
             modelBuilder.HasCollation("ci2", locale: "und-u-ks-level2", provider: "icu", deterministic: false);
             modelBuilder.Entity<Row>(row =>
@@ -264,6 +334,7 @@ public sealed class StringSetCollationDerivationTests
                 row.Property(r => r.Owner).UseCollation("case_insensitive");
                 row.Property(r => r.Posix).UseCollation("POSIX");
                 row.Property(r => r.Other).UseCollation("ci2");
+                row.Property(r => r.Folding).HasColumnType("folding_text");
             });
         }
     }

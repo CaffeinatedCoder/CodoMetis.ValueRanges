@@ -1733,7 +1733,11 @@ with one column, and in an `ExecuteDelete` that PostgreSQL runs as `WHERE "Id" I
 | `Where(g => g.Members.Contains(new[] { g.Owner, "q" }.OrderBy(n => n).First()))` | no match | matched | throws `InvalidOperationException` |
 | `Where(g => g.Members.Contains(g.OwnerNames[0]))`, with `OwnerNames` a collated `text[]` | no match | matched | throws `InvalidOperationException` |
 | `Where(g => db.NameOf(g.Owner).Any(n => g.Members.Contains(n.Name)))`, with `NameOf` a function that returns one column | no match | matched | throws `InvalidOperationException` |
-| `Where(g => g.Members.Contains(g.Owner)).OrderBy(g => g.Id).Take(5).ExecuteDelete()`, or a filter that reads a navigation | deletes nothing | deleted the row | throws `InvalidOperationException` |
+| `Where(g => g.Members.Contains(g.Owner)).OrderBy(g => g.Id).Take(5).ExecuteDelete()`, or a filter that also reads an optional navigation | deletes nothing | deleted the row | throws `InvalidOperationException` |
+
+Any collation that doesn't compare bytes is refused here, also a deterministic one such as
+`UseCollation("en-x-icu")`, although 10.7.0 answered these queries as memory does: this line already
+refuses those where the column is compared directly.
 
 To compare as memory does, collate the value `"C"`: `g.Members.Contains(EF.Functions.Collate(n, "C"))`.
 
@@ -1743,9 +1747,10 @@ function with several columns mapped to an entity with one property ran in 10.7.
 second column, or collate the value `"C"`.
 
 Some queries that threw run now. PostgreSQL compares bytes where a `Concat` puts a case-insensitive
-column beside one under `UseCollation("C")`, or where `EF.Functions.Collate(…, "C")` stands on one side
-of it, so these answer as memory does. A list of two such columns ran before and still runs. If you use
-a compiled model, generate it again, so that the check knows the `"C"` column.
+column beside one under `UseCollation("C")`, so it answers as memory does. A list of two such columns
+ran before and still runs. A `Concat` that adds a column typed with a domain is still refused, since the
+domain may bring a collation of its own. If you use a compiled model, generate it again, so that the
+check knows the `"C"` column.
 
 ### Check migrations of a custom range in a JSON column
 

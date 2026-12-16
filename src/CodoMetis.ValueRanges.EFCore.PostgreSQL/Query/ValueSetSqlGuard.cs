@@ -167,21 +167,36 @@ internal static class ValueSetSqlGuard
         /// Two columns under different collations met in one expression, whose operator fails on the server (<c>42P22</c>)
         /// unless another operand says <c>COLLATE</c>. <paramref name="Name"/> is the one that may not compare bytes.
         /// </param>
-        private readonly record struct Candidate(string? Name, bool InConflict = false);
+        /// <param name="Unreadable">A type that is not a plain text type, a domain over text, may bring a collation the model does not show.</param>
+        private readonly record struct Candidate(string? Name, bool InConflict = false, bool Unreadable = false);
 
-        private Collations(IEnumerable<Candidate> candidates, bool isExplicit) => (_candidates, _explicit) = ([.. candidates.Distinct()], isExplicit);
+        private Collations(IEnumerable<Candidate> candidates, bool isExplicit, string? met)
+            => (_candidates, _explicit, _met) = ([.. candidates.Distinct()], isExplicit, met);
 
         private readonly Candidate[] _candidates;
         private readonly bool        _explicit;
 
+        /// <summary>A collation that may not compare bytes among the inputs so far, also where a conflict has left the column none.</summary>
+        private readonly string? _met;
+
         public static readonly Collations Default = Of("default");
 
-        public static Collations Of(string name, bool isExplicit = false) => new([new Candidate(name == "default" ? null : name)], isExplicit);
+        /// <summary>
+        /// A domain's, which runs as on its own (<c>docs/efcore.md</c>), and is refused beside a collation that may not
+        /// compare bytes: there a conflict does not say that the column compares bytes.
+        /// </summary>
+        public static readonly Collations Unknown = new([new Candidate(null, Unreadable: true)], isExplicit: false, met: null);
 
-        public bool IsDefault => _candidates is [(null, false)];
+        public static Collations Of(string name, bool isExplicit = false)
+            => new([new Candidate(name == "default" ? null : name)], isExplicit, StringSetCollation.ComparesBytes(name) ? null : name);
+
+        public bool IsDefault => _candidates is [(null, false, false)];
 
         /// <summary>One of the collations that may not compare bytes, or <see langword="null"/>.</summary>
-        public string? NotByBytes => _candidates.Select(candidate => candidate.Name).FirstOrDefault(name => name is not null && !StringSetCollation.ComparesBytes(name));
+        public string? NotByBytes => Folding(_candidates) ?? (_candidates.Any(candidate => candidate.Unreadable) ? _met : null);
+
+        private static string? Folding(IEnumerable<Candidate> candidates)
+            => candidates.Select(candidate => candidate.Name).FirstOrDefault(name => name is not null && !StringSetCollation.ComparesBytes(name));
 
         /// <summary>
         /// What a column of a row source has that projects this value: the same, no longer explicit, and none where
@@ -194,7 +209,7 @@ internal static class ValueSetSqlGuard
                 !refuseConflict    ? _candidates.Select(candidate => candidate.InConflict ? default : candidate)
                 : settled.Count > 0 ? settled
                                     : _candidates.Select(candidate => new Candidate(candidate.Name)),
-                isExplicit: false);
+                isExplicit: false, _met);
         }
 
         /// <summary>
@@ -205,13 +220,15 @@ internal static class ValueSetSqlGuard
         {
             var all = inputs.ToList();
             if (all.Where(input => input._explicit).ToList() is { Count: > 0 } collated)
-                return new Collations(collated.SelectMany(input => input._candidates), isExplicit: true);
+                return new Collations(collated.SelectMany(input => input._candidates), isExplicit: true, Met(collated));
 
             return new Collations(
                 all.Aggregate(
                     new HashSet<Candidate> { default },
                     (before, input) => [.. before.SelectMany(one => input._candidates.SelectMany(other => Common(one, other)))]),
-                isExplicit: false);
+                isExplicit: false, Met(all));
+
+            static string? Met(IEnumerable<Collations> met) => met.Select(input => input._met).FirstOrDefault(name => name is not null);
         }
 
         private static IEnumerable<Candidate> Common(Candidate one, Candidate other)
@@ -219,8 +236,12 @@ internal static class ValueSetSqlGuard
             if (one == other || other == default) return [one];
             if (one == default) return [other];
 
-            var conflict = new Candidate(new Collations([one, other], false).NotByBytes, InConflict: true);
-            return one.InConflict || other.InConflict || !StringSetCollation.MayBeOne(one.Name!, other.Name!) ? [conflict] : [conflict, one, other];
+            var conflict = new Candidate(Folding([one, other]), InConflict: true);
+            if (one.InConflict || other.InConflict) return [conflict];
+
+            // A domain may have the other one's collation, the default or a third.
+            if (one.Unreadable || other.Unreadable) return [conflict, one.Unreadable ? other : one];
+            return !StringSetCollation.MayBeOne(one.Name!, other.Name!) ? [conflict] : [conflict, one, other];
         }
     }
 
@@ -246,6 +267,9 @@ internal static class ValueSetSqlGuard
 
         /// <summary>The mapped table, view or function behind a row source, by alias.</summary>
         private readonly Dictionary<string, ITableBase> _tables = [];
+
+        /// <summary>The table-valued functions EF Core dropped the mapping of, by alias, where it copied a subquery or rewrote an argument.</summary>
+        private readonly Dictionary<string, TableValuedFunctionExpression> _functions = [];
 
         public void Root(Expression expression)
         {
@@ -303,6 +327,7 @@ internal static class ValueSetSqlGuard
         private void Table(TableExpressionBase table)
         {
             if (table is ITableBasedExpression { Table: { } stored } && table.Alias is { } named) _tables[named] = stored;
+            if (table is TableValuedFunctionExpression { StoreFunction: null, IsBuiltIn: false, Alias: { } called } unmapped) _functions[called] = unmapped;
 
             switch (table)
             {
@@ -588,6 +613,8 @@ internal static class ValueSetSqlGuard
                 => Collations.Of(declared, isExplicit: true),
             // A value sent as it is has no collation of its own, and a JSON property read with ->> is text under the default.
             SqlConstantExpression or SqlParameterExpression or JsonScalarExpression => Collations.Default,
+            // A function that returns a domain takes the domain's collation only without a text argument.
+            SqlFunctionExpression { Arguments: { } arguments } when !IsReadable(expression) && !arguments.Any(argument => Collatable(argument) && IsReadable(argument)) => Collations.Unknown,
             SqlFunctionExpression { Arguments: { } arguments } => Collation(arguments.Where(Collatable)),
             // Any other text node, an array's element or slice among them: what its text inputs carry, as for a
             // function. A node kind without an arm here was taken for uncollated (#829).
@@ -618,7 +645,7 @@ internal static class ValueSetSqlGuard
 
             // An ExecuteDelete over a navigation or a Take is DELETE … WHERE "Id" IN (SELECT …), whose columns EF Core builds
             // without the table's column, so the table is asked for it.
-            var stored = column.Column ?? (_tables.TryGetValue(column.TableAlias, out var table) ? table.FindColumn(column.Name) : null);
+            var stored = column.Column ?? SourceOf(column.TableAlias)?.FindColumn(column.Name);
 
             // The read-optimized model keeps no collation; StringSetCollationConvention names one on its property. A
             // column type that declares its own, HasColumnType("text COLLATE \"ci\""), is read from the table's column
@@ -632,9 +659,26 @@ internal static class ValueSetSqlGuard
             // gives each its type's own (#854). The model shows the columns the entity maps, so those are what is counted.
             return mapped is not null ? Collations.Of(mapped)
                  : stored is IFunctionColumn { Function: var function } && function.Columns.Skip(1).Any() ? Collations.Default
-                 : Collatable(column) && _collatedSources.TryGetValue(column.TableAlias, out var source) ? source
+                 : Collatable(column) && _collatedSources.TryGetValue(column.TableAlias, out var source) && !source.IsDefault ? source
+                 : Collatable(column) && !IsReadable(column, stored?.StoreType) ? Collations.Unknown
                  : Collations.Default;
         }
+
+        /// <summary>Whether a text value's type is one whose collation the model would show: no domain over text.</summary>
+        private static bool IsReadable(SqlExpression expression, string? storeType = null)
+            => StringSetCollation.IsStringSet(expression.Type) || StringSetCollation.IsPlainText(storeType ?? expression.TypeMapping?.StoreType);
+
+        /// <summary>
+        /// The mapped table, view or function behind <paramref name="alias"/>. A function whose mapping EF Core dropped is
+        /// looked up in the model by its name and number of arguments; of several, one that returns one column counts.
+        /// </summary>
+        private ITableBase? SourceOf(string alias)
+            => _tables.TryGetValue(alias, out var table) ? table
+             : _functions.TryGetValue(alias, out var called)
+                 ? _tables.Values.FirstOrDefault()?.Model.Functions
+                          .Where(function => function.Name == called.Name && function.Schema == called.Schema && function.Parameters.Count() == called.Arguments.Count)
+                          .MinBy(function => function.Columns.Count())
+                 : null;
 
         /// <summary>Text, or a set or array of it: what carries a collation.</summary>
         private static bool Collatable(SqlExpression? expression)

@@ -39,6 +39,16 @@ internal static class StringSetCollation
     public static bool MayBeOne(string one, string other)
         => one[(one.LastIndexOf('.') + 1)..] == other[(other.LastIndexOf('.') + 1)..] || OfStoreType(one) is not null || OfStoreType(other) is not null;
 
+    /// <summary>
+    /// Whether a store type is one of PostgreSQL's own text types or an array of one. Any other, a domain over text among
+    /// them, may bring a collation the model does not show.
+    /// </summary>
+    public static bool IsPlainText(string? storeType)
+        => storeType is null
+        || System.Text.RegularExpressions.Regex.IsMatch(
+               storeType, @"^\s*(text|varchar|character varying|character|char|bpchar)\s*(\(\s*\d+\s*\))?\s*(\[\]\s*)*(COLLATE\b.*)?$",
+               System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant | System.Text.RegularExpressions.RegexOptions.Singleline);
+
     /// <summary><see cref="StringSet"/> and <see cref="StringSet{TElement}"/>, the set types over <c>text</c>.</summary>
     public static bool IsStringSet(Type type)
         => type == typeof(StringSet) || type is { IsGenericType: true } && type.GetGenericTypeDefinition() == typeof(StringSet<>);
