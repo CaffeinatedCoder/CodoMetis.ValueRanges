@@ -54,13 +54,13 @@ public sealed class ValueRangesQueryExpressionInterceptor : IQueryExpressionInte
 {
     /// <inheritdoc />
     public Expression QueryCompilationStarting(Expression queryExpression, QueryExpressionEventData eventData)
-        => CollectionParameterExpander.Expand(FinalGroupingKey.Rewrite(FinalGroupingKey.RewriteDefaultIfEmpty(
+        => CollectionParameterExpander.Expand(FinalGroupingKey.Rewrite(
             RangeVariantConstantRetyper.Instance.Visit(
                 NullOperandCompareToRewriter.Instance.Visit(
                     RangeComparerRewriter.Instance.Visit(
                         RangeSetConversionRewriter.Instance.Visit(
                             RangeSetContainsRewriter.Instance.Visit(
-                                RangeSetOperatorRewriter.Instance.Visit(SpanFromRewriter.Instance.Visit(queryExpression))))))), eventData.Context), eventData.Context),
+                                RangeSetOperatorRewriter.Instance.Visit(SpanFromRewriter.Instance.Visit(queryExpression))))))), eventData.Context),
             DefaultCollectionMode(eventData.Context));
 
     private static ParameterTranslationMode DefaultCollectionMode(DbContext? context)

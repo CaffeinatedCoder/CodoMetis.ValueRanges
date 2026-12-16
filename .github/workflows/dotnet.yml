@@ -186,8 +186,8 @@ jobs:
   # (SECURITY.md, #215). VALUERANGES_POSTGRES_IMAGE picks the shared container's image in both
   # projects (PostgresServer.cs); tests that start servers of their own versions are unaffected.
   #
-  # And one per EF Core: the floor the EF packages ship against (Npgsql EF 10.0.0, which resolves
-  # EF Core 10.0.0), and the newest published 10.0 patch, which is what a consumer's application
+  # And one per EF Core: the floor the EF packages ship against (Npgsql EF 10.0.0 and EF Core Relational
+  # 10.0.2, #1047), and the newest published 10.0 patch, which is what a consumer's application
   # resolves (#297). The newest-patch legs float only the EF test projects, through the two
   # properties test/Directory.Build.targets reads; src/ still compiles against the floor, as the
   # package a consumer restores was. They also run the EF translation projects, which the test job

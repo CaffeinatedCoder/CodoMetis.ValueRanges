@@ -5,7 +5,7 @@
             dotnet test <project> -p:EfFloat=10.0.13 -p:NpgsqlEfFloat=10.0.3
 
         A consumer of the EF packages resolves the newest patch, while src/ compiles against the floor
-        it ships (Npgsql EF 10.0.0, which resolves EF Core 10.0.0). Direct references in a test project
+        it ships (Npgsql EF 10.0.0 and EF Core 10.0.2). Direct references in a test project
         win over the ones it reaches through src/, so the test host loads the newer assemblies while
         the plugin stays built against the floor: exactly a consumer's situation. #302 came in through
         that gap — every floor run was green, and an empty captured list failed on the server on every
