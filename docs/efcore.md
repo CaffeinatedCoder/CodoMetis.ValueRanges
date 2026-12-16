@@ -269,8 +269,8 @@ column:
   session's time zone is. `Clamp` is the exception: it
   [runs in memory](#what-runs-where) for such a column. Two plain columns, one with a time zone and one
   without, are Npgsql's own, which refuses most such comparisons (`NotSupportedException`). In a list or a
-  `Union` the two are converted in UTC when the query also reads a bound or an element. Npgsql also refuses
-  one you compute from a bound, such as `r.Wall.LowerBound()!.Value.AddHours(1) == r.CreatedAt`. A column
+  `Union` the two are converted in UTC when the query also reads a bound or an element. A value you compute
+  from a bound is converted too, such as `r.Wall.LowerBound()!.Value.AddHours(1) == r.CreatedAt`. A column
   declared as a domain over `timestamptz` is still compared in the session's time zone. A value that can be
   either, such as `r.Open.LowerBound() ?? r.CreatedAt`, comes back as a `timestamptz` with `Kind` `Utc`, so you
   can save it into such a column. With Npgsql's `Npgsql.EnableLegacyTimestampBehavior` switch on, nothing is

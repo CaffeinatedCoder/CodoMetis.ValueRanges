@@ -80,6 +80,13 @@ public sealed class TimestamptzOperandParityTests
         ("list of two plain columns against a bound", r => new[] { r.Utc, r.Ts }.Any(v => v == r.Slot.LowerBound())),
         ("list of value, bound and plain column", r => new[] { r.Utc, r.Slot.UpperBound()!.Value, r.Ts }.Any(v => v == r.Slot.LowerBound())),
         ("JSON property == bound", r => r.Doc.At == r.Wall.LowerBound()),
+        // A step of a bound beside a value with a time zone, which Npgsql refused while it translated (#1091).
+        ("bound a day on == value a day on", r => r.Id != 6 && r.Wall.LowerBound()!.Value.AddDays(1) == r.Utc.AddDays(1)),
+        ("bound an hour on > value", r => r.Wall.LowerBound()!.Value.AddHours(1) > r.Utc),
+        ("value a month on == bound a month on", r => r.Id != 6 && r.Utc.AddMonths(1) == r.Wall.LowerBound()!.Value.AddMonths(1)),
+        ("bound a day on < UtcNow", r => r.Wall.LowerBound()!.Value.AddDays(1) < DateTime.UtcNow),
+        ("element a day on == value a day on", r => r.Id != 6 && r.Walls.Values.Any(v => v.AddDays(1) == r.Utc.AddDays(1))),
+        ("bound a day on == timestamptz(3) a day on", r => r.Wall.LowerBound()!.Value.AddDays(1) == r.Milli.AddDays(1)),
         ("pieces of Split", r => r.Slot.Split(TimeSpan.FromMinutes(30)).Count(s => s.LowerBound()!.Value <= r.Utc) == 1),
         ("ranges of a set", r => r.Shifts.Any(s => s.Contains(r.Utc))),
         // GREATEST and LEAST of two plain columns beside a bound: the column without a zone is read in UTC too (#1055).
