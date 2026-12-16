@@ -1,0 +1,18 @@
+Seed: a COLLATE in one input of a set operation stays explicit in the result, where PostgreSQL makes each step's result a plain column, so "C" beside two more case-insensitive inputs is taken for "C" and the query matches as the case-insensitive collation compares
+Oracles: StringSetCollationTests, StringSetCollationDerivationTests
+Fails: AColumnOfASetOperation_TakesTheCollationOfBothArms_InEitherOrder (COLLATE C, ci, ci, ci: no exception); ASetOperation_IsRefusedExactlyWhereItsColumnFoldsCase
+History: shipped from 10.4.0 until 10.7.0; #1017, ported as #1049
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+index 2cd98671..9b328046 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+@@ -194,7 +194,7 @@ internal static class ValueSetSqlGuard
+                 !refuseConflict    ? _candidates.Select(candidate => candidate.InConflict ? default : candidate)
+                 : settled.Count > 0 ? settled
+                                     : _candidates.Select(candidate => new Candidate(candidate.Name)),
+-                isExplicit: false);
++                isExplicit: _explicit);
+         }
+ 
+         /// <summary>

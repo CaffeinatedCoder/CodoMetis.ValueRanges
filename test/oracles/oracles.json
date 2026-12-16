@@ -522,6 +522,15 @@
     "against": "the SQL of a float range or set question whose operand holds another one, over twelve kinds of operand: no placeholder of the SQL guard is left in it, and a stored element is passed as it is"
   },
   {
+    "class": "StringSetCollationIntegrationTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "exception",
+    "against": "the same rejections on a live server, beside the answers of memory and pg_collation_for: a collated column, list, JSON element and table-valued function, in a query, an ExecuteUpdate and an ExecuteDelete over a table, a join and a subquery, where each rejected statement leaves the rows unchanged",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
     "class": "StringSetCollationTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests",
     "kind": "exception",

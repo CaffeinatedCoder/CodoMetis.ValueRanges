@@ -1724,7 +1724,8 @@ map it, as it did in 10.7.0. 11.0.0 says why.
 This applies only if you compare a string set with a string whose collation may not compare bytes, set
 with `UseCollation` or `EF.Functions.Collate`. Such a comparison throws, but the check missed the value
 when it came through a list written in the query, a collated array column or a table-valued function
-with one column, and in an `ExecuteDelete` that PostgreSQL runs as `WHERE "Id" IN (SELECT …)`. With `Members = {A, b}` and `Owner` holding `a` under a case-insensitive collation:
+with one column, and in an `ExecuteDelete` that PostgreSQL runs as `WHERE "Id" IN (SELECT …)`. With
+`Members = {A, b}` and `Owner` holding `a` under a case-insensitive collation:
 
 | Query | In memory | Before | Now |
 |---|---|---|---|
@@ -1741,10 +1742,10 @@ with one runs, as before. The check counts the properties of the entity the func
 function with several columns mapped to an entity with one property ran in 10.7.0 and throws now: map a
 second column, or collate the value `"C"`.
 
-Some queries that threw run now. PostgreSQL compares bytes where a `Concat` or a list puts a
-case-insensitive column beside one under `UseCollation("C")`, and where `EF.Functions.Collate(…, "C")`
-stands on one side of a `Concat`, so these answer as memory does. A compiled model has to be generated
-again for the check to know the `"C"` column.
+Some queries that threw run now. PostgreSQL compares bytes where a `Concat` puts a case-insensitive
+column beside one under `UseCollation("C")`, or where `EF.Functions.Collate(…, "C")` stands on one side
+of it, so these answer as memory does. A list of two such columns ran before and still runs. If you use
+a compiled model, generate it again, so that the check knows the `"C"` column.
 
 ### Check migrations of a custom range in a JSON column
 

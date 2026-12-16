@@ -1,0 +1,18 @@
+Seed: a text node without an arm of its own is taken for uncollated, so a string set compared with an element of a collated array column runs under that collation
+Oracles: StringSetCollationTests
+Fails: AnElementReadFromAList_TakesItsCollationWithIt: an element of a collated array: no exception
+History: shipped from 10.4.0 until 10.7.0; #829, ported as #1049
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+index 2cd98671..f7357363 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+@@ -591,7 +591,7 @@ internal static class ValueSetSqlGuard
+             SqlFunctionExpression { Arguments: { } arguments } => Collation(arguments.Where(Collatable)),
+             // Any other text node, an array's element or slice among them: what its text inputs carry, as for a
+             // function. A node kind without an arm here was taken for uncollated (#829).
+-            _ => Collation(ChildCollector.Of(expression).OfType<SqlExpression>().Where(Collatable))
++            _ => Collations.Default
+         };
+ 
+         /// <summary>

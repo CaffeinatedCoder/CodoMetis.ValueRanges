@@ -1,0 +1,18 @@
+Seed: a cast to a column type that declares a collation, 'a'::text COLLATE "ci", which EF Core writes in a list beside a JSON property, is taken for uncollated, so the list compares under it
+Oracles: StringSetCollationTests
+Fails: AJsonPropertyWhoseColumnTypeDeclaresACollation_ComparesBytes_UnlessAListCastsToIt: no exception for the list
+History: shipped from 10.4.0 until 10.7.0; #1048
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+index 2cd98671..ddab0798 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+@@ -584,8 +584,6 @@ internal static class ValueSetSqlGuard
+             PgNewArrayExpression array => Collation(array.Expressions),
+             _ when !Collatable(expression) => Collations.Default,
+             // 'a'::text COLLATE "ci", which EF Core writes in a list beside a JSON property whose column type says so.
+-            SqlUnaryExpression { OperatorType: ExpressionType.Convert } cast when StringSetCollation.OfStoreType(cast.TypeMapping?.StoreType) is { } declared
+-                => Collations.Of(declared, isExplicit: true),
+             // A value sent as it is has no collation of its own, and a JSON property read with ->> is text under the default.
+             SqlConstantExpression or SqlParameterExpression or JsonScalarExpression => Collations.Default,
+             SqlFunctionExpression { Arguments: { } arguments } => Collation(arguments.Where(Collatable)),

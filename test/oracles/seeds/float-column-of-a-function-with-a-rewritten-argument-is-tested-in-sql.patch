@@ -1,0 +1,18 @@
+Seed: a mapped table-valued function is known by its mapping only, which EF Core drops where it rewrites an argument, so a NaN another tool stored fails the query
+Oracles: FiniteFloatOperandParityTests
+Fails: AStoredValueFromAnyMappedSource_Answers_AndAListTheQueryBuildsIsTested: a table-valued function, a rewritten argument
+History: never shipped; #1048
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+index 280e4d9b..3c18d75b 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+@@ -209,7 +209,7 @@ internal static class FiniteFloatSql
+                     => column.Name == unnest.ColumnName && Bare(array) is ColumnExpression arrayColumn && Stored(arrayColumn, seen),
+                 // An entity mapped to a table-valued function; a built-in one, such as generate_series, is computed. EF
+                 // Core drops the mapping where it rewrote an argument, f(COALESCE(r."Plain", 0)).
+-                TableValuedFunctionExpression { StoreFunction: not null } or TableValuedFunctionExpression { IsBuiltIn: false } => true,
++                TableValuedFunctionExpression { StoreFunction: not null } => true,
+                 SelectExpression select              => Passes(select, column.Name, seen),
+                 SetOperationBase operation           => Arms(operation).All(arm => Passes(arm, column.Name, seen)),
+                 _                                    => false

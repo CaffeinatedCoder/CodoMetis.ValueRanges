@@ -1,0 +1,18 @@
+Seed: an element of an array column is passed to a float range as it is, and a float question inside its index keeps the placeholder, which fails with 42883
+Oracles: FiniteFloatNestedOperandTests, FiniteFloatOperandParityTests
+Fails: AFloatQuestionInsideAnOperand_IsDecided_WhateverTheOperandIs (a stored element); AStoredValueFromAnyMappedSource_Answers_AndAListTheQueryBuildsIsTested
+History: never shipped; #1018, ported as #1048
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+index 280e4d9b..1e57ac79 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FiniteFloatSql.cs
+@@ -174,7 +174,7 @@ internal static class FiniteFloatSql
+                 return base.VisitExtension(node);
+ 
+             // Another float question may stand inside the operand, as in the index of an array's element (#1018).
+-            var operand = (SqlExpression)Visit(asked);
++            var operand = asked;
+ 
+             if (Bare(operand) is ColumnExpression column && Stored(column, []))
+                 return operand;

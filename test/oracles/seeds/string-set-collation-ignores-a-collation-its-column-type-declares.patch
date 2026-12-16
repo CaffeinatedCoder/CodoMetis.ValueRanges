@@ -3,30 +3,25 @@ Oracles: StringSetCollationTests
 Fails: AnElementReadFromAJsonColumnList_TakesTheCollationItsColumnTypeDeclares and AColumnTypeThatDeclaresACollation_CountsAsTheColumnsCollation (no exception)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
-index 745ea24e..ac7f280c 100644
+index 2cd98671..93c3e97c 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
-@@ -257,13 +257,6 @@ internal static class ValueSetSqlGuard
-                     // derived may flow into them.
-                     foreach (var child in ChildCollector.Of(table)) Consume(child);
- 
--                    // A column definition list gives a column the collation its type declares: jsonb_to_recordset(
--                    // g."Members") AS ("Name" text COLLATE "ci"), which Npgsql writes for a property of a JSON column
--                    // whose column type says COLLATE (#905, ported as #912).
--                    if (table is PgTableValuedFunctionExpression { Alias: { } listed, ColumnInfos: { } columns })
--                        foreach (var column in columns)
+@@ -353,8 +353,7 @@ internal static class ValueSetSqlGuard
+                     // whose column type says COLLATE (#905, ported as #912).
+                     if (table is PgTableValuedFunctionExpression { Alias: { } listed, ColumnInfos: { } columns })
+                         foreach (var column in columns)
 -                            if (StringSetCollation.OfStoreType(column.TypeMapping?.StoreType) is { } declared)
--                                _collatedColumns[(listed, column.Name)] = (declared, false);
+-                                _collatedColumns[(listed, column.Name)] = Collations.Of(declared);
++                            _ = column;
                      break;
              }
          }
-@@ -488,9 +481,6 @@ internal static class ValueSetSqlGuard
-             var mapped = column.Column?.PropertyMappings.Select(mapping => StringSetCollation.OfElement(mapping.Property))
-                                        .FirstOrDefault(name => name is not null);
+@@ -626,7 +625,7 @@ internal static class ValueSetSqlGuard
+             // read with ->>, which has none, and passed through a list or a set operation (#924). A function's column
+             // has its argument's or the default, whatever type the entity maps it as.
+             var mapped = stored?.PropertyMappings.Select(mapping => StringSetCollation.OfElement(mapping.Property)).FirstOrDefault(name => name is not null)
+-                      ?? (stored is null or IFunctionColumn ? null : StringSetCollation.OfStoreType(stored.StoreType));
++                      ?? null;
  
--            // A column type that declares its collation, HasColumnType("text COLLATE \"ci\""), where nothing annotated it
--            // (#905, ported as #912).
--            mapped ??= StringSetCollation.OfStoreType(column.TypeMapping?.StoreType);
- 
-             return mapped is not null ? (mapped, false)
-                  : _collatedColumns.TryGetValue((column.TableAlias, column.Name), out var derived) ? derived
+             // PostgreSQL passes the arguments' collation on to a function that returns one column; one that returns several
+             // gives each its type's own (#854). The model shows the columns the entity maps, so those are what is counted.

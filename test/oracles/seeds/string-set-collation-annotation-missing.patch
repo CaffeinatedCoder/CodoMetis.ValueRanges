@@ -4,11 +4,11 @@ Fails: Contains, Remove and Add over a value from a case_insensitive column, dir
 History: never shipped; the annotation in #507's fix
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Infrastructure/StringSetCollation.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Infrastructure/StringSetCollation.cs
-index 5467b19..54752fa 100644
+index d8485beb..b9f822ec 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Infrastructure/StringSetCollation.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Infrastructure/StringSetCollation.cs
-@@ -86,7 +86,6 @@ internal sealed class StringSetCollationConvention : IModelFinalizingConvention
-             // guard has only the read-optimized model, which keeps no collation (#507).
+@@ -322,7 +322,6 @@ internal sealed class StringSetCollationConvention : IModelFinalizingConvention
+             // well: beside another collation in a list it leaves the list none, and the default gives way to it (#829).
              if (!StringSetCollation.IsStringSet(property.ClrType))
              {
 -                property.Builder.HasAnnotation(StringSetCollation.ElementAnnotation, collation);

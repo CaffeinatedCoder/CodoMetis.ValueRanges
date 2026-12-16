@@ -1,0 +1,18 @@
+Seed: the convention names only a collation that may not compare bytes, so the guard takes a "C" column for a default one that gives way, and refuses new[] { g.Owner, g.Login }, whose column has no collation and compares bytes, and which 10.7.0 answered
+Oracles: StringSetCollationTests, StringSetCollationIntegrationTests, StringSetCollationDerivationTests
+Fails: AnElementReadFromAListOfCollatedValues_IsRejected_AndAListOfByteOrderValuesAnswersAsMemoryDoes (Owner and Login: refused)
+History: never shipped; #1049
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Infrastructure/StringSetCollation.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Infrastructure/StringSetCollation.cs
+index d8485beb..a578df4e 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Infrastructure/StringSetCollation.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Infrastructure/StringSetCollation.cs
+@@ -315,7 +315,7 @@ internal sealed class StringSetCollationConvention : IModelFinalizingConvention
+ 
+         foreach (var property in type.GetDeclaredProperties())
+         {
+-            if (property.GetCollation() is not { } collation) continue;
++            if (property.GetCollation() is not { } collation || StringSetCollation.ComparesBytes(collation)) continue;
+ 
+             // A value from this column compared with a string set compares under its collation too, and the query
+             // guard has only the read-optimized model, which keeps no collation (#507). A byte-order one is named as

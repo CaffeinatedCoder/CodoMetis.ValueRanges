@@ -80,7 +80,7 @@
   {
     "id": "M35-string-set-beside-two-collations-runs",
     "source": "docs/migration.md#check-string-sets-compared-with-a-collated-value-from-a-list",
-    "quote": "PostgreSQL compares bytes where a `Concat` or a list puts a case-insensitive column beside one under `UseCollation(\"C\")`, and where `EF.Functions.Collate(…, \"C\")` stands on one side of a `Concat`, so these answer as memory does.",
+    "quote": "PostgreSQL compares bytes where a `Concat` puts a case-insensitive column beside one under `UseCollation(\"C\")`, or where `EF.Functions.Collate(…, \"C\")` stands on one side of it, so these answer as memory does. A list of two such columns ran before and still runs.",
     "claim": "Over every nesting of three Concat inputs, 1,000 random Concat and Union trees and every list of two or three values, a StringSet compared with the column is refused exactly where pg_collation_for gives it a collation that folds case, and answers as the query collated \"C\" everywhere else the server runs it.",
     "oracle": "differential",
     "surfaces": [
