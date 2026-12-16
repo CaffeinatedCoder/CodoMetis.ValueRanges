@@ -2458,6 +2458,19 @@ It affected both bounds of `DecimalRange`, `Float64Range`, `Float32Range`, `Time
 `Int64Range`, `LocalDateRange` and `YearMonthRange`. `==` was right, so a query that uses it
 does not change.
 
+Check a final `Select` that calls `ToString()` on one of these bounds without `.Value`, too. 10.x read
+the bound and wrote the text in .NET, in the current culture. Now PostgreSQL writes it, as it does for a
+plain column and for `.Value.ToString()`:
+
+| `Select(r => r.X.LowerBound().ToString())` | 10.x | Now |
+|---|---|---|
+| `1.5` under `de-DE` | `1,5` | `1.5` |
+| `DateTime.MinValue` | `01/01/0001 00:00:00` | `-infinity` |
+| `new DateTime(2026, 1, 1, 9, 30, 0)` | `01/01/2026 09:30:00` | `2026-01-01 09:30:00` |
+
+The two dates are shown as the invariant culture writes them. To keep the .NET text, select the bound
+and call `ToString` on the loaded value.
+
 ### Check date parts of bounds at the date extremes in queries
 
 Check EF Core queries that read a part of `LowerBound()`, `UpperBound()` or `Clamp` of a date or time

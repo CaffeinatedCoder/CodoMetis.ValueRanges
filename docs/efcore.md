@@ -184,7 +184,8 @@ Good to know:
   and `??` on a bound select the same rows in a query as in memory, on a range or a range set
   column. A bound is also a join key,
   `bookings.Join(days, b => b.Period.LowerBound()!.Value, d => d.Date, …)`, where a row without
-  that bound joins nothing.
+  that bound joins nothing. A `GroupBy` that ends the query puts the rows without the bound in a group
+  under `null`, as in memory.
 - **Ordering by a bound puts the rows without it where PostgreSQL puts NULLs.**
   `OrderBy(b => b.Period.LowerBound())` sorts the empty rows and the rows with no lower bound last,
   and `OrderByDescending(b => b.Period.UpperBound())` sorts those with no upper bound first. That
