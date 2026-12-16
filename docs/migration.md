@@ -963,6 +963,11 @@ Some queries return different rows, and the compiler can't show you where, so ch
   compared with a float `Length`, or a string set compared under a case-insensitive collation, ran
   and deleted rows where the same query throws
   ([details](#check-executedelete-over-a-joined-query)).
+- **EF Core: `ExecuteDelete` over a `Take`, or over an entity with an owned type in its own table, throws
+  where the query throws.** A string set compared under
+  a case-insensitive collation ran, and deleted rows that memory keeps. Some queries and some
+  `ExecuteUpdate` calls over a join changed with it
+  ([details](#check-executedelete-over-a-take-or-another-subquery)).
 - **`Float64Range.FormatValue` and `Float32Range.FormatValue` read an empty format as no format.** They
   wrote the provider's text for `""`, such as `1,5` with a German provider
   ([details](#check-formatvalue-on-the-float-ranges-with-an-empty-format)).
@@ -1028,6 +1033,10 @@ release already made:
 - **`ExecuteDelete` over a joined query.** It deletes the rows the query selects, or fails as the
   query does. On 10.7.0 a filter in a joined subquery that the query refuses still deletes rows
   ([details](#check-executedelete-over-a-joined-query)).
+- **`ExecuteDelete` over a `Take` or another subquery, or over an entity with an owned type in its own
+  table.** On 10.7.0 a string set compared under a
+  case-insensitive collation still deletes rows there
+  ([details](#check-executedelete-over-a-take-or-another-subquery)).
 - **Partly new: a string set compared with a value from a list the query builds, or from a table-valued
   function, under a collation.** 10.7.0 rejects a value from a collated column, but not one read from
   `new[] { g.Owner }` or from a column of a function mapped with `HasDbFunction` over a collated
@@ -2389,6 +2398,49 @@ there failed with `42883` instead of deleting:
 To find the deletes whose answer changed, look for `ExecuteDelete` after a `Join`, or across a
 navigation whose target has a query filter, with a float `Length` or a string set in the joined
 side's filter.
+
+### Check `ExecuteDelete` over a `Take` or another subquery
+
+`ExecuteDelete` after `Take`, `Skip` or `Distinct`, or over a `Concat`, is sent as `DELETE … WHERE "Id" IN
+(SELECT …)`. So is every `ExecuteDelete` over an entity with an owned type in a table of its own
+(`OwnsOne(…).ToTable(…)`), a plain `Where` included. The checks of this library didn't know the columns
+of that inner query. With `Owner` under a case-insensitive collation and `Members` holding `{A,b}`:
+
+| Statement | Memory | Before |
+|---|---|---|
+| `groups.Take(10).Where(g => g.Members.Contains(g.Owner)).ExecuteDelete()`, for `Owner` `"a"` | keeps the row | deleted it |
+| `groups.Where(g => !g.Members.Contains(g.Owner)).OrderBy(g => g.Id).Take(10).ExecuteDelete()`, for `Owner` `"a"` | deletes the row | kept it |
+| `groups.Where(g => g.Members.Contains(g.Owner)).ExecuteDelete()`, for `Owner` `"a"`, with an owned type in its own table | keeps the row | deleted it |
+
+Now each throws `InvalidOperationException` and names the collation, as the same filter does in a query.
+[Check string set columns with a collation](#check-string-set-columns-with-a-collation) shows how to
+compare such a value.
+
+The cause is that EF Core renumbers the table aliases of some statements, such as `p1` to `p0`, and
+the checks then lost the mapping of the renumbered columns. An `ExecuteDelete` over a subquery has
+such aliases, and a query or an `ExecuteUpdate` that reads one table twice can have them. So these
+changed too:
+
+| Statement | Before | Now |
+|---|---|---|
+| `projects.Select(p => p.Posts.Where(…).OrderBy(…).FirstOrDefault())`, with a string set compared under a case-insensitive collation in the `Where` | answered as the collation compares | throws `InvalidOperationException` |
+| a query that joins an entity split over two tables (`SplitToTable`) to itself, with a string set compared under a case-insensitive collation | answered as the collation compares | throws `InvalidOperationException` |
+| a query that reads a function mapped with `HasDbFunction` twice, with a float column that holds a stored `NaN` | failed with `22P02` | runs |
+| `ExecuteUpdate` with `x.Other.Tags.Remove(x.Other.Owner)`, from a joined row | stored a set without elements that memory keeps | throws `InvalidOperationException` |
+| `ExecuteUpdate` that copies a nullable property of your own type, stored as a range, into a required one inside a JSON column | could store `null`, and the row no longer loaded | throws `InvalidOperationException` |
+| `ExecuteUpdate` that writes a bound into a `timestamp with time zone` property inside a JSON column | stored it in the session's time zone | stores it in UTC |
+| `ExecuteUpdate` that copies a nullable range inside a JSON column into a nullable one | threw `InvalidOperationException` | runs |
+| `ExecuteDelete` that compares a string set with a column of a domain that has `UseCollation("C")` | threw `InvalidOperationException` | runs |
+| `ExecuteDelete` over the rows of a function mapped with `HasDbFunction`, with a float column that holds a stored `NaN` | failed with `22P02` | deletes the rows the query selects |
+
+To find the deletes whose answer changed, look for `ExecuteDelete` after `Take`, `Skip`, `Distinct`, `Concat`,
+`Union` or `Except`, and for every `ExecuteDelete` over an entity with an owned type in its own table, with
+a string set compared with a column under a collation. Among the queries, look for that comparison on an
+entity with `SplitToTable` that is joined to itself, and in a navigation's `FirstOrDefault`.
+
+If two functions you map with `HasDbFunction` have the same name in the database and their parameters have the
+same .NET type, such as `text` and `varchar`, the checks can't always tell which one a statement calls. A
+string set compared with a column that is collated in one of them then throws.
 
 ### Check `FormatValue` on the float ranges with an empty format
 

@@ -136,6 +136,46 @@
     ]
   },
   {
+    "id": "M31-execute-delete-over-a-subquery",
+    "source": "docs/migration.md#check-executedelete-over-a-take-or-another-subquery",
+    "quote": "Now each throws `InvalidOperationException` and names the collation, as the same filter does in a query.",
+    "claim": "A SELECT, an ExecuteUpdate and an ExecuteDelete over Take, Skip, Distinct, a set operation, a navigation, a join and a subquery throw InvalidOperationException naming the collation where a StringSet is compared under a case-insensitive one (UseCollation, the column type, a domain, an owned type, a view, a mapped function, a TPC hierarchy), and affect the rows memory finds where the comparison is by bytes or has no set in it; an ExecuteUpdate setter from or into a table whose alias EF Core renumbered writes what memory does or is rejected.",
+    "oracle": "differential",
+    "surfaces": [
+      "ValueSetExtensions.Contains",
+      "ValueSetExtensions.Remove"
+    ],
+    "heldBy": [
+      "RenumberedAliasParityTests"
+    ]
+  },
+  {
+    "id": "M31-execute-delete-owned-type-in-its-own-table",
+    "source": "docs/migration.md#check-executedelete-over-a-take-or-another-subquery",
+    "quote": "So is every `ExecuteDelete` over an entity with an owned type in a table of its own (`OwnsOne(…).ToTable(…)`), a plain `Where` included.",
+    "claim": "A plain ExecuteDelete over an entity with an owned type in its own table, and a SELECT that joins an entity split over two tables to itself, throw InvalidOperationException naming the collation where a StringSet is compared under a case-insensitive one and answer as memory where it is not; a SELECT that reads a mapped function twice runs over a stored NaN.",
+    "oracle": "differential",
+    "surfaces": [
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "RenumberedOverloadTests"
+    ]
+  },
+  {
+    "id": "M31-mapped-function-overloads",
+    "source": "docs/migration.md#check-executedelete-over-a-take-or-another-subquery",
+    "quote": "A string set compared with a column that is collated in one of them then throws.",
+    "claim": "In a renumbered statement a mapped function is told from others of its name by schema, number and .NET types of its parameters, so a StringSet comparison is judged by its own column's collation; where two overloads take the same .NET types the comparison throws if either column is collated, and runs under an explicit COLLATE \"C\".",
+    "oracle": "differential",
+    "surfaces": [
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "RenumberedOverloadTests"
+    ]
+  },
+  {
     "id": "M31-string-set-compared-with-a-domain-function",
     "source": "docs/migration.md#check-string-set-columns-with-a-collation",
     "quote": "The result of a function that returns a domain over `text`, mapped with `HasStoreType(\"ci_text\")`, throws too when the function has no text argument.",
