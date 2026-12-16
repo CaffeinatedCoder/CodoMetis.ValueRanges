@@ -613,6 +613,38 @@
     ]
   },
   {
+    "id": "E32-bound-groups-missing-under-null",
+    "source": "docs/efcore.md#read-bounds-merge-ranges-and-aggregate",
+    "quote": "puts the rows without the bound in a group",
+    "claim": "A GroupBy that ends the query on a bound, Clamp, Length or Count of any discovered range or range set type, as the key or in a composite one, gives the groups memory gives, the rows without the value in one under null (#1032).",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.LowerBound",
+      "RangeExtensions.UpperBound",
+      "*RangeSet.LowerBound",
+      "*RangeSet.UpperBound"
+    ],
+    "heldBy": [
+      "ScalarEqualityParityTests"
+    ]
+  },
+  {
+    "id": "E32-bound-is-a-join-key",
+    "source": "docs/efcore.md#read-bounds-merge-ranges-and-aggregate",
+    "quote": "where a row without that bound joins nothing",
+    "claim": "Every bound, Clamp, Length and Count of every discovered range and range set type, and a value set's Count and elements, equals a column or a captured value of its type where EF Core compares them as objects (Join, GroupJoin, LeftJoin and RightJoin keys on either side, a composite key, every form of Equals, the item of a Contains), as it does in memory, and a value that is missing equals nothing (#1032).",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.LowerBound",
+      "RangeExtensions.UpperBound",
+      "*RangeSet.LowerBound",
+      "*RangeSet.UpperBound"
+    ],
+    "heldBy": [
+      "ScalarEqualityParityTests"
+    ]
+  },
+  {
     "id": "E36-captured-set-collection-contains",
     "source": "docs/efcore.md#match-a-column-against-a-list-of-sets",
     "quote": "Each set in your list goes to PostgreSQL as its own parameter, and `Contains` runs as `IN`. `IN` compares the column with each set in turn. Every set is stored deduplicated and sorted, so you get exactly the rows whose set equals one in your list, the same rows as in memory. `Contains` works for a list, an array or any other collection you capture, and for every set type. `Any` and `Count` over the list read the sets from `VALUES`.",
@@ -1737,6 +1769,38 @@
       "RangeExtensions.UpperBound"
     ],
     "heldBy": [
+      "DatePartExtremeParityTests"
+    ]
+  },
+  {
+    "id": "E99-date-parts-through-a-carrier",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "It makes no difference what the query does with the value in between: a bound you project first, combine with a column in `??` or `?:`, or read from a subquery, a `Distinct()` or a `Concat` answers the same.",
+    "claim": "Every part the grid asks, over LowerBound(), UpperBound(), Clamp, the bounds of a range set and an element of a value set, answers as memory does in a filter and in a final Select, and where the carrier is an expression over the row in an ExecuteUpdate setter, when the value reaches it through any of the carriers of DatePartCarrierGrid (projection, named type, ?? and ?: with the bound on either side, First() and Max() of a subquery, a grouping's key and aggregate, Distinct, Take, Concat, Union, Intersect, a lateral join, and a derived table over another), at both extremes and away from them, with the conversions on and off, and over rows that share a bound with no id projected (Distinct, Distinct with Take and a grouping's key with Take, each ordered, filtered, grouped and joined by the part), where every row is compared, and as the key of a GroupBy that ends the query, alone and in an anonymous type, with a row that has no bound, except the cells registered as candidates of #989. A plain column through the same carriers has the SQL it has without a bound in the query, text for text, and where EF Core asks whether its part is NULL (!=, a negation, a projected test, text concatenation) the answer it has without one, at both extremes.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.LowerBound",
+      "RangeExtensions.UpperBound",
+      "RangeExtensions.Clamp",
+      "*RangeSet*.LowerBound",
+      "*RangeSet*.UpperBound"
+    ],
+    "heldBy": [
+      "DatePartExtremeParityTests",
+      "DatePartExtremeInfinityDisabledTests"
+    ]
+  },
+  {
+    "id": "E99-date-parts-within-date-parts-refused",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "A step computed from the value itself, such as `d.AddDays(1 - d.Day)`, reads it several times, so such steps within steps grow quickly: about four deep the query is refused (`InvalidOperationException`).",
+    "claim": "Two such steps within one another over a bound translate, four are refused before any SQL is written, with a message that says to compute the rest in memory, the last day of a calendar page (about 140,000 nodes) runs and answers as memory does, and five over a plain column beside a bound translate as Npgsql writes them.",
+    "oracle": "claim",
+    "surfaces": [
+      "RangeExtensions.LowerBound"
+    ],
+    "heldBy": [
+      "TemporalOriginTests",
       "DatePartExtremeParityTests"
     ]
   },

@@ -27,6 +27,22 @@ public sealed class DatePartExtremeInfinityDisabledTests
         outcome.Write(TestContext);
 
         Assert.IsGreaterThan(2000, outcome.Asked, "too few questions were asked");
-        Candidates.Verdict(nameof(DatePartExtremeInfinityDisabledTests), [.. outcome.Failures], $"{outcome.Failures.Count} of {outcome.Asked} answers differ", shown: 200);
+        Candidates.Verdict(nameof(DatePartExtremeInfinityDisabledTests), [.. outcome.Failures], $"{outcome.Failures.Count} of {outcome.Asked} answers differ", shown: 200,
+                           method: nameof(EveryPartOfEverySite_AnswersAsInMemory_WithNoInfinityStored));
+    }
+
+    /// <summary>The same parts through every carrier (#1011, <see cref="DatePartCarrierGrid"/>), and the same control.</summary>
+    [TestMethod]
+    public async Task EveryPartThroughEveryCarrier_AnswersAsInMemory_WithNoInfinityStored()
+    {
+        ContainerLifecycle.RequireDatabase();
+
+        var outcome = await DatePartCarrierGrid.Run(ContainerLifecycle.ConnectionString!, "valueranges_date_part_carriers_finite");
+        outcome.Write(TestContext);
+
+        Assert.IsGreaterThan(5000, outcome.Asked, "too few questions were asked");
+        Assert.IsGreaterThan(1000, outcome.ControlAsked, "too few control questions were asked");
+        Candidates.Verdict(nameof(DatePartExtremeInfinityDisabledTests), [.. outcome.Failures], $"{outcome.Failures.Count} of {outcome.Asked} answers differ", shown: 200,
+                           method: nameof(EveryPartThroughEveryCarrier_AnswersAsInMemory_WithNoInfinityStored), rowPrefix: "| ");
     }
 }

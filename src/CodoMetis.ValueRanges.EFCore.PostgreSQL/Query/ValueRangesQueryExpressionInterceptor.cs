@@ -41,8 +41,11 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// among them, from becoming a cast in SQL — see <see cref="RangeSetConversionRewriter"/>.
 /// </para>
 /// <para>
-/// A ninth answers a part of a temporal value read out of a range, range set or value set at an extreme Npgsql
-/// stores as an infinity as memory does — see <see cref="StoredInfinityPartRewriter"/>.
+/// It also tells <see cref="TemporalOrigin"/> what the query holds, for the translator that answers a part of a temporal
+/// value read out of a range, range set or value set (<see cref="StoredInfinityPartTranslator"/>).
+/// </para>
+/// <para>
+/// A tenth lets a <c>GroupBy</c> that ends the query group rows whose key has no answer — see <see cref="FinalGroupingKey"/>.
 /// </para>
 /// <para>
 /// The value set refusals — a server-computed <c>Union</c> consumed by an order- or
@@ -56,14 +59,20 @@ public sealed class ValueRangesQueryExpressionInterceptor : IQueryExpressionInte
 {
     /// <inheritdoc />
     public Expression QueryCompilationStarting(Expression queryExpression, QueryExpressionEventData eventData)
-        => CollectionParameterExpander.Expand(
+        => CollectionParameterExpander.Expand(FinalGroupingKey.Rewrite(
             RangeVariantConstantRetyper.Instance.Visit(
                 NullOperandCompareToRewriter.Instance.Visit(
                     RangeComparerRewriter.Instance.Visit(
                         RangeSetConversionRewriter.Instance.Visit(
                             RangeSetContainsRewriter.Instance.Visit(
-                                RangeSetOperatorRewriter.Instance.Visit(SpanFromRewriter.Instance.Visit(StoredInfinityPartRewriter.Rewrite(SetElementQueryRewriter.Rewrite(queryExpression))))))))),
+                                RangeSetOperatorRewriter.Instance.Visit(SpanFromRewriter.Instance.Visit(Announced(SetElementQueryRewriter.Rewrite(queryExpression), eventData.Context)))))))), eventData.Context),
             DefaultCollectionMode(eventData.Context));
+
+    private static Expression Announced(Expression query, DbContext? context)
+    {
+        TemporalOrigin.Compiling(query, context?.Model);
+        return query;
+    }
 
     private static ParameterTranslationMode DefaultCollectionMode(DbContext? context)
         => context is null

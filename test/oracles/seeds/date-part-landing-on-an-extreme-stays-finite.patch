@@ -3,16 +3,16 @@ Oracles: DatePartExtremeParityTests, DatePartExtremeInfinityDisabledTests
 Fails: UpperBound()!.Value.AddDays(-1) of [0001-01-01,0001-01-02] is the finite 0001-01-01, unequal to DateOnly.MinValue sent as -infinity; AddDays(2) from 9999-12-30 reads 10000-01-01
 History: #940
 
-diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
-index e629f44a..b84f2e76 100644
---- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
-+++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
-@@ -77,7 +77,7 @@ internal sealed class StoredInfinityPartTranslator(ISqlExpressionFactory sqlExpr
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
+index fc4e820f..a482ed0e 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
+@@ -199,7 +199,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
+         var answered = Stored(reading.Finite, fromMax: false, fromMin: false);
  
-         if (generic == StoredInfinityPartRewriter.AsStoredMethod
-          && arguments is [var stored, SqlConstantExpression { Value: bool fromMax }, SqlConstantExpression { Value: bool fromMin }])
--            return AsStored(stored, type, fromMax, fromMin);
-+            return stored;
+         // EF Core drops a cast between two names of one store type on the way here, and with it the type.
+-        SqlExpression Stored(SqlExpression part, bool fromMax, bool fromMin) => arms.Temporal ? AsStored(part, type, fromMax, fromMin) : part;
++        SqlExpression Stored(SqlExpression part, bool fromMax, bool fromMin) => part;
  
-         throw MissingArm.For(method);
-     }
+         SqlExpression? At(bool isMax)
+         {

@@ -6,178 +6,136 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.EntityFrameworkCore.Query.SqlExpressions;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 
 /// <summary>
-/// Translates the three calls <see cref="StoredInfinityPartRewriter"/> writes around a part of a temporal value read out of
-/// a range, range set or value set (#940).
+/// Translates a part of a temporal value read out of a range, range set or value set: a property or an instance method of
+/// it, or a chain of them, <c>Month</c>, <c>Date.Year</c>, <c>InUtc().Day</c>, <c>AddDays(n)</c> (#940).
 /// </summary>
 /// <remarks>
-/// <list type="bullet">
-///   <item>
-///     <see cref="StoredInfinityPartRewriter.AsProviderValue{T}"/>: the value, typed with the provider's own mapping for its
-///     <c>date</c>, <c>timestamp</c> or <c>timestamptz</c> store type. A bound, an element and <c>Clamp</c> carry the library's element
-///     mapping, so that an operand compared with them binds as the library stores it; Npgsql's part translators switch on
-///     their own mappings, and threw <c>UnreachableException</c> or <c>InvalidCastException</c> on it at every value (a
-///     <c>date</c> bound only where it is a bare <c>lower(x)</c>, with the infinity conversions off). A
-///     function (<c>lower(x)</c>, an element) is rebuilt with that mapping and the non-nullable type, which changes no SQL
-///     text; any other expression is cast.
-///   </item>
-///   <item>
-///     <see cref="StoredInfinityPartRewriter.Finite{T}"/>: the finite value of the store type a stored infinity stands for,
-///     <c>CAST('9999-12-31' AS date)</c>.
-///   </item>
-///   <item>
-///     <see cref="StoredInfinityPartRewriter.IsFinite{T}"/>: <c>isfinite(v)</c>, the arm a finite row takes first.
-///   </item>
-///   <item>
-///     <see cref="StoredInfinityPartRewriter.Within{T}"/>: a temporal value a chain computes on the way, held within the
-///     finite stand-ins, so a step past the domain gives its edge and the next step goes on from it.
-///   </item>
-///   <item>
-///     <see cref="StoredInfinityPartRewriter.AsStored{T}"/>:
-///     <c>CASE WHEN v &gt;= CAST('9999-12-31' AS date) THEN 'infinity' WHEN v &lt;= CAST('0001-01-01' AS date) THEN '-infinity' ELSE v END</c>
-///     in <c>v</c>'s store type: a temporal result past an extreme's stand-in, or on it where the stand-in is the extreme
-///     exactly (<see cref="StoredInfinity.Extreme.Exact"/>) or the result was computed from that extreme, is the extreme.
-///   </item>
-/// </list>
+/// <para>
+/// It sees the value as SQL, where <see cref="TemporalOrigin"/> tells whether it is this library's, however the query
+/// carried it (#1011), and answers <see langword="null"/> for any other: a plain column's part is translated as if this
+/// package were not there. The query itself is not changed, so a part nobody translates runs in memory as it is written.
+/// </para>
+/// <para>
+/// How a part is computed is the provider's to say. It is asked for the part of the value, once as a finite one and once at
+/// each stand-in, through <see cref="IMemberTranslatorProvider"/> and <see cref="IMethodCallTranslatorProvider"/>, where this
+/// translator steps aside. A chain is translated one member at a time, so what one step learned is kept in its result
+/// (<see cref="StoredInfinityPart.Pack"/>), and the next one goes on from there.
+/// </para>
+/// <para>
+/// It is the first plugin (<see cref="Register"/>): Npgsql's NodaTime plugin would take the parts of its types before it.
+/// </para>
 /// </remarks>
-internal sealed class StoredInfinityPartTranslator(ISqlExpressionFactory sqlExpressionFactory, IRelationalTypeMappingSource typeMappingSource)
-    : IMethodCallTranslator
+internal sealed class StoredInfinityPartTranslator(IServiceProvider services, ISqlExpressionFactory sqlExpressionFactory, IRelationalTypeMappingSource typeMappingSource)
+    : IMemberTranslator, IMethodCallTranslator
 {
+    private readonly StoredInfinityPart _part = new(sqlExpressionFactory, typeMappingSource);
+
+    /// <summary>The provider is being asked, so this translator is not.</summary>
+    private bool _asking;
+
+    /// <summary>Puts both plugins before every other. Idempotent.</summary>
+    internal static void Register(IServiceCollection services)
+    {
+        First<IMemberTranslatorPlugin, MemberPlugin>(services);
+        First<IMethodCallTranslatorPlugin, MethodPlugin>(services);
+    }
+
+    private static void First<TService, TPlugin>(IServiceCollection services)
+    {
+        for (var i = services.Count - 1; i >= 0; i--)
+            if (services[i].ServiceType == typeof(TService) && services[i].ImplementationType == typeof(TPlugin)) services.RemoveAt(i);
+        services.Insert(0, ServiceDescriptor.Scoped(typeof(TService), typeof(TPlugin)));
+    }
+
+    private sealed class MemberPlugin(IServiceProvider services, ISqlExpressionFactory sql, IRelationalTypeMappingSource mappings) : IMemberTranslatorPlugin
+    {
+        public IEnumerable<IMemberTranslator> Translators { get; } = [new StoredInfinityPartTranslator(services, sql, mappings)];
+    }
+
+    private sealed class MethodPlugin(IServiceProvider services, ISqlExpressionFactory sql, IRelationalTypeMappingSource mappings) : IMethodCallTranslatorPlugin
+    {
+        public IEnumerable<IMethodCallTranslator> Translators { get; } = [new StoredInfinityPartTranslator(services, sql, mappings)];
+    }
+
     /// <inheritdoc />
-    public SqlExpression? Translate(
-        SqlExpression?                             instance,
-        MethodInfo                                 method,
-        IReadOnlyList<SqlExpression>               arguments,
-        IDiagnosticsLogger<DbLoggerCategory.Query> logger)
+    public SqlExpression? Translate(SqlExpression? instance, MemberInfo member, Type returnType, IDiagnosticsLogger<DbLoggerCategory.Query> logger)
+        => Part(instance, member, [], returnType, value => services.GetRequiredService<IMemberTranslatorProvider>().Translate(value, member, returnType, logger));
+
+    /// <inheritdoc />
+    public SqlExpression? Translate(SqlExpression? instance, MethodInfo method, IReadOnlyList<SqlExpression> arguments, IDiagnosticsLogger<DbLoggerCategory.Query> logger)
+        // A comparison is not a part: its other operand may be an infinity too, which a finite stand-in is not.
+        => method.Name is nameof(Equals) or "CompareTo"
+               ? null
+               : Part(instance, method, arguments, method.ReturnType,
+                      value => services.GetRequiredService<IMethodCallTranslatorProvider>().Translate(Model(), value, method, arguments, logger));
+
+    private Microsoft.EntityFrameworkCore.Metadata.IModel Model() => services.GetRequiredService<SqlExpressionFactoryDependencies>().Model;
+
+    private SqlExpression? Part(SqlExpression? instance, MemberInfo member, IReadOnlyList<SqlExpression> arguments, Type returnType, Func<SqlExpression, SqlExpression?> translate)
     {
-        if (!method.IsGenericMethod || method.DeclaringType != typeof(StoredInfinityPartRewriter))
-            return null;
+        if (_asking || instance is null || (StoredInfinityPart.Unpack(instance) ?? Begin(instance)) is not { } reading
+            // The difference of two timestamps is an interval, which Npgsql gives its left side's type: TotalDays is no part of a date.
+         || member.DeclaringType?.IsAssignableFrom(reading.Arms.Type) != true) return null;
 
-        var generic = method.GetGenericMethodDefinition();
-        var type    = method.GetGenericArguments()[0];
+        SqlExpression? Ask(SqlExpression value)
+        {
+            _asking = true;
+            try { return translate(value); }
+            finally { _asking = false; }
+        }
 
-        if (generic == StoredInfinityPartRewriter.AsProviderValueMethod)
-            return ProviderValue(arguments[0], type);
+        // A value on the way is held in the domain, so the next step goes on from its edge.
+        SqlExpression Held(SqlExpression value) => reading.Arms.Steps == 0 ? value : _part.Within(value, reading.Arms.Type);
 
-        if (generic == StoredInfinityPartRewriter.FiniteMethod
-         && arguments is [var value, SqlConstantExpression { Value: { } extreme }]
-         && (StoredInfinity.For(type, value.TypeMapping?.StoreType) ?? StoredInfinity.For(type)) is { } extremes
-         && (Equals(extreme, extremes.Min.Value) ? extremes.Min : extremes.Max) is { Text: { } text }
-         && typeMappingSource.FindMapping(type, extremes.StoreType) is { } mapping)
-            return Finite(text, type, mapping);
+        // A string, or another class, has no arms: it is Npgsql's reading of the value as it is stored.
+        if (!returnType.IsValueType)
+            return reading.Arms.Library ? Ask(reading.Arms.Steps == 0 ? reading.Finite : instance) : null;
 
-        if (generic == StoredInfinityPartRewriter.IsFiniteMethod)
-            return sqlExpressionFactory.Function(
-                "isfinite", [arguments[0]], nullable: true, argumentsPropagateNullability: [true], typeof(bool));
+        if (Ask(Held(reading.Finite)) is not { } finite) return null;
 
-        if (generic == StoredInfinityPartRewriter.WithinMethod)
-            return Within(arguments[0], type);
+        var plain = reading.Arms.Library ? finite : Ask(reading.Plain);
+        if (plain is null) return null;
 
-        if (generic == StoredInfinityPartRewriter.AsStoredMethod
-         && arguments is [var stored, SqlConstantExpression { Value: bool fromMax }, SqlConstantExpression { Value: bool fromMin }])
-            return AsStored(stored, type, fromMax, fromMin);
+        var mapping = finite.TypeMapping ?? plain.TypeMapping
+                   ?? (StoredInfinity.For(returnType) is { } extremes ? typeMappingSource.FindMapping(returnType, extremes.StoreType) : typeMappingSource.FindMapping(finite.Type));
+        if (mapping is null) return reading.Arms.Library ? finite : null;
 
-        throw MissingArm.For(method);
+        // Npgsql's cast back to date is kept, which EF Core would drop as one between equal types.
+        SqlExpression? Mapped(SqlExpression? value) => value is null ? null : _part.Typed(sqlExpressionFactory.ApplyTypeMapping(value, mapping));
+
+        var constants = arguments.Select(a => (a as SqlConstantExpression)?.Value).ToArray();
+        var constant  = reading.Arms.Constant && arguments.All(a => a is SqlConstantExpression);
+        object? Next(object? answer) => constant && answer is not null ? StoredInfinityPart.Step(answer, member, constants) : null;
+
+        return _part.Pack(
+            new StoredInfinityPart.Reading(
+                reading.Value, reading.Arms.Library ? Mapped(finite)! : sqlExpressionFactory.ApplyTypeMapping(plain, mapping), Mapped(finite)!,
+                Mapped(reading.AtMax is { } atMax ? Ask(Held(atMax)) : null), Mapped(reading.AtMin is { } atMin ? Ask(Held(atMin)) : null),
+                new StoredInfinityPart.Arms(reading.Arms.Library, constant, Next(reading.Arms.Max), Next(reading.Arms.Min), reading.Arms.Steps + 1,
+                    returnType, Temporal: StoredInfinity.For(returnType) is not null && finite.Type == returnType),
+                [.. reading.Arguments, .. arguments.Where(a => a is not SqlConstantExpression).Select(a => sqlExpressionFactory.ApplyDefaultTypeMapping(a))]),
+            mapping);
     }
 
-    /// <summary>The extremes of <paramref name="value"/>'s CLR type in its store type, where <paramref name="value"/> is typed as that CLR type.</summary>
-    private static StoredInfinity.Extremes? ExtremesOf(SqlExpression value, Type type)
-        => value.Type != type ? null
-         : value.TypeMapping is { StoreType: var storeType } ? StoredInfinity.For(type, storeType)
-         : StoredInfinity.For(type);
-
-    /// <summary>
-    /// <paramref name="value"/>'s mapping, or for a value Npgsql has not typed yet (<c>DateOnly.AddMonths</c> is a
-    /// conversion whose mapping it infers later), the provider's mapping for the store type <paramref name="extremes"/> names.
-    /// </summary>
-    private RelationalTypeMapping? MappingOf(SqlExpression value, Type type, StoredInfinity.Extremes extremes)
-        => value.TypeMapping ?? typeMappingSource.FindMapping(type, extremes.StoreType);
-
-    /// <summary>
-    /// <c>CASE WHEN v &gt; max THEN max WHEN v &lt; min THEN min ELSE v END</c> over the finite stand-ins: a step past the
-    /// domain held at its edge, from which the next step goes on, as memory's documented answer does.
-    /// </summary>
-    private SqlExpression Within(SqlExpression value, Type type)
+    /// <summary>The start of a chain: <paramref name="instance"/> as a temporal value of this library, or one that may be; <see langword="null"/> for any other.</summary>
+    private StoredInfinityPart.Reading? Begin(SqlExpression instance)
     {
-        if (ExtremesOf(value, type) is not { } extremes || MappingOf(value, type, extremes) is not { } mapping)
-            return value;
+        if (StoredInfinity.For(StoredInfinityPart.Underlying(instance.Type)) is not { } extremes) return null;
 
-        value = Typed(sqlExpressionFactory.ApplyTypeMapping(value, mapping));
-        var clauses = new List<CaseWhenClause>();
-        if (extremes.Max.Text is { } max)
-            clauses.Add(new CaseWhenClause(sqlExpressionFactory.GreaterThan(value, Finite(max, type, mapping)), Finite(max, type, mapping)));
-        if (extremes.Min.Text is { } min)
-            clauses.Add(new CaseWhenClause(sqlExpressionFactory.LessThan(value, Finite(min, type, mapping)), Finite(min, type, mapping)));
-        return clauses.Count == 0 ? value : sqlExpressionFactory.Case(clauses, value);
-    }
+        var origin = TemporalOrigin.Of(instance);
+        if (origin == Origin.Plain) return null;
 
-    /// <summary>
-    /// <c>CASE WHEN v &gt;= max THEN 'infinity' WHEN v &lt;= min THEN '-infinity' ELSE v END</c>, where the bound is the
-    /// finite stand-in: past it always, on it where the stand-in is the extreme exactly or the value was computed from
-    /// that extreme. <c>9999-12-31 23:59:59.999999</c> computed from a finite row stays a finite value. With the infinity
-    /// conversions off the extreme is its stand-in, so a value past it is held at it.
-    /// </summary>
-    private SqlExpression AsStored(SqlExpression value, Type type, bool fromMax, bool fromMin)
-    {
-        if (ExtremesOf(value, type) is not { } extremes || MappingOf(value, type, extremes) is not { } mapping)
-            return value;
+        if (instance.TypeMapping is null) instance = sqlExpressionFactory.ApplyTypeMapping(instance, typeMappingSource.FindMapping(extremes.ClrType, extremes.StoreType));
 
-        value = Typed(sqlExpressionFactory.ApplyTypeMapping(value, mapping));
-        var clauses = new List<CaseWhenClause>();
-        if (extremes.Max.Text is { } max)
-            clauses.Add(new CaseWhenClause(
-                extremes.Max.Exact || fromMax
-                    ? sqlExpressionFactory.GreaterThanOrEqual(value, Finite(max, type, mapping))
-                    : sqlExpressionFactory.GreaterThan(value, Finite(max, type, mapping)),
-                extremes.Infinity ? sqlExpressionFactory.Constant(extremes.Max.Value, type, mapping) : Finite(max, type, mapping)));
-        if (extremes.Min.Text is { } min)
-            clauses.Add(new CaseWhenClause(
-                extremes.Min.Exact || fromMin
-                    ? sqlExpressionFactory.LessThanOrEqual(value, Finite(min, type, mapping))
-                    : sqlExpressionFactory.LessThan(value, Finite(min, type, mapping)),
-                extremes.Infinity ? sqlExpressionFactory.Constant(extremes.Min.Value, type, mapping) : Finite(min, type, mapping)));
-        return clauses.Count == 0 ? value : sqlExpressionFactory.Case(clauses, value);
-    }
-
-    /// <summary>
-    /// <paramref name="value"/> with a cast to <c>date</c> kept in its SQL. <c>date + interval</c> is a <c>timestamp</c> in
-    /// PostgreSQL, but Npgsql types the sum it writes for <c>DateOnly.AddMonths</c> with the date's own mapping inside its
-    /// <c>CAST(… AS date)</c>; once the cast is typed <c>date</c> too, the SQL generator takes it for a no-op and drops it,
-    /// and a final <c>Select</c> reads a <c>timestamp</c> as a <see cref="DateOnly"/> (<c>InvalidCastException</c>). The sum
-    /// is retyped as the <c>timestamp</c> it is.
-    /// </summary>
-    private SqlExpression Typed(SqlExpression value)
-        => value is SqlUnaryExpression { OperatorType: ExpressionType.Convert, Operand: SqlBinaryExpression { OperatorType: ExpressionType.Add or ExpressionType.Subtract } sum } cast
-        && cast.TypeMapping?.StoreType == "date"
-        && !IsWholeNumber(sum.Left.Type) && !IsWholeNumber(sum.Right.Type) // date + integer is a date already
-        && typeMappingSource.FindMapping(typeof(DateTime), "timestamp without time zone") is { } timestamp
-               ? cast.Update(new SqlBinaryExpression(sum.OperatorType, sum.Left, sum.Right, typeof(DateTime), timestamp))
-               : value;
-
-    private static bool IsWholeNumber(Type type) => (Nullable.GetUnderlyingType(type) ?? type) is var t && (t == typeof(int) || t == typeof(long) || t == typeof(short));
-
-    /// <summary><c>CAST('text' AS store type)</c>, typed with <paramref name="mapping"/>.</summary>
-    private SqlExpression Finite(string text, Type type, RelationalTypeMapping mapping)
-        => sqlExpressionFactory.Convert(sqlExpressionFactory.Constant(text, typeMappingSource.FindMapping(typeof(string))), type, mapping);
-
-    /// <summary>
-    /// <paramref name="value"/> typed as Npgsql's part translators expect it: with the provider's mapping, and as
-    /// <paramref name="type"/> rather than the nullable a bound is (a <c>DateOnly?</c> fails their test for <c>DateOnly</c>).
-    /// </summary>
-    private SqlExpression ProviderValue(SqlExpression value, Type type)
-    {
-        if (value.TypeMapping is not { StoreType: "date" or "timestamp without time zone" or "timestamp with time zone" } mapping
-         || typeMappingSource.FindMapping(type, mapping.StoreType) is not { } provider
-         || provider.GetType() == mapping.GetType() && value.Type == type)
-            return value;
-
-        return value is SqlFunctionExpression { Schema: null, Instance: null, IsNiladic: false } function
-            && function.GetType() == typeof(SqlFunctionExpression)
-                   ? new SqlFunctionExpression(
-                       function.Name, function.Arguments!, function.IsNullable, function.ArgumentsPropagateNullability!, type, provider)
-                   : sqlExpressionFactory.Convert(value, type, provider);
+        var read = _part.ForTheProvider(instance);
+        return new StoredInfinityPart.Reading(
+            instance, read, read,
+            extremes.Infinity ? _part.StandIn(instance, isMax: true) : null, extremes.Infinity ? _part.StandIn(instance, isMax: false) : null,
+            new StoredInfinityPart.Arms(origin == Origin.Library, Constant: true, extremes.Infinity ? extremes.Max.Value : null, extremes.Infinity ? extremes.Min.Value : null, Steps: 0, StoredInfinityPart.Underlying(instance.Type), Temporal: true), []);
     }
 }

@@ -4,15 +4,15 @@ Fails: every part of a DateTimeRange or DateTimeOffsetRange bound throws Unreach
 History: #940, loud on main and release/10.x until 11.0.0
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
-index c0cb1c9e..774ac991 100644
+index e174f83b..33d902c4 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
-@@ -52,7 +52,7 @@ internal sealed class StoredInfinityPartTranslator(ISqlExpressionFactory sqlExpr
-         var type    = method.GetGenericArguments()[0];
+@@ -132,7 +132,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
  
-         if (generic == StoredInfinityPartRewriter.AsProviderValueMethod)
--            return ProviderValue(arguments[0], type);
-+            return arguments[0];
+         if (instance.TypeMapping is null) instance = sqlExpressionFactory.ApplyTypeMapping(instance, typeMappingSource.FindMapping(extremes.ClrType, extremes.StoreType));
  
-         if (generic == StoredInfinityPartRewriter.FiniteMethod
-          && arguments is [var value, SqlConstantExpression { Value: { } extreme }]
+-        var read = _part.ForTheProvider(instance);
++        var read = instance;
+         return new StoredInfinityPart.Reading(
+             instance, read, read,
+             extremes.Infinity ? _part.StandIn(instance, isMax: true) : null, extremes.Infinity ? _part.StandIn(instance, isMax: false) : null,

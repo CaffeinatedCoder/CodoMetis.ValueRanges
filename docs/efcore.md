@@ -182,7 +182,10 @@ Good to know:
 - **`LowerBound()` and `UpperBound()` return `T?`.** PostgreSQL's `lower` and `upper` return `NULL`
   for an unbounded or empty range, and the in-memory methods match that. So `== null`, `HasValue`
   and `??` on a bound select the same rows in a query as in memory, on a range or a range set
-  column.
+  column. A bound is also a join key,
+  `bookings.Join(days, b => b.Period.LowerBound()!.Value, d => d.Date, …)`, where a row without
+  that bound joins nothing. A `GroupBy` that ends the query puts the rows without the bound in a group
+  under `null`, as in memory.
 - **Ordering by a bound puts the rows without it where PostgreSQL puts NULLs.**
   `OrderBy(b => b.Period.LowerBound())` sorts the empty rows and the rows with no lower bound last,
   and `OrderByDescending(b => b.Period.UpperBound())` sorts those with no upper bound first. That
@@ -1315,15 +1318,19 @@ Good to know:
   `TimeOfDay` or `Date`, or adds to the value with `AddDays` or `AddHours`, from `LowerBound()`,
   `UpperBound()` or `Clamp` of a range, from a bound of a range set, or from an element of a set or of
   `Values()`, the plugin answers it as memory does: `r.Stay.UpperBound()!.Value.Month` of a range ending
-  on `DateOnly.MaxValue` is 12. A plain date column is Npgsql's, and still reads nothing from an
-  infinity. A step past the first or last value, such as `DateOnly.MaxValue.AddDays(1)`, which throws
+  on `DateOnly.MaxValue` is 12. It makes no difference what the query does with the value in between: a
+  bound you project first, combine with a column in `??` or `?:`, or read from a subquery, a
+  `Distinct()` or a `Concat` answers the same. A plain date column is Npgsql's, and still reads nothing
+  from an infinity. A step past the first or last value, such as `DateOnly.MaxValue.AddDays(1)`, which throws
   in memory, gives that value in the database, and a step after it goes on from there:
   `AddDays(n).Day` is 31 for any `n` past the end. The same holds with
   `Npgsql.DisableDateTimeInfinityConversions` set. A time finer than a microsecond, such as the
   `TimeOfDay` of `DateTime.MaxValue`, is read to the microsecond, as every stored time is. The rewritten
   part costs time on a scan: over 200,000 date ranges on PostgreSQL 16, `UpperBound()!.Value.Month == 12`
   took 21 ms where it took 15 ms before, and `UpperBound()!.Value.AddDays(n) > day` 30 ms where it took
-  10 ms.
+  10 ms. A step computed from the value itself, such as `d.AddDays(1 - d.Day)`, reads it several times, so
+  such steps within steps grow quickly: about four deep the query is refused
+  (`InvalidOperationException`). Select the bound and compute the rest in memory.
 - **A question about a range's pieces runs in the database.** Write
   `b.Opening.Split(TimeSpan.FromMinutes(30)).Count(slot => slot.Overlaps(lunch))`, `Split(7).Any(…)` or
   `Split(1m).All(…)` on a range column and PostgreSQL cuts the range with `generate_series`. Each piece

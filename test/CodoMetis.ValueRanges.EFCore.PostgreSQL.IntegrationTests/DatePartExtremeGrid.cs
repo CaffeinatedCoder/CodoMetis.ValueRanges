@@ -90,7 +90,7 @@ internal static class DatePartExtremeGrid
         ];
 
     /// <summary><paramref name="lambda"/> with its captured arguments written as constants, as a literal in the source is.</summary>
-    private static Expression<TDelegate> Const<TDelegate>(Expression<TDelegate> lambda) => (Expression<TDelegate>)new Constants().Visit(lambda)!;
+    internal static Expression<TDelegate> Const<TDelegate>(Expression<TDelegate> lambda) => (Expression<TDelegate>)new Constants().Visit(lambda)!;
 
     private sealed class Constants : ExpressionVisitor
     {
@@ -260,17 +260,17 @@ internal static class DatePartExtremeGrid
     // ---- rows ----------------------------------------------------------------------------------------------------
 
     /// <summary>The three pairs every row is made of: at the first value, at the last, and away from both.</summary>
-    private static (int Id, object From, object To)[] Pairs(Temporal type) =>
+    internal static (int Id, object From, object To)[] Pairs(Temporal type) =>
     [
         (1, type.Min, type.AfterMin),
         (2, type.Previous(type.Max), type.Max),
         (3, type.Mid, type.Next(type.Mid))
     ];
 
-    private static object Range(Temporal type, object from, object to)
+    internal static object Range(Temporal type, object from, object to)
         => type.Range.GetMethod("CreateFinite", [type.Element, type.Element, typeof(bool), typeof(bool)])!.Invoke(null, [from, to, true, true])!;
 
-    private static object From(Type owner, Type element, System.Collections.IList values)
+    internal static object From(Type owner, Type element, System.Collections.IList values)
     {
         var list = (System.Collections.IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(element))!;
         foreach (var value in values) list.Add(value);
@@ -311,9 +311,9 @@ internal static class DatePartExtremeGrid
 
     // ---- sites ---------------------------------------------------------------------------------------------------
 
-    private static readonly MethodInfo LowerBoundOfRange = RangeExtension(nameof(RangeExtensions.LowerBound));
-    private static readonly MethodInfo UpperBoundOfRange = RangeExtension(nameof(RangeExtensions.UpperBound));
-    private static readonly MethodInfo ClampOfRange      = RangeExtension(nameof(RangeExtensions.Clamp));
+    internal static readonly MethodInfo LowerBoundOfRange = RangeExtension(nameof(RangeExtensions.LowerBound));
+    internal static readonly MethodInfo UpperBoundOfRange = RangeExtension(nameof(RangeExtensions.UpperBound));
+    internal static readonly MethodInfo ClampOfRange      = RangeExtension(nameof(RangeExtensions.Clamp));
 
     private static MethodInfo RangeExtension(string name)
         => typeof(RangeExtensions).GetMethods(BindingFlags.Public | BindingFlags.Static)
@@ -592,7 +592,7 @@ internal static class DatePartExtremeGrid
                        .Select((Expression<Func<GridRow<TOwner>, TResult>>)projection).SingleAsync();
     }
 
-    private static bool Untranslated(Exception exception)
+    internal static bool Untranslated(Exception exception)
     {
         var inner = exception is TargetInvocationException { InnerException: { } e } ? e : exception;
         return inner is InvalidOperationException && inner.Message.Contains("could not be translated", StringComparison.Ordinal)
@@ -636,7 +636,7 @@ internal static class DatePartExtremeGrid
     /// leaves the type's domain, the answer the guide documents for the database: the step gives the extreme, and later
     /// steps go on from it (<c>docs/efcore.md#what-runs-where</c>). The four-argument form says which it is.
     /// </summary>
-    private static bool Memory(Part part, object element, out object? answer) => Memory(part, element, out answer, out _);
+    internal static bool Memory(Part part, object element, out object? answer) => Memory(part, element, out answer, out _);
 
     private static bool Memory(Part part, object element, out object? answer, out bool documented)
     {
@@ -721,7 +721,7 @@ internal static class DatePartExtremeGrid
         => new Replacer(part.Body.Parameters[0], value).Visit(part.Body.Body)!;
 
     /// <summary><c>body == answer</c>, with the answer as a parameter, or <see langword="null"/> where the type has no equality to translate.</summary>
-    private static Expression? Equal(Expression body, object? answer)
+    internal static Expression? Equal(Expression body, object? answer)
     {
         var box   = Activator.CreateInstance(typeof(Box<>).MakeGenericType(body.Type))!;
         box.GetType().GetField(nameof(Box<int>.Value))!.SetValue(box, answer);
@@ -742,7 +742,7 @@ internal static class DatePartExtremeGrid
     /// day earlier loads are one answer there. The extremes stay as they are while the server holds them as infinities; with
     /// the conversions off it holds them to the microsecond too.
     /// </summary>
-    private static object? Stored(object? value) => value switch
+    internal static object? Stored(object? value) => value switch
     {
         TimeSpan span                                                         => new TimeSpan(span.Ticks / 10 * 10),
         TimeOnly time                                                         => new TimeOnly(time.Ticks / 10 * 10),
@@ -757,7 +757,7 @@ internal static class DatePartExtremeGrid
         _                                                                     => value
     };
 
-    private static string Show(object? value) => value switch
+    internal static string Show(object? value) => value switch
     {
         null              => "NULL",
         DateTime d        => d.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
@@ -771,7 +771,7 @@ internal static class DatePartExtremeGrid
         public T Value = default!;
     }
 
-    private sealed class Replacer(ParameterExpression parameter, Expression replacement) : ExpressionVisitor
+    internal sealed class Replacer(ParameterExpression parameter, Expression replacement) : ExpressionVisitor
     {
         protected override Expression VisitParameter(ParameterExpression node) => node == parameter ? replacement : node;
     }

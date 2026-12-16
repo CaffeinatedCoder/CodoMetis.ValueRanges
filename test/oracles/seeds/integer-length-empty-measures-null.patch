@@ -10,8 +10,8 @@ index e8ab17f..19f43ab 100644
              return FloatLength<float>(isEmpty, Bound("lower"), Bound("upper"), Float32Length);
  
          var bigint = typeMappingSource.FindMapping(typeof(long))!;
--        var zero   = sqlExpressionFactory.Constant(0L, typeof(long?), bigint);
-+        var zero   = sqlExpressionFactory.Constant(null, typeof(long?), bigint);
+-        var zero   = sqlExpressionFactory.Constant(0L, typeof(long), bigint);
++        var zero   = sqlExpressionFactory.Constant(null, typeof(long), bigint);
  
          if (rangeType == typeof(Int32Range))
          {

@@ -29,6 +29,41 @@
   },
   {
     "oracle": "DatePartExtremeParityTests",
+    "row": "| Second, row 2 (",
+    "family": "Npgsql translates DateTime.Second as date_part('second', x)::int, which rounds: 23:59:59.999999 has second 60, where memory says 59, on a plain column too",
+    "issue": "#989",
+    "method": "EveryPartThroughEveryCarrier_AnswersAsInMemory_AtBothExtremes"
+  },
+  {
+    "oracle": "DatePartExtremeInfinityDisabledTests",
+    "row": "| Second, row 2 (",
+    "family": "Npgsql translates DateTime.Second as date_part('second', x)::int, which rounds: 23:59:59.999999 has second 60, where memory says 59, on a plain column too",
+    "issue": "#989",
+    "method": "EveryPartThroughEveryCarrier_AnswersAsInMemory_WithNoInfinityStored"
+  },
+  {
+    "oracle": "DatePartExtremeInfinityDisabledTests",
+    "row": "| Second, evaluated",
+    "family": "Npgsql translates DateTime.Second as date_part('second', x)::int, which rounds: 23:59:59.999999 has second 60, where memory says 59, on a plain column too",
+    "issue": "#989",
+    "method": "EveryPartThroughEveryCarrier_AnswersAsInMemory_WithNoInfinityStored"
+  },
+  {
+    "oracle": "DatePartExtremeInfinityDisabledTests",
+    "row": "| Second, shared",
+    "family": "Npgsql translates DateTime.Second as date_part('second', x)::int, which rounds: 23:59:59.999999 has second 60, where memory says 59, on a plain column too",
+    "issue": "#989",
+    "method": "EveryPartThroughEveryCarrier_AnswersAsInMemory_WithNoInfinityStored"
+  },
+  {
+    "oracle": "DatePartExtremeInfinityDisabledTests",
+    "row": "| Second, grouped",
+    "family": "Npgsql translates DateTime.Second as date_part('second', x)::int, which rounds: 23:59:59.999999 has second 60, where memory says 59, on a plain column too",
+    "issue": "#989",
+    "method": "EveryPartThroughEveryCarrier_AnswersAsInMemory_WithNoInfinityStored"
+  },
+  {
+    "oracle": "DatePartExtremeParityTests",
     "row": "DateTimeOffsetRange.Clamp(min).Second, row 2 (",
     "family": "Npgsql translates DateTime.Second as date_part('second', x)::int, which rounds: 23:59:59.999999 has second 60, where memory says 59, on a plain column too",
     "issue": "#989"

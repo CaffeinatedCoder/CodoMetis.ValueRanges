@@ -1,0 +1,18 @@
+Seed: the part of a derived table's column is said to be NULL only where the column is, where Npgsql's date_part is NULL at a stored infinity too
+Oracles: DatePartExtremeParityTests
+Fails: a plain column at DateOnly.MaxValue through a Concat, beside a bound: Month != 3 drops the row, a projected Month != 3 throws and "m" + Month reads NULL
+History: #1011, found by the second review of PR #1041
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
+index 5ef7ead1..9601ed6a 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
+@@ -103,7 +103,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
+ 
+         // This library's part is NULL where the value or an argument of a step is. Npgsql's, which a value that may be plain
+         // can turn out to be, says for itself: its date_part is NULL at a stored infinity too, where the value is not.
+-        var withItsValue = reading.Arms.Library || NullWithItsValue(reading.Plain, reading.Value);
++        var withItsValue = true;
+         return new SqlFunctionExpression(
+             TemporalOrigin.Placeholder, arguments, nullable: true, argumentsPropagateNullability: arguments.Select((_, i) => withItsValue && i is 0 or > 5).ToArray(),
+             reading.Finite.Type, mapping);

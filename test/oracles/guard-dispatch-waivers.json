@@ -400,6 +400,55 @@
     "reason": "Only collects the derived columns that hold a span; every node is then visited. The sources named are the ones that name a column for an expression; a table holds what its mapping says."
   },
   {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TemporalOrigin.cs",
+    "member": "TemporalOrigin.Sources.Visit",
+    "arm": "no default: switch (node)",
+    "verdict": "descends",
+    "reason": "Only collects the derived columns that can hold a bound or an element; every node is then visited. The sources named are the ones that name a column for an expression; a table, or raw SQL, holds values of its own, whose parts are Npgsql's."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs",
+    "member": "StoredInfinityPart.Arm",
+    "arm": "argument is SqlConstantExpression { TypeMapping: ArmsMapping } ? … : argument",
+    "verdict": "complete",
+    "reason": "The one constant of this package's own mapping stands for no arm; any other argument is the arm, as it was packed."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs",
+    "member": "StoredInfinityPart.Step",
+    "arm": "_ => null",
+    "verdict": "complete",
+    "reason": "A translator is handed a property or a method. A field of a date would get no arm, so its part is read as the server reads it."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs",
+    "member": "StoredInfinityPart.Sign",
+    "arm": "_ => 0",
+    "verdict": "complete",
+    "reason": "A step of another type has no direction to saturate in: no arm is written, and the value keeps its infinity, which is the documented answer past the domain."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs",
+    "member": "StoredInfinityPart.Typed",
+    "arm": "value is SqlUnaryExpression { OperatorType: ExpressionType.Convert, Operand: SqlBinaryExpression { OperatorType: ExpressionType.Add or ExpressionType.Subtract } sum } cast && cast.TypeMapping?.StoreType == \"date\" && !IsWholeNumber(sum.Left.Type) && !IsWholeNumber(sum.Right.Type) // date + integer is a date already && typeMappingSource.FindMapping(typeof(DateTime), \"timestamp without time zone\") is { } timestamp ? … : value",
+    "verdict": "complete",
+    "reason": "The sum under a cast to date that Npgsql writes for AddMonths and AddYears is the only one it types as a date while PostgreSQL makes a timestamp of it; any other value is typed as what it is."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs",
+    "member": "StoredInfinityPart.ProviderValue",
+    "arm": "_ => value",
+    "verdict": "complete",
+    "reason": "The value's store type is the provider's already (ProviderMapping), so nothing is left to write: only its mapping is this library's."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs",
+    "member": "StoredInfinityPart.NullWithItsValue",
+    "arm": "_ => false",
+    "verdict": "fails-closed",
+    "reason": "An expression it does not know is taken for one that may be NULL where its value is not, so EF Core writes a test for NULL that may be needless and drops none."
+  },
+  {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/RowSources.cs",
     "member": "RowSources.Of",
     "arm": "_ => null",
