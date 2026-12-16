@@ -145,7 +145,9 @@ public sealed class TimestamptzOperandParityTests
         ("count of Union", q => q.Where(r => q.Select(x => x.Utc).Union(q.Select(x => x.Wall.LowerBound()!.Value)).Count() == r.Id).Select(r => r.Id)),
         ("count of Union, bound first", q => q.Where(r => q.Select(x => x.Wall.LowerBound()!.Value).Union(q.Select(x => x.Utc)).Count() == r.Id).Select(r => r.Id)),
         ("count of Intersect", q => q.Where(r => q.Select(x => x.Utc).Intersect(q.Select(x => x.Wall.LowerBound()!.Value)).Count() == r.Id).Select(r => r.Id)),
-        ("count of Except", q => q.Where(r => q.Select(x => x.Wall.LowerBound()!.Value).Except(q.Select(x => x.Utc)).Count() == r.Id).Select(r => r.Id))
+        ("count of Except", q => q.Where(r => q.Select(x => x.Wall.LowerBound()!.Value).Except(q.Select(x => x.Utc)).Count() == r.Id).Select(r => r.Id)),
+        // A derived column that projects a value of both kinds holds a timestamptz, which its first arm does not say (#1084).
+        ("derived bound ?? value == bound", q => q.Select(r => new { r.Id, Either = r.Open.LowerBound() ?? r.Utc, Bound = r.Wall.LowerBound() }).Distinct().Where(x => x.Either == x.Bound).Select(x => x.Id))
     ];
 
     [TestMethod]
