@@ -436,6 +436,27 @@
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs",
+    "member": "TimestampAtUtc.Kinds.Of",
+    "arm": "_ when Arms(value) is { } arms => declared || arms.Any(arm => Of(arm) == true)",
+    "verdict": "complete",
+    "reason": "A node that chooses between values holds a timestamptz when it is declared one or one of its arms holds one: PostgreSQL resolves a pair of both kinds to timestamptz, and the rewrite converts the timestamp arms to it (#1084)."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs",
+    "member": "TimestampAtUtc.Kinds.Of",
+    "arm": "_ => declared",
+    "verdict": "complete",
+    "reason": "Every other timestamp node holds what it is declared as: a column of a table, a parameter, a constant, a bound, an element and an AT TIME ZONE are mapped by what they are, and the nodes that pass a value through (an aggregate, a subquery, a derived column) are named above."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs",
+    "member": "TimestampAtUtc.Kinds.Arms",
+    "arm": "_ => null",
+    "verdict": "complete",
+    "reason": "Only COALESCE, GREATEST, LEAST and CASE choose between values in one expression; a set operation's columns are followed through the derived table instead."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs",
     "member": "TimestampAtUtc.Rewriter.Array",
     "arm": "value is PgNewArrayExpression array && ElementOf(target.TypeMapping) is { } wanted && Kind(wanted) is { } zone && Kind(ElementOf(array.TypeMapping)) is { } held && held != zone && FromLibrary(array) ? … : value",
     "verdict": "complete",
