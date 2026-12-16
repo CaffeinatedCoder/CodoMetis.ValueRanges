@@ -384,7 +384,7 @@
     "class": "MigrationScaffoldTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests",
     "kind": "claim",
-    "against": "the migration the design-time services `dotnet ef migrations add` builds scaffold for a TimeRange model, and the SQL the provider generates from it"
+    "against": "the migration the design-time services `dotnet ef migrations add` builds scaffold for a TimeRange model, and the SQL the provider generates from it; and the tools' own add, add, remove over every custom range and range set in a ToJson() document, with and without MapRange, and the snapshot of a default value and a seed of each, compiled and diffed against the model"
   },
   {
     "class": "CustomRangeCatalogueTests",
