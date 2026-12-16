@@ -8,7 +8,7 @@ same code gives in memory.
 dotnet add package CodoMetis.ValueRanges.EFCore.PostgreSQL
 ```
 
-The 10.x packages work with EF Core 10 and Npgsql's EF Core provider 10, on .NET 10 or .NET 11. For
+The 10.x packages work with EF Core 10.0.2 or later and Npgsql's EF Core provider 10, on .NET 10 or .NET 11. For
 EF Core 11, use the 11.x packages: `UseValueRanges()` and `UseValueRangesNodaTime()` throw an
 `InvalidOperationException` that names them when the application loads another EF Core major. NuGet
 doesn't stop that pairing, because the dependency on the provider has no upper bound.
@@ -179,7 +179,10 @@ Good to know:
 - **`LowerBound()` and `UpperBound()` return `T?`.** PostgreSQL's `lower` and `upper` return `NULL`
   for an unbounded or empty range, and the in-memory methods match that. So `== null`, `HasValue`
   and `??` on a bound select the same rows in a query as in memory, on a range or a `RangeSet`
-  column.
+  column. A bound is also a join key,
+  `bookings.Join(days, b => b.Period.LowerBound()!.Value, d => d.Date, …)`, where a row without
+  that bound joins nothing. A `GroupBy` that ends the query puts the rows without the bound in a group
+  under `null`, as in memory.
 - **Ordering by a bound puts the rows without it where PostgreSQL puts NULLs.**
   `OrderBy(b => b.Period.LowerBound())` sorts the empty rows and the rows with no lower bound last,
   and `OrderByDescending(b => b.Period.UpperBound())` sorts those with no upper bound first. That
@@ -644,6 +647,8 @@ Good to know:
   check weren't there. On the other set types the check also builds the deduplicated form, so
   their `Union`, `Add`, `Intersect` and `Except` fail the same way, naming
   `valueranges_canonical_union_without_sql_guard` or its `add`, `intersect` or `except` sibling.
+  So does a `GroupBy` that ends the query on a bound, `Length` or `Clamp`: it carries
+  `valueranges_final_grouping_key_without_sql_guard`.
   Decorate the registered factory rather than replacing it, and both keep working.
 - **There is no package-specific switch for the in-memory form, on purpose.** `AsEnumerable()` is
   the framework's own boundary, and everyone reads it the same way. Its cost, fetching every

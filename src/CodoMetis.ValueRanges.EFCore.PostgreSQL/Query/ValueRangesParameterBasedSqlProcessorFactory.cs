@@ -90,6 +90,8 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
         // an infinity (#827).
         // A column passed to a float range or set operator is decided here, where its table is known: left bare if a
         // mapped table stores it, tested if it is computed (#827). It runs first, so no later step meets the placeholder.
+        // The key of a GroupBy that ends the query is declared as nullable by a placeholder, taken out first, so that no step
+        // sees it and the key's SQL is the one it would have without this library (#1032).
         // Npgsql's processor has made a DELETE its own node, which shows a visitor neither its table nor its USING items:
         // every step gets EF Core's node back, and the provider its own after the last one (#849).
         // EF Core renumbers table aliases and drops the table's column, or a function's mapping, from what it renumbers: each
@@ -104,7 +106,7 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
                             FiniteFloatSql.Setters(
                                 LastDateUpdateRefusal.Check(
                                     FiniteFloatSql.Columns(
-                                        TableColumns.Restore(DeleteStatement.Open(inner.Process(queryExpression, parametersDecorator)), model),
+                                        TableColumns.Restore(FinalGroupingKey.Expand(DeleteStatement.Open(inner.Process(queryExpression, parametersDecorator))), model),
                                         Dependencies.SqlExpressionFactory,
                                         Dependencies.TypeMappingSource),
                                     parametersDecorator),
