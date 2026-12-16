@@ -969,7 +969,16 @@
     "class": "TimestamptzOperandParityTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
     "kind": "differential",
-    "against": "memory over the loaded row, for a DateTime stored as timestamptz against a DateTimeSet, its wrapper arity, a DateTimeRange and its range set (#1026): operands, bounds, elements, pieces, lists, ?? and conditions, in filters and in ExecuteUpdate, under the session time zones UTC, America/New_York and Asia/Kolkata, over clock times inside a daylight-saving gap and fold and the last value",
+    "against": "memory over the loaded row, for a DateTime stored as timestamptz against a DateTimeSet, its wrapper arity, a DateTimeRange and its range set (#1026): operands, bounds, elements, pieces, lists, ??, conditions, GREATEST and LEAST and set operations, in filters, projections saved back and ExecuteUpdate, with a timestamptz(3) column,, under the session time zones UTC, America/New_York and Asia/Kolkata, over clock times inside a daylight-saving gap and fold and the last value",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
+    "class": "LegacyTimestampParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.LegacyTimestamp.IntegrationTests",
+    "kind": "differential",
+    "against": "memory over the loaded row with Npgsql.EnableLegacyTimestampBehavior set and the process and session both in Europe/Berlin (#1086): a timestamptz column, read as local time, against a DateTimeSet and a DateTimeRange, in filters, steps across daylight-saving changes, ExecuteUpdate and ExecuteDelete",
     "needs": [
       "docker"
     ]

@@ -1,0 +1,25 @@
+Seed: under Npgsql.EnableLegacyTimestampBehavior a timestamptz column is still converted in UTC and stepped in UTC, where Npgsql reads it as the process's local time, so a value an hour from its bound matches it and a day added across a daylight-saving change lands an hour off, without an error
+Oracles: LegacyTimestampParityTests
+Fails: ATimestamptzValue_IsComparedAsPostgreSqlConvertsIt_InTheProcessZone: set Contains: memory [1,3,4,6], the query [1,2,3,4,5,6]
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index e68193b4..3779354d 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -40,7 +40,7 @@ internal static class TimestampAtUtc
+ {
+     /// <summary><paramref name="value"/> as the element a range or set holds under <paramref name="element"/>.</summary>
+     public static SqlExpression Operand(SqlExpression value, RelationalTypeMapping? element, ISqlExpressionFactory sql)
+-        => !Legacy && element is not null && Kinds.None.Of(value) is { } held && Kind(element) is { } wanted && held != wanted
++        => element is not null && Kinds.None.Of(value) is { } held && Kind(element) is { } wanted && held != wanted
+                ? AtUtc(value, element, sql)
+                : value;
+ 
+@@ -49,7 +49,6 @@ internal static class TimestampAtUtc
+     {
+         // The first step of the processor, so every later one meets the part a query means and no placeholder (#1011).
+         statement = TemporalOrigin.Resolve(statement, sql, typeMappingSource);
+-        if (Legacy) return statement;
+         // A step from a bound is made in UTC before anything below compares it.
+         statement = StepInUtc.Rewrite(statement, sql, typeMappingSource);
+         return FromLibrary(statement) ? new Rewriter(Kinds.In(statement), sql, typeMappingSource).Visit(statement) : statement;

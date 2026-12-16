@@ -2705,6 +2705,20 @@
     ]
   },
   {
+    "id": "E99-timestamptz-legacy-mode-is-not-converted",
+    "source": "docs/efcore.md#store-timestamp-ranges",
+    "quote": "With Npgsql's `Npgsql.EnableLegacyTimestampBehavior` switch on, nothing is",
+    "claim": "Under Npgsql.EnableLegacyTimestampBehavior, a timestamptz column compared with a DateTimeSet or a DateTimeRange, or stepped beside one, is converted by PostgreSQL in the session's time zone and not in UTC, so with the process and the session in one zone every filter, ExecuteUpdate and ExecuteDelete answers as memory over the loaded row (#1086).",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Contains",
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "LegacyTimestampParityTests"
+    ]
+  },
+  {
     "id": "E99-timestamptz-length-is-elapsed-time",
     "source": "docs/efcore.md#what-runs-where",
     "quote": "Across a daylight-saving change, `[2026-03-28 12:00+01,2026-03-29 12:00+02)` measures 23 hours in the database and in memory, whatever the session's time zone.",
