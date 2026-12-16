@@ -1,0 +1,17 @@
+Seed: a copied JSON document is not looked into at its array properties, so one that holds a range that doesn't load in an array leaves a row that no longer loads (#976)
+Oracles: UnloadableDateRangeTests, UnloadableDateRangeInfinityDisabledTests
+Fails: EveryDateRange_IsRefusedExactlyWhereItsRowWouldNotLoad: Doc, DateRange[] | copied | does not load
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
+index d5628d66..b07f61db 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/JsonDocumentCopy.cs
+@@ -179,7 +179,7 @@ internal static class JsonDocumentCopy
+     private static Type? ElementWrittenAs(IProperty property)
+         // The mapping's, as on main: EF Core 10's model has an element type for an array configured with Property, EF Core 11's
+         // has none (#976).
+-        => property.FindTypeMapping()?.ElementTypeMapping is RelationalTypeMapping { ClrType: var type } element ? WrittenAs(element, type) : null;
++        => null;
+ 
+     /// <summary>
+     /// The range, range set or set type whose literal <paramref name="mapping"/> writes for a value of
