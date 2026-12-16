@@ -4,7 +4,7 @@ Fails: ASetterThatWritesAFloatIntoAnotherType_StoresWhatMemoryComputes (Decimal,
 History: the first form of PR #1044; found by its review (#1016)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
-index 5ce6f8be..991e643b 100644
+index 32ecaa16..7b3c3ec5 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
 @@ -142,7 +142,7 @@ internal static class FloatArithmetic
@@ -13,6 +13,6 @@ index 5ce6f8be..991e643b 100644
                  // Without the property's precision, which rounds when the value is stored and not before.
 -                Kind.Numeric => Cast(Cast(real, typeof(double), _double), value.Type, mapping!.WithPrecisionAndScale(null, null).WithStoreTypeAndSize("numeric", size: null)),
 +                Kind.Numeric => Cast(real, value.Type, mapping!.WithPrecisionAndScale(null, null).WithStoreTypeAndSize("numeric", size: null)),
+                 // Without the property's length: a cast to varchar(4) cuts the text short, where the assignment refuses it (#1051).
+                 Kind.Text    => Cast(real, value.Type, mapping!.WithStoreTypeAndSize(mapping.StoreTypeNameBase, size: null)),
                  _            => Cast(real, value.Type, mapping!)
-             };
-         }
