@@ -182,22 +182,99 @@ internal static class ValueSetSqlGuard
            };
 
     /// <summary>
+    /// The collations PostgreSQL may give a text value, one unless the names don't settle it, and whether a
+    /// <c>COLLATE</c> says so (#1017).
+    /// </summary>
+    private readonly record struct Collations
+    {
+        /// <param name="Name"><see langword="null"/> for the default or none: both give way to any other and compare bytes.</param>
+        /// <param name="InConflict">
+        /// Two columns under different collations met in one expression, whose operator fails on the server (<c>42P22</c>)
+        /// unless another operand says <c>COLLATE</c>. <paramref name="Name"/> is the one that may not compare bytes.
+        /// </param>
+        private readonly record struct Candidate(string? Name, bool InConflict = false);
+
+        private Collations(IEnumerable<Candidate> candidates, bool isExplicit) => (_candidates, _explicit) = ([.. candidates.Distinct()], isExplicit);
+
+        private readonly Candidate[] _candidates;
+        private readonly bool        _explicit;
+
+        public static readonly Collations Default = Of("default");
+
+        public static Collations Of(string name, bool isExplicit = false) => new([new Candidate(name == "default" ? null : name)], isExplicit);
+
+        public bool IsDefault => _candidates is [(null, false)];
+
+        /// <summary>One of the collations that may not compare bytes, or <see langword="null"/>.</summary>
+        public string? NotByBytes => _candidates.Select(candidate => candidate.Name).FirstOrDefault(name => name is not null && !StringSetCollation.ComparesBytes(name));
+
+        /// <summary>These, or the default: a function that returns a row gives its columns their types' own collation.</summary>
+        public Collations OrDefault() => new([.. _candidates, default], _explicit);
+
+        /// <summary>
+        /// What a column of a row source has that projects this value: the same, no longer explicit, and none where
+        /// collations met in conflict. <paramref name="refuseConflict"/> keeps their name where the server fails instead.
+        /// </summary>
+        public Collations AsColumn(bool refuseConflict = false)
+        {
+            var settled = _candidates.Where(candidate => !candidate.InConflict).ToList();
+            return new Collations(
+                !refuseConflict    ? _candidates.Select(candidate => candidate.InConflict ? default : candidate)
+                : settled.Count > 0 ? settled
+                                    : _candidates.Select(candidate => new Candidate(candidate.Name)),
+                isExplicit: false);
+        }
+
+        /// <summary>
+        /// What PostgreSQL derives from the inputs of one expression, of one column of a <c>VALUES</c> list or of one step
+        /// of a set operation: the explicit one, else the one that is not the default, else a conflict.
+        /// </summary>
+        public static Collations Common(IEnumerable<Collations> inputs)
+        {
+            var all = inputs.ToList();
+            if (all.Where(input => input._explicit).ToList() is { Count: > 0 } collated)
+                return new Collations(collated.SelectMany(input => input._candidates), isExplicit: true);
+
+            return new Collations(
+                all.Aggregate(
+                    new HashSet<Candidate> { default },
+                    (before, input) => [.. before.SelectMany(one => input._candidates.SelectMany(other => Common(one, other)))]),
+                isExplicit: false);
+        }
+
+        private static IEnumerable<Candidate> Common(Candidate one, Candidate other)
+        {
+            if (one == other || other == default) return [one];
+            if (one == default) return [other];
+
+            var conflict = new Candidate(new Collations([one, other], false).NotByBytes, InConflict: true);
+            if (one.InConflict || other.InConflict) return [conflict];
+
+            // Two names may be one collation, ci and public.ci, and a domain's is not known. Only a byte-order collation is
+            // known to be another one than any other name.
+            var (oneUnknown, otherUnknown) = (IsUnknown(one), IsUnknown(other));
+            if (!oneUnknown && !otherUnknown && (ComparesBytes(one) || ComparesBytes(other))) return [conflict];
+            return [conflict, .. oneUnknown && !otherUnknown ? Array.Empty<Candidate>() : [one], .. otherUnknown && !oneUnknown ? Array.Empty<Candidate>() : [other]];
+
+            static bool IsUnknown(Candidate candidate) => StringSetCollation.OfUnknownTextType(candidate.Name!) is not null;
+            static bool ComparesBytes(Candidate candidate) => StringSetCollation.ComparesBytes(candidate.Name!);
+        }
+    }
+
+    /// <summary>
     /// Walks the whole tree for the two things refused on it: a string set compared under a collation
     /// that may not compare bytes, and a value set written into a JSON column by <c>to_jsonb</c>.
     /// </summary>
     private sealed class Walker
     {
-        /// <summary>
-        /// Subquery and set-operation columns that project a collated string, by table alias and column name;
-        /// <see langword="null"/> for one PostgreSQL gives no collation (<see cref="Differ"/>).
-        /// </summary>
-        private readonly Dictionary<(string Table, string Column), (string Name, bool Explicit)?> _collatedColumns = [];
+        /// <summary>The collations a text column of a row source may have, by the source's alias and the column's name.</summary>
+        private readonly Dictionary<(string Table, string Column), Collations> _collatedColumns = [];
 
         /// <summary>
-        /// The collation every text column of a row source takes from the source's own text inputs, by alias: a
+        /// The collations every text column of a row source takes from the source's own text inputs, by alias: a
         /// table-valued function's result is collated as its arguments are, as a scalar function's is (#829).
         /// </summary>
-        private readonly Dictionary<string, (string Name, bool Explicit)> _collatedSources = [];
+        private readonly Dictionary<string, Collations> _collatedSources = [];
 
         /// <summary>
         /// The property each column of a JSON column definition list reads, <c>jsonb_to_recordset(g."Members") AS
@@ -252,13 +329,13 @@ internal static class ValueSetSqlGuard
             {
                 case SelectExpression subquery:
                     Select(subquery);
-                    RegisterCollations(subquery.Alias, subquery, subquery, concat: false);
+                    Register(subquery.Alias, subquery, column => Collation(subquery.Projection[column].Expression).AsColumn());
                     break;
 
                 case SetOperationBase setOperation:
                     Select(setOperation.Source1);
                     Select(setOperation.Source2);
-                    RegisterCollations(setOperation.Alias, setOperation.Source1, setOperation.Source2, concat: setOperation is UnionExpression { IsDistinct: false });
+                    Register(setOperation.Alias, setOperation.Source1, column => OfSetOperation(setOperation, column));
                     break;
 
                 case PredicateJoinExpressionBase join:
@@ -280,8 +357,8 @@ internal static class ValueSetSqlGuard
                     foreach (var child in ChildCollector.Of(table)) Visit(child);
                     if (values is { Alias: { } alias, RowValues: { } rows })
                         for (var i = 0; i < values.ColumnNames.Count; i++)
-                            if (Collation(rows.Where(row => i < row.Values.Count).Select(row => row.Values[i])) is { } collation)
-                                _collatedColumns[(alias, values.ColumnNames[i])] = collation;
+                            if (rows.Where(row => i < row.Values.Count).Select(row => row.Values[i]).ToList() is var inputs && inputs.Any(Collatable))
+                                _collatedColumns[(alias, values.ColumnNames[i])] = Collation(inputs).AsColumn();
                     break;
 
                 default:
@@ -292,10 +369,10 @@ internal static class ValueSetSqlGuard
                     // Which one a function mapped with HasDbFunction returns is not in the model, whose columns are
                     // what the entity maps, so every such column takes its arguments' collation: a comparison that
                     // might compare under it is refused, and EF.Functions.Collate(column, "C") is the way through.
-                    var inputs = ChildCollector.Of(table).ToList();
-                    foreach (var child in inputs) Visit(child);
-                    if (table.Alias is { } source && Collation(inputs.OfType<SqlExpression>().Where(Collatable)) is { } taken)
-                        _collatedSources[source] = taken;
+                    var arguments = ChildCollector.Of(table).ToList();
+                    foreach (var child in arguments) Visit(child);
+                    if (table.Alias is { } source && Collation(arguments.OfType<SqlExpression>().Where(Collatable)).AsColumn() is var taken && !taken.IsDefault)
+                        _collatedSources[source] = table is TableValuedFunctionExpression { IsBuiltIn: false } ? taken.OrDefault() : taken;
 
                     // A column definition list gives a column the collation its type declares, whatever the arguments
                     // carry: jsonb_to_recordset(g."Members") AS ("Name" text COLLATE "ci"), which Npgsql writes for a
@@ -304,66 +381,53 @@ internal static class ValueSetSqlGuard
                         foreach (var column in columns)
                         {
                             if (StringSetCollation.OfStoreType(column.TypeMapping?.StoreType) is { } declared)
-                                _collatedColumns[(listed, column.Name)] = (declared, false);
+                                _collatedColumns[(listed, column.Name)] = Collations.Of(declared);
                             _jsonProperties[(listed, column.Name)] = JsonProperty(function.Arguments.FirstOrDefault(), column.Name);
                         }
                     break;
             }
         }
 
-        private void RegisterCollations(string? alias, SelectExpression first, SelectExpression second, bool concat)
+        private void Register(string? alias, SelectExpression source, Func<int, Collations> collation)
         {
             if (alias is null) return;
-            for (var i = 0; i < first.Projection.Count; i++)
-            {
-                var (one, other) = (first.Projection[i].Expression, second.Projection[i].Expression);
-                var differ = concat && Differ(first, one, second, other);
-                var collation = !differ ? Collation([one, other])
-                              : (IsNested(first), IsNested(second)) switch
-                                {
-                                    (false, false) => null,
-                                    (true, false)  => Collation(one),
-                                    (false, true)  => Collation(other),
-                                    (true, true)   => Collation([one, other])
-                                };
-
-                // A column with none keeps none through a further subquery, where it still names a table column's collation.
-                if (collation is not null || differ || HasNone(one) || HasNone(other))
-                    _collatedColumns[(alias, first.Projection[i].Alias)] = collation;
-            }
+            for (var i = 0; i < source.Projection.Count; i++)
+                if (Collatable(source.Projection[i].Expression))
+                    _collatedColumns[(alias, source.Projection[i].Alias)] = collation(i);
         }
 
-        private bool HasNone(SqlExpression arm)
-            => arm is ColumnExpression column && _collatedColumns.TryGetValue((column.TableAlias, column.Name), out var derived) && derived is null;
-
         /// <summary>
-        /// Whether an arm is a set operation itself, written beside the other arm. Its column's collation wins over the other
-        /// arm's column, as measured on PostgreSQL 16: <c>a UNION ALL (b UNION ALL c)</c> compares under the one of <c>b</c>
-        /// and <c>c</c>.
+        /// The collations of a column of a set operation, as PostgreSQL derives them (#1017): left to right over the inputs
+        /// as the SQL names them, two at a time, and each step's result is a column like another, so an explicit
+        /// <c>COLLATE</c> counts in its own step only. A <c>UNION ALL</c> of two columns under different collations has none
+        /// and compares bytes; the other operations fail on the server then (<c>42P21</c>).
         /// </summary>
-        private static bool IsNested(SelectExpression arm)
-            => arm is { Tables: [SetOperationBase], IsDistinct: false, Predicate: null, GroupBy: [], Having: null, Orderings: [], Limit: null, Offset: null };
-
-        /// <summary>
-        /// Whether the arms of a <c>UNION ALL</c> are columns of different collations and neither says <c>COLLATE</c>
-        /// (#1017). PostgreSQL then gives the column no collation, and compares it by its bytes. Only a byte-order
-        /// collation beside one that is not is known to differ; two other names may be one collation, so they are refused.
-        /// A <c>UNION</c>, an <c>INTERSECT</c> and an <c>EXCEPT</c> of the two fail on the server (<c>42P21</c>).
-        /// </summary>
-        private bool Differ(SelectExpression first, SqlExpression one, SelectExpression second, SqlExpression other)
+        private Collations OfSetOperation(SetOperationBase operation, int column)
         {
-            return Implicit(first, one) is { } left && Implicit(second, other) is { } right
-                && StringSetCollation.ComparesBytes(left) != StringSetCollation.ComparesBytes(right);
+            Collations? result = null;
+            foreach (var input in Inputs(operation))
+            {
+                var next = Collation(input.Projection[column].Expression);
+                result = result is not { } before ? next
+                       : Collations.Common([before, next]).AsColumn(refuseConflict: operation is not UnionExpression { IsDistinct: false });
+            }
 
-            // An explicit collation ends at a subquery, whose column is a column like another. It may still win outside a nested
-            // set operation, since the arms are written side by side.
-            // "default" gives way to any other collation, and a type of unknown collation may have that one.
-            string? Implicit(SelectExpression arm, SqlExpression value)
-                => Collation(value) is { } found && (!found.Explicit || value is ColumnExpression && !IsNested(arm)) && found.Name != "default"
-                && StringSetCollation.OfUnknownTextType(found.Name) is null
-                       ? found.Name
-                       : null;
+            return result!.Value;
         }
+
+        /// <summary>
+        /// The inputs of a set operation in the order of the SQL. EF Core writes one nested in another of its kind without
+        /// parentheses, <c>a.Concat(b.Concat(c))</c> as <c>a UNION ALL b UNION ALL c</c>, which PostgreSQL reads from the
+        /// left; with a row limit, or of another kind, it is one input. The test is EF Core's own (<c>QuerySqlGenerator</c>).
+        /// </summary>
+        private static IEnumerable<SelectExpression> Inputs(SetOperationBase operation)
+            => new[] { operation.Source1, operation.Source2 }.SelectMany(
+                source => source is { Tables: [SetOperationBase nested], IsDistinct: false, Predicate: null, GroupBy: [], Having: null, Orderings: [], Limit: null, Offset: null }
+                       && nested is not ExceptExpression && nested.GetType() == operation.GetType() && nested.IsDistinct == operation.IsDistinct
+                       && source.Projection.Count == nested.Source1.Projection.Count
+                       && source.Projection.Zip(nested.Source1.Projection).All(pair => pair.First.Expression is ColumnExpression column && column.TableAlias == nested.Alias && column.Name == pair.Second.Alias)
+                              ? Inputs(nested)
+                              : [source]);
 
         /// <summary>Walks one expression, checking each comparison of a string set on the way.</summary>
         private void Visit(Expression? expression)
@@ -460,43 +524,27 @@ internal static class ValueSetSqlGuard
                     && StringSetCollation.IsStringSet(collated.Type) && !StringSetCollation.ComparesBytes(own))
                     throw Refusal.Collation(own);
 
-            if (Collation(operands) is { Name: var name } && !StringSetCollation.ComparesBytes(name))
+            if (Collation(operands).NotByBytes is { } name)
                 throw StringSetCollation.OfUnknownTextType(name) is var (storeType, column, json) ? Refusal.UnknownTextType(storeType, column, json) : Refusal.ElementCollation(name);
         }
 
-        /// <summary>
-        /// The collation PostgreSQL derives for the operands of one operator: an explicit one if any operand has one,
-        /// otherwise an implicit one, one that may not compare bytes first. <see langword="null"/> for the default.
-        /// </summary>
-        private (string Name, bool Explicit)? Collation(IEnumerable<SqlExpression?> operands)
-        {
-            (string Name, bool Explicit)? result = null;
-            foreach (var operand in operands)
-            {
-                if (Collation(operand) is not { } found) continue;
-                if (result is null
-                 || found.Explicit && !result.Value.Explicit
-                 || found.Explicit == result.Value.Explicit && StringSetCollation.ComparesBytes(result.Value.Name) && !StringSetCollation.ComparesBytes(found.Name))
-                    result = found;
-            }
-
-            return result;
-        }
+        /// <summary>The collations PostgreSQL may derive for one operator over the operands.</summary>
+        private Collations Collation(IEnumerable<SqlExpression?> operands) => Collations.Common(operands.Select(Collation));
 
         /// <summary>
-        /// The collation an expression carries into a comparison: a <c>COLLATE</c>, a mapped column's, a subquery
+        /// The collations an expression may carry into a comparison: a <c>COLLATE</c>, a mapped column's, a subquery
         /// column's, or what a string-typed function, operator or array takes from its string-typed inputs. A
         /// <c>CASE</c> takes it from its results only, and a non-string expression has none.
         /// </summary>
-        private (string Name, bool Explicit)? Collation(SqlExpression? expression) => expression switch
+        private Collations Collation(SqlExpression? expression) => expression switch
         {
-            null                       => null,
-            CollateExpression collate  => (collate.Collation, true),
+            null                       => Collations.Default,
+            CollateExpression collate  => Collations.Of(collate.Collation, isExplicit: true),
             ColumnExpression column    => ColumnCollation(column),
             CaseExpression conditional => Collation([.. conditional.WhenClauses.Select(clause => clause.Result), conditional.ElseResult]),
             ScalarSubqueryExpression { Subquery: { Projection: [var only] } subquery } => Collation(subquery, only.Expression),
             PgNewArrayExpression array => Collation(array.Expressions),
-            _ when !Collatable(expression) => null,
+            _ when !Collatable(expression) => Collations.Default,
             SqlFunctionExpression { Arguments: { } arguments } => Collation(arguments.Where(Collatable)),
             SqlBinaryExpression binary => Collation(new[] { binary.Left, binary.Right }.Where(Collatable)),
             SqlUnaryExpression { OperatorType: ExpressionType.Convert } convert when Collatable(convert.Operand) => Collation(convert.Operand),
@@ -506,22 +554,22 @@ internal static class ValueSetSqlGuard
         };
 
         /// <summary>
-        /// The collation of <paramref name="projected"/>, a column of <paramref name="subquery"/>, after the subquery's
+        /// The collations of <paramref name="projected"/>, a column of <paramref name="subquery"/>, after the subquery's
         /// row sources have been read. A comparison is judged before its operands are walked, so a scalar subquery
         /// over a list, <c>(SELECT v."Value" FROM (VALUES …) AS v ORDER BY … LIMIT 1)</c>, was asked for its column's
         /// collation before the list's columns were known (#829).
         /// </summary>
-        private (string Name, bool Explicit)? Collation(SelectExpression subquery, SqlExpression projected)
+        private Collations Collation(SelectExpression subquery, SqlExpression projected)
         {
             if (_read.Add(subquery))
                 foreach (var table in subquery.Tables) Table(table);
-            return Collation(projected);
+            return Collation(projected).AsColumn();
         }
 
         /// <summary>The subqueries whose row sources were read ahead of the walk, by reference.</summary>
         private readonly HashSet<SelectExpression> _read = new(ReferenceEqualityComparer.Instance);
 
-        private (string Name, bool Explicit)? ColumnCollation(ColumnExpression column)
+        private Collations ColumnCollation(ColumnExpression column)
         {
             // The read-optimized model keeps no collation; the convention that rejects a collated string set column
             // names the others on their properties.
@@ -532,16 +580,16 @@ internal static class ValueSetSqlGuard
             // which annotates the property; in a column definition list, jsonb_to_recordset(…) AS ("Typed" text COLLATE
             // "ci"), by Table. Reading the column's store type here as well saw nothing either of them misses (#916).
 
-            // A column of a derived table carries the table column its first arm reads, and that one's collation; what the
-            // source derived from both arms is asked first (#1017).
+            // A column of a derived table carries the table column its first input reads, and that one's collation; what the
+            // source derived from all inputs is asked first (#1017).
             return _collatedColumns.TryGetValue((column.TableAlias, column.Name), out var derived) ? derived
-                 : mapped is not null ? (mapped, false)
+                 : mapped is not null ? Collations.Of(mapped)
                  : Collatable(column) && _collatedSources.TryGetValue(column.TableAlias, out var source) ? source
                  // A text column whose type is not one of PostgreSQL's own text types, a domain over text, may carry a
                  // collation the model does not show: CREATE DOMAIN ci_text AS text COLLATE ci keeps it through the
                  // ARRAY[x]::text[] the operators are written with (#914). Unknown, so refused unless collated explicitly.
-                 : Collatable(column) && StringSetCollation.UnknownTextType(column.TypeMapping?.StoreType, Named(column), InJson(column)) is { } unknown ? (unknown, false)
-                 : null;
+                 : Collatable(column) && StringSetCollation.UnknownTextType(column.TypeMapping?.StoreType, Named(column), InJson(column)) is { } unknown ? Collations.Of(unknown)
+                 : Collations.Default;
         }
 
         /// <summary>

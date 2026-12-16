@@ -3,15 +3,15 @@ Oracles: StringSetCollationTests, SqlGuardGridTests
 Fails: AValueReadFromATableValuedFunction_TakesItsArgumentsCollation: two columns: no exception
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
-index 2f55829c..219e6163 100644
+index 77db6412..fda91f73 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
-@@ -285,7 +285,7 @@ internal static class ValueSetSqlGuard
+@@ -371,7 +371,7 @@ internal static class ValueSetSqlGuard
                      // might compare under it is refused, and EF.Functions.Collate(column, "C") is the way through.
-                     var inputs = ChildCollector.Of(table).ToList();
-                     foreach (var child in inputs) Visit(child);
--                    if (table.Alias is { } source && Collation(inputs.OfType<SqlExpression>().Where(Collatable)) is { } taken)
-+                    if (table.Alias is { } source && false && Collation(inputs.OfType<SqlExpression>().Where(Collatable)) is { } taken)
-                         _collatedSources[source] = taken;
+                     var arguments = ChildCollector.Of(table).ToList();
+                     foreach (var child in arguments) Visit(child);
+-                    if (table.Alias is { } source && Collation(arguments.OfType<SqlExpression>().Where(Collatable)).AsColumn() is var taken && !taken.IsDefault)
++                    if (table.Alias is { } source && Collation(arguments.OfType<SqlExpression>().Where(Collatable)).AsColumn() is var taken && taken.IsDefault)
+                         _collatedSources[source] = table is TableValuedFunctionExpression { IsBuiltIn: false } ? taken.OrDefault() : taken;
  
                      // A column definition list gives a column the collation its type declares, whatever the arguments

@@ -4,15 +4,15 @@ Fails: AColumnOfASetOperation_TakesTheCollationOfBothArms_InEitherOrder: Concat,
 History: #1017, the review of PR #1036
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
-index 5c77688c..4ff04221 100644
+index 77db6412..fdafa4a7 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
-@@ -317,7 +317,7 @@ internal static class ValueSetSqlGuard
-             for (var i = 0; i < first.Projection.Count; i++)
+@@ -409,7 +409,7 @@ internal static class ValueSetSqlGuard
              {
-                 var (one, other) = (first.Projection[i].Expression, second.Projection[i].Expression);
--                var differ = concat && Differ(first, one, second, other);
-+                var differ = false;
-                 var collation = !differ ? Collation([one, other])
-                               : (IsNested(first), IsNested(second)) switch
-                                 {
+                 var next = Collation(input.Projection[column].Expression);
+                 result = result is not { } before ? next
+-                       : Collations.Common([before, next]).AsColumn(refuseConflict: operation is not UnionExpression { IsDistinct: false });
++                       : Collations.Common([before, next]).AsColumn(refuseConflict: true);
+             }
+ 
+             return result!.Value;

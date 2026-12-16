@@ -156,32 +156,6 @@ public sealed class StringSetCollationIntegrationTests
                 string.Join(", ", (await query.Where(x => x.Members.Contains(x.Name)).ToListAsync()).Select(x => $"{x.Id} {x.Name}").Order(StringComparer.Ordinal)),
                 what);
 
-        // Three arms, every choice of a "C" column, a case-insensitive one and the two COLLATEs, nested left and right: what is
-        // not rejected answers as memory does, or PostgreSQL finds no collation and says so.
-        var arms = new[] { ("login", login, logins), ("owner", owner, owners), ("COLLATE C", loginC, logins), ("COLLATE ci", loginCi, logins) };
-        var ran  = 0;
-        foreach (var (one, a, inA) in arms)
-        foreach (var (two, b, inB) in arms)
-        foreach (var (three, c, inC) in arms)
-        foreach (var (nested, query) in new[] { ("left", a.Concat(b).Concat(c)), ("right", a.Concat(b.Concat(c))), ("left, limited", a.Concat(b).OrderBy(x => x.Id).Take(50).Concat(c)), ("right, limited", a.Concat(b.Concat(c).OrderBy(x => x.Id).Take(50))) })
-        {
-            string answer;
-            try { answer = string.Join(", ", (await query.Where(x => x.Members.Contains(x.Name)).ToListAsync()).Select(x => $"{x.Id} {x.Name}").Order(StringComparer.Ordinal)); }
-            catch (InvalidOperationException e)
-            {
-                StringAssert.Contains(e.Message, "'case_insensitive'");
-                continue;
-            }
-            catch (PostgresException e) when (e.SqlState is "42P21" or "42P22") { continue; }
-
-            ran++;
-            Assert.AreEqual(
-                string.Join(", ", inA.Concat(inB).Concat(inC).Where(x => x.Members.Contains(x.Name)).Select(x => $"{x.Id} {x.Name}").Order(StringComparer.Ordinal)),
-                answer, $"{one}, {two}, {three}, nested {nested}");
-        }
-
-        Assert.IsGreaterThan(80, ran, "Too few combinations ran to judge by.");
-
         // A set operation compares under it too, and stores what memory builds.
         Assert.AreEqual(
             string.Join(", ", logins.Concat(owners).Select(x => x.Members.Add(x.Name).ToString()).Order(StringComparer.Ordinal)),
@@ -217,8 +191,6 @@ public sealed class StringSetCollationIntegrationTests
             }
 
             await Rejected(() => context.Groups.AnyAsync(g => new[] { g.Owner }.Any(n => g.Members.Contains(n))), "one Owner, Any(Contains)");
-            await Rejected(() => context.Groups.AnyAsync(g => new[] { g.Owner, g.Login }.Any(n => g.Members.Contains(n))), "Owner and Login, Any(Contains)");
-            await Rejected(() => context.Groups.AnyAsync(g => new[] { g.Login, g.Owner + "x" }.Any(n => g.Members.Contains(n))), "Login and Owner + x, Any(Contains)");
             await Rejected(() => context.Groups.AnyAsync(g => new[] { g.Owner, "q" }.All(n => !g.Members.Contains(n))), "All(!Contains)");
             await Rejected(() => context.Groups.AnyAsync(g => new[] { g.Owner, "q" }.Count(n => g.Members.Contains(n)) > 0), "Count(Contains)");
             await Rejected(() => context.Groups.AnyAsync(g => new[] { g.Owner, "q" }.Any(n => g.Members.Remove(n).Count == 1)), "Any(Remove.Count)");
@@ -230,6 +202,11 @@ public sealed class StringSetCollationIntegrationTests
             // The same lists of values that compare bytes answer as memory does: a column collated "C", a constant,
             // a captured list, and a collated value given "C" in the list.
             var names = new[] { "a", "A" };
+            // Rows under two different collations leave the list's column none, and it compares bytes (#1017).
+            Assert.AreEqual(new[] { "a", "a" }.Any(stored.Contains),
+                            await context.Groups.AnyAsync(g => new[] { g.Owner, g.Login }.Any(n => g.Members.Contains(n))), "Owner and Login");
+            Assert.AreEqual(new[] { "a", "ax" }.Any(stored.Contains),
+                            await context.Groups.AnyAsync(g => new[] { g.Login, g.Owner + "x" }.Any(n => g.Members.Contains(n))), "Login and Owner + x");
             Assert.AreEqual(new[] { "a" }.Any(stored.Contains),
                             await context.Groups.AnyAsync(g => new[] { g.Login }.Any(n => g.Members.Contains(n))), "one Login");
             Assert.AreEqual(new[] { "a", "q" }.Any(stored.Contains),

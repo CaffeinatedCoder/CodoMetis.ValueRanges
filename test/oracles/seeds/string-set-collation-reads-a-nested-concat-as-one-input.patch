@@ -1,0 +1,18 @@
+Seed: a Concat nested in a Concat is taken for one input, where EF Core writes it without parentheses and PostgreSQL reads all inputs from the left, so "C".Concat(ci.Concat(ci)) is taken to have no collation and matches as the case-insensitive one compares
+Oracles: StringSetCollationTests, StringSetCollationDerivationTests
+Fails: AColumnOfASetOperation_TakesTheCollationOfBothArms_InEitherOrder (C, (ci, ci): no exception); ASetOperation_IsRefusedExactlyWhereItsColumnFoldsCase
+History: never shipped; #1017
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+index 77db6412..4cc0f399 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
+@@ -423,7 +423,7 @@ internal static class ValueSetSqlGuard
+         private static IEnumerable<SelectExpression> Inputs(SetOperationBase operation)
+             => new[] { operation.Source1, operation.Source2 }.SelectMany(
+                 source => source is { Tables: [SetOperationBase nested], IsDistinct: false, Predicate: null, GroupBy: [], Having: null, Orderings: [], Limit: null, Offset: null }
+-                       && nested is not ExceptExpression && nested.GetType() == operation.GetType() && nested.IsDistinct == operation.IsDistinct
++                       && nested is ExceptExpression && nested.GetType() == operation.GetType() && nested.IsDistinct == operation.IsDistinct
+                        && source.Projection.Count == nested.Source1.Projection.Count
+                        && source.Projection.Zip(nested.Source1.Projection).All(pair => pair.First.Expression is ColumnExpression column && column.TableAlias == nested.Alias && column.Name == pair.Second.Alias)
+                               ? Inputs(nested)

@@ -11,7 +11,7 @@ index 4a657ab4..6d9b038a 100644
              // Any other text node, an array's element or slice among them: what its text inputs carry, as for a
              // function. A node kind without an arm here was taken for uncollated (#829).
 -            _ => Collation(ChildCollector.Of(expression).OfType<SqlExpression>().Where(Collatable))
-+            _ => null
++            _ => Collations.Default
          };
  
          /// <summary>

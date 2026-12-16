@@ -30,7 +30,7 @@
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs",
     "member": "ValueSetSqlGuard.Walker.Table",
-    "arm": "default: var inputs = ChildCollector.Of(table).ToList(); foreach (var child in inputs) Visit(child); if (table.Alias is { } source && Collation(inputs.OfType<SqlExpression>().Where(Collatable)) is { } taken) _collatedSources[source] = taken; if (table is PgTableValuedFunctionExpression { Alias: { } listed, ColumnInfos: { } columns } function) foreach (var column in columns) { if (StringSetCollation.OfStoreType(column.TypeMapping?.StoreType) is { } declared) _collatedColumns[(listed, column.Name)] = (declared, false); _jsonProperties[(listed, column.Name)] = JsonProperty(function.Arguments.FirstOrDefault(), column.Name); } break;",
+    "arm": "default: var arguments = ChildCollector.Of(table).ToList(); foreach (var child in arguments) Visit(child); if (table.Alias is { } source && Collation(arguments.OfType<SqlExpression>().Where(Collatable)).AsColumn() is var taken && !taken.IsDefault) _collatedSources[source] = table is TableValuedFunctionExpression { IsBuiltIn: false } ? taken.OrDefault() : taken; if (table is PgTableValuedFunctionExpression { Alias: { } listed, ColumnInfos: { } columns } function) foreach (var column in columns) { if (StringSetCollation.OfStoreType(column.TypeMapping?.StoreType) is { } declared) _collatedColumns[(listed, column.Name)] = Collations.Of(declared); _jsonProperties[(listed, column.Name)] = JsonProperty(function.Arguments.FirstOrDefault(), column.Name); } break;",
     "verdict": "decided",
     "reason": "A table-valued function or provider source takes the collation of its text arguments, as a scalar function's result does, also for a function mapped to an entity (#829, the owner's decision on #854). A column definition list's own COLLATE is read too, jsonb_to_recordset(…) AS (\"Typed\" text COLLATE \"ci\") (#905) and names the property it reads for a refusal, and a column whose type is not a text type of PostgreSQL's own is refused as of unknown collation (#914)."
   },
@@ -44,7 +44,7 @@
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs",
     "member": "ValueSetSqlGuard.Walker.Collation",
-    "arm": "_ when !Collatable(expression) => null",
+    "arm": "_ when !Collatable(expression) => Collations.Default",
     "verdict": "complete",
     "reason": "An operand whose mapping does not write text (Converter?.ProviderClrType ?? ClrType is neither string nor string[], and its store type is not text, character or varchar) carries no collation into the comparison: a string converted to integer or date is not text in the column. A StringSet<T> element converted to text is, and a text column whose type is not one of PostgreSQL's own text types, a domain over text, is refused by ColumnCollation as of unknown collation unless the model gives it a byte-order collation (#914, the review of PR #874). citext without a cast is not comparable with text[] (42883)."
   },

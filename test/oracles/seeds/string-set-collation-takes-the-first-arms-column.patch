@@ -4,16 +4,16 @@ Fails: AColumnOfASetOperation_TakesTheCollationOfBothArms_InEitherOrder: Union, 
 History: #1017
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
-index 5c77688c..43b165f5 100644
+index 77db6412..7aea1441 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueSetSqlGuard.cs
-@@ -534,8 +534,8 @@ internal static class ValueSetSqlGuard
+@@ -582,8 +582,8 @@ internal static class ValueSetSqlGuard
  
-             // A column of a derived table carries the table column its first arm reads, and that one's collation; what the
-             // source derived from both arms is asked first (#1017).
+             // A column of a derived table carries the table column its first input reads, and that one's collation; what the
+             // source derived from all inputs is asked first (#1017).
 -            return _collatedColumns.TryGetValue((column.TableAlias, column.Name), out var derived) ? derived
--                 : mapped is not null ? (mapped, false)
-+            return mapped is not null ? (mapped, false)
+-                 : mapped is not null ? Collations.Of(mapped)
++            return mapped is not null ? Collations.Of(mapped)
 +                 : _collatedColumns.TryGetValue((column.TableAlias, column.Name), out var derived) ? derived
                   : Collatable(column) && _collatedSources.TryGetValue(column.TableAlias, out var source) ? source
                   // A text column whose type is not one of PostgreSQL's own text types, a domain over text, may carry a

@@ -160,6 +160,21 @@ public sealed class StringSetCollationTests
             StringAssert.Contains(combined.Where(r => r.Tags.Contains(EF.Functions.Collate(r.Name, "C"))).ToQueryString(), "COLLATE \"C\"]", what);
         }
 
+        // Each step's result is a column: an explicit "C" counts in its own step and not in the next (#1017), and a nested
+        // Concat is written without parentheses, so it is read from the left as well.
+        var c = context.Posts.Select(p => new { p.Id, p.Tags, Name = EF.Functions.Collate(p.Plain, "C") });
+        foreach (var (what, query) in new[]
+                 {
+                     ("COLLATE C, ci, ci, ci", c.Concat(mapped).Concat(mapped).Concat(mapped)), ("ci, COLLATE C, ci, ci", mapped.Concat(c).Concat(mapped).Concat(mapped)),
+                     ("C, (ci, ci)", bytes.Concat(mapped.Concat(mapped)))
+                 })
+            Assert.ThrowsExactly<InvalidOperationException>(() => query.Where(r => r.Tags.Contains(r.Name)).ToQueryString(), what);
+        foreach (var (what, query) in new[]
+                 {
+                     ("COLLATE C, ci", c.Concat(mapped)), ("ci, COLLATE C, ci", mapped.Concat(c).Concat(mapped)), ("(ci, ci) limited, C", mapped.Concat(mapped).OrderBy(r => r.Id).Take(5).Concat(bytes))
+                 })
+            StringAssert.Contains(query.Where(r => r.Tags.Contains(r.Name)).ToQueryString(), "@> ARRAY[", what);
+
         // Two arms that compare bytes run.
         StringAssert.Contains(bytes.Concat(bytes).Where(r => r.Tags.Contains(r.Name)).ToQueryString(), "@> ARRAY[");
     }
