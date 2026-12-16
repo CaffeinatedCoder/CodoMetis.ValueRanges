@@ -848,6 +848,26 @@ so it is described under [Migration from v10.x](#migration-from-v10x):
 
 - [Rewrite JSON documents that hold a NodaTime date before year 1](#rewrite-json-documents-that-hold-a-nodatime-date-before-year-1)
 
+## Changed answers in 10.8.0
+
+Some calls answer differently. Your code stays the same, so the compiler can't show you where.
+11.0.0 makes the same changes, so each one is described under
+[Migration from v10.x](#migration-from-v10x):
+
+- [Check float values a query computes](#check-float-values-a-query-computes)
+- [Check float values computed with a constant](#check-float-values-computed-with-a-constant)
+- [Check a float of the other type in a float query](#check-a-float-of-the-other-type-in-a-float-query)
+- [Check `ExecuteUpdate` setters that can write `null` into a range inside a JSON column](#check-executeupdate-setters-that-can-write-null-into-a-range-inside-a-json-column)
+- [Check `ExecuteDelete` over a joined query](#check-executedelete-over-a-joined-query)
+- [Check `ExecuteDelete` over a `Take` or another subquery](#check-executedelete-over-a-take-or-another-subquery)
+- [End date ranges before the last day when infinity conversions are off](#end-date-ranges-before-the-last-day-when-infinity-conversions-are-off)
+- [End date ranges a statement computes before the last day](#end-date-ranges-a-statement-computes-before-the-last-day)
+- [Start date ranges a statement computes on 0001-01-01 or later](#start-date-ranges-a-statement-computes-on-0001-01-01-or-later)
+- [Check ranges `ExecuteUpdate` wrote into a JSON column under another `DateStyle`](#check-ranges-executeupdate-wrote-into-a-json-column-under-another-datestyle)
+- [Check string set columns with a collation](#check-string-set-columns-with-a-collation)
+- [Check value converters on columns you compare with a range or set](#check-value-converters-on-columns-you-compare-with-a-range-or-set)
+- [Check `Equals` on a bound in queries](#check-equals-on-a-bound-in-queries)
+
 ## Migration from v10.x
 
 One type was renamed, and the compiler shows you every place: `RangeSet<TRange, T>` is now one set
@@ -879,6 +899,12 @@ Some queries return different rows, and the compiler can't show you where, so ch
   it wrote `[02.01.2026,05.03.2026)`, and the row no longer loaded. A float range now fails while
   `extra_float_digits` is below 1 where a bound would be stored rounded
   ([details](#check-ranges-executeupdate-wrote-into-a-json-column-under-another-datestyle)).
+- **EF Core: `Equals` on a bound finds the rows that match.**
+  `r.Ints.LowerBound()!.Value.Equals(r.Number)` found none
+  ([details](#check-equals-on-a-bound-in-queries)).
+- **EF Core: a value from a column whose value converter changes it, compared with a range or a set,
+  fails the query.** It compared the stored value
+  ([details](#check-value-converters-on-columns-you-compare-with-a-range-or-set)).
 - **EF Core: a bound tested for `null` in a query selects the rows memory selects.**
   `LowerBound() == null` selected no rows of a required column, and `?? fallback` lost its fallback
   ([details](#check-bound-comparisons-with-null-in-queries)).
@@ -987,29 +1013,14 @@ Some queries return different rows, and the compiler can't show you where, so ch
   ([details](#start-date-ranges-a-statement-computes-on-0001-01-01-or-later)).
 
 Most of these also shipped in a 10.x minor. The sections "Changed answers in 10.2.0" to "Changed
-answers in 10.7.0" above list them by release, and "Changes in 10.7.0" lists one more. If you
-upgrade from 10.7.0, these are new to you. A change marked "partly new" extends one that a 10.x
+answers in 10.8.0" above list them by release, and "Changes in 10.7.0" lists one more. If you
+upgrade from 10.8.0, these are new to you. A change marked "partly new" extends one that a 10.x
 release already made:
 
 - **The four changes the compiler shows you.** [The range set types](#rename-rangesettrange-t-to-the-ranges-own-set-type),
   [`RangeAgg` and `RangeIntersectAgg`](#recompile-calls-to-rangeagg-and-rangeintersectagg-over-ranges),
   [`IRangeFactory`](#if-you-implement-irangefactory-yourself) and
   [a switch that also handles `null`](#remove-the-last-arm-of-a-switch-that-also-handles-null).
-- **A date range that ends on the last day or starts after it,** when infinity conversions are off,
-  and the statements that rewrite rows 10.x stored that way
-  ([details](#end-date-ranges-before-the-last-day-when-infinity-conversions-are-off)).
-- **A date range that `ExecuteUpdate` computes past the last day,** when infinity conversions are on,
-  and the statements that rewrite rows 10.x stored that way
-  ([details](#end-date-ranges-a-statement-computes-before-the-last-day)).
-- **A `DateRange` that `ExecuteUpdate` computes from before 0001-01-01,** and the statement that rewrites
-  rows 10.x stored that way
-  ([details](#start-date-ranges-a-statement-computes-on-0001-01-01-or-later)).
-- **Partly new: a nullable column or property that `ExecuteUpdate` copies into a range inside a JSON
-  column.** 10.7.0 rejects only a `null` behind a condition
-  ([details](#check-executeupdate-setters-that-can-write-null-into-a-range-inside-a-json-column)).
-- **A range `ExecuteUpdate` writes into a JSON column under another `DateStyle`, `TimeZone` or
-  `extra_float_digits`**
-  ([details](#check-ranges-executeupdate-wrote-into-a-json-column-under-another-datestyle)).
 - **A `null` range in `Intersect`, `Gap`, `Merge`, `Union` and `Except`.** They throw
   `ArgumentNullException`, where some calls returned a range
   ([details](#guard-the-combining-methods-against-a-null-range)).
@@ -1021,26 +1032,6 @@ release already made:
 - **A final `Select` that runs in the database.** [`ToRangeSet()`](#check-a-final-select-of-torangeset-at-the-ends-of-a-domain),
   [`ToInt32Set()` and its siblings](#check-a-final-select-of-toint32set-and-its-siblings), and
   [`Any`, `All` and `Count` over a set's elements](#check-questions-about-a-sets-elements-in-a-final-select).
-- **A float value that a query computes.** A `NaN` or an infinity fails the query
-  ([details](#check-float-values-a-query-computes)).
-- **A `float` computed with a constant.** `Float32Set.Contains(r.Small + 0.1f)` answers as .NET
-  computes the sum, where 10.7.0 can answer one ulp away. The other conditions of such a query compute
-  `float` as .NET does too
-  ([details](#check-float-values-computed-with-a-constant)).
-- **A float of the other type in a float query.** A `float` that a compiled query, `EF.Parameter` or
-  `EF.Constant` hands to a `double` range or set fails the query when it isn't finite, where 10.7.0
-  matches rows ([details](#check-a-float-of-the-other-type-in-a-float-query)).
-- **`ExecuteDelete` over a joined query.** It deletes the rows the query selects, or fails as the
-  query does. On 10.7.0 a filter in a joined subquery that the query refuses still deletes rows
-  ([details](#check-executedelete-over-a-joined-query)).
-- **`ExecuteDelete` over a `Take` or another subquery, or over an entity with an owned type in its own
-  table.** On 10.7.0 a string set compared under a
-  case-insensitive collation still deletes rows there
-  ([details](#check-executedelete-over-a-take-or-another-subquery)).
-- **Partly new: a string set compared with a value from a list the query builds, or from a table-valued
-  function, under a collation.** 10.7.0 rejects a value from a collated column, but not one read from
-  `new[] { g.Owner }` or from a column of a function mapped with `HasDbFunction` over a collated
-  argument ([details](#check-string-set-columns-with-a-collation)).
 - **A `Float32Range.Length` compared with a `double` `NaN`.** On 10.x the query threw
   `InvalidOperationException`, so only the exception changes
   ([details](#check-float32rangelength-compared-with-a-double-nan)).
@@ -1056,12 +1047,6 @@ release already made:
 - **EF Core: a step of days or months from a bound, or into a range, in a session outside UTC.** It is made
   in UTC, where 10.7.0 made it on the session's clock
   ([details](#check-steps-of-days-or-months-in-sessions-outside-utc)).
-- **EF Core: `Equals` on a bound.** `r.Ints.LowerBound()!.Value.Equals(r.Number)` finds the rows that
-  match, where 10.7.0 finds none
-  ([details](#check-equals-on-a-bound-in-queries)).
-- **EF Core: a value from a column whose value converter changes it.** Compared with a range or a set, it
-  fails the query, where 10.7.0 compared the stored value
-  ([details](#check-value-converters-on-columns-you-compare-with-a-range-or-set)).
 
 If you upgrade from an earlier 10.x, also read the "Changed answers" sections of the releases after
 yours.

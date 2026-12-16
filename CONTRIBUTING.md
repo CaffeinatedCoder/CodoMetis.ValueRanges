@@ -186,13 +186,21 @@ first), so a silent fix has no major to wait for on the LTS line. After 10.0.0 i
 on every supported line, never a patch, and that minor says so:
 
 - **Its changelog entry opens with `### Changed answers`**, one row per changed answer, each
-  linking its issue and its section of [docs/migration.md](docs/migration.md).
+  linking its issue and its section of [docs/migration.md](docs/migration.md) on this line:
+  `blob/main/docs/migration.md#…` here. `release/10.x` links its own guide, `blob/release/10.x/…`,
+  which its release step pins to `blob/vX.Y.Z/…` when it dates the version (#878), and the carry
+  brings that section to `main` as it shipped, tag links included: `ChangelogConventionTests` expects
+  the tag form for a 10.x version from 10.8.0 on and does not look its anchors up in `main`'s guide,
+  so the carry adds the `## Changed answers in x.y.0` section to this guide with links to the sections
+  here that describe the same changes (#899). A fragment cherry-picked from `main` changes
+  `blob/main/` to `blob/release/10.x/` in that link on the port. 10.1.0 to 10.7.0 linked
+  `blob/main/` and shipped that way.
 - **docs/migration.md** gets a `## Changed answers in x.y.0` section for that minor, saying how to
   find the calls whose answer changed.
 
 10.0.0 is the last release under the old rule, and `main` keeps it until its tag: a silent fix is
 listed under Breaking in the major, and no 9.x minor carries one. `ChangelogConventionTests` holds the form: `Changed answers`
-appears only in a minor, each row links an issue and an existing migration heading, and after
+appears only in a minor, each row links an issue and an existing heading of this line's migration guide, and after
 10.0.0 a change that says it used to produce a value ("where it returned …") must sit there. That
 test reads the wording, not the label. The label half is `.github/scripts/pr-hygiene.sh`: a PR
 labelled `silent` into a minor fails until its closing issue has a row there, a fragment with
