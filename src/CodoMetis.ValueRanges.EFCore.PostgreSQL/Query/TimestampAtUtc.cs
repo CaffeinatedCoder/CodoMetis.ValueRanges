@@ -44,10 +44,12 @@ internal static class TimestampAtUtc
     {
         // The first step of the processor, so every later one meets the part a query means and no placeholder (#1011).
         statement = TemporalOrigin.Resolve(statement, sql, typeMappingSource);
+        // A step from a bound is made in UTC before anything below compares it.
+        statement = StepInUtc.Rewrite(statement, sql, typeMappingSource);
         return FromLibrary(statement) ? new Rewriter(Kinds.In(statement), sql, typeMappingSource).Visit(statement) : statement;
     }
 
-    private static SqlExpression AtUtc(SqlExpression value, RelationalTypeMapping mapping, ISqlExpressionFactory sql)
+    internal static SqlExpression AtUtc(SqlExpression value, RelationalTypeMapping mapping, ISqlExpressionFactory sql)
         => new AtTimeZoneExpression(value, sql.ApplyDefaultTypeMapping(sql.Constant("UTC")), value.Type, mapping);
 
     /// <summary>Whether a timestamp store type carries a time zone; <see langword="null"/> for any other type.</summary>
@@ -68,7 +70,7 @@ internal static class TimestampAtUtc
     /// is an interval, and Npgsql gives it the mapping and the CLR type of its left side, which every sum, list and derived
     /// column built over it then declares too. So a span is followed from where it is made to where it is used.
     /// </summary>
-    private sealed class Kinds : ExpressionVisitor
+    internal sealed class Kinds : ExpressionVisitor
     {
         /// <summary>Without a statement: no derived table is known.</summary>
         public static readonly Kinds None = new();

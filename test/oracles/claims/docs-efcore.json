@@ -2559,6 +2559,25 @@
     ]
   },
   {
+    "id": "E99-step-of-days-is-made-in-utc",
+    "source": "docs/efcore.md#store-timestamp-ranges",
+    "quote": "A query that steps from a bound, `Clamp` or an element, with `AddDays`, `AddMonths`, `AddYears` or a `TimeSpan`, makes the step in UTC, as memory does.",
+    "claim": "Every step SessionZoneStepGrid asks, from a bound, a range set's bound, Clamp, an element and a carried value, and from a column whose result goes into a factory, a range, a set or a comparison with a bound, answers as memory does under UTC, Europe/Berlin and America/New_York across both daylight-saving changes, in every shape a query gives it, with the infinity conversions on and off; an ExecuteUpdate stores what memory builds; two steps of plain columns beside one that meets a range agree as in memory, over another column, alias, constant, parameter, join, set operation, correlated subquery, group key and setter; the SQL of steps over plain columns that meet no range is what it is without the range the query reads; and a split query's collection follows the session (#1013).",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.LowerBound",
+      "RangeExtensions.UpperBound",
+      "RangeExtensions.Clamp",
+      "DateTimeOffsetRange.CreateFinite",
+      "InstantRange.CreateFinite"
+    ],
+    "heldBy": [
+      "SessionZoneStepParityTests",
+      "SessionZoneStepInfinityDisabledTests",
+      "StepInUtcTests"
+    ]
+  },
+  {
     "id": "E99-string-set-column-type-collation-counts",
     "source": "docs/efcore.md#store-a-value-set-in-an-array-column",
     "quote": "A collation the column type declares, `HasColumnType(\"text COLLATE \\\"ci\\\"\")`, counts as the column's, also for a property inside a JSON column, which PostgreSQL reads under it.",

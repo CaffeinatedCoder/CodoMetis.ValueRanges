@@ -51,6 +51,23 @@ public sealed class DatePartExtremeParityTests
     }
 
     /// <summary>
+    /// The same grid in a session whose clock is not UTC's (#1013): the steps of an instant, the arms at the extremes and the
+    /// parts after them are read in UTC.
+    /// </summary>
+    [TestMethod]
+    public async Task EveryPartOfEverySite_AnswersAsInMemory_InABerlinSession()
+    {
+        ContainerLifecycle.RequireServer();
+
+        var outcome = await DatePartExtremeGrid.Run(SessionZoneStepGrid.In(ContainerLifecycle.ServerConnectionString!, "Europe/Berlin"), "valueranges_date_part_extremes_berlin");
+        outcome.Write(TestContext);
+
+        Assert.IsGreaterThan(3000, outcome.Asked, "too few questions were asked");
+        Candidates.Verdict(nameof(DatePartExtremeParityTests), [.. outcome.Failures], $"{outcome.Failures.Count} of {outcome.Asked} answers differ", shown: 200,
+                           method: nameof(EveryPartOfEverySite_AnswersAsInMemory_AtBothExtremes));
+    }
+
+    /// <summary>
     /// The last day of the calendar page a bound is on, the largest part a query is likely to ask of a bound: below the size
     /// at which steps within steps are refused, and memory's answer.
     /// </summary>

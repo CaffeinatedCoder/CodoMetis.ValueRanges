@@ -1,0 +1,18 @@
+Seed: a step is followed into a range or a set as a date or time only, not as its hour or a difference
+Oracles: SessionZoneStepParityTests
+Fails: in a Berlin session r.Hours.Contains(r.Dto.AddDays(1).Hour) and r.Dto.AddDays(2) - r.Dto == r.Days.Length keep no row of 2026-03-28
+History: #1013, found by the review of PR #1043
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
+index 0f34a63a..3470a114 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
+@@ -153,7 +153,7 @@ internal static class StepInUtc
+     private static bool IsOwn(SqlExpression value) => value.TypeMapping is { } mapping && ConvertedElement.IsOwn(mapping);
+ 
+     /// <summary>Whether an expression is a value and not a test: what a condition asks to pick a value is no part of it.</summary>
+-    private static bool IsValue(SqlExpression value) => value.Type != typeof(bool) && value.Type != typeof(bool?);
++    private static bool IsValue(SqlExpression value) => value.Type == typeof(DateTimeOffset) || value.Type == typeof(DateTimeOffset?) || IsOwn(value);
+ 
+     /// <summary>
+     /// Whether an interval can have days or months in it. One of hours or less cannot: PostgreSQL keeps its fields apart, and
