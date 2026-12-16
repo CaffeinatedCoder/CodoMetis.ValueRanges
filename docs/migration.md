@@ -1774,10 +1774,11 @@ Three more results change with it:
   `Sum` was right.
 - **`ToString()` on a bound, in a final `Select`.** PostgreSQL writes the text now, as it does for a plain
   column, where 10.7.0 wrote it in .NET with the current culture. This holds with and without `.Value`, in a
-  concatenation (`"v=" + r.X.LowerBound().ToString()`), in string interpolation (`$"v={r.X.LowerBound()}"`),
-  in a member of an anonymous type, in a nested list and as the element of a `GroupBy`. It applies to both bounds of `DecimalRange`, `Float64Range`,
-  `Float32Range`, `DateTimeRange` and `DateTimeOffsetRange`, to the lower bound of `Int32Range` and
-  `Int64Range`, and to those bounds of a `RangeSet`:
+  concatenation (`"v=" + r.X.LowerBound().ToString()`), in string interpolation that calls `ToString()`
+  (`$"v={r.X.LowerBound().ToString()}"`), in a member of an anonymous type, in a nested list and as the
+  element of a `GroupBy`. It applies to both bounds of `DecimalRange`, `Float64Range`, `Float32Range`,
+  `DateTimeRange` and `DateTimeOffsetRange`, to the lower bound of `Int32Range` and `Int64Range`, and to
+  those bounds of a `RangeSet`:
 
 | `Select(r => r.X.LowerBound().ToString())`, under `de-DE` | 10.7.0 | 10.8.0 |
 |---|---|---|
@@ -1799,10 +1800,11 @@ The SQL of two more queries changes a little. `Average` over an `int` or `long` 
 
 This applies only if your project pins `Microsoft.EntityFrameworkCore` or
 `Microsoft.EntityFrameworkCore.Relational` to 10.0.0 or 10.0.1, directly or through central package
-management. 10.8.0 of `CodoMetis.ValueRanges.EFCore.PostgreSQL` depends on `Microsoft.EntityFrameworkCore.Relational`
-10.0.2 or later. A bound is typed as its element type since this release, and EF Core 10.0.0 and 10.0.1 write
-`COALESCE(x, 0)` over a `DefaultIfEmpty` of such an expression, so a row without a bound would read `0`
-where memory says `null` (dotnet/efcore#37178, fixed in 10.0.2). Npgsql's EF Core provider stays at 10.0.0 or later.
+management. 10.8.0 of `CodoMetis.ValueRanges.EFCore.PostgreSQL` depends on
+`Microsoft.EntityFrameworkCore.Relational` 10.0.2 or later. On EF Core 10.0.0 and 10.0.1, a
+`DefaultIfEmpty` over a bound would give `0` where memory gives `null`
+([dotnet/efcore#37178](https://github.com/dotnet/efcore/issues/37178), fixed in 10.0.2). Npgsql's EF Core
+provider stays at 10.0.0 or later.
 
 Restored against the packed 10.8.0 packages, with the project on `net10.0`:
 
@@ -1812,7 +1814,7 @@ Restored against the packed 10.8.0 packages, with the project on `net10.0`:
 | `Microsoft.EntityFrameworkCore` 10.0.0 | fails with `NU1605`, a downgrade of `Microsoft.EntityFrameworkCore` from 10.0.2 to 10.0.0 |
 | `Microsoft.EntityFrameworkCore` 10.0.1 | fails with `NU1605`, from 10.0.2 to 10.0.1 |
 | `Microsoft.EntityFrameworkCore.Relational` 10.0.0 | fails with `NU1605`, a downgrade of `Microsoft.EntityFrameworkCore.Relational` from 10.0.2 to 10.0.0 |
-| `Microsoft.EntityFrameworkCore` 10.0.14 | works, EF Core 10.0.14 |
+| `Microsoft.EntityFrameworkCore` 10.0.14 | works; `Microsoft.EntityFrameworkCore.Relational` stays at 10.0.2 unless you reference it too |
 | `Microsoft.EntityFrameworkCore` 10.0.0 in `Directory.Packages.props` | fails with `NU1605`, as the direct reference does |
 
 To move, raise the pin to any later 10.0 patch, and the other EF Core packages you reference with it

@@ -29,7 +29,8 @@ public sealed class DefaultIfEmptyBoundTests
         db.Parents.AddRange(
             new Parent { Id = 1, Subs = [new Child { Id = 1, I = Int32Range.CreateFinite(2, 5), M = DecimalRange.Parse("[1.5,2]", null) }] },
             new Parent { Id = 2 },
-            new Parent { Id = 3, Subs = [new Child { Id = 2, I = Int32Range.Empty, M = DecimalRange.Empty }, new Child { Id = 3, I = Int32Range.CreateUnboundedStart(4), M = DecimalRange.Parse("(,3)", null) }] });
+            new Parent { Id = 3, Subs = [new Child { Id = 2, I = Int32Range.Empty, M = DecimalRange.Empty }, new Child { Id = 3, I = Int32Range.CreateUnboundedStart(4), M = DecimalRange.Parse("(,3)", null) }] },
+            new Parent { Id = 4, Subs = [new Child { Id = 4, I = Int32Range.CreateFinite(0, 2), M = DecimalRange.Parse("[0,1]", null) }] });
         await db.SaveChangesAsync();
     }
 
