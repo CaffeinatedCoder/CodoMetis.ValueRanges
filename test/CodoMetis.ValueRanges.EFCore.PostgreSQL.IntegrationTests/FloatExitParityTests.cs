@@ -103,6 +103,44 @@ public sealed class FloatExitParityTests
         await Closed(connectionString);
     }
 
+    /// <summary>
+    /// A function PostgreSQL computes in <c>double precision</c> gives the correctly rounded <c>float</c> of memory's argument,
+    /// projected and stored. It is held to <c>Math</c> in <c>double</c>, rounded once, and not to <c>MathF</c>, whose last digit
+    /// is the platform's math library's: on macOS it is one ulp off for some of these rows.
+    /// </summary>
+    [TestMethod]
+    public async Task AFunctionOverAComputedFloat_IsTheCorrectlyRoundedFloat()
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await Seeded("float_exit_functions");
+        await using var context = new ExitContext(connectionString);
+        var rows = await context.Rows.AsNoTracking().OrderBy(r => r.Id).ToListAsync();
+        var found = new List<string>();
+
+        foreach (var (name, function, rounded) in new (string, Expression<Func<Row, float>>, Func<Row, double>)[]
+                 {
+                     ("Pow of a product", r => MathF.Pow(r.Small * 0.3f, 2f), r => Math.Pow(r.Small * 0.3f, 2)), ("Pow of a sum", r => MathF.Pow(r.Small + 0.1f, 2f), r => Math.Pow(r.Small + 0.1f, 2)),
+                     ("Exp", r => MathF.Exp(r.Small + 0.1f), r => Math.Exp(r.Small + 0.1f)), ("Sin", r => MathF.Sin(r.Small + 0.1f), r => Math.Sin(r.Small + 0.1f)),
+                     ("Cos", r => MathF.Cos(r.Small * 0.3f), r => Math.Cos(r.Small * 0.3f)), ("Asin", r => MathF.Asin(r.Small * 0.3f), r => Math.Asin(r.Small * 0.3f)),
+                     ("Atan2", r => MathF.Atan2(r.Small, 0.3f), r => Math.Atan2(r.Small, 0.3f))
+                 })
+        {
+            var expected = rows.Select(r => (float)rounded(r)).ToList();
+
+            var projected = await context.Rows.Where(r => Wide.Contains(r.Small)).OrderBy(r => r.Id).Select(function).ToListAsync();
+            if (!expected.SequenceEqual(projected)) found.Add($"{name}, projected: {expected.Zip(projected).Count(pair => pair.First != pair.Second)} rows");
+
+            await using var transaction = await context.Database.BeginTransactionAsync();
+            await context.Rows.Where(r => Wide.Contains(r.Small)).ExecuteUpdateAsync(s => s.SetProperty(r => r.Decimal, function));
+            var stored = await context.Rows.AsNoTracking().OrderBy(r => r.Id).Select(r => r.Decimal).ToListAsync();
+            await transaction.RollbackAsync();
+            if (!expected.SequenceEqual(stored)) found.Add($"{name}, stored: {expected.Zip(stored).Count(pair => pair.First != pair.Second)} rows");
+        }
+
+        Assert.IsEmpty(found, string.Join(Environment.NewLine, found));
+        await Closed(connectionString);
+    }
+
     [TestMethod]
     public async Task ASetterThatWritesAFloatIntoAnotherType_StoresWhatMemoryComputes()
     {

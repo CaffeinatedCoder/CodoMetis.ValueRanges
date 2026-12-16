@@ -2325,8 +2325,10 @@ conditions, its results and the values it stores can change too, to what memory 
 | `(int)r.Small` beside such a question, with `Small = 2.7f` | `3` | `2`, as C# truncates. `Convert.ToInt32` still rounds |
 | `MathF.Sqrt(r.Small) == 0.6f` beside such a question, with `Small = 0.36f` | no row | the row, as memory answers |
 
-Two things to know:
+Three things to know:
 
+- **`MathF` can differ in the last digit.** For `Pow`, `Exp`, `Sin`, `Cos`, `Asin` and `Atan2` the database
+  returns the correctly rounded `float`. `MathF` takes its last digit from the platform's math library.
 - **A result that doesn't fit a `float` fails the query.** `r.Small * 10f` at `3e38f` and `r.Small * 0.1f` at
   `1e-38f` raise `22003` (`PostgresException`), where the database computed them in `double precision` before and .NET
   gives infinity or a very small number. `r.Small * r.Small` already failed this way. Compute in `double` to let
