@@ -71,6 +71,9 @@ internal static class TimestampAtUtc
 
         private readonly HashSet<(string Table, string Column)> _spans = [];
 
+        /// <summary>Derived columns declared as <c>timestamp</c> that hold <c>timestamptz</c>: a mixed arm is brought to it.</summary>
+        private readonly HashSet<(string Table, string Column)> _zoned = [];
+
         public static Kinds In(Expression statement)
         {
             var kinds = new Kinds();
@@ -78,15 +81,45 @@ internal static class TimestampAtUtc
             do
             {
                 // A derived table over another is known once the inner one is.
-                found = kinds._spans.Count;
+                found = kinds._spans.Count + kinds._zoned.Count;
                 kinds.Visit(statement);
-            } while (kinds._spans.Count > found);
+            } while (kinds._spans.Count + kinds._zoned.Count > found);
 
             return kinds;
         }
 
         /// <summary>Whether <paramref name="value"/> is a timestamp with a time zone or without one; <see langword="null"/> for anything else.</summary>
-        public bool? Of(SqlExpression value) => Kind(value.TypeMapping) is { } declared && !IsSpan(value) ? declared : null;
+        /// <remarks>
+        /// What a node holds, not what it is declared as. A node that brings a <c>timestamp</c> and a <c>timestamptz</c>
+        /// together holds a <c>timestamptz</c>: PostgreSQL resolves the pair so, and the rewrite converts its <c>timestamp</c>
+        /// arms to it in UTC. So does <c>max</c> or <c>min</c> over one, a subquery that projects one, and a derived column
+        /// over one; each is still declared as its first arm.
+        /// </remarks>
+        public bool? Of(SqlExpression value)
+        {
+            if (Kind(value.TypeMapping) is not { } declared || IsSpan(value)) return null;
+            if (value is ColumnExpression column && _zoned.Contains((column.TableAlias, column.Name))) return true;
+            return value switch
+            {
+                _ when Arms(value) is { } arms                                                   => declared || arms.Any(arm => Of(arm) == true),
+                SqlFunctionExpression { Name: "max" or "min", Arguments: [var argument] }        => Of(argument) ?? declared,
+                ScalarSubqueryExpression { Subquery.Projection: [var only] }                     => Of(only.Expression) ?? declared,
+                _                                                                                => declared
+            };
+        }
+
+        /// <summary>Whether <paramref name="value"/> brings a <c>timestamp</c> and a <c>timestamptz</c> together.</summary>
+        public bool Mixes(SqlExpression value)
+            => Arms(value) is { } arms && arms.Select(Of).ToList() is var held && held.Contains(true) && held.Contains(false);
+
+        /// <summary>The values a node chooses between, which PostgreSQL brings to one type.</summary>
+        public static IReadOnlyList<SqlExpression>? Arms(SqlExpression value)
+            => value switch
+            {
+                SqlFunctionExpression { Name: "COALESCE" or "GREATEST" or "LEAST", Arguments: { } arguments } => arguments,
+                CaseExpression condition => [.. condition.WhenClauses.Select(clause => clause.Result), .. condition.ElseResult is { } rest ? new[] { rest } : []],
+                _ => null
+            };
 
         private bool IsSpan(SqlExpression? value)
             => value switch
@@ -109,7 +142,14 @@ internal static class TimestampAtUtc
             switch (node)
             {
                 case SelectExpression { Alias: { } alias } select: Project(alias, select);                break;
-                case SetOperationBase operation:                   Project(operation.Alias, operation.Source1); Project(operation.Alias, operation.Source2); break;
+                case SetOperationBase operation:
+                    Project(operation.Alias, operation.Source1);
+                    Project(operation.Alias, operation.Source2);
+                    if (operation.Source1.Projection.Count == operation.Source2.Projection.Count)
+                        for (var column = 0; column < operation.Source1.Projection.Count; column++)
+                            if ((Of(operation.Source1.Projection[column].Expression), Of(operation.Source2.Projection[column].Expression)) is (true, false) or (false, true))
+                                _zoned.Add((operation.Alias, operation.Source1.Projection[column].Alias));
+                    break;
                 case ValuesExpression { RowValues: { } rows } values:
                     foreach (var row in rows)
                         for (var column = 0; column < row.Values.Count; column++)
@@ -123,7 +163,10 @@ internal static class TimestampAtUtc
         private void Project(string table, SelectExpression select)
         {
             foreach (var projection in select.Projection)
+            {
                 if (IsSpan(projection.Expression)) _spans.Add((table, projection.Alias));
+                else if (Of(projection.Expression) == true && Kind(projection.Expression.TypeMapping) == false) _zoned.Add((table, projection.Alias));
+            }
         }
     }
 
@@ -149,7 +192,7 @@ internal static class TimestampAtUtc
                 CaseExpression condition                       => Condition(condition),
                 ValuesExpression { RowValues: [var first, ..] rows } values
                     => values.Update([.. rows.Select(row => row.Update([.. row.Values.Select((value, column) => Converted(first.Values[column], value))]))]),
-                SetOperationBase operation                     => operation.Update(operation.Source1, Projected([.. operation.Source1.Projection.Select(p => p.Expression)], operation.Source2)),
+                SetOperationBase operation                     => SetOperation(operation),
                 UpdateExpression update                        => Setters(update),
                 var other                                      => other
             };
@@ -181,7 +224,8 @@ internal static class TimestampAtUtc
         private SqlFunctionExpression Function(SqlFunctionExpression function, IReadOnlyList<SqlExpression> arguments)
             => (function.Name, arguments) switch
             {
-                ("COALESCE" or "GREATEST" or "LEAST", _)                => function.Update(function.Instance, [.. Like(function, arguments)]),
+                ("COALESCE" or "GREATEST" or "LEAST", _) when kinds.Mixes(function)
+                                                                        => ((SqlFunctionExpression)function.Update(function.Instance, [.. arguments.Select(Zoned)])).ApplyTypeMapping(KindMapping(true)),
                 ("array_position" or "array_append" or "array_remove", [var array, var item, ..])
                                                                         => function.Update(function.Instance, [array, Element(array, item), .. arguments.Skip(2)]),
                 ("array_prepend", [var item, var array])                => function.Update(function.Instance, [Element(array, item), array]),
@@ -189,10 +233,15 @@ internal static class TimestampAtUtc
                 _                                                       => function
             };
 
+        /// <summary>
+        /// A condition whose results are of both kinds, with each <c>timestamp</c> result as a <c>timestamptz</c> in UTC, which
+        /// is what PostgreSQL makes of the pair: so the value it returns keeps <see cref="DateTimeKind.Utc"/>.
+        /// </summary>
         private CaseExpression Condition(CaseExpression condition)
         {
+            if (!kinds.Mixes(condition)) return condition;
             SqlExpression[] results = [.. condition.WhenClauses.Select(clause => clause.Result), .. condition.ElseResult is { } rest ? new[] { rest } : []];
-            var converted = Like(condition, results).ToArray();
+            var converted = results.Select(Zoned).ToArray();
             return condition.Update(
                 condition.Operand,
                 [.. condition.WhenClauses.Select((clause, index) => converted[index] == clause.Result ? clause : new CaseWhenClause(clause.Test, converted[index]))],
@@ -212,12 +261,32 @@ internal static class TimestampAtUtc
                        : membership.Update(membership.Item, Projected([membership.Item], rows), null, null);
         }
 
+        /// <summary>
+        /// A set operation whose arms project both kinds in one column, with the <c>timestamp</c> arm as a <c>timestamptz</c>
+        /// in UTC, which is what PostgreSQL makes of the pair: the column keeps <see cref="DateTimeKind.Utc"/>, and
+        /// <see cref="Kinds"/> knows it as a <c>timestamptz</c> where it is read.
+        /// </summary>
+        private SetOperationBase SetOperation(SetOperationBase operation)
+        {
+            var (first, second) = (operation.Source1, operation.Source2);
+            if (first.Projection.Count != second.Projection.Count) return operation;
+
+            var mixed = Enumerable.Range(0, first.Projection.Count)
+                                  .Where(column => (kinds.Of(first.Projection[column].Expression), kinds.Of(second.Projection[column].Expression)) is (true, false) or (false, true))
+                                  .ToHashSet();
+            return mixed.Count == 0
+                       ? operation
+                       : operation.Update(Projected(first, (column, value) => mixed.Contains(column) ? Zoned(value) : value),
+                                          Projected(second, (column, value) => mixed.Contains(column) ? Zoned(value) : value));
+        }
+
         /// <summary><paramref name="select"/>, projecting each value as the kind of timestamp <paramref name="targets"/> has in its place.</summary>
         private SelectExpression Projected(IReadOnlyList<SqlExpression> targets, SelectExpression select)
-        {
-            if (targets.Count != select.Projection.Count) return select;
+            => targets.Count != select.Projection.Count ? select : Projected(select, (column, value) => Converted(targets[column], value));
 
-            var projections = select.Projection.Select((projection, index) => projection.Update(Converted(targets[index], projection.Expression))).ToList();
+        private static SelectExpression Projected(SelectExpression select, Func<int, SqlExpression, SqlExpression> convert)
+        {
+            var projections = select.Projection.Select((projection, index) => projection.Update(convert(index, projection.Expression))).ToList();
             if (projections.SequenceEqual(select.Projection)) return select;
 
             // SELECT DISTINCT orders by what it projects only.
@@ -255,6 +324,16 @@ internal static class TimestampAtUtc
             return function.Update(function.Instance, [Document(column, @base), arguments[1], written, .. arguments.Skip(3)]);
         }
 
+        /// <summary><paramref name="value"/> as a <c>timestamptz</c>, in UTC, where it holds a <c>timestamp</c>.</summary>
+        private SqlExpression Zoned(SqlExpression value) => kinds.Of(value) == false ? As(value, KindMapping(true)) : value;
+
+        private RelationalTypeMapping KindMapping(bool zone)
+            => typeMappingSource.FindMapping(typeof(DateTime), zone ? "timestamp with time zone" : "timestamp without time zone")!;
+
+        /// <summary>The mapping of what <paramref name="target"/> holds, which is not what it is declared as where <see cref="Kinds"/> says so.</summary>
+        private RelationalTypeMapping? MappingOf(SqlExpression target)
+            => kinds.Of(target) is { } zone ? Kind(target.TypeMapping) == zone ? target.TypeMapping : KindMapping(zone) : target.TypeMapping;
+
         /// <summary><paramref name="values"/>, each as the type <paramref name="target"/> is declared as, so what reads it stays right.</summary>
         private IEnumerable<SqlExpression> Like(SqlExpression target, IReadOnlyList<SqlExpression> values)
         {
@@ -278,14 +357,14 @@ internal static class TimestampAtUtc
         private RelationalTypeMapping? ElementOf(RelationalTypeMapping? array)
             => array?.StoreType is { } store && store.EndsWith("[]", StringComparison.Ordinal) ? typeMappingSource.FindMapping(typeof(DateTime), store[..^2]) : null;
 
-        private SqlExpression Converted(SqlExpression target, SqlExpression value) => kinds.Of(target) is null ? value : Converted(target.TypeMapping, value);
+        private SqlExpression Converted(SqlExpression target, SqlExpression value) => kinds.Of(target) is null ? value : Converted(MappingOf(target), value);
 
         private SqlExpression Converted(RelationalTypeMapping? target, SqlExpression value)
             => Kind(target) is { } wanted && kinds.Of(value) is { } held && held != wanted ? As(value, target!) : value;
 
         private static bool Mixed(SqlExpression left, SqlExpression right) => FromLibrary(left) || FromLibrary(right);
 
-        private SqlExpression As(SqlExpression value, SqlExpression target) => As(value, target.TypeMapping!);
+        private SqlExpression As(SqlExpression value, SqlExpression target) => As(value, MappingOf(target)!);
 
         private SqlExpression As(SqlExpression value, RelationalTypeMapping target)
             => AtUtc(value, typeMappingSource.FindMapping(value.Type, target.StoreType) ?? target, sql);
