@@ -1,8 +1,13 @@
 using System.Linq.Expressions;
+using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore.Query.SqlExpressions;
 using Microsoft.EntityFrameworkCore.Storage;
+using Npgsql.EntityFrameworkCore.PostgreSQL.Query.Expressions.Internal;
 
 namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
+
+// PgFunctionExpression is Npgsql-internal (EF1001): the aggregate that carries a FILTER and an ORDER BY of its own.
+#pragma warning disable EF1001
 
 /// <summary>
 /// Computes <c>float</c> in <c>real</c> in the whole of a statement that asks a computed value or a column of a float
@@ -66,11 +71,8 @@ internal static class FloatArithmetic
         {
             switch (node)
             {
-                case SqlExpression value when !_inOperand && FiniteFloatSql.IsDecided(value):
-                    _inOperand = true;
-                    var operand = base.VisitExtension(node);
-                    _inOperand = false;
-                    return operand;
+                case SqlExpression value when FiniteFloatSql.IsDecided(value):
+                    return Asked(value);
 
                 // Inside an operand, a constant below a conversion to another type stays as EF Core writes it, its shortest
                 // round-trip text, (decimal)(EF.Constant(k) + r.Small): real to numeric keeps six digits of it (#927).
@@ -100,12 +102,29 @@ internal static class FloatArithmetic
                 case SqlFunctionExpression { IsBuiltIn: false, Arguments: { } arguments } function when !IsFloat(node):
                     return function.Update((SqlExpression?)Visit(function.Instance), Own(arguments));
 
+                case TableValuedFunctionExpression { IsBuiltIn: false, StoreFunction: { } mapped, Alias: { } alias } function
+                    when Own([.. function.Arguments.Cast<SqlExpression>()]) is var own && !own.SequenceEqual(function.Arguments):
+                    return new TableValuedFunctionExpression(alias, mapped, own);
+
+                case TableValuedFunctionExpression { IsBuiltIn: false, StoreFunction: not null }:
+                    return node;
+
                 case SqlExpression value when IsFloat(value):
                     return As(value.TypeMapping, value);
 
                 default:
                     return base.VisitExtension(node);
             }
+        }
+
+        /// <summary>The operand of a question, which may hold another question, in a condition, an index or a subquery.</summary>
+        private SqlExpression Asked(SqlExpression operand)
+        {
+            var within = _inOperand;
+            _inOperand = true;
+            var asked = (SqlExpression)base.VisitExtension(operand);
+            _inOperand = within;
+            return asked;
         }
 
         /// <summary>
@@ -128,10 +147,17 @@ internal static class FloatArithmetic
             };
         }
 
-        /// <summary>A float computed in <c>real</c>, which is what .NET computes with.</summary>
+        /// <summary>A float computed in <c>real</c>, which is what .NET computes with; any other value as <see cref="VisitExtension"/> has it.</summary>
+        /// <remarks>
+        /// <see cref="VisitExtension"/> hands a float to this method, so a float must never go back to <c>Visit</c> here, only its
+        /// children: the two would hand it to each other until the stack is full, which ends the process. Were one to slip
+        /// through, the check here fails the query instead.
+        /// </remarks>
         private SqlExpression Real(SqlExpression value)
         {
-            if (!IsFloat(value) || FiniteFloatSql.IsDecided(value)) return (SqlExpression)Visit(value);
+            RuntimeHelpers.EnsureSufficientExecutionStack();
+            if (!IsFloat(value)) return (SqlExpression)Visit(value);
+            if (FiniteFloatSql.IsDecided(value)) return Asked(value);
 
             switch (value)
             {
@@ -159,17 +185,15 @@ internal static class FloatArithmetic
                         choice.ElseResult is null ? null : Real(choice.ElseResult));
 
                 case SqlFunctionExpression { Arguments: { } arguments } function:
-                    // Its own FILTER and ORDER BY are visited with it; then each argument is given as the function takes it.
-                    var visited = ((SqlFunctionExpression)base.VisitExtension(function)).ApplyTypeMapping(Held(function) is Kind.Real ? function.TypeMapping : _real);
                     return function switch
                     {
                         // sum(real) adds in real; .NET adds in double and rounds once.
-                        { Name: "sum" }                              => Cast(visited.Update(visited.Instance, [.. arguments.Select(InDouble)]), function.Type, _float4),
-                        _ when OfItsArguments.Contains(function.Name) => visited.Update(visited.Instance, [.. arguments.Select(Real)]),
-                        _ when OfARange(function)                    => visited,
+                        { Name: "sum" }                               => Cast(Over(function, arguments.Select(InDouble)), function.Type, _float4),
+                        _ when OfItsArguments.Contains(function.Name) => Over(function, arguments.Select(Real)),
+                        _ when OfARange(function)                     => Over(function, arguments.Select(argument => (SqlExpression)Visit(argument))),
                         // PostgreSQL computes these in double precision, where .NET's MathF rounds the result to a float.
-                        { IsBuiltIn: true }                          => Cast(visited.Update(visited.Instance, [.. arguments.Select(Real)]), function.Type, _float4),
-                        _                                            => Cast(visited.Update(visited.Instance, Own(arguments)), function.Type, _float4)
+                        { IsBuiltIn: true }                           => Cast(Over(function, arguments.Select(Real)), function.Type, _float4),
+                        _                                             => Cast(Over(function, Own(arguments)), function.Type, _float4)
                     };
 
                 case DistinctExpression distinct:
@@ -182,12 +206,26 @@ internal static class FloatArithmetic
         }
 
         /// <summary>
+        /// A function over <paramref name="arguments"/>, visited already, and once: a second visit would double the work at each
+        /// level of a nested call. What else it holds, its FILTER and ORDER BY, is visited here.
+        /// </summary>
+        private SqlFunctionExpression Over(SqlFunctionExpression function, IEnumerable<SqlExpression> arguments)
+        {
+            if (function is PgFunctionExpression { AggregatePredicate: var filter, AggregateOrderings: { } orderings } aggregate && (filter is not null || orderings.Count > 0))
+                function = aggregate.UpdateAggregateComponents(
+                    (SqlExpression?)Visit(filter), [.. orderings.Select(ordering => ordering.Update((SqlExpression)Visit(ordering.Expression)))]);
+            return function.Update((SqlExpression?)Visit(function.Instance), [.. arguments]).ApplyTypeMapping(Held(function) is Kind.Real ? function.TypeMapping : _real);
+        }
+
+        /// <summary>
         /// A side of a comparison. EF Core drops the conversion to <c>decimal</c> of a float kept as <c>numeric</c>, so a float can
         /// stand beside a <c>decimal</c>. Beside another converted float the two are compared as the floats they are, which is
         /// exact; beside any other <c>decimal</c> PostgreSQL compares the two in <c>double precision</c>.
         /// </summary>
         private SqlExpression Compared(SqlExpression side, SqlExpression other)
             => side is SqlConstantExpression { Value: null }                                               ? side
+             // double precision holds the float exactly and real widens to it exactly, so the column keeps its index.
+             : side is ColumnExpression && IsFloat(side) && IsFloat(other) && Held(side) is Kind.Double     ? side
              : IsFloat(side) && Underlying(other.Type) == typeof(decimal) && IsNumeric(side)                ? side
              : IsFloat(other) && !IsNumeric(other) && Converted(side) is { } single && !IsNumeric(single) ? Real(single)
                                                                                                            : Real(side);
@@ -204,8 +242,8 @@ internal static class FloatArithmetic
         {
             var (of, to) = (conversion.Operand, Underlying(conversion.Type));
 
-            // PostgreSQL rounds where C# truncates. Convert.ToInt32 rounds too, and is told apart by its mapping.
-            if (IsInteger(to) && Underlying(of.Type) is var from && (IsFloatingPoint(from) || from == typeof(decimal)) && !RoundedConversion.Is(conversion)
+            // PostgreSQL rounds where C# truncates. Convert.ToInt32 rounds too, and is a node of its own.
+            if (IsInteger(to) && Underlying(of.Type) is var from && (IsFloatingPoint(from) || from == typeof(decimal)) && conversion is not RoundedConversionExpression
              && of is not SqlFunctionExpression { Name: "floor" or "ceiling" or "round" or "trunc" or "date_part" })
             {
                 // A float that goes through decimal is truncated as the float it is, not as the numeric it was computed in.

@@ -3,10 +3,10 @@ Oracles: FiniteFloatOperandParityTests
 Fails: AFloatConstantInRealArithmetic_AnswersAsMemoryDoes_ToTheUlp: Ratio.Contains(Small + 0.1f): memory [2], the query [1,2]
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
-index 4c720cff..ee5e4392 100644
+index 5ce6f8be..04713bcc 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
-@@ -136,7 +136,7 @@ internal static class FloatArithmetic
+@@ -162,7 +162,7 @@ internal static class FloatArithmetic
              switch (value)
              {
                  case SqlConstantExpression { Value: float } constant:

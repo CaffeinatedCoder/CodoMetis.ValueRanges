@@ -3,10 +3,10 @@ Oracles: FiniteFloatOperandParityTests
 Fails: AFloatConstantBelowAConversion_IsTypedRealOnlyWhereDotNetComputesAFloat: Float32Range.Contains, literal, (decimal)(k + Small)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
-index 4c720cff..32838b59 100644
+index 5ce6f8be..993e033e 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
-@@ -74,7 +74,7 @@ internal static class FloatArithmetic
+@@ -76,7 +76,7 @@ internal static class FloatArithmetic
  
                  // Inside an operand, a constant below a conversion to another type stays as EF Core writes it, its shortest
                  // round-trip text, (decimal)(EF.Constant(k) + r.Small): real to numeric keeps six digits of it (#927).

@@ -77,6 +77,10 @@ public sealed class FloatExitParityTests
         await Exit("(int)(double)", (r, x) => (int)(double)x);
         await Exit("(int)(decimal)", (r, x) => (int)(decimal)x);
         await Exit("Convert.ToInt32", (r, x) => Convert.ToInt32(x));
+        await Exit("Convert.ToInt32 or (int)", (r, x) => r.Id % 3 > 0 ? Convert.ToInt32(x * 25f) : (int)(x * 25f));
+        await Exit("(int) or Convert.ToInt32", (r, x) => r.Id % 3 > 0 ? (int)(x * 25f) : Convert.ToInt32(x * 25f));
+        await Exit("Convert.ToInt32 == (int)", (r, x) => Convert.ToInt32(x * 2.5f) == (int)(x * 25f) / 10);
+        await Exit("Convert.ToInt32 == (int) of the same", (r, x) => Convert.ToInt32(x * 2.5f) == (int)(x * 2.5f));
         await Exit("Convert.ToInt64 of a double", (r, x) => Convert.ToInt64((double)x));
         await Exit("(double)", (r, x) => (double)x);
         await Exit("(decimal) > 0.255m", (r, x) => (decimal)x > 0.255m);
@@ -151,6 +155,39 @@ public sealed class FloatExitParityTests
         await Closed(connectionString);
     }
 
+    /// <summary>
+    /// A float question inside the operand of another answers as memory does, in a condition, an index and a subquery. Writing
+    /// it ended the process in the form of PR #1044 that its review read.
+    /// </summary>
+    [TestMethod]
+    public async Task AQuestionInsideTheOperandOfAnother_AnswersAsMemoryDoes()
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await Seeded("float_exit_nested");
+        await using var context = new ExitContext(connectionString);
+        await context.Rows.ExecuteUpdateAsync(s => s
+            .SetProperty(r => r.Ratio, r => Float32Range.CreateFinite(r.Decimal * 0.5f - 0.3f, r.Decimal * 0.5f + 0.3f, true, true))
+            .SetProperty(r => r.Lights, r => r.Id % 2 == 0 ? r.Lights.Add(r.Small) : r.Lights.Add(0f)));
+        var rows = await context.Rows.AsNoTracking().ToListAsync();
+
+        foreach (var (what, query) in new (string, Func<IQueryable<Row>, IQueryable<Row>>)[]
+                 {
+                     ("a condition", q => q.Where(r => r.Ratio.Contains(r.Ratio.Contains(r.Small) ? r.Small + 0.1f : 0.1f))),
+                     ("an index", q => q.Where(r => r.Ratio.Contains(r.Values[r.Ratio.Contains(r.Small) ? 1 : 0]))),
+                     ("a condition, a set", q => q.Where(r => r.Lights.Contains(r.Ratio.Contains(r.Small) ? r.Small : 0f))),
+                     ("a subquery", q => q.Where(r => r.Ratio.Contains(q.Where(o => o.Ratio.Contains(o.Small) && o.Id < r.Id + 20).Max(o => (float?)o.Small) ?? 0.1f))),
+                     ("a set over a filtered subquery", q => q.Where(r => r.Lights.Contains(q.Where(o => o.Ratio.Contains(o.Small) && o.Id <= r.Id).Max(o => (float?)o.Small) ?? 0f))),
+                     ("in two places", q => q.Where(r => r.Ratio.Contains(r.Ratio.Contains(r.Small) ? r.Small : 0f) && r.Small >= 0.2f))
+                 })
+        {
+            var expected = query(rows.AsQueryable()).Select(r => r.Id).Order().ToList();
+            Assert.IsNotEmpty(expected, what);
+            CollectionAssert.AreEqual(expected, await query(context.Rows).Select(r => r.Id).OrderBy(id => id).ToListAsync(), what);
+        }
+
+        await Closed(connectionString);
+    }
+
     /// <summary>A query filter that asks a float range brings the rule into every query on the entity, as documented.</summary>
     [TestMethod]
     public async Task AQueryFilterThatAsksAFloatRange_BringsTheRuleIntoEveryQuery()
@@ -168,7 +205,8 @@ public sealed class FloatExitParityTests
     private static Expression<Func<Row, T>> On<T>(Expression<Func<Row, float>> value, Expression<Func<Row, float, T>> exit)
         => Expression.Lambda<Func<Row, T>>(new Substitute(exit.Parameters[0], value.Parameters[0], exit.Parameters[1], value.Body).Visit(exit.Body)!, value.Parameters);
 
-    private static string Text<T>(T row) => string.Create(CultureInfo.InvariantCulture, $"{row}");
+    /// <summary>A row as text. -0 and 0 are one grouping key, and which of them stands for the group is the plan's choice.</summary>
+    private static string Text<T>(T row) => System.Text.RegularExpressions.Regex.Replace(string.Create(CultureInfo.InvariantCulture, $"{row}"), @"= -0(?![.\d])", "= 0");
 
     private static async Task<string> Seeded(string database)
     {
@@ -182,7 +220,7 @@ public sealed class FloatExitParityTests
             context.Rows.Add(new Row
             {
                 Id = i + 301, Small = small, Maybe = i % 5 == 0 ? null : small, Numeric = small + 0.1f, Decimal = small + 0.1f, Short = MathF.Round(small, 2), Double = small + 0.1f, Text = small,
-                Wider = small + 0.1f, Exact = i / 100m, Precise = (decimal)(small + 0.1f)
+                Wider = small + 0.1f, Exact = i / 100m, Precise = (decimal)(small + 0.1f), Values = [small * 0.3f, small]
             });
         }
 
@@ -241,6 +279,10 @@ public sealed class FloatExitParityTests
         public int Whole { get; set; }
 
         public Float32Range Ratio { get; set; } = Float32Range.Empty;
+
+        public Float32Set Lights { get; set; } = Float32Set.Empty;
+
+        public float[] Values { get; set; } = [];
 
         public Held Document { get; set; } = new();
     }

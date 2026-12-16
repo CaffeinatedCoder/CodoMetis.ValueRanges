@@ -4,10 +4,10 @@ Fails: ASetterThatWritesAFloatIntoAnotherType_StoresWhatMemoryComputes (Decimal,
 History: the first form of PR #1044; found by its review (#1016)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
-index 4c720cff..bdcd28c0 100644
+index 5ce6f8be..991e643b 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
-@@ -123,7 +123,7 @@ internal static class FloatArithmetic
+@@ -142,7 +142,7 @@ internal static class FloatArithmetic
              {
                  Kind.Real    => real,
                  // Without the property's precision, which rounds when the value is stored and not before.

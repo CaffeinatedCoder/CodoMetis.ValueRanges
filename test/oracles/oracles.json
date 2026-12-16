@@ -408,6 +408,12 @@
     ]
   },
   {
+    "class": "FloatStatementSqlTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests",
+    "kind": "exception",
+    "against": "the SQL of a statement that asks a float range: every constant real, what leaves float converted, a question inside the operand of another written in a condition, an index, a subquery and a query filter, Convert.ToInt32 sent as Npgsql sends it and told apart from a cast in a condition and a comparison, a nested call written in time that grows with its depth; and a statement without a question unchanged"
+  },
+  {
     "class": "FloatExitParityTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
     "kind": "differential",

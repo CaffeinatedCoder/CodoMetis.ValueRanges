@@ -31,6 +31,8 @@ public sealed class FloatStatementSqlTests
                      ("a function", context.Rows.Where(r => r.Ratio.Contains(r.Small) && MathF.Sqrt(r.Small) >= 0.6f), ["sqrt(r.\"Small\")::float4 >= 0.6::float4"]),
                      ("a float kept as numeric", context.Rows.Where(r => r.Ratio.Contains(r.Small) && r.Exact == r.Small), ["r.\"Exact\"::float4 = r.\"Small\""]),
                      ("a constant given to a mapped function", context.Rows.Where(r => r.Ratio.Contains(r.Small) && StatementContext.Scaled(0.3f) > r.Small), ["scaled(0.3)::float4"]),
+                     ("a constant given to a mapped table function", context.Rows.Where(r => r.Ratio.Contains(r.Small)).SelectMany(r => context.Named(0.3f), (r, named) => named.Id), ["named(0.3)"]),
+                     ("a float kept as double precision", context.Rows.Where(r => r.Ratio.Contains(r.Small) && r.Wide == r.Small), ["r.\"Wide\" = r.\"Small\""]),
                      ("sum of distinct values", context.Rows.Where(r => r.Ratio.Contains(r.Small)).GroupBy(r => r.K).Select(g => g.Select(r => r.Small).Distinct().Sum()), ["sum(DISTINCT r.\"Small\"::double precision)::float4"])
                  })
         {
@@ -73,8 +75,67 @@ public sealed class FloatStatementSqlTests
         using var context = new StatementContext();
         Assert.AreEqual(context.Rows.Select(r => new { A = (int)r.Small, B = (long)r.Exact }).ToQueryString(),
                         context.Rows.Select(r => new { A = Convert.ToInt32(r.Small), B = Convert.ToInt64(r.Exact) }).ToQueryString());
+        // The other side of a comparison and the other branch of a condition take its mapping, and still truncate.
+        foreach (var query in new IQueryable[]
+                 {
+                     context.Rows.Where(r => r.Ratio.Contains(r.Small) && Convert.ToInt32(r.Small * 2f) == (int)(r.Small * 3f)),
+                     context.Rows.Where(r => r.Ratio.Contains(r.Small) && (int)(r.Small * 3f) == Convert.ToInt32(r.Small * 2f)),
+                     context.Rows.Where(r => r.Ratio.Contains(r.Small)).Select(r => r.K > 3 ? Convert.ToInt32(r.Small * 2f) : (int)(r.Small * 3f))
+                 })
+        {
+            StringAssert.Contains(query.ToQueryString(), "trunc(r.\"Small\" * 3::float4)");
+            Assert.IsFalse(query.ToQueryString().Contains("trunc(r.\"Small\" * 2::float4)", StringComparison.Ordinal), query.ToQueryString());
+        }
+
+        // The two conversions of one value are two columns.
+        var both = context.Rows.Where(r => r.Ratio.Contains(r.Small)).Select(r => new { A = (int)r.Small, B = Convert.ToInt32(r.Small) }).ToQueryString();
+        StringAssert.Contains(both, "trunc(r.\"Small\")::int AS \"A\", r.\"Small\"::int AS \"B\"");
+
         // Two equal ones are one grouping key.
         StringAssert.Contains(context.Rows.GroupBy(r => Convert.ToInt32(r.Small)).Select(g => new { g.Key, N = g.Count() }).ToQueryString(), "GROUP BY");
+    }
+
+    /// <summary>
+    /// A float question inside the operand of another, in a condition, an index, a subquery or a query filter, is written. The
+    /// rewrite once handed such a node back and forth until the stack was full, which ends the process.
+    /// </summary>
+    [TestMethod]
+    public void AQuestionInsideTheOperandOfAnother_IsWritten()
+    {
+        using var context = new StatementContext();
+        using var filtered = new StatementContext(filtered: true);
+
+        foreach (var (what, query, questions) in new (string, IQueryable, int)[]
+                 {
+                     ("a condition", context.Rows.Where(r => r.Ratio.Contains(r.Ratio.Contains(r.Small) ? r.Small : 0f)), 2),
+                     ("an index", context.Rows.Where(r => r.Ratio.Contains(r.Values[r.Ratio.Contains(r.Small) ? 1 : 0])), 2),
+                     ("a condition, a set", context.Rows.Where(r => r.Lights.Contains(r.Ratio.Contains(r.Small) ? r.Small : 0f)), 2),
+                     ("a subquery", context.Rows.Where(r => r.Ratio.Contains(context.Rows.Where(o => o.Ratio.Contains(o.Small)).Max(o => o.Small))), 2),
+                     ("a query filter", filtered.Rows.Where(r => r.Lights.Contains(filtered.Rows.Max(o => o.Small))), 3),
+                     ("a float question inside a double one", context.Rows.Where(r => r.Score.Contains(r.Ratio.Contains(r.Small) ? (double)r.Small : 0)), 2),
+                     ("a double question inside a float one", context.Rows.Where(r => r.Ratio.Contains(r.Score.Contains(1.5 * r.Id) ? r.Small : 0f)), 2),
+                     ("three deep", context.Rows.Where(r => r.Ratio.Contains(r.Ratio.Contains(r.Ratio.Contains(r.Small) ? r.Small : 0f) ? r.Small : 0f)), 3)
+                 })
+        {
+            var sql = query.ToQueryString();
+            Assert.IsGreaterThanOrEqualTo(questions, sql.Split("@>").Length - 1, $"{what}: {sql}");
+            Assert.IsFalse(sql.Contains("valueranges_", StringComparison.Ordinal), $"{what}: {sql}");
+        }
+    }
+
+    /// <summary>Each argument is visited once, so the work grows with the calls and does not double with each level.</summary>
+    [TestMethod]
+    [Timeout(60_000, CooperativeCancellation = false)]
+    public void ADeeplyNestedCall_IsWrittenInTimeThatGrowsWithIt()
+    {
+        using var context = new StatementContext();
+        var r = System.Linq.Expressions.Expression.Parameter(typeof(Row), "r");
+        System.Linq.Expressions.Expression nested = System.Linq.Expressions.Expression.Property(r, nameof(Row.Small));
+        for (var level = 0; level < 40; level++)
+            nested = System.Linq.Expressions.Expression.Call(typeof(MathF), level % 2 == 0 ? nameof(MathF.Max) : nameof(MathF.Min), null, nested, System.Linq.Expressions.Expression.Constant(level / 10f));
+
+        var sql = context.Rows.Where(row => row.Ratio.Contains(row.Small)).Select(System.Linq.Expressions.Expression.Lambda<Func<Row, float>>(nested, r)).ToQueryString();
+        StringAssert.Contains(sql, "3.9::float4");
     }
 
     /// <summary>A value refused when the SQL is written is refused beside a question too, where its constant is typed first.</summary>
@@ -115,21 +176,39 @@ public sealed class FloatStatementSqlTests
         public Float32Range Ratio { get; set; } = Float32Range.Empty;
 
         public Float64Range Score { get; set; } = Float64Range.Empty;
+
+        public Float32Set Lights { get; set; } = Float32Set.Empty;
+
+        public float[] Values { get; set; } = [];
+
+        /// <summary><c>double precision</c>.</summary>
+        public float Wide { get; set; }
     }
 
-    private sealed class StatementContext : DbContext
+    private sealed class Found
+    {
+        public int Id { get; set; }
+    }
+
+    private sealed class StatementContext(bool filtered = false) : DbContext
     {
         public DbSet<Row> Rows => Set<Row>();
+
+        public IQueryable<Found> Named(float value) => FromExpression(() => Named(value));
 
         public static float Scaled(float value) => throw new NotSupportedException();
 
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
-            => optionsBuilder.UseNpgsql("Host=localhost;Database=design_time", npgsql => npgsql.UseValueRanges());
+            => optionsBuilder.UseNpgsql("Host=localhost;Database=design_time", npgsql => npgsql.UseValueRanges()).EnableServiceProviderCaching(!filtered);
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             modelBuilder.HasPostgresRange("float4range", "real").HasPostgresRange("float8range", "double precision");
             modelBuilder.HasDbFunction(() => Scaled(default)).HasName("scaled");
+            modelBuilder.HasDbFunction(() => Named(default)).HasName("named");
+            modelBuilder.Entity<Found>().HasNoKey().ToView("found");
+            modelBuilder.Entity<Row>().Property(r => r.Wide).HasConversion<double>();
+            if (filtered) modelBuilder.Entity<Row>().HasQueryFilter(r => r.Ratio.Contains(r.Small));
             modelBuilder.Entity<Row>().Property(r => r.Exact).HasColumnType("numeric");
             modelBuilder.Entity<Row>().Property(r => r.Text).HasConversion<string>();
         }
