@@ -1,0 +1,18 @@
+Seed: memory's answer at NodaTime's first value is written as a constant arm, though it is before 4713 BC
+Oracles: TemporalMemberParityTests
+Fails: UpperBound()!.Value.At(new LocalTime(9, 0)) of a LocalDateRange in every clause on every row (PostgresException 22008/22009)
+History: #1081, blocker 1 of the review of PR #1070
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
+index 9d14fbad..4ca180c7 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
+@@ -295,7 +295,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
+     {
+         lock (StoreValuesLock)
+             StoreValues[typeof(T)] = value
+-                => reaches is null || reaches((T)value) || StoredInfinity.For(typeof(T)) is { Infinity: true } extremes && (value.Equals(extremes.Min.Value) || value.Equals(extremes.Max.Value))
++                => true || StoredInfinity.For(typeof(T)) is { Infinity: true } extremes && (value.Equals(extremes.Min.Value) || value.Equals(extremes.Max.Value))
+                        ? store((T)value)
+                        : null;
+     }

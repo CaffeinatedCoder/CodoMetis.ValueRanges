@@ -526,6 +526,41 @@
     "reason": "An expression it does not know is taken for one that may be NULL where its value is not, so EF Core writes a test for NULL that may be needless and drops none."
   },
   {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs",
+    "member": "StoredInfinityPart.AsPlain.VisitExtension",
+    "arm": "if (node is ScalarSubqueryExpression or TableExpressionBase) return node;",
+    "verdict": "descends",
+    "reason": "A query that is still being translated keeps its parts: each is written in its own statement when that is finished, so nothing is left out, only not rewritten here (#1082)."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs",
+    "member": "StoredInfinityPart.Inliner.VisitExtension",
+    "arm": "if (node is ScalarSubqueryExpression or TableExpressionBase || !IsFinished(node)) return node;",
+    "verdict": "descends",
+    "reason": "A part inside a subquery, or a node Npgsql has not finished (InZone), is left as it is in the arm: it is written in full where it stands, as without the inlining, which only shortens the SQL (#1082)."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs",
+    "member": "StoredInfinityPart.Kind",
+    "arm": "extreme is DateTime time && value is DateTime from ? … : extreme",
+    "verdict": "complete",
+    "reason": "Only a DateTime has a kind; any other extreme is the value of its type already (#1081)."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs",
+    "member": "StoredInfinityPart.Add",
+    "arm": "default: if (!found.Contains(argument)) found.Add(argument); return;",
+    "verdict": "fails-closed",
+    "reason": "An argument it does not know is taken for one that may be NULL, so the part is tested for NULL with it: one test more, and no answer less."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs",
+    "member": "StoredInfinityPart.InItsStoresKind",
+    "arm": "answer is DateTime time && mapping?.StoreType is { } storeType ? … : answer",
+    "verdict": "complete",
+    "reason": "Only a DateTime has a kind a store type constrains; any other answer, or one whose part has no mapping yet, is written as it is (#1081)."
+  },
+  {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/RowSources.cs",
     "member": "RowSources.Of",
     "arm": "_ => null",

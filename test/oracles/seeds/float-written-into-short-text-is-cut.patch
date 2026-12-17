@@ -1,0 +1,18 @@
+Seed: a float computed beside a float question is written into text with a maximum length through a cast to varchar(n), which cuts it short where the assignment refuses it, so ExecuteUpdate stores 0.12 for 0.125
+Oracles: FloatExitParityTests
+Fails: AFloatWrittenIntoTextTooShortForIt_IsRefused_NotCut
+History: on main since #1016; found by the review of the #1051 port
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
+index 32ecaa16..9652bc68 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
+@@ -144,7 +144,7 @@ internal static class FloatArithmetic
+                 // Without the property's precision, which rounds when the value is stored and not before.
+                 Kind.Numeric => Cast(Cast(real, typeof(double), _double), value.Type, mapping!.WithPrecisionAndScale(null, null).WithStoreTypeAndSize("numeric", size: null)),
+                 // Without the property's length: a cast to varchar(4) cuts the text short, where the assignment refuses it (#1051).
+-                Kind.Text    => Cast(real, value.Type, mapping!.WithStoreTypeAndSize(mapping.StoreTypeNameBase, size: null)),
++                Kind.Text    => Cast(real, value.Type, mapping!),
+                 _            => Cast(real, value.Type, mapping!)
+             };
+         }

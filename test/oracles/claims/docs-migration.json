@@ -39,6 +39,19 @@
     ]
   },
   {
+    "id": "M26-stored-string-set-in-a-json-collection-rewritten",
+    "source": "docs/migration.md#rewrite-stored-string-sets-that-are-in-the-old-order",
+    "quote": "This statement rewrites the `Tags` property of every element of the array in the `jsonb` column `doc`,",
+    "claim": "A string set inside an element of a complex collection stored as a JSON array is not reached by the document statement (UPDATE 0, the element stays in the old order); the guide's collection statement, read from the page, rewrites exactly the documents with an element in the old order, keeps the element order, leaves empty collections and other documents byte for byte as they were, and a second run touches nothing.",
+    "oracle": "differential",
+    "surfaces": [
+      "StringSet.From"
+    ],
+    "heldBy": [
+      "StoredStringSetOrderTests"
+    ]
+  },
+  {
     "id": "M26-stored-string-set-rewritten-in-a-document",
     "source": "docs/migration.md#rewrite-stored-string-sets-that-are-in-the-old-order",
     "quote": "Loading sorts it, and in the database `==` is `false` in the same way until the document is rewritten.",
@@ -234,6 +247,19 @@
     "source": "docs/migration.md#end-date-ranges-a-statement-computes-before-the-last-day",
     "quote": "`ExecuteUpdate` now fails (`PostgresException`, `22P02`) when it would store such a `DateRange`, `LocalDateRange` or range set, in a column or in a property inside a JSON column, and the row stays as it was.",
     "claim": "With Npgsql's infinity conversions on, ExecuteUpdate of a DateRange, LocalDateRange or range set the statement computes past the last day fails with 22P02 in a column and a JSON property, the row unchanged; an exclusive end on a computed 9999-12-31 and the last day passed as a value are written and load.",
+    "oracle": "claim",
+    "surfaces": [
+      "DateRange.CreateFinite"
+    ],
+    "heldBy": [
+      "LastDateComputedInSqlTests"
+    ]
+  },
+  {
+    "id": "M32-json-range-repair-needs-the-iso-datestyle",
+    "source": "docs/migration.md#end-date-ranges-a-statement-computes-before-the-last-day",
+    "quote": "**For a JSON column, run `SET DateStyle = 'ISO';` first.**",
+    "claim": "The guide's JSON repair statement writes its text in the session's DateStyle: on a connection in German, DMY it writes [01.01.2026,infinity], which doesn't load, and after SET DateStyle = 'ISO'; it writes [2026-01-01,infinity] (#1009).",
     "oracle": "claim",
     "surfaces": [
       "DateRange.CreateFinite"

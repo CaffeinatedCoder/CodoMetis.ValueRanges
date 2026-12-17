@@ -113,6 +113,40 @@ reads the changelogs with the fragments joined in, through the same `tools/lib/C
    carries `Found-By:` and `Defect-Class:` trailers (CONTRIBUTING.md)
 5. Commit with conventional format: `feat:`, `fix:`, `refactor:`, `docs:`, `test:`, `build:`
 
+## Implementing a fix or a port
+What a review would ask, the author answers before the pull request opens. A coordinating agent
+copies this into every brief it gives an implementer, and the review checks the author's grid
+instead of building the first one.
+
+1. **The bar.** Nothing the last *published* release answers rightly (equal to memory) may become
+   wrong, throw or be refused. Only such a regression blocks a tag; anything else goes to the next
+   minor. Compare with that release, not only with the branch's base, and never only a bound with a
+   plain column: a comparison whose two sides changed together cannot show a regression.
+2. **The family comes from the code, not from the issue.** Before writing any, list what the change
+   newly translates, rewrites or refuses: the changed translators and arms (`rg`), the members they now
+   accept, and every statement shape a query-wide step passes through. The forms a change newly reaches
+   are where its regressions are, such as a member the last release evaluated on the client and that
+   now runs as SQL.
+3. **The author's grid, before the PR opens.** The published release, the base and the branch, each
+   against memory, over that family. Shapes: filter, final `Select`, nullable `Select`, `??`/`?:`,
+   `OrderBy`, a `GroupBy` key, a join, two questions in one query, `ExecuteUpdate` (also into a JSON
+   column) and `ExecuteDelete`. Operands: constant, parameter, `EF.Constant`, column. Values: ordinary
+   ones and the extremes, not following the Id. Settings: a process time zone other than the session's,
+   a session outside UTC across a daylight-saving change, both settings of every process-wide switch the
+   code reads (`Npgsql.EnableLegacyTimestampBehavior`, `Npgsql.DisableDateTimeInfinityConversions`), and
+   on `release/10.x` the .NET 11 runtime too. Name the grid's source in the PR.
+4. **A neighbour is fixed in the same PR**, listed under "Also fixed" in its description, not filed as
+   a new issue. Something that would ship separately, or that is no regression, is one line in the
+   report to the coordinator.
+5. **A design note first** for a step every query or statement passes through (a rewriter, a processor
+   step, a translator ahead of the provider's): about ten lines on what it rewrites, what it leaves
+   alone and how that is proven, read before any code is written.
+6. **Mechanics.** Touched tests from `rg -l` over `test/`, a revert proof for each fix, a seed for each
+   new rule, the conventions after the very last change. Push once the build, `tools/verdict.sh fast`,
+   the revert proofs and the grid pass: CI runs the touched integration classes on PostgreSQL 16 and 18.
+   Two sessions can each have a local lane: the second sets
+   `VALUERANGES_VERDICT_LOCK_DIR=$HOME/.cache/valueranges-verdict/lock-b`.
+
 ## Issues
 Work is tracked as GitHub issues, not as lists in docs or memory. Open the issue before starting
 the work, and close it from the PR (`Closes #n`).
