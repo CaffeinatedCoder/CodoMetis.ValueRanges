@@ -1041,6 +1041,10 @@ release already made:
   of a range ending on `DateOnly.MaxValue` matches as in memory, where 10.x matched no row, and `Year`
   no longer fails the query
   ([details](#check-date-parts-of-bounds-at-the-date-extremes-in-queries)).
+- **EF Core: `ToString()` or a time zone change of a bound inside a nested projection.** In the result
+  selector of `GroupBy`, after `DefaultIfEmpty()` or `Distinct()` and in a few more shapes it runs as
+  SQL, where 10.x computed it in memory
+  ([details](#check-text-and-time-zone-changes-of-bounds-in-nested-projections)).
 - **EF Core: a `DateTime` column with a time zone, compared with a `DateTimeSet` or a bound of a
   `DateTimeRange`.** It is converted in UTC, where 10.7.0 used the session's time zone
   ([details](#check-datetime-columns-with-a-time-zone-compared-with-clock-times)).
@@ -2729,3 +2733,61 @@ Build the index on the expression `ToQueryString()` prints now; PostgreSQL uses 
   `.Year == 10000` matched. A part of a `DateTimeRange`, a `DateTimeOffsetRange` or a bare `DateRange`
   lower bound, and of a `DateTimeSet` element, that threw or did not translate at every value now runs.
 - **A plain date column is unchanged.** It is Npgsql's own, and reads nothing from an infinity.
+
+### Check text and time zone changes of bounds in nested projections
+
+Check EF Core queries that call `ToString()`, `ToUniversalTime()`, `ToLocalTime()` or
+`TimeZoneInfo.ConvertTime…` on a bound of a `DateTimeRange` or a `DateTimeOffsetRange`, or on a step
+of one such as `UpperBound()!.Value.Date`, inside a projection that is not the query's last `Select`
+itself. `TimeOfDay` at the last value, and `At(time)` at NodaTime's first date, belong here too.
+
+```csharp
+// The last Select itself: computed in memory, as on 10.x.
+db.Calls.Select(c => c.Slot.UpperBound()!.Value.ToString());
+
+// The result selector of GroupBy: now runs as SQL.
+db.Calls.GroupBy(c => c.Room, (room, calls) => calls.Select(c => c.Slot.UpperBound()!.Value.ToString()).FirstOrDefault());
+```
+
+On 10.x Npgsql could not read a step of a bound, so EF Core computed the whole projection in memory,
+with .NET's rules. Now the parts of a bound run as SQL. A plain last `Select` still computes these
+members in memory ([details](efcore.md#what-runs-where)). In the shapes below they run in the
+database, with PostgreSQL's rules:
+
+| Member, on a bound ending 2026-12-31 23:00 | 10.x | Now, in the shapes below |
+|---|---|---|
+| `ToString()` | your culture's text, `12/31/2026 23:00:00` in the invariant culture | PostgreSQL's text, `2026-12-31 23:00:00`, and `infinity` at the last value |
+| `Date.ToUniversalTime()`, process in New York, session in UTC | 2026-12-31 05:00 UTC, by the process's time zone | 2026-12-31 00:00 UTC, by the session's time zone |
+| `TimeOfDay` of `Clamp(DateTime.MaxValue)` | `23:59:59.9999999` | `23:59:59.999999` |
+
+The shapes:
+
+- **After `DefaultIfEmpty()` or `Distinct()`.** `….Select(c => part).DefaultIfEmpty().ToList()`, and
+  `….Select(c => part).Distinct()` as the query's last operator or before `FirstOrDefault()`.
+- **In the result selector of `GroupBy`.** `GroupBy(c => c.Room, (room, calls) => …part…)`.
+- **In the collection selector of `SelectMany`.** `SelectMany(r => r.Calls.Select(c => new { V = part }))`.
+- **Before an operator that follows `ToHashSet()`.** `r.Calls.Select(c => part).ToHashSet().Max()`.
+- **In a string concatenation.** `"d=" + c.Slot.UpperBound()!.Value.Date` gives PostgreSQL's text; call
+  `ToString()` on the value in a last `Select` to get .NET's.
+
+To keep 10.x's answer, read the bound itself in the query and call the member on the loaded value:
+
+```csharp
+var ends = db.Calls.GroupBy(c => c.Room, (room, calls) => calls.Select(c => c.Slot.UpperBound()).FirstOrDefault()).ToList();
+var text = ends.Select(end => end?.ToString());
+```
+
+- **The `Kind` of a `DateTime` can differ where the value is the same.**
+  `c.Day.UpperBound()!.Value.ToDateTime(time, DateTimeKind.Utc)` of a `DateRange` bound reads
+  `Unspecified` in a last `Select`, where 10.x read `Utc`. A last `Select` of
+  `cond ? c.Slot.LowerBound()!.Value.Date : c.CreatedAt` or of
+  `c.Slot.LowerBound()!.Value.AddMilliseconds(1)` combined with `?? c.CreatedAt`, beside a
+  `timestamp with time zone` column, reads `Utc` for every row, where 10.x read `Unspecified` for the
+  rows the bound gives. Call `DateTime.SpecifyKind` on the loaded value where your code depends on it.
+- **A value of the outer row on the optional side of a `LeftJoin` or `RightJoin` is not `null` for a
+  row without a match.** This is EF Core's, with or without this package
+  ([dotnet/efcore#40032](https://github.com/dotnet/efcore/issues/40032)): the inner `Select` of a
+  constant, or of a column of the outer query's row, comes back for every row.
+- **A join on `LocalDate - LocalDate` can match more rows.** Npgsql 11 writes the subtraction as
+  `age()`, and PostgreSQL counts `11 mons 30 days` and `1 year` as equal in a join. A plain column
+  answers the same.

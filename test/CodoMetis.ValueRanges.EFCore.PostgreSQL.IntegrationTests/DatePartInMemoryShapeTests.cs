@@ -223,6 +223,32 @@ public sealed class DatePartInMemoryShapeTests
         Assert.IsTrue(memory.Any(text => text is null), "no row is left without a match");
     });
 
+    /// <summary>
+    /// The shapes docs/migration.md names as running in SQL, where 10.x computed the part in memory: the result selector of a
+    /// GroupBy and a Select followed by DefaultIfEmpty(). The text is PostgreSQL's and the change of zone the session's (#1104).
+    /// When one of these starts to answer as memory does, the guide's section goes with it.
+    /// </summary>
+    [TestMethod]
+    public void APart_InANestedProjection_RunsAsSql_AsTheMigrationGuideSays() => InProcessZone(db =>
+    {
+        // Ordinary rows, whose bound has no fraction of a second.
+        var rows = db.Rows.AsNoTracking().Where(r => r.Kind == 0 || r.Kind == 1).OrderBy(r => r.Kind).ToList();
+        var source = db.Rows.Where(r => r.Kind == 0 || r.Kind == 1);
+
+        CollectionAssert.AreEquivalent(
+            rows.Select(r => r.Call.UpperBound()!.Value.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)).ToList(),
+            source.GroupBy(r => r.Kind, (kind, group) => group.Select(r => r.Call.UpperBound()!.Value.ToString()).FirstOrDefault()).ToList(),
+            "ToString() in the result selector of a GroupBy is PostgreSQL's text");
+
+        // The session is in UTC and the process in New York: SQL reads the date's midnight as UTC, memory as New York's.
+        CollectionAssert.AreEquivalent(
+            rows.Select(r => DateTime.SpecifyKind(r.Call.UpperBound()!.Value.Date, DateTimeKind.Utc)).ToList(),
+            source.OrderBy(r => r.Kind).Select(r => db.Rows.Where(x => x.Id == r.Id).Select(x => x.Call.UpperBound()!.Value.Date.ToUniversalTime()).DefaultIfEmpty().ToList()).ToList()
+                  .SelectMany(list => list).ToList(),
+            "Date.ToUniversalTime() before DefaultIfEmpty() is converted in the session's time zone");
+        Assert.AreNotEqual(rows[0].Call.UpperBound()!.Value.Date.ToUniversalTime(), DateTime.SpecifyKind(rows[0].Call.UpperBound()!.Value.Date, DateTimeKind.Utc), "memory converts in the process's zone");
+    });
+
     private static void InProcessZone(Action<ReleaseDb> test)
     {
         ContainerLifecycle.RequireServer();
