@@ -4,7 +4,7 @@ Fails: OrderBy(r => r.Inst.UpperBound()!.Value.LocalDateTime) orders the row at 
 History: review of PR #1102, finding 6
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
-index d5048abe..ef9f9910 100644
+index 18ec11bf..2ef6e27e 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
 @@ -66,7 +66,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS

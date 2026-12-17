@@ -4,15 +4,15 @@ Fails: DateTime.SpecifyKind((r.MissT ?? r.Call.UpperBound())!.Value, Utc).ToLoca
 History: review of PR #1102, finding 4
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
-index d5048abe..0f79e857 100644
+index 18ec11bf..1b6b99c6 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
-@@ -163,7 +163,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
-         // Npgsql finds the mapping of AT TIME ZONE by its store type alone, which the NodaTime plugin answers with its own: the
-         // DateTime of SpecifyKind(x, Utc) carries an Instant's, which cannot read it. The mapping is the part's type's in that
-         // store type (review of PR #1102).
+@@ -164,7 +164,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
+         // DateTime of SpecifyKind(x, Utc) carries an Instant's, which cannot read it. The mapping reads and binds as the part's
+         // type's in that store type does (review of PR #1102). It is not that mapping itself: Npgsql refuses a comparison of its
+         // own timestamptz mapping with its timestamp one, and the plugin's, which a plain column carries here, it compares.
 -        if (mapping.ClrType != StoredInfinityPart.Underlying(returnType) && finite.Type == returnType
 +        if (mapping.ClrType == typeof(void) && finite.Type == returnType
           && typeMappingSource.FindMapping(StoredInfinityPart.Underlying(returnType), mapping.StoreType) is { } own)
-             mapping = own;
+             mapping = new SessionZoneTimestampMapping(own);
  
