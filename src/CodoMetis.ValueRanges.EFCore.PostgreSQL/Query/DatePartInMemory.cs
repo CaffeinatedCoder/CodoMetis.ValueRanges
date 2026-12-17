@@ -53,7 +53,7 @@ internal static class DatePartInMemory
     /// The number of each member's delegate, which the query carries in its place: EF Core refuses a delegate as a constant of
     /// a client projection, and one number per member keeps a query marked twice one query in its cache.
     /// </summary>
-    private static readonly ConcurrentDictionary<(MemberInfo, Type), int> Parts = new();
+    private static readonly ConcurrentDictionary<(MemberInfo, string), int> Parts = new();
 
     private static readonly List<Delegate> Delegates = [];
 
@@ -61,8 +61,10 @@ internal static class DatePartInMemory
 
     private static Delegate[] Compiled = [];
 
-    private static int Number(MemberInfo member, Type value, Func<Delegate> compile)
-        => Parts.GetOrAdd((member, value), _ =>
+    private static int Number(MemberInfo member, IEnumerable<Type> signature, Func<Delegate> compile)
+        // The delegate is of the value, the other arguments and the result, each as the query has it: a lifted
+        // LocalDate? + LocalTime? is another delegate than LocalDate? + LocalTime (review of PR #1102).
+        => Parts.GetOrAdd((member, string.Join('|', signature.Select(t => t.AssemblyQualifiedName ?? t.ToString()))), _ =>
         {
             lock (DelegatesLock)
             {
@@ -165,6 +167,44 @@ internal static class DatePartInMemory
 
         private int _inFinal;
 
+        /// <summary>The operator calls inside the final selector that another operator reads: not the last of their chain.</summary>
+        private readonly HashSet<Expression> _read = [];
+
+        /// <summary>The selectors of the collections the final selector projects, which EF Core computes on the client as it does the final one.</summary>
+        private readonly HashSet<LambdaExpression> _projected = [];
+
+        private static bool IsOperator(Expression? expression)
+            => expression is MethodCallExpression { Method.DeclaringType: var declaring, Arguments.Count: > 0 } && (declaring == typeof(Queryable) || declaring == typeof(Enumerable));
+
+        /// <summary>
+        /// A lambda inside the final selector is an operator's of a subquery: a predicate of <c>Count</c> or <c>Any</c>, the selector
+        /// of a <c>Max</c> over a group, a question of a set's elements. EF Core writes those in SQL and cannot call a member in
+        /// memory there, so nothing is marked in them, and their SQL runs as a plain column's does (third review of PR #1102).
+        /// The selector of a collection the final selector projects is computed on the client, as the final one is.
+        /// </summary>
+        protected override Expression VisitLambda<T>(Expression<T> node)
+        {
+            if (_inFinal == 0 || _projected.Contains(node)) return base.VisitLambda(node);
+            var inFinal = _inFinal;
+            _inFinal = 0;
+            try { return base.VisitLambda(node); }
+            finally { _inFinal = inFinal; }
+        }
+
+        /// <summary>Notes what <paramref name="last"/>, the last operator of a chain inside the final selector, projects.</summary>
+        private void Chain(MethodCallExpression last)
+        {
+            for (Expression source = last.Arguments[0]; IsOperator(source); source = ((MethodCallExpression)source).Arguments[0]) _read.Add(source);
+
+            // Past the operators that hand the projected rows on as they are.
+            Expression top = last;
+            while (top is MethodCallExpression { Method.Name: nameof(Enumerable.ToList) or nameof(Enumerable.ToArray) or nameof(Enumerable.AsEnumerable) or nameof(Queryable.AsQueryable)
+                                                             or nameof(Queryable.Take) or nameof(Queryable.Skip) } kept && IsOperator(kept.Arguments[0]))
+                top = kept.Arguments[0];
+            if (top is MethodCallExpression { Method.Name: nameof(Queryable.Select), Arguments.Count: 2 } select && Unquote(select.Arguments[1]) is { Parameters.Count: 1 } selector)
+                _projected.Add(selector);
+        }
+
         public override Expression? Visit(Expression? node)
         {
             if (node is null || final is null || !ReferenceEquals(node, final.Body)) return base.Visit(node);
@@ -181,6 +221,8 @@ internal static class DatePartInMemory
                 foreach (var argument in node.Arguments.Skip(1))
                     if (Unquote(argument) is { Parameters.Count: > 0 } lambda) _elements[lambda.Parameters[0]] = source;
             }
+
+            if (_inFinal > 0 && IsOperator(node) && !_read.Contains(node)) Chain(node);
 
             var visited = (MethodCallExpression)base.VisitMethodCall(node);
             if (_inFinal == 0) return visited;
@@ -241,7 +283,7 @@ internal static class DatePartInMemory
 
             // The value is read in SQL as a nullable, so a row whose bound is NULL reads (a conditional around the part skips the call).
             var read = value.Type.IsValueType && Nullable.GetUnderlyingType(value.Type) is null ? typeof(Nullable<>).MakeGenericType(value.Type) : value.Type;
-            var part = Number(member, read, () => Compile(node, value.Type, read, rest));
+            var part = Number(member, [read, .. rest.Select(r => r.Type), node.Type], () => Compile(node, value.Type, read, rest));
             var of   = OfMethods[rest.Count].MakeGenericMethod([read, .. rest.Select(r => r.Type), node.Type]);
             return Expression.Call(of, [read == value.Type ? value : Expression.Convert(value, read), .. rest, Expression.Constant(part)]);
         }

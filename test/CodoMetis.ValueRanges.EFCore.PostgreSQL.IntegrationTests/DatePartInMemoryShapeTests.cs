@@ -100,6 +100,54 @@ public sealed class DatePartInMemoryShapeTests
         Assert.IsTrue(rows.Any(r => r.Call.UpperBound() is null), "no row has an unbounded end");
     });
 
+    /// <summary>
+    /// A part inside a subquery or a group's aggregate of the final Select is written in SQL, where EF Core cannot call it in
+    /// memory: it answers as memory does, as in 10.7.0, and is not refused (third review of PR #1102).
+    /// </summary>
+    [TestMethod]
+    public void APart_InASubqueryOrAnAggregate_OfTheFinalSelect_AnswersAsMemory() => InProcessZone(db =>
+    {
+        var rows = db.Rows.AsNoTracking().Where(r => r.Bounded).OrderBy(r => r.Kind).ToList();
+        var nine = new LocalTime(9, 0);
+        var noon = TimeSpan.FromHours(12);
+        var v    = rows[0].NStay.UpperBound()!.Value.At(nine);
+        var vI   = rows[0].NInst.UpperBound()!.Value.InUtc().Date.At(nine);
+
+        CollectionAssert.AreEqual(
+            rows.Select(e => rows.Count(x => x.NStay.UpperBound()!.Value.At(nine) == v)).ToList(),
+            db.Rows.Where(r => r.Bounded).OrderBy(r => r.Kind).Select(e => db.Rows.Where(r => r.Bounded).Count(x => x.NStay.UpperBound()!.Value.At(nine) == v)).ToList(), "Count of At(time) in a subquery");
+        CollectionAssert.AreEqual(
+            rows.Select(e => rows.Count(x => x.NInst.UpperBound()!.Value.InUtc().Date.At(nine) == vI)).ToList(),
+            db.Rows.Where(r => r.Bounded).OrderBy(r => r.Kind).Select(e => db.Rows.Where(r => r.Bounded).Count(x => x.NInst.UpperBound()!.Value.InUtc().Date.At(nine) == vI)).ToList(), "Count of InUtc().Date.At(time) in a subquery");
+        CollectionAssert.AreEqual(
+            rows.Select(e => rows.Any(x => x.Kind == e.Kind && x.NStay.UpperBound()!.Value.At(nine) == v)).ToList(),
+            db.Rows.Where(r => r.Bounded).OrderBy(r => r.Kind).Select(e => db.Rows.Any(x => x.Bounded && x.Kind == e.Kind && x.NStay.UpperBound()!.Value.At(nine) == v)).ToList(), "Any of At(time) in a subquery");
+        CollectionAssert.AreEqual(
+            rows.GroupBy(e => e.Kind % 2).OrderBy(g => g.Key).Select(g => g.Count(x => x.NStay.UpperBound()!.Value.At(nine) == v)).ToList(),
+            db.Rows.Where(r => r.Bounded).GroupBy(e => e.Kind % 2).OrderBy(g => g.Key).Select(g => g.Count(x => x.NStay.UpperBound()!.Value.At(nine) == v)).ToList(), "Count of At(time) over a group");
+
+        // Ordinary rows: at its first and last values the SQL of these parts is not memory's answer, which is why a final Select keeps them in memory.
+        var plain = rows.Where(r => r.Kind == 0 || r.Kind == 1).ToList();
+        CollectionAssert.AreEqual(
+            plain.GroupBy(e => e.Kind % 2).OrderBy(g => g.Key).Select(g => g.Max(x => x.NStay.UpperBound()!.Value.At(nine))).ToList(),
+            db.Rows.Where(r => r.Kind == 0 || r.Kind == 1).GroupBy(e => e.Kind % 2).OrderBy(g => g.Key).Select(g => g.Max(x => x.NStay.UpperBound()!.Value.At(nine))).ToList(), "Max of At(time) over a group");
+        CollectionAssert.AreEqual(
+            plain.Select(e => plain.Count(x => x.Call.UpperBound()!.Value.TimeOfDay == noon)).ToList(),
+            db.Rows.Where(r => r.Kind == 0 || r.Kind == 1).OrderBy(r => r.Kind).Select(e => db.Rows.Where(r => r.Kind == 0 || r.Kind == 1).Count(x => x.Call.UpperBound()!.Value.TimeOfDay == noon)).ToList(), "Count of TimeOfDay in a subquery");
+    });
+
+    /// <summary>The selector of a collection the final Select projects is computed on the client, as the final one is: its parts stay in memory.</summary>
+    [TestMethod]
+    public void APart_InACollectionTheFinalSelectProjects_AnswersAsMemory() => InProcessZone(db =>
+    {
+        var rows = db.Rows.AsNoTracking().Where(r => r.Bounded).OrderBy(r => r.Kind).ToList();
+        var asked = db.Rows.Where(r => r.Bounded).OrderBy(r => r.Kind)
+                      .Select(e => new { e.Kind, Local = db.Rows.Where(x => x.Bounded && x.Kind == e.Kind).Select(x => x.Call.UpperBound()!.Value.Date.ToLocalTime()).ToList() }).ToList();
+        CollectionAssert.AreEqual(
+            rows.Select(e => e.Call.UpperBound()!.Value.Date.ToLocalTime()).ToList(),
+            asked.SelectMany(a => a.Local).ToList(), "Date.ToLocalTime() in a projected collection");
+    });
+
     private static void InProcessZone(Action<ReleaseDb> test)
     {
         ContainerLifecycle.RequireServer();
