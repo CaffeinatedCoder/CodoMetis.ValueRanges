@@ -109,6 +109,11 @@ public sealed class DatePartReleaseParityTests
                         var alone = cells[2].StartsWith("Plain", StringComparison.Ordinal)
                             ? Alone($"{cells[0]}\t{cells[1]}\tPlain\t{cells[3]}\t{memory}")
                             : answers.Where(a => a.Key.StartsWith($"{cells[0]}\t{cells[1]}\tPlain\tS\t", StringComparison.Ordinal)).Select(a => a.Value.Answer).FirstOrDefault();
+                        // A pair of a plain column and a bound has no cell of the column alone: its plain half is the column's own
+                        // answer, row by row, and its other half memory's.
+                        if (alone is null && cells[3] == "Two" && cells[2] == "Plain+b"
+                         && answers.Where(a => a.Key.StartsWith($"{cells[0]}\t{cells[1]}\tPlain\tS\t", StringComparison.Ordinal)).Select(a => a.Value.Answer).FirstOrDefault() is { } single)
+                            alone = PairOf(single, now.Memory);
                         if (now.Answer != now.Memory && now.Answer != alone)
                             failures.Add($"{key.Replace('\t', ' ')}: memory and 10.7.0 [{now.Memory}], a plain column alone [{alone}], now [{now.Answer}]");
                         continue;
@@ -130,6 +135,21 @@ public sealed class DatePartReleaseParityTests
             TimeZoneInfo.ClearCachedData();
             (CultureInfo.CurrentCulture, CultureInfo.CurrentUICulture) = culture;
         }
+    }
+
+    /// <summary>
+    /// The pair a query of a plain column and a bound answers where the column answers <paramref name="single"/> alone
+    /// (<c>0=a 1=b</c>) and memory answers <paramref name="memory"/> for the pair (<c>0=a/x 1=b/y</c>): the column's half from the
+    /// first, the bound's from the second. <see langword="null"/> where the two do not have the same rows.
+    /// </summary>
+    private static string? PairOf(string single, string memory)
+    {
+        static List<(string Row, string Value)> Rows(string text)
+            => [.. System.Text.RegularExpressions.Regex.Matches(text, @"(?:^| )(\d+)=(.*?)(?= \d+=|$)").Select(m => (m.Groups[1].Value, m.Groups[2].Value))];
+
+        var (alone, pairs) = (Rows(single), Rows(memory));
+        if (alone.Count == 0 || !alone.Select(r => r.Row).SequenceEqual(pairs.Select(r => r.Row)) || pairs.Any(r => !r.Value.Contains('/', StringComparison.Ordinal))) return null;
+        return string.Join(" ", alone.Zip(pairs, (a, p) => $"{a.Row}={a.Value}/{p.Value[(p.Value.IndexOf('/', StringComparison.Ordinal) + 1)..]}"));
     }
 
     /// <summary>The first 12 hex digits of the SHA-256 of <paramref name="text"/>, as the baseline holds memory's answer.</summary>

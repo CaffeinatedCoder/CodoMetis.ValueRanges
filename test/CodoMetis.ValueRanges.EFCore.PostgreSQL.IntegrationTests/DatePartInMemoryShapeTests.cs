@@ -52,7 +52,7 @@ public sealed class DatePartInMemoryShapeTests
         var sql = db.Rows.Where(r => r.Kind == 0).Concat(db.Rows.Where(r => r.Kind == 1)).Select(r => r.PT!.Value.ToString()).ToQueryString();
         StringAssert.Contains(sql, "::text", "the text of a plain column is no longer Npgsql's SQL:\n" + sql);
         var zone = db.Rows.Select(r => r.PT!.Value.Date.ToUniversalTime()).ToQueryString();
-        StringAssert.Contains(zone, "timestamp with time zone", "the change of zone of a plain column is no longer Npgsql's SQL:\n" + zone);
+        StringAssert.Contains(zone, "::timestamptz", "the change of zone of a plain column is no longer Npgsql's SQL:\n" + zone);
     });
 
     /// <summary>The key of a GroupBy on a bound is the bound: its parts kept in memory are kept in memory there too.</summary>
@@ -119,7 +119,8 @@ public sealed class DatePartInMemoryShapeTests
                 drop.ExecuteNonQuery();
             }
 
-            ReleaseDb.Cs = new NpgsqlConnectionStringBuilder(ContainerLifecycle.ServerConnectionString) { Database = database, Timezone = "UTC" }.ConnectionString;
+            // Not pooled: the next test drops this database by force, and a pooled connection to it would be handed out dead.
+            ReleaseDb.Cs = new NpgsqlConnectionStringBuilder(ContainerLifecycle.ServerConnectionString) { Database = database, Timezone = "UTC", Pooling = false }.ConnectionString;
             using (var db = new ReleaseDb())
             {
                 db.Database.EnsureCreated();
