@@ -4,10 +4,10 @@ Fails: r.PT!.Value.ToString() of a plain column is computed in memory where Npgs
 History: review of PR #1102, finding 1
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
-index 7552128b..fb332f8f 100644
+index 593b820d..66e356a9 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
-@@ -95,7 +95,7 @@ internal static class DatePartInMemory
+@@ -97,7 +97,7 @@ internal static class DatePartInMemory
      /// <summary><paramref name="query"/> with the members above marked where they read a bound.</summary>
      public static Expression Mark(Expression query)
          // A query that reads no bound is left as it is, and so is one whose last operator is no Select.
@@ -16,7 +16,7 @@ index 7552128b..fb332f8f 100644
  
      // ---- which members --------------------------------------------------------------------------------------------
  
-@@ -232,7 +232,7 @@ internal static class DatePartInMemory
+@@ -274,7 +274,7 @@ internal static class DatePartInMemory
              if (value is null || rest.Count > 2) return null;
  
              var sides = Resolve(value, 0);

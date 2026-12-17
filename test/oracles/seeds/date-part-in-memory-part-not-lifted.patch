@@ -4,10 +4,10 @@ Fails: r.Call.UpperBound() == null ? null : (TimeSpan?)r.Call.UpperBound()!.Valu
 History: review of PR #1102, finding 3
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
-index 7552128b..0c1d956a 100644
+index 593b820d..94143141 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
-@@ -207,7 +207,7 @@ internal static class DatePartInMemory
+@@ -249,7 +249,7 @@ internal static class DatePartInMemory
              // answers by itself, so the part is called lifted: NULL where the value it reads is (review of PR #1102).
              return visited is UnaryExpression { NodeType: ExpressionType.Convert, Operand: MethodCallExpression { Method.IsGenericMethod: true } call } convert
                  && OfMethods.Contains(call.Method.GetGenericMethodDefinition())

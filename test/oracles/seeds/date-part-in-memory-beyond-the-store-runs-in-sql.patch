@@ -4,10 +4,10 @@ Fails: Clamp(DateTime.MaxValue).Value.TimeOfDay reads 23:59:59.999999 for 23:59:
 History: #1081, regressions 4 and 5 of the second review of PR #1070
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
-index 7552128b..1be48a08 100644
+index 593b820d..56cd721c 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
-@@ -226,6 +226,8 @@ internal static class DatePartInMemory
+@@ -268,6 +268,8 @@ internal static class DatePartInMemory
          /// <summary>The call of <see cref="Of{T, TOut}"/> that stands for <paramref name="node"/>, or <see langword="null"/> where it is not marked.</summary>
          private Expression? Mark(Expression node, MemberInfo member, Kind kind, Expression? instance, IReadOnlyList<Expression> arguments)
          {

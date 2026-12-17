@@ -4,18 +4,18 @@ Fails: refusals (InvalidOperationException) of Where, OrderBy, GroupBy and joins
 History: review of PR #1102, finding 2
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
-index 7552128b..ae72cb9f 100644
+index 593b820d..9b51ba8e 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
-@@ -183,7 +183,6 @@ internal static class DatePartInMemory
-             }
+@@ -225,7 +225,6 @@ internal static class DatePartInMemory
+             if (_inFinal > 0 && IsOperator(node) && !_read.Contains(node)) Chain(node);
  
              var visited = (MethodCallExpression)base.VisitMethodCall(node);
 -            if (_inFinal == 0) return visited;
              // An expression tree calls a DateTimeOffset's ToString() as Object.ToString().
              if (visited is { Method.Name: nameof(ToString), Object.Type: var type, Arguments.Count: 0 } && (type == typeof(DateTime) || type == typeof(DateTimeOffset))
               && Mark(visited, type.GetMethod(nameof(ToString), Type.EmptyTypes)!, Kind.Text, visited.Object, []) is { } text)
-@@ -194,7 +193,7 @@ internal static class DatePartInMemory
+@@ -236,7 +235,7 @@ internal static class DatePartInMemory
          protected override Expression VisitMember(MemberExpression node)
          {
              var visited = base.VisitMember(node);
@@ -24,7 +24,7 @@ index 7552128b..ae72cb9f 100644
                  && Mark(access, access.Member, kind, instance, []) is { } marked
                         ? marked
                         : visited;
-@@ -217,7 +216,7 @@ internal static class DatePartInMemory
+@@ -259,7 +258,7 @@ internal static class DatePartInMemory
          protected override Expression VisitBinary(BinaryExpression node)
          {
              var visited = base.VisitBinary(node);

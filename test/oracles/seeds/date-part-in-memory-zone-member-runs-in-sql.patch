@@ -4,10 +4,10 @@ Fails: a final Select of UpperBound()!.Value.Date.ToUniversalTime(), Date.ToLoca
 History: #1081, regression 1 of the second review of PR #1070
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
-index 7552128b..5ed9d48f 100644
+index 593b820d..5a222808 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
-@@ -229,7 +229,7 @@ internal static class DatePartInMemory
+@@ -271,7 +271,7 @@ internal static class DatePartInMemory
              // The value the member reads: the instance, or the first argument of a static one.
              var value = instance ?? (arguments.Count > 0 ? arguments[0] : null);
              List<Expression> rest = instance is null ? [.. arguments.Skip(1)] : [.. arguments];
