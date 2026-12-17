@@ -378,11 +378,6 @@ internal static class TimestampAtUtc
         /// </summary>
         private SqlExpression Array(SqlExpression target, SqlExpression value)
         {
-            // The array under the cast the translator wrote to the set's type, ARRAY[…]::timestamp[].
-            if (value is SqlUnaryExpression { OperatorType: ExpressionType.Convert, Operand: PgNewArrayExpression cast } convert
-             && Array(target, cast) is var elements && !ReferenceEquals(elements, cast))
-                return convert.Update(elements);
-
             return value is PgNewArrayExpression array && ElementOf(target.TypeMapping) is { } wanted && Kind(wanted) is { } zone
                 && (FromLibrary(array) || FromLibrary(target)) && array.Expressions.Any(element => kinds.Of(element) is { } held && held != zone)
                        ? new PgNewArrayExpression([.. array.Expressions.Select(element => Converted(wanted, element))], array.Type, target.TypeMapping)
