@@ -1,0 +1,20 @@
+Seed: the extremes of a DateTime stored as timestamp with time zone are of an unspecified kind
+Oracles: TemporalMemberParityTests
+Fails: TimeZoneInfo.ConvertTimeToUtc(UpperBound()!.Value).AddDays(1) of a DateTimeRange and every Add step after it (ArgumentException: a timestamp with time zone literal needs a UTC DateTime)
+History: #1054, found by the differential against 10.7.0 for the review of PR #1070
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/StoredInfinity.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/StoredInfinity.cs
+index 4262fb8b..2de64225 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/StoredInfinity.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/StoredInfinity.cs
+@@ -44,8 +44,8 @@ internal static class StoredInfinity
+             new Extreme(DateTime.MaxValue, "9999-12-31 23:59:59.999999", Exact: false));
+         // A DateTime of a timestamptz is UTC, and a constant of one is written only as that (#1054).
+         Register(typeof(DateTime), "timestamp with time zone",
+-            new Extreme(DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Utc), "0001-01-01 00:00:00+00", Exact: true),
+-            new Extreme(DateTime.SpecifyKind(DateTime.MaxValue, DateTimeKind.Utc), "9999-12-31 23:59:59.999999+00", Exact: false));
++            new Extreme(DateTime.MinValue, "0001-01-01 00:00:00+00", Exact: true),
++            new Extreme(DateTime.MaxValue, "9999-12-31 23:59:59.999999+00", Exact: false));
+         Register(typeof(DateTimeOffset), "timestamp with time zone",
+             new Extreme(DateTimeOffset.MinValue, "0001-01-01 00:00:00+00", Exact: true),
+             new Extreme(DateTimeOffset.MaxValue, "9999-12-31 23:59:59.999999+00", Exact: false));

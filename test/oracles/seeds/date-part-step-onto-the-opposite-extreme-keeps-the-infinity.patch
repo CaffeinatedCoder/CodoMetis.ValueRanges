@@ -1,0 +1,18 @@
+Seed: a constant step from one extreme that lands exactly on the other is taken for an answer the infinity already reads as
+Oracles: DatePartExtremeParityTests
+Fails: UpperBound()!.Value.AddDays(-3652058) at DateOnly.MaxValue is 9999-12-31, where memory has 0001-01-01
+History: #1011
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
+index 1b1089b7..8b4edef1 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
+@@ -353,7 +353,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
+     /// infinity reads as. A step that lands on the opposite one (<c>MaxValue.AddDays(-3652058)</c>) is no such answer (#1011).
+     /// </summary>
+     private static bool ReadAsTheInfinity(object answer, bool isMax)
+-        => StoredInfinity.For(answer.GetType()) is { Infinity: true } extremes && Equals((isMax ? extremes.Max : extremes.Min).Value, answer);
++        => StoredInfinity.For(answer.GetType()) is { Infinity: true } extremes && (Equals(extremes.Max.Value, answer) || Equals(extremes.Min.Value, answer));
+ 
+     private static object? AtTheStoresResolution(object answer)
+     {

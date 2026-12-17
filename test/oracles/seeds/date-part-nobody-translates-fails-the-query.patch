@@ -1,0 +1,18 @@
+Seed: a part of a bound no translator knows fails the query instead of running in memory, where a final Select computes it as it is written
+Oracles: DatePartExtremeParityTests
+Fails: Select(r => r.Range.UpperBound()!.Value.Nanosecond), and ToOffset, AddTicks and Ticks of a DateTimeOffsetRange's bound
+History: #1011, found by the review of PR #1041
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+index d91e8415..2a8d32f9 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+@@ -120,7 +120,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
+             return reading.Arms.Library ? Ask(reading.Arms.Steps == 0 ? reading.Finite : instance) : null;
+ 
+         var asked = reading.Arms.TooLarge ? reading.Plain : Held(reading.Finite);
+-        if (Ask(asked, reading.Arms.TooLarge ? null : In(part => part.Finite)) is not { } finite) return null;
++        if (Ask(asked, reading.Arms.TooLarge ? null : In(part => part.Finite)) is not { } finite) throw new InvalidOperationException("No translator knows this part.");
+ 
+         // The same value under another .NET type, as Instant.InUtc() gives: it stays the node it was. Any other member Npgsql
+         // answers with the value itself, DateTimeOffset.UtcDateTime, is packed like every part, so it is read with the provider's

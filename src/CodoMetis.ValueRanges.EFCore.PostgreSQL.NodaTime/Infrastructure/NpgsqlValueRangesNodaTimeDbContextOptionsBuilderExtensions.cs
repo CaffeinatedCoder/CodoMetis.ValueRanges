@@ -216,6 +216,32 @@ public static class NpgsqlValueRangesNodaTimeDbContextOptionsBuilderExtensions
 
         RangeTypeRegistry.RegisterAggregateExtensions(typeof(NodaTimeRangeAggregateExtensions));
 
+        // A part read at a stored infinity answers as memory does (#940): the extremes Npgsql stores as infinities, and the
+        // finite value each stands for, where PostgreSQL reaches it (the first values, -9998, are below its 4713 BC) ...
+        StoredInfinity.Register(typeof(LocalDate), "date",
+            new StoredInfinity.Extreme(LocalDate.MinIsoValue, null, Exact: false),
+            new StoredInfinity.Extreme(LocalDate.MaxIsoValue, "9999-12-31", Exact: true));
+        StoredInfinity.Register(typeof(LocalDateTime), "timestamp without time zone",
+            new StoredInfinity.Extreme(LocalDateTime.MinIsoValue, null, Exact: false),
+            new StoredInfinity.Extreme(LocalDateTime.MaxIsoValue, "9999-12-31 23:59:59.999999", Exact: false));
+        StoredInfinity.Register(typeof(Instant), "timestamp with time zone",
+            new StoredInfinity.Extreme(Instant.MinValue, null, Exact: false),
+            new StoredInfinity.Extreme(Instant.MaxValue, "9999-12-31 23:59:59.999999+00", Exact: false));
+
+        // ... and an answer as a constant at the store's resolution: LocalDateTime.MaxIsoValue's TimeOfDay is
+        // 23:59:59.999999999, which a time literal would round to 24:00. One before 4713 BC is no constant at all, such as the
+        // first LocalDate at nine o'clock.
+        const int firstYear = -4711;
+        StoredInfinityPart.RegisterStoreValue<LocalTime>(NodaStoreTemporal.Truncate);
+        StoredInfinityPart.RegisterStoreValue<LocalDate>(static value => value, static value => value.Year >= firstYear);
+        StoredInfinityPart.RegisterStoreValue<LocalDateTime>(NodaStoreTemporal.Truncate, static value => value.Year >= firstYear);
+        StoredInfinityPart.RegisterStoreValue<Instant>(NodaStoreTemporal.Truncate, static value => value.InUtc().Year >= firstYear);
+        StoredInfinityPart.RegisterStoreValue<ZonedDateTime>(static value => value, static value => value.Year >= firstYear);
+        StoredInfinityPart.RegisterStoreValue<OffsetDateTime>(static value => value, static value => value.Year >= firstYear);
+
+        // Npgsql's InUtc() and ToInstant() are the value itself.
+        StoredInfinityPart.RegisterView<Instant, ZonedDateTime>(static value => value.InUtc());
+
         // What a value converter on an operand's column is asked to read (#1012). A YearMonth keeps the first of a month only.
         ConvertedElement.RegisterSamples(new LocalDate(2026, 1, 1), new LocalDate(2026, 3, 1), new LocalDate(2024, 2, 29));
         ConvertedElement.RegisterSamples(new LocalDateTime(2026, 1, 1, 1, 2, 3), new LocalDateTime(2026, 7, 1, 13, 30), new LocalDateTime(2026, 7, 1, 13, 30, 5, 250));
