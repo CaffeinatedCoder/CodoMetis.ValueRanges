@@ -199,6 +199,30 @@ public sealed class DatePartInMemoryShapeTests
             "At(time) as the item of a Contains");
     });
 
+    /// <summary>
+    /// A part read through an outer join answers NULL for the row the join does not match, as in 10.7.0: EF Core removes the null
+    /// test the query writes around it, so the part itself is asked of a NULL (fifth review of PR #1102).
+    /// </summary>
+    [TestMethod]
+    public void APart_ReadThroughAnOuterJoin_IsNullWhereTheJoinHasNoRow() => InProcessZone(db =>
+    {
+        var rows = db.Rows.AsNoTracking().Where(r => r.Bounded).OrderBy(r => r.Kind).ToList();
+
+        var memory = (from a in rows
+                      join b in rows.Select(b => new RP<string> { Id = b.Kind, V = b.Call.UpperBound()!.Value.ToString() }) on a.Kind equals b.Id + 1 into matched
+                      from b in matched.DefaultIfEmpty()
+                      orderby a.Kind
+                      select b == null ? null : b.V).ToList();
+        var asked = (from a in db.Rows.Where(r => r.Bounded)
+                     join b in db.Rows.Where(r => r.Bounded).Select(b => new RP<string> { Id = b.Kind, V = b.Call.UpperBound()!.Value.ToString() }) on a.Kind equals b.Id + 1 into matched
+                     from b in matched.DefaultIfEmpty()
+                     orderby a.Kind
+                     select b == null ? null : b.V).ToList();
+
+        CollectionAssert.AreEqual(memory, asked);
+        Assert.IsTrue(memory.Any(text => text is null), "no row is left without a match");
+    });
+
     private static void InProcessZone(Action<ReleaseDb> test)
     {
         ContainerLifecycle.RequireServer();

@@ -326,6 +326,10 @@ internal static class DatePartInMemory
                 BinaryExpression binary                    => Expression.MakeBinary(binary.NodeType, self, parameters[1], binary.IsLiftedToNull, binary.Method),
                 _                                          => throw new InvalidOperationException("Unreachable: only calls, members and operators are marked.")
             };
+            // The value is read as a nullable, and is NULL where an outer join has no row for it: EF Core has removed the null test
+            // the query wrote around it (b == null ? null : b.Text), so the part answers the default of its type there, as a
+            // column read through the join does (fifth review of PR #1102).
+            if (read != value) body = Expression.Condition(Expression.Equal(parameters[0], Expression.Constant(null, read)), Expression.Default(body.Type), body);
             return Expression.Lambda(body, parameters).Compile();
         }
 
