@@ -306,5 +306,18 @@
     "heldBy": [
       "MigrationRepairStatementTests"
     ]
+  },
+  {
+    "id": "M34-part-of-a-bound-in-a-nested-projection-runs-as-sql",
+    "source": "docs/migration.md#check-text-and-time-zone-changes-of-bounds-in-nested-projections",
+    "quote": "In the shapes below they run in the\ndatabase, with PostgreSQL's rules:",
+    "claim": "ToString() of a DateTimeRange bound in the result selector of a GroupBy gives PostgreSQL's text, and Date.ToUniversalTime() of one in a Select followed by DefaultIfEmpty() is converted in the session's time zone, where a last Select computes both in memory (#1104).",
+    "oracle": "claim",
+    "surfaces": [
+      "RangeExtensions.UpperBound"
+    ],
+    "heldBy": [
+      "DatePartInMemoryShapeTests"
+    ]
   }
 ]
