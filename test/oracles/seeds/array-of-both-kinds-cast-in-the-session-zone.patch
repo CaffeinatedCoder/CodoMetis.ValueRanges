@@ -1,0 +1,18 @@
+Seed: an array written under a cast to the set's type is not looked into, so an element that holds a timestamptz is cast to timestamp in the session's time zone
+Oracles: TimestamptzOperandParityTests
+Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/New_York] set Contains a step of bound ?? value: memory [1,2,3], the query [4]
+History: #1105, the generated sweep of the review of PR #1092
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index 6f8b8a6b..3a8b41fa 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -380,7 +380,7 @@ internal static class TimestampAtUtc
+         {
+             // The array under the cast the translator wrote to the set's type, ARRAY[…]::timestamp[].
+             if (value is SqlUnaryExpression { OperatorType: ExpressionType.Convert, Operand: PgNewArrayExpression cast } convert
+-             && Array(target, cast) is var elements && !ReferenceEquals(elements, cast))
++             && Array(target, cast) is var elements && ReferenceEquals(elements, convert))
+                 return convert.Update(elements);
+ 
+             return value is PgNewArrayExpression array && ElementOf(target.TypeMapping) is { } wanted && Kind(wanted) is { } zone
