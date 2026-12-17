@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
 using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.EntityFrameworkCore.Query.SqlExpressions;
@@ -568,13 +569,27 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
     /// (<c>lower(x)</c>) or a column retyped, any other expression as it is. The SQL text is the value's own.
     /// </summary>
     public SqlExpression ProviderValue(SqlExpression value, Type type)
-        => ProviderMapping(value, type) is not { } provider ? value : value switch
+    {
+        var written = ProviderMapping(value, type) is not { } provider ? value : value switch
         {
             ColumnExpression column => new ColumnExpression(column.Name, column.TableAlias, column.Column, type, provider, column.IsNullable),
             SqlFunctionExpression { Schema: null, Instance: null, IsNiladic: false } function when function.GetType() == typeof(SqlFunctionExpression)
                 => new SqlFunctionExpression(function.Name, function.Arguments!, function.IsNullable, function.ArgumentsPropagateNullability!, type, provider),
             _ => value
         };
+        if (!ReferenceEquals(written, value) && value.TypeMapping is { } own && ConvertedElement.IsOwn(own)) Retyped.AddOrUpdate(written, own);
+        return written;
+    }
+
+    /// <summary>
+    /// The values <see cref="ProviderValue"/> wrote with the provider's mapping in place of this library's own, by node. With
+    /// <c>Npgsql.DisableDateTimeInfinityConversions</c> set a part has no arms that read the value as the library maps it, so the
+    /// written value is all that is left of it, and the steps after <see cref="TemporalOrigin.Resolve"/> ask here (#1092).
+    /// </summary>
+    private static readonly ConditionalWeakTable<SqlExpression, RelationalTypeMapping> Retyped = new();
+
+    /// <summary>Whether <paramref name="value"/> is this library's value, written with the provider's mapping.</summary>
+    internal static bool WasOwn(SqlExpression value) => Retyped.TryGetValue(value, out _);
 
     private RelationalTypeMapping? ProviderMapping(SqlExpression value, Type type)
         => value.TypeMapping is { StoreType: "date" or "timestamp without time zone" or "timestamp with time zone" } mapping

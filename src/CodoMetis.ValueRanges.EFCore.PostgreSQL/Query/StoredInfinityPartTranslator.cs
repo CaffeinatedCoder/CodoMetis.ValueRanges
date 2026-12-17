@@ -184,8 +184,24 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
                 Plain = reading.Arms.Library ? Mapped(plain)! : sqlExpressionFactory.ApplyTypeMapping(plain, mapping), Finite = Mapped(finite)!, AtMax = Mapped(atMax), AtMin = Mapped(atMin),
                 Arguments = [.. result.Arguments.Select(a => sqlExpressionFactory.ApplyDefaultTypeMapping(a))]
             },
-            mapping);
+            Kept(reading, returnType, mapping));
     }
+
+    /// <summary>
+    /// The mapping a part is packed with: the value's own where the part is a value of the same type, as a step of a bound
+    /// is (#1091). Npgsql refuses its own <c>timestamp</c> mapping beside a <c>timestamptz</c> in every binary expression
+    /// (<c>NotSupportedException</c>), but not the library's, so a step typed as Npgsql gives it,
+    /// <c>r.Wall.LowerBound()!.Value.AddDays(1) == r.CreatedAt</c>, was refused where the bound itself is compared, and where
+    /// 10.7.0 answered. <see cref="TimestampAtUtc"/> then brings the pair to one type in UTC. Only the two timestamp types
+    /// are refused so; every other part keeps the provider's mapping.
+    /// </summary>
+    private static RelationalTypeMapping Kept(StoredInfinityPart.Reading reading, Type returnType, RelationalTypeMapping mapping)
+        => reading.Arms.Library && reading.Value.TypeMapping is { } own && ConvertedElement.IsOwn(own)
+        && StoredInfinityPart.Underlying(reading.Value.Type) == returnType && own.ClrType == mapping.ClrType
+        && string.Equals(own.StoreType, mapping.StoreType, StringComparison.OrdinalIgnoreCase)
+        && own.StoreType.StartsWith("timestamp", StringComparison.OrdinalIgnoreCase)
+               ? own
+               : mapping;
 
     /// <summary>The start of a chain: <paramref name="instance"/> as a temporal value of this library, or one that may be; <see langword="null"/> for any other.</summary>
     private StoredInfinityPart.Reading? Begin(SqlExpression instance)

@@ -3,14 +3,14 @@ Oracles: TimestamptzOperandParityTests
 Fails: ATimestamptzValue_MeetsBoundsOfOtherRows_InUtc_InEverySession: [America/New_York] count of Union: memory [6], the query []
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index b3ee8468..938283f7 100644
+index e68193b4..8870d394 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-@@ -147,7 +147,7 @@ internal static class TimestampAtUtc
+@@ -207,7 +207,7 @@ internal static class TimestampAtUtc
                  CaseExpression condition                       => Condition(condition),
                  ValuesExpression { RowValues: [var first, ..] rows } values
                      => values.Update([.. rows.Select(row => row.Update([.. row.Values.Select((value, column) => Converted(first.Values[column], value))]))]),
--                SetOperationBase operation                     => operation.Update(operation.Source1, Projected([.. operation.Source1.Projection.Select(p => p.Expression)], operation.Source2)),
+-                SetOperationBase operation                     => SetOperation(operation),
 +                SetOperationBase operation                     => operation,
                  UpdateExpression update                        => Setters(update),
                  var other                                      => other

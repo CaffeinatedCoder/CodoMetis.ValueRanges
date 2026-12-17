@@ -1,0 +1,17 @@
+Seed: a step made in UTC keeps the mapping it was declared with, so a day step of a node of both kinds, declared as its bound arm, is taken for a timestamp and converted again by the comparison around it, without an error
+Oracles: TimestamptzOperandParityTests
+Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/New_York] bound ?? value, a day on == value a day on: memory [1,2,3,4,5], the query []
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
+index 82c73ece..b6d2064c 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
+@@ -230,7 +230,7 @@ internal static class StepInUtc
+                            : TimestampAtUtc.AtUtc(step.Left, _timestamp, sql);
+             // What comes back is a timestamptz, whatever the step was declared as: a step of a node of both kinds is declared as
+             // its first arm, and typed so, the comparison around it converted it again (#1092).
+-            var zoned = typeMappingSource.FindMapping(step.Type, "timestamp with time zone") ?? step.TypeMapping!;
++            var zoned = step.TypeMapping!;
+             return TimestampAtUtc.AtUtc(new SqlBinaryExpression(step.OperatorType, from, step.Right, step.Type, _timestamp), zoned, sql);
+         }
+     }

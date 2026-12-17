@@ -1,0 +1,18 @@
+Seed: a set operation whose arms project both timestamp kinds is brought to its first arm's type, so with the bound first its values come back with Kind Unspecified
+Oracles: TimestamptzOperandParityTests
+Fails: AValueOfBothKinds_IsReturnedAsATimestamptz_InEverySession: [UTC] Concat, bound first: returned Kind Unspecified, where PostgreSQL returns a timestamptz
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index ca17e23a..579f8578 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -276,8 +276,7 @@ internal static class TimestampAtUtc
+                                   .ToHashSet();
+             return mixed.Count == 0
+                        ? operation
+-                       : operation.Update(Projected(first, (column, value) => mixed.Contains(column) ? Zoned(value) : value),
+-                                          Projected(second, (column, value) => mixed.Contains(column) ? Zoned(value) : value));
++                       : operation.Update(first, Projected(second, (column, value) => mixed.Contains(column) ? Converted(first.Projection[column].Expression, value) : value));
+         }
+ 
+         /// <summary><paramref name="select"/>, projecting each value as the kind of timestamp <paramref name="targets"/> has in its place.</summary>

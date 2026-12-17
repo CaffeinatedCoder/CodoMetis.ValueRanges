@@ -2170,6 +2170,9 @@ the time zone is still used, and one on the bound, such as `upper("Wall")`, isn'
 `SetProperty(r => r.StartedAt, r => r.Wall.LowerBound()!.Value)`, stored a shifted time too, and now stores
 the bound as UTC.
 
+With Npgsql's `Npgsql.EnableLegacyTimestampBehavior` switch on, none of this changes: nothing is converted,
+as before.
+
 ### Check steps of days or months in sessions outside UTC
 
 This applies only if your database sessions use a time zone with daylight saving. Check EF Core queries

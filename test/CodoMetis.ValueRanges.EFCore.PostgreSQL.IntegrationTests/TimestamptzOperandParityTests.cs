@@ -24,6 +24,7 @@ public sealed class TimestamptzOperandParityTests
     [
         ("set Contains", r => r.Walls.Contains(r.Utc)),
         ("set Contains, nullable", r => r.Walls.Contains(r.MaybeUtc!.Value)),
+        ("set Contains, timestamptz(3)", r => r.Walls.Contains(r.Milli)),
         ("set Contains, computed", r => r.Walls.Contains(r.Utc.AddMinutes(30))),
         ("set Contains, UtcDateTime", r => r.Walls.Contains(r.Moment.UtcDateTime)),
         ("set Add", r => r.Walls.Add(r.Utc).Count == r.Walls.Count),
@@ -38,6 +39,8 @@ public sealed class TimestamptzOperandParityTests
         ("factory", r => DateTimeRange.CreateFinite(r.Utc, r.Utc.AddHours(1), true, false) == r.Wall),
         ("lower ==", r => r.Wall.LowerBound() == r.Utc),
         ("lower ==, the other way round", r => r.Utc == r.Wall.LowerBound()),
+        ("lower == timestamptz(3)", r => r.Wall.LowerBound() == r.Milli),
+        ("greatest of timestamptz(3) and bound == timestamptz(3)", r => new[] { r.Milli, r.Wall.LowerBound()!.Value }.Max() == r.Milli),
         ("lower !=", r => r.Wall.LowerBound() != r.Utc),
         ("lower.Value <=", r => r.Wall.LowerBound()!.Value <= r.Utc),
         ("upper >", r => r.Wall.UpperBound() > r.Utc),
@@ -77,8 +80,26 @@ public sealed class TimestamptzOperandParityTests
         ("list of two plain columns against a bound", r => new[] { r.Utc, r.Ts }.Any(v => v == r.Slot.LowerBound())),
         ("list of value, bound and plain column", r => new[] { r.Utc, r.Slot.UpperBound()!.Value, r.Ts }.Any(v => v == r.Slot.LowerBound())),
         ("JSON property == bound", r => r.Doc.At == r.Wall.LowerBound()),
+        // A step of a bound beside a value with a time zone, which Npgsql refused while it translated (#1091).
+        ("bound a day on == value a day on", r => r.Id != 6 && r.Wall.LowerBound()!.Value.AddDays(1) == r.Utc.AddDays(1)),
+        ("bound an hour on > value", r => r.Wall.LowerBound()!.Value.AddHours(1) > r.Utc),
+        ("value a month on == bound a month on", r => r.Id != 6 && r.Utc.AddMonths(1) == r.Wall.LowerBound()!.Value.AddMonths(1)),
+        ("bound a day on < UtcNow", r => r.Wall.LowerBound()!.Value.AddDays(1) < DateTime.UtcNow),
+        ("element a day on == value a day on", r => r.Id != 6 && r.Walls.Values.Any(v => v.AddDays(1) == r.Utc.AddDays(1))),
+        ("bound a day on == timestamptz(3) a day on", r => r.Wall.LowerBound()!.Value.AddDays(1) == r.Milli.AddDays(1)),
+        // A step of a node of both kinds holds a timestamptz, which its first arm does not say (#1092).
+        ("bound ?? value, a day on == value a day on", r => r.Id != 6 && (r.Open.LowerBound() ?? r.Utc).AddDays(1) == r.Utc.AddDays(1)),
+        ("bound or value, an hour on == value an hour on", r => (r.Id < 0 ? r.Wall.LowerBound()!.Value : r.Utc).AddHours(1) == r.Utc.AddHours(1)),
+        ("greatest of bound and value, a day on == value a day on", r => r.Id != 6 && new[] { r.Wall.LowerBound()!.Value, r.Utc }.Max().AddDays(1) == r.Utc.AddDays(1)),
+        ("date of bound ?? value == date of value", r => (r.Open.LowerBound() ?? r.Utc).Date == r.Utc.Date),
         ("pieces of Split", r => r.Slot.Split(TimeSpan.FromMinutes(30)).Count(s => s.LowerBound()!.Value <= r.Utc) == 1),
         ("ranges of a set", r => r.Shifts.Any(s => s.Contains(r.Utc))),
+        // GREATEST and LEAST of two plain columns beside a bound: the column without a zone is read in UTC too (#1055).
+        ("least of two plain columns <= bound", r => new[] { r.Utc, r.Ts }.Min() <= r.Wall.LowerBound()),
+        ("greatest of two plain columns == bound", r => new[] { r.Utc, r.Ts }.Max() == r.Wall.LowerBound()),
+        ("greatest of value and bound == value", r => new[] { r.Utc, r.Wall.LowerBound()!.Value }.Max() == r.Utc),
+        ("coalesce of bound and value == value", r => (r.Open.LowerBound() ?? r.Utc) == r.Utc),
+        ("bounds all in an array column", r => new[] { r.Wall.LowerBound()!.Value }.All(x => r.Utcs.Contains(x))),
         ("control: timestamp column", r => r.Walls.Contains(r.Ts) && r.Wall.LowerBound() == r.Ts)
     ];
 
@@ -129,7 +150,9 @@ public sealed class TimestamptzOperandParityTests
         ("count of Union", q => q.Where(r => q.Select(x => x.Utc).Union(q.Select(x => x.Wall.LowerBound()!.Value)).Count() == r.Id).Select(r => r.Id)),
         ("count of Union, bound first", q => q.Where(r => q.Select(x => x.Wall.LowerBound()!.Value).Union(q.Select(x => x.Utc)).Count() == r.Id).Select(r => r.Id)),
         ("count of Intersect", q => q.Where(r => q.Select(x => x.Utc).Intersect(q.Select(x => x.Wall.LowerBound()!.Value)).Count() == r.Id).Select(r => r.Id)),
-        ("count of Except", q => q.Where(r => q.Select(x => x.Wall.LowerBound()!.Value).Except(q.Select(x => x.Utc)).Count() == r.Id).Select(r => r.Id))
+        ("count of Except", q => q.Where(r => q.Select(x => x.Wall.LowerBound()!.Value).Except(q.Select(x => x.Utc)).Count() == r.Id).Select(r => r.Id)),
+        // A derived column that projects a value of both kinds holds a timestamptz, which its first arm does not say (#1084).
+        ("derived bound ?? value == bound", q => q.Select(r => new { r.Id, Either = r.Open.LowerBound() ?? r.Utc, Bound = r.Wall.LowerBound() }).Distinct().Where(x => x.Either == x.Bound).Select(x => x.Id))
     ];
 
     [TestMethod]
@@ -167,6 +190,70 @@ public sealed class TimestamptzOperandParityTests
             await context.Rows.Where(r => context.Rows.Where(x => x.Id < 4).Select(x => x.Wall.LowerBound()!.Value).Contains(r.Utc)).ExecuteDeleteAsync();
             var left = string.Join(",", (await context.Rows.Select(r => r.Id).ToListAsync()).Order());
             if (left != "4,5,6") differences.Add($"[{zone}] ExecuteDelete left [{left}], memory [4,5,6]");
+            await transaction.RollbackAsync();
+        }
+
+        Assert.IsEmpty(differences, string.Join(Environment.NewLine, differences));
+    }
+
+    /// <summary>
+    /// Values a query returns that bring a bound and a <c>timestamptz</c> value together, as memory has them by ticks. PostgreSQL
+    /// makes such a pair a <c>timestamptz</c>, so 10.7.0 returned it with <see cref="DateTimeKind.Utc"/>, and it can be saved
+    /// back into a <c>timestamptz</c> column, which refuses an unspecified <see cref="DateTimeKind"/> (#1055).
+    /// </summary>
+    private static IEnumerable<(string Name, Func<IQueryable<ClockRow>, IQueryable<DateTime>> Values)> Projections() =>
+    [
+        ("bound ?? value", q => q.OrderBy(r => r.Id).Select(r => r.Open.LowerBound() ?? r.Utc)),
+        ("condition, bound first", q => q.OrderBy(r => r.Id).Select(r => r.Id > 1 ? r.Wall.LowerBound()!.Value : r.Utc)),
+        ("condition, value first", q => q.OrderBy(r => r.Id).Select(r => r.Id > 1 ? r.Utc : r.Wall.LowerBound()!.Value)),
+        ("greatest of value and bound", q => q.OrderBy(r => r.Id).Select(r => new[] { r.Wall.LowerBound()!.Value, r.Utc }.Max())),
+        ("Concat, bound first", q => q.Select(r => r.Wall.LowerBound()!.Value).Concat(q.Select(r => r.Utc)).OrderBy(v => v)),
+        ("Union, bound first", q => q.Select(r => r.Wall.LowerBound()!.Value).Union(q.Select(r => r.Utc)).OrderBy(v => v)),
+        ("Except, bound first", q => q.Select(r => r.Wall.LowerBound()!.Value).Except(q.Where(r => r.Id < 3).Select(r => r.Utc)).OrderBy(v => v)),
+        ("Max of a condition", q => q.Where(r => r.Id < 6).GroupBy(r => r.Id % 2).OrderBy(g => g.Key).Select(g => g.Max(r => r.Id > 1 ? r.Wall.LowerBound()!.Value : r.Utc))),
+        ("GroupBy key", q => q.GroupBy(r => r.Id > 1 ? r.Wall.LowerBound()!.Value : r.Utc).Select(g => g.Key).OrderBy(v => v))
+    ];
+
+    [TestMethod]
+    public async Task AValueOfBothKinds_IsReturnedAsATimestamptz_InEverySession()
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await CompositionDatabase.Create("timestamptz_projections");
+        await using (var seed = new ClockContext(connectionString))
+        {
+            await seed.Database.EnsureCreatedAsync();
+            seed.Rows.AddRange(Rows());
+            await seed.SaveChangesAsync();
+        }
+
+        var differences = new List<string>();
+        foreach (var zone in Zones)
+        {
+            await using var context = new ClockContext(In(connectionString, zone));
+            var rows = await context.Rows.AsNoTracking().ToListAsync();
+            foreach (var (name, values) in Projections())
+            {
+                var expected = string.Join(",", values(rows.AsQueryable()).Select(v => v.Ticks));
+                List<DateTime> returned;
+                try { returned = await values(context.Rows).ToListAsync(); }
+                catch (Exception error)
+                {
+                    differences.Add($"[{zone}] {name}: {error.GetBaseException().GetType().Name} {error.GetBaseException().Message.Split('\n')[0]}");
+                    continue;
+                }
+
+                if (string.Join(",", returned.Select(v => v.Ticks)) != expected)
+                    differences.Add($"[{zone}] {name}: memory [{string.Join(", ", values(rows.AsQueryable()).Select(v => v.ToString("O")))}], the query [{string.Join(", ", returned.Select(v => v.ToString("O")))}]");
+                if (returned.Any(v => v.Kind != DateTimeKind.Utc))
+                    differences.Add($"[{zone}] {name}: returned Kind {string.Join(", ", returned.Select(v => v.Kind).Distinct())}, where PostgreSQL returns a timestamptz");
+            }
+
+            // What comes back is saved into a timestamptz column as it is.
+            await using var transaction = await context.Database.BeginTransactionAsync();
+            var row = await context.Rows.SingleAsync(r => r.Id == 1);
+            row.Moved = await context.Rows.Where(r => r.Id == 1).Select(r => r.Open.LowerBound() ?? r.Utc).SingleAsync();
+            try { await context.SaveChangesAsync(); }
+            catch (Exception error) { differences.Add($"[{zone}] saving the value back: {error.GetBaseException().GetType().Name} {error.GetBaseException().Message.Split('\n')[0]}"); }
             await transaction.RollbackAsync();
         }
 
@@ -213,7 +300,8 @@ public sealed class TimestamptzOperandParityTests
                 .SetProperty(r => r.Doc.At, r => r.Wall.LowerBound()!.Value)
                 .SetProperty(r => r.Doc.Maybe, r => r.Id > 1 ? r.Wall.LowerBound() : r.Utc)
                 .SetProperty(r => r.MaybeUtc, r => r.Utc - (r.Slot.UpperBound()!.Value - r.Slot.LowerBound()!.Value))
-                .SetProperty(r => r.Moved, r => r.Wall.LowerBound()!.Value));
+                .SetProperty(r => r.Moved, r => r.Wall.LowerBound()!.Value)
+                .SetProperty(r => r.Milli, r => r.Wall.LowerBound()!.Value));
             var same = await context.Rows.CountAsync(r => r.Id < 4 && r.Doc.At == r.Wall.LowerBound() && r.Doc.At == r.Utc && r.Doc.Maybe == r.Utc);
             if (same != 3) differences.Add($"[{zone}] the JSON property equals its bound and the column in {same} of 3 rows");
             var after = await context.Rows.AsNoTracking().OrderBy(r => r.Id).ToListAsync();
@@ -227,7 +315,18 @@ public sealed class TimestamptzOperandParityTests
                 if (row.Doc.At != old.Wall.LowerBound() || row.Doc.Maybe != old.Utc) differences.Add($"[{zone}] row {row.Id}: Doc holds {row.Doc.At:O}, {row.Doc.Maybe:O}");
                 if (row.MaybeUtc != old.Utc.AddHours(-1)) differences.Add($"[{zone}] row {row.Id}: MaybeUtc holds {row.MaybeUtc:O}, memory {old.Utc.AddHours(-1):O}");
                 if (row.Moved != old.Wall.LowerBound()) differences.Add($"[{zone}] row {row.Id}: Moved holds {row.Moved:O}, the bound is {old.Wall.LowerBound():O}");
+                if (row.Milli != old.Wall.LowerBound()) differences.Add($"[{zone}] row {row.Id}: Milli holds {row.Milli:O}, the bound is {old.Wall.LowerBound():O}");
             }
+
+            // A step of a node of both kinds, written and matched (#1092).
+            await using var stepped = await context.Database.BeginTransactionAsync();
+            await context.Rows.Where(r => r.Id < 4).ExecuteUpdateAsync(s => s.SetProperty(r => r.Moved, r => (r.Open.LowerBound() ?? r.Utc).AddHours(1)));
+            var moved = await context.Rows.AsNoTracking().Where(r => r.Id < 4).OrderBy(r => r.Id).Select(r => r.Moved).ToListAsync();
+            var wanted = before.Where(r => r.Id < 4).Select(r => r.Open.LowerBound() ?? r.Utc).Select(v => v.AddHours(1)).ToList();
+            if (!moved.SequenceEqual(wanted)) differences.Add($"[{zone}] Moved = (Open.Lower ?? Utc).AddHours(1) holds {string.Join(" ", moved.Select(v => v.ToString("O")))}, memory {string.Join(" ", wanted.Select(v => v.ToString("O")))}");
+            var deleted = await context.Rows.Where(r => r.Id != 6 && (r.Open.LowerBound() ?? r.Utc).AddDays(1) == r.Utc.AddDays(1)).ExecuteDeleteAsync();
+            if (deleted != 5) differences.Add($"[{zone}] ExecuteDelete of (Open.Lower ?? Utc).AddDays(1) == Utc.AddDays(1) removed {deleted} rows, memory 5");
+            await stepped.RollbackAsync();
         }
 
         Assert.IsEmpty(differences, string.Join(Environment.NewLine, differences));
@@ -251,7 +350,7 @@ public sealed class TimestamptzOperandParityTests
     {
         ClockRow Row(int id, DateTime clock, DateTime utc) => new()
         {
-            Id = id, Walls = DateTimeSet.From([clock, clock.AddMinutes(30), clock.AddHours(-9)]), Utc = Utc(utc), MaybeUtc = id % 2 == 0 ? null : Utc(utc), Moved = Utc(utc),
+            Id = id, Walls = DateTimeSet.From([clock, clock.AddMinutes(30), clock.AddHours(-9)]), Utc = Utc(utc), Milli = Utc(utc), MaybeUtc = id % 2 == 0 ? null : Utc(utc), Moved = Utc(utc),
             Moment = new DateTimeOffset(utc, TimeSpan.Zero), Ts = clock, Wall = DateTimeRange.CreateFinite(clock, clock.AddHours(1), true, false),
             Slot = DateTimeRange.CreateFinite(clock, clock.AddHours(1), true, false),
             Shifts = DateTimeRangeSet.From([DateTimeRange.CreateFinite(clock, clock.AddHours(1), true, false)]),
@@ -270,7 +369,7 @@ public sealed class TimestamptzOperandParityTests
             // The last value, which both types store as infinity.
             new ClockRow
             {
-                Id = 6, Walls = DateTimeSet.From([DateTime.MaxValue]), Utc = Utc(DateTime.MaxValue.AddHours(-3)), Moved = Utc(Noon), Moment = new DateTimeOffset(Noon, TimeSpan.Zero), Ts = Noon,
+                Id = 6, Walls = DateTimeSet.From([DateTime.MaxValue]), Utc = Utc(DateTime.MaxValue.AddHours(-3)), Milli = Utc(Noon), Moved = Utc(Noon), Moment = new DateTimeOffset(Noon, TimeSpan.Zero), Ts = Noon,
                 Wall = DateTimeRange.CreateFinite(Noon, DateTime.MaxValue, true, true), Slot = DateTimeRange.CreateFinite(Noon, Noon.AddHours(1), true, false), Stamps = DateTimeSet<AuditStamp>.Empty, Stamp = Stamp(Noon)
             }
         ];
@@ -290,6 +389,10 @@ public sealed class TimestamptzOperandParityTests
         public DateTime Utc { get; set; }
 
         public DateTime? MaybeUtc { get; set; }
+
+        /// <summary><c>timestamp(3) with time zone</c>: a store type with a precision.</summary>
+        public DateTime Milli { get; set; }
+
         public DateTime Moved { get; set; }
         public TimeSpan Len { get; set; } = TimeSpan.FromHours(2);
         public DateTime[] Utcs { get; set; } = [];
@@ -321,6 +424,7 @@ public sealed class TimestamptzOperandParityTests
             var rows = modelBuilder.Entity<ClockRow>();
             rows.Property(r => r.Id).ValueGeneratedNever();
             rows.Property(r => r.Ts).HasColumnType("timestamp without time zone");
+            rows.Property(r => r.Milli).HasPrecision(3);
             rows.ComplexProperty(r => r.Doc, doc => doc.ToJson());
             rows.Property(r => r.Stamp).HasConversion(
                 v => DateTime.SpecifyKind(DateTime.Parse(v.ToString("O", null), System.Globalization.CultureInfo.InvariantCulture), DateTimeKind.Utc),

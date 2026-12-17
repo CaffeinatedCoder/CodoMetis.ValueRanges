@@ -36,11 +36,15 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// </remarks>
 internal static class StepInUtc
 {
-    /// <summary><paramref name="statement"/> with every step made in UTC, where one of them is this library's.</summary>
-    public static Expression Rewrite(Expression statement, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
+    /// <summary>
+    /// <paramref name="statement"/> with every step made in UTC, where one of them is this library's; a step of a
+    /// <see cref="DateTime"/> only where <paramref name="dateTimes"/>, which it is not under Npgsql's legacy switch.
+    /// </summary>
+    public static Expression Rewrite(Expression statement, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource, bool dateTimes = true)
     {
         var finder = new Finder(statement);
-        return !finder.Found ? statement : new Rewriter(finder.Steps, sql, typeMappingSource).Visit(statement)!;
+        if (!dateTimes) finder.Steps.RemoveWhere(step => step is SqlExpression { Type: var type } && (Nullable.GetUnderlyingType(type) ?? type) == typeof(DateTime));
+        return !finder.Found || finder.Steps.Count == 0 ? statement : new Rewriter(finder.Steps, sql, typeMappingSource).Visit(statement)!;
     }
 
     /// <summary>Finds the steps, and whether one is this library's. Every answer is kept by node: a tree whose nodes are shared is walked once.</summary>
@@ -150,7 +154,7 @@ internal static class StepInUtc
         }
     }
 
-    private static bool IsOwn(SqlExpression value) => value.TypeMapping is { } mapping && ConvertedElement.IsOwn(mapping);
+    private static bool IsOwn(SqlExpression value) => value.TypeMapping is { } mapping && (ConvertedElement.IsOwn(mapping) || StoredInfinityPart.WasOwn(value));
 
     /// <summary>Whether an expression is a value and not a test: what a condition asks to pick a value is no part of it.</summary>
     private static bool IsValue(SqlExpression value) => value.Type != typeof(bool) && value.Type != typeof(bool?);
@@ -224,7 +228,10 @@ internal static class StepInUtc
             var from = step.Left is AtTimeZoneExpression { Operand: SqlBinaryExpression { TypeMapping: var held } before } && held == _timestamp
                            ? before
                            : TimestampAtUtc.AtUtc(step.Left, _timestamp, sql);
-            return TimestampAtUtc.AtUtc(new SqlBinaryExpression(step.OperatorType, from, step.Right, step.Type, _timestamp), step.TypeMapping!, sql);
+            // What comes back is a timestamptz, whatever the step was declared as: a step of a node of both kinds is declared as
+            // its first arm, and typed so, the comparison around it converted it again (#1092).
+            var zoned = typeMappingSource.FindMapping(step.Type, "timestamp with time zone") ?? step.TypeMapping!;
+            return TimestampAtUtc.AtUtc(new SqlBinaryExpression(step.OperatorType, from, step.Right, step.Type, _timestamp), zoned, sql);
         }
     }
 }
