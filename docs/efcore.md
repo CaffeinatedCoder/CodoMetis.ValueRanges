@@ -1221,14 +1221,21 @@ Good to know:
   ending on 9999-12-30 is `DateOnly.MaxValue`, which Npgsql stores as `infinity`, so it equals
   `DateOnly.MaxValue` as it does in memory. The same step from a plain date column gives the finite
   9999-12-31, which does not.
-- **Some parts fail on a plain column too, and on a bound as well.** Npgsql compares a
-  `timestamp with time zone` with a `timestamp without time zone` only after you convert one of them, so
-  `UpperBound()!.Value.UtcDateTime > r.At` of a `DateTimeOffsetRange` against a `timestamp` column
-  throws `NotSupportedException`, as `r.Moment.UtcDateTime > r.At` does.
+- **Some parts of a bound run in memory, as in 10.8.0.** In SQL, `ToUniversalTime()`, `ToLocalTime()` and
+  `TimeZoneInfo.ConvertTime…` read the session's time zone, `ToString()` gives PostgreSQL's text and
+  `LocalDate - LocalDate` is a `Period` in days. So a final `Select` computes these in memory where they
+  read a step of a bound, `UpperBound()!.Value.Date.ToUniversalTime()`, and `ToString()` of a `DateTime`
+  or `DateTimeOffset` bound too, also after `Distinct()`, `Concat`, `Take` or as the key of a `GroupBy`.
+  It computes `TimeOfDay` of a `DateTime` bound and `At(time)` of a NodaTime date in memory as well.
+  A filter, an ordering or a grouping by one runs the SQL a plain column runs. Of the bound itself,
+  `ToUniversalTime()`, `LocalDateTime` and the others are Npgsql's SQL.
+- **`UtcDateTime` of a `DateTimeOffsetRange` bound beside a `timestamp` column uses the session's time
+  zone.** `UpperBound()!.Value.UtcDateTime > r.At`, and `ExecuteUpdate` of it into such a column, convert as
+  PostgreSQL does.
 - **A part of a bound takes longer on a scan.** Over 200,000 date ranges on PostgreSQL 16, with every
   bound finite:
 
-  | Query | 10.7.0 | 10.8.0 |
+  | Query | 10.8.0 | 10.9.0 |
   |---|---|---|
   | `UpperBound()!.Value.Month == 12` | 11 ms | 15 ms |
   | `UpperBound()!.Value.AddDays(7) > day` | 8 ms | 22 ms |
@@ -1236,7 +1243,7 @@ Good to know:
   | the last day of its calendar page, a week further | 41 ms | 48 ms |
 
   A step computed from the value itself, such as `d.AddDays(1 - d.Day)`, reads it several times. Nest
-  more than about four of them and the query runs as in 10.7.0: right, except for a bound at the first or
+  more than about four of them and the query runs as in 10.8.0: right, except for a bound at the first or
   last value.
 - **`DateRange.Month`, `Quarter`, `Year` and `IsoWeek` over a column build the same range in the
   database as in memory.** `DateRange.Month(b.Day)` gives the month that holds each row's day, so

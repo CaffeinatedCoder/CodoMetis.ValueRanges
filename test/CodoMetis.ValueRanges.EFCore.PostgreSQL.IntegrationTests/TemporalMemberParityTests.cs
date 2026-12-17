@@ -60,7 +60,7 @@ public sealed class TemporalMemberParityTests
         await MemberDbContext.Create();
 
         var failures = new ConcurrentBag<string>();
-        var (asked, members, answered) = (0, new ConcurrentDictionary<string, byte>(), new ConcurrentDictionary<string, byte>());
+        var (asked, members, answered, kept) = (0, new ConcurrentDictionary<string, byte>(), new ConcurrentDictionary<string, byte>(), new ConcurrentDictionary<string, byte>());
 
         await Parallel.ForEachAsync(Subjects, new ParallelOptions { MaxDegreeOfParallelism = 4 }, async (subject, _) =>
         {
@@ -68,9 +68,15 @@ public sealed class TemporalMemberParityTests
             foreach (var chain in Chains(subject.Type))
             {
                 members.TryAdd(chain.Name, 0);
+                // What the library keeps in memory in a final Select, as 10.7.0 did, answers as memory does there, where a plain
+                // column runs Npgsql's SQL: DatePartReleaseParityTests holds it against 10.7.0 (#1093). In a filter it runs the
+                // SQL a plain column runs (review of PR #1102).
+                var inMemory = KeptInMemory.Finds(chain.Of(subject.Bounds[0]));
+                if (inMemory) kept.TryAdd(chain.Name, 0);
                 var column = chain.Of(subject.Column);
                 foreach (var (form, ask) in Forms(chain.Type))
                 {
+                    if (inMemory && form.StartsWith("Select", StringComparison.Ordinal)) continue;
                     var expected = ask(column, null, out var value);
                     if (expected.StartsWith('!')) continue;
                     answered.TryAdd(chain.Name, 0);
@@ -90,10 +96,66 @@ public sealed class TemporalMemberParityTests
             }
         });
 
-        TestContext.WriteLine($"{members.Count} members and chains, {answered.Count} of them answered by a column, {asked} questions of a bound");
+        TestContext.WriteLine($"{members.Count} members and chains, {answered.Count} of them answered by a column, {kept.Count} kept in memory, {asked} questions of a bound");
         Assert.IsGreaterThan(500, answered.Count, "too few members were found");
         Candidates.Verdict(nameof(TemporalMemberParityTests), [.. failures], $"{failures.Count} of {asked} answers differ ({answered.Count} of {members.Count} members answered)", shown: 150,
                            method: nameof(EveryMember_OfABound_AnswersAsOfAPlainColumn));
+    }
+
+    /// <summary>
+    /// Whether a chain reads a member the library keeps in memory where it reads a bound: a change of time zone or a
+    /// <c>Period</c> of a step, and <c>ToString()</c> of a <see cref="DateTime"/> or <see cref="DateTimeOffset"/> (DatePartInMemory).
+    /// </summary>
+    private sealed class KeptInMemory : ExpressionVisitor
+    {
+        private bool _found;
+
+        public static bool Finds(LambdaExpression chain)
+        {
+            var finder = new KeptInMemory();
+            finder.Visit(chain.Body);
+            return finder._found;
+        }
+
+        protected override Expression VisitMethodCall(MethodCallExpression node)
+        {
+            var method = node.Method;
+            var value  = node.Object ?? (node.Arguments.Count > 0 ? node.Arguments[0] : null);
+            _found |= value is not null && BeyondTheStore(value);
+            _found |= method.Name == nameof(ToString) && (method.DeclaringType == typeof(DateTime) || method.DeclaringType == typeof(DateTimeOffset)
+                                                       || node.Object?.Type == typeof(DateTime) || node.Object?.Type == typeof(DateTimeOffset))
+                   || value is not null && Step(value)
+                   && (method.Name is nameof(DateTime.ToUniversalTime) or nameof(DateTime.ToLocalTime) && (method.DeclaringType == typeof(DateTime) || method.DeclaringType == typeof(DateTimeOffset))
+                    || method.DeclaringType == typeof(TimeZoneInfo) && method.Name.StartsWith("ConvertTime", StringComparison.Ordinal)
+                    || method.DeclaringType == typeof(LocalDate) && method.ReturnType == typeof(Period));
+            return base.VisitMethodCall(node);
+        }
+
+        protected override Expression VisitBinary(BinaryExpression node)
+        {
+            _found |= node.Method is { DeclaringType: var owner, ReturnType: var type } && owner == typeof(LocalDate) && type == typeof(Period) && (Step(node.Left) || Step(node.Right))
+                   // A step after one a final Select keeps in memory runs in memory too: LocalDate.At(time) - LocalDateTime is memory's Period.
+                   || BeyondTheStore(node.Left) || BeyondTheStore(node.Right);
+            return base.VisitBinary(node);
+        }
+
+        protected override Expression VisitMember(MemberExpression node)
+        {
+            _found |= node.Expression is { } inner && BeyondTheStore(inner);
+            return base.VisitMember(node);
+        }
+
+        private static bool BeyondTheStore(Expression value) => value switch
+        {
+            MethodCallExpression { Method: { Name: nameof(LocalDate.At), DeclaringType: var owner } } when owner == typeof(LocalDate) => true,
+            BinaryExpression { Method: { Name: "op_Addition", DeclaringType: var owner, ReturnType: var type } } when owner == typeof(LocalDate) && type == typeof(LocalDateTime) => true,
+            MemberExpression { Member: { Name: nameof(DateTime.TimeOfDay), DeclaringType: var owner }, Expression: var of } when (owner == typeof(DateTime) || owner == typeof(DateTimeOffset))
+                && !(of is MemberExpression { Expression.Type: var through } && through == typeof(DateTimeOffset)) => true,
+            _ => false
+        };
+
+        /// <summary>A part computed from the bound, not the bound itself.</summary>
+        private static bool Step(Expression value) => value is not MemberExpression { Member.Name: "Value" } && value is MethodCallExpression or MemberExpression or BinaryExpression or UnaryExpression;
     }
 
     // ---- members -------------------------------------------------------------------------------------------------

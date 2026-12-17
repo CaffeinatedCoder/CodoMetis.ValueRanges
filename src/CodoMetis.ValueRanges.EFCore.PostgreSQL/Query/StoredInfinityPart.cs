@@ -198,7 +198,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
     public SqlExpression? Arm(Reading reading, bool isMax)
         => !reading.Arms.Constant ? isMax ? reading.AtMax : reading.AtMin
          : (isMax ? reading.Arms.Max : reading.Arms.Min) is { } answer && AtTheStoresResolution(answer) is { } stored
-               ? Literal(stored, reading.Arms.Type, reading.Finite.TypeMapping)
+               ? Literal(InItsStoresKind(stored, reading.Finite.TypeMapping), reading.Arms.Type, reading.Finite.TypeMapping)
                : null;
 
     /// <summary>
@@ -206,6 +206,18 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
     /// the mapping of <c>AT TIME ZONE</c> by its store type alone, which the NodaTime plugin answers with its own: the
     /// <see cref="DateTime"/> of <c>DateTimeOffset.DateTime</c> carries a <c>LocalDateTime</c>'s, which cannot write it.
     /// </summary>
+    /// <summary>
+    /// A <see cref="DateTime"/> answer of the kind its store type is written in: Npgsql writes a <c>timestamp</c> literal of no
+    /// UTC value and a <c>timestamptz</c> one of nothing else, while memory's answer keeps the kind of its step
+    /// (<c>ToDateTime(time, DateTimeKind.Utc)</c>). The store keeps no kind, so the value is the same (#1081).
+    /// </summary>
+    private static object InItsStoresKind(object answer, RelationalTypeMapping? mapping)
+        => answer is DateTime time && mapping?.StoreType is { } storeType
+               ? storeType.StartsWith("timestamp with time zone", StringComparison.Ordinal) || storeType == "timestamptz"
+                     ? time.Kind == DateTimeKind.Utc ? time : DateTime.SpecifyKind(time, DateTimeKind.Utc)
+                     : time.Kind == DateTimeKind.Utc ? DateTime.SpecifyKind(time, DateTimeKind.Unspecified) : time
+               : answer;
+
     private SqlExpression Literal(object answer, Type type, RelationalTypeMapping? mapping)
         => sqlExpressionFactory.Constant(answer, type,
             mapping is null || mapping.ClrType == answer.GetType() ? mapping : typeMappingSource.FindMapping(answer.GetType(), mapping.StoreType) ?? mapping);
@@ -295,8 +307,16 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
     /// <summary>Registers that a value of <typeparamref name="T"/> is in SQL what its <typeparamref name="TView"/> is, as an <c>Instant</c> is its <c>ZonedDateTime</c> in UTC.</summary>
     internal static void RegisterView<T, TView>(Func<T, TView> view) where T : struct where TView : struct
     {
-        lock (StoreValuesLock) Views[(typeof(T), typeof(TView))] = value => view((T)value);
+        lock (StoreValuesLock)
+        {
+            Views[(typeof(T), typeof(TView))] = value => view((T)value);
+            // The view of an extreme Npgsql stores as an infinity is stored as that infinity too: Instant.MaxValue.InUtc() (#1081).
+            if (StoredInfinity.For(typeof(T)) is { Infinity: true } extremes)
+                ViewExtremes[typeof(TView)] = (view((T)extremes.Min.Value), view((T)extremes.Max.Value));
+        }
     }
+
+    private static readonly Dictionary<Type, (object Min, object Max)> ViewExtremes = [];
 
     /// <summary><paramref name="reading"/> as a value of <paramref name="type"/>, whose member is read; <see langword="null"/> where it is none.</summary>
     public static Reading? As(Reading reading, Type? type)
@@ -353,7 +373,10 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
     /// infinity reads as. A step that lands on the opposite one (<c>MaxValue.AddDays(-3652058)</c>) is no such answer (#1011).
     /// </summary>
     private static bool ReadAsTheInfinity(object answer, bool isMax)
-        => StoredInfinity.For(answer.GetType()) is { Infinity: true } extremes && Equals((isMax ? extremes.Max : extremes.Min).Value, answer);
+    {
+        if (StoredInfinity.For(answer.GetType()) is { Infinity: true } extremes) return Equals((isMax ? extremes.Max : extremes.Min).Value, answer);
+        lock (StoreValuesLock) return ViewExtremes.TryGetValue(answer.GetType(), out var view) && Equals(isMax ? view.Max : view.Min, answer);
+    }
 
     private static object? AtTheStoresResolution(object answer)
     {
@@ -381,7 +404,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
                 return (isMax ? reading.AtMax : reading.AtMin) is { } computed ? (Stored(computed, fromMax: isMax, fromMin: !isMax), true) : (null, false);
 
             return (isMax ? arms.Max : arms.Min) is { } answer && AtTheStoresResolution(answer) is { } stored
-                       ? (Literal(stored, type, reading.Finite.TypeMapping is { } own && own.ClrType != stored.GetType() ? own : null), !ReadAsTheInfinity(stored, isMax))
+                       ? (Literal(InItsStoresKind(stored, reading.Finite.TypeMapping), type, reading.Finite.TypeMapping is { } own && own.ClrType != stored.GetType() ? own : null), !ReadAsTheInfinity(stored, isMax))
                        : (null, false);
         }
 

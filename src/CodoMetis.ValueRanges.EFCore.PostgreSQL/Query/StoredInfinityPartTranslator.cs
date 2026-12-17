@@ -65,13 +65,18 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
 
     /// <inheritdoc />
     public SqlExpression? Translate(SqlExpression? instance, MemberInfo member, Type returnType, IDiagnosticsLogger<DbLoggerCategory.Query> logger)
-        => Part(instance, member, [], returnType, (value, _) => services.GetRequiredService<IMemberTranslatorProvider>().Translate(value, member, returnType, logger));
+        // DateTimeOffset.LocalDateTime is a change of time zone, as ToLocalTime() is: an arm would be built in the process's zone (review of PR #1102).
+        => member is PropertyInfo { Name: nameof(DateTimeOffset.LocalDateTime) } local && local.DeclaringType == typeof(DateTimeOffset) ? null
+         : Part(instance, member, [], returnType, (value, _) => services.GetRequiredService<IMemberTranslatorProvider>().Translate(value, member, returnType, logger));
 
     /// <inheritdoc />
     public SqlExpression? Translate(SqlExpression? instance, MethodInfo method, IReadOnlyList<SqlExpression> arguments, IDiagnosticsLogger<DbLoggerCategory.Query> logger)
     {
-        // A comparison is not a part: its other operand may be an infinity too, which a finite stand-in is not.
-        if (method.Name is nameof(Equals) or "CompareTo") return null;
+        // A comparison is not a part: its other operand may be an infinity too, which a finite stand-in is not. Nor is a change
+        // of time zone: memory's answer at an extreme is in the process's zone, the server's for every other row in the session's,
+        // so an arm would order and compare the extremes apart from the rest (#1081). It is Npgsql's, as in 10.7.0.
+        if (method.Name is nameof(Equals) or "CompareTo" or nameof(DateTime.ToUniversalTime) or nameof(DateTime.ToLocalTime)
+         || method.DeclaringType == typeof(TimeZoneInfo)) return null;
 
         // DateOnly.FromDateTime(x), TimeOnly.FromDateTime(x) and DateTime.SpecifyKind(x, kind) are parts of x, written the other
         // way round. Npgsql's translators of them know only its own mappings, as those of an instance member do (#949).
@@ -154,6 +159,20 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
                    ?? (StoredInfinity.For(returnType) is { } extremes ? typeMappingSource.FindMapping(returnType, extremes.StoreType) : typeMappingSource.FindMapping(finite.Type));
 
         if (mapping is null) return reading.Arms.Library ? finite : null;
+
+        // Npgsql finds the mapping of AT TIME ZONE by its store type alone, which the NodaTime plugin answers with its own: the
+        // DateTime of SpecifyKind(x, Utc) carries an Instant's, which cannot read it. The mapping reads and binds as the part's
+        // type's in that store type does (review of PR #1102). It is not that mapping itself: Npgsql refuses a comparison of its
+        // own timestamptz mapping with its timestamp one, and the plugin's, which a plain column carries here, it compares.
+        if (mapping.ClrType != StoredInfinityPart.Underlying(returnType) && finite.Type == returnType
+         && typeMappingSource.FindMapping(StoredInfinityPart.Underlying(returnType), mapping.StoreType) is { } own)
+            mapping = new SessionZoneTimestampMapping(own);
+
+        // The bound itself under another .NET type, DateTimeOffset.UtcDateTime: typed as 10.7.0 typed it toward a timestamp
+        // column, and bound as Npgsql binds the type (#1081).
+        if (!viewed && ReferenceEquals(finite, asked) && finite.Type != StoredInfinityPart.Underlying(returnType)
+         && typeMappingSource.FindMapping(StoredInfinityPart.Underlying(returnType), mapping.StoreType) is { } provider)
+            mapping = new SessionZoneTimestampMapping(provider);
 
         SqlExpression? Mapped(SqlExpression? value) => value is null ? null : sqlExpressionFactory.ApplyTypeMapping(value, mapping);
 

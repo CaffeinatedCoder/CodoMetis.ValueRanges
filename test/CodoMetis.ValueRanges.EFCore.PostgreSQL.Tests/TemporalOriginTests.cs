@@ -73,6 +73,23 @@ public sealed class TemporalOriginTests
     /// size the part is the SQL 10.7.0 wrote, and so is every later one.
     /// </summary>
     [TestMethod]
+    public void APlainPart_KeepsItsOwnNullTest()
+    {
+        using var context = new StayContext();
+        var sql = context.Stays.Where(s => s.Id > 4).Concat(context.Stays.Where(s => s.Id < 2))
+                         .Where(s => s.Day.Month != 3 && s.Stay.LowerBound()!.Value.Month > 0).ToQueryString();
+        // What EF Core writes for the column with no bound in the query, which 10.7.0 wrote beside one too.
+        var alone = context.Stays.Where(s => s.Id > 4).Concat(context.Stays.Where(s => s.Id < 2)).Where(s => s.Day.Month != 3).ToQueryString();
+        var test  = alone[(alone.LastIndexOf("WHERE ", StringComparison.Ordinal) + "WHERE ".Length)..].Trim();
+        StringAssert.StartsWith(test, "date_part('month', u.\"Day\")::int <> 3");
+        StringAssert.Contains(sql, "WHERE " + test + " AND ");
+    }
+
+    /// <summary>
+    /// A step computed from the value itself reads it several times, and each step within a step all of that again. Past a
+    /// size the part is the SQL 10.7.0 wrote, and so is every later one: 10.7.0 answers such a query, so it is not refused (#1082).
+    /// </summary>
+    [TestMethod]
     public void StepsWithinSteps_AreWrittenAsNpgsqlWritesThem_BeforeTheirSqlGrowsTooLarge()
     {
         using var context = new StayContext();
@@ -85,7 +102,8 @@ public sealed class TemporalOriginTests
             Assert.IsLessThan(250_000, sql.Length, $"{i} steps");
         }
 
-        // A plain column is Npgsql's, however deep.
+        // A plain column is Npgsql's, however deep, where its own table is seen. After a set operation it is counted as a
+        // bound would be, because only the finished statement tells the two apart.
         days = context.Stays.Where(s => s.Stay.LowerBound() != null).Select(s => s.Day);
         for (var i = 0; i < 5; i++) days = days.Select(d => d.AddDays(1 - d.Day));
         Assert.IsFalse(days.ToQueryString().Contains("isfinite(", StringComparison.Ordinal));

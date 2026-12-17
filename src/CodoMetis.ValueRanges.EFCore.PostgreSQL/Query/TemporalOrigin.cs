@@ -203,6 +203,17 @@ internal static class TemporalOrigin
         }
     }
 
+    /// <summary>Whether <paramref name="node"/> reads a temporal value out of a type of this library: a bound or <c>Clamp</c>.</summary>
+    internal static bool IsPlace(MethodCallExpression node)
+    {
+        var method = node.Method;
+        return method.DeclaringType == typeof(RangeExtensions)
+                   && method.Name is nameof(RangeExtensions.LowerBound) or nameof(RangeExtensions.UpperBound) or nameof(RangeExtensions.Clamp)
+            || node.Object is not null
+                   && method.Name is "LowerBound" or "UpperBound"
+                   && method.DeclaringType is { IsGenericType: true } owner && owner.GetGenericTypeDefinition() == typeof(RangeSet<,>);
+    }
+
     /// <summary>Whether a query reads a temporal value out of a type of this library, and whether it has a set operation.</summary>
     private sealed class PlaceFinder : ExpressionVisitor
     {
@@ -213,11 +224,7 @@ internal static class TemporalOrigin
         protected override Expression VisitMethodCall(MethodCallExpression node)
         {
             var method = node.Method;
-            Place |= method.DeclaringType == typeof(RangeExtensions)
-                       && method.Name is nameof(RangeExtensions.LowerBound) or nameof(RangeExtensions.UpperBound) or nameof(RangeExtensions.Clamp)
-                  || node.Object is not null
-                       && method.Name is "LowerBound" or "UpperBound"
-                       && method.DeclaringType is { IsGenericType: true } owner && owner.GetGenericTypeDefinition() == typeof(RangeSet<,>);
+            Place |= IsPlace(node);
             SetOperation |= (method.DeclaringType == typeof(Queryable) || method.DeclaringType == typeof(Enumerable))
                          && method.Name is nameof(Queryable.Concat) or nameof(Queryable.Union) or nameof(Queryable.Intersect) or nameof(Queryable.Except);
             return base.VisitMethodCall(node);

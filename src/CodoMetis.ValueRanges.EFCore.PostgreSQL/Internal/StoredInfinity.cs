@@ -42,7 +42,7 @@ internal static class StoredInfinity
         Register(typeof(DateTime), "timestamp without time zone",
             new Extreme(DateTime.MinValue, "0001-01-01 00:00:00", Exact: true),
             new Extreme(DateTime.MaxValue, "9999-12-31 23:59:59.999999", Exact: false));
-        // A DateTime of a timestamptz is UTC, and a constant of one is written only as that (#1054).
+        // A DateTime of a timestamptz is UTC, and a constant of one is written only as that (#1081).
         Register(typeof(DateTime), "timestamp with time zone",
             new Extreme(DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Utc), "0001-01-01 00:00:00+00", Exact: true),
             new Extreme(DateTime.SpecifyKind(DateTime.MaxValue, DateTimeKind.Utc), "9999-12-31 23:59:59.999999+00", Exact: false));

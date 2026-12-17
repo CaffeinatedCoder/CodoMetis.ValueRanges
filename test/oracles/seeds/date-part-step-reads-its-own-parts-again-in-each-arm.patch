@@ -1,0 +1,18 @@
+Seed: a step by a part of the value itself reads that part again, with arms of its own, in each arm of the step
+Oracles: TemporalOriginTests
+Fails: four steps d.AddDays(1 - d.Day) within one another pass the size limit and lose their arms; the end of a month writes several times the SQL
+History: #1082
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
+index 9d14fbad..aa4fd6e2 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
+@@ -190,7 +190,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
+     /// formula of many parts of one value is three times as large as Npgsql's, and not three times for each part within a part.
+     /// </summary>
+     public IReadOnlyList<SqlExpression> InArm(IReadOnlyList<SqlExpression> arguments, SqlExpression value, Func<Reading, SqlExpression?> arm)
+-        => arguments.Count == 0 ? arguments : [.. arguments.Select(argument => (SqlExpression)new Inliner(value, arm).Visit(argument))];
++        => arguments;
+ 
+     /// <summary>The part at one extreme, as memory's constant or as the SQL of the stand-in; <see langword="null"/> where there is neither.</summary>
+     public SqlExpression? Arm(Reading reading, bool isMax)

@@ -230,7 +230,7 @@ public static class NpgsqlValueRangesNodaTimeDbContextOptionsBuilderExtensions
 
         // ... and an answer as a constant at the store's resolution: LocalDateTime.MaxIsoValue's TimeOfDay is
         // 23:59:59.999999999, which a time literal would round to 24:00. One before 4713 BC is no constant at all, such as the
-        // first LocalDate at nine o'clock.
+        // first LocalDate at nine o'clock (#1081).
         const int firstYear = -4711;
         StoredInfinityPart.RegisterStoreValue<LocalTime>(NodaStoreTemporal.Truncate);
         StoredInfinityPart.RegisterStoreValue<LocalDate>(static value => value, static value => value.Year >= firstYear);
@@ -241,6 +241,12 @@ public static class NpgsqlValueRangesNodaTimeDbContextOptionsBuilderExtensions
 
         // Npgsql's InUtc() and ToInstant() are the value itself.
         StoredInfinityPart.RegisterView<Instant, ZonedDateTime>(static value => value.InUtc());
+
+        // A Period in SQL counts days only, and a time on NodaTime's first date is before 4713 BC: in memory, as in 10.7.0 (#1081).
+        foreach (var subtraction in typeof(LocalDate).GetMethods().Where(m => m.Name is "op_Subtraction" or nameof(LocalDate.Minus) && m.ReturnType == typeof(Period)))
+            DatePartInMemory.Register(subtraction, DatePartInMemory.Kind.ZoneOrPeriod);
+        DatePartInMemory.Register(typeof(LocalDate).GetMethod(nameof(LocalDate.At), [typeof(LocalTime)])!, DatePartInMemory.Kind.BeyondTheStore);
+        DatePartInMemory.Register(typeof(LocalDate).GetMethod("op_Addition", [typeof(LocalDate), typeof(LocalTime)])!, DatePartInMemory.Kind.BeyondTheStore);
 
         // What a value converter on an operand's column is asked to read (#1012). A YearMonth keeps the first of a month only.
         ConvertedElement.RegisterSamples(new LocalDate(2026, 1, 1), new LocalDate(2026, 3, 1), new LocalDate(2024, 2, 29));
