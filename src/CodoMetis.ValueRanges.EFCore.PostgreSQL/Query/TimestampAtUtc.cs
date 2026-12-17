@@ -374,12 +374,13 @@ internal static class TimestampAtUtc
         /// <summary>
         /// An array written out, <c>ARRAY[…]</c>, with its elements as those of <paramref name="target"/>. Each element is
         /// asked what it holds: one of both kinds, <c>bound ?? column</c>, holds a <c>timestamptz</c> whatever the array is
-        /// declared as, and a cast of the array would read it in the session's time zone (#1105).
+        /// declared as, and a cast of the array would read it in the session's time zone (#1105). An array declared as the
+        /// other kind is typed as the target's too, where its elements already hold the target's kind.
         /// </summary>
         private SqlExpression Array(SqlExpression target, SqlExpression value)
         {
             return value is PgNewArrayExpression array && ElementOf(target.TypeMapping) is { } wanted && Kind(wanted) is { } zone
-                && (FromLibrary(array) || FromLibrary(target)) && array.Expressions.Any(element => kinds.Of(element) is { } held && held != zone)
+                && (FromLibrary(array) || FromLibrary(target)) && (Kind(ElementOf(array.TypeMapping)) != zone || array.Expressions.Any(element => kinds.Of(element) is { } held && held != zone))
                        ? new PgNewArrayExpression([.. array.Expressions.Select(element => Converted(wanted, element))], array.Type, target.TypeMapping)
                        : value;
         }

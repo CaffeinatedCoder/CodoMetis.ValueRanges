@@ -96,6 +96,7 @@ public sealed class TimestamptzOperandParityTests
         ("set Contains a step of bound ?? value", r => r.Id != 6 && r.Walls.Contains((r.Open.LowerBound() ?? r.Utc).AddMinutes(30))),
         ("range Contains a step of bound ?? value", r => r.Id != 6 && r.Wall.Contains((r.Open.LowerBound() ?? r.Utc).AddMinutes(30))),
         ("element or value == a constant", r => r.Walls.Values.Any(v => (r.Id > 0 ? v : r.Utc) == new DateTime(2026, 3, 8, 2, 30, 0))),
+        ("values of both kinds all in an array column", r => new[] { r.Open.LowerBound() ?? r.Utc }.All(x => r.Utcs.Contains(x))),
         ("timestamptz(3) or bound, a day on == value a day on", r => r.Id != 6 && (r.Id > 0 ? r.Milli : r.Wall.LowerBound()!.Value).AddDays(1) == r.Utc.AddDays(1)),
         ("pieces of Split", r => r.Slot.Split(TimeSpan.FromMinutes(30)).Count(s => s.LowerBound()!.Value <= r.Utc) == 1),
         ("ranges of a set", r => r.Shifts.Any(s => s.Contains(r.Utc))),

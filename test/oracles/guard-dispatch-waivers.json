@@ -458,7 +458,7 @@
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs",
     "member": "TimestampAtUtc.Rewriter.Array",
-    "arm": "value is PgNewArrayExpression array && ElementOf(target.TypeMapping) is { } wanted && Kind(wanted) is { } zone && (FromLibrary(array) || FromLibrary(target)) && array.Expressions.Any(element => kinds.Of(element) is { } held && held != zone) ? … : value",
+    "arm": "value is PgNewArrayExpression array && ElementOf(target.TypeMapping) is { } wanted && Kind(wanted) is { } zone && (FromLibrary(array) || FromLibrary(target)) && (Kind(ElementOf(array.TypeMapping)) != zone || array.Expressions.Any(element => kinds.Of(element) is { } held && held != zone)) ? … : value",
     "verdict": "complete",
     "reason": "Only an array written out, ARRAY[…], can hold a bound: an array column holds what its table stores, and Npgsql refuses an array of both kinds."
   },
