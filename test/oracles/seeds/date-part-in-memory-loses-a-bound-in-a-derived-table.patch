@@ -4,10 +4,10 @@ Fails: Date.ToUniversalTime(), Date.ToLocalTime(), ConvertTimeToUtc(Date) and To
 History: #1081, the second review of PR #1070
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
-index 593b820d..22268bf5 100644
+index b2933dc3..bb4ab2df 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
-@@ -320,7 +320,7 @@ internal static class DatePartInMemory
+@@ -344,7 +344,7 @@ internal static class DatePartInMemory
                      return Row(source);
  
                  if (method.Name is nameof(Queryable.Select) && call.Arguments.Count == 2 && Unquote(call.Arguments[1]) is { Parameters.Count: 1 } selector)

@@ -4,11 +4,11 @@ Fails: Select(e => new { e.Kind, Local = db.Rows.Where(...).Select(x => x.Call.U
 History: third review of PR #1102
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
-index 593b820d..4707128b 100644
+index b2933dc3..5b6a1e52 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
-@@ -202,7 +202,7 @@ internal static class DatePartInMemory
-                                                              or nameof(Queryable.Take) or nameof(Queryable.Skip) } kept && IsOperator(kept.Arguments[0]))
+@@ -222,7 +222,7 @@ internal static class DatePartInMemory
+                    })
                  top = kept.Arguments[0];
              if (top is MethodCallExpression { Method.Name: nameof(Queryable.Select), Arguments.Count: 2 } select && Unquote(select.Arguments[1]) is { Parameters.Count: 1 } selector)
 -                _projected.Add(selector);

@@ -1,0 +1,18 @@
+Seed: a part is marked in an operand of an operator inside the final Select that is no lambda, where EF Core writes SQL
+Oracles: DatePartInMemoryShapeTests
+Fails: At(time) on the second side of a Union or Intersect, and as the item of a Contains, throws InvalidOperationException "could not be translated", where 10.7.0 answered
+History: fourth review of PR #1102
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+index b2933dc3..b8fc689f 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+@@ -245,7 +245,7 @@ internal static class DatePartInMemory
+             if (_inFinal > 0 && IsOperator(node))
+             {
+                 if (!_read.Contains(node)) Chain(node);
+-                return node.Update(null, node.Arguments.Select((argument, i) => i == 0 || Unquote(argument) is not null ? Visit(argument)! : Operand(argument)));
++                return node.Update(null, node.Arguments.Select((argument, i) => i == 0 || Unquote(argument) is not null ? Visit(argument)! : Visit(argument)!));
+             }
+ 
+             var visited = (MethodCallExpression)base.VisitMethodCall(node);
