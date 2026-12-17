@@ -2129,20 +2129,36 @@ The database sees what the column stores. With money kept in cents,
 | `Where(r => r.Prices.Contains(r.Amount))` | matches | no match | throws `InvalidOperationException` |
 | `Where(r => r.Levels.Contains(r.Level))`, an `int` stored times 10 | matches | no match | throws `InvalidOperationException` |
 
-The message names the column; from `ExecuteUpdate` it is the inner exception's. Load the rows and ask the question in memory, or store the column
-without the converter.
+The message names the column; from `ExecuteUpdate` it is the inner exception's. Load the rows and ask the
+question in memory, or store the column without the converter. If `ExecuteUpdate` wrote ranges or sets from
+such a column, compute them again.
 
 These converters still work:
 
 - **EF Core's own** between numbers, text and `Guid`, such as `HasConversion<string>()`.
-- **Yours, when it stores the type the range or set stores and reads back what is stored.** Examples are
-  `v => v.ToUniversalTime()` on a `DateTimeOffset` and `v => v.Value` on an ID type. The plugin reads a few
-  sample values through the converter to find out.
+- **Yours, when PostgreSQL reads the stored value as your converter does.** Examples are
+  `v => v.ToUniversalTime()` on a `DateTimeOffset`, `v => v.Value` on an ID type, and a date as `yyyy-MM-dd`
+  text. A `DateTimeOffset` stored as a UTC `DateTime` works in a `timestamp with time zone` column, and a
+  `DateOnly` stored as a `DateTime` at midnight in a `date` or `timestamp without time zone` column. The
+  plugin writes and reads a few sample values through the converter to find out.
 
-A converter of yours that stores another type is refused even where it keeps the value, such as a
-`DateTimeOffset` stored as a `DateTime`, a `LocalDate` stored as a `DateOnly`, or a date stored as text.
-For a `DateOnly` or a `DateTime` as text, use `HasConversion<string>()`. For NodaTime types, remove the
-converter: `UseNodaTime()` maps them.
+Some queries that could answer rightly throw now:
+
+- **A date as other text, such as `MM/dd/yyyy`, or a `DateTimeOffset` as text without its offset.**
+  PostgreSQL reads it by the session's `DateStyle` or `TimeZone`, so it was right in some sessions only.
+  Write the date as `yyyy-MM-dd`, or use `HasConversion<string>()`.
+- **A `DateOnly` stored as a `DateTime` in a `timestamp with time zone` column, or at another time than
+  midnight.** PostgreSQL reads the first by the session's `TimeZone`, and `Days.Remove(r.Day)` removed
+  nothing for the second. Map the column as `date`.
+- **A converter that trims text, or drops fractions of a second, on read only.** The database compares the
+  text with its spaces, and the time with its fraction. Do the same on write, and update the stored rows.
+- **The length of a text the converter changes, `r.Levels.Contains(r.Code.Length)`.** It was right only
+  where the stored text is as long as the text you read.
+- **A `decimal` stored as a `double` or a `float` by your own converter.** .NET 11 reads the stored value
+  with every digit, `0.1000000000000000055511151231`, where PostgreSQL reads `0.1`. Store it as `decimal`.
+- **Expressions the database computes in the stored type.** They are the larger of two numbers stored as
+  text, division of a `decimal` stored as a whole number, and arithmetic over a `double` stored as a
+  `decimal`. The answer depended on the values. Read the rows and compute in memory.
 
 ### Check `DateTime` columns with a time zone compared with clock times
 

@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Linq.Expressions;
+using System.Numerics;
+using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.EntityFrameworkCore.Query.SqlExpressions;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
@@ -15,18 +17,23 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// <remarks>
 /// <para>
 /// EF Core does not say whether a converter keeps the value, so it is decided in two steps. EF Core's own converters
-/// between numbers, and to and from text, keep it (<see cref="BuiltIn"/>). Any other must store the type the range or
-/// set itself stores, the element type or the primitive a wrapper wraps, and give back each sample value it reads
+/// between numbers, and to and from text, keep it (<see cref="BuiltIn"/>). Any other is asked to write and read sample
+/// values: what it reads back must be what PostgreSQL reads from the stored value as the element's type
 /// (<see cref="Keeps"/>). That accepts <c>v =&gt; v.ToUniversalTime()</c> and a wrapper's <c>v =&gt; v.Value</c>, without
-/// which no wrapper column could be compared with a set of its own type.
+/// which no wrapper column could be compared with a set of its own type, and a <c>DateOnly</c> written as a
+/// <c>DateTime</c>.
 /// </para>
 /// <para>
 /// Every part of an operand that carries the value is asked (<see cref="Carriers"/>).
 /// </para>
 /// <para>
 /// Samples show that a converter changes values, never that it does not: one that changes only a value outside them
-/// passes, and one of a plain element's own type that reads none of them is refused. What a converter of the consumer's own writes as another type is refused without asking, also where the
-/// cast would read it back: PostgreSQL reads text by the session's <c>DateStyle</c> and <c>TimeZone</c>.
+/// passes, also one that stores another value for <see langword="null"/> alone, and one of a plain element's own type
+/// that takes none of them is refused.
+/// </para>
+/// <para>
+/// A converter of the consumer's own may store another type than the range or set does: <see cref="Same"/> accepts the
+/// pairs PostgreSQL reads as memory does whatever the session's <c>DateStyle</c> and <c>TimeZone</c> (#1073), as 10.x does.
 /// </para>
 /// </remarks>
 internal static class ConvertedElement
@@ -34,21 +41,22 @@ internal static class ConvertedElement
     /// <summary>The stored values a converter is asked to read, by their type. A satellite adds its own types.</summary>
     private static readonly ConcurrentDictionary<Type, object[]> Samples = new()
     {
-        [typeof(short)]          = [(short)1, (short)2, (short)10, (short)250, (short)-3],
-        [typeof(int)]            = [1, 2, 10, 250, 100_000, -3],
-        [typeof(long)]           = [1L, 2L, 10L, 250L, 100_000L, -3L],
-        [typeof(decimal)]        = [1m, 2.5m, 10m, 250m, 100_000m, -3m],
+        // Numbers of several lengths, since an id may take one length only.
+        [typeof(short)]          = [(short)1, (short)2, (short)10, (short)250, (short)12_345, (short)-3],
+        [typeof(int)]            = [1, 2, 10, 250, 12_345, 100_000, 1_234_567, 12_345_678, -3],
+        [typeof(long)]           = [1L, 2L, 10L, 250L, 12_345L, 100_000L, 1_234_567L, 12_345_678L, -3L],
+        [typeof(decimal)]        = [1m, 2.5m, 10m, 250m, 100_000m, -3m, 0.1m, 1_234_567m],
         [typeof(double)]         = [1d, 2.5d, 10d, 250d, 100_000d, -3d],
         [typeof(float)]          = [1f, 2.5f, 10f, 250f, 100_000f, -3f],
-        // Four letters and "QUJD" are Base64, so a converter that decodes reads them as something else.
-        [typeof(string)]         = ["a", "Ab", "abcd", "QUJD", "1", "EUR", "en-US", "user@example.com"],
-        [typeof(Guid)]           = [new Guid("0f8fad5b-d9cb-469f-a165-70867728950e"), new Guid("7c9e6679-7425-40de-944b-e07fc1f90ae7")],
+        // Four letters and "QUJD" are Base64, so a converter that decodes reads them as something else; spaces, for one that trims.
+        [typeof(string)]         = ["a", "Ab", "abcd", "QUJD", "1", "EUR", "en-US", "user@example.com", " ab", "ab "],
+        [typeof(Guid)]           = [new Guid("0f8fad5b-d9cb-469f-a165-70867728950e"), new Guid("7c9e6679-7425-40de-944b-e07fc1f90ae7"), new Guid("019b76da-a800-7000-8000-000000000001")],
         [typeof(DateOnly)]       = [new DateOnly(2026, 1, 1), new DateOnly(2026, 3, 1), new DateOnly(2024, 2, 29)],
         // A step of Split; no element is one.
-        [typeof(TimeSpan)]       = [TimeSpan.FromHours(1), TimeSpan.FromSeconds(90)],
-        [typeof(TimeOnly)]       = [new TimeOnly(1, 2, 3), new TimeOnly(13, 30)],
-        [typeof(DateTime)]       = [new DateTime(2026, 1, 1, 1, 2, 3), new DateTime(2026, 7, 1, 13, 30, 0)],
-        [typeof(DateTimeOffset)] = [new DateTimeOffset(2026, 1, 1, 1, 2, 3, TimeSpan.Zero), new DateTimeOffset(2026, 7, 1, 13, 30, 0, TimeSpan.Zero)]
+        [typeof(TimeSpan)]       = [TimeSpan.FromHours(1), TimeSpan.FromSeconds(90), TimeSpan.FromMilliseconds(1250)],
+        [typeof(TimeOnly)]       = [new TimeOnly(1, 2, 3), new TimeOnly(13, 30), new TimeOnly(13, 30, 5, 250)],
+        [typeof(DateTime)]       = [new DateTime(2026, 1, 1, 1, 2, 3), new DateTime(2026, 7, 1, 13, 30, 0), new DateTime(2026, 7, 1, 13, 30, 5, 250)],
+        [typeof(DateTimeOffset)] = [new DateTimeOffset(2026, 1, 1, 1, 2, 3, TimeSpan.Zero), new DateTimeOffset(2026, 7, 1, 13, 30, 0, TimeSpan.Zero), new DateTimeOffset(2026, 7, 1, 13, 30, 5, 250, TimeSpan.Zero)]
     };
 
     private static readonly HashSet<Type> ValueKeeping =
@@ -63,6 +71,16 @@ internal static class ConvertedElement
         typeof(DateTimeToStringConverter),
         typeof(DateTimeOffsetToStringConverter)
     ];
+
+    /// <summary>What a value of a type .NET does not have is in one it has, to compare the two. A satellite adds its own types.</summary>
+    private static readonly ConcurrentDictionary<Type, Func<object, object>> Plain = new()
+    {
+        [typeof(char)]       = value => char.ToString((char)value),
+        [typeof(BigInteger)] = value => (decimal)(BigInteger)value
+    };
+
+    /// <summary>Adds how a type this package does not reference is read as one of .NET's. Called before any query is translated.</summary>
+    public static void RegisterPlain<T>(Func<T, object> read) where T : notnull => Plain[typeof(T)] = value => read((T)value);
 
     /// <summary>Adds sample values of types this package does not reference. Called before any query is translated.</summary>
     public static void RegisterSamples<T>(params T[] values) where T : notnull
@@ -81,21 +99,51 @@ internal static class ConvertedElement
     }
 
     /// <summary>
+    /// A number SQL takes as an argument, a step or a year, as its own type: <c>generate_series</c> and <c>make_date</c>
+    /// take none that a converter keeps as text or as a wider number.
+    /// </summary>
+    public static SqlExpression Argument(SqlExpression number, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
+    {
+        var checkedNumber = sql.ApplyDefaultTypeMapping(Require(number, null));
+        return checkedNumber.TypeMapping is { Converter: not null } held && typeMappingSource.FindMapping(Underlying(number.Type)) is { } plain && held.StoreType != plain.StoreType
+                   ? sql.Convert(checkedNumber, number.Type, plain)
+                   : checkedNumber;
+    }
+
+    /// <summary>
     /// Checks every part of an operand that carries its value: EF Core gives a sum, a <c>CASE</c> or a function the mapping
     /// of its first operand and a cast one without a converter, so <c>r.Zero + r.Scaled</c> shows nothing from the outside.
     /// </summary>
     private sealed class Carriers(SqlExpression operand, RelationalTypeMapping? element) : ExpressionVisitor
     {
+        private Place _place = new(null, Ordered: false);
+
         public override Expression? Visit(Expression? node)
         {
             // A test picks a value and is not one; EF Core compares its converted column by what it stores.
             if (node is SqlExpression sql)
             {
                 if (Underlying(sql.Type) == typeof(bool)) return node;
-                Check(sql, Underlying(sql.Type) == Underlying(operand.Type) ? element : null);
+                Check(sql, Underlying(sql.Type) == Underlying(operand.Type) ? element : null, _place, operand);
             }
 
-            return node switch
+            var outer = _place;
+            if (node is SqlExpression reader)
+                _place = HandsOn(reader)
+                             ? _place with { Ordered = _place.Ordered || reader is SqlFunctionExpression { Name: "max" or "min" or "GREATEST" or "LEAST" } }
+                             : new Place(reader, Ordered: false);
+            var visited = Parts(node);
+            _place = outer;
+            return visited;
+        }
+
+        private static bool HandsOn(SqlExpression node)
+            => node is CaseExpression or ScalarSubqueryExpression or SqlFunctionExpression { Name: "COALESCE" or "max" or "min" or "GREATEST" or "LEAST" }
+            || node is SqlUnaryExpression { OperatorType: ExpressionType.Convert } cast
+               && (cast.Type == typeof(object) || Underlying(cast.Type) == Underlying(cast.Operand.Type));
+
+        private Expression? Parts(Expression? node)
+            => node switch
             {
                 // How many rows there are does not depend on what a column holds, nor does a position in an array that EF
                 // Core converts with it, nor what an aggregate orders by.
@@ -106,7 +154,6 @@ internal static class ConvertedElement
                 ScalarSubqueryExpression { Subquery: var select } => Projected(select, node),
                 _                                                  => base.Visit(node)
             };
-        }
 
         private Expression Projected(SelectExpression select, Expression node)
         {
@@ -115,22 +162,91 @@ internal static class ConvertedElement
         }
     }
 
-    private static void Check(SqlExpression operand, RelationalTypeMapping? element)
+    /// <summary>
+    /// Where a part of an operand stands: the SQL that computes with it, past what hands a value on as it is, null for the
+    /// operand itself; and whether the part is ordered on the way, by <c>max</c> or <c>GREATEST</c>.
+    /// </summary>
+    private readonly record struct Place(SqlExpression? Reader, bool Ordered)
+    {
+        public Type? ReadAs => Reader is null ? null : Underlying(Reader.Type);
+    }
+
+    private static void Check(SqlExpression operand, RelationalTypeMapping? element, Place place, SqlExpression whole)
     {
         if (operand.TypeMapping is not { Converter: { } converter } mapping || IsOwn(mapping) || BuiltIn(converter)) return;
 
         // Behind a cast or a function a part has a type of its own: a wrapper's, or a range's whose bound is read, says
         // nothing here that the samples could be compared with.
         var model = Underlying(converter.ModelClrType);
-        if (element is null && !(model.IsEnum && IsNumber(Underlying(converter.ProviderClrType))) && !Samples.ContainsKey(model)) return;
-        if (Keeps(converter, element)) return;
+        var stored = Underlying(converter.ProviderClrType);
+        if (ComputesAlike(operand, converter, model, stored, place))
+        {
+            if (element is null && !(model.IsEnum && IsNumber(stored)) && !Samples.ContainsKey(model)) return;
+            if (Keeps(mapping, converter, element, instant: place.ReadAs == typeof(DateTimeOffset) && model == typeof(DateTime) && IsZoned(mapping.StoreType))) return;
+        }
 
         throw new InvalidOperationException(
-            $"{Name(operand, converter)} is stored through a value converter from {converter.ModelClrType.Name} to {converter.ProviderClrType.Name} that "
+            $"{Name(operand is SqlConstantExpression or SqlParameterExpression ? whole : operand, converter)} is stored through a value converter from {converter.ModelClrType.Name} to {converter.ProviderClrType.Name} that "
           + "changes the value, or that cannot be shown to keep it. The database would compare what the column stores, where memory compares "
           + "what the converter reads, and answer differently without an error. Read the rows and ask the question in memory, or store the "
           + "column without that converter (#1012).");
     }
+
+    /// <summary>
+    /// Whether the SQL around a part computes with what the column stores as memory does with what the converter reads. A
+    /// converter that keeps the value may still store a type PostgreSQL orders, divides, casts or prints in another way.
+    /// </summary>
+    private static bool ComputesAlike(SqlExpression part, ValueConverter converter, Type model, Type stored, Place place)
+    {
+        // EF Core writes a constant or a parameter beside a converted part through the part's converter: r.Whole + 1.5m adds
+        // 1. One that reads each value as it is stored, as a text lower-cased on write, changes what it is compared with too.
+        if (part is SqlConstantExpression or SqlParameterExpression && (model != stored || Samples.TryGetValue(stored, out var held) && !held.All(value => ReadsAsStored(converter, value))))
+            return part is SqlConstantExpression { Value: var constant }
+                       ? constant is null || Returns(converter, constant)
+                       : !Samples.TryGetValue(model, out var values) || values.All(value => Returns(converter, value));
+
+        if (place.ReadAs == typeof(string) && stored == typeof(string) && model != typeof(string) && !IsItsText(converter, model)) return false;
+        if (model == stored) return true;
+
+        // As text 9 is above 10; a date or a time that text keeps is ISO, which sorts as it does.
+        if (place.Ordered && stored == typeof(string)
+         && Samples.TryGetValue(model, out var ordered) && AsPlain(ordered[0]) is not (DateOnly or TimeOnly or DateTime)) return false;
+
+        if (place.Reader is SqlBinaryExpression { OperatorType: ExpressionType.Add or ExpressionType.Subtract or ExpressionType.Multiply or ExpressionType.Divide or ExpressionType.Modulo } arithmetic
+         && IsNumber(model) && IsNumber(stored))
+        {
+            // A whole number is divided without its fraction, and a double held in another type is rounded elsewhere. A
+            // float is computed as one whatever holds it (FloatArithmetic).
+            if (arithmetic.OperatorType == ExpressionType.Divide && IsWhole(model) != IsWhole(stored)) return false;
+            if (model == typeof(double) && !IsWhole(stored)) return false;
+        }
+
+        // Each reaches the type it is read as by another way than a column of its own type does.
+        if (place.ReadAs == typeof(decimal) && (model == typeof(double) || model == typeof(float))) return false;
+        if (place.ReadAs == typeof(DateTimeOffset) && model == typeof(DateTime) && stored != typeof(DateTimeOffset)) return false;
+
+        // What is read of it, as its hour, is UTC's in SQL and its offset's in memory.
+        return place.ReadAs is null || place.ReadAs == typeof(DateTimeOffset) && place.Reader is not AtTimeZoneExpression || model != typeof(DateTimeOffset)
+            || Samples[model].All(sample => Read(converter, sample) is not DateTimeOffset { Offset: var offset } || offset == TimeSpan.Zero);
+    }
+
+    private static bool IsWhole(Type type) => Type.GetTypeCode(type) is >= TypeCode.SByte and <= TypeCode.UInt64;
+
+    /// <summary>What <paramref name="converter"/> reads of <paramref name="value"/> once it has written it; null where it does not take it.</summary>
+    private static object? Read(ValueConverter converter, object value)
+    {
+        try { return converter.ConvertFromProvider(converter.ConvertToProvider(value)); }
+        catch (Exception) { return null; }
+    }
+
+    private static bool ReadsAsStored(ValueConverter converter, object value)
+    {
+        try { return converter.ConvertFromProvider(value) is not { } read || read.Equals(value); }
+        catch (Exception) { return true; }
+    }
+
+    /// <summary>Whether <paramref name="value"/> is the same once the converter has written and read it; one it does not take says nothing.</summary>
+    private static bool Returns(ValueConverter converter, object value) => Read(converter, value) is not { } read || read.Equals(value);
 
     /// <summary>Whether the library itself made <paramref name="mapping"/>: its converter writes what a range or set stores.</summary>
     internal static bool IsOwn(RelationalTypeMapping mapping)
@@ -154,10 +270,14 @@ internal static class ConvertedElement
     }
 
     /// <summary>
-    /// Whether <paramref name="converter"/> stores the type an element is stored as and reads each sample as itself, seen
+    /// Whether each sample that <paramref name="converter"/> writes is read by PostgreSQL as the converter reads it, seen
     /// through the library's own converter where the element is not its own primitive (a wrapper, a <c>YearMonth</c>).
     /// </summary>
-    private static bool Keeps(ValueConverter converter, RelationalTypeMapping? element)
+    /// <remarks>
+    /// A <c>DateTime</c> held as <c>timestamptz</c> that the query reads as a <c>DateTimeOffset</c> (<paramref name="instant"/>)
+    /// is compared as the moment it is: <c>v =&gt; v.ToLocalTime()</c> gives another clock time of the same one.
+    /// </remarks>
+    private static bool Keeps(RelationalTypeMapping mapping, ValueConverter converter, RelationalTypeMapping? element, bool instant)
     {
         var own    = element?.Converter;
         var stored = Underlying(converter.ProviderClrType);
@@ -167,37 +287,157 @@ internal static class ConvertedElement
         // number: both are compared as numbers, over samples that fit the smallest type. An enum's are its own values,
         // since a converter may take no other.
         if (own is null && IsNumber(stored) && model.IsEnum)
-            return Enum.GetValuesAsUnderlyingType(model).Cast<object>().Take(16).All(number => ReadsNumber(converter, stored, number));
+            return Enum.GetValuesAsUnderlyingType(model).Cast<object>().Take(16).All(number => ReadsWritten(converter, Enum.ToObject(model, number)));
         if (IsNumber(stored) && IsNumber(model) && FiniteFloatSql.IsComposed(converter))
             return SmallNumbers.All(number => ReadsNumber(converter, stored, number));
 
-        if (stored != Underlying(own?.ProviderClrType ?? element?.ClrType ?? converter.ModelClrType)) return false;
+        // The type PostgreSQL compares as, and the samples of it.
+        var compared = Underlying(own?.ProviderClrType ?? element?.ClrType ?? converter.ModelClrType);
+        if (!Samples.TryGetValue(compared, out var samples)) return stored == compared;
 
-        if (!Samples.TryGetValue(stored, out var samples)) return true;
-
-        var read = false;
+        // Written first: what a column holds went through the converter, so one that lower-cases both ways keeps the value.
+        bool wrote = false, read = false, unchanged = true;
         foreach (var sample in samples)
         {
-            object? back;
+            object? value, written;
             try
             {
-                // A value the library itself does not keep, such as a day that is not the first of its month, says nothing.
-                if (own is not null && !sample.Equals(own.ConvertToProvider(own.ConvertFromProvider(sample)))) continue;
-                var loaded = converter.ConvertFromProvider(sample);
-                back = own is null ? loaded : own.ConvertToProvider(loaded);
+                var loaded = own is null ? sample : own.ConvertFromProvider(sample);
+                value   = own is null ? sample : own.ConvertToProvider(loaded);
+                written = converter.ConvertToProvider(loaded);
             }
             catch (Exception)
             {
                 continue; // The converter, or the type it makes, does not take this value.
             }
 
-            if (!sample.Equals(back)) return false;
+            if (value is null || written is null) continue;
+            wrote = true;
+            if (Reads(written) is not { } same) unchanged = unchanged && Same(written, value, mapping.StoreType);
+            else if (same) read = true;
+            else return false;
+        }
+
+        // One that reads nothing it writes checks what it reads, such as a code of three letters: kept if written as it is.
+        if (wrote) return read || unchanged;
+
+        // It writes none of them, as a Guid held in a string, so it is asked to read values of the type it stores.
+        if (!Samples.TryGetValue(stored, out samples)) return false;
+        foreach (var sample in samples)
+        {
+            if (Reads(sample) is not { } same) continue;
+            if (!same) return false;
             read = true;
         }
 
         // A wrapper may reject every sample. A plain element has nothing to reject: a converter that reads none decodes.
-        return read || model != stored;
+        return read || stored == compared && model != stored;
+
+        // Whether PostgreSQL reads the stored value as the converter does; null where the converter does not take it.
+        bool? Reads(object value)
+        {
+            object? back;
+            if (instant && value is DateTime clock) value = DateTime.SpecifyKind(clock, DateTimeKind.Utc); // As Npgsql reads it.
+            try
+            {
+                back = converter.ConvertFromProvider(value);
+                if (own is not null) back = own.ConvertToProvider(back);
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+
+            if (instant && value is DateTime utc && back is DateTime read) return new DateTimeOffset(utc) == new DateTimeOffset(read);
+            return back is not null && Same(value, back, mapping.StoreType);
+        }
     }
+
+    /// <summary>
+    /// Whether PostgreSQL reads <paramref name="stored"/>, from a column of <paramref name="storeType"/>, as
+    /// <paramref name="element"/>, in every session. A pair of types it reads by the session's <c>DateStyle</c> or
+    /// <c>TimeZone</c>, or not at all, is never the same.
+    /// </summary>
+    private static bool Same(object stored, object element, string storeType)
+    {
+        stored  = AsPlain(stored);
+        element = AsPlain(element);
+        var zoned = IsZoned(storeType);
+
+        return (stored, element) switch
+        {
+            // char(n) is padded, and loses the padding where it is compared as text.
+            (string text, string value) when storeType.StartsWith("char", StringComparison.OrdinalIgnoreCase)
+                                          && !storeType.StartsWith("character varying", StringComparison.OrdinalIgnoreCase)
+                => text.TrimEnd(' ') == value,
+            _ when stored.GetType() == element.GetType()
+                => stored.Equals(element),
+            // PostgreSQL keeps 15 digits of a double and 6 of a float; .NET 11 writes out every digit, 0.1000000000000000055…
+            (double number, decimal value) => Digits(number.ToString("G15", CultureInfo.InvariantCulture)) == value,
+            (float number, decimal value)  => Digits(number.ToString("G6", CultureInfo.InvariantCulture)) == value,
+            _ when IsNumber(stored.GetType()) && IsNumber(element.GetType())
+                => Convert.ToDecimal(stored, CultureInfo.InvariantCulture) == Convert.ToDecimal(element, CultureInfo.InvariantCulture),
+            (string text, _) when IsNumber(element.GetType())
+                => decimal.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var number)
+                && number == Convert.ToDecimal(element, CultureInfo.InvariantCulture),
+            // PostgreSQL prints a whole number and a numeric as .NET does, and a float not always.
+            (not (double or float), string text) when IsNumber(stored.GetType())
+                => Convert.ToString(stored, CultureInfo.InvariantCulture) == text,
+            (string text, Guid id)              => Guid.TryParse(text, out var parsed) && parsed == id,
+            (Guid id, string text)              => id.ToString("D", CultureInfo.InvariantCulture) == text,
+            (string text, DateOnly day)         => Exact(text, DateFormats) is { } read && read.DateTime == day.ToDateTime(default),
+            (string text, TimeOnly time)        => TimeOnly.TryParseExact(text, TimeFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var read) && read == time,
+            (string text, DateTime moment)      => Exact(text, [.. DateFormats, .. MomentFormats]) is { } read && read.DateTime == moment,
+            (string text, DateTimeOffset moment) => Exact(text, ZonedFormats) == moment,
+            // A set compares the two as timestamps in places, so the day is the same at midnight only.
+            (DateTime moment, DateOnly day)     => !zoned && (storeType.Equals("date", StringComparison.OrdinalIgnoreCase) ? moment.Date : moment) == day.ToDateTime(default),
+            (DateTime moment, TimeOnly time)    => !zoned && TimeOnly.FromDateTime(moment) == time,
+            (DateOnly day, DateTime moment)     => day.ToDateTime(default) == moment,
+            (TimeSpan span, TimeOnly time)      => span == time.ToTimeSpan(),
+            (DateTime moment, DateTimeOffset at) => zoned && new DateTimeOffset(moment.Ticks, TimeSpan.Zero) == at,
+            _                                   => false
+        };
+    }
+
+    private static decimal Digits(string number) => decimal.Parse(number, NumberStyles.Float, CultureInfo.InvariantCulture);
+
+    private static bool IsZoned(string storeType)
+        => storeType.StartsWith("timestamptz", StringComparison.OrdinalIgnoreCase)
+        || storeType.StartsWith("timestamp", StringComparison.OrdinalIgnoreCase) && storeType.Contains("with time zone", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Whether the text <paramref name="converter"/> stores is the one <c>ToString()</c> gives in memory: SQL takes a value held as
+    /// text for its <c>ToString()</c>, so a <c>Guid</c> without hyphens or a padded number is found as other text.
+    /// </summary>
+    private static bool IsItsText(ValueConverter converter, Type model)
+    {
+        var samples = model.IsEnum ? Enum.GetValuesAsUnderlyingType(model).Cast<object>().Take(16).Select(number => Enum.ToObject(model, number))
+                                   : Samples.GetValueOrDefault(model, []);
+        foreach (var sample in samples)
+        {
+            try
+            {
+                if (converter.ConvertToProvider(sample) is string text && Convert.ToString(converter.ConvertFromProvider(text), CultureInfo.InvariantCulture) != text) return false;
+            }
+            catch (Exception)
+            {
+                // The converter does not take this value.
+            }
+        }
+
+        return true;
+    }
+
+    private static object AsPlain(object value) => Plain.TryGetValue(value.GetType(), out var read) ? read(value) : value;
+
+    // ISO 8601, which PostgreSQL reads alike under every DateStyle; a moment of timestamptz needs its offset.
+    private static readonly string[] DateFormats   = ["yyyy-MM-dd", "yyyyMMdd"];
+    private static readonly string[] TimeFormats   = ["HH:mm", "HH:mm:ss", "HH:mm:ss.FFFFFFF"];
+    private static readonly string[] MomentFormats = ["yyyy-MM-dd HH:mm", "yyyy-MM-dd HH:mm:ss.FFFFFFF", "yyyy-MM-ddTHH:mm", "yyyy-MM-ddTHH:mm:ss.FFFFFFF"];
+    private static readonly string[] ZonedFormats  = [.. MomentFormats.SelectMany(format => new[] { format + "zzz", format + "zz", format + "'Z'" })];
+
+    private static DateTimeOffset? Exact(string text, string[] formats)
+        => DateTimeOffset.TryParseExact(text, formats, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var read) ? read : null;
 
     private static readonly int[] SmallNumbers = [1, 2, 10, 100];
 
@@ -207,6 +447,25 @@ internal static class ConvertedElement
         {
             var loaded = converter.ConvertFromProvider(Convert.ChangeType(number, stored, CultureInfo.InvariantCulture));
             return loaded is not null && Convert.ToDecimal(loaded, CultureInfo.InvariantCulture) == Convert.ToDecimal(number, CultureInfo.InvariantCulture);
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Whether an enum's value, where the converter takes it, is stored as the number it is read back as.</summary>
+    private static bool ReadsWritten(ValueConverter converter, object value)
+    {
+        object? written;
+        try { written = converter.ConvertToProvider(value); }
+        catch (Exception) { return true; }
+
+        if (written is null) return true;
+        try
+        {
+            return converter.ConvertFromProvider(written) is { } loaded
+                && Convert.ToDecimal(loaded, CultureInfo.InvariantCulture) == Convert.ToDecimal(written, CultureInfo.InvariantCulture);
         }
         catch (Exception)
         {

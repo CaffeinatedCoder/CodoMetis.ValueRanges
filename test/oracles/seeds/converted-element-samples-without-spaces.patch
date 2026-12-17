@@ -1,0 +1,16 @@
+Seed: no sample has spaces around it, so a converter that trims on read only is kept and the stored spaces are compared
+Oracles: ConvertedElementParityTests
+Fails: AConvertedElement_AnswersAsMemoryDoes_OrIsRefused: trimmed on read only: answered 0, where it must be refused
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+@@ -49,7 +49,7 @@
+         [typeof(double)]         = [1d, 2.5d, 10d, 250d, 100_000d, -3d],
+         [typeof(float)]          = [1f, 2.5f, 10f, 250f, 100_000f, -3f],
+         // Four letters and "QUJD" are Base64, so a converter that decodes reads them as something else; spaces, for one that trims.
+-        [typeof(string)]         = ["a", "Ab", "abcd", "QUJD", "1", "EUR", "en-US", "user@example.com", " ab", "ab "],
++        [typeof(string)]         = ["a", "Ab", "abcd", "QUJD", "1", "EUR", "en-US", "user@example.com"],
+         [typeof(Guid)]           = [new Guid("0f8fad5b-d9cb-469f-a165-70867728950e"), new Guid("7c9e6679-7425-40de-944b-e07fc1f90ae7"), new Guid("019b76da-a800-7000-8000-000000000001")],
+         [typeof(DateOnly)]       = [new DateOnly(2026, 1, 1), new DateOnly(2026, 3, 1), new DateOnly(2024, 2, 29)],
+         // A step of Split; no element is one.

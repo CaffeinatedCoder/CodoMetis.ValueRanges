@@ -408,10 +408,38 @@
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs",
-    "member": "ConvertedElement.Carriers.Visit",
+    "member": "ConvertedElement.Carriers.Parts",
     "arm": "_ => base.Visit(node)",
     "verdict": "descends",
     "reason": "Every part not named is checked by its mapping first and then visited, so a node nobody named refuses a changed value rather than passing it (#1012)."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs",
+    "member": "ConvertedElement.Check",
+    "arm": "operand is SqlConstantExpression or SqlParameterExpression ? … : operand",
+    "verdict": "complete",
+    "reason": "Only picks the expression whose column the refusal's message names; the refusal is already decided."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs",
+    "member": "ConvertedElement.Same",
+    "arm": "_ when stored.GetType() == element.GetType() => stored.Equals(element)",
+    "verdict": "complete",
+    "reason": "Compares two values of one type and answers false for a difference, which refuses the query (#1073)."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs",
+    "member": "ConvertedElement.Same",
+    "arm": "_ when IsNumber(stored.GetType()) && IsNumber(element.GetType()) => Convert.ToDecimal(stored, CultureInfo.InvariantCulture) == Convert.ToDecimal(element, CultureInfo.InvariantCulture)",
+    "verdict": "complete",
+    "reason": "Compares two numbers and answers false for a difference, which refuses the query; a double or a float read as a decimal has its own arms above (#1073)."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs",
+    "member": "ConvertedElement.Same",
+    "arm": "_ => false",
+    "verdict": "fails-closed",
+    "reason": "A pair of types nobody named is never the same, so the converter is refused (#1073)."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs",

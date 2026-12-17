@@ -726,7 +726,7 @@ internal sealed class ValueRangesMethodCallTranslator(
         var name = $"{definition.RangeClrType.Name}.{method.Name}";
 
         var operands = method.GetParameters()
-                             .Select((parameter, index) => parameter.ParameterType == typeof(int) ? sqlExpressionFactory.ApplyTypeMapping(ConvertedElement.Require(Unwrap(arguments[index]), IntMapping), IntMapping)
+                             .Select((parameter, index) => parameter.ParameterType == typeof(int) ? sqlExpressionFactory.ApplyTypeMapping(ConvertedElement.Argument(Unwrap(arguments[index]), sqlExpressionFactory, typeMappingSource), IntMapping)
                                                          : parameter.ParameterType == date        ? ApplyElementMapping(arguments[index], definition)
                                                                                                   : throw MissingArm.For(method, parameter.ParameterType))
                              .ToArray();

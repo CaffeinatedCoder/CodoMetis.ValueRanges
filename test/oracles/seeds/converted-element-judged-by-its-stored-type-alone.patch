@@ -1,16 +1,17 @@
-Seed: a converter on an operand is judged by the type it stores alone, so an int stored times 10 is compared as stored and Levels.Contains(r.Level) answers wrongly without an error
+Seed: what a converter reads back is not compared with what is stored, so an int stored times 10 is compared as stored and Levels.Contains(r.Scaled) answers wrongly without an error
 Oracles: ConvertedElementParityTests
 Fails: AConvertedElement_AnswersAsMemoryDoes_OrIsRefused: int stored times 10, range: answered 0, where it must be refused
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
-index 616752b6..b49cdfc8 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
-@@ -137,7 +137,6 @@ internal static class ConvertedElement
-                 continue; // The converter, or the type it makes, does not take this value.
-             }
- 
--            if (!sample.Equals(back)) return false;
-             read = true;
+@@ -314,8 +314,7 @@
+             if (value is null || written is null) continue;
+             wrote = true;
+             if (Reads(written) is not { } same) unchanged = unchanged && Same(written, value, mapping.StoreType);
+-            else if (same) read = true;
+-            else return false;
++            else read = true;
          }
  
+         // One that reads nothing it writes checks what it reads, such as a code of three letters: kept if written as it is.

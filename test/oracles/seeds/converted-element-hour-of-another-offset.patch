@@ -1,0 +1,16 @@
+Seed: a DateTimeOffset read with another offset than zero is asked for its hour, which SQL gives in UTC
+Oracles: ConvertedElementParityTests
+Fails: AConvertedElement_AnswersAsMemoryDoes_OrIsRefused: DateTimeOffset read with another offset, its hour: answered 0, where it must be refused
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+@@ -226,7 +226,7 @@
+         if (place.ReadAs == typeof(DateTimeOffset) && model == typeof(DateTime) && stored != typeof(DateTimeOffset)) return false;
+ 
+         // What is read of it, as its hour, is UTC's in SQL and its offset's in memory.
+-        return place.ReadAs is null || place.ReadAs == typeof(DateTimeOffset) && place.Reader is not AtTimeZoneExpression || model != typeof(DateTimeOffset)
++        return place.ReadAs is null || place.ReadAs == typeof(DateTimeOffset) || model != typeof(DateTimeOffset)
+             || Samples[model].All(sample => Read(converter, sample) is not DateTimeOffset { Offset: var offset } || offset == TimeSpan.Zero);
+     }
+ 
