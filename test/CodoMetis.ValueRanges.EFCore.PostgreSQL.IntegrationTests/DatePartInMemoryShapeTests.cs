@@ -235,6 +235,12 @@ public sealed class DatePartInMemoryShapeTests
         var rows = db.Rows.AsNoTracking().Where(r => r.Kind == 0 || r.Kind == 1).OrderBy(r => r.Kind).ToList();
         var source = db.Rows.Where(r => r.Kind == 0 || r.Kind == 1);
 
+        // The last Select itself computes both in memory.
+        CollectionAssert.AreEquivalent(rows.Select(r => r.Call.UpperBound()!.Value.ToString()).ToList(), source.Select(r => r.Call.UpperBound()!.Value.ToString()).ToList(), "ToString() in the last Select");
+        CollectionAssert.AreEquivalent(
+            rows.Select(r => r.Call.UpperBound()!.Value.Date.ToUniversalTime()).ToList(), source.Select(r => r.Call.UpperBound()!.Value.Date.ToUniversalTime()).ToList(),
+            "Date.ToUniversalTime() in the last Select");
+
         CollectionAssert.AreEquivalent(
             rows.Select(r => r.Call.UpperBound()!.Value.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)).ToList(),
             source.GroupBy(r => r.Kind, (kind, group) => group.Select(r => r.Call.UpperBound()!.Value.ToString()).FirstOrDefault()).ToList(),

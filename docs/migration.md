@@ -2739,7 +2739,8 @@ Build the index on the expression `ToQueryString()` prints now; PostgreSQL uses 
 Check EF Core queries that call `ToString()`, `ToUniversalTime()`, `ToLocalTime()` or
 `TimeZoneInfo.ConvertTime…` on a bound of a `DateTimeRange` or a `DateTimeOffsetRange`, or on a step
 of one such as `UpperBound()!.Value.Date`, inside a projection that is not the query's last `Select`
-itself. `TimeOfDay` at the last value, and `At(time)` at NodaTime's first date, belong here too.
+itself. `TimeOfDay` of a bound at `DateTime.MaxValue` belongs here too, and so does one case in the
+last `Select`: a bound in a string concatenation.
 
 ```csharp
 // The last Select itself: computed in memory, as on 10.x.
@@ -2754,11 +2755,11 @@ with .NET's rules. Now the parts of a bound run as SQL. A plain last `Select` st
 members in memory ([details](efcore.md#what-runs-where)). In the shapes below they run in the
 database, with PostgreSQL's rules:
 
-| Member, on a bound ending 2026-12-31 23:00 | 10.x | Now, in the shapes below |
+| Member | 10.x | Now, in the shapes below |
 |---|---|---|
-| `ToString()` | your culture's text, `12/31/2026 23:00:00` in the invariant culture | PostgreSQL's text, `2026-12-31 23:00:00`, and `infinity` at the last value |
-| `Date.ToUniversalTime()`, process in New York, session in UTC | 2026-12-31 05:00 UTC, by the process's time zone | 2026-12-31 00:00 UTC, by the session's time zone |
-| `TimeOfDay` of `Clamp(DateTime.MaxValue)` | `23:59:59.9999999` | `23:59:59.999999` |
+| `ToString()` of a bound ending 2026-12-31 23:00 | your culture's text, `12/31/2026 23:00:00` in the invariant culture | PostgreSQL's text, `2026-12-31 23:00:00`, and `infinity` for a bound at the last value |
+| `Date.ToUniversalTime()` of the same bound, process in New York, session in UTC | 2026-12-31 05:00 UTC, by the process's time zone | 2026-12-31 00:00 UTC, by the session's time zone |
+| `TimeOfDay` of a bound at `DateTime.MaxValue` | `23:59:59.9999999` | `23:59:59.999999` |
 
 The shapes:
 
@@ -2767,8 +2768,12 @@ The shapes:
 - **In the result selector of `GroupBy`.** `GroupBy(c => c.Room, (room, calls) => …part…)`.
 - **In the collection selector of `SelectMany`.** `SelectMany(r => r.Calls.Select(c => new { V = part }))`.
 - **Before an operator that follows `ToHashSet()`.** `r.Calls.Select(c => part).ToHashSet().Max()`.
-- **In a string concatenation.** `"d=" + c.Slot.UpperBound()!.Value.Date` gives PostgreSQL's text; call
-  `ToString()` on the value in a last `Select` to get .NET's.
+
+One case is in the last `Select` itself:
+
+- **In a string concatenation.** `"d=" + c.Slot.UpperBound()!.Value.Date` gives PostgreSQL's text,
+  `d=2026-12-31 00:00:00`, where 10.x gave .NET's. Call `ToString()` on the value in the last `Select`
+  to get .NET's.
 
 To keep 10.x's answer, read the bound itself in the query and call the member on the loaded value:
 
@@ -2779,7 +2784,8 @@ var text = ends.Select(end => end?.ToString());
 
 - **The `Kind` of a `DateTime` can differ where the value is the same.**
   `c.Day.UpperBound()!.Value.ToDateTime(time, DateTimeKind.Utc)` of a `DateRange` bound reads
-  `Unspecified` in a last `Select`, where 10.x read `Utc`. A last `Select` of
+  `Unspecified` in a last `Select`, where 10.x read `Utc`, and with `DateTimeKind.Local` it reads
+  `Unspecified` where 10.x read `Local`. A last `Select` of
   `cond ? c.Slot.LowerBound()!.Value.Date : c.CreatedAt` or of
   `c.Slot.LowerBound()!.Value.AddMilliseconds(1)` combined with `?? c.CreatedAt`, beside a
   `timestamp with time zone` column, reads `Utc` for every row, where 10.x read `Unspecified` for the
@@ -2789,5 +2795,5 @@ var text = ends.Select(end => end?.ToString());
   ([dotnet/efcore#40032](https://github.com/dotnet/efcore/issues/40032)): the inner `Select` of a
   constant, or of a column of the outer query's row, comes back for every row.
 - **A join on `LocalDate - LocalDate` can match more rows.** Npgsql 11 writes the subtraction as
-  `age()`, and PostgreSQL counts `11 mons 30 days` and `1 year` as equal in a join. A plain column
-  answers the same.
+  `age()`, which gives years, months and days where Npgsql 10 gave days. PostgreSQL counts
+  `11 mons 30 days` and `1 year` as equal in a join. A plain column answers the same.
