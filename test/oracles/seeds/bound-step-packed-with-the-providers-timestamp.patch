@@ -3,13 +3,13 @@ Oracles: TimestamptzOperandParityTests
 Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [UTC] bound a day on == value a day on: memory [1,2,3], the query [NotSupportedException Cannot apply binary operation on types 'timestamp with time zone' and 'timestamp without time zone', convert one of the operands first.]
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
-index 0a954059..6155efdd 100644
+index 035a1091..8e71796b 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
-@@ -119,7 +119,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
-                 new StoredInfinityPart.Arms(reading.Arms.Library, constant, Next(reading.Arms.Max), Next(reading.Arms.Min), reading.Arms.Steps + 1,
-                     returnType, Temporal: StoredInfinity.For(returnType) is not null && finite.Type == returnType),
-                 [.. reading.Arguments, .. arguments.Where(a => a is not SqlConstantExpression).Select(a => sqlExpressionFactory.ApplyDefaultTypeMapping(a))]),
+@@ -184,7 +184,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
+                 Plain = reading.Arms.Library ? Mapped(plain)! : sqlExpressionFactory.ApplyTypeMapping(plain, mapping), Finite = Mapped(finite)!, AtMax = Mapped(atMax), AtMin = Mapped(atMin),
+                 Arguments = [.. result.Arguments.Select(a => sqlExpressionFactory.ApplyDefaultTypeMapping(a))]
+             },
 -            Kept(reading, returnType, mapping));
 +            mapping);
      }
