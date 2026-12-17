@@ -4,7 +4,7 @@ Fails: TimeZoneInfo.ConvertTimeToUtc(UpperBound()!.Value).AddDays(1) of a DateTi
 History: #1081, found by the corrections of PR #1070 and by TemporalMemberParityTests on main
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/StoredInfinity.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/StoredInfinity.cs
-index 94da0579..94cfdb72 100644
+index efc753a7..95689f5b 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/StoredInfinity.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/StoredInfinity.cs
 @@ -45,8 +45,8 @@ internal static class StoredInfinity
@@ -19,15 +19,15 @@ index 94da0579..94cfdb72 100644
              new Extreme(DateTimeOffset.MinValue, "0001-01-01 00:00:00+00", Exact: true),
              new Extreme(DateTimeOffset.MaxValue, "9999-12-31 23:59:59.999999+00", Exact: false));
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
-index 40c789ea..17d7580f 100644
+index 4551f2e7..d90e7fec 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
-@@ -210,7 +210,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
+@@ -211,7 +211,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
      /// (<c>ToDateTime(time, DateTimeKind.Utc)</c>). The store keeps no kind, so the value is the same (#1081).
      /// </summary>
      private static object InItsStoresKind(object answer, RelationalTypeMapping? mapping)
--        => answer is DateTime time && mapping?.StoreType is { } storeType
-+        => answer is DateTime time && mapping?.StoreType is { } storeType && false
-                ? storeType.StartsWith("timestamp with time zone", StringComparison.Ordinal) || storeType == "timestamptz"
+-        => answer is DateTime time && StoredInfinity.WithoutPrecision(mapping?.StoreType) is { } storeType
++        => answer is DateTime time && StoredInfinity.WithoutPrecision(mapping?.StoreType) is { } storeType && false
+                ? storeType is "timestamp with time zone" or "timestamptz"
                       ? time.Kind == DateTimeKind.Utc ? time : DateTime.SpecifyKind(time, DateTimeKind.Utc)
                       : time.Kind == DateTimeKind.Utc ? DateTime.SpecifyKind(time, DateTimeKind.Unspecified) : time
