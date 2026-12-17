@@ -201,6 +201,18 @@ internal static class TemporalOrigin
         }
     }
 
+    /// <summary>Whether <paramref name="node"/> reads a temporal value out of a type of this library: a bound, <c>Clamp</c> or an element.</summary>
+    internal static bool IsPlace(MethodCallExpression node)
+    {
+        var method = node.Method;
+        return method.DeclaringType == typeof(RangeExtensions)
+                   && method.Name is nameof(RangeExtensions.LowerBound) or nameof(RangeExtensions.UpperBound) or nameof(RangeExtensions.Clamp)
+            || node.Object is not null
+                   && method.Name is "LowerBound" or "UpperBound"
+                   && RangeTypeRegistry.TryGetBySetMember(method.DeclaringType, out _)
+            || method.IsGenericMethod && method.GetGenericMethodDefinition() == SetElements.ElementMethod;
+    }
+
     /// <summary>Whether a query reads a temporal value out of a type of this library, and whether it has a set operation.</summary>
     private sealed class PlaceFinder : ExpressionVisitor
     {
@@ -211,12 +223,7 @@ internal static class TemporalOrigin
         protected override Expression VisitMethodCall(MethodCallExpression node)
         {
             var method = node.Method;
-            Place |= method.DeclaringType == typeof(RangeExtensions)
-                       && method.Name is nameof(RangeExtensions.LowerBound) or nameof(RangeExtensions.UpperBound) or nameof(RangeExtensions.Clamp)
-                  || node.Object is not null
-                       && method.Name is "LowerBound" or "UpperBound"
-                       && RangeTypeRegistry.TryGetBySetMember(method.DeclaringType, out _)
-                  || method.IsGenericMethod && method.GetGenericMethodDefinition() == SetElements.ElementMethod;
+            Place |= IsPlace(node);
             SetOperation |= (method.DeclaringType == typeof(Queryable) || method.DeclaringType == typeof(Enumerable))
                          && method.Name is nameof(Queryable.Concat) or nameof(Queryable.Union) or nameof(Queryable.Intersect) or nameof(Queryable.Except);
             return base.VisitMethodCall(node);
@@ -230,10 +237,10 @@ internal static class TemporalOrigin
         {
             if (node is SqlFunctionExpression packed && StoredInfinityPart.Unpack(packed) is { } reading)
             {
-                if (!reading.Arms.Library && !sources.IsLibrary(reading.Value)) return Visit(reading.Plain)!;
+                if (reading.Arms.TooLarge || !reading.Arms.Library && !sources.IsLibrary(reading.Value)) return Visit(reading.Plain)!;
 
                 var written = (SqlFunctionExpression)base.VisitExtension(packed);
-                return part.Answer(StoredInfinityPart.Unpack(written)!);
+                return part.Answer(StoredInfinityPart.Unpack(written)!, StoredInfinityPart.NullableArguments(reading).Select(v => (SqlExpression)Visit(v)!));
             }
 
             return base.VisitExtension(node) is var visited && visited is SqlFunctionExpression { Name: StoredInfinityPart.ProviderPlaceholder, Arguments: [var value] } typed

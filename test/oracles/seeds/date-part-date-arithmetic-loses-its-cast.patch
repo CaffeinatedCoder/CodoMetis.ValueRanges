@@ -4,10 +4,19 @@ Fails: a final Select of UpperBound()!.Value.AddMonths(n) or AddYears(n) of a Da
 History: #940, found by the check of PR #996
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
-index fc4e820f..2112a90b 100644
+index 9d14fbad..1b0eb533 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
-@@ -267,7 +267,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
+@@ -469,7 +469,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
+         if (ExtremesOf(value, type) is not { } extremes || MappingOf(value, type, extremes) is not { } mapping)
+             return value;
+ 
+-        value = Typed(sqlExpressionFactory.ApplyTypeMapping(value, mapping));
++        value = sqlExpressionFactory.ApplyTypeMapping(value, mapping);
+         if (extremes.Min.Text is { } min) value = Of("GREATEST", value, Finite(min, type, mapping), type, mapping);
+         if (extremes.Max.Text is { } max) value = Of("LEAST", value, Finite(max, type, mapping), type, mapping);
+         return value;
+@@ -490,7 +490,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
          if ((value.TypeMapping is { StoreType: var storeType } ? StoredInfinity.For(type, storeType) : StoredInfinity.For(type)) is not { } extremes || MappingOf(value, type, extremes) is not { } mapping)
              return value;
  
@@ -17,15 +26,15 @@ index fc4e820f..2112a90b 100644
          if (extremes.Max.Text is { } max)
              clauses.Add(new CaseWhenClause(
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
-index aecce86b..1a70f3b7 100644
+index c15edd22..94877c48 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
-@@ -106,7 +106,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
-         if (mapping is null) return reading.Arms.Library ? finite : null;
+@@ -165,7 +165,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
+             mapping = new SessionZoneTimestampMapping(provider);
  
          // Npgsql's cast back to date is kept, which EF Core would drop as one between equal types.
 -        SqlExpression? Mapped(SqlExpression? value) => value is null ? null : _part.Typed(sqlExpressionFactory.ApplyTypeMapping(value, mapping));
 +        SqlExpression? Mapped(SqlExpression? value) => value is null ? null : sqlExpressionFactory.ApplyTypeMapping(value, mapping);
  
-         var constants = arguments.Select(a => (a as SqlConstantExpression)?.Value).ToArray();
-         var constant  = reading.Arms.Constant && arguments.All(a => a is SqlConstantExpression);
+         return _part.Pack(
+             result with

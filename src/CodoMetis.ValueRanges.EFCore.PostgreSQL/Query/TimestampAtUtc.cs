@@ -187,6 +187,9 @@ internal static class TimestampAtUtc
         private SqlFunctionExpression Function(SqlFunctionExpression function, IReadOnlyList<SqlExpression> arguments)
             => (function.Name, arguments) switch
             {
+                ("COALESCE" or "GREATEST" or "LEAST", _) when Zoned(function, arguments) is { } zoned
+                                                                        => new SqlFunctionExpression(function.Name, [.. arguments.Select(a => Converted(zoned, a))],
+                                                                               function.IsNullable, function.ArgumentsPropagateNullability!, function.Type, zoned),
                 ("COALESCE" or "GREATEST" or "LEAST", _)                => function.Update(function.Instance, [.. Like(function, arguments)]),
                 ("array_position" or "array_append" or "array_remove", [var array, var item, ..])
                                                                         => function.Update(function.Instance, [array, Element(array, item), .. arguments.Skip(2)]),
@@ -256,6 +259,19 @@ internal static class TimestampAtUtc
 
             return function.Update(function.Instance, [Document(column, @base), arguments[1], written, .. arguments.Skip(3)]);
         }
+
+        /// <summary>
+        /// The <c>timestamptz</c> mapping of an <c>Instant</c> that legacy timestamps declare a <c>timestamp</c>, where a bound in
+        /// <paramref name="function"/> is a <c>timestamptz</c>: <c>MissI ?? r.Moments.UpperBound()</c>. Npgsql's parts of an
+        /// <c>Instant</c>, <c>InUtc().Hour</c>, read the value as a <c>timestamptz</c> (<c>x AT TIME ZONE 'UTC'</c>), as the
+        /// value was in 10.7.0, where PostgreSQL resolved the pair to it. Brought to the <c>timestamp</c> it is declared as, it
+        /// was read in the session's time zone (review of PR #1102). The plain side is converted in UTC, its legacy meaning.
+        /// </summary>
+        private RelationalTypeMapping? Zoned(SqlFunctionExpression function, IReadOnlyList<SqlExpression> arguments)
+            => kinds.Of(function) == false && (Nullable.GetUnderlyingType(function.Type) ?? function.Type).FullName == "NodaTime.Instant"
+            && arguments.Any(a => kinds.Of(a) == true && FromLibrary(a))
+                   ? typeMappingSource.FindMapping(Nullable.GetUnderlyingType(function.Type) ?? function.Type, "timestamp with time zone")
+                   : null;
 
         /// <summary><paramref name="values"/>, each as the type <paramref name="target"/> is declared as, so what reads it stays right.</summary>
         private IEnumerable<SqlExpression> Like(SqlExpression target, IReadOnlyList<SqlExpression> values)

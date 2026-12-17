@@ -1,0 +1,46 @@
+using System.Data;
+using System.Data.Common;
+using System.Linq.Expressions;
+using System.Reflection;
+using Microsoft.EntityFrameworkCore.Storage;
+
+namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
+
+/// <summary>
+/// The mapping of a part of a bound that is the bound itself under another .NET type, <c>DateTimeOffset.UtcDateTime</c>:
+/// Npgsql's mapping of that type and store type for every literal, parameter and read, but not its class (#1081).
+/// </summary>
+/// <remarks>
+/// Npgsql refuses to compare or assign a <c>timestamp with time zone</c> and a <c>timestamp without time zone</c> when both
+/// carry its own mappings, on a plain column too. 10.7.0 handed this part on with the bound's mapping, which is this
+/// library's, so <c>UpperBound()!.Value.UtcDateTime &gt; r.At</c> and an <c>ExecuteUpdate</c> of it into a <c>timestamp</c>
+/// column ran, converting in the session's time zone as PostgreSQL does, and gave memory's answer in a UTC session. This
+/// keeps that, while a captured UTC <see cref="DateTime"/> compared with it is still bound as Npgsql binds one.
+/// </remarks>
+internal sealed class SessionZoneTimestampMapping : RelationalTypeMapping
+{
+    private readonly RelationalTypeMapping _provider;
+
+    public SessionZoneTimestampMapping(RelationalTypeMapping provider)
+        : this(new RelationalTypeMappingParameters(new CoreTypeMappingParameters(provider.ClrType), provider.StoreType, StoreTypePostfix.None, provider.DbType), provider)
+    {
+    }
+
+    private SessionZoneTimestampMapping(RelationalTypeMappingParameters parameters, RelationalTypeMapping provider) : base(parameters) => _provider = provider;
+
+    /// <inheritdoc />
+    protected override RelationalTypeMapping Clone(RelationalTypeMappingParameters parameters) => new SessionZoneTimestampMapping(parameters, _provider);
+
+    /// <inheritdoc />
+    protected override string GenerateNonNullSqlLiteral(object value) => _provider.GenerateSqlLiteral(value);
+
+    /// <inheritdoc />
+    public override DbParameter CreateParameter(DbCommand command, string name, object? value, bool? nullable = null, ParameterDirection direction = ParameterDirection.Input)
+        => _provider.CreateParameter(command, name, value, nullable, direction);
+
+    /// <inheritdoc />
+    public override MethodInfo GetDataReaderMethod() => _provider.GetDataReaderMethod();
+
+    /// <inheritdoc />
+    public override Expression CustomizeDataReaderExpression(Expression expression) => _provider.CustomizeDataReaderExpression(expression);
+}

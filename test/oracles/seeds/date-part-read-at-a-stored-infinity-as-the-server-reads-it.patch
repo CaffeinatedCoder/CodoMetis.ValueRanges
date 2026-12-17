@@ -4,15 +4,15 @@ Fails: UpperBound()!.Value.Month of a range ending on DateOnly.MaxValue keeps no
 History: #940, read the infinity as it is until 11.0.0
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
-index fc4e820f..6da033b4 100644
+index ad1c0d35..73709abb 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
-@@ -213,7 +213,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
+@@ -386,7 +386,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
+         }
  
-         var atMax = At(isMax: true);
-         var atMin = At(isMax: false);
--        if (atMax is null && atMin is null) return answered;
-+        if (atMax is null && atMin is null || arms.Steps > 0) return answered;
+         var (atMax, atMin) = (At(isMax: true), At(isMax: false));
+-        var differs = atMax.Differs || atMin.Differs;
++        var differs = (atMax.Differs || atMin.Differs) && arms.Steps == 0;
+         // With an arm for each infinity only NULL is left, whose every part is NULL.
+         var otherwise = differs && atMax.Arm is not null && atMin.Arm is not null ? null : answered;
  
-         var extremes = StoredInfinity.For(of)!;
-         var clauses = new List<CaseWhenClause>

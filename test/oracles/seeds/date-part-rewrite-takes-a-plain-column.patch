@@ -4,12 +4,12 @@ Fails: every control question over a plain column: the control's SQL differs fro
 History: #940, the review of PR #996's mutation
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
-index aecce86b..1b4ca932 100644
+index 109e7895..5d37372b 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
-@@ -127,7 +127,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
-     {
-         if (StoredInfinity.For(StoredInfinityPart.Underlying(instance.Type)) is not { } extremes) return null;
+@@ -176,7 +176,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
+         var type = StoredInfinityPart.Underlying(instance.Type);
+         if ((StoredInfinity.For(type, instance.TypeMapping?.StoreType) ?? StoredInfinity.For(type)) is not { } extremes) return null;
  
 -        var origin = TemporalOrigin.Of(instance);
 +        var origin = TemporalOrigin.Of(instance) is Origin.Plain ? Origin.Library : TemporalOrigin.Of(instance);
