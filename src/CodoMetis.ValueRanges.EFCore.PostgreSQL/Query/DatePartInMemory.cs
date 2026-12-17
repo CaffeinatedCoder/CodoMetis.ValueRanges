@@ -191,15 +191,35 @@ internal static class DatePartInMemory
             finally { _inFinal = inFinal; }
         }
 
+        /// <summary>
+        /// An operand of an operator inside the final selector that is no lambda: the item of a <c>Contains</c>, the second side
+        /// of a <c>Union</c>, the count of a <c>Take</c>. EF Core writes it in SQL with its operator, so nothing is marked in it
+        /// (fourth review of PR #1102).
+        /// </summary>
+        private Expression Operand(Expression operand)
+        {
+            var inFinal = _inFinal;
+            _inFinal = 0;
+            try { return Visit(operand)!; }
+            finally { _inFinal = inFinal; }
+        }
+
         /// <summary>Notes what <paramref name="last"/>, the last operator of a chain inside the final selector, projects.</summary>
         private void Chain(MethodCallExpression last)
         {
             for (Expression source = last.Arguments[0]; IsOperator(source); source = ((MethodCallExpression)source).Arguments[0]) _read.Add(source);
 
-            // Past the operators that hand the projected rows on as they are.
+            // Past the operators that hand the projected rows on as they are, or one of them: EF Core computes the selector of a
+            // single row on the client too (fourth review of PR #1102). With a predicate or a default they are not of this kind.
             Expression top = last;
-            while (top is MethodCallExpression { Method.Name: nameof(Enumerable.ToList) or nameof(Enumerable.ToArray) or nameof(Enumerable.AsEnumerable) or nameof(Queryable.AsQueryable)
-                                                             or nameof(Queryable.Take) or nameof(Queryable.Skip) } kept && IsOperator(kept.Arguments[0]))
+            while (top is MethodCallExpression { Method.Name: var name } kept && IsOperator(kept.Arguments[0]) && name switch
+                   {
+                       nameof(Enumerable.ToList) or nameof(Enumerable.ToArray) or nameof(Enumerable.ToHashSet) or nameof(Enumerable.AsEnumerable) or nameof(Queryable.AsQueryable)
+                           or nameof(Queryable.First) or nameof(Queryable.FirstOrDefault) or nameof(Queryable.Single) or nameof(Queryable.SingleOrDefault)
+                           or nameof(Queryable.Last) or nameof(Queryable.LastOrDefault) => kept.Arguments.Count == 1,
+                       nameof(Queryable.Take) or nameof(Queryable.Skip) or nameof(Queryable.ElementAt) or nameof(Queryable.ElementAtOrDefault) => kept.Arguments.Count == 2,
+                       _ => false
+                   })
                 top = kept.Arguments[0];
             if (top is MethodCallExpression { Method.Name: nameof(Queryable.Select), Arguments.Count: 2 } select && Unquote(select.Arguments[1]) is { Parameters.Count: 1 } selector)
                 _projected.Add(selector);
@@ -222,7 +242,11 @@ internal static class DatePartInMemory
                     if (Unquote(argument) is { Parameters.Count: > 0 } lambda) _elements[lambda.Parameters[0]] = source;
             }
 
-            if (_inFinal > 0 && IsOperator(node) && !_read.Contains(node)) Chain(node);
+            if (_inFinal > 0 && IsOperator(node))
+            {
+                if (!_read.Contains(node)) Chain(node);
+                return node.Update(null, node.Arguments.Select((argument, i) => i == 0 || Unquote(argument) is not null ? Visit(argument)! : Operand(argument)));
+            }
 
             var visited = (MethodCallExpression)base.VisitMethodCall(node);
             if (_inFinal == 0) return visited;

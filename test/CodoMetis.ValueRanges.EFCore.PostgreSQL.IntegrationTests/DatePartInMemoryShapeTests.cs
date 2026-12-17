@@ -148,6 +148,57 @@ public sealed class DatePartInMemoryShapeTests
             asked.SelectMany(a => a.Local).ToList(), "Date.ToLocalTime() in a projected collection");
     });
 
+    /// <summary>
+    /// The selector of a single row or a set the final Select projects is computed on the client, as a list's is: its parts stay
+    /// in memory, as in 10.7.0 (fourth review of PR #1102).
+    /// </summary>
+    [TestMethod]
+    public void APart_InASingleRowTheFinalSelectProjects_AnswersAsMemory() => InProcessZone(db =>
+    {
+        var rows = db.Rows.AsNoTracking().Where(r => r.Bounded).OrderBy(r => r.Kind).ToList();
+        var source = db.Rows.Where(r => r.Bounded).OrderBy(r => r.Kind);
+
+        CollectionAssert.AreEqual(
+            rows.Select(e => e.Call.UpperBound()!.Value.ToString()).ToList(),
+            source.Select(e => db.Rows.Where(x => x.Id == e.Id).Select(x => x.Call.UpperBound()!.Value.ToString()).FirstOrDefault()).ToList(), "ToString() through FirstOrDefault()");
+        CollectionAssert.AreEqual(
+            rows.Select(e => e.Call.Clamp(DateTime.MaxValue)!.Value.TimeOfDay).ToList(),
+            source.Select(e => db.Rows.Where(x => x.Id == e.Id).Select(x => x.Call.Clamp(DateTime.MaxValue)!.Value.TimeOfDay).First()).ToList(), "TimeOfDay through First()");
+        CollectionAssert.AreEqual(
+            rows.Select(e => e.Call.UpperBound()!.Value.Date.ToUniversalTime()).ToList(),
+            source.Select(e => db.Rows.Where(x => x.Id == e.Id).Select(x => x.Call.UpperBound()!.Value.Date.ToUniversalTime()).Single()).ToList(), "Date.ToUniversalTime() through Single()");
+        CollectionAssert.AreEqual(
+            rows.Select(e => e.Call.UpperBound()!.Value.ToString()).ToList(),
+            source.Select(e => db.Rows.Where(x => x.Id == e.Id).Select(x => x.Call.UpperBound()!.Value.ToString()).ToHashSet()).ToList().Select(set => set.Single()).ToList(), "ToString() through ToHashSet()");
+    });
+
+    /// <summary>
+    /// An operand of an operator inside the final Select that is no lambda, the second side of a set operation or the item of a
+    /// Contains, is written in SQL with its operator: it answers as memory does, as in 10.7.0, and is not refused (fourth review
+    /// of PR #1102).
+    /// </summary>
+    [TestMethod]
+    public void APart_InAnOperand_OfAnOperatorInTheFinalSelect_AnswersAsMemory() => InProcessZone(db =>
+    {
+        // Ordinary rows: the SQL of At(time) is memory's answer there.
+        var rows = db.Rows.AsNoTracking().Where(r => r.Kind == 0 || r.Kind == 1).OrderBy(r => r.Kind).ToList();
+        var nine = new LocalTime(9, 0);
+        var source = db.Rows.Where(r => r.Kind == 0 || r.Kind == 1);
+
+        CollectionAssert.AreEqual(
+            rows.Select(e => rows.Where(x => x.Id == e.Id).Select(x => x.NStay.UpperBound()!.Value.At(nine)).Union(rows.Where(x => x.Id == e.Id).Select(x => x.NStay.LowerBound()!.Value.At(nine))).Count()).ToList(),
+            source.OrderBy(r => r.Kind).Select(e => db.Rows.Where(x => x.Id == e.Id).Select(x => x.NStay.UpperBound()!.Value.At(nine)).Union(db.Rows.Where(x => x.Id == e.Id).Select(x => x.NStay.LowerBound()!.Value.At(nine))).Count()).ToList(),
+            "At(time) on the second side of a Union");
+        CollectionAssert.AreEqual(
+            rows.Select(e => rows.Where(x => x.Id == e.Id).Select(x => x.NStay.UpperBound()!.Value.At(nine)).Intersect(rows.Select(x => x.NStay.UpperBound()!.Value.At(nine))).Count()).ToList(),
+            source.OrderBy(r => r.Kind).Select(e => db.Rows.Where(x => x.Id == e.Id).Select(x => x.NStay.UpperBound()!.Value.At(nine)).Intersect(source.Select(x => x.NStay.UpperBound()!.Value.At(nine))).Count()).ToList(),
+            "At(time) on the second side of an Intersect");
+        CollectionAssert.AreEqual(
+            rows.Select(e => rows.Select(x => x.NStay.UpperBound()!.Value.At(nine)).Contains(e.NStay.UpperBound()!.Value.At(nine))).ToList(),
+            source.OrderBy(r => r.Kind).Select(e => source.Select(x => x.NStay.UpperBound()!.Value.At(nine)).Contains(e.NStay.UpperBound()!.Value.At(nine))).ToList(),
+            "At(time) as the item of a Contains");
+    });
+
     private static void InProcessZone(Action<ReleaseDb> test)
     {
         ContainerLifecycle.RequireServer();
