@@ -4,7 +4,7 @@ Fails: r.Call.UpperBound() == null ? null : (TimeSpan?)r.Call.UpperBound()!.Valu
 History: review of PR #1102, finding 3
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
-index b2933dc3..a8bb20d1 100644
+index a69aa989..52a9ab4c 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
 @@ -273,7 +273,7 @@ internal static class DatePartInMemory

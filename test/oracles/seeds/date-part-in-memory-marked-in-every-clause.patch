@@ -4,7 +4,7 @@ Fails: refusals (InvalidOperationException) of Where, OrderBy, GroupBy and joins
 History: review of PR #1102, finding 2
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
-index b2933dc3..38892ef9 100644
+index a69aa989..30da872f 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
 @@ -249,7 +249,6 @@ internal static class DatePartInMemory

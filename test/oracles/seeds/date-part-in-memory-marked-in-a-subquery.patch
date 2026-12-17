@@ -4,7 +4,7 @@ Fails: Select(e => db.Rows.Count(x => x.NStay.UpperBound()!.Value.At(nine) == v)
 History: third review of PR #1102
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
-index b2933dc3..efc47f43 100644
+index a69aa989..467d117a 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
 @@ -184,7 +184,7 @@ internal static class DatePartInMemory

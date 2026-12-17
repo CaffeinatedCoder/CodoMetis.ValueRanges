@@ -4,7 +4,7 @@ Fails: Select(e => new { e.Kind, Local = db.Rows.Where(...).Select(x => x.Call.U
 History: third review of PR #1102
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
-index b2933dc3..5b6a1e52 100644
+index a69aa989..cf1cd3c9 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
 @@ -222,7 +222,7 @@ internal static class DatePartInMemory

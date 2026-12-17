@@ -4,7 +4,7 @@ Fails: Select(e => db.Rows.Where(...).Select(x => x.Call.UpperBound()!.Value.ToS
 History: fourth review of PR #1102
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
-index b2933dc3..6faa57aa 100644
+index a69aa989..62351470 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
 @@ -216,7 +216,7 @@ internal static class DatePartInMemory

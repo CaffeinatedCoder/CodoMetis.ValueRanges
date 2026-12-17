@@ -4,7 +4,7 @@ Fails: r.PT!.Value.ToString() of a plain column is computed in memory where Npgs
 History: review of PR #1102, finding 1
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
-index b2933dc3..b0a6b544 100644
+index a69aa989..9ea4d33c 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
 @@ -97,7 +97,7 @@ internal static class DatePartInMemory

@@ -4,7 +4,7 @@ Fails: Clamp(DateTime.MaxValue).Value.TimeOfDay reads 23:59:59.999999 for 23:59:
 History: #1081, regressions 4 and 5 of the second review of PR #1070
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
-index b2933dc3..d0392b50 100644
+index a69aa989..e31f8cb3 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
 @@ -292,6 +292,8 @@ internal static class DatePartInMemory

@@ -4,7 +4,7 @@ Fails: a final Select of UpperBound()!.Value.ToString() of a DateTimeRange or Da
 History: #1081, regression 1 of the second review of PR #1070
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
-index b2933dc3..0ee71092 100644
+index a69aa989..2d4230f9 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
 @@ -295,7 +295,7 @@ internal static class DatePartInMemory
