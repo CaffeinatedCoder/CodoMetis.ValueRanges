@@ -458,9 +458,23 @@
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs",
     "member": "TimestampAtUtc.Rewriter.Array",
-    "arm": "value is PgNewArrayExpression array && ElementOf(target.TypeMapping) is { } wanted && Kind(wanted) is { } zone && Kind(ElementOf(array.TypeMapping)) is { } held && held != zone && FromLibrary(array) ? … : value",
+    "arm": "value is PgNewArrayExpression array && ElementOf(target.TypeMapping) is { } wanted && Kind(wanted) is { } zone && (FromLibrary(array) || FromLibrary(target)) && (Kind(ElementOf(array.TypeMapping)) != zone || array.Expressions.Any(element => kinds.Of(element) is { } held && held != zone)) ? … : value",
     "verdict": "complete",
     "reason": "Only an array written out, ARRAY[…], can hold a bound: an array column holds what its table stores, and Npgsql refuses an array of both kinds."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs",
+    "member": "TimestampAtUtc.Rewriter.RangeElement",
+    "arm": "_ => null",
+    "verdict": "complete",
+    "reason": "Only the four timestamp range and multirange types have an element of a timestamp kind; any other operand of @>, <@ or && is an array, which Array reads, or a range of another element type, which holds no timestamp (#1105)."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs",
+    "member": "TimestampAtUtc.Rewriter.As",
+    "arm": "value is SqlConstantExpression { TypeMapping: { } own } constant && Kind(own) is not null ? … : value",
+    "verdict": "complete",
+    "reason": "Only a constant is written as a literal that may carry no type; a column, a parameter and a computed value have theirs, and a constant of no timestamp kind is never converted here (#1105)."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs",
@@ -556,7 +570,7 @@
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs",
     "member": "StoredInfinityPart.InItsStoresKind",
-    "arm": "answer is DateTime time && mapping?.StoreType is { } storeType ? … : answer",
+    "arm": "answer is DateTime time && StoredInfinity.WithoutPrecision(mapping?.StoreType) is { } storeType ? … : answer",
     "verdict": "complete",
     "reason": "Only a DateTime has a kind a store type constrains; any other answer, or one whose part has no mapping yet, is written as it is (#1081)."
   },

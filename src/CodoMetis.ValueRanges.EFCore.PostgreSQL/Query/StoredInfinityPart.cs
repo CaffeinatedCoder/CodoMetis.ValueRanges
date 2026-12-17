@@ -211,8 +211,8 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
     /// (<c>ToDateTime(time, DateTimeKind.Utc)</c>). The store keeps no kind, so the value is the same (#1081).
     /// </summary>
     private static object InItsStoresKind(object answer, RelationalTypeMapping? mapping)
-        => answer is DateTime time && mapping?.StoreType is { } storeType
-               ? storeType.StartsWith("timestamp with time zone", StringComparison.Ordinal) || storeType == "timestamptz"
+        => answer is DateTime time && StoredInfinity.WithoutPrecision(mapping?.StoreType) is { } storeType
+               ? storeType is "timestamp with time zone" or "timestamptz"
                      ? time.Kind == DateTimeKind.Utc ? time : DateTime.SpecifyKind(time, DateTimeKind.Utc)
                      : time.Kind == DateTimeKind.Utc ? DateTime.SpecifyKind(time, DateTimeKind.Unspecified) : time
                : answer;

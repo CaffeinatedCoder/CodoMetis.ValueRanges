@@ -211,7 +211,7 @@ internal static class TimestampAtUtc
                 PgAnyExpression any                            => any.Update(Element(any.Array, any.Item), any.Array),
                 PgAllExpression all                            => all.Update(Element(all.Array, all.Item), all.Array),
                 PgBinaryExpression { OperatorType: PgExpressionType.Contains or PgExpressionType.ContainedBy or PgExpressionType.Overlaps } arrays
-                    => arrays.Update(Array(arrays.Right, arrays.Left), Array(arrays.Left, arrays.Right)),
+                    => arrays.Update(InRange(arrays.Right, Array(arrays.Right, arrays.Left)), InRange(arrays.Left, Array(arrays.Left, arrays.Right))),
                 SqlFunctionExpression { Arguments: { } arguments } function => Function(function, arguments),
                 CaseExpression condition                       => Condition(condition),
                 ValuesExpression { RowValues: [var first, ..] rows } values
@@ -371,12 +371,35 @@ internal static class TimestampAtUtc
         private SqlExpression Element(SqlExpression array, SqlExpression item)
             => Mixed(array, item) ? Converted(ElementOf(array.TypeMapping), item) : item;
 
-        /// <summary>An array written out, <c>ARRAY[…]</c>, with its elements as those of <paramref name="target"/>.</summary>
+        /// <summary>
+        /// An array written out, <c>ARRAY[…]</c>, with its elements as those of <paramref name="target"/>. Each element is
+        /// asked what it holds: one of both kinds, <c>bound ?? column</c>, holds a <c>timestamptz</c> whatever the array is
+        /// declared as, and a cast of the array would read it in the session's time zone (#1105). An array declared as the
+        /// other kind is typed as the target's too, where its elements already hold the target's kind.
+        /// </summary>
         private SqlExpression Array(SqlExpression target, SqlExpression value)
-            => value is PgNewArrayExpression array && ElementOf(target.TypeMapping) is { } wanted && Kind(wanted) is { } zone
-            && Kind(ElementOf(array.TypeMapping)) is { } held && held != zone && FromLibrary(array)
-                   ? new PgNewArrayExpression([.. array.Expressions.Select(element => Converted(wanted, element))], array.Type, target.TypeMapping)
-                   : value;
+        {
+            return value is PgNewArrayExpression array && ElementOf(target.TypeMapping) is { } wanted && Kind(wanted) is { } zone
+                && (FromLibrary(array) || FromLibrary(target)) && (Kind(ElementOf(array.TypeMapping)) != zone || array.Expressions.Any(element => kinds.Of(element) is { } held && held != zone))
+                       ? new PgNewArrayExpression([.. array.Expressions.Select(element => Converted(wanted, element))], array.Type, target.TypeMapping)
+                       : value;
+        }
+
+        /// <summary>
+        /// <paramref name="value"/> as an element of the range or multirange <paramref name="range"/>, where it is a single
+        /// value and not a range: <c>tsrange @> timestamptz</c> is no operator, and a value of both kinds holds a
+        /// <c>timestamptz</c> that its translation did not know of (#1105).
+        /// </summary>
+        private SqlExpression InRange(SqlExpression range, SqlExpression value)
+            => RangeElement(range.TypeMapping) is { } zone && kinds.Of(value) is { } held && held != zone && Mixed(range, value) ? As(value, KindMapping(zone)) : value;
+
+        private static bool? RangeElement(RelationalTypeMapping? range)
+            => range?.StoreType.ToLowerInvariant() switch
+            {
+                "tsrange" or "tsmultirange"     => false,
+                "tstzrange" or "tstzmultirange" => true,
+                _                               => null
+            };
 
         private RelationalTypeMapping? ElementOf(RelationalTypeMapping? array)
             => array?.StoreType is { } store && store.EndsWith("[]", StringComparison.Ordinal) ? typeMappingSource.FindMapping(typeof(DateTime), store[..^2]) : null;
@@ -390,8 +413,11 @@ internal static class TimestampAtUtc
 
         private SqlExpression As(SqlExpression value, SqlExpression target) => As(value, MappingOf(target)!);
 
+        // A constant is cast to its own type first: this library writes its literal without a type, and PostgreSQL reads an
+        // untyped literal before AT TIME ZONE as a timestamptz in the session's time zone (#1105).
         private SqlExpression As(SqlExpression value, RelationalTypeMapping target)
-            => AtUtc(value, typeMappingSource.FindMapping(value.Type, target.StoreType) ?? target, sql);
+            => AtUtc(value is SqlConstantExpression { TypeMapping: { } own } constant && Kind(own) is not null ? sql.Convert(constant, constant.Type, own) : value,
+                     typeMappingSource.FindMapping(value.Type, target.StoreType) ?? target, sql);
 
         private static bool ReadsAColumn(SqlExpression expression)
         {

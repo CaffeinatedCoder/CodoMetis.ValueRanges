@@ -92,6 +92,12 @@ public sealed class TimestamptzOperandParityTests
         ("bound or value, an hour on == value an hour on", r => (r.Id < 0 ? r.Wall.LowerBound()!.Value : r.Utc).AddHours(1) == r.Utc.AddHours(1)),
         ("greatest of bound and value, a day on == value a day on", r => r.Id != 6 && new[] { r.Wall.LowerBound()!.Value, r.Utc }.Max().AddDays(1) == r.Utc.AddDays(1)),
         ("date of bound ?? value == date of value", r => (r.Open.LowerBound() ?? r.Utc).Date == r.Utc.Date),
+        // A value of both kinds as the operand of a Contains, beside a constant and beside a timestamptz(3) (#1105).
+        ("set Contains a step of bound ?? value", r => r.Id != 6 && r.Walls.Contains((r.Open.LowerBound() ?? r.Utc).AddMinutes(30))),
+        ("range Contains a step of bound ?? value", r => r.Id != 6 && r.Wall.Contains((r.Open.LowerBound() ?? r.Utc).AddMinutes(30))),
+        ("element or value == a constant", r => r.Walls.Values.Any(v => (r.Id > 0 ? v : r.Utc) == new DateTime(2026, 3, 8, 2, 30, 0))),
+        ("values of both kinds all in an array column", r => new[] { r.Open.LowerBound() ?? r.Utc }.All(x => r.Utcs.Contains(x))),
+        ("timestamptz(3) or bound, a day on == value a day on", r => r.Id != 6 && (r.Id > 0 ? r.Milli : r.Wall.LowerBound()!.Value).AddDays(1) == r.Utc.AddDays(1)),
         ("pieces of Split", r => r.Slot.Split(TimeSpan.FromMinutes(30)).Count(s => s.LowerBound()!.Value <= r.Utc) == 1),
         ("ranges of a set", r => r.Shifts.Any(s => s.Contains(r.Utc))),
         // GREATEST and LEAST of two plain columns beside a bound: the column without a zone is read in UTC too (#1055).

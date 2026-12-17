@@ -1,0 +1,18 @@
+Seed: the extremes of a store type are looked up by its whole name, so timestamp(3) with time zone has none and is taken for a timestamp without time zone
+Oracles: TimestamptzOperandParityTests
+Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [UTC] timestamptz(3) or bound, a day on == value a day on: memory [1,2,3,4,5], the query [NotSupportedException Cannot apply binary operation on types 'timestamp with time zone' and 'timestamp without time zone']
+History: #1105, the generated sweep of the review of PR #1092
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/StoredInfinity.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/StoredInfinity.cs
+index efc753a7..b14e0e7a 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/StoredInfinity.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/StoredInfinity.cs
+@@ -73,7 +73,7 @@ internal static class StoredInfinity
+     /// </remarks>
+     internal static Extremes? For(Type clrType, string? storeType = null)
+     {
+-        var name = WithoutPrecision(storeType);
++        var name = storeType;
+         return Registered.FirstOrDefault(e => e.ClrType == clrType && (name is null || e.StoreType == name));
+     }
+ 
