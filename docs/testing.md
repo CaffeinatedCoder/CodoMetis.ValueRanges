@@ -517,13 +517,15 @@ sibling types counts once. None showed a wrong answer in the shipping code.
   bare NodaTime values through the registered converters. They are in `LiteralBoundaryTests`,
   `SerializationBoundaryTests`, `RangeStepArgumentTests`, `NodaTimeStepArgumentTests`,
   `WrapperElementFormatContractTests` and the family tests in the conventions project.
-- **Equivalent (98 groups).** Buffer capacities, fast paths that return an equal value, a shift
+- **Equivalent (97 groups).** Buffer capacities, fast paths that return an equal value, a shift
   behind a mask, a comparison behind `!= 0`, the inclusive flag of an infinite bound, a guard the
   next call repeats with the same parameter name, `decimal` arithmetic inside `checked`, and an inner
   `checked` inside an outer one. `FiniteExceptFinite`'s `&&` as `||` returns an empty piece beside
-  the right one, which every caller drops. The value sets' `Empty` instance for an empty result is
-  in this group too: 27 mutants return an equal set that is another instance, and no document
-  promises the instance.
+  the right one, which every caller drops.
+- **Equal, and now a promise (1 group, 27 mutants).** An empty result that is an equal set and
+  another instance than `Empty`. Four types had a test for the instance and no document promised
+  it; the maintainer decided it is one, so `docs/value-sets.md` says it and
+  `ValueSetContractTests.EverySetType_HasOneEmptyInstance` holds it for all thirty types.
 - **Unreachable (6 groups).** `RangeSetEngine`'s own `==` and `!=`, which nothing calls; two throws
   after a check that cannot fail; a `decimal` zero behind a spelled exponent; `Overlaps`' last arm,
   reached only by a range type from outside. The engines' throwing arms for a pair the callers
