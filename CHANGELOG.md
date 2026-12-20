@@ -11,6 +11,8 @@ A version's section is the GitHub release's notes. Each line is one change: what
 to do about it, and a link to the guide with the detail. [CONTRIBUTING.md](CONTRIBUTING.md#changelog)
 has the rules.
 
+## [11.0.0]
+
 ## [11.0.0-preview.6] — 2026-12-20
 
 Queries and `ExecuteUpdate` statements that stored a row that no longer loads, or answered differently from memory, now throw or fail: [Migration from v10.x](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#migration-from-v10x).
