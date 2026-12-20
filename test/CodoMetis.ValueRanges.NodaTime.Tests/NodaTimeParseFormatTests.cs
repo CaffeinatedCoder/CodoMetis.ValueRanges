@@ -12,6 +12,27 @@ public class NodaTimeParseFormatTests
     // -----------------------------------------------------------------------
 
     [TestMethod]
+    public void InstantSet_And_LocalTimeSet_FormatValue_WithAFormat_UseTheProvider()
+    {
+        // A provider applies with an explicit format, and only then. A month name and the short
+        // time are where a culture shows: "Juni" in de-DE, "9:30 AM" in en-US.
+        var german  = System.Globalization.CultureInfo.GetCultureInfo("de-DE");
+        var english = System.Globalization.CultureInfo.GetCultureInfo("en-US");
+        var invariant = System.Globalization.CultureInfo.InvariantCulture;
+
+        var instant = Instant.FromUtc(2024, 6, 15, 10, 30);
+        Assert.AreEqual("15 Juni 2024", InstantSet.FormatValue(instant, "dd MMMM uuuu", german));
+        Assert.AreEqual("15 June 2024", InstantSet.FormatValue(instant, "dd MMMM uuuu", null));
+        Assert.AreEqual("2024-06-15T10:30:00Z", InstantSet.FormatValue(instant, null, german));
+
+        var time = new LocalTime(9, 30);
+        Assert.AreNotEqual(time.ToString("t", invariant), time.ToString("t", english));
+        Assert.AreEqual(time.ToString("t", english), LocalTimeSet.FormatValue(time, "t", english));
+        Assert.AreEqual(time.ToString("t", invariant), LocalTimeSet.FormatValue(time, "t", null));
+        Assert.AreEqual("09:30:00", LocalTimeSet.FormatValue(time, null, english));
+    }
+
+    [TestMethod]
     public void LocalDateRange_ToString_ProducesIsoLiteral()
     {
         var range = LocalDateRange.CreateFinite(new LocalDate(2025, 1, 1), new LocalDate(2025, 3, 31));

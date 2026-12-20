@@ -62,6 +62,24 @@ public sealed class StringSetCodePointOrderTests
     }
 
     [TestMethod]
+    public void TheComparer_SortsNullFirst_AsTheBclComparersDo()
+    {
+        // A set holds no null, so its own sort never asks. CanonicalComparer is public, and a list
+        // sorted with it may hold one: null first, as StringComparer.Ordinal puts it.
+        var comparer = StringSet.CanonicalComparer;
+
+        Assert.IsLessThan(0, comparer.Compare(null, "a"));
+        Assert.IsLessThan(0, comparer.Compare(null, ""));
+        Assert.IsGreaterThan(0, comparer.Compare("a", null));
+        Assert.IsGreaterThan(0, comparer.Compare("", null));
+        Assert.AreEqual(0, comparer.Compare(null, null));
+
+        string[] values = ["b", null!, "a"];
+        Array.Sort(values, comparer);
+        CollectionAssert.AreEqual(new[] { null, "a", "b" }, values);
+    }
+
+    [TestMethod]
     public void ASet_HoldsItsElementsInCodePointOrder()
     {
         // The four strings of #479: ORDER BY x COLLATE "C" on a UTF8 database gives a, b, ｡, 😀.

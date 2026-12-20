@@ -26,6 +26,20 @@ public class SetParseFormatTests
         => Assert.AreEqual("{1.5,2.25}", DecimalSet.From(2.25m, 1.5m).ToString());
 
     [TestMethod]
+    public void TimeSet_FormatValue_WithAFormat_UsesTheProvider()
+    {
+        // A provider applies with an explicit format, and only then. "t" is the one standard format
+        // of a TimeOnly that reads the culture: 09:30 in the invariant one, 9:30 AM in en-US.
+        var english = CultureInfo.GetCultureInfo("en-US");
+        var time    = new TimeOnly(9, 30);
+
+        Assert.AreNotEqual(time.ToString("t", CultureInfo.InvariantCulture), time.ToString("t", english));
+        Assert.AreEqual(time.ToString("t", english), TimeSet.FormatValue(time, "t", english));
+        Assert.AreEqual("09:30", TimeSet.FormatValue(time, "t", null));
+        Assert.AreEqual("09:30:00.0000000", TimeSet.FormatValue(time, null, english));
+    }
+
+    [TestMethod]
     public void ToString_SimpleStrings_Unquoted()
         => Assert.AreEqual("{a,b}", StringSet.From("b", "a").ToString());
 

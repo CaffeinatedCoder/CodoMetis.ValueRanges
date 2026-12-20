@@ -78,6 +78,24 @@ public sealed class NonGenericComparableContractTests
             StringAssert.Contains(thrown.Message, foreign.GetType().Name.Split('`')[0]);
         }
 
+        // The whole message, with each type as C# writes it: a type that is not generic has no
+        // brackets, and a generic one has its arguments in place of the arity suffix. Containing
+        // the names passed for "Int32Range<>" and for "List`1<Int32>" (#1062).
+        foreach (var (foreign, shown) in new (object, string)[]
+                 {
+                     ("[1,2)", "String"),
+                     (new List<int>(), "List<Int32>"),
+                     (new Dictionary<string, List<int>>(), "Dictionary<String, List<Int32>>"),
+                     (new List<int>().GetEnumerator(), "Enumerator<Int32>")
+                 })
+        {
+            var thrown = Assert.ThrowsExactly<ArgumentException>(() => NonGeneric(ranges[0]).CompareTo(foreign));
+            Assert.AreEqual($"Object must be of type {name}, not {shown}. (Parameter 'other')", thrown.Message);
+
+            thrown = Assert.ThrowsExactly<ArgumentException>(() => NonGeneric(sets[0]).CompareTo(foreign));
+            Assert.AreEqual($"Object must be of type {typeof(TSet).Name}, not {shown}. (Parameter 'other')", thrown.Message);
+        }
+
         Assert.ThrowsExactly<ArgumentException>(() => NonGeneric(sets[0]).CompareTo(ranges[0]), $"RangeSet<{name}>: CompareTo({name})");
 
         // The sorts that read only the non-generic interface: a list of the interface, and an ArrayList.

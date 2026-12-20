@@ -88,6 +88,32 @@ public sealed class ValueSetContractTests
     }
 
     /// <summary>
+    /// <c>From</c> of a <see langword="null"/> sequence names the caller's own argument.
+    /// </summary>
+    /// <remarks>
+    /// Most set types hand the sequence straight to the canonicalizer, whose check this is; the ones
+    /// that look at each element first (<c>values.Select(…)</c>) check it themselves, or LINQ's
+    /// <c>source</c> would be the name. Without either the caller gets a
+    /// <see cref="NullReferenceException"/> from inside the library, and no test asked (#1062).
+    /// </remarks>
+    [TestMethod]
+    public void EverySetType_RefusesANullSequence_NamingItsOwnParameter()
+    {
+        foreach (var (setType, elementType) in SetProbes.AllSetTypes())
+            Reflect.InvokeGeneric(typeof(ValueSetContractTests), nameof(AssertFromRefusesNull), setType, elementType);
+    }
+
+    private static void AssertFromRefusesNull<TSet, TElement>()
+        where TSet : IValueSetFactory<TSet, TElement>, IValueSet<TElement>
+        where TElement : IEquatable<TElement>
+    {
+        var thrown = Assert.ThrowsExactly<ArgumentNullException>(
+            () => TSet.From((IEnumerable<TElement>)null!), $"{typeof(TSet).Name}.From(null)");
+
+        Assert.AreEqual("values", thrown.ParamName, $"{typeof(TSet).Name}.From(null)");
+    }
+
+    /// <summary>
     /// String-backed families sort ordinal — never culture, never the element's own
     /// <see cref="IComparable"/>.
     /// </summary>
