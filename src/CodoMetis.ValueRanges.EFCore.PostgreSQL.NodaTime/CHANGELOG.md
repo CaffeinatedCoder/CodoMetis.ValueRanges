@@ -3,6 +3,10 @@
 The changes that affect the NodaTime EF Core package. The [root changelog](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/CHANGELOG.md)
 covers all five packages, which share one version number and release together.
 
+## [11.0.0]
+
+No change in this package.
+
 ## [11.0.0-preview.6] — 2026-12-20
 
 Queries and `ExecuteUpdate` statements that stored a row that no longer loads, or answered differently from memory, now throw or fail: [Migration from v10.x](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#migration-from-v10x).
