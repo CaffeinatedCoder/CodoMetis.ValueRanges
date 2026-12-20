@@ -172,4 +172,25 @@ public class RangeStepArgumentTests
         Assert.AreEqual("13:30:15.0000000", TimeRange.FormatValue(value, null, fi));
         Assert.AreEqual("13:30:15.0000000", TimeRange.FormatValue(value, "", fi));
     }
+
+    /// <inheritdoc cref="TimeRange_FormatValue_AnExplicitFormatTakesTheProvider"/>
+    [TestMethod]
+    public void DateTimeRanges_FormatValue_AnExplicitFormatTakesTheProvider()
+    {
+        var de     = CultureInfo.GetCultureInfo("de-DE");
+        var local  = new DateTime(2026, 3, 15, 13, 30, 15, DateTimeKind.Unspecified);
+        var offset = new DateTimeOffset(local, TimeSpan.FromHours(1));
+
+        Assert.AreEqual("März", local.ToString("MMMM", de), "the premise: de-DE names the month its own way");
+
+        Assert.AreEqual("März", DateTimeRange.FormatValue(local, "MMMM", de));
+        Assert.AreEqual("March", DateTimeRange.FormatValue(local, "MMMM", null));
+        Assert.AreEqual("2026-03-15T13:30:15.0000000", DateTimeRange.FormatValue(local, null, de));
+        Assert.AreEqual("2026-03-15T13:30:15.0000000", DateTimeRange.FormatValue(local, "", de));
+
+        Assert.AreEqual("März", DateTimeOffsetRange.FormatValue(offset, "MMMM", de));
+        Assert.AreEqual("March", DateTimeOffsetRange.FormatValue(offset, "MMMM", null));
+        Assert.AreEqual("2026-03-15T13:30:15.0000000+01:00", DateTimeOffsetRange.FormatValue(offset, null, de));
+        Assert.AreEqual("2026-03-15T13:30:15.0000000+01:00", DateTimeOffsetRange.FormatValue(offset, "", de));
+    }
 }

@@ -102,6 +102,7 @@ public class LiteralBoundaryTests
     [DataRow(-24, "5.960464477539063e-08")]
     [DataRow(-652, "5.351097043477547e-197")]
     [DataRow(89, "6.189700196426902e+26")]
+    [DataRow(-1022, "2.2250738585072014e-308")] // the smallest normal: the subnormal below is as far away as the double above
     public void Float64_APowerOfTwo_PrintsTheShortestTextThatReadsBack(int exponent, string expected)
     {
         var value = Math.ScaleB(1.0, exponent);
@@ -117,6 +118,7 @@ public class LiteralBoundaryTests
     [DataRow(-96, "1.2621775e-29")]
     [DataRow(87, "1.5474251e+26")]
     [DataRow(90, "1.2379401e+27")]
+    [DataRow(-126, "1.1754944e-38")] // the smallest normal
     public void Float32_APowerOfTwo_PrintsTheShortestTextThatReadsBack(int exponent, string expected)
     {
         var value = MathF.ScaleB(1f, exponent);
