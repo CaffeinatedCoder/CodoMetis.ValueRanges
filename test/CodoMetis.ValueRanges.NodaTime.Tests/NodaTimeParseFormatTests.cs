@@ -161,6 +161,23 @@ public class NodaTimeParseFormatTests
     public void Parse_Infinity_IsRefusedForATimeOfDay()
         => Assert.ThrowsExactly<LiteralFormatException>(() => LocalTimeSet.Parse("{infinity}", null));
 
+    /// <summary>
+    /// A time of day is tried as <c>HH:mm:ss</c> and then as <c>HH:mm</c>. A text that is neither is
+    /// refused with what the full ISO pattern says about it, not with the shorter pattern's reason.
+    /// </summary>
+    [TestMethod]
+    [DataRow("12:30:6x")]
+    [DataRow("25:00:00")]
+    [DataRow("noon")]
+    public void LocalTime_ARefusedText_CarriesTheIsoPatternsReason(string text)
+    {
+        var expected = global::NodaTime.Text.LocalTimePattern.ExtendedIso.Parse(text).Exception.Message;
+
+        var error = Assert.Throws<FormatException>(() => LocalTimeSet.ParseValue(text, null));
+
+        Assert.AreEqual(expected, error.Message);
+    }
+
     [TestMethod]
     public void Parse_Instant_NonUtcOffset_ConvertsToInstant()
     {
