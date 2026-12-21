@@ -522,6 +522,10 @@ public sealed partial class SqlGuardGridTests
     /// </summary>
     private static readonly (Regex Line, string Reason, bool Setter)[] CannotWrite =
     [
+        (new(@"\| InvalidOperationException: The column '(LevelText|Value)' is stored through a value converter .*\| over LevelText "),
+         "a type of the consumer's own over a double, written as text, stores another type than the set does: refused in translation, before any guard (#1012)", false),
+        (new(@"\| Wrapped = .*\| untranslatable, InvalidOperationException: The following 'ExecuteUpdate' or 'ExecuteDelete' expression could not be translated.*\| over LevelText "),
+         "a type of the consumer's own over a double, written as text, stores another type than the set does: refused in translation, before any guard (#1012)", true),
         (new(@"\| PostgreSQL 42883: operator does not exist: (double precision|real) [<>] (character varying|text) \| over (AsText|SmallText|LevelText) "),
          "EF Core compares a value converted to text by its provider value, so a float compared with it is compared with text", false),
         (new(@"\| v = arithmetic with a constant \(v \+ 0\) \| \[\w+\] \| PostgreSQL 42883: operator does not exist: character varying \+ (integer|numeric|real|double precision) \| over (AsText|SmallText) "),

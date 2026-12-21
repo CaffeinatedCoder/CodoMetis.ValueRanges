@@ -3,10 +3,10 @@ Oracles: ConvertedElementParityTests
 Fails: ATimestampReadAsLocalTime_IsComparedAsTheMomentItIs_WhateverTheProcessZone: no exception, where the hour must be refused
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
-index 60044dba..c98cabf6 100644
+index cb4fa7a2..bb684a10 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
-@@ -159,7 +159,7 @@ internal static class ConvertedElement
+@@ -164,7 +164,7 @@ internal static class ConvertedElement
              if (node is SqlExpression reader)
                  _place = HandsOn(reader)
                               ? _place with { Ordered = _place.Ordered || reader is SqlFunctionExpression { Name: "max" or "min" or "GREATEST" or "LEAST" } }

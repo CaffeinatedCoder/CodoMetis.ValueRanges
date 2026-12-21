@@ -1428,9 +1428,14 @@ Good to know:
   `r.Hours.Contains(r.CreatedAt.Hour)`, `r.Amount + 1m` or `r.Id.ToString()`. The database would compute
   with what the column stores, where `9` is above `10` as text and an hour is the UTC hour. For the same reason `Max`,
   `Min` and `OrderBy(…).First()` throw over a value your converter stores as text. Read the rows and compute in memory.
-- **EF Core's own `HasConversion<string>()` over a number throws there too,** for the larger of two numbers and for
-  `OrderByDescending(…).First()`. Otherwise EF Core's own converters don't throw, and the database computes
-  with the stored value.
+- **EF Core's own converters don't throw there, and the database computes with the stored value.** With
+  `HasConversion<string>()` over an `int`, `Max` takes `9` over `10`.
+- **Some types throw as soon as your own converter stores another type:** a `double` or a `float` on either
+  side, a `string` kept as a number or a `Guid`, and NodaTime's types. PostgreSQL and .NET cut the digits
+  of a `double` differently, and `default(LocalDate)` is `DateOnly.MinValue`, which Npgsql stores as `-infinity`.
+- **Read a UTC `DateTime` back with its offset.** Write `v => new DateTimeOffset(v.Ticks, TimeSpan.Zero)`.
+  `new DateTimeOffset(v)` reads `DateTimeOffset.MaxValue` back as another moment outside a UTC process, so
+  memory misses a value that the database finds.
 - **Don't store a `decimal` as a `double` if you compare it.** From .NET 11 on, `(decimal)0.1` is
   `0.1000000000000000055511151231`, where PostgreSQL reads `0.1`. A converter of your own throws, and
   `HasConversion<double>()` compares the two.

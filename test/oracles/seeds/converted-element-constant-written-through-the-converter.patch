@@ -1,16 +1,17 @@
-Seed: a constant beside a converted column is written through its converter, which lower-cases it
+Seed: a constant beside a decimal kept as a whole number is written as one, so 1.5 is 1
 Oracles: ConvertedElementParityTests
-Fails: AConvertedElement_AnswersAsMemoryDoes_OrIsRefused: a constant its converter changes: answered 0, where it must be refused
+Fails: AConvertedElement_AnswersAsMemoryDoes_OrIsRefused: decimal as a whole number, coalesced with a fraction: answered 0, where it must be refused
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
-index 60044dba..e7e8d279 100644
+index cb4fa7a2..e4066b26 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
-@@ -281,7 +281,6 @@ internal static class ConvertedElement
-             return false;
-         }
+@@ -267,7 +267,7 @@ internal static class ConvertedElement
  
--        if (!ConstantKept(operand, converter, model, stored)) Refuse(operand, converter, whole, computed: false);
+         // EF Core writes a constant or a parameter beside a converted part through the part's converter: r.Whole ?? 1.5m gives 1.
+         var moment = place.Reader is { } reader && ReadsAsMoment(reader) && model == typeof(DateTime);
+-        if (!KeepsStored(mapping, converter, element, moment) || operand is SqlConstantExpression or SqlParameterExpression && !ReturnsBeside(operand, converter, model))
++        if (!KeepsStored(mapping, converter, element, moment))
+             Refuse(operand, converter, whole, computed: false);
  
-         // SQL takes a value held as text for its ToString(), so a Guid without hyphens is found as other text.
-         if (place.ReadAs == typeof(string) && stored == typeof(string) && model != typeof(string) && !IsItsText(converter, model)) Refuse(operand, converter, whole, computed: true);
+         // The value is the same, what SQL computes from it is not, whatever computes it; as text 9 is above 10.

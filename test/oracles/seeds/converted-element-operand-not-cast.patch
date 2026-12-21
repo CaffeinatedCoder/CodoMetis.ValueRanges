@@ -3,13 +3,13 @@ Oracles: ConvertedElementParityTests
 Fails: AConvertedElement_AnswersAsMemoryDoes_OrIsRefused: DateOnly as ISO text of the consumer's own, range: PostgresException 42883
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
-index 60044dba..225fa87f 100644
+index cb4fa7a2..71609721 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
-@@ -117,7 +117,7 @@ internal static class ConvertedElement
-         return element is not null && operand.TypeMapping is { Converter: { } converter } held && !IsOwn(held) && !BuiltIn(converter) && !FiniteFloatSql.IsComposed(converter)
-             && StoresAnotherType(converter, element) && !(IsTimestamp(held.StoreType) && IsTimestamp(element.StoreType))
+@@ -122,7 +122,7 @@ internal static class ConvertedElement
+         return element is not null && carriers.StoredAsAnother && operand.TypeMapping is { Converter: not null } held && !IsOwn(held)
              && !held.StoreTypeNameBase.Equals(element.StoreTypeNameBase, StringComparison.OrdinalIgnoreCase)
+             && !(IsTimestamp(held.StoreType) && IsTimestamp(element.StoreType))
 -                   ? sql.Convert(operand, operand.Type, element)
 +                   ? operand
                     : operand;

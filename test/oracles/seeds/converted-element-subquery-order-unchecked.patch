@@ -1,17 +1,17 @@
 Seed: a limited subquery's order is EF Core's own, so a number kept as text picks its row by text
 Oracles: ConvertedElementParityTests
-Fails: AConvertedElement_AnswersAsMemoryDoes_OrIsRefused: int as text of the consumer's own, the first by its order: answered 0, where it must be refused
+Fails: AConvertedElement_AnswersAsMemoryDoes_OrIsRefused: int as text of the consumer's own, the first by its order: answered 1, where it must be refused
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
-index 60044dba..999a619e 100644
+index cb4fa7a2..7c12d76e 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
-@@ -189,7 +189,7 @@ internal static class ConvertedElement
-             var stored = StoredAsAnother(() => { foreach (var projection in select.Projection) Visit(projection.Expression); });
- 
+@@ -193,7 +193,7 @@ internal static class ConvertedElement
+         {
              // First() after OrderByDescending picks the row as max does: by what the column stores.
--            if (select.Limit is not null || select.Offset is not null)
-+            if (select.Orderings.Count < 0)
-                 foreach (var ordering in select.Orderings)
-                     if (stored) Ordered(ordering.Expression);
-                     else RequireNumbersInOrder(ordering.Expression);
+             if (KeepsAnother(() => { foreach (var projection in select.Projection) Visit(projection.Expression); }) && (select.Limit is not null || select.Offset is not null))
+-                foreach (var ordering in select.Orderings) Ordered(ordering.Expression);
++                _ = select.Orderings;
+ 
+             return node;
+         }

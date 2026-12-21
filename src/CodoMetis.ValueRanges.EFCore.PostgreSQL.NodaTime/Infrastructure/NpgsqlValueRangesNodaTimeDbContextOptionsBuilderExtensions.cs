@@ -277,29 +277,12 @@ public static class NpgsqlValueRangesNodaTimeDbContextOptionsBuilderExtensions
         DatePartInMemory.Register(typeof(LocalDate).GetMethod("op_Addition", [typeof(LocalDate), typeof(LocalTime)])!, DatePartInMemory.Kind.BeyondTheStore);
 
         // What a value converter on an operand's column is asked to read (#1012). A YearMonth keeps the first of a month only.
-        // As for the BCL's types, 400 nanoseconds, which PostgreSQL rounds away in text, and the extremes, which a range or
-        // set stores as infinity; without the conversions the first of them is a year PostgreSQL does not have (#1073).
-        var tiny = Duration.FromNanoseconds(400);
-        ConvertedElement.RegisterSamples<LocalDate>([new(2026, 1, 1), new(2026, 3, 1), new(2024, 2, 29), LocalDate.MaxIsoValue, .. Lowest(LocalDate.MinIsoValue)]);
-        ConvertedElement.RegisterSamples<LocalDateTime>(
-            [new(2026, 1, 1, 1, 2, 3), new(2026, 7, 1, 13, 30), new(2026, 7, 1, 13, 30, 5, 250), new LocalDateTime(2026, 7, 1, 13, 30, 5, 250).PlusNanoseconds(400), LocalDateTime.MaxIsoValue, .. Lowest(LocalDateTime.MinIsoValue)]);
-        ConvertedElement.RegisterSamples(Duration.FromHours(1), Duration.FromSeconds(90), Duration.FromMilliseconds(1250));
-        ConvertedElement.RegisterSamples(new LocalTime(1, 2, 3), new LocalTime(13, 30), new LocalTime(13, 30, 5, 250), new LocalTime(13, 30, 5, 250).PlusNanoseconds(400));
-        var later = Instant.FromUtc(2026, 7, 1, 13, 30, 5) + Duration.FromMilliseconds(250);
-        ConvertedElement.RegisterSamples<Instant>([Instant.FromUtc(2026, 1, 1, 1, 2, 3), Instant.FromUtc(2026, 7, 1, 13, 30), later, later + tiny, Instant.MaxValue, .. Lowest(Instant.MinValue)]);
-
-        // What each is stored as beside the BCL's types, which a converter may use in its place. The lowest is before the
-        // BCL's first year, and is infinity as that year's first day is.
-        ConvertedElement.RegisterPlain<LocalDate>(value => value == LocalDate.MinIsoValue ? DateOnly.MinValue : value.ToDateOnly());
-        ConvertedElement.RegisterPlain<LocalDateTime>(value => value == LocalDateTime.MinIsoValue ? DateTime.MinValue : value.ToDateTimeUnspecified());
-        ConvertedElement.RegisterPlain<LocalTime>(value => value.ToTimeOnly());
-        ConvertedElement.RegisterPlain<Instant>(value => value == Instant.MinValue ? DateTimeOffset.MinValue : value.ToDateTimeOffset());
-        ConvertedElement.RegisterPlain<OffsetDateTime>(value => value.ToDateTimeOffset());
-        ConvertedElement.RegisterPlain<ZonedDateTime>(value => value.ToDateTimeOffset());
-        ConvertedElement.RegisterPlain<Duration>(value => value.ToTimeSpan());
+        ConvertedElement.RegisterSamples(new LocalDate(2026, 1, 1), new LocalDate(2026, 3, 1), new LocalDate(2024, 2, 29));
+        ConvertedElement.RegisterSamples(new LocalDateTime(2026, 1, 1, 1, 2, 3), new LocalDateTime(2026, 7, 1, 13, 30));
+        ConvertedElement.RegisterSamples(Duration.FromHours(1), Duration.FromSeconds(90));
+        ConvertedElement.RegisterSamples(new LocalTime(1, 2, 3), new LocalTime(13, 30));
+        ConvertedElement.RegisterSamples(Instant.FromUtc(2026, 1, 1, 1, 2, 3), Instant.FromUtc(2026, 7, 1, 13, 30));
 
         return optionsBuilder.UseNodaTime().UseValueRanges();
-
-        static T[] Lowest<T>(T value) => StoreTemporal.InfinityConversions ? [value] : [];
     }
 }

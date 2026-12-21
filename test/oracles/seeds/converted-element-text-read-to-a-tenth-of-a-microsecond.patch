@@ -3,15 +3,15 @@ Oracles: ConvertedElementParityTests
 Fails: AConvertedElement_AnswersAsMemoryDoes_OrIsRefused: DateTimeOffset as ISO text with seven digits, set: answered 1, where it must be refused
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
-index 60044dba..54228e3f 100644
+index cb4fa7a2..007173d6 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
-@@ -484,7 +484,7 @@ internal static class ConvertedElement
-                     if (Extreme(plain) is { } extreme && StoreTemporal.InfinityConversions && Extreme(AsPlain(value)) == extreme) return true;
+@@ -425,7 +425,7 @@ internal static class ConvertedElement
+                 back = converter.ConvertFromProvider(value);
  
-                     // Text keeps a tenth of a microsecond that PostgreSQL rounds away, and memory compares it.
--                    if (value is string && Extreme(plain) is null && Ticks(plain) % 10 != 0) return false;
-+                    // (seeded: no tick check)
-                 }
- 
+                 // Text keeps a tenth of a microsecond that PostgreSQL rounds away, and memory compares it.
+-                if (value is string && Extreme(back) is null && Ticks(back) % 10 != 0) return false;
++                // (seeded: no tick check)
                  if (own is not null) back = own.ConvertToProvider(back);
+             }
+             catch (Exception)

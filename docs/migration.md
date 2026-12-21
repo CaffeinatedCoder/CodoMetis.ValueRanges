@@ -2164,8 +2164,6 @@ check these,** which 10.8.0 answers and this line still refuses:
 - **A `DateOnly` stored as a `DateTime` in a `timestamp with time zone` column, or at another time than
   midnight.** PostgreSQL reads the first by the session's `TimeZone`, and `Days.Remove(r.Day)` removed
   nothing for the second. Map the column as `date`.
-- **A converter that trims text, or drops fractions of a second, on read only.** The database compares the
-  text with its spaces, and the time with its fraction. Do the same on write, and update the stored rows.
 - **The length of a text the converter changes, `r.Levels.Contains(r.Code.Length)`.** It was right only
   where the stored text is as long as the text you read.
 - **A date or a moment stored as a finite value at its extreme, or a time as text with seven fraction
@@ -2176,10 +2174,12 @@ check these,** which 10.8.0 answers and this line still refuses:
   sum, a rounding, `ToString()`, and `Max`, `Min` or `OrderBy(…).First()` over text. The answer
   depended on the values and on the session's time zone. Ask about the column itself, or read the rows and
   compute in memory.
-- **The larger of two numbers stored as text, or the first by such an order, with EF Core's own
-  `HasConversion<string>()`.** `9` is above `10` as text.
 - **A `decimal` stored as a `double` or a `float` by your own converter.** .NET 11 reads the stored value
   with every digit, `0.1000000000000000055511151231`, where PostgreSQL reads `0.1`. Store it as `decimal`.
+  Any other `double` or `float` that your converter stores as another type, or the other way round, throws too.
+- **A NodaTime type stored as another type, and a `string` stored as a number or a `Guid`.** Npgsql stores
+  `default(LocalDate)` kept as a `DateOnly` as `-infinity`, which a set doesn't hold. Map NodaTime's types with
+  `UseNodaTime()`, without a converter.
 
 ### Check `DateTime` columns with a time zone compared with clock times
 

@@ -3,15 +3,15 @@ Oracles: ConvertedElementParityTests
 Fails: AConvertedElement_AnswersAsMemoryDoes_OrIsRefused: int as text, the greater of two: answered 1, where it must be refused
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
-index 60044dba..c320b245 100644
+index cb4fa7a2..52af2d53 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
-@@ -298,7 +298,7 @@ internal static class ConvertedElement
-         {
-             // The value is the same, what SQL computes from it is not: refused, whatever computes it (#1073).
-             var compared = Compared(converter, element);
--            if (place.Computed || place.Ordered && (compared == typeof(string) || stored == typeof(string))) Refuse(operand, converter, whole, computed: true);
-+            if (place.Computed) Refuse(operand, converter, whole, computed: true);
-             return true;
-         }
+@@ -271,7 +271,7 @@ internal static class ConvertedElement
+             Refuse(operand, converter, whole, computed: false);
  
+         // The value is the same, what SQL computes from it is not, whatever computes it; as text 9 is above 10.
+-        if (place.Computed || place.Ordered && (Compared(converter, element) == typeof(string) || Underlying(converter.ProviderClrType) == typeof(string)))
++        if (place.Computed)
+             Refuse(operand, converter, whole, computed: true);
+         return true;
+     }

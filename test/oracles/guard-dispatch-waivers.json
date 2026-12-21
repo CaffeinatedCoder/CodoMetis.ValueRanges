@@ -423,7 +423,7 @@
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs",
     "member": "ConvertedElement.Bound",
-    "arm": "var other => other",
+    "arm": "_ => value",
     "verdict": "complete",
     "reason": "Npgsql cuts only a date and time, a moment, a time of day and an interval to the microsecond; text and every other value are bound as they are, and Same compares them (#1073)."
   },
@@ -451,9 +451,9 @@
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs",
     "member": "ConvertedElement.Same",
-    "arm": "_ when IsNumber(stored.GetType()) && IsNumber(element.GetType()) => Convert.ToDecimal(stored, CultureInfo.InvariantCulture) == Convert.ToDecimal(element, CultureInfo.InvariantCulture)",
+    "arm": "_ when IsExact(stored) && IsExact(element) => Convert.ToDecimal(stored, CultureInfo.InvariantCulture) == Convert.ToDecimal(element, CultureInfo.InvariantCulture)",
     "verdict": "complete",
-    "reason": "Compares two numbers and answers false for a difference, which refuses the query; a double or a float read as a decimal has its own arms above (#1073)."
+    "reason": "Compares two numbers and answers false for a difference, which refuses the query; a double or a float is not exact and reaches the last arm (#1073)."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs",

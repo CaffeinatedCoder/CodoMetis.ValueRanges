@@ -3,17 +3,17 @@ Oracles: ConvertedElementParityTests
 Fails: AConvertedElement_AnswersAsMemoryDoes_OrIsRefused: TimeOnly as a TimeSpan, set: InvalidOperationException
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
-index 60044dba..86523de9 100644
+index cb4fa7a2..e831f79f 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
-@@ -553,10 +553,6 @@ internal static class ConvertedElement
+@@ -482,10 +482,6 @@ internal static class ConvertedElement
      private static object? Bound(object? value)
-         => (value is null ? null : AsPlain(value)) switch
+         => value switch
          {
 -            DateTime moment       => StoreTemporal.Truncate(moment),
 -            DateTimeOffset moment => StoreTemporal.InfinityConversions && (moment == DateTimeOffset.MinValue || moment == DateTimeOffset.MaxValue) ? moment : new DateTimeOffset(StoreTemporal.TruncateTicks(moment.UtcTicks) + moment.Offset.Ticks, moment.Offset),
 -            TimeOnly time         => StoreTemporal.Truncate(time),
 -            TimeSpan span         => TimeSpan.FromTicks(span.Ticks / 10 * 10),
-             var other             => other
+             _                     => value
          };
  
