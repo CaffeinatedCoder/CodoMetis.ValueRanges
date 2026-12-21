@@ -9,10 +9,6 @@ it against the packages on every pull request, runs it against PostgreSQL, and c
 SQL statement and stored value on this page. The code blocks are quoted from the sample's source, and
 a test fails when the two differ.
 
-The packages come in two lines, 10.x for .NET 10 and 11.x for .NET 11, and the one sample serves
-both. Its code differs between them in a single place, which this page shows once for each line
-([.NET 10 and .NET 11](#net-10-and-net-11)).
-
 At each step, the page says what happens to the values there, or that nothing does. Four things can
 happen at a boundary:
 
@@ -53,39 +49,11 @@ Good to know:
 
 ### .NET 10 and .NET 11
 
-`Bookings.csproj` names the newest release on NuGet and the framework that release targets. Until
-11.0.0 is released that is a 10.x package on .NET 10. To run the sample on .NET 11, change its
-`TargetFramework` to `net11.0` and its package reference to an 11.x version, which is a preview
-until 11.0.0 is released.
-
-You change nothing else, because the source holds the code for both lines:
-
-| | .NET 10 | .NET 11 |
-|---|---|---|
-| Packages | 10.x, on EF Core 10 and Npgsql 10 | 11.x, on EF Core 11 and Npgsql 11 |
-| The type that holds several ranges | `RangeSet<DateRange, DateOnly>` | `DateRangeSet` |
-| A switch over the five kinds of range | ends in an arm that throws | has no such arm: the compiler knows the five are all |
-| Everything else in the sample | the same code | the same code |
-
-Where the code differs, the sample has it twice under `#if NET11_0_OR_GREATER`, and this page shows
-both versions, marked **.NET 11** and **.NET 10**. That happens twice, in
-[Validate the stay](#validate-the-stay) and in [Find the free nights](#find-the-free-nights). The requests, the responses, the SQL and the stored
-rows on this page are the same on both lines.
-
-Good to know:
-
-- **Both versions are built.** CI builds the .NET 11 code against the packages in the repository and
-  runs it, and builds the .NET 10 code against the release `Bookings.csproj` names.
-  `./test/consumer-smoke-test.sh` also runs the .NET 10 build through every request on this page
-  when a .NET 10 runtime is installed.
-- **The two versions are the same code with another type name and one switch arm less.** A test fails when they differ in anything else.
-  Going from 10.x to 11.x is that rename
-  ([migration](migration.md#rename-rangesettrange-t-to-the-ranges-own-set-type)) and that arm
-  ([migration](migration.md#remove-the-last-arm-of-a-switch-that-also-handles-null)).
-- **Other ways to reject double bookings differ between the lines.** The sample uses explicit SQL,
-  which works on both. On .NET 11, Npgsql's own temporal keys are a second way, and on .NET 10
-  `EFCore.ComplexIndexes.PostgreSQL` is
-  ([Indexing a range column, and preventing overlaps](efcore.md#indexing-a-range-column-and-preventing-overlaps)).
+The sample uses the 11.x packages on .NET 11. On .NET 10, read
+[this page for 10.x](https://caffeinatedcoder.github.io/CodoMetis.ValueRanges/10.x/docs/walkthrough.html).
+To move code from 10.x to 11.x,
+[rename `RangeSet<TRange, T>`](migration.md#rename-rangesettrange-t-to-the-ranges-own-set-type) and
+[remove the last arm of a switch over a range](migration.md#remove-the-last-arm-of-a-switch-that-also-handles-null).
 
 ## Model rooms and bookings
 
@@ -225,12 +193,10 @@ What happens at this boundary:
 ## Validate the stay
 
 The handler checks the stay before it queries anything. A range comes in five kinds, called shapes,
-and a switch over them says what is wrong.
-
-**.NET 11**, with the 11.x packages. The compiler knows the five kinds are all there are, so the
+and a switch over them says what is wrong. The compiler knows the five kinds are all there are, so the
 switch is complete, and it warns you if you leave one out:
 
-<!-- sample: samples/Bookings/BookingApi.cs for: .NET 11 -->
+<!-- sample: samples/Bookings/BookingApi.cs -->
 ```csharp
 static string? CheckStay(DateRange? stay) => stay switch
 {
@@ -239,22 +205,6 @@ static string? CheckStay(DateRange? stay) => stay switch
     DateRange.Finite => null,
     DateRange.EmptyRange => "The stay has no nights.",
     DateRange.UnboundedStart or DateRange.UnboundedEnd or DateRange.Infinity => "The stay needs a first and a last night.",
-};
-```
-
-**.NET 10**, with the 10.x packages. The compiler can't see that, so a last arm that throws
-completes the switch:
-
-<!-- sample: samples/Bookings/BookingApi.cs for: .NET 10 -->
-```csharp
-static string? CheckStay(DateRange? stay) => stay switch
-{
-    null => "Give the stay.",
-    DateRange.Finite { Length: null or > 30 } => "A stay is at most 30 nights.",
-    DateRange.Finite => null,
-    DateRange.EmptyRange => "The stay has no nights.",
-    DateRange.UnboundedStart or DateRange.UnboundedEnd or DateRange.Infinity => "The stay needs a first and a last night.",
-    _ => throw new UnreachableException(),
 };
 ```
 
@@ -277,9 +227,8 @@ Good to know:
 - **A JSON `null` reaches the handler.** System.Text.Json doesn't check nullable annotations unless
   you turn on `RespectNullableAnnotations`. So `"stay":null`, or a body with no `stay`, binds as
   `null` although `Stay` isn't nullable, and the `null` arm turns it into a 400.
-- **The last arm of the .NET 10 version is there for the compiler.** The five shapes are the only
-  ones that can exist. With the 11.x packages the compiler knows it, and beside the `null` arm it
-  rejects a last arm that nothing can reach
+- **The switch has no last arm that throws.** The five shapes are the only ones that can exist, and beside
+  the `null` arm the compiler rejects an arm that nothing can reach
   ([The compiler checks that your switch is complete](ranges.md#the-compiler-checks-that-your-switch-is-complete)).
 
 ## Book a room
@@ -415,11 +364,9 @@ The last endpoint answers "which nights in July are still free in the Harbour ro
 curl -G http://localhost:5000/rooms/1/availability --data-urlencode 'window=[2026-07-01,2026-07-31]'
 ```
 
-The handler works with sets of ranges, and the two package lines name that type differently.
+The handler works with sets of ranges. Each range type has its own set type, here `DateRangeSet`:
 
-**.NET 11**, with the 11.x packages. Each range type has its own set type, here `DateRangeSet`:
-
-<!-- sample: samples/Bookings/BookingApi.cs for: .NET 11 -->
+<!-- sample: samples/Bookings/BookingApi.cs -->
 ```csharp
 var booked = await db.Bookings
     .Where(booking => booking.RoomId == id && booking.Period.Overlaps(window))
@@ -432,37 +379,14 @@ var open = DateRangeSet.From(room.Bookable.Intersect(window));
 var free = open.Except(booked);
 ```
 
-**.NET 10**, with the 10.x packages. One generic type holds the ranges, and you write the element
-type too:
+The response type names the same type:
 
-<!-- sample: samples/Bookings/BookingApi.cs for: .NET 10 -->
-```csharp
-var booked = await db.Bookings
-    .Where(booking => booking.RoomId == id && booking.Period.Overlaps(window))
-    .GroupBy(booking => booking.RoomId)
-    .Select(group => group.Select(booking => booking.Period).RangeAgg())
-    .SingleOrDefaultAsync()
-    ?? RangeSet<DateRange, DateOnly>.Empty;
-
-var open = RangeSet<DateRange, DateOnly>.From(room.Bookable.Intersect(window));
-var free = open.Except(booked);
-```
-
-The response type names the same type. On .NET 11:
-
-<!-- sample: samples/Bookings/BookingApi.cs for: .NET 11 -->
+<!-- sample: samples/Bookings/BookingApi.cs -->
 ```csharp
 public record Availability(int RoomId, DateRange Window, DateRangeSet Booked, DateRangeSet Free);
 ```
 
-On .NET 10:
-
-<!-- sample: samples/Bookings/BookingApi.cs for: .NET 10 -->
-```csharp
-public record Availability(int RoomId, DateRange Window, RangeSet<DateRange, DateOnly> Booked, RangeSet<DateRange, DateOnly> Free);
-```
-
-`RangeAgg()`, `Except` and the queries are the same calls on both lines, and so is the response:
+The response:
 
 ```json
 {"roomId":1,"window":"[2026-07-01,2026-07-31]","booked":"{[2026-07-01,2026-07-07]}","free":"{[2026-07-08,2026-07-31]}"}
