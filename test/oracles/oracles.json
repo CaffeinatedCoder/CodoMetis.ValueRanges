@@ -753,15 +753,6 @@
     ]
   },
   {
-    "class": "TemporalMemberParityTests",
-    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
-    "kind": "differential",
-    "against": "a plain column holding the same value, on ordinary rows: every public member of the date and time types, found by reflection (properties, methods, operators, the static and extension methods that take one, Npgsql's EF.Functions), and one member read from what another gives, read from a range's bounds, with arguments written inline, captured and read from a column, in a final Select, as a nullable, in a ?: and in a filter by equality, and a plain column after a Concat beside a bound; where the column answers, the bound answers the same (#1081, the corrections of PR #1070)",
-    "needs": [
-      "docker"
-    ]
-  },
-  {
     "class": "DatePartReleaseParityTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
     "kind": "differential",
@@ -778,11 +769,5 @@
     "needs": [
       "docker"
     ]
-  },
-  {
-    "class": "TemporalOriginTests",
-    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests",
-    "kind": "claim",
-    "against": "the SQL of a part of a date or time, without a database: whose value is a bound's and whose a plain column's, through a query filter, a Concat, a replaced processor and a query compiled in between, and the size of steps within steps (#1011, #1082)"
   }
 ]
