@@ -1,0 +1,18 @@
+Seed: a member Npgsql answers with the value itself, DateTimeOffset.UtcDateTime, hands on the bound with the library mapping, as a view such as Instant.InUtc() does
+Oracles: TemporalMemberParityTests
+Fails: UpperBound()!.Value.UtcDateTime of a DateTimeOffsetRange, as a nullable, through TimeOnly.FromDateTime, and every step after it (InvalidCastException)
+History: #1054, found by the review of PR #1070
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+index d91e8415..aa61eaff 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+@@ -125,7 +125,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
+         // The same value under another .NET type, as Instant.InUtc() gives: it stays the node it was. Any other member Npgsql
+         // answers with the value itself, DateTimeOffset.UtcDateTime, is packed like every part, so it is read with the provider's
+         // mapping and not the library's.
+-        if (viewed && ReferenceEquals(finite, asked)) return Ask(instance);
++        if (ReferenceEquals(finite, asked)) return Ask(instance);
+ 
+         var plain = Ask(reading.Plain);
+         if (plain is null) return null;

@@ -1,0 +1,18 @@
+Seed: a step by a NULL gives the first value where a later step holds it in the domain: GREATEST skips a NULL, and nothing tests the argument
+Oracles: DatePartExtremeParityTests, DatePartExtremeInfinityDisabledTests
+Fails: UpperBound()!.Value.AddDays(r.Seats.LowerBound()!.Value).AddDays(0) of a row without a lower bound of Seats reads DateOnly.MinValue, where it is NULL
+History: #1054, only on release/10.x, where a step is held by LEAST and GREATEST
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
+index 06221225..404d5a43 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
+@@ -307,7 +307,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
+ 
+         var clauses = new List<CaseWhenClause>();
+         // A value held in the domain (Within) is NULL for no argument, and the part is for each.
+-        if (arms.Steps > 1 && nullable.Concat(otherwise is null ? [] : [value]).Select(v => (SqlExpression)sqlExpressionFactory.IsNull(v)).ToList() is { Count: > 0 } tests)
++        if (arms.Steps < 0 && nullable.Concat(otherwise is null ? [] : [value]).Select(v => (SqlExpression)sqlExpressionFactory.IsNull(v)).ToList() is { Count: > 0 } tests)
+             clauses.Add(new CaseWhenClause(tests.Aggregate(sqlExpressionFactory.OrElse), sqlExpressionFactory.Constant(null, type, reading.Finite.TypeMapping)));
+         if (differs)
+         {

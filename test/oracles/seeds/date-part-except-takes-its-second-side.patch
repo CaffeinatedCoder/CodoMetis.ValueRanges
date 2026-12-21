@@ -1,0 +1,17 @@
+Seed: the column of an EXCEPT is taken for a bound where its second side reads one
+Oracles: DatePartExtremeParityTests
+Fails: a plain DateOnly column at DateOnly.MaxValue on the first side of an EXCEPT whose second side is a bound: Month reads 12, where Npgsql reads none
+History: #1056, point 6 of the review of PR #1070
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TemporalOrigin.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TemporalOrigin.cs
+index aca721de..a26065c4 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TemporalOrigin.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TemporalOrigin.cs
+@@ -180,7 +180,6 @@ internal static class TemporalOrigin
+             {
+                 case SelectExpression { Alias: { } alias } select: Project(alias, select); break;
+                 // EXCEPT gives values of its first side only.
+-                case ExceptExpression except:    Project(except.Alias, except.Source1); break;
+                 case SetOperationBase operation: Project(operation.Alias, operation.Source1); Project(operation.Alias, operation.Source2); break;
+                 case ValuesExpression { RowValues: { } rows } values:
+                     foreach (var row in rows)

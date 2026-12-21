@@ -1,0 +1,18 @@
+Seed: a parameter step from DateTime.MaxValue that comes back to it ends on the stand-in 9999-12-31 23:59:59.999999, which is not read as the extreme again
+Oracles: DatePartExtremeParityTests
+Fails: AddHours(@n = 0) and AddHours(@a = -1).AddHours(@b = 1) of a DateTimeRange or DateTimeOffsetRange bound at MaxValue keep no row, where memory keeps it
+History: #940, found by the review of PR #996
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
+index 06221225..20ac703f 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
+@@ -398,7 +398,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
+         var clauses = new List<CaseWhenClause>();
+         if (extremes.Max.Text is { } max)
+             clauses.Add(new CaseWhenClause(
+-                extremes.Max.Exact || fromMax
++                extremes.Max.Exact
+                     ? sqlExpressionFactory.GreaterThanOrEqual(value, Finite(max, type, mapping))
+                     : sqlExpressionFactory.GreaterThan(value, Finite(max, type, mapping)),
+                 extremes.Infinity ? sqlExpressionFactory.Constant(extremes.Max.Value, type, mapping) : Finite(max, type, mapping)));

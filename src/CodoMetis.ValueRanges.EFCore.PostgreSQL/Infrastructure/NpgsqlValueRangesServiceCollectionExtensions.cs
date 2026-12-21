@@ -51,6 +51,10 @@ public static class NpgsqlValueRangesServiceCollectionExtensions
         // parameter-based processor rather than replacing it.
         ValueRangesParameterBasedSqlProcessorFactory.Decorate(serviceCollection);
 
+        // A part of a bound is this package's before it is another translator's (#1054).
+        StoredInfinityPartTranslator.Register(serviceCollection);
+        ValueRangesQueryTranslationPreprocessorFactory.Decorate(serviceCollection);
+
         return serviceCollection;
     }
 }

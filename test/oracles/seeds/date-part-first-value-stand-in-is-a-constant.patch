@@ -1,0 +1,18 @@
+Seed: the first value's stand-in is a constant, so PostgreSQL computes a step from it while it plans, for every row
+Oracles: DatePartExtremeParityTests
+Fails: UpperBound()!.Value.AddDays(@n = -3652058) fails with 22008 for a bound at the last day: DATE '0001-01-01' + @n is before 4713 BC
+History: #1054, found by its differential against 10.7.0; main leaves it as it is
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
+index 06221225..d5f96264 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
+@@ -426,7 +426,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
+                          ? Finite(text, type, mapping)
+                          // The first value is read from the row, GREATEST('-infinity', '0001-01-01'): PostgreSQL computes a step from a
+                          // constant while it plans, for every row, and one of 4,700 years down ends before its first date (22008).
+-                         : Of("GREATEST", ForTheProvider(value), Finite(text, type, mapping), type, mapping)
++                         : Finite(text, type, mapping)
+                    : null;
+     }
+ 

@@ -1205,6 +1205,46 @@ Good to know:
   microsecond, so `TimeOnly.MaxValue` comes back as `23:59:59.999999`, as any value sent to the
   database does. A bound at a date extreme, which the database holds as an infinity, clamps to the
   extreme as in memory.
+- **A part of a date or time read from a bound gives memory's answer, at the extremes too.** Npgsql
+  stores the first and last values of `DateOnly`, `DateTime`, `DateTimeOffset`, `LocalDate`,
+  `LocalDateTime` and `Instant` as `-infinity` and `infinity`, and PostgreSQL reads no year or month
+  from those. So the plugin answers a part such as `Year`, `Month`, `DayOfWeek` or `TimeOfDay`, and a
+  step such as `AddDays`, when it is read from `LowerBound()`, `UpperBound()` or `Clamp` of a range or
+  from a bound of a range set: `r.Stay.UpperBound()!.Value.Month` of a range ending on
+  `DateOnly.MaxValue` is 12. You can project the bound first, combine it with a column in `??` or `?:`,
+  or read it from a subquery, a `Distinct()` or a `Concat`, and the answer is the same. A plain date
+  column is Npgsql's, and still reads nothing from an infinity.
+- **A step past the first or last value gives that value.** `DateOnly.MaxValue.AddDays(1)` throws in
+  memory. In the database it is `DateOnly.MaxValue`, and a later step goes on from there. That holds
+  with `Npgsql.DisableDateTimeInfinityConversions` set too.
+- **A step that lands on the last value is that value.** `UpperBound()!.Value.AddDays(1)` of a range
+  ending on 9999-12-30 is `DateOnly.MaxValue`, which Npgsql stores as `infinity`, so it equals
+  `DateOnly.MaxValue` as it does in memory. The same step from a plain date column gives the finite
+  9999-12-31, which does not.
+- **Some parts of a bound run in memory, as in 10.8.0.** In SQL, `ToUniversalTime()`, `ToLocalTime()` and
+  `TimeZoneInfo.ConvertTime…` read the session's time zone, `ToString()` gives PostgreSQL's text and
+  `LocalDate - LocalDate` is a `Period` in days. So a final `Select` computes these in memory where they
+  read a step of a bound, `UpperBound()!.Value.Date.ToUniversalTime()`, and `ToString()` of a `DateTime`
+  or `DateTimeOffset` bound too, also after `Distinct()`, `Concat`, `Take` or as the key of a `GroupBy`.
+  It computes `TimeOfDay` of a `DateTime` bound and `At(time)` of a NodaTime date in memory as well.
+  A filter, an ordering or a grouping by one runs the SQL a plain column runs. Of the bound itself,
+  `ToUniversalTime()`, `LocalDateTime` and the others are Npgsql's SQL.
+- **`UtcDateTime` of a `DateTimeOffsetRange` bound beside a `timestamp` column uses the session's time
+  zone.** `UpperBound()!.Value.UtcDateTime > r.At`, and `ExecuteUpdate` of it into such a column, convert as
+  PostgreSQL does.
+- **A part of a bound takes longer on a scan.** Over 200,000 date ranges on PostgreSQL 16, with every
+  bound finite:
+
+  | Query | 10.8.0 | 10.9.0 |
+  |---|---|---|
+  | `UpperBound()!.Value.Month == 12` | 11 ms | 15 ms |
+  | `UpperBound()!.Value.AddDays(7) > day` | 8 ms | 22 ms |
+  | the last day of the bound's month, `d.AddDays(1 - d.Day).AddMonths(1).AddDays(-1)` | 23 ms | 29 ms |
+  | the last day of its calendar page, a week further | 41 ms | 48 ms |
+
+  A step computed from the value itself, such as `d.AddDays(1 - d.Day)`, reads it several times. Nest
+  more than about four of them and the query runs as in 10.8.0: right, except for a bound at the first or
+  last value.
 - **`DateRange.Month`, `Quarter`, `Year` and `IsoWeek` over a column build the same range in the
   database as in memory.** `DateRange.Month(b.Day)` gives the month that holds each row's day, so
   you can filter, join and sort by it. The first period starts at `-infinity` and the last ends at
