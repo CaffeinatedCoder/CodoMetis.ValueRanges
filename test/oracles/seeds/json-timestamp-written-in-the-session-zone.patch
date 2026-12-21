@@ -1,0 +1,17 @@
+Seed: a bound written into a timestamptz property of a JSON document goes to to_jsonb as a timestamptz, which PostgreSQL prints in the session's time zone: before the zone took a standard time the offset has seconds, which .NET does not read, so the row no longer loads
+Oracles: TimestamptzOperandParityTests
+Fails: ExecuteUpdate_WritesAJsonTimestamp_AsAUtcSessionDoes_InEverySession: [America/New_York] the rows no longer load (FormatException: String '1850-06-01T07:03:58-04:56:02' …)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index 6135b5b1..e799b0c4 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -372,7 +372,7 @@ internal static class TimestampAtUtc
+             var written = arguments[2];
+             if (JsonDocumentCopy.WrittenTo(column, function) is { } property && Kind(property.GetRelationalTypeMapping()) is { } zone
+              && JsonDocumentCopy.WithoutJsonNull(written) is SqlFunctionExpression { Name: "to_jsonb", Arguments: [var scalar] } json && kinds.Of(scalar) == !zone && IsOurs(scalar))
+-                written = (SqlExpression)ReplacingExpressionVisitor.Replace(json, json.Update(json.Instance, [zone ? UtcText(scalar) : As(scalar, KindMapping(false))]), written);
++                written = (SqlExpression)ReplacingExpressionVisitor.Replace(json, json.Update(json.Instance, [zone ? AtUtc(scalar, property.GetRelationalTypeMapping(), sql) : As(scalar, KindMapping(false))]), written);
+ 
+             return function.Update(function.Instance, [Document(column, @base), arguments[1], written, .. arguments.Skip(3)]);
+         }

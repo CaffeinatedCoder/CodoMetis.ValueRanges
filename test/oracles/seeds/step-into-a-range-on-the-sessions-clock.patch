@@ -1,0 +1,18 @@
+Seed: a step from a plain column whose result is an argument of a range's factory, or of Contains, is taken for a plain one
+Oracles: SessionZoneStepParityTests
+Fails: in a Berlin session CreateFinite(r.Dto, r.Dto + r.Step, true, true) == r.Inst keeps no row of 2026-03-28
+History: #1013, on the session's clock through 10.7.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
+index 0f34a63a..2ce0034a 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
+@@ -100,7 +100,7 @@ internal static class StepInUtc
+         /// <summary>Values that come together in one node: a step one of them is computed from is this library's where another is.</summary>
+         private void Meet(IReadOnlyList<SqlExpression> values, bool own = false)
+         {
+-            if (Found || !own && !values.Any(value => IsValue(value) && IsLibrary(value))) return;
++            if (Found || own || !values.Any(value => IsValue(value) && IsLibrary(value))) return;
+             foreach (var value in values)
+                 if (IsValue(value)) Reach(value);
+         }

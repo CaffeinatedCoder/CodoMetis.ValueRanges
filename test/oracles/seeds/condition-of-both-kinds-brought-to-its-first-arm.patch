@@ -1,0 +1,17 @@
+Seed: a CASE whose results are of both timestamp kinds is brought to its first result's type, so a bound first returns the timestamptz value with Kind Unspecified, which a timestamptz column then refuses to save
+Oracles: TimestamptzOperandParityTests
+Fails: AValueOfBothKinds_IsReturnedAsATimestamptz_InEverySession: [UTC] condition, bound first: returned Kind Unspecified, Utc, where PostgreSQL returns a timestamptz
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index d34d6e52..9573326b 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -289,7 +289,7 @@ internal static class TimestampAtUtc
+         {
+             if (!kinds.Mixes(condition)) return condition;
+             SqlExpression[] results = [.. condition.WhenClauses.Select(clause => clause.Result), .. condition.ElseResult is { } rest ? new[] { rest } : []];
+-            var converted = results.Select(Zoned).ToArray();
++            var converted = results.Select(result => Converted(results[0], result)).ToArray();
+             return Brought(condition.Update(
+                 condition.Operand,
+                 [.. condition.WhenClauses.Select((clause, index) => converted[index] == clause.Result ? clause : new CaseWhenClause(clause.Test, converted[index]))],

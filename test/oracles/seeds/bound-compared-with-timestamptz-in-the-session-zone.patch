@@ -1,0 +1,17 @@
+Seed: a comparison EF Core builds between a range's bound and a timestamptz DateTime is left to PostgreSQL, which converts the bound in the session's time zone, without an error
+Oracles: TimestamptzOperandParityTests
+Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/New_York] lower ==: memory [1,2,3], the query [4]
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index d34d6e52..59ca6d10 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -54,7 +54,7 @@ internal static class TimestampAtUtc
+         // as the process's clock, so only a DateTimeOffset's step is (#1092).
+         var converted = !Legacy && FromLibrary(statement);
+         statement = StepInUtc.Rewrite(statement, sql, typeMappingSource, dateTimes: !Legacy, converted);
+-        return converted ? new Rewriter(Kinds.In(statement), sql, typeMappingSource).Visit(statement) : statement;
++        return statement;
+     }
+ 
+     /// <summary>Whether Npgsql's legacy timestamp behaviour is on: read once, as Npgsql itself reads it.</summary>

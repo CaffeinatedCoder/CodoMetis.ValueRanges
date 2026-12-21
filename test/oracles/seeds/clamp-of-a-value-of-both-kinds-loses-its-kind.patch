@@ -1,0 +1,18 @@
+Seed: a value of both timestamp kinds passed to Clamp is converted to the range's timestamp, so Clamp gives it back with Kind Unspecified, which a timestamptz column refuses to save, where 10.8.0 gave Utc
+Oracles: TimestamptzOperandParityTests
+Fails: AValueOfBothKinds_IsReturnedAsATimestamptz_InEverySession: [UTC] Clamp of bound ?? value: returned Kind Unspecified, where PostgreSQL returns a timestamptz
+History: #1055, the generated grid of the port against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs
+index 42c3671d..9853ef5b 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs
+@@ -348,7 +348,7 @@ internal sealed class ValueRangesMethodCallTranslator(
+         {
+             // Asked before the value's converter is: in memory one that changes the value does no harm (#1012).
+             if (MixesTimeZones(Unwrap(arguments[1]), definition)) return null;
+-            return ClampFunction(Range(0), ApplyElementMapping(arguments[1], definition, inUtc: false), definition);
++            return ClampFunction(Range(0), ApplyElementMapping(arguments[1], definition), definition);
+         }
+ 
+         return null;

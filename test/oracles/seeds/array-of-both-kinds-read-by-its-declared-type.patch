@@ -1,0 +1,18 @@
+Seed: an array written out is converted by the element type it is declared with, not by what each element holds, so an element of both kinds, which holds a timestamptz, is cast to timestamp in the session's time zone
+Oracles: TimestamptzOperandParityTests
+Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/New_York] set Contains a step of bound ?? value: memory [1,2,3], the query [4]
+History: #1105, the generated sweep of the review of PR #1092
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index d34d6e52..702dd350 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -444,7 +444,7 @@ internal static class TimestampAtUtc
+         private SqlExpression Array(SqlExpression target, SqlExpression value)
+         {
+             return value is PgNewArrayExpression array && ElementOf(target.TypeMapping) is { } wanted && Kind(wanted) is { } zone
+-                && (IsOurs(array) || IsOurs(target)) && (Kind(ElementOf(array.TypeMapping)) != zone || array.Expressions.Any(element => kinds.Of(element) is { } held && held != zone))
++                && (IsOurs(array) || IsOurs(target)) && Kind(ElementOf(array.TypeMapping)) != zone
+                        ? new PgNewArrayExpression([.. array.Expressions.Select(element => Converted(wanted, element))], array.Type, target.TypeMapping)
+                        : value;
+         }

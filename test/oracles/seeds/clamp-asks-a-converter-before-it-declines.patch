@@ -3,14 +3,15 @@ Oracles: ConvertedElementParityTests
 Fails: AConvertedElement_IsRefusedInExecuteUpdateAndExecuteDelete_BeforeAnyRowChanges: InvalidOperationException from Select(r => r.Shift.Clamp(r.LateUtc))
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs
+index 42c3671d..be5200f9 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs
-@@ -347,7 +347,7 @@
+@@ -347,7 +347,7 @@ internal sealed class ValueRangesMethodCallTranslator(
          if (generic == ClampMethod)
          {
              // Asked before the value's converter is: in memory one that changes the value does no harm (#1012).
 -            if (MixesTimeZones(Unwrap(arguments[1]), definition)) return null;
 +            if (MixesTimeZones(ApplyElementMapping(arguments[1], definition), definition)) return null;
-             return ClampFunction(Range(0), ApplyElementMapping(arguments[1], definition), definition);
+             return ClampFunction(Range(0), ApplyElementMapping(arguments[1], definition, inUtc: false), definition);
          }
  

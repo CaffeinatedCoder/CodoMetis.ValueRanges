@@ -1,0 +1,17 @@
+Seed: a step of a bound is packed with Npgsql's own timestamp mapping, not the bound's, so beside a timestamptz value Npgsql refuses it while it translates (NotSupportedException), where 10.7.0 answered
+Oracles: TimestamptzOperandParityTests
+Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [UTC] bound a day on == value a day on: memory [1,2,3], the query [NotSupportedException Cannot apply binary operation on types 'timestamp with time zone' and 'timestamp without time zone', convert one of the operands first.]
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+index bc64e184..4ce366e1 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+@@ -182,7 +182,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
+                 Plain = Mapped(plain)!, Finite = Mapped(finite)!, AtMax = Mapped(atMax), AtMin = Mapped(atMin),
+                 Arguments = [.. result.Arguments.Select(a => sqlExpressionFactory.ApplyDefaultTypeMapping(a))]
+             },
+-            Kept(reading, returnType, mapping));
++            mapping);
+     }
+ 
+     /// <summary>

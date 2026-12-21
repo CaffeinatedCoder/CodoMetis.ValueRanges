@@ -769,5 +769,50 @@
     "needs": [
       "docker"
     ]
+  },
+  {
+    "class": "SessionZoneStepParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "memory over the loaded rows, for every way to step an instant by days, months, years or a span (#1056): from a bound, a range set's bound, Clamp, a carried value, and from a column whose result goes into a factory, a range, a set or a comparison with a bound, in a Select, filters with ==, != and <=, their negation, a second condition, an ordering, Distinct, Take, groups, joins, set operations and ExecuteUpdate, and for two steps of plain columns beside one that meets a range, in sessions under UTC, Europe/Berlin and America/New_York over both daylight-saving changes of each",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
+    "class": "SessionZoneStepInfinityDisabledTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTests",
+    "kind": "differential",
+    "against": "memory over the loaded rows, for every way to step an instant by days, months, years or a span (#1056): from a bound, a range set's bound, Clamp, a carried value, and from a column whose result goes into a factory, a range, a set or a comparison with a bound, in a Select, filters with ==, != and <=, their negation, a second condition, an ordering, Distinct, Take, groups, joins, set operations and ExecuteUpdate, and for two steps of plain columns beside one that meets a range, in sessions under UTC, Europe/Berlin and America/New_York over both daylight-saving changes of each, with Npgsql.DisableDateTimeInfinityConversions set",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
+    "class": "TimestamptzOperandParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "memory over the loaded row, for a DateTime stored as timestamptz against a DateTimeSet, its wrapper arity, a DateTimeRange and its range set (#1055): operands, bounds, lists, ??, conditions, GREATEST and LEAST and set operations, in filters, projections saved back and ExecuteUpdate, with a timestamptz(3) column and steps of both kinds, under the session time zones UTC, America/New_York and Asia/Kolkata, over clock times inside a daylight-saving gap and fold and the last value",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
+    "class": "TimestamptzStepInfinityDisabledTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTests",
+    "kind": "differential",
+    "against": "memory over the loaded row with Npgsql.DisableDateTimeInfinityConversions set (#1055): parts and steps of a DateTimeRange bound and of a node of a bound and a timestamptz column, compared with the column and projected, in Europe/Berlin and America/New_York sessions, at clock times near midnight and across daylight-saving changes",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
+    "class": "LegacyTimestampParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.LegacyTimestamp.IntegrationTests",
+    "kind": "differential",
+    "against": "memory over the loaded row with Npgsql.EnableLegacyTimestampBehavior set and the process and session both in Europe/Berlin (#1055): a timestamptz column, read as local time, against a DateTimeSet and a DateTimeRange, in filters, steps across daylight-saving changes, ExecuteUpdate and ExecuteDelete",
+    "needs": [
+      "docker"
+    ]
   }
 ]

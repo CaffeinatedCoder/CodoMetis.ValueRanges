@@ -1,0 +1,17 @@
+Seed: the date of a node of both kinds, which holds a timestamptz after the rewrite, is truncated as a timestamp, in the session's time zone, without an error
+Oracles: TimestamptzOperandParityTests
+Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/New_York] date of bound ?? value == date of value: memory [1,2,3,4,5,6], the query [...]
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index d34d6e52..bc90f5b7 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -267,7 +267,7 @@ internal static class TimestampAtUtc
+                 ("COALESCE" or "GREATEST" or "LEAST", _) when kinds.Mixes(function)
+                                                                         => Brought(((SqlFunctionExpression)function.Update(function.Instance, [.. arguments.Select(Zoned)])).ApplyTypeMapping(KindMapping(true))),
+                 // Npgsql truncates a timestamptz in UTC, with a third argument; a value of both kinds was declared as its first arm (#1092).
+-                ("date_trunc", [var unit, var truncated]) when kinds.Of(truncated) == true && Kind(function.TypeMapping) == false
++                ("date_trunc", [var unit, var truncated]) when false
+                                                                         => (SqlFunctionExpression)sql.Function("date_trunc", [unit, truncated, sql.Constant("UTC", typeMappingSource.FindMapping(typeof(string))!)],
+                                                                                nullable: true, argumentsPropagateNullability: [false, true, false], function.Type, KindMapping(true)),
+                 // The constructor of a range: tsrange(timestamptz, …) does not exist, and a part of a value of both kinds,

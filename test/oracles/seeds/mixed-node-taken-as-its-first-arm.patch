@@ -1,0 +1,17 @@
+Seed: a node that brings both timestamp kinds together is known by its declared type, its first arm's, so a day step of it is taken for a step of a timestamp and made on the session's clock, an hour off across a daylight-saving change, without an error
+Oracles: TimestamptzOperandParityTests
+Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/New_York] bound ?? value, a day on == value a day on: memory [1,2,3,4,5], the query [...]
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index d34d6e52..21f98d40 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -121,7 +121,7 @@ internal static class TimestampAtUtc
+             if (value is ColumnExpression column && IsZoned(column)) return true;
+             return value switch
+             {
+-                _ when Arms(value) is { } arms                                                   => declared || arms.Any(arm => Of(arm) == true),
++                _ when Arms(value) is { } arms                                                   => declared,
+                 SqlFunctionExpression { Name: "max" or "min", Arguments: [var argument] }        => Of(argument) ?? declared,
+                 ScalarSubqueryExpression { Subquery.Projection: [var only] }                     => Of(only.Expression) ?? declared,
+                 // A step holds what it steps from: a step of a node of both kinds is declared as its first arm (#1092).

@@ -1,0 +1,18 @@
+Seed: a value of both timestamp kinds written into a timestamp property of a JSON document keeps its offset there, and EF Core reads the text as another clock time, without an error
+Oracles: TimestamptzOperandParityTests
+Fails: ExecuteUpdate_StoresTheUtcClockTime_InEverySession: [America/New_York] row 1: Doc.Plain holds ..., memory 2026-01-15T12:30:00.0000000Z
+History: #1055, the generated grid of the port against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index 6135b5b1..8d4b1d5b 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -371,7 +371,7 @@ internal static class TimestampAtUtc
+ 
+             var written = arguments[2];
+             if (JsonDocumentCopy.WrittenTo(column, function) is { } property && Kind(property.GetRelationalTypeMapping()) is { } zone
+-             && JsonDocumentCopy.WithoutJsonNull(written) is SqlFunctionExpression { Name: "to_jsonb", Arguments: [var scalar] } json && kinds.Of(scalar) == !zone && IsOurs(scalar))
++             && JsonDocumentCopy.WithoutJsonNull(written) is SqlFunctionExpression { Name: "to_jsonb", Arguments: [var scalar] } json && zone && kinds.Of(scalar) == false && IsOurs(scalar))
+                 written = (SqlExpression)ReplacingExpressionVisitor.Replace(json, json.Update(json.Instance, [zone ? UtcText(scalar) : As(scalar, KindMapping(false))]), written);
+ 
+             return function.Update(function.Instance, [Document(column, @base), arguments[1], written, .. arguments.Skip(3)]);

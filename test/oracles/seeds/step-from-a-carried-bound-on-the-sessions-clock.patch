@@ -1,0 +1,18 @@
+Seed: a step from a column of a derived table is not followed to the bound it was projected from
+Oracles: SessionZoneStepParityTests
+Fails: in a Berlin session Select(r => new { r.Id, U = r.Maybe ?? r.Inst.LowerBound()!.Value }).Distinct() with Take, then U.AddDays(1), is an hour short
+History: #1013, on the session's clock through 10.7.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
+index 0f34a63a..005f24da 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
+@@ -133,7 +133,7 @@ internal static class StepInUtc
+         private IReadOnlyList<SqlExpression> From(SqlExpression value) => value switch
+         {
+             ScalarSubqueryExpression { Subquery.Projection: [var only, ..] } => [only.Expression],
+-            ColumnExpression column => _sources.TryGetValue(column.TableAlias, out var tables)
++            ColumnExpression column => _sources.TryGetValue(column.Name.Length > 0 ? "" : column.TableAlias, out var tables)
+                                            ? [.. tables.SelectMany(table => table is TableValuedFunctionExpression { Arguments: { } arguments }
+                                                                                 ? arguments.OfType<SqlExpression>()
+                                                                                 : RowSources.Of(table, column.Name) ?? [])]

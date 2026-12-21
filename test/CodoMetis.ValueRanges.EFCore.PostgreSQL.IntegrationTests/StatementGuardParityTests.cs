@@ -63,9 +63,6 @@ public sealed class StatementGuardParityTests
         ["FinalGroupingKey.Expand"] =
             "not a guard: it takes the placeholder of a final GroupBy's key out of a SELECT, and an UPDATE or a DELETE has none; "
           + "FinalGroupingKeyTests and FinalGroupingKeyMixedTypeTests hold it",
-        ["TemporalOrigin.Resolve"] =
-            "not a guard: it writes the part of a date or time a translator left to the finished statement; "
-          + "DatePartExtremeParityTests holds it, in a setter and in a DELETE too",
         ["DeleteStatement.Open"]  = "not a guard: the rebuild of Npgsql's DELETE this sweep holds",
         ["TableColumns.Restore"]  = "refuses nothing: it gives a column of a renumbered table its table's column back (#1060); RenumberedAliasParityTests "
                                   + "asks the guards that read it in every statement",
@@ -128,6 +125,9 @@ public sealed class StatementGuardParityTests
         yield return new("ValueSetSqlGuard.Check", "Tags.Contains(Collate(Owner, case_insensitive))",
                          _ => r => r.Tags.Contains(EF.Functions.Collate(r.Owner, "case_insensitive")));
         yield return new("MultirangeCount.Expand", "Bands.Count == 2", _ => r => r.Bands.Count == 2);
+        // A bound compared with a timestamptz value (#1055). The session is in UTC here, where the conversion changes no
+        // answer, so what each statement sends is asked too; TimestamptzOperandParityTests asks the answers outside UTC.
+        yield return new("TimestampAtUtc.Rewrite", "Shift.LowerBound() == Started", _ => r => r.Shift.LowerBound() == r.Started, ConvertedInUtc);
     }
 
     /// <summary>
@@ -136,6 +136,9 @@ public sealed class StatementGuardParityTests
     /// </summary>
     private static string? OrderedAsAnInteger(string sql)
         => Regex.Match(sql, @"NULL(::[^,\s]+)? AS _ord") is { Success: true } typed ? $"writes {typed.Value}" : null;
+
+    private static string? ConvertedInUtc(string sql)
+        => sql.Contains("AT TIME ZONE 'UTC'", StringComparison.Ordinal) ? null : "compares a timestamp with a timestamptz in the session's time zone";
 
     /// <summary>The filter over a captured <c>float</c>, so the query reads it as a closure member of that type.</summary>
     private static Expression<Func<GuardRow, bool>> Widened(float pf, Func<float, Expression<Func<GuardRow, bool>>> filter) => filter(pf);
@@ -467,6 +470,11 @@ public sealed class StatementGuardParityTests
 
         /// <summary>Declared as a domain over <c>double precision</c>.</summary>
         public double AsDomain { get; set; }
+
+        public DateTimeRange Shift { get; set; } = DateTimeRange.CreateFinite(new DateTime(2026, 1, 1, 8, 0, 0), new DateTime(2026, 1, 1, 16, 0, 0), true, false);
+
+        /// <summary><c>timestamp with time zone</c>: the start of <see cref="Shift"/> on the first row only.</summary>
+        public DateTime Started { get => new DateTime(2026, 1, 1, 8, 0, 0, DateTimeKind.Utc).AddHours(Id - 1); private set { } }
 
         public StringSet Tags { get; set; } = StringSet.Empty;
 

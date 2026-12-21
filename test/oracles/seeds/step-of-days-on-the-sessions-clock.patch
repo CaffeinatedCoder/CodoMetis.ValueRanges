@@ -1,0 +1,17 @@
+Seed: a step of days or months from a bound, or into a range, is left to PostgreSQL, which adds an interval's days on the session's clock
+Oracles: SessionZoneStepParityTests, SessionZoneStepInfinityDisabledTests
+Fails: in a Berlin session LowerBound()!.Value.AddDays(1) of a range from 2026-03-28 12:00Z is 11:00Z, and ExecuteUpdate stores CreateFinite(r.Dto, r.Dto + r.Step) an hour short
+History: #1013, on the session's clock through 10.7.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index d34d6e52..227cc144 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -53,7 +53,6 @@ internal static class TimestampAtUtc
+         // A step from a bound is made in UTC before anything below compares it. Under the legacy switch a DateTime is read
+         // as the process's clock, so only a DateTimeOffset's step is (#1092).
+         var converted = !Legacy && FromLibrary(statement);
+-        statement = StepInUtc.Rewrite(statement, sql, typeMappingSource, dateTimes: !Legacy, converted);
+         return converted ? new Rewriter(Kinds.In(statement), sql, typeMappingSource).Visit(statement) : statement;
+     }
+ 

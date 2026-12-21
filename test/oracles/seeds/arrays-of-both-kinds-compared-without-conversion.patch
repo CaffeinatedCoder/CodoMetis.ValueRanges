@@ -1,0 +1,17 @@
+Seed: an array of bounds compared with an array column of the other timestamp kind (@>, <@, &&) is left to PostgreSQL, which has no operator for the pair
+Oracles: TimestamptzOperandParityTests
+Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [UTC] bounds all in an array column: memory [1,2,3,4,5], the query [PostgresException 42883: operator does not exist: timestamp without time zone[] <@ timestamp with time zone[]]
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index c5e16a11..1a6caf59 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -211,7 +211,7 @@ internal static class TimestampAtUtc
+                 PgAnyExpression any                            => any.Update(Element(any.Array, any.Item), any.Array),
+                 PgAllExpression all                            => all.Update(Element(all.Array, all.Item), all.Array),
+                 PgBinaryExpression { OperatorType: PgExpressionType.Contains or PgExpressionType.ContainedBy or PgExpressionType.Overlaps } arrays
+-                    => arrays.Update(InRange(arrays.Right, Array(arrays.Right, arrays.Left)), InRange(arrays.Left, Array(arrays.Left, arrays.Right))),
++                    => arrays,
+                 SqlFunctionExpression { Arguments: { } arguments } function => Function(function, arguments),
+                 CaseExpression condition                       => Condition(condition),
+                 ValuesExpression { RowValues: [var first, ..] rows } values
