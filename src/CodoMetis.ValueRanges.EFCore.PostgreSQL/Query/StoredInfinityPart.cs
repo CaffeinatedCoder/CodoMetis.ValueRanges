@@ -124,9 +124,49 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
             SqlBinaryExpression { Left: var left, Right: var right }                                      => NullWithItsValue(left, value) && NullWithItsValue(right, value),
             SqlFunctionExpression { Arguments: { } arguments, ArgumentsPropagateNullability: { } propagates } function
                 => !function.IsNullable || propagates.All(p => p) && arguments.All(a => NullWithItsValue(a, value)),
-            // Says more often NULL than it may be: one test for NULL more, and no answer less.
-            _ => false
+            // An operator of Npgsql's own over an argument alone, from 10.0.4 on the text of a step's interval (@n || ' hours'), is
+            // NULL where its operands are. One that reads the value says more often NULL than it may be: one test for NULL more,
+            // and no answer less.
+            _ => new Operands(value).OnlyArguments(part)
         };
+
+    /// <summary>Whether a node this library does not know reads no part of the value, and only operands that are NULL with an argument.</summary>
+    private sealed class Operands(SqlExpression value) : ExpressionVisitor
+    {
+        private bool _known = true, _any;
+
+        public bool OnlyArguments(SqlExpression node)
+        {
+            base.VisitExtension(node);
+            return _known && _any;
+        }
+
+        public override Expression? Visit(Expression? node)
+        {
+            if (node is not SqlExpression operand) return node;
+            _any = true;
+            _known = _known && !operand.Equals(value) && NullWithItsValue(operand, value) && !new ValueSearch(value).Finds(operand);
+            return node;
+        }
+    }
+
+    /// <summary>Whether an expression reads the value.</summary>
+    private sealed class ValueSearch(SqlExpression value) : ExpressionVisitor
+    {
+        private bool _found;
+
+        public bool Finds(Expression expression)
+        {
+            Visit(expression);
+            return _found;
+        }
+
+        public override Expression? Visit(Expression? node)
+        {
+            _found |= node is SqlExpression sql && sql.Equals(value);
+            return _found ? node : base.Visit(node);
+        }
+    }
 
     /// <summary>
     /// The most nodes a part may have, each counted as often as the SQL writes it. A step computed from the value itself,

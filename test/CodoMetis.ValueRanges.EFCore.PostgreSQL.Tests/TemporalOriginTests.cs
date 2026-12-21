@@ -73,6 +73,18 @@ public sealed class TemporalOriginTests
     /// size the part is the SQL 10.7.0 wrote, and so is every later one.
     /// </summary>
     [TestMethod]
+    public void AStepOfAPlainColumn_KeepsItsOwnNullTest()
+    {
+        // Npgsql 10.0.4 writes the hours as an operator node of its own, @n || ' hours' (the newest-patch leg of CI).
+        using var context = new StayContext();
+        var n     = -1;
+        var both  = context.Stays.Where(s => s.Id > 4).Concat(context.Stays.Where(s => s.Id < 2));
+        var alone = both.Where(s => s.Day.ToDateTime(TimeOnly.MinValue).AddHours(n).Month != 3).ToQueryString();
+        var test  = alone[(alone.LastIndexOf("WHERE ", StringComparison.Ordinal) + "WHERE ".Length)..].Trim();
+        StringAssert.Contains(both.Where(s => s.Day.ToDateTime(TimeOnly.MinValue).AddHours(n).Month != 3 && s.Stay.LowerBound()!.Value.Month > 0).ToQueryString(), "WHERE " + test + " AND ");
+    }
+
+    [TestMethod]
     public void APlainPart_KeepsItsOwnNullTest()
     {
         using var context = new StayContext();
