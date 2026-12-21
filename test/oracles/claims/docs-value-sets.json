@@ -451,6 +451,23 @@
     ]
   },
   {
+    "id": "S24-empty-is-one-instance",
+    "source": "docs/value-sets.md#value-sets",
+    "quote": "**An empty set is always the type's one `Empty` instance**",
+    "claim": "For every set type, From of no elements, Parse of {}, a set less itself, Intersect with the empty set, Remove of the only element and Empty.Union(Empty) return the reference TSet.Empty.",
+    "oracle": "metamorphic",
+    "surfaces": [
+      "IValueSetFactory.Empty",
+      "IValueSetFactory.From",
+      "ValueSetExtensions.Except",
+      "ValueSetExtensions.Intersect",
+      "ValueSetExtensions.Remove"
+    ],
+    "heldBy": [
+      "ValueSetContractTests"
+    ]
+  },
+  {
     "id": "V99-stored-value-rebuild-column-only",
     "source": "docs/value-sets.md#load-stored-values-after-a-rule-tightens",
     "quote": "**Only a column uses it.** EF Core calls `FromStored` to read an array column, to check that an element it writes reads back as itself, and to bind an element in a query (`Contains`). All three agree, so whatever loads also saves and binds.",

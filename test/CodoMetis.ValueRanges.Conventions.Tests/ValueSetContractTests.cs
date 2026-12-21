@@ -88,6 +88,68 @@ public sealed class ValueSetContractTests
     }
 
     /// <summary>
+    /// <c>From</c> of a <see langword="null"/> sequence names the caller's own argument.
+    /// </summary>
+    /// <remarks>
+    /// Most set types hand the sequence straight to the canonicalizer, whose check this is; the ones
+    /// that look at each element first (<c>values.Select(…)</c>) check it themselves, or LINQ's
+    /// <c>source</c> would be the name. Without either the caller gets a
+    /// <see cref="NullReferenceException"/> from inside the library, and no test asked (#1062).
+    /// </remarks>
+    [TestMethod]
+    public void EverySetType_RefusesANullSequence_NamingItsOwnParameter()
+    {
+        foreach (var (setType, elementType) in SetProbes.AllSetTypes())
+            Reflect.InvokeGeneric(typeof(ValueSetContractTests), nameof(AssertFromRefusesNull), setType, elementType);
+    }
+
+    private static void AssertFromRefusesNull<TSet, TElement>()
+        where TSet : IValueSetFactory<TSet, TElement>, IValueSet<TElement>
+        where TElement : IEquatable<TElement>
+    {
+        var thrown = Assert.ThrowsExactly<ArgumentNullException>(
+            () => TSet.From((IEnumerable<TElement>)null!), $"{typeof(TSet).Name}.From(null)");
+
+        Assert.AreEqual("values", thrown.ParamName, $"{typeof(TSet).Name}.From(null)");
+    }
+
+    /// <summary>
+    /// An empty set is the type's one <c>Empty</c> instance, however it came about
+    /// (<c>docs/value-sets.md</c>).
+    /// </summary>
+    /// <remarks>
+    /// Every construction path ends in <c>FromTrusted</c>, which hands back <c>Empty</c> for no
+    /// elements. Equality hides a second instance, so only a reference comparison shows it: 27 mutants
+    /// of that line survived the mutation run before 11.0.0, held for four types only (#1062).
+    /// </remarks>
+    [TestMethod]
+    public void EverySetType_HasOneEmptyInstance()
+    {
+        foreach (var (setType, elementType) in SetProbes.AllSetTypes())
+            Invoke(nameof(AssertEmptyIsOneInstance), setType, elementType);
+    }
+
+    private static void AssertEmptyIsOneInstance<TSet, TElement>()
+        where TSet : class, IValueSetFactory<TSet, TElement>, IValueSet<TElement>
+        where TElement : IEquatable<TElement>
+    {
+        var name   = typeof(TSet).Name;
+        var empty  = TSet.Empty;
+        var probes = SetProbes.For<TElement>();
+        var some   = TSet.From(probes);
+        var one    = TSet.From([probes[0]]);
+
+        Assert.AreSame(empty, TSet.Empty, $"{name}.Empty, read twice");
+        Assert.AreSame(empty, TSet.From([]), $"{name}.From([])");
+        Assert.AreSame(empty, TSet.From(Enumerable.Empty<TElement>()), $"{name}.From(an empty sequence)");
+        Assert.AreSame(empty, TSet.Parse("{}".AsSpan(), System.Globalization.CultureInfo.InvariantCulture), $"{name}.Parse(\"{{}}\")");
+        Assert.AreSame(empty, some.Except(some), $"{name}: a set less itself");
+        Assert.AreSame(empty, some.Intersect(empty), $"{name}: a set intersected with the empty set");
+        Assert.AreSame(empty, one.Remove(probes[0]), $"{name}: the only element removed");
+        Assert.AreSame(empty, empty.Union(empty), $"{name}: the empty set united with itself");
+    }
+
+    /// <summary>
     /// String-backed families sort ordinal — never culture, never the element's own
     /// <see cref="IComparable"/>.
     /// </summary>

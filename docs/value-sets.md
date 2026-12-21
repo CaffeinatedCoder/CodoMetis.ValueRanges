@@ -26,6 +26,8 @@ Good to know:
   memory gives, on text too
   ([Combine sets with `Union`](efcore.md#combine-sets-with-union)).
 - **An operation that changes nothing returns the same instance.**
+- **An empty set is always the type's one `Empty` instance**, whether you built it, parsed it or
+  got it from an operation.
 
 ## Pick a set type
 
