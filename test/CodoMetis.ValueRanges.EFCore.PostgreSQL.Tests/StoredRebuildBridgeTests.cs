@@ -141,6 +141,37 @@ public sealed class StoredRebuildBridgeTests
     }
 
     // -----------------------------------------------------------------------
+    // A JSON document is read through Parse, so it is written through it
+    // -----------------------------------------------------------------------
+
+    [TestMethod]
+    public void Write_ASetInsideAJsonDocument_RefusesAnElementItsReaderWouldRefuse()
+    {
+        // The set's own text is written for such an element since #1115, and the document's reader runs Parse: saved
+        // into a document it was a row that no longer loaded. 11.0.0-preview.6 refused the save, and so does this.
+        var text = (IStoreTextMapping<StringSet<LegacyKey>>)Definition<StringSet<LegacyKey>>().SetTypeMapping;
+        var ex   = Assert.ThrowsExactly<InvalidOperationException>(() => text.FormatStoreText(StringSet<LegacyKey>.From([OldKey, NewKey])));
+        StringAssert.Contains(ex.Message, "JSON document");
+
+        var number = (IStoreTextMapping<Int32Set<LegacyCode>>)Definition<Int32Set<LegacyCode>>().SetTypeMapping;
+        Assert.ThrowsExactly<InvalidOperationException>(() => number.FormatStoreText(Int32Set<LegacyCode>.From([OldCode])));
+
+        var temporal = (IStoreTextMapping<DateSet<LegacyDay>>)Definition<DateSet<LegacyDay>>().SetTypeMapping;
+        Assert.ThrowsExactly<InvalidOperationException>(
+            () => temporal.FormatStoreText(DateSet<LegacyDay>.From([LegacyDay.FromStored(new DateOnly(1999, 12, 31))])));
+    }
+
+    [TestMethod]
+    public void Write_ASetInsideAJsonDocument_WritesWhatItsReaderReads()
+    {
+        var text = (IStoreTextMapping<StringSet<LegacyKey>>)Definition<StringSet<LegacyKey>>().SetTypeMapping;
+        var set  = StringSet<LegacyKey>.From([NewKey]);
+
+        Assert.AreEqual("{new:key}", text.FormatStoreText(set));
+        Assert.AreEqual(set, text.ParseStoreText(text.FormatStoreText(set)));
+    }
+
+    // -----------------------------------------------------------------------
     // The probe elements
     // -----------------------------------------------------------------------
 

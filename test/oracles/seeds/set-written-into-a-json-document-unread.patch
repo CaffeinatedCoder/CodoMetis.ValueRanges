@@ -1,0 +1,17 @@
+Seed: a value set is written into a JSON document as its own text without reading it back, so a set holding an element its Parse refuses (held through IStoredValueRebuild) saves into the document and the row no longer loads (#1115)
+Oracles: StoredRebuildBridgeTests
+Fails: Write_ASetInsideAJsonDocument_RefusesAnElementItsReaderWouldRefuse: no exception was thrown
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Storage/ValueSetTypeMapping.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Storage/ValueSetTypeMapping.cs
+index 46b5b873..01249651 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Storage/ValueSetTypeMapping.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Storage/ValueSetTypeMapping.cs
+@@ -133,7 +133,7 @@ internal sealed class ValueSetTypeMapping<TSet, TElement, TPrimitive> : Relation
+     /// </summary>
+     public string FormatStoreText(TSet set)
+     {
+-        if (!_storeText) return Readable(set, set.ToString(null, CultureInfo.InvariantCulture));
++        if (!_storeText) return set.ToString(null, CultureInfo.InvariantCulture);
+ 
+         var texts = Primitives(set, _toPrimitive).Select(primitive =>
+         {

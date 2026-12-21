@@ -55,7 +55,7 @@ public sealed class StoredRebuildIntegrationTests
             await setup.Database.EnsureCreatedAsync();
             // Braces doubled: ExecuteSqlRaw reads {…} as a format placeholder.
             await setup.Database.ExecuteSqlRawAsync(
-                """INSERT INTO rebuild_rows ("Id", "Keys", "Codes", "Months") VALUES (1, '{{old:key}}', '{{-7}}', '{{1999-12-01}}')""");
+                """INSERT INTO rebuild_rows ("Id", "Keys", "Codes", "Months", "Snapshot") VALUES (1, '{{old:key}}', '{{-7}}', '{{1999-12-01}}', '{{"Keys":"{{}}","Codes":"{{}}"}}')""");
         }
 
         // The read.
@@ -76,8 +76,8 @@ public sealed class StoredRebuildIntegrationTests
         await using (var context = new RebuildContext(connectionString))
         {
             var row = await context.Rows.AsNoTracking().SingleAsync(r => r.Id == 1);
-            // Compared as sets, not as text: formatting a set still checks each element through Parse, so the
-            // literal of a set holding an old element throws (docs/value-sets.md#load-stored-values-after-a-rule-tightens).
+            // The text of a set holding an old element is written too (#1115): {old:key,new:key}.
+            Assert.AreEqual("{new:key,old:key}", row.Keys.ToString());
             Assert.AreEqual(StringSet<LegacyKey>.From([OldKey, LegacyKey.Parse("new:key", null)]), row.Keys);
             Assert.AreEqual(Int32Set<LegacyCode>.From([OldCode, LegacyCode.Parse("3", null)]), row.Codes);
             Assert.AreEqual(YearMonthSet<LegacyMonth>.From([OldMonth, LegacyMonth.Parse("2026-01", null)]), row.Months);
@@ -89,6 +89,33 @@ public sealed class StoredRebuildIntegrationTests
             Assert.AreEqual(1, await context.Rows.CountAsync(r => r.Keys.Contains(key)));
             Assert.AreEqual(1, await context.Rows.CountAsync(r => r.Codes.Contains(code)));
             Assert.AreEqual(1, await context.Rows.CountAsync(r => r.Months.Contains(month)));
+        }
+
+        // A JSON document is read through Parse, so a set with an old element is not saved into one (#1115): it
+        // would be a row that no longer loads. The save is refused, and the row stays as it was.
+        await using (var context = new RebuildContext(connectionString))
+        {
+            var row = await context.Rows.SingleAsync(r => r.Id == 1);
+            row.Snapshot = new RebuildSnapshot { Keys = row.Keys, Codes = row.Codes };
+            var refused = await Assert.ThrowsAsync<Exception>(() => context.SaveChangesAsync());
+            StringAssert.Contains(refused.Message + " " + refused.InnerException?.Message, "cannot be written into a JSON document");
+        }
+
+        await using (var context = new RebuildContext(connectionString))
+        {
+            var row = await context.Rows.SingleAsync(r => r.Id == 1);
+            Assert.AreEqual(StringSet<LegacyKey>.Empty, row.Snapshot.Keys);
+
+            // What the document's reader reads is saved, and loads.
+            row.Snapshot = new RebuildSnapshot { Keys = StringSet<LegacyKey>.From([LegacyKey.Parse("new:key", null)]), Codes = Int32Set<LegacyCode>.From([LegacyCode.Parse("3", null)]) };
+            await context.SaveChangesAsync();
+        }
+
+        await using (var context = new RebuildContext(connectionString))
+        {
+            var row = await context.Rows.AsNoTracking().SingleAsync(r => r.Id == 1);
+            Assert.AreEqual(StringSet<LegacyKey>.From([LegacyKey.Parse("new:key", null)]), row.Snapshot.Keys);
+            Assert.AreEqual(Int32Set<LegacyCode>.From([LegacyCode.Parse("3", null)]), row.Snapshot.Codes);
         }
 
         // Input still runs Parse.
@@ -106,6 +133,13 @@ public sealed class StoredRebuildIntegrationTests
         public StringSet<LegacyKey> Keys { get; set; } = StringSet<LegacyKey>.Empty;
         public Int32Set<LegacyCode> Codes { get; set; } = Int32Set<LegacyCode>.Empty;
         public YearMonthSet<LegacyMonth> Months { get; set; } = YearMonthSet<LegacyMonth>.Empty;
+        public RebuildSnapshot Snapshot { get; set; } = new();
+    }
+
+    private sealed class RebuildSnapshot
+    {
+        public StringSet<LegacyKey> Keys { get; set; } = StringSet<LegacyKey>.Empty;
+        public Int32Set<LegacyCode> Codes { get; set; } = Int32Set<LegacyCode>.Empty;
     }
 
     private sealed class RebuildContext(string connectionString) : DbContext
@@ -120,6 +154,7 @@ public sealed class StoredRebuildIntegrationTests
             {
                 row.ToTable("rebuild_rows");
                 row.Property(r => r.Id).ValueGeneratedNever();
+                row.ComplexProperty(r => r.Snapshot, snapshot => snapshot.ToJson());
             });
     }
 

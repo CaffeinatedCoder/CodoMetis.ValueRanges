@@ -10,7 +10,7 @@ index 72985c8c..3c547a4d 100644
      /// </summary>
      internal static Func<string, TElement> WriteLeg<TElement, TPrimitive>(Func<string, TElement> parse, Func<string, TPrimitive> primitive)
          where TElement : struct
--        => default(TElement) is IStoredValueRebuilder<TElement, TPrimitive> stored ? text => stored.RebuildStored(primitive(text)) : parse;
+-        => default(TElement) is IStoredValueRebuilder<TElement, TPrimitive> stored ? text => stored.InvokeFromStored(primitive(text)) : parse;
 +        => default(TElement) is IStoredValueRebuilder<TElement, TPrimitive> ? parse : parse;
  
      /// <summary>The element just parsed, if its own text form reads back as it.</summary>
