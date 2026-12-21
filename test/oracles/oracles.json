@@ -810,6 +810,12 @@
     "against": "the element's own IStoredValueRebuild in the read, the write's round-trip check and a bound element of a wrapper set column, and Parse for every input"
   },
   {
+    "class": "StoredRebuildTextOutputTests",
+    "project": "CodoMetis.ValueRanges.Tests",
+    "kind": "claim",
+    "against": "the element's own IStoredValueRebuild in the read-back of every text output of the twelve wrapper sets, and Parse for every input"
+  },
+  {
     "class": "StrictFiniteContractTests",
     "project": "CodoMetis.ValueRanges.Conventions.Tests",
     "kind": "claim",

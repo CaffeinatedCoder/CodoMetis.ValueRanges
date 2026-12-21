@@ -174,12 +174,16 @@ public readonly record struct PermissionKey : IParsable<PermissionKey>, IFormatt
 var role = await db.Roles.SingleAsync(r => r.Id == 7);         // loads the old key
 await db.SaveChangesAsync();                                   // saves it
 db.Roles.Where(r => r.Keys.Contains(oldKey));                  // binds it
+role.Keys.ToString();                                          // {old:key}: output
 StringSet<PermissionKey>.Parse("{old:key}", null);             // FormatException: input
 ```
 
-- **Only a column uses it.** EF Core calls `FromStored` to read an array column, to check that an
+- **A column uses it.** EF Core calls `FromStored` to read an array column, to check that an
   element it writes reads back as itself, and to bind an element in a query (`Contains`). All three
   agree, so whatever loads also saves and binds.
+- **Text output uses it too.** `ToString()`, the array literal and JSON write a set that holds an
+  old key, so a screen can show the value that needs repair. They still check that each element's
+  text reads back as the same element, through `FromStored`. The same set's `Parse` refuses that text.
 - **Input still runs `Parse`:** the array literal, `Parse` and `TryParse`, JSON, and a set inside
   a JSON column. A JSON column uses the same reader as a request body and can't tell them apart.
 - **`TPrimitive` is the type the family wraps:** `string` for `StringSet<T>`, `int` for
@@ -187,10 +191,8 @@ StringSet<PermissionKey>.Parse("{old:key}", null);             // FormatExceptio
   the interface is ignored and the column is read through `Parse`.
 - **The text check stays.** An element built by `FromStored` must still format as the value it
   holds, or the read throws `FormatException` as it does for any element.
-- **Text output still runs `Parse`.** `ToString()` and JSON check that each element reads back
-  through `Parse`, so a set holding an element `Parse` now refuses throws
-  `InvalidOperationException` when it is formatted. Load, change and save it in EF Core, but don't
-  send it to a client before the element is fixed.
+- **Without the interface, text output runs `Parse`.** A set holding an element `Parse` now
+  refuses then throws `InvalidOperationException` when it is formatted.
 
 ### Why the element must be a struct
 
