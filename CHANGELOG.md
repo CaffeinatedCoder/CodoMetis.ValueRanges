@@ -11,6 +11,10 @@ A version's section is the GitHub release's notes. Each line is one change: what
 to do about it, and a link to the guide with the detail. [CONTRIBUTING.md](CONTRIBUTING.md#changelog)
 has the rules.
 
+## [11.1.0]
+
+No change in this package.
+
 ## [11.0.0] — 2026-12-21
 
 The first stable release for .NET 11, EF Core 11 and Npgsql 11: everything the six previews shipped, and these changes since preview.6. Coming from 10.x, start with [Migration from v10.x](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#migration-from-v10x).
