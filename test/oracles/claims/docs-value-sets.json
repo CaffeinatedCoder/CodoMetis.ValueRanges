@@ -478,7 +478,8 @@
       "IStoredValueRebuilder.RebuildStored"
     ],
     "heldBy": [
-      "StoredRebuildTextOutputTests"
+      "StoredRebuildTextOutputTests",
+      "NodaStoredRebuildTests"
     ]
   },
   {
