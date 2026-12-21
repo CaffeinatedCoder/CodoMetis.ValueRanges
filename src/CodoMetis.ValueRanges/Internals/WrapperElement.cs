@@ -1,4 +1,5 @@
 using System.Globalization;
+using CodoMetis.ValueRanges.Core;
 
 namespace CodoMetis.ValueRanges.Internals;
 
@@ -55,6 +56,18 @@ internal static class WrapperElement
 
         return provider is null || provider.Equals(CultureInfo.InvariantCulture) ? text : value.ToString(format, provider);
     }
+
+    /// <summary>
+    /// What the write leg reads an element's text back with (#1115). An element type that implements
+    /// <see cref="IStoredValueRebuild{TSelf,TPrimitive}"/> over the family's primitive is rebuilt as a stored
+    /// value is: the family's grammar (<paramref name="primitive"/>), then <c>FromStored</c>, so an element
+    /// its <c>Parse</c> refuses today is still written. Any other element is read through
+    /// <paramref name="parse"/>, which runs its <c>Parse</c>. Asked once per element type: the default
+    /// element is boxed for the question, and its answer is a delegate.
+    /// </summary>
+    internal static Func<string, TElement> WriteLeg<TElement, TPrimitive>(Func<string, TElement> parse, Func<string, TPrimitive> primitive)
+        where TElement : struct
+        => default(TElement) is IStoredValueRebuilder<TElement, TPrimitive> stored ? text => stored.RebuildStored(primitive(text)) : parse;
 
     /// <summary>The element just parsed, if its own text form reads back as it.</summary>
     internal static TElement Parsed<TElement>(TElement value, string? format, Func<string, TElement> parse)

@@ -14,6 +14,12 @@ namespace CodoMetis.ValueRanges.Core;
 /// element reads back as itself, and a bound element (<c>set.Contains(element)</c> in a query).
 /// </para>
 /// <para>
+/// Text output uses it too (#1115): <c>ToString()</c>, the array literal and JSON check that an element's
+/// text reads back as the same element, and for such an element they read it back through the family's
+/// grammar and <see cref="FromStored"/>. So a set holding an element today's <c>Parse</c> refuses is still
+/// written, and can be shown where it is repaired. The same set's <c>Parse</c> refuses that text.
+/// </para>
+/// <para>
 /// Everything that is input keeps <c>Parse</c>: the array literal, <c>Parse</c> and <c>TryParse</c> on a
 /// set, a JSON body, and a set inside a JSON column, which shares its reader with request bodies and
 /// cannot tell them apart.
@@ -27,7 +33,7 @@ namespace CodoMetis.ValueRanges.Core;
 /// </remarks>
 /// <typeparam name="TSelf">The element type.</typeparam>
 /// <typeparam name="TPrimitive">The primitive the element wraps, as its set family stores it.</typeparam>
-public interface IStoredValueRebuild<TSelf, TPrimitive>
+public interface IStoredValueRebuild<TSelf, TPrimitive> : IStoredValueRebuilder<TSelf, TPrimitive>
     where TSelf : IStoredValueRebuild<TSelf, TPrimitive>
 {
     /// <summary>
@@ -36,4 +42,27 @@ public interface IStoredValueRebuild<TSelf, TPrimitive>
     /// <param name="stored">A primitive this application stored as an element.</param>
     /// <returns>The element, as it was when it was stored.</returns>
     static abstract TSelf FromStored(TPrimitive stored);
+
+    /// <inheritdoc />
+    TSelf IStoredValueRebuilder<TSelf, TPrimitive>.RebuildStored(TPrimitive stored) => TSelf.FromStored(stored);
+}
+
+/// <summary>
+/// How a wrapper value set reaches an element type's <see cref="IStoredValueRebuild{TSelf,TPrimitive}.FromStored"/>.
+/// Implement <see cref="IStoredValueRebuild{TSelf,TPrimitive}"/>, which implements this interface for you.
+/// </summary>
+/// <remarks>
+/// A <c>static abstract</c> member is called through a type parameter constrained to its interface, and the
+/// wrapper sets constrain their element on BCL interfaces only. So the set asks an element whether it is one
+/// of these, and rebuilds through it, with no reflection and nothing to register, which holds under Native
+/// AOT and trimming (#1115).
+/// </remarks>
+/// <typeparam name="TSelf">The element type.</typeparam>
+/// <typeparam name="TPrimitive">The primitive the element wraps, as its set family stores it.</typeparam>
+public interface IStoredValueRebuilder<TSelf, TPrimitive>
+{
+    /// <summary>The element that holds <paramref name="stored"/>: <see cref="IStoredValueRebuild{TSelf,TPrimitive}.FromStored"/>.</summary>
+    /// <param name="stored">A primitive this application stored as an element.</param>
+    /// <returns>The element, as it was when it was stored.</returns>
+    TSelf RebuildStored(TPrimitive stored);
 }

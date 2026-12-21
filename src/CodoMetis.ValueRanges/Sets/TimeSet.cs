@@ -235,6 +235,12 @@ public sealed class TimeSet<TElement> :
         => TElement.Parse(IsoTemporal.ParseTime(LiteralWhiteSpace.TrimAsInputFunction(s)).ToString(RoundTripFormat, CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
 
     /// <summary>
+    /// What <see cref="FormatValue"/> reads an element's text back with: <see cref="ParseElement"/>, or for an element
+    /// that implements <c>IStoredValueRebuild</c> over <see cref="TimeOnly"/> the grammar and its <c>FromStored</c> (#1115).
+    /// </summary>
+    private static readonly Func<string, TElement> WrittenElement = WrapperElement.WriteLeg<TElement, TimeOnly>(ParseElement, static s => TimeSet.ParseValue(s, CultureInfo.InvariantCulture));
+
+    /// <summary>
     /// Checked: the element the text parsed to must format back to text that reads as the same
     /// element, or the read fails (<see cref="WrapperElement"/>, <c>FormatException</c>).
     /// </summary>
@@ -245,7 +251,7 @@ public sealed class TimeSet<TElement> :
     /// — see the class remarks.</summary>
     public static string FormatValue(TElement value, string? format, IFormatProvider? provider)
         => string.IsNullOrEmpty(format)
-               ? WrapperElement.Formatted(value, RoundTripFormat, ParseElement, provider)
+               ? WrapperElement.Formatted(value, RoundTripFormat, WrittenElement, provider)
                : value.ToString(format, provider ?? CultureInfo.InvariantCulture);
 
     /// <summary>

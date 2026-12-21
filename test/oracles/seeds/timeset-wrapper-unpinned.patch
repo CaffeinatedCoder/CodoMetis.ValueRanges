@@ -29,7 +29,7 @@ index 04247d4..ea984e6 100644
      /// — see the class remarks.</summary>
      public static string FormatValue(TElement value, string? format, IFormatProvider? provider)
 -        => string.IsNullOrEmpty(format)
--               ? WrapperElement.Formatted(value, RoundTripFormat, ParseElement, provider)
+-               ? WrapperElement.Formatted(value, RoundTripFormat, WrittenElement, provider)
 -               : value.ToString(format, provider ?? CultureInfo.InvariantCulture);
 +        => value.ToString(format, provider ?? CultureInfo.InvariantCulture);
  

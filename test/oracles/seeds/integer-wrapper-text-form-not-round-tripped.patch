@@ -17,7 +17,7 @@ index f7466a0..5d476dc 100644
      /// <summary>Formats an element via <see cref="IFormattable"/> — its backing text form.</summary>
      public static string FormatValue(TElement value, string? format, IFormatProvider? provider)
 -        => string.IsNullOrEmpty(format)
--               ? WrapperElement.Formatted(value, RoundTripFormat, ParseElement, provider)
+-               ? WrapperElement.Formatted(value, RoundTripFormat, WrittenElement, provider)
 -               : value.ToString(format, provider ?? CultureInfo.InvariantCulture);
 +        => value.ToString(format, provider ?? CultureInfo.InvariantCulture);
  
