@@ -292,8 +292,8 @@ public closed partial record Float32Range
     /// bounds are given, with this method's flags: <see cref="CreateUnboundedStart"/> on its own excludes its bound
     /// by default. A start after the end is the empty range. In an EF Core query it runs in memory only.
     /// </remarks>
-    /// <param name="start">The lower (left) bound of the range, or <see langword="null"/> for none.</param>
-    /// <param name="end">The upper (right) bound of the range, or <see langword="null"/> for none.</param>
+    /// <param name="start">The lower (left) bound of the range, finite, or <see langword="null"/> for none.</param>
+    /// <param name="end">The upper (right) bound of the range, finite, or <see langword="null"/> for none.</param>
     /// <param name="startInclusive">
     /// <see langword="true"/> to include <paramref name="start"/> in the range. Defaults to <see langword="true"/>.
     /// Not read when <paramref name="start"/> is <see langword="null"/>.
@@ -303,6 +303,7 @@ public closed partial record Float32Range
     /// Not read when <paramref name="end"/> is <see langword="null"/>.
     /// </param>
     /// <returns>The range between the bounds that are given.</returns>
+    /// <exception cref="ArgumentException">A bound is <c>NaN</c> or an infinity.</exception>
     public static Float32Range CreateBetween(
         float? start,
         float? end,
