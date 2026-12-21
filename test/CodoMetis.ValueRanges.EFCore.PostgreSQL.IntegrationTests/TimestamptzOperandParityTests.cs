@@ -377,15 +377,22 @@ public sealed class TimestamptzOperandParityTests
             await using var transaction = await context.Database.BeginTransactionAsync();
             await context.Rows.ExecuteUpdateAsync(s => s
                 .SetProperty(r => r.Doc.At, r => r.Wall.LowerBound()!.Value)
-                .SetProperty(r => r.Doc.Maybe, r => r.Wall.LowerBound()));
+                .SetProperty(r => r.Doc.Maybe, r => r.Wall.LowerBound())
+                .SetProperty(r => r.Doc.Plain, r => r.Wall.LowerBound()!.Value));
             written[zone] = await context.Database.SqlQueryRaw<string>("""SELECT "Doc"::text AS "Value" FROM "Rows" ORDER BY "Id" """).ToListAsync();
+
+            // A timestamp property of the document holds a clock time: an offset there would be read as a moment and
+            // moved by the process's time zone, which a process in UTC does not show.
+            var plain = await context.Database.SqlQueryRaw<string>("""SELECT "Doc" ->> 'Plain' AS "Value" FROM "Rows" ORDER BY "Id" """).ToListAsync();
+            foreach (var text in plain.Where(text => text.Contains('+') || text.EndsWith('Z') || text.LastIndexOf('-') > 9))
+                differences.Add($"[{zone}] the timestamp property holds '{text}', with an offset");
 
             try
             {
                 var after = await context.Rows.AsNoTracking().OrderBy(r => r.Id).ToListAsync();
                 foreach (var (old, row) in before.Zip(after))
-                    if (row.Doc.At != old.Wall.LowerBound() || row.Doc.Maybe != old.Wall.LowerBound())
-                        differences.Add($"[{zone}] row {row.Id}: Doc holds {row.Doc.At:O}, {row.Doc.Maybe:O}, the bound is {old.Wall.LowerBound():O}");
+                    if (row.Doc.At != old.Wall.LowerBound() || row.Doc.Maybe != old.Wall.LowerBound() || row.Doc.Plain != old.Wall.LowerBound())
+                        differences.Add($"[{zone}] row {row.Id}: Doc holds {row.Doc.At:O}, {row.Doc.Maybe:O}, {row.Doc.Plain:O}, the bound is {old.Wall.LowerBound():O}");
             }
             catch (Exception exception) when (exception is FormatException or System.Text.Json.JsonException or InvalidOperationException)
             {
@@ -393,6 +400,14 @@ public sealed class TimestamptzOperandParityTests
             }
 
             await transaction.RollbackAsync();
+
+            // A bound before year 1, which only another tool writes: PostgreSQL puts BC last, after the offset.
+            await using var era = await context.Database.BeginTransactionAsync();
+            await context.Database.ExecuteSqlRawAsync("""UPDATE "Rows" SET "Wall" = '["0044-03-15 12:00:00 BC","2026-01-01 00:00:00")' WHERE "Id" = 1""");
+            await context.Rows.Where(r => r.Id == 1).ExecuteUpdateAsync(s => s.SetProperty(r => r.Doc.At, r => r.Wall.LowerBound()!.Value));
+            var before1 = await context.Database.SqlQueryRaw<string>("""SELECT "Doc" ->> 'At' AS "Value" FROM "Rows" WHERE "Id" = 1""").SingleAsync();
+            if (before1 != "0044-03-15T12:00:00+00:00 BC") differences.Add($"[{zone}] a bound before year 1 is written as '{before1}'");
+            await era.RollbackAsync();
         }
 
         foreach (var (zone, documents) in written)
@@ -480,6 +495,9 @@ public sealed class TimestamptzOperandParityTests
     {
         public DateTime At { get; set; } = new(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         public DateTime? Maybe { get; set; }
+
+        /// <summary><c>timestamp without time zone</c> inside the document: a clock time, written with no offset.</summary>
+        public DateTime Plain { get; set; } = new(2020, 1, 1, 0, 0, 0);
     }
 
     private sealed class ClockContext(string connectionString) : DbContext
@@ -495,7 +513,11 @@ public sealed class TimestamptzOperandParityTests
             rows.Property(r => r.Id).ValueGeneratedNever();
             rows.Property(r => r.Ts).HasColumnType("timestamp without time zone");
             rows.Property(r => r.Milli).HasPrecision(3);
-            rows.ComplexProperty(r => r.Doc, doc => doc.ToJson());
+            rows.ComplexProperty(r => r.Doc, doc =>
+            {
+                doc.ToJson();
+                doc.Property(d => d.Plain).HasColumnType("timestamp without time zone");
+            });
             rows.Property(r => r.Stamp).HasConversion(
                 v => DateTime.SpecifyKind(DateTime.Parse(v.ToString("O", null), System.Globalization.CultureInfo.InvariantCulture), DateTimeKind.Utc),
                 v => Stamp(DateTime.SpecifyKind(v, DateTimeKind.Unspecified)));

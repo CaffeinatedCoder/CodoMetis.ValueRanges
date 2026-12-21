@@ -470,7 +470,7 @@
   {
     "id": "S25-stored-value-rebuild-text-output",
     "source": "docs/value-sets.md#load-stored-values-after-a-rule-tightens",
-    "quote": "**Text output uses it too.** `ToString()`, the array literal and JSON write a set that holds an old key, so a screen can show the value that needs repair. They still check that each element's text reads back as the same element, through `FromStored`. The same set's `Parse` refuses that text.",
+    "quote": "**Text output uses it too.** `ToString()`, the array literal and JSON write a set that holds an old key, so a screen can show the value that needs repair. They still check that each element's text reads back as the same element, through `FromStored`. When that text comes back in, `Parse` runs today's rules on it.",
     "claim": "A wrapper set whose element implements IStoredValueRebuild over its family's primitive writes an element today's Parse refuses, through ToString, the array literal, the TypeConverter and JSON, reading its text back through the family's grammar and FromStored; Parse, TryParse, ParseValue, the TypeConverter and JSON still refuse that text as input; an element that formats as another value than it holds, or as text the grammar does not read, is still refused on output, and so is one without the interface or with it over another primitive.",
     "oracle": "claim",
     "surfaces": [
@@ -480,6 +480,19 @@
     "heldBy": [
       "StoredRebuildTextOutputTests",
       "NodaStoredRebuildTests"
+    ]
+  },
+  {
+    "id": "S26-stored-value-rebuild-not-into-a-json-column",
+    "source": "docs/value-sets.md#load-stored-values-after-a-rule-tightens",
+    "quote": "**A JSON column is not output.** EF Core refuses to save a set with an old key inside a JSON column (`InvalidOperationException`), because it could not load the row again. Keep such a set in an array column until the key is fixed.",
+    "claim": "The EF Core writer of a value set inside a JSON document reads its text back through the document's reader, which runs the element's Parse, and throws InvalidOperationException where that reader refuses the text or reads another set, for the string, numeric and temporal families; a set its reader reads is written and round-trips.",
+    "oracle": "claim",
+    "surfaces": [
+      "IStoredValueRebuild.FromStored"
+    ],
+    "heldBy": [
+      "StoredRebuildBridgeTests"
     ]
   },
   {
