@@ -1,0 +1,17 @@
+Seed: UtcDateTime of a moment is compared with a set of clock times, which reads it in the session's zone
+Oracles: ConvertedElementParityTests
+Fails: ATimestampReadAsLocalTime_IsComparedAsTheMomentItIs_WhateverTheProcessZone: no exception, where it must be refused
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+index 1dbff45a..663b9271 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+@@ -189,7 +189,7 @@ internal static class ConvertedElement
+             if (node is SqlExpression reader)
+                 _place = HandsOn(reader)
+                              ? _place with { Ordered = _place.Ordered || reader is SqlFunctionExpression { Name: "max" or "min" or "GREATEST" or "LEAST" } }
+-                             : new Place(reader, _place.Computed || !(_ofMoments && ReadsAsMoment(reader)), Ordered: false);
++                             : new Place(reader, _place.Computed || !ReadsAsMoment(reader), Ordered: false);
+             var visited = Parts(node);
+             _place = outer;
+             return visited;

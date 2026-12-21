@@ -3,14 +3,14 @@ Oracles: ConvertedElementParityTests
 Fails: AConvertedElement_AnswersAsMemoryDoes_OrIsRefused: wrapper over Instant, set: InvalidOperationException
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
-index cb4fa7a2..814c40c2 100644
+index 1dbff45a..0b015555 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
-@@ -263,7 +263,6 @@ internal static class ConvertedElement
+@@ -295,7 +295,6 @@ internal static class ConvertedElement
          // nothing here that the samples could be compared with.
          var model = Underlying(converter.ModelClrType);
          if (element is null && !(model.IsEnum && IsNumber(Underlying(converter.ProviderClrType))) && !Samples.ContainsKey(model)) return false;
 -        if (Keeps(converter, element)) return false;
  
          // EF Core writes a constant or a parameter beside a converted part through the part's converter: r.Whole ?? 1.5m gives 1.
-         var moment = place.Reader is { } reader && ReadsAsMoment(reader) && model == typeof(DateTime);
+         var moment = !place.Computed && place.Reader is { } reader && ReadsAsMoment(reader) && model == typeof(DateTime);

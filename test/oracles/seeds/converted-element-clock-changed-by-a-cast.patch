@@ -1,0 +1,17 @@
+Seed: ToLocalTime() of a DateTime kept as text is taken for the column itself, and the time is not shifted
+Oracles: ConvertedElementParityTests
+Fails: AConvertedElement_AnswersAsMemoryDoes_OrIsRefused: DateTime as ISO text, as local time: answered 1, where it must be refused
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+index 1dbff45a..1b09b1b1 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+@@ -205,7 +205,7 @@ internal static class ConvertedElement
+         /// session's zone. A cast of another type to the same one only lifts it to a nullable, as a factory's argument.
+         /// </summary>
+         private static bool ChangesTheClock(SqlUnaryExpression cast)
+-            => Underlying(cast.Type) == typeof(DateTime) && cast.TypeMapping is { } to && cast.Operand.TypeMapping is { } from && to.StoreType != from.StoreType;
++            => Underlying(cast.Type) == typeof(DateOnly) && cast.TypeMapping is { } to && cast.Operand.TypeMapping is { } from && to.StoreType != from.StoreType;
+ 
+         private Expression? Parts(Expression? node)
+             => node switch

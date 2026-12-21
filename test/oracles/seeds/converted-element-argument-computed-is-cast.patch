@@ -3,16 +3,16 @@ Oracles: ConvertedElementParityTests
 Fails: AYearComputedInTheStoredType_FailsInTheDatabase_AndIsNotRounded: no exception, where the statement must fail
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
-index 60044dba..c4a165e6 100644
+index 1dbff45a..1c81fd23 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
-@@ -129,8 +129,7 @@ internal static class ConvertedElement
-     public static SqlExpression Argument(SqlExpression number, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
-     {
-         var checkedNumber = sql.ApplyDefaultTypeMapping(Require(number, null));
+@@ -151,8 +151,7 @@ internal static class ConvertedElement
+         var carriers = new Carriers(number, null);
+         carriers.Visit(number);
+         var checkedNumber = sql.ApplyDefaultTypeMapping(number);
 -        return checkedNumber is ColumnExpression or JsonScalarExpression
--            && checkedNumber.TypeMapping is { Converter: not null } held && typeMappingSource.FindMapping(Underlying(number.Type)) is { } plain && held.StoreType != plain.StoreType
-+        return checkedNumber.TypeMapping is { Converter: not null } held && typeMappingSource.FindMapping(Underlying(number.Type)) is { } plain && held.StoreType != plain.StoreType
+-            && checkedNumber.TypeMapping is { Converter: { } converter } held
++        return checkedNumber.TypeMapping is { Converter: { } converter } held
+             && (always || carriers.StoredAsAnother || Underlying(converter.ProviderClrType) == typeof(string))
+             && typeMappingSource.FindMapping(Underlying(number.Type)) is { } plain && held.StoreType != plain.StoreType
                     ? sql.Convert(checkedNumber, number.Type, plain)
-                    : checkedNumber;
-     }

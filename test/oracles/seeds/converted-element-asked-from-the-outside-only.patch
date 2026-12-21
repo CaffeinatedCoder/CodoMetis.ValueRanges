@@ -3,7 +3,7 @@ Oracles: ConvertedElementParityTests
 Fails: AConvertedElement_AnswersAsMemoryDoes_OrIsRefused: sum as a step: answered 0, where it must be refused
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
-index cb4fa7a2..e5628b72 100644
+index 1dbff45a..00a0f551 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
 @@ -105,7 +105,7 @@ internal static class ConvertedElement

@@ -3,13 +3,13 @@ Oracles: ConvertedElementParityTests
 Fails: AConvertedElement_AnswersAsMemoryDoes_OrIsRefused: decimal as a whole number, coalesced with a fraction: answered 0, where it must be refused
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
-index cb4fa7a2..e4066b26 100644
+index 1dbff45a..0c97e071 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
-@@ -267,7 +267,7 @@ internal static class ConvertedElement
+@@ -299,7 +299,7 @@ internal static class ConvertedElement
  
          // EF Core writes a constant or a parameter beside a converted part through the part's converter: r.Whole ?? 1.5m gives 1.
-         var moment = place.Reader is { } reader && ReadsAsMoment(reader) && model == typeof(DateTime);
+         var moment = !place.Computed && place.Reader is { } reader && ReadsAsMoment(reader) && model == typeof(DateTime);
 -        if (!KeepsStored(mapping, converter, element, moment) || operand is SqlConstantExpression or SqlParameterExpression && !ReturnsBeside(operand, converter, model))
 +        if (!KeepsStored(mapping, converter, element, moment))
              Refuse(operand, converter, whole, computed: false);

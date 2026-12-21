@@ -3,11 +3,11 @@ Oracles: ConvertedElementParityTests
 Fails: AConvertedElement_AnswersAsMemoryDoes_OrIsRefused: DateTime cut to minutes both ways in a timestamptz column, set: no row, where memory matches
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
-index cb4fa7a2..61893cac 100644
+index 1dbff45a..40ba344b 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
-@@ -121,7 +121,6 @@ internal static class ConvertedElement
-         carriers.Visit(operand);
+@@ -125,7 +125,6 @@ internal static class ConvertedElement
+         carriers.Visit(written);
          return element is not null && carriers.StoredAsAnother && operand.TypeMapping is { Converter: not null } held && !IsOwn(held)
              && !held.StoreTypeNameBase.Equals(element.StoreTypeNameBase, StringComparison.OrdinalIgnoreCase)
 -            && !(IsTimestamp(held.StoreType) && IsTimestamp(element.StoreType))

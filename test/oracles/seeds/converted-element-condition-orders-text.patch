@@ -3,10 +3,10 @@ Oracles: ConvertedElementParityTests
 Fails: AConvertedElement_AnswersAsMemoryDoes_OrIsRefused: int as text, the greater picked by a condition: answered 1, where it must be refused
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
-index cb4fa7a2..88c5eb47 100644
+index 1dbff45a..60636380 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
-@@ -203,7 +203,7 @@ internal static class ConvertedElement
+@@ -235,7 +235,7 @@ internal static class ConvertedElement
              // A test is EF Core's own, as in a filter, except where it orders the columns it picks from: 9 above 10.
              if (KeepsAnother(() => base.Visit(picked)))
                  foreach (var test in picked.WhenClauses.Select(when => when.Test))

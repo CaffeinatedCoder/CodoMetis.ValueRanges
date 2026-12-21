@@ -3,10 +3,10 @@ Oracles: ConvertedElementParityTests
 Fails: AConvertedElement_AnswersAsMemoryDoes_OrIsRefused: TimeOnly as a TimeSpan, set: InvalidOperationException
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
-index cb4fa7a2..e831f79f 100644
+index 1dbff45a..def492a7 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
-@@ -482,10 +482,6 @@ internal static class ConvertedElement
+@@ -514,10 +514,6 @@ internal static class ConvertedElement
      private static object? Bound(object? value)
          => value switch
          {
