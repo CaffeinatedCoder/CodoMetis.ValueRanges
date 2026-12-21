@@ -334,7 +334,8 @@ internal static class TimestampAtUtc
 
         /// <summary>
         /// A bound written into a <c>timestamptz</c> property of a JSON document: <c>to_jsonb</c> of a <c>timestamp</c>
-        /// writes no offset, and SQL then reads the property in the session's time zone.
+        /// writes no offset, and SQL then reads the property in the session's time zone. The text is written here, from
+        /// the UTC clock time (<see cref="UtcText"/>), and so is a value of both kinds, which holds a <c>timestamptz</c>.
         /// </summary>
         private SqlExpression Document(ColumnExpression column, SqlExpression value)
         {
@@ -342,10 +343,47 @@ internal static class TimestampAtUtc
 
             var written = arguments[2];
             if (JsonDocumentCopy.WrittenTo(column, function) is { } property && Kind(property.GetRelationalTypeMapping()) == true
-             && written is SqlFunctionExpression { Name: "to_jsonb", Arguments: [var scalar] } json && kinds.Of(scalar) == false && FromLibrary(scalar))
-                written = json.Update(json.Instance, [AtUtc(scalar, property.GetRelationalTypeMapping(), sql)]);
+             && written is SqlFunctionExpression { Name: "to_jsonb", Arguments: [var scalar] } json && kinds.Of(scalar) is { } held && FromLibrary(scalar))
+                written = json.Update(json.Instance, [UtcText(held ? As(scalar, KindMapping(false)) : scalar)]);
 
             return function.Update(function.Instance, [Document(column, @base), arguments[1], written, .. arguments.Skip(3)]);
+        }
+
+        /// <summary>
+        /// The text <c>to_jsonb</c> writes for a <c>timestamptz</c> in a UTC session, made from the UTC clock time
+        /// <paramref name="clock"/>, a <c>timestamp</c>: <c>2026-01-15T12:30:00+00:00</c>, <c>0044-03-15T12:00:00+00:00 BC</c>,
+        /// <c>infinity</c>. <c>to_jsonb</c> of the <c>timestamptz</c> itself prints it in the session's time zone, whose offset
+        /// has seconds before the zone took a standard time (<c>1850-06-01T12:53:28+00:53:28</c> in Berlin), and .NET reads no
+        /// such offset: the row no longer loaded (#1114). NULL stays NULL.
+        /// </summary>
+        private SqlExpression UtcText(SqlExpression clock)
+        {
+            var text = typeMappingSource.FindMapping(typeof(string))!;
+            var flag = typeMappingSource.FindMapping(typeof(bool))!;
+            SqlExpression Text(string value) => new SqlConstantExpression(value, typeof(string), text);
+            SqlExpression Like(SqlExpression value, string pattern) => new LikeExpression(value, Text(pattern), null, flag);
+            SqlExpression Concat(params SqlExpression[] parts)
+                => new SqlFunctionExpression("concat", parts, nullable: false, argumentsPropagateNullability: [.. parts.Select(_ => false)], typeof(string), text);
+
+            var iso = new SqlFunctionExpression(
+                "jsonb_extract_path_text",
+                [
+                    new SqlFunctionExpression("to_jsonb", [clock], nullable: true, argumentsPropagateNullability: [true], typeof(string), null),
+                    new SqlFragmentExpression("VARIADIC '{}'::text[]", typeof(string), null)
+                ],
+                nullable: true, argumentsPropagateNullability: [true, false], typeof(string), text);
+
+            return new CaseExpression(
+                [
+                    new CaseWhenClause(
+                        Like(iso, "%T% BC"),
+                        Concat(new SqlFunctionExpression("left", [iso, new SqlConstantExpression(-3, typeof(int), typeMappingSource.FindMapping(typeof(int))!)],
+                                                         nullable: true, argumentsPropagateNullability: [true, false], typeof(string), text),
+                               Text("+00:00 BC"))),
+                    // infinity and -infinity have no time, and no offset.
+                    new CaseWhenClause(Like(iso, "%T%"), Concat(iso, Text("+00:00")))
+                ],
+                iso);
         }
 
         /// <summary><paramref name="value"/> as a <c>timestamptz</c>, in UTC, where it holds a <c>timestamp</c>.</summary>
