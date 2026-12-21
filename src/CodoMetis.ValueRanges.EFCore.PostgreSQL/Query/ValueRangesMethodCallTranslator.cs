@@ -348,7 +348,7 @@ internal sealed class ValueRangesMethodCallTranslator(
         {
             // Asked before the value's converter is: in memory one that changes the value does no harm (#1012).
             if (MixesTimeZones(Unwrap(arguments[1]), definition)) return null;
-            return ClampFunction(Range(0), ApplyElementMapping(arguments[1], definition), definition);
+            return ClampFunction(Range(0), ApplyElementMapping(arguments[1], definition, inUtc: false), definition);
         }
 
         return null;
@@ -953,13 +953,18 @@ internal sealed class ValueRangesMethodCallTranslator(
         ?? typeMappingSource.FindMapping(definition.ElementClrType, definition.ElementStoreType);
 
     /// <summary>
-    /// Applies the range subtype mapping to a bound or element expression.
+    /// Applies the range subtype mapping to a bound or element expression. <c>Clamp</c> gives its value back, so there one of
+    /// both timestamp kinds, <c>r.Open.LowerBound() ?? r.CreatedAt</c>, is not converted (<paramref name="inUtc"/>):
+    /// <see cref="TimestampAtUtc"/> brings the bounds to it in the finished statement, and it keeps its <c>Kind</c> (#1055).
     /// </summary>
-    private SqlExpression ApplyElementMapping(SqlExpression expression, IRangeTypeDefinition definition)
+    private SqlExpression ApplyElementMapping(SqlExpression expression, IRangeTypeDefinition definition, bool inUtc = true)
     {
+        var operand = ConvertedElement.Require(Unwrap(expression), ElementMapping(definition));
         // A float operand that is computed keeps the mapping it has, so the finite check runs in SQL (#827).
         var mapped = FiniteFloatSql.Operand(
-            sqlExpressionFactory.ApplyTypeMapping(ConvertedElement.Require(Unwrap(expression), ElementMapping(definition)), ElementMapping(definition)),
+            sqlExpressionFactory.ApplyTypeMapping(
+                inUtc ? TimestampAtUtc.Operand(operand, ElementMapping(definition), sqlExpressionFactory) : operand,
+                ElementMapping(definition)),
             definition.ElementStoreType, sqlExpressionFactory, typeMappingSource);
 
         return NeedsExplicitCast(mapped, definition)
@@ -1201,9 +1206,9 @@ internal sealed class ValueRangesMethodCallTranslator(
     /// <c>GREATEST</c> and <c>LEAST</c> resolve their arguments to a common type, and between <c>timestamp</c>
     /// and <c>timestamptz</c> that is <c>timestamptz</c>, reached through the session's <c>TimeZone</c>: the
     /// range's bounds move by the session's offset, while memory compares ticks. In a Europe/Berlin session,
-    /// <c>[08:00,18:00)</c> clamped 17:30Z to 17:00Z (#486). The operators that take an element refuse the pair on
-    /// the server instead (<c>operator does not exist: tsrange @&gt; timestamp with time zone</c>), so declining
-    /// here keeps <c>Clamp</c> as loud as they are in a filter, and gives memory's answer in a final projection.
+    /// <c>[08:00,18:00)</c> clamped 17:30Z to 17:00Z (#486). The operators that take an element convert the value in UTC
+    /// (<see cref="TimestampAtUtc"/>, #1055). <c>Clamp</c> returns the value, which would come back without its
+    /// <c>Kind</c>, so it declines until that is settled (#932): loud in a filter, memory's answer in a final projection.
     /// </remarks>
     private bool MixesTimeZones(SqlExpression value, IRangeTypeDefinition definition)
         => value.TypeMapping?.StoreType is { } valueType

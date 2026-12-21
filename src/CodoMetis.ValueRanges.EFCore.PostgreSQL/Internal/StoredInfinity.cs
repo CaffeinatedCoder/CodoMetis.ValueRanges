@@ -65,6 +65,20 @@ internal static class StoredInfinity
     /// The extremes of <paramref name="clrType"/>, stored as <paramref name="storeType"/>, or as the first store type
     /// registered for it when <paramref name="storeType"/> is <see langword="null"/>.
     /// </summary>
+    /// <remarks>
+    /// A precision is no other type: <c>timestamp(3) with time zone</c> has the extremes of
+    /// <c>timestamp with time zone</c>. Read by its whole name it matched nothing, and the caller's fallback took a
+    /// <see cref="DateTime"/>'s first store type, <c>timestamp without time zone</c>, for it (#1105).
+    /// </remarks>
     internal static Extremes? For(Type clrType, string? storeType = null)
-        => Registered.FirstOrDefault(e => e.ClrType == clrType && (storeType is null || e.StoreType == storeType));
+    {
+        var name = WithoutPrecision(storeType);
+        return Registered.FirstOrDefault(e => e.ClrType == clrType && (name is null || e.StoreType == name));
+    }
+
+    /// <summary><paramref name="storeType"/> without a precision in parentheses, <c>timestamp(3) with time zone</c> as <c>timestamp with time zone</c>.</summary>
+    internal static string? WithoutPrecision(string? storeType)
+        => storeType is not null && storeType.IndexOf('(', StringComparison.Ordinal) is var open and >= 0 && storeType.IndexOf(')', open) is var close and > 0
+               ? string.Concat(storeType.AsSpan(0, open).TrimEnd(), storeType.AsSpan(close + 1))
+               : storeType;
 }

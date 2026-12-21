@@ -1,0 +1,519 @@
+using System.Linq.Expressions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Query;
+using Microsoft.EntityFrameworkCore.Query.SqlExpressions;
+using Microsoft.EntityFrameworkCore.Storage;
+using Npgsql.EntityFrameworkCore.PostgreSQL.Query.Expressions;
+using Npgsql.EntityFrameworkCore.PostgreSQL.Query.Expressions.Internal;
+
+// ANY, ALL, ARRAY[…] and a row value are Npgsql's own nodes, and internal (EF1001): they are where Npgsql brings a bound
+// and a column's elements to one type, which nothing else shows.
+#pragma warning disable EF1001
+
+namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
+
+/// <summary>
+/// Converts between <c>timestamp</c>, which a <c>DateTimeRange</c> and a <c>DateTimeSet</c> hold, and <c>timestamptz</c>,
+/// as which Npgsql stores a <see cref="DateTime"/> by default, in UTC: <c>x AT TIME ZONE 'UTC'</c> (#1055, #1026 on <c>main</c>).
+/// </summary>
+/// <remarks>
+/// <para>
+/// PostgreSQL converts the pair by itself, in the session's time zone, where memory compares ticks: in a Berlin session
+/// <c>Walls.Contains(r.Utc)</c> was false for the value the set holds, and <c>Walls.Add(r.Utc)</c> stored one an hour later.
+/// Npgsql refuses the pair between its own columns (<c>NotSupportedException</c>), but does not know the mapping of a
+/// range's bound or a set's element.
+/// </para>
+/// <para>
+/// An operand of a range or set operation is converted where it is mapped (<see cref="Operand"/>). What EF Core builds
+/// itself, a comparison, a list, <c>??</c>, a condition and a setter, is converted in the finished statement
+/// (<see cref="Rewrite"/>), and only where one side comes from the library: a pair of plain columns is Npgsql's own. In
+/// a list or a set operation such a pair is converted too where the statement reads a bound or an element, because what
+/// reads the list compares it with one.
+/// </para>
+/// <para>
+/// Not under Npgsql's <c>Npgsql.EnableLegacyTimestampBehavior</c> switch (#1086): there Npgsql reads a <c>timestamptz</c> as
+/// the process's local clock time, so memory compares local times, which PostgreSQL's own conversion in the session's time
+/// zone matches where the two zones are one. Nothing is converted then, and no step of a <see cref="DateTime"/> is moved to
+/// UTC (<see cref="StepInUtc"/>); a <see cref="DateTimeOffset"/> is an instant in either mode, and its step still is.
+/// </para>
+/// </remarks>
+internal static class TimestampAtUtc
+{
+    /// <summary><paramref name="value"/> as the element a range or set holds under <paramref name="element"/>.</summary>
+    public static SqlExpression Operand(SqlExpression value, RelationalTypeMapping? element, ISqlExpressionFactory sql)
+        => !Legacy && element is not null && Kinds.None.Of(value) is { } held && Kind(element) is { } wanted && held != wanted
+               ? AtUtc(value, element, sql)
+               : value;
+
+    /// <summary><paramref name="statement"/> with every mixed pair EF Core built over a bound or an element converted in UTC.</summary>
+    public static Expression Rewrite(Expression statement, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
+    {
+        // The first step of the processor, so every later one meets the part a query means and no placeholder (#1011).
+        statement = TemporalOrigin.Resolve(statement, sql, typeMappingSource);
+        // A step from a bound is made in UTC before anything below compares it. Under the legacy switch a DateTime is read
+        // as the process's clock, so only a DateTimeOffset's step is (#1092).
+        var converted = !Legacy && FromLibrary(statement);
+        statement = StepInUtc.Rewrite(statement, sql, typeMappingSource, dateTimes: !Legacy, converted);
+        return converted ? new Rewriter(Kinds.In(statement), sql, typeMappingSource).Visit(statement) : statement;
+    }
+
+    /// <summary>Whether Npgsql's legacy timestamp behaviour is on: read once, as Npgsql itself reads it.</summary>
+    internal static readonly bool Legacy = AppContext.TryGetSwitch("Npgsql.EnableLegacyTimestampBehavior", out var legacy) && legacy;
+
+    internal static SqlExpression AtUtc(SqlExpression value, RelationalTypeMapping mapping, ISqlExpressionFactory sql)
+        => new AtTimeZoneExpression(value, sql.ApplyDefaultTypeMapping(sql.Constant("UTC")), value.Type, mapping);
+
+    /// <summary>Whether a timestamp store type carries a time zone; <see langword="null"/> for any other type.</summary>
+    private static bool? Kind(RelationalTypeMapping? mapping)
+    {
+        var name = mapping?.StoreType ?? "";
+        if (name.IndexOf('(') is var open and >= 0 && name.IndexOf(')') is var close && close > open) name = name[..open].TrimEnd() + name[(close + 1)..];
+        return name.ToLowerInvariant() switch
+        {
+            "timestamp with time zone" or "timestamptz"    => true,
+            "timestamp without time zone" or "timestamp"   => false,
+            _                                              => null
+        };
+    }
+
+    /// <summary>
+    /// What kind of timestamp an expression of a statement is. Its mapping does not say: the difference of two timestamps
+    /// is an interval, and Npgsql gave it the mapping and the CLR type of its left side, which every sum, list and derived
+    /// column built over it then declared too. So a span is followed from where it is made to where it is used. EF Core 11
+    /// and 10 type the difference of two bounds as an interval already, so that rule decides no answer today and no seed
+    /// holds it: it stays as a guard against a provider that types it by its left side again. A node of both kinds and a
+    /// step of one are read as what they hold, which <see cref="StepInUtc"/> asks before the rewrite (#1092).
+    /// </summary>
+    internal sealed class Kinds : ExpressionVisitor
+    {
+        /// <summary>Without a statement: no derived table is known.</summary>
+        public static readonly Kinds None = new();
+
+        private readonly HashSet<(string Table, string Column)> _spans = [];
+
+        /// <summary>Derived columns declared as <c>timestamp</c> that hold <c>timestamptz</c>: a mixed arm is brought to it.</summary>
+        private readonly HashSet<(string Table, string Column)> _zoned = [];
+
+        public static Kinds In(Expression statement)
+        {
+            var kinds = new Kinds();
+            int found;
+            do
+            {
+                // A derived table over another is known once the inner one is.
+                found = kinds._spans.Count + kinds._zoned.Count;
+                kinds.Visit(statement);
+            } while (kinds._spans.Count + kinds._zoned.Count > found);
+
+            return kinds;
+        }
+
+        /// <summary>Whether <paramref name="value"/> is a timestamp with a time zone or without one; <see langword="null"/> for anything else.</summary>
+        /// <remarks>
+        /// What a node holds, not what it is declared as. A node that brings a <c>timestamp</c> and a <c>timestamptz</c>
+        /// together holds a <c>timestamptz</c>: PostgreSQL resolves the pair so, and the rewrite converts its <c>timestamp</c>
+        /// arms to it in UTC. So does <c>max</c> or <c>min</c> over one, a subquery that projects one, and a derived column
+        /// over one; each is still declared as its first arm.
+        /// </remarks>
+        public bool? Of(SqlExpression value)
+        {
+            if (Kind(value.TypeMapping) is not { } declared || IsSpan(value)) return null;
+            if (value is ColumnExpression column && IsZoned(column)) return true;
+            return value switch
+            {
+                _ when Arms(value) is { } arms                                                   => declared || arms.Any(arm => Of(arm) == true),
+                SqlFunctionExpression { Name: "max" or "min", Arguments: [var argument] }        => Of(argument) ?? declared,
+                ScalarSubqueryExpression { Subquery.Projection: [var only] }                     => Of(only.Expression) ?? declared,
+                // A step holds what it steps from: a step of a node of both kinds is declared as its first arm (#1092).
+                SqlBinaryExpression { OperatorType: ExpressionType.Add or ExpressionType.Subtract, Left: var from, Right: var by } when Of(by) is null
+                                                                                                 => Of(from) ?? declared,
+                SqlFunctionExpression { Name: "date_trunc", Arguments: [_, var truncated, ..] }  => Of(truncated) ?? declared,
+                _                                                                                => declared
+            };
+        }
+
+        /// <summary>Whether <paramref name="value"/> brings a <c>timestamp</c> and a <c>timestamptz</c> together.</summary>
+        public bool Mixes(SqlExpression value)
+            => Arms(value) is { } arms && arms.Select(Of).ToList() is var held && held.Contains(true) && held.Contains(false);
+
+        /// <summary>Whether <paramref name="column"/> is declared as a <c>timestamp</c> and holds a <c>timestamptz</c>, since what it projects mixes the two.</summary>
+        public bool IsZoned(ColumnExpression column) => _zoned.Contains((column.TableAlias, column.Name));
+
+        /// <summary>The values a node chooses between, which PostgreSQL brings to one type.</summary>
+        public static IReadOnlyList<SqlExpression>? Arms(SqlExpression value)
+            => value switch
+            {
+                SqlFunctionExpression { Name: "COALESCE" or "GREATEST" or "LEAST", Arguments: { } arguments } => arguments,
+                CaseExpression condition => [.. condition.WhenClauses.Select(clause => clause.Result), .. condition.ElseResult is { } rest ? new[] { rest } : []],
+                _ => null
+            };
+
+        private bool IsSpan(SqlExpression? value)
+            => value switch
+            {
+                // A timestamp less a timestamp is a span, and so is a span with one more or one less; a timestamp with a span is not.
+                // The left side is asked once: asked again for each kind, a chain of n subtractions would take 2^n steps.
+                SqlBinaryExpression { OperatorType: ExpressionType.Subtract } difference
+                    => IsSpan(difference.Left) ? Of(difference.Right) is null : Kind(difference.Left.TypeMapping) is not null && Of(difference.Right) is not null,
+                SqlBinaryExpression arithmetic                          => IsSpan(arithmetic.Left) && Of(arithmetic.Right) is null,
+                SqlUnaryExpression unary                                => IsSpan(unary.Operand),
+                CaseExpression condition                                => condition.WhenClauses.Any(clause => IsSpan(clause.Result)) || IsSpan(condition.ElseResult),
+                SqlFunctionExpression { Name: "COALESCE" or "GREATEST" or "LEAST" or "max" or "min" or "sum" or "avg", Arguments: { } arguments } => arguments.Any(IsSpan),
+                ScalarSubqueryExpression { Subquery.Projection: [var only] } => IsSpan(only.Expression),
+                ColumnExpression column                                 => _spans.Contains((column.TableAlias, column.Name)),
+                _                                                       => false
+            };
+
+        public override Expression? Visit(Expression? node)
+        {
+            switch (node)
+            {
+                case SelectExpression { Alias: { } alias } select: Project(alias, select);                break;
+                case SetOperationBase operation:
+                    Project(operation.Alias, operation.Source1);
+                    Project(operation.Alias, operation.Source2);
+                    if (operation.Source1.Projection.Count == operation.Source2.Projection.Count)
+                        for (var column = 0; column < operation.Source1.Projection.Count; column++)
+                            if ((Of(operation.Source1.Projection[column].Expression), Of(operation.Source2.Projection[column].Expression)) is (true, false) or (false, true))
+                                _zoned.Add((operation.Alias, operation.Source1.Projection[column].Alias));
+                    break;
+                case ValuesExpression { RowValues: { } rows } values:
+                    foreach (var row in rows)
+                        for (var column = 0; column < row.Values.Count; column++)
+                            if (IsSpan(row.Values[column])) _spans.Add((values.Alias, values.ColumnNames[column]));
+                    break;
+            }
+
+            return base.Visit(node);
+        }
+
+        private void Project(string table, SelectExpression select)
+        {
+            foreach (var projection in select.Projection)
+            {
+                if (IsSpan(projection.Expression)) _spans.Add((table, projection.Alias));
+                else if (Of(projection.Expression) == true && Kind(projection.Expression.TypeMapping) == false) _zoned.Add((table, projection.Alias));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Every node that brings two values to one type, with the pairs it brings together. What a derived table's column
+    /// is declared as comes from its first arm, so the arms of a set operation and the rows of <c>VALUES</c> are
+    /// brought to that type, or a comparison outside would convert what PostgreSQL already has.
+    /// </summary>
+    private sealed class Rewriter(Kinds kinds, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource) : ExpressionVisitor
+    {
+        /// <summary>
+        /// The nodes of both kinds that were converted. Two plain columns under <c>GREATEST</c> or <c>??</c> are, where the
+        /// statement reads a bound, so what stands around such a node is converted as beside a bound: left to the session,
+        /// <c>(r.Ts ?? r.Utc) &lt;= @clock</c> read one side in UTC and the other on the session's clock (#1055).
+        /// </summary>
+        private readonly HashSet<Expression> _brought = new(ReferenceEqualityComparer.Instance);
+
+        private T Brought<T>(T node) where T : Expression
+        {
+            _brought.Add(node);
+            return node;
+        }
+
+        protected override Expression VisitExtension(Expression node)
+            => base.VisitExtension(node) switch
+            {
+                SqlBinaryExpression { OperatorType: ExpressionType.Equal or ExpressionType.NotEqual or ExpressionType.LessThan or ExpressionType.LessThanOrEqual
+                                                 or ExpressionType.GreaterThan or ExpressionType.GreaterThanOrEqual or ExpressionType.Subtract } pair => Pair(pair),
+                InExpression { Values: { } values } list       => list.Update(list.Item, null, [.. Like(list.Item, values)], null),
+                InExpression { Subquery: { } rows } membership  => Membership(membership, rows),
+                PgAnyExpression any                            => any.Update(Element(any.Array, any.Item), any.Array),
+                PgAllExpression all                            => all.Update(Element(all.Array, all.Item), all.Array),
+                PgBinaryExpression { OperatorType: PgExpressionType.Contains or PgExpressionType.ContainedBy or PgExpressionType.Overlaps } arrays
+                    => arrays.Update(InRange(arrays.Right, Array(arrays.Right, arrays.Left)), InRange(arrays.Left, Array(arrays.Left, arrays.Right))),
+                SqlFunctionExpression { Arguments: { } arguments } function => Function(function, arguments),
+                CaseExpression condition                       => Condition(condition),
+                ValuesExpression { RowValues: [var first, ..] rows } values
+                    => values.Update([.. rows.Select(row => row.Update([.. row.Values.Select((value, column) => Converted(first.Values[column], value))]))]),
+                SetOperationBase operation                     => SetOperation(operation),
+                UpdateExpression update                        => Setters(update),
+                var other                                      => other
+            };
+
+        private SqlBinaryExpression Pair(SqlBinaryExpression pair)
+        {
+            if (pair is { Left: PgRowValueExpression left, Right: PgRowValueExpression right } && left.Values.Count == right.Values.Count)
+            {
+                var members = left.Values.Zip(right.Values, Both).ToList();
+                return pair.Update(left.Update([.. members.Select(m => m.Left)]), right.Update([.. members.Select(m => m.Right)]));
+            }
+
+            var (one, other) = Both(pair.Left, pair.Right);
+            return pair.Update(one, other);
+        }
+
+        /// <summary>
+        /// Two values brought to one type. The bound is converted, not the column beside it, whose index stays usable; a
+        /// value that reads no column, as <c>now()</c>, is converted instead of the bound, for an index on that.
+        /// </summary>
+        private (SqlExpression Left, SqlExpression Right) Both(SqlExpression left, SqlExpression right)
+            => (kinds.Of(left), kinds.Of(right)) switch
+            {
+                (false, true) when Mixed(left, right) => ReadsAColumn(right) ? (As(left, right), right) : (left, As(right, left)),
+                (true, false) when Mixed(left, right) => ReadsAColumn(left) ? (left, As(right, left)) : (As(left, right), right),
+                _                                     => (left, right)
+            };
+
+        private SqlFunctionExpression Function(SqlFunctionExpression function, IReadOnlyList<SqlExpression> arguments)
+            => (function.Name, arguments) switch
+            {
+                ("COALESCE" or "GREATEST" or "LEAST", _) when kinds.Mixes(function)
+                                                                        => Brought(((SqlFunctionExpression)function.Update(function.Instance, [.. arguments.Select(Zoned)])).ApplyTypeMapping(KindMapping(true))),
+                // Npgsql truncates a timestamptz in UTC, with a third argument; a value of both kinds was declared as its first arm (#1092).
+                ("date_trunc", [var unit, var truncated]) when kinds.Of(truncated) == true && Kind(function.TypeMapping) == false
+                                                                        => (SqlFunctionExpression)sql.Function("date_trunc", [unit, truncated, sql.Constant("UTC", typeMappingSource.FindMapping(typeof(string))!)],
+                                                                               nullable: true, argumentsPropagateNullability: [false, true, false], function.Type, KindMapping(true)),
+                // The constructor of a range: tsrange(timestamptz, …) does not exist, and a part of a value of both kinds,
+                // (r.Open.LowerBound() ?? r.CreatedAt).Date, holds a timestamptz that its translation did not know of (#1055).
+                ("tsrange" or "tstzrange", _) when RangeElement(function.TypeMapping) is { } zone && arguments.Any(argument => kinds.Of(argument) == !zone)
+                                                                        => function.Update(function.Instance, [.. arguments.Select(argument => kinds.Of(argument) == !zone ? As(argument, KindMapping(zone)) : argument)]),
+                // Add is built after this step, by ValueSetSqlGuard, which casts the array it makes of the element (#1055).
+                ("array_position" or "array_append" or "array_remove" or ValueSetSqlGuard.CanonicalAdd or ValueSetSqlGuard.UnguardedAdd, [var array, var item, ..])
+                                                                        => function.Update(function.Instance, [array, Element(array, item), .. arguments.Skip(2)]),
+                ("array_prepend", [var item, var array])                => function.Update(function.Instance, [Element(array, item), array]),
+                ("array_cat", [var left, var right])                    => function.Update(function.Instance, [Array(right, left), Array(left, right)]),
+                _                                                       => function
+            };
+
+        /// <summary>
+        /// A condition whose results are of both kinds, with each <c>timestamp</c> result as a <c>timestamptz</c> in UTC, which
+        /// is what PostgreSQL makes of the pair: so the value it returns keeps <see cref="DateTimeKind.Utc"/>.
+        /// </summary>
+        private CaseExpression Condition(CaseExpression condition)
+        {
+            if (!kinds.Mixes(condition)) return condition;
+            SqlExpression[] results = [.. condition.WhenClauses.Select(clause => clause.Result), .. condition.ElseResult is { } rest ? new[] { rest } : []];
+            var converted = results.Select(Zoned).ToArray();
+            return Brought(condition.Update(
+                condition.Operand,
+                [.. condition.WhenClauses.Select((clause, index) => converted[index] == clause.Result ? clause : new CaseWhenClause(clause.Test, converted[index]))],
+                condition.ElseResult is null ? null : converted[^1]));
+        }
+
+        /// <summary>
+        /// A value looked up in a subquery. The side that holds the bounds is converted, so a column on the other, or one
+        /// the subquery reads, keeps its index.
+        /// </summary>
+        private InExpression Membership(InExpression membership, SelectExpression rows)
+        {
+            var projected = rows.Projection[0].Expression;
+            if (!Mixed(membership.Item, projected)) return membership;
+            return IsOurs(membership.Item) || !ReadsAColumn(membership.Item)
+                       ? membership.Update(Converted(projected, membership.Item), rows, null, null)
+                       : membership.Update(membership.Item, Projected([membership.Item], rows), null, null);
+        }
+
+        /// <summary>
+        /// A set operation whose arms project both kinds in one column, with the <c>timestamp</c> arm as a <c>timestamptz</c>
+        /// in UTC, which is what PostgreSQL makes of the pair: the column keeps <see cref="DateTimeKind.Utc"/>, and
+        /// <see cref="Kinds"/> knows it as a <c>timestamptz</c> where it is read.
+        /// </summary>
+        private SetOperationBase SetOperation(SetOperationBase operation)
+        {
+            var (first, second) = (operation.Source1, operation.Source2);
+            if (first.Projection.Count != second.Projection.Count) return operation;
+
+            var mixed = Enumerable.Range(0, first.Projection.Count)
+                                  .Where(column => (kinds.Of(first.Projection[column].Expression), kinds.Of(second.Projection[column].Expression)) is (true, false) or (false, true))
+                                  .ToHashSet();
+            return mixed.Count == 0
+                       ? operation
+                       : operation.Update(Projected(first, (column, value) => mixed.Contains(column) ? Zoned(value) : value),
+                                          Projected(second, (column, value) => mixed.Contains(column) ? Zoned(value) : value));
+        }
+
+        /// <summary><paramref name="select"/>, projecting each value as the kind of timestamp <paramref name="targets"/> has in its place.</summary>
+        private SelectExpression Projected(IReadOnlyList<SqlExpression> targets, SelectExpression select)
+            => targets.Count != select.Projection.Count ? select : Projected(select, (column, value) => Converted(targets[column], value));
+
+        private static SelectExpression Projected(SelectExpression select, Func<int, SqlExpression, SqlExpression> convert)
+        {
+            var projections = select.Projection.Select((projection, index) => projection.Update(convert(index, projection.Expression))).ToList();
+            if (projections.SequenceEqual(select.Projection)) return select;
+
+            // SELECT DISTINCT orders by what it projects only.
+            var orderings = select.Orderings.Select(
+                ordering => select.Projection.Select((projection, index) => (projection, index)).FirstOrDefault(p => p.projection.Expression.Equals(ordering.Expression)) is { projection: not null, index: var at }
+                                ? ordering.Update(projections[at].Expression)
+                                : ordering).ToList();
+            return select.Update(select.Tables, select.Predicate, select.GroupBy, select.Having, projections, orderings, select.Offset, select.Limit);
+        }
+
+        private UpdateExpression Setters(UpdateExpression update)
+            => update.Update(
+                update.SelectExpression,
+                [.. update.ColumnValueSetters.Select(setter => Document(setter.Column, Array(setter.Column, One(setter.Column, setter.Value))) is var value && value == setter.Value
+                                                                   ? setter
+                                                                   : new ColumnValueSetter(setter.Column, value))]);
+
+        /// <summary>
+        /// A bound written into a <c>timestamptz</c> property of a JSON document: <c>to_jsonb</c> of a <c>timestamp</c>
+        /// writes no offset, and SQL then reads the property in the session's time zone. The text is written here, from
+        /// the UTC clock time (<see cref="UtcText"/>). A value that holds a <c>timestamptz</c> already, as one of both kinds
+        /// or <c>bound.ToUniversalTime()</c>, stays PostgreSQL's own text: within three hours of the last value it is
+        /// past year 9999 in UTC and loads only as the session prints it, which 10.7.0 answered as memory does. Written into a
+        /// <c>timestamp</c> property, such a value is its UTC clock time: with an offset, EF Core read it as another one (#1055).
+        /// </summary>
+        /// <remarks>
+        /// Npgsql's provider 10 puts the value inside <c>COALESCE(…, 'null'::jsonb)</c> where it writes <c>jsonb_set</c>, not
+        /// <c>jsonb_set_lax</c> (no PostgreSQL version set, or one below 16), so the <c>to_jsonb</c> is looked for inside it.
+        /// </remarks>
+        private SqlExpression Document(ColumnExpression column, SqlExpression value)
+        {
+            if (value is not SqlFunctionExpression { Arguments: { } arguments } function || JsonDocumentCopy.Into(function) is not var (@base, _)) return value;
+
+            var written = arguments[2];
+            if (JsonDocumentCopy.WrittenTo(column, function) is { } property && Kind(property.GetRelationalTypeMapping()) is { } zone
+             && JsonDocumentCopy.WithoutJsonNull(written) is SqlFunctionExpression { Name: "to_jsonb", Arguments: [var scalar] } json && kinds.Of(scalar) == !zone && IsOurs(scalar))
+                written = (SqlExpression)ReplacingExpressionVisitor.Replace(json, json.Update(json.Instance, [zone ? UtcText(scalar) : As(scalar, KindMapping(false))]), written);
+
+            return function.Update(function.Instance, [Document(column, @base), arguments[1], written, .. arguments.Skip(3)]);
+        }
+
+        /// <summary>
+        /// The text <c>to_jsonb</c> writes for a <c>timestamptz</c> in a UTC session, made from the UTC clock time
+        /// <paramref name="clock"/>, a <c>timestamp</c>: <c>2026-01-15T12:30:00+00:00</c>, <c>0044-03-15T12:00:00+00:00 BC</c>,
+        /// <c>infinity</c>. <c>to_jsonb</c> of the <c>timestamptz</c> itself prints it in the session's time zone, whose offset
+        /// has seconds before the zone took a standard time (<c>1850-06-01T12:53:28+00:53:28</c> in Berlin), and .NET reads no
+        /// such offset: the row no longer loaded (#1114). NULL stays NULL.
+        /// </summary>
+        private SqlExpression UtcText(SqlExpression clock)
+        {
+            var text = typeMappingSource.FindMapping(typeof(string))!;
+            var flag = typeMappingSource.FindMapping(typeof(bool))!;
+            SqlExpression Text(string value) => new SqlConstantExpression(value, typeof(string), text);
+            SqlExpression Like(SqlExpression value, string pattern) => new LikeExpression(value, Text(pattern), null, flag);
+            SqlExpression Concat(params SqlExpression[] parts)
+                => new SqlFunctionExpression("concat", parts, nullable: false, argumentsPropagateNullability: [.. parts.Select(_ => false)], typeof(string), text);
+
+            var iso = new SqlFunctionExpression(
+                "jsonb_extract_path_text",
+                [
+                    new SqlFunctionExpression("to_jsonb", [clock], nullable: true, argumentsPropagateNullability: [true], typeof(string), null),
+                    new SqlFragmentExpression("VARIADIC '{}'::text[]", typeof(string), null)
+                ],
+                nullable: true, argumentsPropagateNullability: [true, false], typeof(string), text);
+
+            return new CaseExpression(
+                [
+                    new CaseWhenClause(
+                        Like(iso, "%T% BC"),
+                        Concat(new SqlFunctionExpression("left", [iso, new SqlConstantExpression(-3, typeof(int), typeMappingSource.FindMapping(typeof(int))!)],
+                                                         nullable: true, argumentsPropagateNullability: [true, false], typeof(string), text),
+                               Text("+00:00 BC"))),
+                    // infinity and -infinity have no time, and no offset.
+                    new CaseWhenClause(Like(iso, "%T%"), Concat(iso, Text("+00:00")))
+                ],
+                iso);
+        }
+
+        /// <summary><paramref name="value"/> as a <c>timestamptz</c>, in UTC, where it holds a <c>timestamp</c>.</summary>
+        private SqlExpression Zoned(SqlExpression value) => kinds.Of(value) == false ? As(value, KindMapping(true)) : value;
+
+        private RelationalTypeMapping KindMapping(bool zone)
+            => typeMappingSource.FindMapping(typeof(DateTime), zone ? "timestamp with time zone" : "timestamp without time zone")!;
+
+        /// <summary>The mapping of what <paramref name="target"/> holds, which is not what it is declared as where <see cref="Kinds"/> says so.</summary>
+        private RelationalTypeMapping? MappingOf(SqlExpression target)
+            => kinds.Of(target) is { } zone ? Kind(target.TypeMapping) == zone ? target.TypeMapping : KindMapping(zone) : target.TypeMapping;
+
+        /// <summary><paramref name="values"/>, each as the type <paramref name="target"/> is declared as, so what reads it stays right.</summary>
+        private IEnumerable<SqlExpression> Like(SqlExpression target, IReadOnlyList<SqlExpression> values)
+        {
+            var any = IsOurs(target) || values.Any(IsOurs);
+            return values.Select(value => any ? Converted(target, value) : value);
+        }
+
+        private SqlExpression One(SqlExpression target, SqlExpression value) => Mixed(target, value) ? Converted(target, value) : value;
+
+        /// <summary><paramref name="item"/> as an element of <paramref name="array"/>.</summary>
+        private SqlExpression Element(SqlExpression array, SqlExpression item)
+            => Mixed(array, item) ? Converted(ElementOf(array.TypeMapping), item) : item;
+
+        /// <summary>
+        /// An array written out, <c>ARRAY[…]</c>, with its elements as those of <paramref name="target"/>. Each element is
+        /// asked what it holds: one of both kinds, <c>bound ?? column</c>, holds a <c>timestamptz</c> whatever the array is
+        /// declared as, and a cast of the array would read it in the session's time zone (#1105). An array declared as the
+        /// other kind is typed as the target's too, where its elements already hold the target's kind.
+        /// </summary>
+        private SqlExpression Array(SqlExpression target, SqlExpression value)
+        {
+            return value is PgNewArrayExpression array && ElementOf(target.TypeMapping) is { } wanted && Kind(wanted) is { } zone
+                && (IsOurs(array) || IsOurs(target)) && (Kind(ElementOf(array.TypeMapping)) != zone || array.Expressions.Any(element => kinds.Of(element) is { } held && held != zone))
+                       ? new PgNewArrayExpression([.. array.Expressions.Select(element => Converted(wanted, element))], array.Type, target.TypeMapping)
+                       : value;
+        }
+
+        /// <summary>
+        /// <paramref name="value"/> as an element of the range or multirange <paramref name="range"/>, where it is a single
+        /// value and not a range: <c>tsrange @> timestamptz</c> is no operator, and a value of both kinds holds a
+        /// <c>timestamptz</c> that its translation did not know of (#1105).
+        /// </summary>
+        private SqlExpression InRange(SqlExpression range, SqlExpression value)
+            => RangeElement(range.TypeMapping) is { } zone && kinds.Of(value) is { } held && held != zone && Mixed(range, value) ? As(value, KindMapping(zone)) : value;
+
+        private static bool? RangeElement(RelationalTypeMapping? range)
+            => range?.StoreType.ToLowerInvariant() switch
+            {
+                "tsrange" or "tsmultirange"     => false,
+                "tstzrange" or "tstzmultirange" => true,
+                _                               => null
+            };
+
+        private RelationalTypeMapping? ElementOf(RelationalTypeMapping? array)
+            => array?.StoreType is { } store && store.EndsWith("[]", StringComparison.Ordinal) ? typeMappingSource.FindMapping(typeof(DateTime), store[..^2]) : null;
+
+        private SqlExpression Converted(SqlExpression target, SqlExpression value) => kinds.Of(target) is null ? value : Converted(MappingOf(target), value);
+
+        private SqlExpression Converted(RelationalTypeMapping? target, SqlExpression value)
+            => Kind(target) is { } wanted && kinds.Of(value) is { } held && held != wanted ? As(value, target!) : value;
+
+        /// <summary>Whether a pair is this library's to convert: one side reads a bound, or holds two plain columns it converted.</summary>
+        private bool Mixed(SqlExpression left, SqlExpression right) => IsOurs(left) || IsOurs(right);
+
+        private bool IsOurs(SqlExpression value) => Reads(value, node => IsOwn(node) || _brought.Contains(node) || node is ColumnExpression column && kinds.IsZoned(column));
+
+        private SqlExpression As(SqlExpression value, SqlExpression target) => As(value, MappingOf(target)!);
+
+        // A constant is cast to its own type first: this library writes its literal without a type, and PostgreSQL reads an
+        // untyped literal before AT TIME ZONE as a timestamptz in the session's time zone (#1105).
+        // Only an element of a value set is written so, and this line asks none in SQL. A range's own literal says its type,
+        // so the cast changes no answer here and no seed holds it: it stays for a constant with a set element's mapping.
+        private SqlExpression As(SqlExpression value, RelationalTypeMapping target)
+            => AtUtc(value is SqlConstantExpression { TypeMapping: { } own } constant && Kind(own) is not null ? sql.Convert(constant, constant.Type, own) : value,
+                     typeMappingSource.FindMapping(value.Type, target.StoreType) ?? target, sql);
+
+        private static bool ReadsAColumn(SqlExpression expression) => Reads(expression, node => node is ColumnExpression or ScalarSubqueryExpression);
+    }
+
+    /// <summary>Whether an expression reads a value the library mapped: a bound, an element, a value bound as one.</summary>
+    private static bool FromLibrary(Expression expression) => Reads(expression, IsOwn);
+
+    private static bool IsOwn(Expression node)
+        => node is SqlExpression { TypeMapping: { } mapping } value && Kind(mapping) is not null && (ConvertedElement.IsOwn(mapping) || StoredInfinityPart.WasOwn(value));
+
+    private static bool Reads(Expression expression, Func<Expression, bool> test)
+    {
+        var finder = new Finder(test);
+        finder.Visit(expression);
+        return finder.Found;
+    }
+
+    private sealed class Finder(Func<Expression, bool> test) : ExpressionVisitor
+    {
+        public bool Found { get; private set; }
+
+        public override Expression? Visit(Expression? node)
+        {
+            Found |= node is not null && !Found && test(node);
+            return Found ? node : base.Visit(node);
+        }
+    }
+}
