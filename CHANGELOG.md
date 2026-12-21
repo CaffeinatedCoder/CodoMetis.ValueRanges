@@ -11,7 +11,19 @@ A version's section is the GitHub release's notes. Each line is one change: what
 to do about it, and a link to the guide with the detail. [CONTRIBUTING.md](CONTRIBUTING.md#changelog)
 has the rules.
 
-## [11.0.0]
+## [11.0.0] — 2026-12-21
+
+The first stable release for .NET 11, EF Core 11 and Npgsql 11: everything the six previews shipped, and these changes since preview.6. Coming from 10.x, start with [Migration from v10.x](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#migration-from-v10x).
+
+### Added
+
+- Ranges: `CreateBetween(start, end)` on every range type builds a range from two optional bounds; a bound that is `null` is open. With both bounds it is `CreateFinite` with the same defaults, so a period entered as a first and a last day contains its last day. In an EF Core query it runs in memory only ([Guide](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/ranges.md#create-a-range), [#1120](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/1120)).
+- Value sets: an empty set is always the type's one `Empty` instance, whether built, parsed or returned by an operation. Every set type already behaved so; it is now documented and tested for all thirty ([Guide](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/value-sets.md#value-sets), [#1062](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/1062)).
+- Value sets: a set whose element type implements `IStoredValueRebuild` is written as text and JSON even when it holds an element today's `Parse` refuses, so a screen can show the value that needs repair. It threw `InvalidOperationException` before. Input still runs `Parse` ([Guide](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/value-sets.md#load-stored-values-after-a-rule-tightens), [#1115](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/1115)).
+
+### Fixed
+
+- EF Core: `ExecuteUpdate` writes a `DateTimeRange` bound into a `DateTime` of a JSON document as a UTC session does, in every session. Since 11.0.0-preview.6 a value before the session's zone took a standard time was written with an offset in seconds, and the row no longer loaded ([#1114](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/1114)).
 
 ## [11.0.0-preview.6] — 2026-12-20
 

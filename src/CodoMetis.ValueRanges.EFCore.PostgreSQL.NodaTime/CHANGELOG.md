@@ -3,9 +3,9 @@
 The changes that affect the NodaTime EF Core package. The [root changelog](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/CHANGELOG.md)
 covers all five packages, which share one version number and release together.
 
-## [11.0.0]
+## [11.0.0] — 2026-12-21
 
-No change in this package.
+The first stable release for .NET 11, EF Core 11 and Npgsql 11: everything the six previews shipped, with no change in this package since preview.6. Coming from 10.x, start with [Migration from v10.x](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#migration-from-v10x).
 
 ## [11.0.0-preview.6] — 2026-12-20
 

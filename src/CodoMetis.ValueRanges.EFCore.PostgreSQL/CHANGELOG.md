@@ -3,9 +3,13 @@
 The changes that affect the EF Core (Npgsql) package. The [root changelog](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/CHANGELOG.md)
 covers all five packages, which share one version number and release together.
 
-## [11.0.0]
+## [11.0.0] — 2026-12-21
 
-No change in this package.
+The first stable release for .NET 11, EF Core 11 and Npgsql 11: everything the six previews shipped, and these changes since preview.6. Coming from 10.x, start with [Migration from v10.x](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#migration-from-v10x).
+
+### Fixed
+
+- EF Core: `ExecuteUpdate` writes a `DateTimeRange` bound into a `DateTime` of a JSON document as a UTC session does, in every session. Since 11.0.0-preview.6 a value before the session's zone took a standard time was written with an offset in seconds, and the row no longer loaded ([#1114](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/1114)).
 
 ## [11.0.0-preview.6] — 2026-12-20
 
