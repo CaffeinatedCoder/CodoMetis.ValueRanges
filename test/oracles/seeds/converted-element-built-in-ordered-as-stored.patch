@@ -1,0 +1,17 @@
+Seed: EF Core's own converters are kept whatever orders them, so max over an int as text compares text
+Oracles: ConvertedElementParityTests
+Fails: AConvertedElement_AnswersAsMemoryDoes_OrIsRefused: built-in: int as text, the latest: answered 0, where it must be refused
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+index 94f0ab5b..b14fe6d8 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+@@ -201,7 +201,7 @@ internal static class ConvertedElement
+         // EF Core's own keep the value, and order it as the type they store: HasConversion<string>() puts 9 above 10.
+         if (BuiltIn(converter))
+         {
+-            if (!OrderedAlike(model, stored, place)) Refuse(operand, converter, whole);
++
+             return;
+         }
+ 

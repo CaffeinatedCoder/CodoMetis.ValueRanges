@@ -2149,7 +2149,9 @@ These converters still work:
   `v => v.ToUniversalTime()` on a `DateTimeOffset`, `v => v.Value` on an ID type, and a date as `yyyy-MM-dd`
   text. A `DateTimeOffset` stored as a UTC `DateTime` works in a `timestamp with time zone` column, and a
   `DateOnly` stored as a `DateTime` at midnight in a `date` or `timestamp without time zone` column. The
-  plugin writes and reads a few sample values through the converter to find out.
+  plugin writes and reads a few sample values through the converter to find out. Each must keep the
+  extremes as a range or set does: `DateOnly.MaxValue` as `DateTime.MaxValue`, and `infinity` in text
+  ([What runs where](efcore.md#what-runs-where)).
 
 11.0.0 refused every converter of yours that stores another type, even where it keeps the value, such as a
 `Guid` stored as text, which 10.8.0 answers. 11.1.0 accepts the converters above again
@@ -2166,6 +2168,12 @@ check these,** which 10.8.0 answers and this line still refuses:
   text with its spaces, and the time with its fraction. Do the same on write, and update the stored rows.
 - **The length of a text the converter changes, `r.Levels.Contains(r.Code.Length)`.** It was right only
   where the stored text is as long as the text you read.
+- **A date or a moment stored as a finite value at its extreme, or a time as text with seven fraction
+  digits.** A range or set holds `DateOnly.MaxValue` as `infinity`, where `v.ToDateTime(TimeOnly.MinValue)`
+  stores `9999-12-31`, and PostgreSQL rounds a seventh digit away. Store the extremes as `DateTime.MaxValue`
+  or as `infinity` text, and at most six digits.
+- **The larger of two numbers stored as text, or the first by such an order, with EF Core's own
+  `HasConversion<string>()`.** `9` is above `10` as text.
 - **A `decimal` stored as a `double` or a `float` by your own converter.** .NET 11 reads the stored value
   with every digit, `0.1000000000000000055511151231`, where PostgreSQL reads `0.1`. Store it as `decimal`.
 - **Expressions the database computes in the stored type.** They are the larger of two numbers stored as

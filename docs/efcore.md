@@ -1404,6 +1404,13 @@ Good to know:
   `v => v.Value`. A `DateOnly` may be stored as a `DateTime` at midnight in a `date` or
   `timestamp without time zone` column, and a `DateTimeOffset` as a UTC `DateTime` in a
   `timestamp with time zone` column. The database only sees what the column stores.
+- **Keep the extremes and the microseconds as a range or set does.** A range or set stores
+  `DateOnly.MaxValue` and the other extremes as `infinity`, and Npgsql writes `DateTime.MinValue` and
+  `DateTime.MaxValue` so too. So store `DateOnly.MaxValue` as `DateTime.MaxValue`, not as
+  `9999-12-31 00:00`, and write a date or time kept as text as `infinity` or `-infinity` at the extremes.
+  Text keeps at most six fraction digits, because PostgreSQL reads it to the microsecond. A converter of
+  your own that does otherwise throws, since an open end such as `DateOnly.MaxValue` would answer
+  differently in the database.
   So when money is kept in cents, `r.Price.Contains(r.Amount)` would compare 125 with `[1,2)`, and the
   query throws (`InvalidOperationException`) before any SQL is sent. The message names the column. That
   holds for ranges, range sets and value sets, in a filter, a `Select`, `ExecuteUpdate` and
@@ -1418,8 +1425,10 @@ Good to know:
 - **The database computes with what the column stores, so some expressions over your own converter throw.**
   They are the larger of two numbers stored as text, where `9` is above `10`, a `decimal` stored as a whole
   number that you divide or add a fraction to, a `double` that you cast to `decimal`, and `ToString()` of a
-  value stored as another text, such as a `Guid` without hyphens. EF Core's own `HasConversion<string>()`
-  and `HasConversion<long>()` don't throw there, and compute with the stored value.
+  value stored as another text, such as a `Guid` without hyphens. The larger of two numbers stored as text
+  throws for EF Core's own `HasConversion<string>()` too, and so does `OrderByDescending(…).First()` over
+  one. Otherwise EF Core's own `HasConversion<string>()` and `HasConversion<long>()` don't throw there, and
+  compute with the stored value.
 - **Don't store a `decimal` as a `double` if you compare it.** From .NET 11 on, `(decimal)0.1` is
   `0.1000000000000000055511151231`, where PostgreSQL reads `0.1`. A converter of your own throws, and
   `HasConversion<double>()` compares the two.

@@ -467,7 +467,8 @@ public sealed class ConvertedElementParityTests
     private static DateTimeOffset MomentOfIso(string v)
         => v switch { "infinity" => DateTimeOffset.MaxValue, "-infinity" => DateTimeOffset.MinValue, _ => DateTimeOffset.Parse(v, CultureInfo.InvariantCulture) };
 
-    // A day as a DateTime at a time of day, and at its extremes as the DateTime Npgsql writes as infinity.
+    // A day as a DateTime at a time of day, and at its upper extreme as the DateTime Npgsql writes as infinity. Such
+    // converters keep the extremes, so the rows below that use them are refused for their own rule alone.
     private static DateTime DayAt(DateOnly v, TimeOnly time) => v == DateOnly.MaxValue ? DateTime.MaxValue : v.ToDateTime(time);
 
     private static string ThreeLetters(string code) => code.Length == 3 && code.All(char.IsUpper) ? code : throw new FormatException(code);
@@ -546,8 +547,8 @@ public sealed class ConvertedElementParityTests
             rows.Property(r => r.DayNumber).HasConversion(v => v.DayNumber, v => DateOnly.FromDayNumber(v));
             rows.Property(r => r.MomentIso).HasConversion(v => IsoMoment(v), v => MomentOfIso(v));
             rows.Property(r => r.MomentNoOffset).HasConversion(
-                v => v.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
-                v => DateTimeOffset.Parse(v, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal));
+                v => v == DateTimeOffset.MaxValue ? "infinity" : v == DateTimeOffset.MinValue ? "-infinity" : v.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
+                v => v == "infinity" ? DateTimeOffset.MaxValue : v == "-infinity" ? DateTimeOffset.MinValue : DateTimeOffset.Parse(v, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal));
             rows.Property(r => r.TimeAsSpan).HasConversion(v => v.ToTimeSpan(), v => TimeOnly.FromTimeSpan(v));
             rows.Property(r => r.LocalDay).HasConversion(v => v.ToDateOnly(), v => LocalDate.FromDateOnly(v));
             rows.Property(r => r.At).HasConversion(v => v.ToDateTimeOffset(), v => Instant.FromDateTimeOffset(v));
@@ -559,9 +560,9 @@ public sealed class ConvertedElementParityTests
             rows.Property(r => r.LowerOnRead).HasConversion(v => v, v => v.ToLowerInvariant());
             rows.Property(r => r.TextAsGuid).HasConversion(v => Guid.Parse(v), v => v.ToString());
             rows.Property(r => r.LateUtc).HasConversion(v => v.AddHours(1), v => v.AddHours(-1));
-            rows.Property(r => r.Noon).HasColumnType("timestamp without time zone").HasConversion(v => v.ToDateTime(new TimeOnly(12, 0)), v => DateOnly.FromDateTime(v));
+            rows.Property(r => r.Noon).HasColumnType("timestamp without time zone").HasConversion(v => v == DateOnly.MinValue ? DateTime.MinValue : DayAt(v, new TimeOnly(12, 0)), v => DateOnly.FromDateTime(v));
             rows.Property(r => r.NoonInDate).HasColumnType("date").HasConversion(v => v == DateOnly.MinValue ? DateTime.MinValue : DayAt(v, new TimeOnly(12, 0)), v => DateOnly.FromDateTime(v));
-            rows.Property(r => r.DayZoned).HasConversion(v => v.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc), v => DateOnly.FromDateTime(v));
+            rows.Property(r => r.DayZoned).HasConversion(v => DateTime.SpecifyKind(DayAt(v, TimeOnly.MinValue), DateTimeKind.Utc), v => DateOnly.FromDateTime(v));
             rows.Property(r => r.MomentUnzoned).HasColumnType("timestamp without time zone").HasConversion(v => DateTime.SpecifyKind(v.UtcDateTime, DateTimeKind.Unspecified), v => new DateTimeOffset(v.Ticks, TimeSpan.Zero));
             rows.Property(r => r.OrderLong).HasConversion(v => (long)v.Value, v => new OrderNumber((int)v));
             rows.Property(r => r.OrderText).HasConversion(v => v.Value.ToString(CultureInfo.InvariantCulture), v => new OrderNumber(int.Parse(v, CultureInfo.InvariantCulture)));

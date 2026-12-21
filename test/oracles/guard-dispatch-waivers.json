@@ -415,10 +415,31 @@
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs",
-    "member": "ConvertedElement.Check",
+    "member": "ConvertedElement.Refuse",
     "arm": "operand is SqlConstantExpression or SqlParameterExpression ? … : operand",
     "verdict": "complete",
     "reason": "Only picks the expression whose column the refusal's message names; the refusal is already decided."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs",
+    "member": "ConvertedElement.Bound",
+    "arm": "_ => value",
+    "verdict": "complete",
+    "reason": "Npgsql cuts only a date and time, a moment, a time of day and an interval to the microsecond; text and every other value are bound as they are, and Same compares them (#1073)."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs",
+    "member": "ConvertedElement.Ticks",
+    "arm": "_ => 0",
+    "verdict": "complete",
+    "reason": "Only a moment or a time of day read from text can hold a tenth of a microsecond that PostgreSQL rounds away; any other value has none to refuse, and Same compares it (#1073)."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs",
+    "member": "ConvertedElement.Extreme",
+    "arm": "_ => null",
+    "verdict": "complete",
+    "reason": "A value that is no date or moment at its extreme, nor infinity text, is finite; Same compares it in its own arms (#1073)."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs",

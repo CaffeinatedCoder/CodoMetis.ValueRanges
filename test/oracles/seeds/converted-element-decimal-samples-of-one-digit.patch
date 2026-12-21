@@ -1,0 +1,17 @@
+Seed: no decimal sample has three fraction digits, so a converter that rounds to two on read is kept
+Oracles: ConvertedElementParityTests
+Fails: AConvertedElement_AnswersAsMemoryDoes_OrIsRefused: decimal rounded on read only: answered 1, where it must be refused
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+index 94f0ab5b..86e17ac2 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+@@ -47,7 +47,7 @@ internal static class ConvertedElement
+         [typeof(int)]            = [1, 2, 10, 250, 12_345, 100_000, 1_234_567, 12_345_678, -3],
+         [typeof(long)]           = [1L, 2L, 10L, 250L, 12_345L, 100_000L, 1_234_567L, 12_345_678L, -3L],
+         // Three fraction digits, for one that rounds on read.
+-        [typeof(decimal)]        = [1m, 2.5m, 10m, 250m, 100_000m, -3m, 0.1m, 1_234_567m, 1.255m, 0.125m],
++        [typeof(decimal)]        = [1m, 2.5m, 10m, 250m, 100_000m, -3m, 0.1m, 1_234_567m],
+         [typeof(double)]         = [1d, 2.5d, 10d, 250d, 100_000d, -3d],
+         [typeof(float)]          = [1f, 2.5f, 10f, 250f, 100_000f, -3f],
+         // Four letters and "QUJD" are Base64, so a converter that decodes reads them as something else; spaces, for one that trims.

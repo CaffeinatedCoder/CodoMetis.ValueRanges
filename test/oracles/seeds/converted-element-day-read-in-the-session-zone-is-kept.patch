@@ -3,11 +3,12 @@ Oracles: ConvertedElementParityTests
 Fails: AConvertedElement_AnswersAsMemoryDoes_OrIsRefused: DateOnly as a UTC DateTime in a timestamptz column, set: answered 1, where it must be refused
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+index 94f0ab5b..35e9f907 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
-@@ -390,7 +390,7 @@
-             (string text, DateTime moment)      => Exact(text, [.. DateFormats, .. MomentFormats]) is { } read && read.DateTime == moment,
-             (string text, DateTimeOffset moment) => Exact(text, ZonedFormats) == moment,
+@@ -440,7 +440,7 @@ internal static class ConvertedElement
+             (string text, DateTime moment)      => Exact(text, [.. DateFormats, .. MomentFormats]) is { } read && Microseconds(read.DateTime.Ticks) == moment.Ticks,
+             (string text, DateTimeOffset moment) => Exact(text, ZonedFormats) is { } read && Microseconds(read.UtcTicks) == moment.UtcTicks,
              // A set compares the two as timestamps in places, so the day is the same at midnight only.
 -            (DateTime moment, DateOnly day)     => !zoned && (storeType.Equals("date", StringComparison.OrdinalIgnoreCase) ? moment.Date : moment) == day.ToDateTime(default),
 +            (DateTime moment, DateOnly day)     => (storeType.Equals("date", StringComparison.OrdinalIgnoreCase) ? moment.Date : moment) == day.ToDateTime(default),

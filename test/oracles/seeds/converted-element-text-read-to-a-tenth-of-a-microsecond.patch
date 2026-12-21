@@ -1,0 +1,17 @@
+Seed: a time kept as text is read to the tenth of a microsecond, so seven fraction digits that PostgreSQL rounds away are kept
+Oracles: ConvertedElementParityTests
+Fails: AConvertedElement_AnswersAsMemoryDoes_OrIsRefused: DateTimeOffset as ISO text with seven digits, set: answered 1, where it must be refused
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+index 94f0ab5b..9bd4bc40 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+@@ -386,7 +386,7 @@ internal static class ConvertedElement
+                 back = converter.ConvertFromProvider(value);
+ 
+                 // Text keeps a tenth of a microsecond that PostgreSQL rounds away, and memory compares it.
+-                if (value is string && Extreme(back) is null && Ticks(back) % 10 != 0) return false;
++                // (seeded: no tick check)
+                 if (own is not null) back = own.ConvertToProvider(back);
+             }
+             catch (Exception)
