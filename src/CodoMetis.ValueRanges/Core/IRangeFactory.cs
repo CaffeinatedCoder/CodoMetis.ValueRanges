@@ -76,6 +76,21 @@ public interface IRangeFactory<TRange, T> : ISpanParsable<TRange>, ISpanFormatta
         => StrictFinite.Create<TRange, T>(start, end, startInclusive, endInclusive);
 
     /// <summary>
+    /// Creates a range from two optional bounds: a bound that is <see langword="null"/> is unbounded.
+    /// </summary>
+    /// <remarks>
+    /// One of <see cref="Infinite"/>, <see cref="CreateUnboundedEnd"/>, <see cref="CreateUnboundedStart"/> and
+    /// <see cref="CreateFinite"/>, by which bounds are given. A start after the end is the empty range, as
+    /// <see cref="CreateFinite"/> gives it, and the flag of a missing bound is not read.
+    /// </remarks>
+    /// <param name="start">The lower (left) bound of the range, or <see langword="null"/> for none.</param>
+    /// <param name="end">The upper (right) bound of the range, or <see langword="null"/> for none.</param>
+    /// <param name="startInclusive"><see langword="true"/> to include <paramref name="start"/> in the range.</param>
+    /// <param name="endInclusive"><see langword="true"/> to include <paramref name="end"/> in the range.</param>
+    virtual static TRange CreateBetween(T? start, T? end, bool startInclusive, bool endInclusive)
+        => OptionalBounds.Create<TRange, T>(start, end, startInclusive, endInclusive);
+
+    /// <summary>
     /// Creates a range that is unbounded on the right: <c>[start, +∞)</c> or <c>(start, +∞)</c>.
     /// </summary>
     /// <param name="start">The lower (left) bound of the range.</param>

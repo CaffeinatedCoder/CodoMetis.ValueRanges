@@ -1,0 +1,17 @@
+Seed: CreateBetween with only an end calls CreateUnboundedStart without the flag, so the end is excluded: a period entered as "until the 31st" ends on the 30th, the mistake the hand-written switch made (#1120)
+Oracles: OptionalBoundsContractTests
+Fails: EveryRangeType_AnswersAsTheSwitchOverItsFourFactories: CreateBetween(null, high, …, True) is not what the switch gives, on every range type
+
+diff --git a/src/CodoMetis.ValueRanges/Internals/OptionalBounds.cs b/src/CodoMetis.ValueRanges/Internals/OptionalBounds.cs
+index 0a60d1c0..41ef1b52 100644
+--- a/src/CodoMetis.ValueRanges/Internals/OptionalBounds.cs
++++ b/src/CodoMetis.ValueRanges/Internals/OptionalBounds.cs
+@@ -21,7 +21,7 @@ internal static class OptionalBounds
+         {
+             (null, null)             => TRange.Infinite,
+             ({ } lower, null)        => TRange.CreateUnboundedEnd(lower, startInclusive),
+-            (null, { } upper)        => TRange.CreateUnboundedStart(upper, endInclusive),
++            (null, { } upper)        => TRange.CreateUnboundedStart(upper, endInclusive: false),
+             ({ } lower, { } upper)   => TRange.CreateFinite(lower, upper, startInclusive, endInclusive)
+         };
+ }

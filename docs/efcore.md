@@ -97,6 +97,8 @@ Each method becomes one PostgreSQL operator or function call:
 - **`CreateFiniteStrict`** is the range constructor without the guard. A row whose start is after
   its end makes PostgreSQL raise `22000` (range lower bound must be less than or equal to range
   upper bound), as memory throws. Over a NULL element the range is NULL here too.
+- **`CreateBetween`** runs in memory only for now. Build the range before the query, or use it in
+  the final `Select`.
 
 Since v4 the eight predicates above (`Contains` through `IsAdjacentTo`) also work on a range set,
 with either a range or a multirange on the other side. Since 10.0.0 they also work on a range with a

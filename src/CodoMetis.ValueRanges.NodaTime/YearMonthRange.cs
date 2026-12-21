@@ -270,6 +270,34 @@ public closed partial record YearMonthRange
         bool      endInclusive   = true
     ) => StrictFinite.Create<YearMonthRange, YearMonth>(RequireIso(start), RequireIso(end), startInclusive, endInclusive);
 
+    /// <summary>
+    /// Creates a <see cref="YearMonthRange"/> from two optional bounds: a bound that is <see langword="null"/> is
+    /// unbounded. With both bounds it is <see cref="CreateFinite"/>, <c>[start, end]</c> by default.
+    /// </summary>
+    /// <remarks>
+    /// For a pair a form or a file holds as two optional values. It is <see cref="Infinite"/>,
+    /// <see cref="CreateUnboundedEnd"/>, <see cref="CreateUnboundedStart"/> or <see cref="CreateFinite"/>, by which
+    /// bounds are given, with this method's flags: <see cref="CreateUnboundedStart"/> on its own excludes its bound
+    /// by default. A start after the end is the empty range. In an EF Core query it runs in memory only.
+    /// </remarks>
+    /// <param name="start">The lower (left) bound of the range, or <see langword="null"/> for none.</param>
+    /// <param name="end">The upper (right) bound of the range, or <see langword="null"/> for none.</param>
+    /// <param name="startInclusive">
+    /// <see langword="true"/> to include <paramref name="start"/> in the range. Defaults to <see langword="true"/>.
+    /// Not read when <paramref name="start"/> is <see langword="null"/>.
+    /// </param>
+    /// <param name="endInclusive">
+    /// <see langword="true"/> to include <paramref name="end"/> in the range. Defaults to <see langword="true"/>.
+    /// Not read when <paramref name="end"/> is <see langword="null"/>.
+    /// </param>
+    /// <returns>The range between the bounds that are given.</returns>
+    public static YearMonthRange CreateBetween(
+        YearMonth? start,
+        YearMonth? end,
+        bool startInclusive = true,
+        bool endInclusive   = true
+    ) => OptionalBounds.Create<YearMonthRange, YearMonth>(start, end, startInclusive, endInclusive);
+
     /// <inheritdoc />
     public static bool IsDiscrete => true;
 
