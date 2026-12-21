@@ -198,6 +198,7 @@ Good to know:
 | **[Value sets](docs/value-sets.md)** | Store sets of tags, codes, IDs or dates in PostgreSQL arrays, use your own element types, and convert sets to ranges |
 | **[Literals, parsing, and JSON](docs/serialization.md)** | Turn ranges and sets into PostgreSQL literals and JSON and back, bind them from configuration, and publish with Native AOT |
 | **[Entity Framework Core](docs/efcore.md)** | Store ranges and sets in PostgreSQL columns, run your LINQ queries as SQL, and see exactly what runs where |
+| **[What's new in 11.0](docs/whats-new.md)** | What you gain over 10.x on .NET 11, with an example for each |
 | **[Migration guide](docs/migration.md)** | The changes your code needs for each new major version |
 | **[Why this exists](docs/why.md)** | Why the library is shaped this way, what else exists, and why some element types are left out |
 | **[Changelog](CHANGELOG.md)** | Every release in full, including what changed in behaviour |
