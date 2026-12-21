@@ -338,6 +338,70 @@ public sealed class TimestamptzOperandParityTests
         Assert.IsEmpty(differences, string.Join(Environment.NewLine, differences));
     }
 
+    /// <summary>
+    /// A bound written into a <c>timestamptz</c> property of a JSON document is the text a UTC session writes, in every
+    /// session (#1114). As a <c>timestamptz</c> it was printed in the session's time zone, whose offset has seconds before
+    /// the zone took a standard time (<c>1850-06-01T12:53:28+00:53:28</c> in Berlin): .NET reads no such offset, so the
+    /// statement succeeded and the row no longer loaded.
+    /// </summary>
+    [TestMethod]
+    public async Task ExecuteUpdate_WritesAJsonTimestamp_AsAUtcSessionDoes_InEverySession()
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await CompositionDatabase.Create("timestamptz_operands_json_text");
+        // Local mean time: Berlin until 1893 (+00:53:28), New York until 1883 (-04:56:02), Kolkata until 1906 (+05:53:28 and others).
+        DateTime[] clocks = [new(1850, 6, 1, 12, 0, 0), new DateTime(1880, 12, 31, 23, 59, 59, 999).AddTicks(9990), new(1950, 6, 1, 12, 0, 0), Noon];
+        await using (var seed = new ClockContext(connectionString))
+        {
+            await seed.Database.EnsureCreatedAsync();
+            seed.Rows.AddRange(clocks.Select((clock, index) => new ClockRow
+            {
+                Id = index + 1, Utc = Utc(clock), Milli = Utc(clock), Moved = Utc(clock), Moment = new DateTimeOffset(clock, TimeSpan.Zero), Ts = clock, Stamp = Stamp(clock),
+                Wall = DateTimeRange.CreateFinite(clock, clock.AddHours(1), true, false), Slot = DateTimeRange.CreateFinite(clock, clock.AddHours(1), true, false)
+            }));
+            // The first value, which the range stores as -infinity.
+            seed.Rows.Add(new ClockRow
+            {
+                Id = 9, Utc = Utc(Noon), Milli = Utc(Noon), Moved = Utc(Noon), Moment = new DateTimeOffset(Noon, TimeSpan.Zero), Ts = Noon, Stamp = Stamp(Noon),
+                Wall = DateTimeRange.CreateFinite(DateTime.MinValue, Noon, true, false), Slot = DateTimeRange.CreateFinite(Noon, Noon.AddHours(1), true, false)
+            });
+            await seed.SaveChangesAsync();
+        }
+
+        var differences = new List<string>();
+        var written = new Dictionary<string, List<string>>();
+        foreach (var zone in (string[])[.. Zones, "Europe/Berlin", "Europe/Amsterdam"])
+        {
+            await using var context = new ClockContext(In(connectionString, zone));
+            var before = await context.Rows.AsNoTracking().OrderBy(r => r.Id).ToListAsync();
+            await using var transaction = await context.Database.BeginTransactionAsync();
+            await context.Rows.ExecuteUpdateAsync(s => s
+                .SetProperty(r => r.Doc.At, r => r.Wall.LowerBound()!.Value)
+                .SetProperty(r => r.Doc.Maybe, r => r.Wall.LowerBound()));
+            written[zone] = await context.Database.SqlQueryRaw<string>("""SELECT "Doc"::text AS "Value" FROM "Rows" ORDER BY "Id" """).ToListAsync();
+
+            try
+            {
+                var after = await context.Rows.AsNoTracking().OrderBy(r => r.Id).ToListAsync();
+                foreach (var (old, row) in before.Zip(after))
+                    if (row.Doc.At != old.Wall.LowerBound() || row.Doc.Maybe != old.Wall.LowerBound())
+                        differences.Add($"[{zone}] row {row.Id}: Doc holds {row.Doc.At:O}, {row.Doc.Maybe:O}, the bound is {old.Wall.LowerBound():O}");
+            }
+            catch (Exception exception) when (exception is FormatException or System.Text.Json.JsonException or InvalidOperationException)
+            {
+                differences.Add($"[{zone}] the rows no longer load ({exception.GetType().Name}: {exception.Message}); the documents are {string.Join(" ", written[zone])}");
+            }
+
+            await transaction.RollbackAsync();
+        }
+
+        foreach (var (zone, documents) in written)
+            if (!documents.SequenceEqual(written["UTC"]))
+                differences.Add($"[{zone}] the documents are {string.Join(" ", documents)}, a UTC session writes {string.Join(" ", written["UTC"])}");
+
+        Assert.IsEmpty(differences, string.Join(Environment.NewLine, differences));
+    }
+
     /// <summary>A comparison with a missing value is false in SQL, where <c>.Value</c> throws in memory.</summary>
     private static bool Memory(Func<ClockRow, bool> where, ClockRow row)
     {
