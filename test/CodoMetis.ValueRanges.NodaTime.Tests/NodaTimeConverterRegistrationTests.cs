@@ -235,6 +235,50 @@ public class NodaTimeConverterRegistrationTests
         AssertRoundTrips(LocalDateSet.From(new LocalDate(2024, 1, 1)), options);
     }
 
+    /// <summary>The call registers the core factory itself; it does not rely on one being there.</summary>
+    [TestMethod]
+    public void RegistersTheCoreFactory()
+    {
+        var options = Standalone();
+
+        Assert.AreEqual(1, options.Converters.Count(c => c is RangeJsonConverterFactory));
+    }
+
+    [TestMethod]
+    public void WithoutOptions_IsAnArgumentNullException()
+    {
+        var error = Assert.ThrowsExactly<ArgumentNullException>(
+            () => NodaTimeRangeJsonSerializerOptionsExtensions.AddNodaTimeRangeConverters(null!));
+
+        Assert.AreEqual("options", error.ParamName);
+    }
+
+    /// <summary>
+    /// A bare value of each of the five element types, outside any set, is written as its ISO 8601
+    /// string and read back: the element converters are registered for all five.
+    /// </summary>
+    [TestMethod]
+    [DataRow(nameof(LocalDate), "\"2024-01-01\"")]
+    [DataRow(nameof(LocalDateTime), "\"2024-06-01T08:00:00\"")]
+    [DataRow(nameof(LocalTime), "\"09:00:00\"")]
+    [DataRow(nameof(Instant), "\"2024-06-01T12:30:00Z\"")]
+    [DataRow(nameof(YearMonth), "\"2024-01\"")]
+    public void BareValues_RoundTrip(string type, string json)
+    {
+        var options = Standalone();
+        object value = type switch
+        {
+            nameof(LocalDate)     => new LocalDate(2024, 1, 1),
+            nameof(LocalDateTime) => new LocalDateTime(2024, 6, 1, 8, 0, 0),
+            nameof(LocalTime)     => new LocalTime(9, 0),
+            nameof(Instant)       => Instant.FromUtc(2024, 6, 1, 12, 30),
+            _                     => new YearMonth(2024, 1)
+        };
+
+        Assert.AreEqual(json, JsonSerializer.Serialize(value, value.GetType(), options));
+        Assert.AreEqual(value, JsonSerializer.Deserialize(json, value.GetType(), options));
+    }
+
     // -----------------------------------------------------------------------
     // ElementJsonConverter — the core-side fallback. The satellite's sets define one, so
     // plain AddRangeConverters() is enough for them; nothing silently property-dumps.

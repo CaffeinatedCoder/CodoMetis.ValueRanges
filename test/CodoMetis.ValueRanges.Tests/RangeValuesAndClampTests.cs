@@ -167,6 +167,26 @@ public class RangeValuesAndClampTests
     }
 
     [TestMethod]
+    public void Clamp_AValueEqualToABound_IsTheValueGiven_NotTheBound()
+    {
+        // "The value itself when the range contains it": 1.0 and 1.00 compare equal and are not the
+        // same decimal, so which of the two comes back shows whether an inclusive bound counts as
+        // inside. Every shape with a bound, at each bound.
+        static string Text(decimal? value) => value!.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+        var finite = DecimalRange.CreateFinite(1.00m, 2.00m, true, true);
+
+        Assert.AreEqual("1.0", Text(finite.Clamp(1.0m)));
+        Assert.AreEqual("2.0", Text(finite.Clamp(2.0m)));
+        Assert.AreEqual("2.0", Text(DecimalRange.CreateUnboundedStart(2.00m, true).Clamp(2.0m)));
+        Assert.AreEqual("1.0", Text(DecimalRange.CreateUnboundedEnd(1.00m, true).Clamp(1.0m)));
+
+        // Outside, the bound as the range holds it.
+        Assert.AreEqual("1.00", Text(finite.Clamp(0.5m)));
+        Assert.AreEqual("2.00", Text(finite.Clamp(2.5m)));
+    }
+
+    [TestMethod]
     public void Clamp_Empty_ReturnsNull()
         => Assert.IsNull(Int32Range.Empty.Clamp(5));
 

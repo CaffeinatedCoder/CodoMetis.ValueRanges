@@ -178,9 +178,107 @@ public sealed class RangeSetFamilyContractTests
         Same("Except(Empty), against the set it was called on",  set,           set.Except(TSet.Empty));
         Same("Intersect(Infinite), against the set called on",   set,           set.Intersect(TSet.Infinite));
         Same("Infinite.Intersect(set), against the set passed",  set,           TSet.Infinite.Intersect(set));
+        Same("Union(an empty range), against the set called on", set,           set.Union(TRange.Empty));
+        Same("Except(an empty range), against the set called on", set,          set.Except(TRange.Empty));
 
         if (!set.Equals(TSet.From(finite)) || set.GetHashCode() != TSet.From(finite).GetHashCode())
             problems.Add($"{name}: two sets built from the same range are not equal with one hash code.");
+
+        return problems;
+    }
+
+    /// <summary>
+    /// <c>==</c>, <c>!=</c> and <c>CompareTo</c> of every range set type, with <see langword="null"/>
+    /// on either side, against answers written here.
+    /// </summary>
+    /// <remarks>
+    /// Each set type writes the three itself, the null arms included, and they were held for
+    /// <c>Int32RangeSet</c> only: <c>!=</c> of the other twelve ran in no test, and a
+    /// <c>CompareTo</c> answering 1 for every operand passed <c>NonGenericComparableContractTests</c>,
+    /// which compares the generic form with the non-generic one that forwards to it (#1062).
+    /// </remarks>
+    [TestMethod]
+    public void EveryRangeSetType_EquatesAndOrders_WithNullOnEitherSide()
+    {
+        var problems = new List<string>();
+        var covered  = 0;
+
+        foreach (var (range, element) in RangeProbes.AllRangeTypes())
+        {
+            problems.AddRange(Reflect.InvokeGeneric<List<string>>(
+                typeof(RangeSetFamilyContractTests), nameof(EqualityAndOrder), range, element));
+            covered++;
+        }
+
+        Assert.IsGreaterThanOrEqualTo(KnownRangeSetTypes, covered, $"Only {covered} range set types were covered.");
+        Assert.AreEqual(0, problems.Count, string.Join(Environment.NewLine, problems));
+    }
+
+    private static List<string> EqualityAndOrder<TRange, T, TSet>()
+        where TSet : class, IRangeSetFactory<TSet, TRange, T>, IRangeSet<TRange, T>
+        where TRange : class, IRangeFactory<TRange, T>, IRange<T>
+        where T : struct, IComparable<T>, IEquatable<T>
+    {
+        var name     = typeof(TSet).Name;
+        var problems = new List<string>();
+        var shapes   = RangeProbes.Shapes<TRange, T>();
+        var set      = TSet.From(shapes[2]);   // [low,high)
+        var same     = TSet.From(shapes[2]);
+        var longer   = TSet.From(shapes[3]);   // [low,): the same lower bound, and it ends later
+        TSet? none   = null;
+        TSet? nothing = null;   // a second variable: the compiler refuses a comparison of one with itself
+
+        // Each answer is asked on its own: a form that reads an operand that is null throws, and
+        // that is one line among the others, not the end of the list.
+        void Answer(string what, bool expected, Func<bool> ask)
+        {
+            bool actual;
+            try
+            {
+                actual = ask();
+            }
+            catch (NullReferenceException)
+            {
+                problems.Add($"{name}: {what} throws NullReferenceException.");
+                return;
+            }
+
+            if (expected != actual) problems.Add($"{name}: {what} is {actual}.");
+        }
+
+        void Sign(string what, int expected, Func<int> compare)
+        {
+            int actual;
+            try
+            {
+                actual = Math.Sign(compare());
+            }
+            catch (NullReferenceException)
+            {
+                problems.Add($"{name}: {what} throws NullReferenceException.");
+                return;
+            }
+
+            if (expected != actual) problems.Add($"{name}: {what} has sign {actual}, not {expected}.");
+        }
+
+        Answer("set == an equal set",   true,  () => set == same);
+        Answer("set == another set",    false, () => set == longer);
+        Answer("set == null",           false, () => set == none);
+        Answer("null == set",           false, () => none == set);
+        Answer("null == null",          true,  () => none == nothing);
+        Answer("set != an equal set",   false, () => set != same);
+        Answer("set != another set",    true,  () => set != longer);
+        Answer("set != null",           true,  () => set != none);
+        Answer("null != set",           true,  () => none != set);
+        Answer("null != null",          false, () => none != nothing);
+
+        Sign("CompareTo(null)",                      1,  () => set.CompareTo(none));
+        Sign("CompareTo(an equal set)",              0,  () => set.CompareTo(same));
+        Sign("CompareTo(itself)",                    0,  () => set.CompareTo(set));
+        Sign("[low,high) against [low,)",            -1, () => set.CompareTo(longer));
+        Sign("[low,) against [low,high)",            1,  () => longer.CompareTo(set));
+        Sign("Empty against a set with one range",   -1, () => TSet.Empty.CompareTo(set));
 
         return problems;
     }

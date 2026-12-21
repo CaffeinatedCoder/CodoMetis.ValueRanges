@@ -469,41 +469,75 @@ constraints, and one that only reads a set takes `IRangeSet<TRange, T>`. The swe
 
 ### Mutation Testing (manual, occasional)
 
-Stryker.NET is installed as a local tool (`.config/dotnet-tools.json`) and configured in
-`test/CodoMetis.ValueRanges.Tests/stryker-config.json`. It mutates the core library and runs only the
-core unit project against each mutant, so it measures that project alone; the conventions and
-integration sweeps are not consulted. The level is Standard, string literals and exception messages
-are not mutated, coverage analysis is `perTest`, and the scope is `Internals/` (which holds the range set engine since 11.0.0) and
-`Sets/`. It is a manual tool, to be run occasionally and never per commit. Do not add it to CI or to
-any script that runs on every change. Write the reports outside the repository:
+Stryker.NET is installed as a local tool (`.config/dotnet-tools.json`) and configured for two
+packages: the core library in `test/CodoMetis.ValueRanges.Tests/stryker-config.json` and the NodaTime
+package in `test/CodoMetis.ValueRanges.NodaTime.Tests/stryker-config.json`. Each run mutates one
+package and judges every mutant with two test projects: the package's unit project and the
+conventions project, whose discovered sweeps are what exercise the per-type set and range set files.
+The EF packages are not measured, because each mutant would need a database run. The level is
+Standard, string literals and exception constructors are not mutated, and coverage analysis is
+`perTest`. It is a manual tool, to be run occasionally and never per commit. Do not add it to CI or
+to any script that runs on every change. Write the reports outside the repository:
 
 ```bash
-cd test/CodoMetis.ValueRanges.Tests
+cd test/CodoMetis.ValueRanges.Tests            # or test/CodoMetis.ValueRanges.NodaTime.Tests
 dotnet stryker --output /tmp/stryker-$(date +%F)
 ```
 
-**The first run, for 10.0.0 (#91), took 7½ minutes on a 16-core machine.** The configured scope took
-5 minutes 7 seconds and scored 74.6 %. The rest of the core, run once with the `mutate` patterns
-inverted, took 2 minutes 22 seconds and scored 82.1 %. Together that is 76.7 % (1,197 of 1,560
-mutants detected). About 230 mutants did not compile and Stryker dropped them. Its safe mode takes
-out every mutant of a method that has one, so `DiscreteEnumeration`'s walk and the range JSON
-reader were not measured at all.
+**The run before 11.0.0 (#1062), on a 16-core machine:**
 
-The surviving mutants were triaged by hand. Each one was applied to a copy of the tree and the
-conventions suite, which builds in seconds, was run against it. That gave three outcomes:
+| Package | Unit project alone | With the conventions project | After the triage's tests | Time of the last run |
+|---|---|---|---|---|
+| Core | 74.4 % (2,242 of 3,014) | 90.3 % (2,721) | 94.8 % (2,858) | 37 minutes |
+| NodaTime | 47.0 % (234 of 498) | 80.5 % (401) | 94.8 % (472) | 4 minutes |
 
-- **Caught by a conventions sweep.** A seed was added where the defect was a new kind for that
-  sweep.
-- **Caught by nothing.** The missing test was added: the ISO offset grammar, structural literal
-  checks, explicit-format display text, continuous bound ties in `RangeSet`, hash codes, null
-  operands, and a value-set JSON number split across buffer segments. Two oracles also gained
-  lines. The multirange oracle now checks `IsAdjacentTo`. The value-set oracle now checks `==` and
-  `!=`, which no test had called on 18 of the 20 core set types.
-- **Unreachable.** These went to #112.
+The unit project alone takes 11 minutes for the core and half a minute for NodaTime, and it
+undercounts: the unit projects call few of the thirteen range set types and thirty value set types
+directly. Compare a future run with the last column.
 
-A future run should be compared against this one, not against 100 %. Most of what remains is
-equivalent: buffer capacities, cache-or-recompute choices, and tie-breaks that canonical form makes
-impossible.
+373 core mutants and 70 NodaTime mutants did not compile and Stryker dropped them. Its safe mode
+takes out every mutant of a method that has one, so `DiscreteEnumeration.Walk`,
+`RangeSplitting.ValuesWalk` and `RangeSplitting.SplitWalk` were not measured at all.
+
+**A timeout counts as detected, and it is not stable.** In the second run 36 core mutants timed out
+that ran to the end in the third and survived, 29 of them in the three engines' throwing arms. Read
+the survivors of two runs before calling a file clean.
+
+The 390 mutants the second run left were sorted by hand, 225 groups once a mutant repeated across
+sibling types counts once. None showed a wrong answer in the shipping code.
+
+- **Missing test (121 groups).** Each got a test that was shown to fail with the mutant applied:
+  `==`, `!=` and `CompareTo(null)` on every range set type, which nothing had called; the instance
+  an unchanged operation hands back; a null sequence on every set type; an explicit format with a
+  provider on the wrapper arities and the temporal ranges; the digits at the ends of each class in
+  the integer and uuid grammars; `1e28` as a decimal; the shortest float text at a power of two;
+  quoted and escaped range bounds; malformed array decorations; a zero or negative step on the empty
+  range; `Int64Range.Values` with a step past `long.MaxValue`; a `TimeRange` bound moved onto the
+  first or last tick of the day; the refusal an interface-typed read gives, by kind of interface;
+  bare NodaTime values through the registered converters. They are in `LiteralBoundaryTests`,
+  `SerializationBoundaryTests`, `RangeStepArgumentTests`, `NodaTimeStepArgumentTests`,
+  `WrapperElementFormatContractTests` and the family tests in the conventions project.
+- **Equivalent (97 groups).** Buffer capacities, fast paths that return an equal value, a shift
+  behind a mask, a comparison behind `!= 0`, the inclusive flag of an infinite bound, a guard the
+  next call repeats with the same parameter name, `decimal` arithmetic inside `checked`, and an inner
+  `checked` inside an outer one. `FiniteExceptFinite`'s `&&` as `||` returns an empty piece beside
+  the right one, which every caller drops.
+- **Equal, and now a promise (1 group, 27 mutants).** An empty result that is an equal set and
+  another instance than `Empty`. Four types had a test for the instance and no document promised
+  it; the maintainer decided it is one, so `docs/value-sets.md` says it and
+  `ValueSetContractTests.EverySetType_HasOneEmptyInstance` holds it for all thirty types.
+- **Unreachable (6 groups).** `RangeSetEngine`'s own `==` and `!=`, which nothing calls; two throws
+  after a check that cannot fail; a `decimal` zero behind a spelled exponent; `Overlaps`' last arm,
+  reached only by a range type from outside. The engines' throwing arms for a pair the callers
+  answer first are unreachable by design (`ShapePair.Unreachable`), and 29 mutants of their patterns
+  survive for that reason.
+
+The first run, for 10.0.0 (#91), measured the core against its unit project only: 76.7 % (1,197 of
+1,560 mutants) in 7½ minutes. Its survivors gave the ISO offset grammar tests, structural literal
+checks, explicit-format display text, continuous bound ties, hash codes, null operands, and a
+value-set JSON number split across buffer segments; the unreachable ones went to #112.
+
+Most of what remains is equivalent, so a future run is compared with this one, not with 100 %.
 
 ## What to Test
 

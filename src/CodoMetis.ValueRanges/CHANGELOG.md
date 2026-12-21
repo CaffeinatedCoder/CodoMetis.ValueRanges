@@ -7,6 +7,10 @@ covers all five packages, which share one version number and release together.
 
 No change in this package.
 
+## [11.0.0-preview.6] — 2026-12-20
+
+No change in this package.
+
 ## [11.0.0-preview.5] — 2026-12-12
 
 ### Fixed

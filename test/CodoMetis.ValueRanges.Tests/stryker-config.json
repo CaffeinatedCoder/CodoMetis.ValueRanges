@@ -2,7 +2,8 @@
   "stryker-config": {
     "project": "CodoMetis.ValueRanges.csproj",
     "test-projects": [
-      "CodoMetis.ValueRanges.Tests.csproj"
+      "CodoMetis.ValueRanges.Tests.csproj",
+      "../CodoMetis.ValueRanges.Conventions.Tests/CodoMetis.ValueRanges.Conventions.Tests.csproj"
     ],
     "test-runner": "vstest",
     "mutation-level": "Standard",
@@ -15,9 +16,7 @@
       "*Exception.ctor"
     ],
     "mutate": [
-      "**/Internals/**/*.cs",
-      "**/RangeSet.cs",
-      "**/Sets/**/*.cs",
+      "**/*.cs",
       "!**/Internals/LiteralExcerpt.cs",
       "!**/Internals/ShapePair.cs"
     ],

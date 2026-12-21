@@ -1,0 +1,32 @@
+{
+  "stryker-config": {
+    "project": "CodoMetis.ValueRanges.NodaTime.csproj",
+    "test-projects": [
+      "CodoMetis.ValueRanges.NodaTime.Tests.csproj",
+      "../CodoMetis.ValueRanges.Conventions.Tests/CodoMetis.ValueRanges.Conventions.Tests.csproj"
+    ],
+    "test-runner": "vstest",
+    "mutation-level": "Standard",
+    "coverage-analysis": "perTest",
+    "concurrency": 16,
+    "ignore-mutations": [
+      "string"
+    ],
+    "ignore-methods": [
+      "*Exception.ctor"
+    ],
+    "mutate": [
+      "**/*.cs"
+    ],
+    "reporters": [
+      "Progress",
+      "Html",
+      "Json"
+    ],
+    "thresholds": {
+      "high": 80,
+      "low": 60,
+      "break": 0
+    }
+  }
+}
