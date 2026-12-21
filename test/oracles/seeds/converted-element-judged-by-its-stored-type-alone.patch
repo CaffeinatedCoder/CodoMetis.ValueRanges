@@ -3,12 +3,13 @@ Oracles: ConvertedElementParityTests
 Fails: AConvertedElement_AnswersAsMemoryDoes_OrIsRefused: int stored times 10, range: answered 0, where it must be refused
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+index 60044dba..41d0c2c3 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
-@@ -314,8 +314,7 @@
-             if (value is null || written is null) continue;
+@@ -447,8 +447,7 @@ internal static class ConvertedElement
+             if (value is null || written is null || held is null) continue;
              wrote = true;
-             if (Reads(written) is not { } same) unchanged = unchanged && Same(written, value, mapping.StoreType);
+             if (Reads(Plain.ContainsKey(written.GetType()) ? written : held) is not { } same) unchanged = unchanged && Same(held, value, mapping.StoreType);
 -            else if (same) read = true;
 -            else return false;
 +            else read = true;

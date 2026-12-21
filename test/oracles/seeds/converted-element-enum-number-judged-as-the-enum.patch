@@ -1,0 +1,17 @@
+Seed: a number added to an enum's is judged as a value of the enum, so (int)r.Status + 1, which 11.0.0 answers, throws
+Oracles: ConvertedElementParityTests
+Fails: AConvertedElement_AnswersAsMemoryDoes_OrIsRefused: enum with a converter of its own to its number, plus one: InvalidOperationException
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+index 60044dba..66370782 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+@@ -322,7 +322,7 @@ internal static class ConvertedElement
+     /// </summary>
+     private static bool ConstantKept(SqlExpression part, ValueConverter converter, Type model, Type stored)
+     {
+-        if (part is not (SqlConstantExpression or SqlParameterExpression) || model.IsEnum) return true;
++        if (part is not (SqlConstantExpression or SqlParameterExpression)) return true;
+         if (model == stored && (!Samples.TryGetValue(stored, out var held) || held.All(value => ReadsAsStored(converter, value)))) return true;
+         return part is SqlConstantExpression { Value: var constant }
+                    ? constant is null || Returns(converter, constant)

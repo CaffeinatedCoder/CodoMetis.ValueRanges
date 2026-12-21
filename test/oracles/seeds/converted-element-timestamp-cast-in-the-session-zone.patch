@@ -1,0 +1,17 @@
+Seed: a LocalDateTime kept as a timestamptz is cast to a timestamp, which reads the session's time zone
+Oracles: ConvertedElementParityTests
+Fails: AConvertedElement_AnswersAsMemoryDoes_OrIsRefused: LocalDateTime as a UTC DateTime, set: no row, where memory matches
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+index 60044dba..6120363c 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+@@ -115,7 +115,7 @@ internal static class ConvertedElement
+     {
+         Require(operand, element);
+         return element is not null && operand.TypeMapping is { Converter: { } converter } held && !IsOwn(held) && !BuiltIn(converter) && !FiniteFloatSql.IsComposed(converter)
+-            && StoresAnotherType(converter, element) && !(IsTimestamp(held.StoreType) && IsTimestamp(element.StoreType))
++            && StoresAnotherType(converter, element)
+             && !held.StoreTypeNameBase.Equals(element.StoreTypeNameBase, StringComparison.OrdinalIgnoreCase)
+                    ? sql.Convert(operand, operand.Type, element)
+                    : operand;

@@ -1,0 +1,17 @@
+Seed: what computes with a moment is forgotten behind the cast to DateTimeOffset, so the hour of a timestamptz read as local time is UTC's
+Oracles: ConvertedElementParityTests
+Fails: ATimestampReadAsLocalTime_IsComparedAsTheMomentItIs_WhateverTheProcessZone: no exception, where the hour must be refused
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+index 60044dba..c98cabf6 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+@@ -159,7 +159,7 @@ internal static class ConvertedElement
+             if (node is SqlExpression reader)
+                 _place = HandsOn(reader)
+                              ? _place with { Ordered = _place.Ordered || reader is SqlFunctionExpression { Name: "max" or "min" or "GREATEST" or "LEAST" } }
+-                             : new Place(reader, _place.Computed || !ReadsAsMoment(reader), Ordered: false);
++                             : new Place(reader, !ReadsAsMoment(reader), Ordered: false);
+             var visited = Parts(node);
+             _place = outer;
+             return visited;

@@ -1,16 +1,16 @@
-Seed: a constant beside a decimal kept as a whole number loses its fraction, as EF Core writes it through the converter
+Seed: a constant beside a converted column is written through its converter, which lower-cases it
 Oracles: ConvertedElementParityTests
-Fails: AConvertedElement_AnswersAsMemoryDoes_OrIsRefused: decimal as a whole number, plus a fraction: answered 0, where it must be refused
+Fails: AConvertedElement_AnswersAsMemoryDoes_OrIsRefused: a constant its converter changes: answered 0, where it must be refused
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+index 60044dba..e7e8d279 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
-@@ -202,7 +202,7 @@
-         // 1. One that reads each value as it is stored, as a text lower-cased on write, changes what it is compared with too.
-         if (part is SqlConstantExpression or SqlParameterExpression && (model != stored || Samples.TryGetValue(stored, out var held) && !held.All(value => ReadsAsStored(converter, value))))
-             return part is SqlConstantExpression { Value: var constant }
--                       ? constant is null || Returns(converter, constant)
-+                       ? constant is null || Returns(converter, constant) || model != stored
-                        : !Samples.TryGetValue(model, out var values) || values.All(value => Returns(converter, value));
+@@ -281,7 +281,6 @@ internal static class ConvertedElement
+             return false;
+         }
  
-         if (place.ReadAs == typeof(string) && stored == typeof(string) && model != typeof(string) && !IsItsText(converter, model)) return false;
+-        if (!ConstantKept(operand, converter, model, stored)) Refuse(operand, converter, whole, computed: false);
+ 
+         // SQL takes a value held as text for its ToString(), so a Guid without hyphens is found as other text.
+         if (place.ReadAs == typeof(string) && stored == typeof(string) && model != typeof(string) && !IsItsText(converter, model)) Refuse(operand, converter, whole, computed: true);

@@ -1,0 +1,17 @@
+Seed: a LocalDate kept as ISO text writes its last day as 9999-12-31, which a range stores as infinity
+Oracles: ConvertedElementParityTests
+Fails: AConvertedElement_AnswersAsMemoryDoes_OrIsRefused: LocalDate as ISO text without its extremes, range: answered 1, where it must be refused
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL.NodaTime/Infrastructure/NpgsqlValueRangesNodaTimeDbContextOptionsBuilderExtensions.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL.NodaTime/Infrastructure/NpgsqlValueRangesNodaTimeDbContextOptionsBuilderExtensions.cs
+index e40fc2c4..56508dad 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL.NodaTime/Infrastructure/NpgsqlValueRangesNodaTimeDbContextOptionsBuilderExtensions.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL.NodaTime/Infrastructure/NpgsqlValueRangesNodaTimeDbContextOptionsBuilderExtensions.cs
+@@ -280,7 +280,7 @@ public static class NpgsqlValueRangesNodaTimeDbContextOptionsBuilderExtensions
+         // As for the BCL's types, 400 nanoseconds, which PostgreSQL rounds away in text, and the extremes, which a range or
+         // set stores as infinity; without the conversions the first of them is a year PostgreSQL does not have (#1073).
+         var tiny = Duration.FromNanoseconds(400);
+-        ConvertedElement.RegisterSamples<LocalDate>([new(2026, 1, 1), new(2026, 3, 1), new(2024, 2, 29), LocalDate.MaxIsoValue, .. Lowest(LocalDate.MinIsoValue)]);
++        ConvertedElement.RegisterSamples<LocalDate>([new(2026, 1, 1), new(2026, 3, 1), new(2024, 2, 29)]);
+         ConvertedElement.RegisterSamples<LocalDateTime>(
+             [new(2026, 1, 1, 1, 2, 3), new(2026, 7, 1, 13, 30), new(2026, 7, 1, 13, 30, 5, 250), new LocalDateTime(2026, 7, 1, 13, 30, 5, 250).PlusNanoseconds(400), LocalDateTime.MaxIsoValue, .. Lowest(LocalDateTime.MinIsoValue)]);
+         ConvertedElement.RegisterSamples(Duration.FromHours(1), Duration.FromSeconds(90), Duration.FromMilliseconds(1250));

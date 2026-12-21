@@ -3,15 +3,15 @@ Oracles: ConvertedElementParityTests
 Fails: ATimestampReadAsLocalTime_IsComparedAsTheMomentItIs_WhateverTheProcessZone: InvalidOperationException
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
-index 94f0ab5b..b31ee416 100644
+index 60044dba..3175513d 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
-@@ -208,7 +208,7 @@ internal static class ConvertedElement
-         if (ComputesAlike(operand, converter, model, stored, place))
-         {
-             if (element is null && !(model.IsEnum && IsNumber(stored)) && !Samples.ContainsKey(model)) return;
--            if (Keeps(mapping, converter, element, instant: place.ReadAs == typeof(DateTimeOffset) && model == typeof(DateTime) && IsZoned(mapping.StoreType))) return;
-+            if (Keeps(mapping, converter, element, instant: place.ReadAs == typeof(DateOnly) && model == typeof(DateTime) && IsZoned(mapping.StoreType))) return;
-         }
+@@ -288,7 +288,7 @@ internal static class ConvertedElement
  
-         Refuse(operand, converter, whole);
+         var number = model.IsEnum && IsNumber(stored);
+         if (element is null && !number && !Samples.ContainsKey(model)) return false;
+-        if (!Keeps(mapping, converter, element, instant: place.Reader is { } reader && ReadsAsMoment(reader) && model == typeof(DateTime))) Refuse(operand, converter, whole, computed: false);
++        if (!Keeps(mapping, converter, element, instant: place.Reader is { } reader && ReadsAsMoment(reader) && model == typeof(DateOnly))) Refuse(operand, converter, whole, computed: false);
+ 
+         // An enum is read as its number, and one of two casts stores a number of another width. HasConversion<uint>() is
+         // EF Core's own, and computes as it does everywhere.

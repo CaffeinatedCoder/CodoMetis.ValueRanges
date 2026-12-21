@@ -1,0 +1,17 @@
+Seed: what SQL computes with a value kept as another type passes, such as the hour of a LocalDateTime kept as a timestamptz
+Oracles: ConvertedElementParityTests
+Fails: AConvertedElement_AnswersAsMemoryDoes_OrIsRefused: LocalDateTime as a UTC DateTime, its hour: answered 0, where it must be refused
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+index 60044dba..63e25474 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+@@ -298,7 +298,7 @@ internal static class ConvertedElement
+         {
+             // The value is the same, what SQL computes from it is not: refused, whatever computes it (#1073).
+             var compared = Compared(converter, element);
+-            if (place.Computed || place.Ordered && (compared == typeof(string) || stored == typeof(string))) Refuse(operand, converter, whole, computed: true);
++            if (place.Ordered && (compared == typeof(string) || stored == typeof(string))) Refuse(operand, converter, whole, computed: true);
+             return true;
+         }
+ 

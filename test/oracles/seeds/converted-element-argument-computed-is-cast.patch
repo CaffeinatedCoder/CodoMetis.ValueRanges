@@ -1,0 +1,18 @@
+Seed: a year computed over a number kept as a decimal is cast, so 1000 + 2027 / 2 is 2014 where memory computes 2013
+Oracles: ConvertedElementParityTests
+Fails: AYearComputedInTheStoredType_FailsInTheDatabase_AndIsNotRounded: no exception, where the statement must fail
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+index 60044dba..c4a165e6 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+@@ -129,8 +129,7 @@ internal static class ConvertedElement
+     public static SqlExpression Argument(SqlExpression number, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
+     {
+         var checkedNumber = sql.ApplyDefaultTypeMapping(Require(number, null));
+-        return checkedNumber is ColumnExpression or JsonScalarExpression
+-            && checkedNumber.TypeMapping is { Converter: not null } held && typeMappingSource.FindMapping(Underlying(number.Type)) is { } plain && held.StoreType != plain.StoreType
++        return checkedNumber.TypeMapping is { Converter: not null } held && typeMappingSource.FindMapping(Underlying(number.Type)) is { } plain && held.StoreType != plain.StoreType
+                    ? sql.Convert(checkedNumber, number.Type, plain)
+                    : checkedNumber;
+     }

@@ -1,16 +1,17 @@
-Seed: a converter that stores another type than the range or set does is refused whatever PostgreSQL reads, so a DateTimeOffset held as a UTC DateTime, which 10.7.0 answered, throws
+Seed: a converter that stores another type than the range or set does is refused whatever PostgreSQL reads, so a DateTimeOffset held as a UTC DateTime, which 10.8.0 answers, throws
 Oracles: ConvertedElementParityTests
 Fails: AConvertedElement_AnswersAsMemoryDoes_OrIsRefused: DateTimeOffset as a UTC DateTime, range: InvalidOperationException
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+index 60044dba..0f7cc81c 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
-@@ -293,7 +293,7 @@
+@@ -299,7 +299,7 @@ internal static class ConvertedElement
+             // The value is the same, what SQL computes from it is not: refused, whatever computes it (#1073).
+             var compared = Compared(converter, element);
+             if (place.Computed || place.Ordered && (compared == typeof(string) || stored == typeof(string))) Refuse(operand, converter, whole, computed: true);
+-            return true;
++            Refuse(operand, converter, whole, computed: false);
+         }
  
-         // The type PostgreSQL compares as, and the samples of it.
-         var compared = Underlying(own?.ProviderClrType ?? element?.ClrType ?? converter.ModelClrType);
--        if (!Samples.TryGetValue(compared, out var samples)) return stored == compared;
-+        if (!Samples.TryGetValue(compared, out var samples) || stored != compared) return stored == compared;
- 
-         // Written first: what a column holds went through the converter, so one that lower-cases both ways keeps the value.
-         bool wrote = false, read = false, unchanged = true;
+         // One type, so SQL computes with what memory reads, but for the clock of a moment read with another offset, and the

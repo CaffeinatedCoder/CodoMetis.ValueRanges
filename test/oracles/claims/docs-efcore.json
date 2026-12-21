@@ -1657,7 +1657,7 @@
     "id": "E99-converted-element-keeps-the-value-or-is-refused",
     "source": "docs/efcore.md#what-runs-where",
     "quote": "So when money is kept in cents, `r.Price.Contains(r.Amount)` would compare 125 with `[1,2)`, and the query throws (`InvalidOperationException`) before any SQL is sent.",
-    "claim": "An element operand read from a column with a value converter (range, range set and value set Contains, Add, Remove, Clamp, a factory, a calendar year, a step of Values and Split; computed, coalesced and cast) answers as memory does for EF Core's own value-keeping converters and for one whose written samples PostgreSQL reads, in every session, as the converter reads them, also as another type than the set stores, under two sessions, and throws naming the column for every other one, and for SQL that computes with the stored value otherwise than memory does, also in ExecuteUpdate and ExecuteDelete (#1012, #1073).",
+    "claim": "An element operand read from a column with a value converter (range, range set and value set Contains, Add, Remove, Clamp, a factory, a calendar year, a step of Values and Split; computed, coalesced and cast) answers as memory does for EF Core's own value-keeping converters and for one whose written samples PostgreSQL reads, in every session, as the converter reads them, where it stores another type than the set does for the column itself and what hands it on (??, a condition, max over no text), under two sessions, and throws naming the column for every other one, and for SQL that computes with a value stored as another type, also in ExecuteUpdate and ExecuteDelete (#1012, #1073).",
     "oracle": "differential",
     "surfaces": [
       "RangeExtensions.Contains",

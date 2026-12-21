@@ -3,15 +3,15 @@ Oracles: ConvertedElementParityTests
 Fails: AConvertedElement_AnswersAsMemoryDoes_OrIsRefused: int as text of the consumer's own, the first by its order: answered 0, where it must be refused
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
-index 94f0ab5b..c340f5b3 100644
+index 60044dba..999a619e 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
-@@ -164,7 +164,7 @@ internal static class ConvertedElement
-             foreach (var projection in select.Projection) Visit(projection.Expression);
+@@ -189,7 +189,7 @@ internal static class ConvertedElement
+             var stored = StoredAsAnother(() => { foreach (var projection in select.Projection) Visit(projection.Expression); });
  
              // First() after OrderByDescending picks the row as max does: by what the column stores.
 -            if (select.Limit is not null || select.Offset is not null)
 +            if (select.Orderings.Count < 0)
-             {
-                 var outer = _place;
                  foreach (var ordering in select.Orderings)
+                     if (stored) Ordered(ordering.Expression);
+                     else RequireNumbersInOrder(ordering.Expression);
