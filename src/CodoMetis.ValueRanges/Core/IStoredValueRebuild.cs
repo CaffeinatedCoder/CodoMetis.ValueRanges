@@ -44,7 +44,7 @@ public interface IStoredValueRebuild<TSelf, TPrimitive> : IStoredValueRebuilder<
     static abstract TSelf FromStored(TPrimitive stored);
 
     /// <inheritdoc />
-    TSelf IStoredValueRebuilder<TSelf, TPrimitive>.RebuildStored(TPrimitive stored) => TSelf.FromStored(stored);
+    TSelf IStoredValueRebuilder<TSelf, TPrimitive>.InvokeFromStored(TPrimitive stored) => TSelf.FromStored(stored);
 }
 
 /// <summary>
@@ -55,7 +55,8 @@ public interface IStoredValueRebuild<TSelf, TPrimitive> : IStoredValueRebuilder<
 /// A <c>static abstract</c> member is called through a type parameter constrained to its interface, and the
 /// wrapper sets constrain their element on BCL interfaces only. So the set asks an element whether it is one
 /// of these, and rebuilds through it, with no reflection and nothing to register, which holds under Native
-/// AOT and trimming (#1115).
+/// AOT and trimming (#1115). Do not implement this interface or its member on your type: a method of your own
+/// with this name and signature would be called in place of <c>FromStored</c>.
 /// </remarks>
 /// <typeparam name="TSelf">The element type.</typeparam>
 /// <typeparam name="TPrimitive">The primitive the element wraps, as its set family stores it.</typeparam>
@@ -64,5 +65,5 @@ public interface IStoredValueRebuilder<TSelf, TPrimitive>
     /// <summary>The element that holds <paramref name="stored"/>: <see cref="IStoredValueRebuild{TSelf,TPrimitive}.FromStored"/>.</summary>
     /// <param name="stored">A primitive this application stored as an element.</param>
     /// <returns>The element, as it was when it was stored.</returns>
-    TSelf RebuildStored(TPrimitive stored);
+    TSelf InvokeFromStored(TPrimitive stored);
 }

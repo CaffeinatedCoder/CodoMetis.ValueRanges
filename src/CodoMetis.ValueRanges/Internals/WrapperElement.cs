@@ -67,7 +67,7 @@ internal static class WrapperElement
     /// </summary>
     internal static Func<string, TElement> WriteLeg<TElement, TPrimitive>(Func<string, TElement> parse, Func<string, TPrimitive> primitive)
         where TElement : struct
-        => default(TElement) is IStoredValueRebuilder<TElement, TPrimitive> stored ? text => stored.RebuildStored(primitive(text)) : parse;
+        => default(TElement) is IStoredValueRebuilder<TElement, TPrimitive> stored ? text => stored.InvokeFromStored(primitive(text)) : parse;
 
     /// <summary>The element just parsed, if its own text form reads back as it.</summary>
     internal static TElement Parsed<TElement>(TElement value, string? format, Func<string, TElement> parse)

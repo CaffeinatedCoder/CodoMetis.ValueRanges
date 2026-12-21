@@ -138,6 +138,53 @@ public sealed class StoredRebuildTextOutputTests
         StringAssert.Contains(ex.Message, "reads back as a different element");
     }
 
+    /// <summary>
+    /// Each family reads the text back with its own grammar, not with the primitive's lenient <c>Parse</c>: an
+    /// element that writes a form only the BCL reads (a date as RFC 1123, a number with a group separator) is
+    /// refused, although <c>FromStored</c> of what the BCL reads would be the same element.
+    /// </summary>
+    [TestMethod]
+    public void EveryFamily_ReadsTheTextBackWithItsOwnGrammar()
+    {
+        var written = new List<string>();
+        void Refused<TSet, T>(T value, string format, bool theBclReadsIt = true)
+            where TSet : IValueSetFactory<TSet, Styled<T>>, IValueSet<Styled<T>>
+            where T : struct, IEquatable<T>, IComparable<T>, IFormattable, IParsable<T>
+        {
+            Styled<T>.Format = format;
+            var set = TSet.From([Styled<T>.FromStored(value)]);
+            // The premise: the BCL reads this text as the same value, so only the grammar can refuse it.
+            if (theBclReadsIt)
+                Assert.AreEqual(value, T.Parse(value.ToString(format, CultureInfo.InvariantCulture), CultureInfo.InvariantCulture), typeof(TSet).Name);
+            try { written.Add($"{typeof(TSet).Name} wrote {set}"); }
+            catch (InvalidOperationException ex) { StringAssert.Contains(ex.Message, "cannot be read back", typeof(TSet).Name); }
+        }
+
+        // A group separator, which PostgreSQL reads in no number; .NET's integers refuse it too.
+        Refused<Int16Set<Styled<short>>, short>(1000, "#,##0", theBclReadsIt: false);
+        Refused<Int32Set<Styled<int>>, int>(1000, "#,##0", theBclReadsIt: false);
+        Refused<Int64Set<Styled<long>>, long>(1000, "#,##0", theBclReadsIt: false);
+        Refused<DecimalSet<Styled<decimal>>, decimal>(1000.5m, "#,##0.0");
+        Refused<Float32Set<Styled<float>>, float>(1000.5f, "#,##0.0");
+        Refused<Float64Set<Styled<double>>, double>(1000.5, "#,##0.0");
+        Refused<GuidSet<Styled<Guid>>, Guid>(Guid.Parse("7f9c2ba4-e88f-4b9c-9d5e-1c0b6f3a2d11"), "X");
+        Refused<DateSet<Styled<DateOnly>>, DateOnly>(new DateOnly(1999, 12, 31), "MM/dd/yyyy");
+        Refused<TimeSet<Styled<TimeOnly>>, TimeOnly>(new TimeOnly(21, 30), "h:mm tt");
+        Refused<DateTimeSet<Styled<DateTime>>, DateTime>(new DateTime(1999, 12, 31, 21, 30, 0), "MM/dd/yyyy HH:mm:ss");
+        Refused<DateTimeOffsetSet<Styled<DateTimeOffset>>, DateTimeOffset>(new DateTimeOffset(1999, 1, 2, 1, 4, 5, TimeSpan.Zero), "R");
+
+        Assert.IsEmpty(written, string.Join(Environment.NewLine, written));
+    }
+
+    [TestMethod]
+    public void AMethodOfTheElementNamedRebuildStored_DoesNotTakeOverOutput()
+    {
+        // A natural name for a type that implements the interface; the bridge's member is not called that.
+        var set = Int32Set<OwnRebuild>.From([OwnRebuild.FromStored(-7)]);
+
+        Assert.AreEqual("{-7}", set.ToString());
+    }
+
     [TestMethod]
     public void ElementWhoseTextTheGrammarRefuses_IsRefusedOnOutput_WithTheRebuild()
     {
@@ -238,4 +285,31 @@ public readonly record struct WordStored(int Value) : IComparable<WordStored>, I
     public static bool TryParse(string? s, IFormatProvider? provider, out WordStored result) => throw new NotSupportedException();
     public int CompareTo(WordStored other) => Value.CompareTo(other.Value);
     public string ToString(string? format, IFormatProvider? formatProvider) => "seven";
+}
+
+/// <summary>A wrapper that writes its value in <see cref="Format"/>, whatever format it is asked for, and whose <c>Parse</c> refuses everything.</summary>
+public readonly record struct Styled<T>(T Value) : IComparable<Styled<T>>, IFormattable, IParsable<Styled<T>>, IStoredValueRebuild<Styled<T>, T>
+    where T : struct, IEquatable<T>, IComparable<T>, IFormattable, IParsable<T>
+{
+    /// <summary>One per closed type, and each closed type is used by one test only.</summary>
+    public static string Format { get; set; } = "";
+
+    public static Styled<T> FromStored(T stored) => new(stored);
+    public static Styled<T> Parse(string s, IFormatProvider? provider) => throw new FormatException("Refused today.");
+    public static bool TryParse(string? s, IFormatProvider? provider, out Styled<T> result) => throw new NotSupportedException();
+    public int CompareTo(Styled<T> other) => Value.CompareTo(other.Value);
+    public string ToString(string? format, IFormatProvider? formatProvider) => Value.ToString(Format, CultureInfo.InvariantCulture);
+    public override string ToString() => Value.ToString(Format, CultureInfo.InvariantCulture);
+}
+
+/// <summary>Holds old codes through <c>FromStored</c>, and has a method of its own named as the bridge's member once was.</summary>
+public readonly record struct OwnRebuild(int Value) : IComparable<OwnRebuild>, IFormattable, IParsable<OwnRebuild>, IStoredValueRebuild<OwnRebuild, int>
+{
+    public static OwnRebuild FromStored(int stored) => new(stored);
+    public OwnRebuild RebuildStored(int stored) => throw new InvalidOperationException("The element's own RebuildStored ran.");
+    public static OwnRebuild Parse(string s, IFormatProvider? provider)
+        => int.Parse(s, CultureInfo.InvariantCulture) is var v && v < 0 ? throw new FormatException("Negative codes are refused today.") : new(v);
+    public static bool TryParse(string? s, IFormatProvider? provider, out OwnRebuild result) => throw new NotSupportedException();
+    public int CompareTo(OwnRebuild other) => Value.CompareTo(other.Value);
+    public string ToString(string? format, IFormatProvider? formatProvider) => Value.ToString(CultureInfo.InvariantCulture);
 }

@@ -475,7 +475,7 @@
     "oracle": "claim",
     "surfaces": [
       "IStoredValueRebuild.FromStored",
-      "IStoredValueRebuilder.RebuildStored"
+      "IStoredValueRebuilder.InvokeFromStored"
     ],
     "heldBy": [
       "StoredRebuildTextOutputTests",

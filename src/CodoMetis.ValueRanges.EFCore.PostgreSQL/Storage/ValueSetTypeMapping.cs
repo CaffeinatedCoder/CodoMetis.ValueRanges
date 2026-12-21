@@ -133,7 +133,7 @@ internal sealed class ValueSetTypeMapping<TSet, TElement, TPrimitive> : Relation
     /// </summary>
     public string FormatStoreText(TSet set)
     {
-        if (!_storeText) return set.ToString(null, CultureInfo.InvariantCulture);
+        if (!_storeText) return Readable(set, set.ToString(null, CultureInfo.InvariantCulture));
 
         var texts = Primitives(set, _toPrimitive).Select(primitive =>
         {
@@ -144,7 +144,37 @@ internal sealed class ValueSetTypeMapping<TSet, TElement, TPrimitive> : Relation
                              $"The {typeof(TPrimitive).Name} element text '{text}' of {typeof(TSet).Name} would need quoting in an array literal.");
         });
 
-        return "{" + string.Join(",", texts) + "}";
+        return Readable(set, "{" + string.Join(",", texts) + "}");
+    }
+
+    /// <summary>
+    /// <paramref name="text"/>, once <see cref="ParseStoreText"/> has read it: a JSON document is read through the
+    /// element's <c>Parse</c>, which a document shares with every other input, so what is written into one must pass
+    /// it. A set's own text no longer does by itself: since #1115 it is written for an element that implements
+    /// <c>IStoredValueRebuild</c> and that <c>Parse</c> refuses, and such a set saved into a document was a row that
+    /// no longer loaded. Where the text is the set's own literal it must also read back as the same set.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The reader refuses the text, or reads another set from it.</exception>
+    private string Readable(TSet set, string text)
+    {
+        TSet read;
+        try
+        {
+            read = ParseStoreText(text);
+        }
+        catch (Exception ex) when (ex is FormatException or OverflowException or ArgumentException)
+        {
+            throw new InvalidOperationException(
+                $"This {typeof(TSet).Name} cannot be written into a JSON document: its text is read back through the element's "
+              + $"Parse there, which refuses it. {ex.Message}", ex);
+        }
+
+        // The temporal families store a truncated value, so their text reads back as the stored set, not this one.
+        return _storeText || read.Equals(set)
+                   ? text
+                   : throw new InvalidOperationException(
+                         $"This {typeof(TSet).Name} cannot be written into a JSON document: its text is read back through the "
+                       + "element's Parse there, which reads another set from it.");
     }
 
     /// <inheritdoc />
