@@ -12,7 +12,7 @@ index ce54e155..d66af35f 100644
          // Npgsql's (#867, #891); one that writes text holds the library's literal, which loads (#896).
 +        var type = FiniteFloatSql.RegisteredType(value);
          if (Held(value) is not { } held
-+         || !(RangeTypeRegistry.TryGetByClrType(type, out _, out _) || value.TypeMapping?.StoreType is { } store && RangeTypeRegistry.TryGetByStoreType(store, out _, out _))
++         || !(RangeTypeRegistry.TryGetByClrType(type, out _, out _) || value.TypeMapping?.StoreType is { } seededStore && RangeTypeRegistry.TryGetByStoreType(seededStore, out _, out _))
           || Unwrapped(value) is SqlConstantExpression or SqlParameterExpression && Held(Unwrapped(value)) is not null)
              return value;
  

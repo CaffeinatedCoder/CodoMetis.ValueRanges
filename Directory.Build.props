@@ -1,6 +1,6 @@
 <Project>
     <PropertyGroup>
-        <Version>10.8.0</Version>
+        <Version>10.9.0</Version>
         <Authors>CaffeinatedCoder</Authors>
         <PackageLicenseExpression>MIT</PackageLicenseExpression>
         <GenerateDocumentationFile>true</GenerateDocumentationFile>
@@ -62,7 +62,7 @@
     -->
     <PropertyGroup>
         <EnablePackageValidation>true</EnablePackageValidation>
-        <PackageValidationBaselineVersion>10.7.0</PackageValidationBaselineVersion>
+        <PackageValidationBaselineVersion>10.8.0</PackageValidationBaselineVersion>
     </PropertyGroup>
 
     <!--
@@ -75,7 +75,7 @@
         SECURITY.md row after a minor ships on the other line (CONTRIBUTING.md#branches-and-releases).
     -->
     <PropertyGroup>
-        <CompanionLineRelease></CompanionLineRelease>
+        <CompanionLineRelease>11.0.0</CompanionLineRelease>
     </PropertyGroup>
 
     <!-- Provenance: a consumer stepping into this code gets the exact source it is running.

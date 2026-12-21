@@ -1891,7 +1891,9 @@ These converters still work, with the same SQL:
   `v => v.ToUniversalTime()` on a `DateTimeOffset`, `v => v.Value` on an ID type, and a date as `yyyy-MM-dd`
   text. A `DateTimeOffset` stored as a UTC `DateTime` works in a `timestamp with time zone` column, and a
   `DateOnly` stored as a `DateTime` at midnight in a `date` or `timestamp without time zone` column. The
-  plugin writes and reads a few sample values through the converter to find out.
+  plugin writes and reads a few sample values through the converter to find out. A date kept as text or
+  in a `timestamp without time zone` column works with a `DateSet` only. A `DateRange` fails with `42883`
+  there.
 
 Some queries that could answer rightly throw now:
 
