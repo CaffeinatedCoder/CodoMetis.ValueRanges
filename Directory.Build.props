@@ -75,7 +75,7 @@
         SECURITY.md row after a minor ships on the other line (CONTRIBUTING.md#branches-and-releases).
     -->
     <PropertyGroup>
-        <CompanionLineRelease></CompanionLineRelease>
+        <CompanionLineRelease>11.0.0</CompanionLineRelease>
     </PropertyGroup>
 
     <!-- Provenance: a consumer stepping into this code gets the exact source it is running.
