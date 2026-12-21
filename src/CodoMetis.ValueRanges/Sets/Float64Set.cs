@@ -279,6 +279,12 @@ public sealed class Float64Set<TElement> :
             CultureInfo.InvariantCulture);
 
     /// <summary>
+    /// What <see cref="FormatValue"/> reads an element's text back with: <see cref="ParseElement"/>, or for an element
+    /// that implements <c>IStoredValueRebuild</c> over <see cref="double"/> the grammar and its <c>FromStored</c> (#1115).
+    /// </summary>
+    private static readonly Func<string, TElement> WrittenElement = WrapperElement.WriteLeg<TElement, double>(ParseElement, static s => Float64Set.ParseValue(s, CultureInfo.InvariantCulture));
+
+    /// <summary>
     /// Parses an element with the family's grammar — PostgreSQL's <c>float8in</c> for a finite number,
     /// exactly as <see cref="Float64Set.ParseValue"/> reads it — and hands the element the parsed
     /// double's <c>G17</c> text via <see cref="IParsable{TSelf}"/>, which re-runs its validation:
@@ -296,7 +302,7 @@ public sealed class Float64Set<TElement> :
     public static string FormatValue(TElement value, string? format, IFormatProvider? provider)
         => string.IsNullOrEmpty(format)
                ? Float64Set.FormatValue(
-                   double.Parse(WrapperElement.Formatted(value, RoundTripFormat, ParseElement, CultureInfo.InvariantCulture), CultureInfo.InvariantCulture),
+                   double.Parse(WrapperElement.Formatted(value, RoundTripFormat, WrittenElement, CultureInfo.InvariantCulture), CultureInfo.InvariantCulture),
                    null, CultureInfo.InvariantCulture)
                : value.ToString(format, provider ?? CultureInfo.InvariantCulture);
 

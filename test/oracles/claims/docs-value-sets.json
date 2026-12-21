@@ -468,9 +468,24 @@
     ]
   },
   {
+    "id": "S25-stored-value-rebuild-text-output",
+    "source": "docs/value-sets.md#load-stored-values-after-a-rule-tightens",
+    "quote": "**Text output uses it too.** `ToString()`, the array literal and JSON write a set that holds an old key, so a screen can show the value that needs repair. They still check that each element's text reads back as the same element, through `FromStored`. The same set's `Parse` refuses that text.",
+    "claim": "A wrapper set whose element implements IStoredValueRebuild over its family's primitive writes an element today's Parse refuses, through ToString, the array literal, the TypeConverter and JSON, reading its text back through the family's grammar and FromStored; Parse, TryParse, ParseValue, the TypeConverter and JSON still refuse that text as input; an element that formats as another value than it holds, or as text the grammar does not read, is still refused on output, and so is one without the interface or with it over another primitive.",
+    "oracle": "claim",
+    "surfaces": [
+      "IStoredValueRebuild.FromStored",
+      "IStoredValueRebuilder.RebuildStored"
+    ],
+    "heldBy": [
+      "StoredRebuildTextOutputTests",
+      "NodaStoredRebuildTests"
+    ]
+  },
+  {
     "id": "V99-stored-value-rebuild-column-only",
     "source": "docs/value-sets.md#load-stored-values-after-a-rule-tightens",
-    "quote": "**Only a column uses it.** EF Core calls `FromStored` to read an array column, to check that an element it writes reads back as itself, and to bind an element in a query (`Contains`). All three agree, so whatever loads also saves and binds.",
+    "quote": "**A column uses it.** EF Core calls `FromStored` to read an array column, to check that an element it writes reads back as itself, and to bind an element in a query (`Contains`). All three agree, so whatever loads also saves and binds.",
     "claim": "A wrapper element implementing IStoredValueRebuild over its family's primitive is rebuilt through FromStored, not Parse, when an array column is read, when the write's round-trip check runs and when the element is bound; the array literal, Parse/TryParse, JSON and a set inside a JSON document still run Parse; over another primitive the interface is ignored; an element that formats as other text than it holds is still refused.",
     "oracle": "claim",
     "surfaces": [
