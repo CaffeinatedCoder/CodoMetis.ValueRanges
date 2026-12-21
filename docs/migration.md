@@ -857,6 +857,7 @@ Some calls answer differently. Your code stays the same, so the compiler can't s
 - [Check float values a query computes](#check-float-values-a-query-computes)
 - [Check float values computed with a constant](#check-float-values-computed-with-a-constant)
 - [Check a float of the other type in a float query](#check-a-float-of-the-other-type-in-a-float-query)
+- [Check `double` and `float` values cast to `decimal` in queries](#check-double-and-float-values-cast-to-decimal-in-queries)
 - [Check `ExecuteUpdate` setters that can write `null` into a range inside a JSON column](#check-executeupdate-setters-that-can-write-null-into-a-range-inside-a-json-column)
 - [Check `ExecuteDelete` over a joined query](#check-executedelete-over-a-joined-query)
 - [Check `ExecuteDelete` over a `Take` or another subquery](#check-executedelete-over-a-take-or-another-subquery)
@@ -985,6 +986,9 @@ Some queries return different rows, and the compiler can't show you where, so ch
   where a `Float64Range` or `Float64Set` takes a `double`, as a compiled query's parameter,
   `EF.Parameter` or `EF.Constant`, matched every row with an open end where memory throws
   ([details](#check-a-float-of-the-other-type-in-a-float-query)).
+- **.NET 11: a `double` or `float` cast to `decimal` in a query can answer differently from memory.**
+  .NET 11 converts it exactly, and PostgreSQL rounds it as .NET 10 did. Not fixed in 11.0.0
+  ([details](#check-double-and-float-values-cast-to-decimal-in-queries)).
 - **EF Core: `ExecuteDelete` over a joined subquery refuses what the query refuses.** A `NaN`
   compared with a float `Length`, or a string set compared under a case-insensitive collation, ran
   and deleted rows where the same query throws
@@ -2413,6 +2417,33 @@ Now the SQL tests the converted value, and the query fails (`PostgresException`,
 
 The same holds for both infinities, and on a float set (`Contains` matched no row there). A
 number answers as before.
+
+### Check `double` and `float` values cast to `decimal` in queries
+
+This one comes from .NET 11, not from this package, and 11.0.0 does not fix it yet. .NET 11 converts
+a `double` or a `float` to `decimal` exactly, where .NET 10 rounded a `double` to 15 digits.
+PostgreSQL still rounds:
+
+| | .NET 10 | .NET 11 | PostgreSQL |
+|---|---|---|---|
+| `(decimal)0.1` | `0.1` | `0.1000000000000000055511151231` | `0.1` |
+| `(decimal)100.1` | `100.1` | `100.09999999999999431565811392` | `100.1` |
+| `(decimal)1.25` | `1.25` | `1.25` | `1.25` |
+
+A cast in a query runs in the database. So a question that brings a `double` to a decimal range or
+set can select other rows in the database than the same code selects in memory, without an error:
+
+- `Where(r => r.Prices.Contains((decimal)r.Weight))`, with `Weight` a `double` column
+- `Where(r => r.Prices.Contains(r.Amount))`, with `Amount` a `decimal` stored through
+  `HasConversion<double>()`
+
+A value that is exact in binary, such as 1.25, answers the same on both sides. A `float` differs in
+the same way: `(decimal)0.1f` is `0.100000001490116119384765625` on .NET 11.
+
+Until the query converts as the runtime does
+([#1078](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/1078)), keep such a
+column as a `decimal` without the converter, which PostgreSQL stores as `numeric`. The 10.x
+packages answer the same way when they run on .NET 11.
 
 ### Check `ExecuteDelete` over a joined query
 
