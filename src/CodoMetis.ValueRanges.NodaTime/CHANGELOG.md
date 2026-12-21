@@ -3,9 +3,14 @@
 The changes that affect the NodaTime package. The [root changelog](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/CHANGELOG.md)
 covers all five packages, which share one version number and release together.
 
-## [11.0.0]
+## [11.0.0] — 2026-12-21
 
-No change in this package.
+The first stable release for .NET 11, EF Core 11 and Npgsql 11: everything the six previews shipped, and these changes since preview.6. Coming from 10.x, start with [Migration from v10.x](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#migration-from-v10x).
+
+### Added
+
+- Ranges: `CreateBetween(start, end)` on every range type builds a range from two optional bounds; a bound that is `null` is open. With both bounds it is `CreateFinite` with the same defaults, so a period entered as a first and a last day contains its last day. In an EF Core query it runs in memory only ([Guide](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/ranges.md#create-a-range), [#1120](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/1120)).
+- Value sets: an empty set is always the type's one `Empty` instance, whether built, parsed or returned by an operation. Every set type already behaved so; it is now documented and tested for all thirty ([Guide](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/value-sets.md#value-sets), [#1062](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/1062)).
 
 ## [11.0.0-preview.6] — 2026-12-20
 

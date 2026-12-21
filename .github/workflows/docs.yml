@@ -94,7 +94,7 @@ jobs:
           - label: "10.x"
             folder: "10.x"
             branch: "release/10.x"
-          - label: "11.x (preview)"
+          - label: "11.x"
             folder: "11.x"
             branch: ""
 
