@@ -76,26 +76,37 @@ public sealed class OptionalBoundsContractTests
         var declared = Declared(typeof(TRange), typeof(T), "CreateBetween", typeof(T?), typeof(T?), typeof(bool), typeof(bool));
         if (declared is null) return [$"{name}: no public static CreateBetween(T?, T?, bool, bool)"];
 
-        T?[] bounds = [null, low, high];
+        // The interface's own body, which every type here overrides: only a call on the interface itself runs it.
+        var inherited = typeof(IRangeFactory<TRange, T>).GetMethod("CreateBetween", BindingFlags.Public | BindingFlags.Static)!;
+
+        // default(T) is a value like any other (0, 0001-01-01), not a missing bound, and so are the first and last values.
+        List<T?> bounds = [null, low, high, default(T)];
+        bounds.AddRange(new[] { "MinValue", "MaxValue" }.Select(Extreme<T>).Where(extreme => extreme is not null));
+
         foreach (var start in bounds)
         foreach (var end in bounds)
         foreach (var (startInclusive, endInclusive) in new[] { (true, true), (true, false), (false, true), (false, false) })
         {
             // The switch a consumer wrote by hand, with every flag handed on.
-            var wanted = (start, end) switch
+            var wanted = Outcome(() => (start, end) switch
             {
                 (null, null)           => TRange.Infinite,
                 ({ } s, null)          => TRange.CreateUnboundedEnd(s, startInclusive),
                 (null, { } e)          => TRange.CreateUnboundedStart(e, endInclusive),
                 ({ } s, { } e)         => TRange.CreateFinite(s, e, startInclusive, endInclusive)
-            };
+            });
 
             var cell = $"{name}: CreateBetween({Text<TRange, T>(start)}, {Text<TRange, T>(end)}, {startInclusive}, {endInclusive})";
-            var own  = (TRange)declared.Invoke(null, [start, end, startInclusive, endInclusive])!;
-            if (!own.Equals(wanted)) failures.Add($"{cell} is {own}, the switch gives {wanted}");
-
-            var generic = TRange.CreateBetween(start, end, startInclusive, endInclusive);
-            if (!generic.Equals(wanted)) failures.Add($"{cell} through the interface is {generic}, the switch gives {wanted}");
+            foreach (var (how, call) in new (string, Func<TRange>)[]
+                     {
+                         ("", () => (TRange)declared.Invoke(null, [start, end, startInclusive, endInclusive])!),
+                         (" through a type parameter", () => TRange.CreateBetween(start, end, startInclusive, endInclusive)),
+                         (" in the interface's own body", () => (TRange)inherited.Invoke(null, [start, end, startInclusive, endInclusive])!)
+                     })
+            {
+                var own = Outcome(call);
+                if (!Equals(own, wanted)) failures.Add($"{cell}{how} is {own}, the switch gives {wanted}");
+            }
         }
 
         // What the hand-written copies got wrong: a period that ends on a value contains it when the end is included.
@@ -106,6 +117,19 @@ public sealed class OptionalBoundsContractTests
 
         return failures;
     }
+
+    /// <summary>The range a call gives, or the type of what it throws: a refused bound is refused the same way.</summary>
+    private static object Outcome<TRange>(Func<TRange> call)
+    {
+        try { return call()!; }
+        catch (TargetInvocationException ex) { return ex.InnerException!.GetType(); }
+        catch (Exception ex) { return ex.GetType(); }
+    }
+
+    private static T? Extreme<T>(string name) where T : struct
+        => typeof(T).GetField(name, BindingFlags.Public | BindingFlags.Static)?.GetValue(null) is T field ? field
+         : typeof(T).GetProperty(name, BindingFlags.Public | BindingFlags.Static)?.GetValue(null) is T property ? property
+         : null;
 
     private static string Text<TRange, T>(T? value)
         where TRange : IRangeFactory<TRange, T>
