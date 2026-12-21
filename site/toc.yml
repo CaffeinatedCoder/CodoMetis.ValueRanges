@@ -2,6 +2,8 @@
   href: ../README.md
 - name: Guides
   items:
+    - name: What's new in 11.0
+      href: ../docs/whats-new.md
     - name: Getting started
       href: ../docs/getting-started.md
     - name: Walkthrough
