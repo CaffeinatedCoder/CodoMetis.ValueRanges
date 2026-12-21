@@ -335,7 +335,9 @@ internal static class TimestampAtUtc
         /// <summary>
         /// A bound written into a <c>timestamptz</c> property of a JSON document: <c>to_jsonb</c> of a <c>timestamp</c>
         /// writes no offset, and SQL then reads the property in the session's time zone. The text is written here, from
-        /// the UTC clock time (<see cref="UtcText"/>), and so is a value of both kinds, which holds a <c>timestamptz</c>.
+        /// the UTC clock time (<see cref="UtcText"/>). A value that holds a <c>timestamptz</c> already, as one of both kinds
+        /// or <c>bound.ToUniversalTime()</c>, stays PostgreSQL's own text: within three hours of the last value it is
+        /// past year 9999 in UTC and loads only as the session prints it, which 10.7.0 answered as memory does.
         /// </summary>
         private SqlExpression Document(ColumnExpression column, SqlExpression value)
         {
@@ -343,8 +345,8 @@ internal static class TimestampAtUtc
 
             var written = arguments[2];
             if (JsonDocumentCopy.WrittenTo(column, function) is { } property && Kind(property.GetRelationalTypeMapping()) == true
-             && written is SqlFunctionExpression { Name: "to_jsonb", Arguments: [var scalar] } json && kinds.Of(scalar) is { } held && FromLibrary(scalar))
-                written = json.Update(json.Instance, [UtcText(held ? As(scalar, KindMapping(false)) : scalar)]);
+             && written is SqlFunctionExpression { Name: "to_jsonb", Arguments: [var scalar] } json && kinds.Of(scalar) == false && FromLibrary(scalar))
+                written = json.Update(json.Instance, [UtcText(scalar)]);
 
             return function.Update(function.Instance, [Document(column, @base), arguments[1], written, .. arguments.Skip(3)]);
         }

@@ -377,7 +377,7 @@ public sealed class TimestamptzOperandParityTests
             await using var transaction = await context.Database.BeginTransactionAsync();
             await context.Rows.ExecuteUpdateAsync(s => s
                 .SetProperty(r => r.Doc.At, r => r.Wall.LowerBound()!.Value)
-                .SetProperty(r => r.Doc.Maybe, r => r.Id > 1 ? r.Wall.LowerBound() : r.Utc));
+                .SetProperty(r => r.Doc.Maybe, r => r.Wall.LowerBound()));
             written[zone] = await context.Database.SqlQueryRaw<string>("""SELECT "Doc"::text AS "Value" FROM "Rows" ORDER BY "Id" """).ToListAsync();
 
             try
