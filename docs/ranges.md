@@ -59,6 +59,19 @@ Good to know:
   DateRange.CreateFiniteStrict(new(2026, 3, 1), new(2026, 2, 1));   // ArgumentException: The range's start, 2026-03-01, is after its end, 2026-02-01.
   ```
 
+- **Have two optional bounds?** Use `CreateBetween()`. A bound that is `null` is open, and with
+  both bounds it is `CreateFinite()` with the same defaults. So a period entered as a first and a
+  last day contains its last day, where `CreateUnboundedStart()` on its own excludes its end.
+
+  ```csharp
+  DateOnly? from = new DateOnly(2026, 1, 1), until = new DateOnly(2026, 12, 31);
+
+  DateRange.CreateBetween(from, until);   // [2026-01-01,2026-12-31]
+  DateRange.CreateBetween(null, until);   // (,2026-12-31]
+  DateRange.CreateBetween(from, null);    // [2026-01-01,)
+  DateRange.CreateBetween(null, null);    // (,)
+  ```
+
 ### Create a month, a quarter, a year or a week
 
 The date ranges have factories for the calendar ranges you would otherwise build by hand:

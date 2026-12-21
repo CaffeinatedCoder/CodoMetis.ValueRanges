@@ -804,6 +804,12 @@
     "against": "the order of the strings' UTF-8 bytes, which is PostgreSQL's convert_to(x, 'UTF8') order, for every ordered pair of probes from ASCII, the BMP below U+D800, U+E000 to U+FFFF and the supplementary planes, alone, after a common prefix and before a common suffix"
   },
   {
+    "class": "OptionalBoundsContractTests",
+    "project": "CodoMetis.ValueRanges.Conventions.Tests",
+    "kind": "claim",
+    "against": "the four-arm switch over Infinite, CreateUnboundedEnd, CreateUnboundedStart and CreateFinite, for every pair of optional bounds and every pair of flags on every discovered range type, and CreateFinite's defaults"
+  },
+  {
     "class": "StoredRebuildBridgeTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests",
     "kind": "claim",

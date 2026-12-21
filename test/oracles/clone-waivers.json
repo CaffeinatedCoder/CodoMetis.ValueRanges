@@ -968,6 +968,13 @@
   {
     "family": "core ranges",
     "unit": "DateRange + Int32Range + Int64Range",
+    "member": "CreateBetween($T?, $T?, bool, bool)",
+    "kind": "lone body",
+    "reason": "defaults endInclusive to true, as each one's CreateFinite does: the discrete types default to the closed [start, end] (docs/ranges.md#create-a-range, #1120)"
+  },
+  {
+    "family": "core ranges",
+    "unit": "DateRange + Int32Range + Int64Range",
     "member": "CreateFiniteStrict($T, $T, bool, bool)",
     "kind": "lone body",
     "reason": "defaults endInclusive to true, as each one's CreateFinite does: the discrete types default to the closed [start, end] (docs/ranges.md#create-a-range, #429)"

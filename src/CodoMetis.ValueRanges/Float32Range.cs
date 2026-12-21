@@ -283,6 +283,35 @@ public closed partial record Float32Range
     ) => StrictFinite.Create<Float32Range, float>(RequireFinite(start, nameof(start)), RequireFinite(end, nameof(end)), startInclusive, endInclusive);
 
     /// <summary>
+    /// Creates a <see cref="Float32Range"/> from two optional bounds: a bound that is <see langword="null"/> is
+    /// unbounded. With both bounds it is <see cref="CreateFinite"/>, <c>[start, end)</c> by default.
+    /// </summary>
+    /// <remarks>
+    /// For a pair a form or a file holds as two optional values. It is <see cref="Infinite"/>,
+    /// <see cref="CreateUnboundedEnd"/>, <see cref="CreateUnboundedStart"/> or <see cref="CreateFinite"/>, by which
+    /// bounds are given, with this method's flags: <see cref="CreateUnboundedStart"/> on its own excludes its bound
+    /// by default. A start after the end is the empty range. In an EF Core query it runs in memory only.
+    /// </remarks>
+    /// <param name="start">The lower (left) bound of the range, finite, or <see langword="null"/> for none.</param>
+    /// <param name="end">The upper (right) bound of the range, finite, or <see langword="null"/> for none.</param>
+    /// <param name="startInclusive">
+    /// <see langword="true"/> to include <paramref name="start"/> in the range. Defaults to <see langword="true"/>.
+    /// Not read when <paramref name="start"/> is <see langword="null"/>.
+    /// </param>
+    /// <param name="endInclusive">
+    /// <see langword="true"/> to include <paramref name="end"/> in the range. Defaults to <see langword="false"/>.
+    /// Not read when <paramref name="end"/> is <see langword="null"/>.
+    /// </param>
+    /// <returns>The range between the bounds that are given.</returns>
+    /// <exception cref="ArgumentException">A bound is <c>NaN</c> or an infinity.</exception>
+    public static Float32Range CreateBetween(
+        float? start,
+        float? end,
+        bool startInclusive = true,
+        bool endInclusive   = false
+    ) => OptionalBounds.Create<Float32Range, float>(start, end, startInclusive, endInclusive);
+
+    /// <summary>
     /// Cuts the range into consecutive pieces of <paramref name="step"/> each, from its start:
     /// <c>Float32Range.CreateFinite(0, 10).Split(4)</c> is <c>[0,4)</c>, <c>[4,8)</c>, <c>[8,10)</c>.
     /// </summary>

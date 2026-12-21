@@ -12,6 +12,12 @@
     "issue": "#934"
   },
   {
+    "members": "*Range.CreateBetween(*",
+    "support": "planned",
+    "reason": "docs/efcore.md#query-ranges-with-linq: in memory only for now. PostgreSQL's constructor reads a NULL bound as unbounded, which is this factory's meaning, but the three other factories answer NULL over a NULL element on purpose (#382), so its translation is its own with its own grid",
+    "issue": "#1121"
+  },
+  {
     "members": "*Range.Create*",
     "support": "server",
     "reason": "docs/efcore.md#what-runs-where: range constructor functions"
