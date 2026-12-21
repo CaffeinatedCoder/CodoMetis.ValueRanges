@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.EntityFrameworkCore.Query.SqlExpressions;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
 
 namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 
@@ -45,18 +46,21 @@ internal static class ConvertedElement
         [typeof(short)]          = [(short)1, (short)2, (short)10, (short)250, (short)12_345, (short)-3],
         [typeof(int)]            = [1, 2, 10, 250, 12_345, 100_000, 1_234_567, 12_345_678, -3],
         [typeof(long)]           = [1L, 2L, 10L, 250L, 12_345L, 100_000L, 1_234_567L, 12_345_678L, -3L],
-        [typeof(decimal)]        = [1m, 2.5m, 10m, 250m, 100_000m, -3m, 0.1m, 1_234_567m],
+        // Three fraction digits, for one that rounds on read.
+        [typeof(decimal)]        = [1m, 2.5m, 10m, 250m, 100_000m, -3m, 0.1m, 1_234_567m, 1.255m, 0.125m],
         [typeof(double)]         = [1d, 2.5d, 10d, 250d, 100_000d, -3d],
         [typeof(float)]          = [1f, 2.5f, 10f, 250f, 100_000f, -3f],
         // Four letters and "QUJD" are Base64, so a converter that decodes reads them as something else; spaces, for one that trims.
         [typeof(string)]         = ["a", "Ab", "abcd", "QUJD", "1", "EUR", "en-US", "user@example.com", " ab", "ab "],
         [typeof(Guid)]           = [new Guid("0f8fad5b-d9cb-469f-a165-70867728950e"), new Guid("7c9e6679-7425-40de-944b-e07fc1f90ae7"), new Guid("019b76da-a800-7000-8000-000000000001")],
-        [typeof(DateOnly)]       = [new DateOnly(2026, 1, 1), new DateOnly(2026, 3, 1), new DateOnly(2024, 2, 29)],
+        // The extremes, which a range or set stores as infinity while Npgsql's infinity conversions are on.
+        [typeof(DateOnly)]       = [new DateOnly(2026, 1, 1), new DateOnly(2026, 3, 1), new DateOnly(2024, 2, 29), DateOnly.MinValue, DateOnly.MaxValue],
         // A step of Split; no element is one.
         [typeof(TimeSpan)]       = [TimeSpan.FromHours(1), TimeSpan.FromSeconds(90), TimeSpan.FromMilliseconds(1250)],
-        [typeof(TimeOnly)]       = [new TimeOnly(1, 2, 3), new TimeOnly(13, 30), new TimeOnly(13, 30, 5, 250)],
-        [typeof(DateTime)]       = [new DateTime(2026, 1, 1, 1, 2, 3), new DateTime(2026, 7, 1, 13, 30, 0), new DateTime(2026, 7, 1, 13, 30, 5, 250)],
-        [typeof(DateTimeOffset)] = [new DateTimeOffset(2026, 1, 1, 1, 2, 3, TimeSpan.Zero), new DateTimeOffset(2026, 7, 1, 13, 30, 0, TimeSpan.Zero), new DateTimeOffset(2026, 7, 1, 13, 30, 5, 250, TimeSpan.Zero)]
+        // A tenth of a microsecond, which PostgreSQL rounds away when it reads text; and the extremes.
+        [typeof(TimeOnly)]       = [new TimeOnly(1, 2, 3), new TimeOnly(13, 30), new TimeOnly(13, 30, 5, 250), new TimeOnly(13, 30, 5, 250).Add(TimeSpan.FromTicks(4))],
+        [typeof(DateTime)]       = [new DateTime(2026, 1, 1, 1, 2, 3), new DateTime(2026, 7, 1, 13, 30, 0), new DateTime(2026, 7, 1, 13, 30, 5, 250), new DateTime(2026, 7, 1, 13, 30, 5, 250).AddTicks(4), DateTime.MinValue, DateTime.MaxValue],
+        [typeof(DateTimeOffset)] = [new DateTimeOffset(2026, 1, 1, 1, 2, 3, TimeSpan.Zero), new DateTimeOffset(2026, 7, 1, 13, 30, 0, TimeSpan.Zero), new DateTimeOffset(2026, 7, 1, 13, 30, 5, 250, TimeSpan.Zero), new DateTimeOffset(2026, 7, 1, 13, 30, 5, 250, TimeSpan.Zero).AddTicks(4), DateTimeOffset.MinValue, DateTimeOffset.MaxValue]
     };
 
     private static readonly HashSet<Type> ValueKeeping =
@@ -150,7 +154,7 @@ internal static class ConvertedElement
                 SqlFunctionExpression { Name: "count" or "array_position" } or OrderingExpression => node,
                 // A function the consumer mapped is SQL of their own, written for what the column stores.
                 SqlFunctionExpression { IsBuiltIn: false } => node,
-                // Of a subquery the projected value alone; its filter, joins and order are EF Core's own.
+                // Of a subquery the projected value, and the order that picks its row; its filter and joins are EF Core's own.
                 ScalarSubqueryExpression { Subquery: var select } => Projected(select, node),
                 _                                                  => base.Visit(node)
             };
@@ -158,6 +162,20 @@ internal static class ConvertedElement
         private Expression Projected(SelectExpression select, Expression node)
         {
             foreach (var projection in select.Projection) Visit(projection.Expression);
+
+            // First() after OrderByDescending picks the row as max does: by what the column stores.
+            if (select.Limit is not null || select.Offset is not null)
+            {
+                var outer = _place;
+                foreach (var ordering in select.Orderings)
+                {
+                    _place = new Place(null, Ordered: true);
+                    Visit(ordering.Expression);
+                }
+
+                _place = outer;
+            }
+
             return node;
         }
     }
@@ -173,18 +191,31 @@ internal static class ConvertedElement
 
     private static void Check(SqlExpression operand, RelationalTypeMapping? element, Place place, SqlExpression whole)
     {
-        if (operand.TypeMapping is not { Converter: { } converter } mapping || IsOwn(mapping) || BuiltIn(converter)) return;
+        if (operand.TypeMapping is not { Converter: { } converter } mapping || IsOwn(mapping)) return;
 
         // Behind a cast or a function a part has a type of its own: a wrapper's, or a range's whose bound is read, says
         // nothing here that the samples could be compared with.
         var model = Underlying(converter.ModelClrType);
         var stored = Underlying(converter.ProviderClrType);
+
+        // EF Core's own keep the value, and order it as the type they store: HasConversion<string>() puts 9 above 10.
+        if (BuiltIn(converter))
+        {
+            if (!OrderedAlike(model, stored, place)) Refuse(operand, converter, whole);
+            return;
+        }
+
         if (ComputesAlike(operand, converter, model, stored, place))
         {
             if (element is null && !(model.IsEnum && IsNumber(stored)) && !Samples.ContainsKey(model)) return;
             if (Keeps(mapping, converter, element, instant: place.ReadAs == typeof(DateTimeOffset) && model == typeof(DateTime) && IsZoned(mapping.StoreType))) return;
         }
 
+        Refuse(operand, converter, whole);
+    }
+
+    private static void Refuse(SqlExpression operand, ValueConverter converter, SqlExpression whole)
+    {
         throw new InvalidOperationException(
             $"{Name(operand is SqlConstantExpression or SqlParameterExpression ? whole : operand, converter)} is stored through a value converter from {converter.ModelClrType.Name} to {converter.ProviderClrType.Name} that "
           + "changes the value, or that cannot be shown to keep it. The database would compare what the column stores, where memory compares "
@@ -208,9 +239,7 @@ internal static class ConvertedElement
         if (place.ReadAs == typeof(string) && stored == typeof(string) && model != typeof(string) && !IsItsText(converter, model)) return false;
         if (model == stored) return true;
 
-        // As text 9 is above 10; a date or a time that text keeps is ISO, which sorts as it does.
-        if (place.Ordered && stored == typeof(string)
-         && Samples.TryGetValue(model, out var ordered) && AsPlain(ordered[0]) is not (DateOnly or TimeOnly or DateTime)) return false;
+        if (!OrderedAlike(model, stored, place)) return false;
 
         if (place.Reader is SqlBinaryExpression { OperatorType: ExpressionType.Add or ExpressionType.Subtract or ExpressionType.Multiply or ExpressionType.Divide or ExpressionType.Modulo } arithmetic
          && IsNumber(model) && IsNumber(stored))
@@ -228,6 +257,18 @@ internal static class ConvertedElement
         // What is read of it, as its hour, is UTC's in SQL and its offset's in memory.
         return place.ReadAs is null || place.ReadAs == typeof(DateTimeOffset) && place.Reader is not AtTimeZoneExpression || model != typeof(DateTimeOffset)
             || Samples[model].All(sample => Read(converter, sample) is not DateTimeOffset { Offset: var offset } || offset == TimeSpan.Zero);
+    }
+
+    /// <summary>
+    /// Whether a part ordered on the way, by <c>max</c> or by the order that picks a subquery's row, is ordered by what the
+    /// column stores as memory orders what the converter reads. As text 9 is above 10, and a number held as text is ordered as
+    /// a number; a date or a time that text keeps is ISO, which sorts as it does.
+    /// </summary>
+    private static bool OrderedAlike(Type model, Type stored, Place place)
+    {
+        if (!place.Ordered || model == stored || (model == typeof(string)) == (stored == typeof(string))) return true;
+        var other = model == typeof(string) ? stored : model;
+        return !Samples.TryGetValue(other, out var ordered) || AsPlain(ordered[0]) is DateOnly or TimeOnly or DateTime;
     }
 
     private static bool IsWhole(Type type) => Type.GetTypeCode(type) is >= TypeCode.SByte and <= TypeCode.UInt64;
@@ -303,8 +344,8 @@ internal static class ConvertedElement
             try
             {
                 var loaded = own is null ? sample : own.ConvertFromProvider(sample);
-                value   = own is null ? sample : own.ConvertToProvider(loaded);
-                written = converter.ConvertToProvider(loaded);
+                value   = Bound(own is null ? sample : own.ConvertToProvider(loaded));
+                written = Bound(converter.ConvertToProvider(loaded));
             }
             catch (Exception)
             {
@@ -337,10 +378,15 @@ internal static class ConvertedElement
         bool? Reads(object value)
         {
             object? back;
+            // A moment's extreme is infinity, which no clock time of another zone is; as 11.0.0, it says nothing here.
+            if (instant && value is DateTime extreme && (extreme == DateTime.MinValue || extreme == DateTime.MaxValue)) return null;
             if (instant && value is DateTime clock) value = DateTime.SpecifyKind(clock, DateTimeKind.Utc); // As Npgsql reads it.
             try
             {
                 back = converter.ConvertFromProvider(value);
+
+                // Text keeps a tenth of a microsecond that PostgreSQL rounds away, and memory compares it.
+                if (value is string && Extreme(back) is null && Ticks(back) % 10 != 0) return false;
                 if (own is not null) back = own.ConvertToProvider(back);
             }
             catch (Exception)
@@ -364,6 +410,9 @@ internal static class ConvertedElement
         element = AsPlain(element);
         var zoned = IsZoned(storeType);
 
+        // Npgsql writes a date or a moment at an extreme as infinity, which no finite value or text is.
+        if (StoreTemporal.InfinityConversions && (Extreme(stored) ?? Extreme(element)) is not null) return Extreme(stored) == Extreme(element);
+
         return (stored, element) switch
         {
             // char(n) is padded, and loses the padding where it is compared as text.
@@ -386,9 +435,10 @@ internal static class ConvertedElement
             (string text, Guid id)              => Guid.TryParse(text, out var parsed) && parsed == id,
             (Guid id, string text)              => id.ToString("D", CultureInfo.InvariantCulture) == text,
             (string text, DateOnly day)         => Exact(text, DateFormats) is { } read && read.DateTime == day.ToDateTime(default),
-            (string text, TimeOnly time)        => TimeOnly.TryParseExact(text, TimeFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var read) && read == time,
-            (string text, DateTime moment)      => Exact(text, [.. DateFormats, .. MomentFormats]) is { } read && read.DateTime == moment,
-            (string text, DateTimeOffset moment) => Exact(text, ZonedFormats) == moment,
+            // PostgreSQL reads text to the microsecond, rounding a seventh digit away.
+            (string text, TimeOnly time)        => TimeOnly.TryParseExact(text, TimeFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var read) && Microseconds(read.Ticks) == time.Ticks,
+            (string text, DateTime moment)      => Exact(text, [.. DateFormats, .. MomentFormats]) is { } read && Microseconds(read.DateTime.Ticks) == moment.Ticks,
+            (string text, DateTimeOffset moment) => Exact(text, ZonedFormats) is { } read && Microseconds(read.UtcTicks) == moment.UtcTicks,
             // A set compares the two as timestamps in places, so the day is the same at midnight only.
             (DateTime moment, DateOnly day)     => !zoned && (storeType.Equals("date", StringComparison.OrdinalIgnoreCase) ? moment.Date : moment) == day.ToDateTime(default),
             (DateTime moment, TimeOnly time)    => !zoned && TimeOnly.FromDateTime(moment) == time,
@@ -397,6 +447,48 @@ internal static class ConvertedElement
             (DateTime moment, DateTimeOffset at) => zoned && new DateTimeOffset(moment.Ticks, TimeSpan.Zero) == at,
             _                                   => false
         };
+    }
+
+    /// <summary>A time as Npgsql binds it, cut to the microsecond; text and any other value as they are.</summary>
+    private static object? Bound(object? value)
+        => value switch
+        {
+            DateTime moment       => StoreTemporal.Truncate(moment),
+            DateTimeOffset moment => StoreTemporal.InfinityConversions && (moment == DateTimeOffset.MinValue || moment == DateTimeOffset.MaxValue) ? moment : new DateTimeOffset(StoreTemporal.TruncateTicks(moment.UtcTicks) + moment.Offset.Ticks, moment.Offset),
+            TimeOnly time         => StoreTemporal.Truncate(time),
+            TimeSpan span         => TimeSpan.FromTicks(span.Ticks / 10 * 10),
+            _                     => value
+        };
+
+    private static long Ticks(object? value)
+        => value switch
+        {
+            DateTime moment       => moment.Ticks,
+            DateTimeOffset moment => moment.UtcTicks,
+            TimeOnly time         => time.Ticks,
+            _                     => 0
+        };
+
+    /// <summary>-1 or 1 for a date or a moment at its type's lower or upper extreme, or text PostgreSQL reads as one; null for any other value.</summary>
+    private static int? Extreme(object? value)
+        => value switch
+        {
+            DateOnly day when day == DateOnly.MinValue                     => -1,
+            DateOnly day when day == DateOnly.MaxValue                     => 1,
+            DateTime moment when moment == DateTime.MinValue               => -1,
+            DateTime moment when moment == DateTime.MaxValue               => 1,
+            DateTimeOffset moment when moment == DateTimeOffset.MinValue   => -1,
+            DateTimeOffset moment when moment == DateTimeOffset.MaxValue   => 1,
+            "-infinity"                                                    => -1,
+            "infinity"                                                     => 1,
+            _                                                              => null
+        };
+
+    /// <summary>Ticks rounded to whole microseconds, half to even, as PostgreSQL reads a time from text.</summary>
+    private static long Microseconds(long ticks)
+    {
+        var whole = Math.DivRem(ticks, 10, out var rest);
+        return (rest > 5 || rest == 5 && whole % 2 != 0 ? whole + 1 : whole) * 10;
     }
 
     private static decimal Digits(string number) => decimal.Parse(number, NumberStyles.Float, CultureInfo.InvariantCulture);

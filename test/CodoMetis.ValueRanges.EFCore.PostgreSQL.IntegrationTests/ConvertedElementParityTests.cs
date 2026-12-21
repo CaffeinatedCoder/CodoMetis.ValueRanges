@@ -81,6 +81,7 @@ public sealed class ConvertedElementParityTests
         ("DateOnly as a DateTime in a timestamp column, set", r => r.Days.Contains(r.DayAsTimestamp)),
         ("DateOnly as ISO text of the consumer's own, set", r => r.Days.Contains(r.DayIsoByHand)),
         ("DateTimeOffset as ISO text with its offset, set", r => r.Moments.Contains(r.MomentIso)),
+        ("int as text of the consumer's own, the first by a plain order", r => r.Numbers.Contains(r.Others.OrderBy(o => o.Id).Select(o => o.NumberByHand).First())),
         ("TimeOnly as a TimeSpan, set", r => r.Times.Contains(r.TimeAsSpan)),
         ("LocalDate as a DateOnly, range", r => r.LocalStay.Contains(r.LocalDay)),
         ("Instant as a DateTimeOffset, range", r => r.Instants.Contains(r.At)),
@@ -162,6 +163,19 @@ public sealed class ConvertedElementParityTests
         ("DateTime as text, read as a moment", r => r.Window.Contains(r.ClockText)),
         ("a constant its converter changes", r => r.Numbers.Contains(r.LowerBothWays.IndexOf("B"))),
         ("lower-cased on read only", r => r.Tags.Contains(r.LowerOnRead)),
+        // PostgreSQL reads text to the microsecond and stores an extreme of a range or set as infinity.
+        ("DateOnly as ISO text without its extremes, set", r => r.Days.Contains(r.DayIsoFinite)),
+        ("DateOnly as a DateTime in a date column without its extremes, range", r => r.Stay.Contains(r.DayInDateFinite)),
+        ("DateTimeOffset as ISO text with seven digits, set", r => r.Moments.Contains(r.MomentSeven)),
+        ("DateTimeOffset as ISO text with seven digits, set Add", r => r.Moments.Add(r.MomentSeven).Count == 1),
+        ("TimeOnly as text with seven digits, set", r => r.Times.Contains(r.TimeSeven)),
+        ("DateTime as text with seven digits, set", r => r.Clocks.Contains(r.ClockSeven)),
+        // Text orders 9 above 10, whichever picks the value.
+        ("int as text of the consumer's own, the first by its order", r => r.Numbers.Contains(r.Others.OrderByDescending(o => o.NumberByHand).Select(o => o.NumberByHand).First())),
+        ("int as text of the consumer's own, a row picked by its order", r => r.Numbers.Contains(r.Others.OrderByDescending(o => o.NumberByHand).Select(o => o.Scaled).First())),
+        ("built-in: int as text, the latest", r => r.Numbers.Contains(r.Others.Max(o => o.NumberBuiltIn))),
+        ("built-in: int as text, the first by its order", r => r.Numbers.Contains(r.Others.OrderByDescending(o => o.NumberBuiltIn).Select(o => o.NumberBuiltIn).First())),
+        ("decimal rounded on read only", r => r.Amounts.Contains(r.RoundedOnRead)),
         ("parameter beside it", r => r.Scaled == Five && r.Levels.Contains(Five) && r.Levels.Contains(r.Scaled))
     ];
 
@@ -380,6 +394,13 @@ public sealed class ConvertedElementParityTests
         public YearMonthRange Months { get; set; } = YearMonthRange.CreateFinite(new YearMonth(2026, 1), new YearMonth(2026, 6), true, true);
         public YearMonthSet MonthSet { get; set; } = YearMonthSet.From([new YearMonth(2026, 3)]);
         public YearMonth Month { get; set; } = new(2026, 3);
+        public DateOnly DayIsoFinite { get; set; } = new(2026, 3, 7);
+        public DateOnly DayInDateFinite { get; set; } = new(2026, 3, 7);
+        public DateTimeOffset MomentSeven { get; set; } = new(2026, 1, 1, 11, 30, 0, TimeSpan.Zero);
+        public TimeOnly TimeSeven { get; set; } = new(9, 30);
+        public DateTimeSet Clocks { get; set; } = DateTimeSet.From([new DateTime(2026, 1, 1, 11, 30, 0)]);
+        public DateTime ClockSeven { get; set; } = new(2026, 1, 1, 11, 30, 0);
+        public decimal RoundedOnRead { get; set; } = 1.25m;
     }
 
     public enum Finger : byte { None, Thumb, Index, Middle, Ring, Little }
@@ -418,6 +439,8 @@ public sealed class ConvertedElementParityTests
         public int Scaled { get; set; } = 5;
         public string Name { get; set; } = "a";
         public DateOnly DayText { get; set; } = new(2026, 3, 7);
+        public int NumberByHand { get; set; } = 5;
+        public int NumberBuiltIn { get; set; } = 5;
     }
 
     private static readonly int[] Sought = [4, 5, 6];
@@ -432,6 +455,20 @@ public sealed class ConvertedElementParityTests
     private static Finger Defined(int value) => Enum.IsDefined((Finger)value) ? (Finger)value : throw new ArgumentOutOfRangeException(nameof(value));
 
     private static DateTime WholeSeconds(DateTime value) => new(value.Ticks / TimeSpan.TicksPerSecond * TimeSpan.TicksPerSecond);
+
+    // A date or a moment as ISO text, and at its extremes as the infinity a range or set stores there.
+    private static string IsoDay(DateOnly v) => v == DateOnly.MaxValue ? "infinity" : v == DateOnly.MinValue ? "-infinity" : v.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    private static DateOnly DayOfIso(string v) => v switch { "infinity" => DateOnly.MaxValue, "-infinity" => DateOnly.MinValue, _ => DateOnly.ParseExact(v, "yyyy-MM-dd", CultureInfo.InvariantCulture) };
+
+    private static string IsoMoment(DateTimeOffset v)
+        => v == DateTimeOffset.MaxValue ? "infinity" : v == DateTimeOffset.MinValue ? "-infinity" : v.ToString("yyyy-MM-dd'T'HH:mm:ss.ffffffzzz", CultureInfo.InvariantCulture);
+
+    private static DateTimeOffset MomentOfIso(string v)
+        => v switch { "infinity" => DateTimeOffset.MaxValue, "-infinity" => DateTimeOffset.MinValue, _ => DateTimeOffset.Parse(v, CultureInfo.InvariantCulture) };
+
+    // A day as a DateTime at a time of day, and at its extremes as the DateTime Npgsql writes as infinity.
+    private static DateTime DayAt(DateOnly v, TimeOnly time) => v == DateOnly.MaxValue ? DateTime.MaxValue : v.ToDateTime(time);
 
     private static string ThreeLetters(string code) => code.Length == 3 && code.All(char.IsUpper) ? code : throw new FormatException(code);
 
@@ -476,7 +513,9 @@ public sealed class ConvertedElementParityTests
             rows.Property(r => r.DoubleText).HasConversion(v => v.ToString("R", CultureInfo.InvariantCulture), v => double.Parse(v, CultureInfo.InvariantCulture));
             rows.Property(r => r.AheadOfUtc).HasConversion(v => v.UtcDateTime, v => new DateTimeOffset(v.Ticks, TimeSpan.Zero).ToOffset(TimeSpan.FromHours(2)));
             rows.Property(r => r.ClockText).HasConversion(v => v.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture), v => DateTime.Parse(v, CultureInfo.InvariantCulture));
-            modelBuilder.Entity<ConvertedOther>().Property(o => o.DayText).HasConversion(v => v.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), v => DateOnly.ParseExact(v, "yyyy-MM-dd", CultureInfo.InvariantCulture));
+            modelBuilder.Entity<ConvertedOther>().Property(o => o.DayText).HasConversion(v => IsoDay(v), v => DayOfIso(v));
+            modelBuilder.Entity<ConvertedOther>().Property(o => o.NumberByHand).HasConversion(v => v.ToString(CultureInfo.InvariantCulture), v => int.Parse(v, CultureInfo.InvariantCulture));
+            modelBuilder.Entity<ConvertedOther>().Property(o => o.NumberBuiltIn).HasConversion<string>();
             rows.Property(r => r.StepSame).HasConversion(v => v, v => v);
             rows.ComplexProperty(r => r.Doc, doc =>
             {
@@ -495,11 +534,17 @@ public sealed class ConvertedElementParityTests
             rows.Property(r => r.Key).HasConversion(v => v.ToString(null, null), v => TextKey.Parse(v, null));
             rows.Property(r => r.GuidText).HasConversion<string>();
             rows.Property(r => r.UtcClock).HasConversion(v => v.UtcDateTime, v => new DateTimeOffset(DateTime.SpecifyKind(v, DateTimeKind.Utc)));
-            rows.Property(r => r.DayAsDateTime).HasColumnType("date").HasConversion(v => v.ToDateTime(TimeOnly.MinValue), v => DateOnly.FromDateTime(v));
-            rows.Property(r => r.DayAsTimestamp).HasColumnType("timestamp without time zone").HasConversion(v => v.ToDateTime(TimeOnly.MinValue), v => DateOnly.FromDateTime(v));
-            rows.Property(r => r.DayIsoByHand).HasConversion(v => v.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), v => DateOnly.ParseExact(v, "yyyy-MM-dd", CultureInfo.InvariantCulture));
+            rows.Property(r => r.DayAsDateTime).HasColumnType("date").HasConversion(v => DayAt(v, TimeOnly.MinValue), v => DateOnly.FromDateTime(v));
+            rows.Property(r => r.DayAsTimestamp).HasColumnType("timestamp without time zone").HasConversion(v => DayAt(v, TimeOnly.MinValue), v => DateOnly.FromDateTime(v));
+            rows.Property(r => r.DayIsoByHand).HasConversion(v => IsoDay(v), v => DayOfIso(v));
+            rows.Property(r => r.DayIsoFinite).HasConversion(v => v.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), v => DateOnly.ParseExact(v, "yyyy-MM-dd", CultureInfo.InvariantCulture));
+            rows.Property(r => r.DayInDateFinite).HasColumnType("date").HasConversion(v => v.ToDateTime(TimeOnly.MinValue), v => DateOnly.FromDateTime(v));
+            rows.Property(r => r.MomentSeven).HasConversion(v => v.ToString("O", CultureInfo.InvariantCulture), v => DateTimeOffset.Parse(v, CultureInfo.InvariantCulture));
+            rows.Property(r => r.TimeSeven).HasConversion(v => v.ToString("HH:mm:ss.fffffff", CultureInfo.InvariantCulture), v => TimeOnly.ParseExact(v, "HH:mm:ss.fffffff", CultureInfo.InvariantCulture));
+            rows.Property(r => r.ClockSeven).HasConversion(v => v.ToString("yyyy-MM-dd HH:mm:ss.fffffff", CultureInfo.InvariantCulture), v => DateTime.ParseExact(v, "yyyy-MM-dd HH:mm:ss.fffffff", CultureInfo.InvariantCulture));
+            rows.Property(r => r.RoundedOnRead).HasConversion(v => v, v => Math.Round(v, 2));
             rows.Property(r => r.DayNumber).HasConversion(v => v.DayNumber, v => DateOnly.FromDayNumber(v));
-            rows.Property(r => r.MomentIso).HasConversion(v => v.ToString("O", CultureInfo.InvariantCulture), v => DateTimeOffset.Parse(v, CultureInfo.InvariantCulture));
+            rows.Property(r => r.MomentIso).HasConversion(v => IsoMoment(v), v => MomentOfIso(v));
             rows.Property(r => r.MomentNoOffset).HasConversion(
                 v => v.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
                 v => DateTimeOffset.Parse(v, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal));
@@ -515,7 +560,7 @@ public sealed class ConvertedElementParityTests
             rows.Property(r => r.TextAsGuid).HasConversion(v => Guid.Parse(v), v => v.ToString());
             rows.Property(r => r.LateUtc).HasConversion(v => v.AddHours(1), v => v.AddHours(-1));
             rows.Property(r => r.Noon).HasColumnType("timestamp without time zone").HasConversion(v => v.ToDateTime(new TimeOnly(12, 0)), v => DateOnly.FromDateTime(v));
-            rows.Property(r => r.NoonInDate).HasColumnType("date").HasConversion(v => v.ToDateTime(new TimeOnly(12, 0)), v => DateOnly.FromDateTime(v));
+            rows.Property(r => r.NoonInDate).HasColumnType("date").HasConversion(v => v == DateOnly.MinValue ? DateTime.MinValue : DayAt(v, new TimeOnly(12, 0)), v => DateOnly.FromDateTime(v));
             rows.Property(r => r.DayZoned).HasConversion(v => v.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc), v => DateOnly.FromDateTime(v));
             rows.Property(r => r.MomentUnzoned).HasColumnType("timestamp without time zone").HasConversion(v => DateTime.SpecifyKind(v.UtcDateTime, DateTimeKind.Unspecified), v => new DateTimeOffset(v.Ticks, TimeSpan.Zero));
             rows.Property(r => r.OrderLong).HasConversion(v => (long)v.Value, v => new OrderNumber((int)v));
