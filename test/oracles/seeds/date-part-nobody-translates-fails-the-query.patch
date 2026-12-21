@@ -4,15 +4,15 @@ Fails: Select(r => r.Range.UpperBound()!.Value.Nanosecond), and ToOffset, AddTic
 History: #1011, the first form of its fix evaluated every arm in memory, found by the review of PR #1041
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
-index aecce86b..0b8c1b9f 100644
+index 109e7895..ff39e2c2 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
-@@ -96,7 +96,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
-         if (!returnType.IsValueType)
+@@ -123,7 +123,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
              return reading.Arms.Library ? Ask(reading.Arms.Steps == 0 ? reading.Finite : instance) : null;
  
--        if (Ask(Held(reading.Finite)) is not { } finite) return null;
-+        if (Ask(Held(reading.Finite)) is not { } finite) throw new InvalidOperationException("No translator knows this part.");
+         var asked = reading.Arms.TooLarge ? reading.Plain : Held(reading.Finite);
+-        if (Ask(asked, reading.Arms.TooLarge ? null : In(part => part.Finite)) is not { } finite) return null;
++        if (Ask(asked, reading.Arms.TooLarge ? null : In(part => part.Finite)) is not { } finite) throw new InvalidOperationException("No translator knows this part.");
  
-         var plain = reading.Arms.Library ? finite : Ask(reading.Plain);
-         if (plain is null) return null;
+         // The same value under another .NET type, as Instant.InUtc() gives: it stays the node it was. Any other member Npgsql
+         // answers with the value itself, DateTimeOffset.UtcDateTime, is packed like every part, so it is read with the provider's

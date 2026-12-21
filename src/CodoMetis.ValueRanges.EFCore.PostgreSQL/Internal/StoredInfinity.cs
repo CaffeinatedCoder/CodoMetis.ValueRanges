@@ -43,9 +43,10 @@ internal static class StoredInfinity
         Register(typeof(DateTime), "timestamp without time zone",
             new Extreme(DateTime.MinValue, "0001-01-01 00:00:00", Exact: true),
             new Extreme(DateTime.MaxValue, "9999-12-31 23:59:59.999999", Exact: false));
+        // A DateTime of a timestamptz is UTC, and a constant of one is written only as that (#1081).
         Register(typeof(DateTime), "timestamp with time zone",
-            new Extreme(DateTime.MinValue, "0001-01-01 00:00:00+00", Exact: true),
-            new Extreme(DateTime.MaxValue, "9999-12-31 23:59:59.999999+00", Exact: false));
+            new Extreme(DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Utc), "0001-01-01 00:00:00+00", Exact: true),
+            new Extreme(DateTime.SpecifyKind(DateTime.MaxValue, DateTimeKind.Utc), "9999-12-31 23:59:59.999999+00", Exact: false));
         Register(typeof(DateTimeOffset), "timestamp with time zone",
             new Extreme(DateTimeOffset.MinValue, "0001-01-01 00:00:00+00", Exact: true),
             new Extreme(DateTimeOffset.MaxValue, "9999-12-31 23:59:59.999999+00", Exact: false));
@@ -65,6 +66,20 @@ internal static class StoredInfinity
     /// The extremes of <paramref name="clrType"/>, stored as <paramref name="storeType"/>, or as the first store type
     /// registered for it when <paramref name="storeType"/> is <see langword="null"/>.
     /// </summary>
+    /// <remarks>
+    /// A precision is no other type: <c>timestamp(3) with time zone</c> has the extremes of
+    /// <c>timestamp with time zone</c>. Read by its whole name it matched nothing, and the caller's fallback took a
+    /// <see cref="DateTime"/>'s first store type, <c>timestamp without time zone</c>, for it (#1105).
+    /// </remarks>
     internal static Extremes? For(Type clrType, string? storeType = null)
-        => Registered.FirstOrDefault(e => e.ClrType == clrType && (storeType is null || e.StoreType == storeType));
+    {
+        var name = WithoutPrecision(storeType);
+        return Registered.FirstOrDefault(e => e.ClrType == clrType && (name is null || e.StoreType == name));
+    }
+
+    /// <summary><paramref name="storeType"/> without a precision in parentheses, <c>timestamp(3) with time zone</c> as <c>timestamp with time zone</c>.</summary>
+    internal static string? WithoutPrecision(string? storeType)
+        => storeType is not null && storeType.IndexOf('(', StringComparison.Ordinal) is var open and >= 0 && storeType.IndexOf(')', open) is var close and > 0
+               ? string.Concat(storeType.AsSpan(0, open).TrimEnd(), storeType.AsSpan(close + 1))
+               : storeType;
 }

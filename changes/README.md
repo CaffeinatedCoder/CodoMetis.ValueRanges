@@ -32,6 +32,21 @@ packages: core, efcore
   - Ranges: the line for the NodaTime package.
   ```
 
+- A `Changed answers` line links its issue and its entry in this line's migration guide,
+  `https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#…` (#878).
+  `release/10.x` links `blob/release/10.x/…` instead, because `main`'s guide describes 11.0.0: a
+  fragment cherry-picked from `main` changes `blob/main/` to `blob/release/10.x/` in that link on
+  the port, and nothing else, and that line's release step pins it to the tag, `blob/v10.8.0/`.
+  `main` pins nothing; the carry brings a 10.x section over as it shipped.
+
+  ```markdown
+  ---
+  section: Changed answers
+  packages: efcore
+  ---
+  - EF Core: what it answers now, where it returned … before ([#123](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/123), [Migration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#changed-answers-in-1080)).
+  ```
+
 - `order: n` sorts the fragment as if it were issue `n`. Without it, the lines of a subsection go by
   area (`Ranges`, `Value sets`, `Literals`, `JSON`, `ASP.NET Core`, `EF Core`, `NodaTime`, `Docs`,
   `Packaging`), then by issue number.

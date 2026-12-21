@@ -14,6 +14,7 @@
         <Project Path="test/CodoMetis.ValueRanges.EFCore.PostgreSQL.SchemaKit.Tests/CodoMetis.ValueRanges.EFCore.PostgreSQL.SchemaKit.Tests.csproj" />
         <Project Path="test/CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests/CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests.csproj" />
         <Project Path="test/CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTests/CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTests.csproj" />
+        <Project Path="test/CodoMetis.ValueRanges.EFCore.PostgreSQL.LegacyTimestamp.IntegrationTests/CodoMetis.ValueRanges.EFCore.PostgreSQL.LegacyTimestamp.IntegrationTests.csproj" />
         <Project Path="test/CodoMetis.ValueRanges.AspNetCore.Tests/CodoMetis.ValueRanges.AspNetCore.Tests.csproj" />
         <Project Path="test/CodoMetis.ValueRanges.Conventions.Tests/CodoMetis.ValueRanges.Conventions.Tests.csproj" />
     </Folder>

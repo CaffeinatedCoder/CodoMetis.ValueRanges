@@ -804,10 +804,22 @@
     "against": "the order of the strings' UTF-8 bytes, which is PostgreSQL's convert_to(x, 'UTF8') order, for every ordered pair of probes from ASCII, the BMP below U+D800, U+E000 to U+FFFF and the supplementary planes, alone, after a common prefix and before a common suffix"
   },
   {
+    "class": "OptionalBoundsContractTests",
+    "project": "CodoMetis.ValueRanges.Conventions.Tests",
+    "kind": "claim",
+    "against": "the four-arm switch over Infinite, CreateUnboundedEnd, CreateUnboundedStart and CreateFinite, for every pair of optional bounds and every pair of flags on every discovered range type, and CreateFinite's defaults"
+  },
+  {
     "class": "StoredRebuildBridgeTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests",
     "kind": "claim",
     "against": "the element's own IStoredValueRebuild in the read, the write's round-trip check and a bound element of a wrapper set column, and Parse for every input"
+  },
+  {
+    "class": "StoredRebuildTextOutputTests",
+    "project": "CodoMetis.ValueRanges.Tests",
+    "kind": "claim",
+    "against": "the element's own IStoredValueRebuild in the read-back of every text output of the twelve wrapper sets, and Parse for every input"
   },
   {
     "class": "StrictFiniteContractTests",
@@ -969,7 +981,25 @@
     "class": "TimestamptzOperandParityTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
     "kind": "differential",
-    "against": "memory over the loaded row, for a DateTime stored as timestamptz against a DateTimeSet, its wrapper arity, a DateTimeRange and its range set (#1026): operands, bounds, elements, pieces, lists, ?? and conditions, in filters and in ExecuteUpdate, under the session time zones UTC, America/New_York and Asia/Kolkata, over clock times inside a daylight-saving gap and fold and the last value",
+    "against": "memory over the loaded row, for a DateTime stored as timestamptz against a DateTimeSet, its wrapper arity, a DateTimeRange and its range set (#1026): operands, bounds, elements, pieces, lists, ??, conditions, GREATEST and LEAST and set operations, in filters, projections saved back and ExecuteUpdate, with a timestamptz(3) column and steps of both kinds, under the session time zones UTC, America/New_York and Asia/Kolkata, over clock times inside a daylight-saving gap and fold and the last value",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
+    "class": "TimestamptzStepInfinityDisabledTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTests",
+    "kind": "differential",
+    "against": "memory over the loaded row with Npgsql.DisableDateTimeInfinityConversions set (#1092): parts and steps of a DateTimeRange bound and of a node of a bound and a timestamptz column, compared with the column and projected, in Europe/Berlin and America/New_York sessions, at clock times near midnight and across daylight-saving changes",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
+    "class": "LegacyTimestampParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.LegacyTimestamp.IntegrationTests",
+    "kind": "differential",
+    "against": "memory over the loaded row with Npgsql.EnableLegacyTimestampBehavior set and the process and session both in Europe/Berlin (#1086): a timestamptz column, read as local time, against a DateTimeSet and a DateTimeRange, in filters, steps across daylight-saving changes, ExecuteUpdate and ExecuteDelete",
     "needs": [
       "docker"
     ]
@@ -982,5 +1012,38 @@
     "needs": [
       "docker"
     ]
+  },
+  {
+    "class": "TemporalMemberParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "a plain column holding the same value, on ordinary rows: every public member of the date and time types, found by reflection (properties, methods, operators, the static and extension methods that take one, Npgsql's EF.Functions), and one member read from what another gives, read from a range's bounds, with arguments written inline, captured and read from a column, in a final Select, as a nullable, in a ?: and in a filter by equality, and a plain column after a Concat beside a bound; where the column answers, the bound answers the same (#1081, the corrections of PR #1070)",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
+    "class": "DatePartReleaseParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "memory, on every cell where the published 10.7.0 answered as memory does (test/oracles/release-10.7.0-date-parts.tsv): six range types over nine rows from ordinary values to the first and last ones, eight carriers of a bound, and a final Select, one followed by an ordering, a nullable one, Where against a parameter and an EF.Constant, OrderBy, GroupBy, a join, two parts in one query, ExecuteUpdate into a column and into a JSON document, ExecuteDelete, derived tables and the key of a GroupBy on the bound, in a process in America/New_York with a UTC, a Europe/Berlin and a New York session and in a UTC process with a UTC session (#1081, #1082, the reviews of PRs #1070 and #1102)",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
+    "class": "DatePartInMemoryShapeTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "memory, for the shapes a part kept in memory is followed through or left alone: a set operation over a plain column with an operator, a query that reads no bound (Npgsql's SQL), the key of a GroupBy on a bound, DateTimeOffset.LocalDateTime of a bound in an ordering, and a nullable final Select of TimeOfDay, in a process in America/New_York with a UTC session (the review of PR #1102)",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
+    "class": "TemporalOriginTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests",
+    "kind": "claim",
+    "against": "the SQL of a part of a date or time, without a database: whose value is a bound's and whose a plain column's, through a query filter, a Concat, a replaced processor and a query compiled in between, and the size of steps within steps (#1011, #1082)"
   }
 ]

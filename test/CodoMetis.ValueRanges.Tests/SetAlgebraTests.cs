@@ -178,6 +178,17 @@ public class SetAlgebraTests
     }
 
     [TestMethod]
+    public void Union_WithASubset_PreservesInstance()
+    {
+        // "An operation that changes nothing returns the same instance" (docs/value-sets.md): the
+        // other set is not empty here, and adds nothing.
+        var set = Int32Set.From(1, 2, 3);
+
+        Assert.AreSame(set, set.Union(Int32Set.From(2)));
+        Assert.AreSame(set, set.Union(Int32Set.From(1, 2, 3)));
+    }
+
+    [TestMethod]
     public void Union_KeepsLeftRepresentative_AmongComparerEqualElements()
     {
         // decimal compares equal across scales, so {1.0} and {1.00} are the same element with

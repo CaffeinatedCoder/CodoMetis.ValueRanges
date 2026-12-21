@@ -78,17 +78,22 @@ public sealed class TemporalOriginTests
         StringAssert.Contains(sql, "date_part('month', u.\"Day\")::int <> 3 OR date_part('month', u.\"Day\")::int IS NULL");
     }
 
-    /// <summary>A step computed from the value itself reads it several times, and each step within a step all of that again.</summary>
+    /// <summary>
+    /// A step computed from the value itself reads it several times, and each step within a step all of that again. Past a
+    /// size the part is the SQL 10.7.0 wrote, and so is every later one: 10.7.0 answers such a query, so it is not refused (#1082).
+    /// </summary>
     [TestMethod]
-    public void StepsWithinSteps_AreRefusedBeforeTheirSqlGrowsTooLarge()
+    public void StepsWithinSteps_AreWrittenAsNpgsqlWritesThem_BeforeTheirSqlGrowsTooLarge()
     {
         using var context = new StayContext();
         var days = context.Stays.Select(s => s.Stay.LowerBound()!.Value);
-        days = days.Select(d => d.AddDays(1 - d.Day)).Select(d => d.AddDays(1 - d.Day));
-        StringAssert.Contains(days.ToQueryString(), "isfinite(");
-
-        days = days.Select(d => d.AddDays(1 - d.Day)).Select(d => d.AddDays(1 - d.Day));
-        StringAssert.Contains(Assert.ThrowsExactly<InvalidOperationException>(() => days.ToQueryString()).Message, "compute the rest in memory");
+        for (var i = 1; i <= 6; i++)
+        {
+            days = days.Select(d => d.AddDays(1 - d.Day));
+            var sql = days.ToQueryString();
+            Assert.AreEqual(i <= 4, sql.Contains("isfinite(", StringComparison.Ordinal), $"{i} steps");
+            Assert.IsLessThan(250_000, sql.Length, $"{i} steps");
+        }
 
         // A plain column is Npgsql's, however deep, where its own table is seen. After a set operation it is counted as a
         // bound would be, because only the finished statement tells the two apart.

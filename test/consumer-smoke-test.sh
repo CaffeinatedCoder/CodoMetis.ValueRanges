@@ -354,6 +354,11 @@ Case("aot-wrapper", () =>
 });
 // A validated-wrapper set this program only ever deserializes.
 Case("aot-wrapper-read", () => JsonSerializer.Deserialize("[2,1]", ctx.Int32SetCode) is { } codes ? codes.ToString() : "null");
+// An element its Parse refuses today, held through IStoredValueRebuild, is still written (#1115): the set reaches
+// the static FromStored through an instance bridge, which only a compiled program shows to work.
+Case("aot-stored-rebuild", () => Int32Set<StoredCode>.From([StoredCode.FromStored(-7), StoredCode.Parse("5", null)]).ToString()
+                               + " " + StringSet<StoredKey>.From([StoredKey.FromStored("old:key")]).ToString()
+                               + " " + (Int32Set<StoredCode>.TryParse("{-7}", null, out _) ? "READ" : "refused as input"));
 // The documented minimal context for a primitive set: the set and its element type, even string.
 Case("aot-stringset", () =>
 {
@@ -585,6 +590,30 @@ public readonly record struct Portion(float Value) : IFormattable, IParsable<Por
     public string ToString(string? format, IFormatProvider? formatProvider) => Value.ToString(format, System.Globalization.CultureInfo.InvariantCulture);
 }
 
+public readonly record struct StoredCode(int Value) : IFormattable, IParsable<StoredCode>, IComparable<StoredCode>, CodoMetis.ValueRanges.Core.IStoredValueRebuild<StoredCode, int>
+{
+    public static StoredCode FromStored(int stored) => new(stored);
+    public static StoredCode Parse(string s, IFormatProvider? provider)
+        => int.Parse(s, System.Globalization.CultureInfo.InvariantCulture) is var v && v < 0 ? throw new FormatException("Negative codes are refused today.") : new(v);
+    public static bool TryParse(string? s, IFormatProvider? provider, out StoredCode result)
+    {
+        var ok = int.TryParse(s, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var v) && v >= 0;
+        result = new(v);
+        return ok;
+    }
+    public int CompareTo(StoredCode other) => Value.CompareTo(other.Value);
+    public string ToString(string? format, IFormatProvider? formatProvider) => Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+}
+
+public readonly record struct StoredKey(string Value) : IFormattable, IParsable<StoredKey>, CodoMetis.ValueRanges.Core.IStoredValueRebuild<StoredKey, string>
+{
+    public static StoredKey FromStored(string stored) => new(stored);
+    public static StoredKey Parse(string s, IFormatProvider? provider)
+        => s.StartsWith("old:", StringComparison.Ordinal) ? throw new FormatException("Old keys are refused today.") : new(s);
+    public static bool TryParse(string? s, IFormatProvider? provider, out StoredKey result) { result = new(s ?? ""); return s is not null && !s.StartsWith("old:", StringComparison.Ordinal); }
+    public string ToString(string? format, IFormatProvider? formatProvider) => Value;
+}
+
 public readonly record struct Code(int Value) : IFormattable, IParsable<Code>, IComparable<Code>
 {
     public static Code Parse(string s, IFormatProvider? provider) => new(int.Parse(s, System.Globalization.CultureInfo.InvariantCulture));
@@ -632,6 +661,7 @@ assert_contains 'aot-rangeset="{[2026-01-01,2026-06-30]}"'     "$work/aot.native
 assert_contains 'aot-rangeset-read={[1,5],[7,10]}'             "$work/aot.native.out" "AOT: a range set the program never constructs deserializes"
 assert_contains 'aot-noda-rangeset-read={[2026-01-01,2026-01-31]}' "$work/aot.native.out" "AOT: a NodaTime range set the program never constructs deserializes"
 assert_contains 'aot-wrapper=["users.read"] roundtrip'         "$work/aot.native.out" "AOT: a validated-wrapper set round-trips"
+assert_contains 'aot-stored-rebuild={-7,5} {old:key} refused as input' "$work/aot.native.out" "AOT: a set writes an element its Parse refuses, through IStoredValueRebuild"
 assert_contains 'aot-wrapper-read={1,2}'                       "$work/aot.native.out" "AOT: a validated-wrapper set the program never constructs deserializes"
 assert_contains 'aot-stringset=["alpha","beta"] roundtrip'     "$work/aot.native.out" "AOT: a primitive set round-trips through the documented minimal context"
 assert_contains 'aot-float64set=[2.9802322387695312e-08,9.999999999999999e+22] roundtrip' "$work/aot.native.out" "AOT: a Float64Set writes PostgreSQL's text and round-trips 2^-25"

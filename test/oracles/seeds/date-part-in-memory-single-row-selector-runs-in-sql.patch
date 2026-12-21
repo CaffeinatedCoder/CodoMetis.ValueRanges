@@ -1,0 +1,18 @@
+Seed: the selector of a single row or a set the final Select projects is taken for a subquery, so its parts run in SQL
+Oracles: DatePartInMemoryShapeTests
+Fails: Select(e => db.Rows.Where(...).Select(x => x.Call.UpperBound()!.Value.ToString()).FirstOrDefault()) gives PostgreSQL's text, infinity at the last value, and TimeOfDay of Clamp(DateTime.MaxValue) through First() six fraction digits
+History: fourth review of PR #1102
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+index a69aa989..62351470 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+@@ -216,7 +216,7 @@ internal static class DatePartInMemory
+                    {
+                        nameof(Enumerable.ToList) or nameof(Enumerable.ToArray) or nameof(Enumerable.ToHashSet) or nameof(Enumerable.AsEnumerable) or nameof(Queryable.AsQueryable)
+                            or nameof(Queryable.First) or nameof(Queryable.FirstOrDefault) or nameof(Queryable.Single) or nameof(Queryable.SingleOrDefault)
+-                           or nameof(Queryable.Last) or nameof(Queryable.LastOrDefault) => kept.Arguments.Count == 1,
++                           or nameof(Queryable.Last) or nameof(Queryable.LastOrDefault) => kept.Arguments.Count == 1 && name is nameof(Enumerable.ToList) or nameof(Enumerable.ToArray),
+                        nameof(Queryable.Take) or nameof(Queryable.Skip) or nameof(Queryable.ElementAt) or nameof(Queryable.ElementAtOrDefault) => kept.Arguments.Count == 2,
+                        _ => false
+                    })

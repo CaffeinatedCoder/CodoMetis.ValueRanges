@@ -1436,6 +1436,20 @@
     ]
   },
   {
+    "id": "R58-create-between-reads-a-missing-bound-as-open",
+    "source": "docs/ranges.md#create-a-range",
+    "quote": "**Have two optional bounds?** Use `CreateBetween()`. A bound that is `null` is open, and with both bounds it is `CreateFinite()` with the same defaults. So a period entered as a first and a last day contains its last day, where `CreateUnboundedStart()` on its own excludes its end.",
+    "claim": "For every range type, CreateBetween (the type's own and IRangeFactory's) equals the four-arm switch over Infinite, CreateUnboundedEnd, CreateUnboundedStart and CreateFinite for every pair of optional bounds under every bound flag, gives Empty for a start after the end, and its flags default as the type's CreateFinite does.",
+    "oracle": "claim",
+    "surfaces": [
+      "*Range.CreateBetween",
+      "IRangeFactory.CreateBetween"
+    ],
+    "heldBy": [
+      "OptionalBoundsContractTests"
+    ]
+  },
+  {
     "id": "R99-create-finite-strict-refuses-inverted",
     "source": "docs/ranges.md#create-a-range",
     "quote": "**Want swapped bounds to fail instead?** Use `CreateFiniteStrict()`. It answers as `CreateFinite()` does, except that a start after the end throws `ArgumentException`, naming both bounds. Equal bounds that are not both inclusive still give `Empty`, as `(1,2)` over integers does.",

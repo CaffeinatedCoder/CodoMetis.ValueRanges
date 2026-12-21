@@ -12,6 +12,27 @@ public class NodaTimeParseFormatTests
     // -----------------------------------------------------------------------
 
     [TestMethod]
+    public void InstantSet_And_LocalTimeSet_FormatValue_WithAFormat_UseTheProvider()
+    {
+        // A provider applies with an explicit format, and only then. A month name and the short
+        // time are where a culture shows: "Juni" in de-DE, "9:30 AM" in en-US.
+        var german  = System.Globalization.CultureInfo.GetCultureInfo("de-DE");
+        var english = System.Globalization.CultureInfo.GetCultureInfo("en-US");
+        var invariant = System.Globalization.CultureInfo.InvariantCulture;
+
+        var instant = Instant.FromUtc(2024, 6, 15, 10, 30);
+        Assert.AreEqual("15 Juni 2024", InstantSet.FormatValue(instant, "dd MMMM uuuu", german));
+        Assert.AreEqual("15 June 2024", InstantSet.FormatValue(instant, "dd MMMM uuuu", null));
+        Assert.AreEqual("2024-06-15T10:30:00Z", InstantSet.FormatValue(instant, null, german));
+
+        var time = new LocalTime(9, 30);
+        Assert.AreNotEqual(time.ToString("t", invariant), time.ToString("t", english));
+        Assert.AreEqual(time.ToString("t", english), LocalTimeSet.FormatValue(time, "t", english));
+        Assert.AreEqual(time.ToString("t", invariant), LocalTimeSet.FormatValue(time, "t", null));
+        Assert.AreEqual("09:30:00", LocalTimeSet.FormatValue(time, null, english));
+    }
+
+    [TestMethod]
     public void LocalDateRange_ToString_ProducesIsoLiteral()
     {
         var range = LocalDateRange.CreateFinite(new LocalDate(2025, 1, 1), new LocalDate(2025, 3, 31));
@@ -139,6 +160,23 @@ public class NodaTimeParseFormatTests
     [TestMethod]
     public void Parse_Infinity_IsRefusedForATimeOfDay()
         => Assert.ThrowsExactly<LiteralFormatException>(() => LocalTimeSet.Parse("{infinity}", null));
+
+    /// <summary>
+    /// A time of day is tried as <c>HH:mm:ss</c> and then as <c>HH:mm</c>. A text that is neither is
+    /// refused with what the full ISO pattern says about it, not with the shorter pattern's reason.
+    /// </summary>
+    [TestMethod]
+    [DataRow("12:30:6x")]
+    [DataRow("25:00:00")]
+    [DataRow("noon")]
+    public void LocalTime_ARefusedText_CarriesTheIsoPatternsReason(string text)
+    {
+        var expected = global::NodaTime.Text.LocalTimePattern.ExtendedIso.Parse(text).Exception.Message;
+
+        var error = Assert.Throws<FormatException>(() => LocalTimeSet.ParseValue(text, null));
+
+        Assert.AreEqual(expected, error.Message);
+    }
 
     [TestMethod]
     public void Parse_Instant_NonUtcOffset_ConvertsToInstant()

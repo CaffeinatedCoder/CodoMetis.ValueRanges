@@ -133,13 +133,18 @@ jobs:
   # runs on the floor only. #302 is why: on the 10.x line every floor run was green while an empty
   # captured list failed on the server on every EF Core patch from 10.0.2 on.
   integration-legs:
-    name: Integration (PostgreSQL ${{ matrix.postgres }}, EF Core ${{ matrix.ef-core || 'floor' }})
+    name: Integration (PostgreSQL ${{ matrix.postgres }}, EF Core ${{ matrix.ef-core || 'floor' }}, ${{ matrix.shard }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         postgres: [ 16, 18 ]
         ef: [ floor, newest-patch ]
+        # Each leg runs as four jobs side by side (#1118): as one job it took 15 to 17 minutes, 14 of
+        # them tests, and every pull request waited for it. `grids-1` and `grids-2` run the slowest
+        # classes of the main integration project, `rest` every other class of it, and `other` every
+        # other project. The step below says which class is where.
+        shard: [ grids-1, grids-2, rest, other ]
         include:
           # The newest published EF Core 11 and Npgsql EF 11 patches; a new patch is a bump here and
           # nowhere else. Look them up with
@@ -202,27 +207,63 @@ jobs:
       #
       # Every project runs even after one fails, so a leg reports all of its failures: the step's
       # shell stops at the first failing command, and the glob puts the translation projects last.
+      #
+      # The shards (#1118). `rest` is everything `grids-1` and `grids-2` do not name, built from the
+      # same two lists, so a new class runs there without an edit here, and a class that is renamed
+      # leaves its list and runs there too: no test can fall between the shards. Rebalance the lists
+      # from a run's .trx files when a shard takes much longer than the others; the summed test
+      # counts of a leg's four jobs stay what one job ran.
       - name: Integration tests
         env:
           CI: true
           VALUERANGES_POSTGRES_IMAGE: postgres:${{ matrix.postgres }}-alpine
+          SHARD: ${{ matrix.shard }}
         run: |
-          projects=(test/*IntegrationTests/)
-          [[ -n "$EF_FLOAT" ]] && projects=(test/*EFCore*/)
+          main=test/CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests/
+          grids_1=(DatePartExtremeParityTests FiniteFloatOperandParityTests UnloadableDateRangeTests)
+          grids_2=(DatePartReleaseParityTests TemporalMemberParityTests LengthArithmeticParityTests SessionTextGridTests SqlGuardGridTests)
+
+          # "FullyQualifiedName~.A.|FullyQualifiedName~.B." for the classes named, or with !~ and & for all but them.
+          filter() {
+            local operator=$1 join=$2 expression=""; shift 2
+            for class in "$@"; do expression+="${expression:+$join}FullyQualifiedName$operator.$class."; done
+            echo "$expression"
+          }
+
+          filter=""
+          case "$SHARD" in
+            grids-1) projects=("$main"); filter=$(filter '~' '|' "${grids_1[@]}") ;;
+            grids-2) projects=("$main"); filter=$(filter '~' '|' "${grids_2[@]}") ;;
+            rest)    projects=("$main"); filter=$(filter '!~' '&' "${grids_1[@]}" "${grids_2[@]}") ;;
+            other)
+              all=(test/*IntegrationTests/)
+              [[ -n "$EF_FLOAT" ]] && all=(test/*EFCore*/)
+              projects=()
+              for project in "${all[@]}"; do [[ "$project" == "$main" ]] || projects+=("$project"); done
+              ;;
+            *) echo "::error::Unknown shard '$SHARD'."; exit 1 ;;
+          esac
+
           failed=0
           for project in "${projects[@]}"; do
-            echo "==> $project"
-            dotnet test "$project" -c Release --no-build $EF_FLOAT \
+            echo "==> $project ${filter:+($filter)}"
+            dotnet test "$project" -c Release --no-build $EF_FLOAT ${filter:+--filter "$filter"} \
               --logger "trx;LogFileName=$(basename "$project").trx" \
               --results-directory TestResults || failed=1
           done
+
+          # A shard that ran nothing would pass: a filter that matches no test exits 0.
+          ran=0
+          for count in $(grep -ho '<Counters total="[0-9]*"' TestResults/*.trx | grep -o '[0-9]*'); do ran=$((ran + count)); done
+          echo "This job ran $ran tests."
+          if [[ "$ran" -eq 0 ]]; then echo "::error::Shard '$SHARD' ran no test."; exit 1; fi
           exit $failed
 
       - name: Upload test results
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: always()
         with:
-          name: test-results-integration-postgres-${{ matrix.postgres }}-ef-${{ matrix.ef }}
+          name: test-results-integration-postgres-${{ matrix.postgres }}-ef-${{ matrix.ef }}-${{ matrix.shard }}
           path: TestResults/*.trx
           if-no-files-found: ignore
 

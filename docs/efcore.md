@@ -97,6 +97,8 @@ Each method becomes one PostgreSQL operator or function call:
 - **`CreateFiniteStrict`** is the range constructor without the guard. A row whose start is after
   its end makes PostgreSQL raise `22000` (range lower bound must be less than or equal to range
   upper bound), as memory throws. Over a NULL element the range is NULL here too.
+- **`CreateBetween`** runs in memory only for now. Build the range before the query, or use it in
+  the final `Select`.
 
 Since v4 the eight predicates above (`Contains` through `IsAdjacentTo`) also work on a range set,
 with either a range or a multirange on the other side. Since 10.0.0 they also work on a range with a
@@ -269,9 +271,13 @@ column:
   session's time zone is. `Clamp` is the exception: it
   [runs in memory](#what-runs-where) for such a column. Two plain columns, one with a time zone and one
   without, are Npgsql's own, which refuses most such comparisons (`NotSupportedException`). In a list or a
-  `Union` the two are converted in UTC when the query also reads a bound or an element. Npgsql also refuses
-  one you compute from a bound, such as `r.Wall.LowerBound()!.Value.AddHours(1) == r.CreatedAt`. A column
-  declared as a domain over `timestamptz` is still compared in the session's time zone.
+  `Union` the two are converted in UTC when the query also reads a bound or an element. A value you compute
+  from a bound is converted too, such as `r.Wall.LowerBound()!.Value.AddHours(1) == r.CreatedAt`. A column
+  declared as a domain over `timestamptz` is still compared in the session's time zone. A value that can be
+  either, such as `r.Open.LowerBound() ?? r.CreatedAt`, comes back as a `timestamptz` with `Kind` `Utc`, so you
+  can save it into such a column. With Npgsql's `Npgsql.EnableLegacyTimestampBehavior` switch on, nothing is
+  converted and no step is made in UTC: Npgsql then reads the column as the process's local time, which
+  PostgreSQL's own conversion matches when the session uses the same time zone.
 - **A step of days or months is made in UTC.** PostgreSQL adds days and months on the session's clock, so
   across a daylight-saving change the day after `2026-03-28 12:00+00` is `11:00+00` in a Berlin session. A
   query that steps from a bound, `Clamp` or an element, with `AddDays`, `AddMonths`, `AddYears` or a
@@ -1344,12 +1350,27 @@ Good to know:
   in memory, gives that value in the database, and a step after it goes on from there:
   `AddDays(n).Day` is 31 for any `n` past the end. The same holds with
   `Npgsql.DisableDateTimeInfinityConversions` set. A time finer than a microsecond, such as the
-  `TimeOfDay` of `DateTime.MaxValue`, is read to the microsecond, as every stored time is. The rewritten
-  part costs time on a scan: over 200,000 date ranges on PostgreSQL 16, `UpperBound()!.Value.Month == 12`
-  took 21 ms where it took 15 ms before, and `UpperBound()!.Value.AddDays(n) > day` 30 ms where it took
-  10 ms. A step computed from the value itself, such as `d.AddDays(1 - d.Day)`, reads it several times, so
-  such steps within steps grow quickly: about four deep the query is refused
-  (`InvalidOperationException`). Select the bound and compute the rest in memory.
+  `TimeOfDay` of `DateTime.MaxValue`, is read to the microsecond in a filter, as every stored time is; a
+  final `Select` computes `TimeOfDay` of a `DateTime` bound in memory, and so `At(time)` of a NodaTime
+  date, whose first one is before any date PostgreSQL holds. The rewritten part costs time on a scan:
+  over 200,000 date ranges on PostgreSQL 16, `UpperBound()!.Value.Month == 12` took 17 ms where a plain
+  column took 10 ms, `UpperBound()!.Value.AddDays(n) > day` 24 ms where it took 7 ms, the last day of the
+  bound's month 34 ms and the last day of its calendar page 54 ms. A step computed from the value
+  itself, such as `d.AddDays(1 - d.Day)`, reads it several times, so steps within steps grow: four deep
+  took 200 ms where a plain column took 63 ms. Deeper than that the part is written as Npgsql writes it,
+  as in 10.x: right, except for a bound at the first or last value.
+- **Some parts of a bound run in memory, as in 10.x.** In SQL, `ToUniversalTime()`, `ToLocalTime()` and
+  `TimeZoneInfo.ConvertTime…` read the session's time zone, `ToString()` gives PostgreSQL's text and
+  `LocalDate - LocalDate` is a `Period` in days. So a final `Select` computes these in memory where they
+  read a step of a bound, `UpperBound()!.Value.Date.ToUniversalTime()`, and `ToString()` of a `DateTime`
+  or `DateTimeOffset` bound too, also where the bound first passes through `Distinct()`, `Concat` or `Take`, or is the key of a `GroupBy`.
+  A filter, an ordering or a grouping by one runs the SQL a plain column runs. So does a projection
+  that is not the last `Select` itself, such as the result selector of `GroupBy` or a `Select` followed
+  by `DefaultIfEmpty()` or `Distinct()`, and a bound in a string concatenation
+  ([the shapes](migration.md#check-text-and-time-zone-changes-of-bounds-in-nested-projections)). Of the bound itself,
+  `ToUniversalTime()`, `LocalDateTime` and the others are Npgsql's SQL.
+  `UpperBound()!.Value.UtcDateTime` of a `DateTimeOffsetRange` compared with a
+  `timestamp` column, or written into one, converts in the session's time zone, as PostgreSQL does.
 - **A question about a range's pieces runs in the database.** Write
   `b.Opening.Split(TimeSpan.FromMinutes(30)).Count(slot => slot.Overlaps(lunch))`, `Split(7).Any(…)` or
   `Split(1m).All(…)` on a range column and PostgreSQL cuts the range with `generate_series`. Each piece

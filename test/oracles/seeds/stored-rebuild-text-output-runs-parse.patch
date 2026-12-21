@@ -1,0 +1,17 @@
+Seed: a wrapper set's text output reads an element's text back through the element's Parse although it implements IStoredValueRebuild, so a set that loads from its column throws when it is written as text or JSON (#1115)
+Oracles: StoredRebuildTextOutputTests
+Fails: the twelve …_WritesAnElementItsParseNowRefuses tests (InvalidOperationException: cannot be read back), and ElementThatFormatsAsAnotherValue_IsRefusedOnOutput_WithTheRebuild, which then names the wrong reason
+
+diff --git a/src/CodoMetis.ValueRanges/Internals/WrapperElement.cs b/src/CodoMetis.ValueRanges/Internals/WrapperElement.cs
+index 72985c8c..3c547a4d 100644
+--- a/src/CodoMetis.ValueRanges/Internals/WrapperElement.cs
++++ b/src/CodoMetis.ValueRanges/Internals/WrapperElement.cs
+@@ -67,7 +67,7 @@ internal static class WrapperElement
+     /// </summary>
+     internal static Func<string, TElement> WriteLeg<TElement, TPrimitive>(Func<string, TElement> parse, Func<string, TPrimitive> primitive)
+         where TElement : struct
+-        => default(TElement) is IStoredValueRebuilder<TElement, TPrimitive> stored ? text => stored.InvokeFromStored(primitive(text)) : parse;
++        => default(TElement) is IStoredValueRebuilder<TElement, TPrimitive> ? parse : parse;
+ 
+     /// <summary>The element just parsed, if its own text form reads back as it.</summary>
+     internal static TElement Parsed<TElement>(TElement value, string? format, Func<string, TElement> parse)

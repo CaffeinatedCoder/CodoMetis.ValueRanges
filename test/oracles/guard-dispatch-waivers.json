@@ -464,10 +464,45 @@
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs",
+    "member": "TimestampAtUtc.Kinds.Of",
+    "arm": "_ when Arms(value) is { } arms => declared || arms.Any(arm => Of(arm) == true)",
+    "verdict": "complete",
+    "reason": "A node that chooses between values holds a timestamptz when it is declared one or one of its arms holds one: PostgreSQL resolves a pair of both kinds to timestamptz, and the rewrite converts the timestamp arms to it (#1084)."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs",
+    "member": "TimestampAtUtc.Kinds.Of",
+    "arm": "_ => declared",
+    "verdict": "complete",
+    "reason": "Every other timestamp node holds what it is declared as: a column of a table, a parameter, a constant, a bound, an element and an AT TIME ZONE are mapped by what they are, and the nodes that pass a value through (an aggregate, a subquery, a derived column) are named above."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs",
+    "member": "TimestampAtUtc.Kinds.Arms",
+    "arm": "_ => null",
+    "verdict": "complete",
+    "reason": "Only COALESCE, GREATEST, LEAST and CASE choose between values in one expression; a set operation's columns are followed through the derived table instead."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs",
     "member": "TimestampAtUtc.Rewriter.Array",
-    "arm": "value is PgNewArrayExpression array && ElementOf(target.TypeMapping) is { } wanted && Kind(wanted) is { } zone && Kind(ElementOf(array.TypeMapping)) is { } held && held != zone && FromLibrary(array) ? … : value",
+    "arm": "value is PgNewArrayExpression array && ElementOf(target.TypeMapping) is { } wanted && Kind(wanted) is { } zone && (FromLibrary(array) || FromLibrary(target)) && (Kind(ElementOf(array.TypeMapping)) != zone || array.Expressions.Any(element => kinds.Of(element) is { } held && held != zone)) ? … : value",
     "verdict": "complete",
     "reason": "Only an array written out, ARRAY[…], can hold a bound: an array column holds what its table stores, and Npgsql refuses an array of both kinds."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs",
+    "member": "TimestampAtUtc.Rewriter.RangeElement",
+    "arm": "_ => null",
+    "verdict": "complete",
+    "reason": "Only the four timestamp range and multirange types have an element of a timestamp kind; any other operand of @>, <@ or && is an array, which Array reads, or a range of another element type, which holds no timestamp (#1105)."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs",
+    "member": "TimestampAtUtc.Rewriter.As",
+    "arm": "value is SqlConstantExpression { TypeMapping: { } own } constant && Kind(own) is not null ? … : value",
+    "verdict": "complete",
+    "reason": "Only a constant is written as a literal that may carry no type; a column, a parameter and a computed value have theirs, and a constant of no timestamp kind is never converted here (#1105)."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs",
@@ -531,6 +566,41 @@
     "arm": "_ => false",
     "verdict": "fails-closed",
     "reason": "An expression it does not know is taken for one that may be NULL where its value is not, so EF Core writes a test for NULL that may be needless and drops none."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs",
+    "member": "StoredInfinityPart.AsPlain.VisitExtension",
+    "arm": "if (node is ScalarSubqueryExpression or TableExpressionBase) return node;",
+    "verdict": "descends",
+    "reason": "A query that is still being translated keeps its parts: each is written in its own statement when that is finished, so nothing is left out, only not rewritten here (#1082)."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs",
+    "member": "StoredInfinityPart.Inliner.VisitExtension",
+    "arm": "if (node is ScalarSubqueryExpression or TableExpressionBase || !IsFinished(node)) return node;",
+    "verdict": "descends",
+    "reason": "A part inside a subquery, or a node Npgsql has not finished (InZone), is left as it is in the arm: it is written in full where it stands, as without the inlining, which only shortens the SQL (#1082)."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs",
+    "member": "StoredInfinityPart.Kind",
+    "arm": "extreme is DateTime time && value is DateTime from ? … : extreme",
+    "verdict": "complete",
+    "reason": "Only a DateTime has a kind; any other extreme is the value of its type already (#1081)."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs",
+    "member": "StoredInfinityPart.Add",
+    "arm": "default: if (!found.Contains(argument)) found.Add(argument); return;",
+    "verdict": "fails-closed",
+    "reason": "An argument it does not know is taken for one that may be NULL, so the part is tested for NULL with it: one test more, and no answer less."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs",
+    "member": "StoredInfinityPart.InItsStoresKind",
+    "arm": "answer is DateTime time && StoredInfinity.WithoutPrecision(mapping?.StoreType) is { } storeType ? … : answer",
+    "verdict": "complete",
+    "reason": "Only a DateTime has a kind a store type constrains; any other answer, or one whose part has no mapping yet, is written as it is (#1081)."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/RowSources.cs",

@@ -39,6 +39,19 @@
     ]
   },
   {
+    "id": "M26-stored-string-set-in-a-json-collection-rewritten",
+    "source": "docs/migration.md#rewrite-stored-string-sets-that-are-in-the-old-order",
+    "quote": "This statement rewrites the `Tags` property of every element of the array in the `jsonb` column `doc`,",
+    "claim": "A string set inside an element of a complex collection stored as a JSON array is not reached by the document statement (UPDATE 0, the element stays in the old order); the guide's collection statement, read from the page, rewrites exactly the documents with an element in the old order, keeps the element order, leaves empty collections and other documents byte for byte as they were, and a second run touches nothing.",
+    "oracle": "differential",
+    "surfaces": [
+      "StringSet.From"
+    ],
+    "heldBy": [
+      "StoredStringSetOrderTests"
+    ]
+  },
+  {
     "id": "M26-stored-string-set-rewritten-in-a-document",
     "source": "docs/migration.md#rewrite-stored-string-sets-that-are-in-the-old-order",
     "quote": "Loading sorts it, and in the database `==` is `false` in the same way until the document is rewritten.",
@@ -243,6 +256,19 @@
     ]
   },
   {
+    "id": "M32-json-range-repair-needs-the-iso-datestyle",
+    "source": "docs/migration.md#end-date-ranges-a-statement-computes-before-the-last-day",
+    "quote": "**For a JSON column, run `SET DateStyle = 'ISO';` first.**",
+    "claim": "The guide's JSON repair statement writes its text in the session's DateStyle: on a connection in German, DMY it writes [01.01.2026,infinity], which doesn't load, and after SET DateStyle = 'ISO'; it writes [2026-01-01,infinity] (#1009).",
+    "oracle": "claim",
+    "surfaces": [
+      "DateRange.CreateFinite"
+    ],
+    "heldBy": [
+      "LastDateComputedInSqlTests"
+    ]
+  },
+  {
     "id": "M32-stored-before-the-first-day-rewritten-by-the-guide",
     "source": "docs/migration.md#start-date-ranges-a-statement-computes-on-0001-01-01-or-later",
     "quote": "This statement cuts its range at 0001-01-01, and leaves a range that loads alone:",
@@ -279,6 +305,19 @@
     ],
     "heldBy": [
       "MigrationRepairStatementTests"
+    ]
+  },
+  {
+    "id": "M34-part-of-a-bound-in-a-nested-projection-runs-as-sql",
+    "source": "docs/migration.md#check-text-and-time-zone-changes-of-bounds-in-nested-projections",
+    "quote": "In the shapes below they run in the\ndatabase, with PostgreSQL's rules:",
+    "claim": "ToString() of a DateTimeRange bound in the result selector of a GroupBy gives PostgreSQL's text, and Date.ToUniversalTime() of one in a Select followed by DefaultIfEmpty() is converted in the session's time zone, where a last Select computes both in memory (#1104).",
+    "oracle": "claim",
+    "surfaces": [
+      "RangeExtensions.UpperBound"
+    ],
+    "heldBy": [
+      "DatePartInMemoryShapeTests"
     ]
   }
 ]

@@ -39,6 +39,16 @@ public sealed class NodaStoredRebuildTests
             (LocalDate[])Mapping().Converter!.ConvertToProvider(YearMonthSet<LegacyMonth>.From([Old]))!);
 
     [TestMethod]
+    public void Output_WritesAMonthItsParseNowRefuses()
+    {
+        // The NodaTime arities never read an element back through Parse on the way out, so they hold #1115 as they are.
+        var set = YearMonthSet<LegacyMonth>.From([Old]);
+
+        Assert.AreEqual("{1999-12}", set.ToString());
+        Assert.AreEqual("[\"1999-12\"]", System.Text.Json.JsonSerializer.Serialize(set));
+    }
+
+    [TestMethod]
     public void Input_TheLiteralAndAJsonDocument_StillRefuseTheMonth()
     {
         Assert.ThrowsExactly<LiteralFormatException>(() => YearMonthSet<LegacyMonth>.Parse("{1999-12}", CultureInfo.InvariantCulture));

@@ -19,11 +19,12 @@ multirange and array columns, so one expression means the same thing in a unit t
 dotnet add package CodoMetis.ValueRanges
 ```
 
-Version 11 needs .NET 11, and version 10 needs .NET 10. Until 11.0.0 is released, `dotnet add package`
-installs 10.x, and the 11 previews need `--prerelease`. To run your LINQ queries as SQL, add the EF Core package,
+Version 11 needs .NET 11, and version 10 needs .NET 10. `dotnet add package` installs 11.x; on .NET 10,
+choose a 10.x version with `--version`. To run your LINQ queries as SQL, add the EF Core package,
 [`CodoMetis.ValueRanges.EFCore.PostgreSQL`](docs/efcore.md). It needs PostgreSQL 16 or later. For NodaTime types, add the
 [NodaTime packages](#nodatime). To reject overlapping rows with an exclusion constraint on the 11 line, add
-[`CodoMetis.ValueRanges.EFCore.PostgreSQL.SchemaKit`](docs/efcore.md#reject-overlapping-rows-with-an-exclusion-constraint).
+[`CodoMetis.ValueRanges.EFCore.PostgreSQL.SchemaKit`](docs/efcore.md#reject-overlapping-rows-with-an-exclusion-constraint),
+which is still a preview and needs `--prerelease`.
 
 Good to know:
 
@@ -203,7 +204,7 @@ Good to know:
 
 You can also read these pages, with an API reference for all four packages, on the
 [documentation site](https://caffeinatedcoder.github.io/CodoMetis.ValueRanges/). It opens on the
-stable 10.x line, and the 11.x previews have pages of their own.
+11.x line, and the 10.x line (LTS) has pages of its own.
 
 Two articles from June 2026 tell the story behind the library, on
 [dev.to](https://dev.to/caffeinatedcoder/the-interval-is-the-thing-modelling-range-types-as-first-class-domain-objects-in-net-3jha)

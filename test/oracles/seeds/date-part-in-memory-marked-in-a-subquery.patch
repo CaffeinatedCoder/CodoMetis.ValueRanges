@@ -1,0 +1,18 @@
+Seed: a part is marked inside a lambda nested in the final Select, a subquery or an aggregate, where EF Core cannot call it in memory
+Oracles: DatePartInMemoryShapeTests
+Fails: Select(e => db.Rows.Count(x => x.NStay.UpperBound()!.Value.At(nine) == v)) and g.Count(...), g.Max(...) over a group throw InvalidOperationException "could not be translated", where 10.7.0 answered
+History: third review of PR #1102
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+index a69aa989..467d117a 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+@@ -184,7 +184,7 @@ internal static class DatePartInMemory
+         /// </summary>
+         protected override Expression VisitLambda<T>(Expression<T> node)
+         {
+-            if (_inFinal == 0 || _projected.Contains(node)) return base.VisitLambda(node);
++            if (_inFinal >= 0 || _projected.Contains(node)) return base.VisitLambda(node);
+             var inFinal = _inFinal;
+             _inFinal = 0;
+             try { return base.VisitLambda(node); }

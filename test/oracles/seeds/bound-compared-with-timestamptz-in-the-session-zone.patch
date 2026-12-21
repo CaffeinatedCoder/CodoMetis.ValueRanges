@@ -3,15 +3,15 @@ Oracles: TimestamptzOperandParityTests
 Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/New_York] lower ==: memory [1,2,3], the query [4]
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index 75d87240..6c479d55 100644
+index 6f824186..1787cdd3 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-@@ -46,7 +46,7 @@ internal static class TimestampAtUtc
-         statement = TemporalOrigin.Resolve(statement, sql, typeMappingSource);
-         // A step from a bound is made in UTC before anything below compares it.
-         statement = StepInUtc.Rewrite(statement, sql, typeMappingSource);
+@@ -54,7 +54,7 @@ internal static class TimestampAtUtc
+         // as the process's clock, so only a DateTimeOffset's step is (#1092).
+         statement = StepInUtc.Rewrite(statement, sql, typeMappingSource, dateTimes: !Legacy);
+         if (Legacy) return statement;
 -        return FromLibrary(statement) ? new Rewriter(Kinds.In(statement), sql, typeMappingSource).Visit(statement) : statement;
 +        return statement;
      }
  
-     internal static SqlExpression AtUtc(SqlExpression value, RelationalTypeMapping mapping, ISqlExpressionFactory sql)
+     /// <summary>Whether Npgsql's legacy timestamp behaviour is on: read once, as Npgsql itself reads it.</summary>

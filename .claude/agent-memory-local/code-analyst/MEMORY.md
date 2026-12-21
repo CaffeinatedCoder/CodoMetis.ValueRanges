@@ -21,4 +21,5 @@
 - [11.0.0 framework heuristics 2026-12-09](audit-2026-12-09-11-0-0-framework-heuristics.md) — #41 span paths clean in 4 cultures; ILogger logs range sets as joined elements
 - [Preview.4 differential 2026-12-09](audit-2026-12-09-preview-4-differential.md) — Length/bridge Select+Where const/param grid agreed (no findings); NRE/ArgumentNull harness traps
 - [Preview.4 long-method 2026-12-09](audit-2026-12-09-preview-4-long-method.md) — Series/Split/rewriter/ValueBridge read end to end, nothing confirmed; sentinel fold traced sound
+- [#1120 CreateBetween review 2026-12-21](audit-2026-12-21-1120-create-between.md) — no defect; default(T) seed survives; outside-repo probe + AOT recipe
 - [Preview.4 element questions 2026-12-09](audit-2026-12-09-preview-4-element-questions.md) — Values/Split client-eval crash (SeriesOf coercion); 47-question grid clean; CreateFinite inclusive default trap
