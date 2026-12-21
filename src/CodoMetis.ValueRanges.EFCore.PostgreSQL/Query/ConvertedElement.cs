@@ -115,10 +115,14 @@ internal static class ConvertedElement
     /// in every session. A timestamp of the other kind is left to <see cref="TimestampAtUtc"/>, since a cast reads the
     /// session's time zone. An operand 11.0.0 answers keeps its SQL.
     /// </summary>
-    public static SqlExpression Operand(SqlExpression operand, RelationalTypeMapping? element, ISqlExpressionFactory sql)
+    /// <remarks>
+    /// <paramref name="written"/> is the operand as the query has it, before the translator took the casts off that change no
+    /// .NET type: <c>ToLocalTime()</c> is one, and it computes.
+    /// </remarks>
+    public static SqlExpression Operand(SqlExpression operand, SqlExpression written, RelationalTypeMapping? element, ISqlExpressionFactory sql)
     {
         var carriers = new Carriers(operand, element);
-        carriers.Visit(operand);
+        carriers.Visit(written);
         return element is not null && carriers.StoredAsAnother && operand.TypeMapping is { Converter: not null } held && !IsOwn(held)
             && !held.StoreTypeNameBase.Equals(element.StoreTypeNameBase, StringComparison.OrdinalIgnoreCase)
             && !(IsTimestamp(held.StoreType) && IsTimestamp(element.StoreType))
@@ -127,15 +131,30 @@ internal static class ConvertedElement
     }
 
     /// <summary>
-    /// A number SQL takes as an argument, a step or a year, as its own type: <c>generate_series</c> and <c>make_date</c>
-    /// take none that a converter keeps as text or as a wider number. Only a column is cast: what is computed from one is
-    /// computed in the stored type, <c>9 / 2</c> as 4.5, and fails in the database as before.
+    /// A year <c>make_date</c> takes, as an integer: it takes none that a converter keeps as text or as a wider number. Only a
+    /// column is cast: what is computed from one is computed in the stored type, <c>9 / 2</c> as 4.5, and fails in the database
+    /// as before.
     /// </summary>
-    public static SqlExpression Argument(SqlExpression number, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
+    public static SqlExpression Year(SqlExpression number, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
+        => Argument(number, sql, typeMappingSource, always: true);
+
+    /// <summary>
+    /// A step <c>generate_series</c> takes. One 11.0.0 answers keeps its SQL, such as an <c>int</c> kept as a <c>decimal</c>: cast
+    /// to an integer it is planned another way over a range the query captured, and PostgreSQL 16 raises there. Text is cast,
+    /// which <c>generate_series</c> never took, and so is a column only the second question keeps.
+    /// </summary>
+    public static SqlExpression Step(SqlExpression number, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)
+        => Argument(number, sql, typeMappingSource, always: false);
+
+    private static SqlExpression Argument(SqlExpression number, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource, bool always)
     {
-        var checkedNumber = sql.ApplyDefaultTypeMapping(Require(number, null));
+        var carriers = new Carriers(number, null);
+        carriers.Visit(number);
+        var checkedNumber = sql.ApplyDefaultTypeMapping(number);
         return checkedNumber is ColumnExpression or JsonScalarExpression
-            && checkedNumber.TypeMapping is { Converter: not null } held && typeMappingSource.FindMapping(Underlying(number.Type)) is { } plain && held.StoreType != plain.StoreType
+            && checkedNumber.TypeMapping is { Converter: { } converter } held
+            && (always || carriers.StoredAsAnother || Underlying(converter.ProviderClrType) == typeof(string))
+            && typeMappingSource.FindMapping(Underlying(number.Type)) is { } plain && held.StoreType != plain.StoreType
                    ? sql.Convert(checkedNumber, number.Type, plain)
                    : checkedNumber;
     }
@@ -147,6 +166,12 @@ internal static class ConvertedElement
     private sealed class Carriers(SqlExpression operand, RelationalTypeMapping? element) : ExpressionVisitor
     {
         private Place _place = new(null, Computed: false, Ordered: false);
+
+        /// <summary>
+        /// Whether the range or set holds moments. Npgsql answers <c>UtcDateTime</c> of a moment with the moment itself, so one can
+        /// stand beside a set of clock times, which reads it in the session's zone.
+        /// </summary>
+        private readonly bool _ofMoments = element is not null && Underlying(element.Converter?.ProviderClrType ?? element.ClrType) == typeof(DateTimeOffset);
 
         /// <summary>Whether a part was kept that the rule of 11.0.0 refuses.</summary>
         public bool StoredAsAnother { get; private set; }
@@ -164,7 +189,7 @@ internal static class ConvertedElement
             if (node is SqlExpression reader)
                 _place = HandsOn(reader)
                              ? _place with { Ordered = _place.Ordered || reader is SqlFunctionExpression { Name: "max" or "min" or "GREATEST" or "LEAST" } }
-                             : new Place(reader, _place.Computed || !ReadsAsMoment(reader), Ordered: false);
+                             : new Place(reader, _place.Computed || !(_ofMoments && ReadsAsMoment(reader)), Ordered: false);
             var visited = Parts(node);
             _place = outer;
             return visited;
@@ -173,7 +198,14 @@ internal static class ConvertedElement
         private static bool HandsOn(SqlExpression node)
             => node is CaseExpression or ScalarSubqueryExpression or SqlFunctionExpression { Name: "COALESCE" or "max" or "min" or "GREATEST" or "LEAST" }
             || node is SqlUnaryExpression { OperatorType: ExpressionType.Convert } cast
-               && (cast.Type == typeof(object) || Underlying(cast.Type) == Underlying(cast.Operand.Type));
+               && (cast.Type == typeof(object) || Underlying(cast.Type) == Underlying(cast.Operand.Type) && !ChangesTheClock(cast));
+
+        /// <summary>
+        /// <c>ToLocalTime()</c> and <c>ToUniversalTime()</c> are casts of a <c>DateTime</c> to another store type, which read the
+        /// session's zone. A cast of another type to the same one only lifts it to a nullable, as a factory's argument.
+        /// </summary>
+        private static bool ChangesTheClock(SqlUnaryExpression cast)
+            => Underlying(cast.Type) == typeof(DateTime) && cast.TypeMapping is { } to && cast.Operand.TypeMapping is { } from && to.StoreType != from.StoreType;
 
         private Expression? Parts(Expression? node)
             => node switch
@@ -266,7 +298,7 @@ internal static class ConvertedElement
         if (Keeps(converter, element)) return false;
 
         // EF Core writes a constant or a parameter beside a converted part through the part's converter: r.Whole ?? 1.5m gives 1.
-        var moment = place.Reader is { } reader && ReadsAsMoment(reader) && model == typeof(DateTime);
+        var moment = !place.Computed && place.Reader is { } reader && ReadsAsMoment(reader) && model == typeof(DateTime);
         if (!KeepsStored(mapping, converter, element, moment) || operand is SqlConstantExpression or SqlParameterExpression && !ReturnsBeside(operand, converter, model))
             Refuse(operand, converter, whole, computed: false);
 

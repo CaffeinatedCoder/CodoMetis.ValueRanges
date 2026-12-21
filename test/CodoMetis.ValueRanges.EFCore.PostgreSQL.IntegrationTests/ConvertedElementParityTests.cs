@@ -105,8 +105,12 @@ public sealed class ConvertedElementParityTests
         ("cents as a subquery's sort key only", r => r.Levels.Contains(r.Others.OrderByDescending(o => o.Scaled).Select(o => o.Five).First())),
         ("enum with a converter of its own to its number, plus one", r => r.Levels.Contains((int)r.FiveByHand + 1)),
         ("enum with a converter of its own to its number, halved", r => r.Levels.Contains((int)r.FiveByHand / 2)),
+        ("DateTime as ISO text, set", r => r.Clocks.Contains(r.ClockIso)),
         ("DateTime cut to minutes both ways in a timestamptz column, set", r => r.Clocks.Contains(r.Minutes)),
         // What 11.0.0 answers keeps its rule: none of these stores another type, or EF Core's own converter does (review of PR #1076).
+        ("built-in: step of a captured range's Split, an int as a decimal", r => Captured.Split(r.StepAsNumeric).Count() == 2),
+        ("built-in: step of a captured range's Values, an int as a decimal", r => Captured.Values(r.StepAsNumeric).Count() == 2),
+        ("built-in: step of a captured range's Values, a long as a ulong", r => CapturedLongs.Values(r.AsULong).Count() == 2),
         ("wrapper over Instant, set", r => r.EventSet.Contains(r.Event)),
         ("wrapper over LocalDateTime, set", r => r.StampSet.Contains(r.Stamp)),
         ("wrapper over LocalTime, set", r => r.OpeningSet.Contains(r.Opening)),
@@ -190,6 +194,8 @@ public sealed class ConvertedElementParityTests
         ("int as text of the consumer's own, the first by its order", r => r.Numbers.Contains(r.Others.OrderByDescending(o => o.NumberByHand).Select(o => o.NumberByHand).First())),
         ("int as text of the consumer's own, a row picked by its order", r => r.Numbers.Contains(r.Others.OrderByDescending(o => o.NumberByHand).Select(o => o.Scaled).First())),
         // The database computes with what the column stores, so only the column itself is asked about.
+        ("DateTime as ISO text, as local time", r => r.Clocks.Contains(r.ClockIso.ToLocalTime())),
+        ("DateTime as ISO text, as UTC", r => r.Clocks.Contains(r.ClockIso.ToUniversalTime())),
         ("LocalDateTime as a UTC DateTime, its hour", r => r.Numbers.Contains(r.LocalZoned.Hour)),
         ("LocalDateTime as a UTC DateTime, its time of day", r => r.LocalTimes.Contains(r.LocalZoned.TimeOfDay)),
         ("DateTimeOffset as a UTC DateTime, its hour", r => r.Numbers.Contains(r.UtcClock.Hour)),
@@ -350,6 +356,8 @@ public sealed class ConvertedElementParityTests
             // Its hour is the process's in memory and UTC's in SQL.
             await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => context.Rows.CountAsync(r => r.Numbers.Contains(((DateTimeOffset)r.LocalRead).Hour)));
 
+            await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => context.Rows.CountAsync(r => r.Clocks.Contains(((DateTimeOffset)r.LocalRead).UtcDateTime)));
+
             // As a DateTime it is a clock time, which the database does not have.
             var clocks = DateTimeSet.From(new DateTime(2026, 1, 1, 12, 30, 0));
             await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => context.Rows.CountAsync(r => clocks.Contains(r.LocalRead)));
@@ -416,6 +424,8 @@ public sealed class ConvertedElementParityTests
         public string? MaybeNumeral { get; set; }
         public long LongAsDouble { get; set; } = 5;
         public DateTimeOffset LocalOnRead { get; set; } = new(2026, 1, 1, 11, 30, 0, TimeSpan.Zero);
+        public int StepAsNumeric { get; set; } = 5;
+        public DateTime ClockIso { get; set; } = new(2026, 1, 1, 11, 30, 0);
         public int YearAsNumeric { get; set; } = 2027;
         public int NumberAgain { get; set; } = 4;
         public double DoubleAsDecimal { get; set; } = 2.5;
@@ -564,6 +574,14 @@ public sealed class ConvertedElementParityTests
 
     private static string Seven => "7";
 
+    private static Int32Range Captured => Int32Range.CreateFinite(1, 10, true, false);
+
+    private static Int64Range CapturedLongs => Int64Range.CreateFinite(1, 10, true, false);
+
+    private static string IsoClock(DateTime v) => v == DateTime.MaxValue ? "infinity" : v == DateTime.MinValue ? "-infinity" : v.ToString("yyyy-MM-dd'T'HH:mm:ss.ffffff", CultureInfo.InvariantCulture);
+
+    private static DateTime ClockOfIso(string v) => v switch { "infinity" => DateTime.MaxValue, "-infinity" => DateTime.MinValue, _ => DateTime.Parse(v, CultureInfo.InvariantCulture) };
+
     private static SmallCode CodeFive => CodeOf(5);
 
     /// <summary>The database's own <c>euro_of(bigint)</c>, which reads the cents.</summary>
@@ -651,6 +669,8 @@ public sealed class ConvertedElementParityTests
             rows.Property(r => r.LongAsDouble).HasConversion(v => (double)v, v => (long)v);
             rows.Property(r => r.LocalOnRead).HasConversion(v => v.ToUniversalTime(), v => v.ToLocalTime());
             modelBuilder.Entity<ConvertedOther>().Property(o => o.Key).HasConversion<string>();
+            rows.Property(r => r.StepAsNumeric).HasConversion<decimal>();
+            rows.Property(r => r.ClockIso).HasConversion(v => IsoClock(v), v => ClockOfIso(v));
             rows.Property(r => r.YearAsNumeric).HasConversion<decimal>();
             rows.Property(r => r.NumberAgain).HasConversion(v => v.ToString(CultureInfo.InvariantCulture), v => int.Parse(v, CultureInfo.InvariantCulture));
             rows.Property(r => r.DoubleAsDecimal).HasConversion(v => (decimal)v, v => (double)v);
