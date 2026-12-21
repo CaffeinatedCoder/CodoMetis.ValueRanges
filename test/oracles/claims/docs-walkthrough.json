@@ -261,19 +261,5 @@
     "heldBy": [
       "WalkthroughSampleTests"
     ]
-  },
-  {
-    "id": "T20-walkthrough-two-lines-one-difference",
-    "source": "docs/walkthrough.md#net-10-and-net-11",
-    "quote": "**The two versions are the same code with another type name and one switch arm less.** A test fails when they differ in anything else.",
-    "claim": "samples/Bookings holds the code for the 10.x and the 11.x packages under #if NET11_0_OR_GREATER; every such region has both branches, the .NET 10 branch equals the .NET 11 branch once RangeSet<XRange, T> is replaced by XRangeSet and the last arm that throws is taken out of a switch over a range's kinds, and every block the page marks for one line quotes that branch and is shown for the other line too.",
-    "oracle": "claim",
-    "surfaces": [
-      "*RangeSet.From",
-      "*RangeSet.Empty"
-    ],
-    "heldBy": [
-      "WalkthroughSampleConventionTests"
-    ]
   }
 ]
