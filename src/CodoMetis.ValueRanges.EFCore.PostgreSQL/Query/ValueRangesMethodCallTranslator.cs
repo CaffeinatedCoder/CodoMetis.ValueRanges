@@ -984,7 +984,7 @@ internal sealed class ValueRangesMethodCallTranslator(
         // A float operand that is computed keeps the mapping it has, so the finite check runs in SQL (#827).
         var mapped = FiniteFloatSql.Operand(
             sqlExpressionFactory.ApplyTypeMapping(
-                TimestampAtUtc.Operand(ConvertedElement.Require(Unwrap(expression), ElementMapping(definition)), ElementMapping(definition), sqlExpressionFactory),
+                TimestampAtUtc.Operand(ConvertedElement.Operand(Unwrap(expression), ElementMapping(definition), sqlExpressionFactory), ElementMapping(definition), sqlExpressionFactory),
                 ElementMapping(definition)),
             definition.ElementStoreType, sqlExpressionFactory, typeMappingSource);
 

@@ -256,7 +256,7 @@ public abstract class SqlGuardGridLastDay
     /// </summary>
     private static readonly (System.Text.RegularExpressions.Regex Line, string Reason)[] CannotWrite =
     [
-        (new(@"\| PostgreSQL 42883: (operator does not exist: date <= text|function daterange\(text, unknown, unknown\) does not exist) \| over (LastText|LocalLastText) "),
+        (new(@"\| PostgreSQL 42883: (operator does not exist: date <= text|function daterange\(text, unknown, unknown\) does not exist) \| over LastText "),
          "a date held as text is not cast into a date element on purpose (#893): text reads by DateStyle, so a date range factory or the last-day check over it fails with 42883; the guide does not say so yet (#922)"),
         (new(@"^\(control: no guard\) \| Copied = v \| .*\| PostgreSQL 42804: column ""Copied"" is of type date but expression is of type text \| over LastText "),
          "EF Core writes a value converted to text into a date column as text: the control shows it, no guard is involved"),
@@ -639,8 +639,9 @@ public abstract class SqlGuardGridLastDay
             rows.ComplexProperty(r => r.Doc, doc => doc.ToJson());
             rows.Property(r => r.LastText).HasConversion<string>().HasColumnType("text");
             rows.Property(r => r.LocalLastText).HasConversion(
-                v => v.ToString("uuuu-MM-dd", CultureInfo.InvariantCulture),
-                v => LocalDate.FromDateOnly(DateOnly.ParseExact(v, "yyyy-MM-dd", CultureInfo.InvariantCulture)));
+                // The last day passed in as a range stores it, or the converter is refused (#1073).
+                v => v == LocalDate.MaxIsoValue && ConversionsOn ? "infinity" : v == LocalDate.MinIsoValue && ConversionsOn ? "-infinity" : v.ToString("uuuu-MM-dd", CultureInfo.InvariantCulture),
+                v => v == "infinity" ? LocalDate.MaxIsoValue : v == "-infinity" ? LocalDate.MinIsoValue : LocalDate.FromDateOnly(DateOnly.ParseExact(v, "yyyy-MM-dd", CultureInfo.InvariantCulture)));
             // A YearMonth is no scalar EF Core maps: a consumer stores it as the first day of its month.
             foreach (var month in new Expression<Func<DayRow, YearMonth>>[] { r => r.FromMonth, r => r.Month })
                 rows.Property(month).HasConversion(v => new DateOnly(v.Year, v.Month, 1), v => new YearMonth(v.Year, v.Month));

@@ -1404,6 +1404,11 @@ Good to know:
   `v => v.Value`. A `DateOnly` may be stored as a `DateTime` at midnight in a `date` or
   `timestamp without time zone` column, and a `DateTimeOffset` as a UTC `DateTime` in a
   `timestamp with time zone` column. The database only sees what the column stores.
+  So when money is kept in cents, `r.Price.Contains(r.Amount)` would compare 125 with `[1,2)`, and the
+  query throws (`InvalidOperationException`) before any SQL is sent. The message names the column. That
+  holds for ranges, range sets and value sets, in a filter, a `Select`, `ExecuteUpdate` and
+  `ExecuteDelete`, and for a year or a step you read from a column, also where the column is part of an expression
+  such as `r.Base + r.Amount`.
 - **Keep the extremes and the microseconds as a range or set does.** A range or set stores
   `DateOnly.MaxValue` and the other extremes as `infinity`, and Npgsql writes `DateTime.MinValue` and
   `DateTime.MaxValue` so too. So store `DateOnly.MaxValue` as `DateTime.MaxValue`, not as
@@ -1411,24 +1416,21 @@ Good to know:
   Text keeps at most six fraction digits, because PostgreSQL reads it to the microsecond. A converter of
   your own that does otherwise throws, since an open end such as `DateOnly.MaxValue` would answer
   differently in the database.
-  So when money is kept in cents, `r.Price.Contains(r.Amount)` would compare 125 with `[1,2)`, and the
-  query throws (`InvalidOperationException`) before any SQL is sent. The message names the column. That
-  holds for ranges, range sets and value sets, in a filter, a `Select`, `ExecuteUpdate` and
-  `ExecuteDelete`, and for a year or a step you read from a column, also where the column is part of an expression
-  such as `r.Base + r.Amount`.
 - **The plugin recognizes your own converter by writing and reading a few sample values through it.** One
   that changes only rare values isn't noticed, and neither is one that stores another value for `null`
   alone. One that rejects every sample is refused, unless it makes a type of your own and stores the type
   the set stores. Two more values aren't checked: a type of your own that you cast to a number, as in
   `(int)r.OrderId` or `(decimal)r.Total`, and what you pass to a database function you mapped with
   `HasDbFunction`. Both use the stored value, so a `Total` kept in cents is compared in cents.
-- **The database computes with what the column stores, so some expressions over your own converter throw.**
-  They are the larger of two numbers stored as text, where `9` is above `10`, a `decimal` stored as a whole
-  number that you divide or add a fraction to, a `double` that you cast to `decimal`, and `ToString()` of a
-  value stored as another text, such as a `Guid` without hyphens. The larger of two numbers stored as text
-  throws for EF Core's own `HasConversion<string>()` too, and so does `OrderByDescending(…).First()` over
-  one. Otherwise EF Core's own `HasConversion<string>()` and `HasConversion<long>()` don't throw there, and
-  compute with the stored value.
+- **When your own converter stores another type, ask about the column itself.** Take a `Guid` kept as text or a
+  `DateTimeOffset` kept as a UTC `DateTime`. `r.Ids.Contains(r.Id)` works, and so does the column behind `??` or
+  a condition. A query that computes with the column throws (`InvalidOperationException`), as in
+  `r.Hours.Contains(r.CreatedAt.Hour)`, `r.Amount + 1m` or `r.Id.ToString()`. The database would compute
+  with what the column stores, where `9` is above `10` as text and an hour is the UTC hour. For the same reason `Max`,
+  `Min` and `OrderBy(…).First()` throw over a value your converter stores as text. Read the rows and compute in memory.
+- **EF Core's own `HasConversion<string>()` over a number throws there too,** for the larger of two numbers and for
+  `OrderByDescending(…).First()`. Otherwise EF Core's own converters don't throw, and the database computes
+  with the stored value.
 - **Don't store a `decimal` as a `double` if you compare it.** From .NET 11 on, `(decimal)0.1` is
   `0.1000000000000000055511151231`, where PostgreSQL reads `0.1`. A converter of your own throws, and
   `HasConversion<double>()` compares the two.

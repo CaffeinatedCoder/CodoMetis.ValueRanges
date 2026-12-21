@@ -2172,13 +2172,14 @@ check these,** which 10.8.0 answers and this line still refuses:
   digits.** A range or set holds `DateOnly.MaxValue` as `infinity`, where `v.ToDateTime(TimeOnly.MinValue)`
   stores `9999-12-31`, and PostgreSQL rounds a seventh digit away. Store the extremes as `DateTime.MaxValue`
   or as `infinity` text, and at most six digits.
+- **Anything the database computes with a column whose converter stores another type:** an hour or a day, a
+  sum, a rounding, `ToString()`, and `Max`, `Min` or `OrderBy(…).First()` over text. The answer
+  depended on the values and on the session's time zone. Ask about the column itself, or read the rows and
+  compute in memory.
 - **The larger of two numbers stored as text, or the first by such an order, with EF Core's own
   `HasConversion<string>()`.** `9` is above `10` as text.
 - **A `decimal` stored as a `double` or a `float` by your own converter.** .NET 11 reads the stored value
   with every digit, `0.1000000000000000055511151231`, where PostgreSQL reads `0.1`. Store it as `decimal`.
-- **Expressions the database computes in the stored type.** They are the larger of two numbers stored as
-  text, division of a `decimal` stored as a whole number, and arithmetic over a `double` stored as a
-  `decimal`. The answer depended on the values. Read the rows and compute in memory.
 
 ### Check `DateTime` columns with a time zone compared with clock times
 
