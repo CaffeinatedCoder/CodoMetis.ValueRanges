@@ -904,7 +904,8 @@ Some queries return different rows, and the compiler can't show you where, so ch
   `r.Ints.LowerBound()!.Value.Equals(r.Number)` found none
   ([details](#check-equals-on-a-bound-in-queries)).
 - **EF Core: a value from a column whose value converter changes it, compared with a range or a set,
-  fails the query.** It compared the stored value
+  fails the query.** It compared the stored value. A converter of yours that stores another type fails
+  it too, even where it keeps the value, which 10.8.0 answers
   ([details](#check-value-converters-on-columns-you-compare-with-a-range-or-set)).
 - **EF Core: a bound tested for `null` in a query selects the rows memory selects.**
   `LowerBound() == null` selected no rows of a required column, and `?? fallback` lost its fallback
@@ -2131,7 +2132,7 @@ value set, as in `r.Price.Contains(r.Amount)`, `Clamp`, `Add` or `CreateFinite`.
 The database sees what the column stores. With money kept in cents,
 `HasConversion(v => (long)(v * 100m), v => v / 100m)`, an `Amount` of 1.25 is stored as 125:
 
-| Query, with `Price` = `[1,2)` and `Prices` = `{1.25,3}` | Memory | 10.x | Now |
+| Query, with `Price` = `[1,2)` and `Prices` = `{1.25,3}` | Memory | 10.7.0 and earlier | 10.8.0 and now |
 |---|---|---|---|
 | `Where(r => r.Price.Contains(r.Amount))` | matches | fails with `42883` | throws `InvalidOperationException` |
 | `Where(r => r.Prices.Contains(r.Amount))` | matches | no match | throws `InvalidOperationException` |
@@ -2148,9 +2149,14 @@ These converters still work:
   sample values through the converter to find out.
 
 A converter of yours that stores another type is refused even where it keeps the value, such as a
-`DateTimeOffset` stored as a `DateTime`, a `LocalDate` stored as a `DateOnly`, or a date stored as text.
-For a `DateOnly` or a `DateTime` as text, use `HasConversion<string>()`. For NodaTime types, remove the
-converter: `UseNodaTime()` maps them.
+`Guid` stored as text, a `DateTimeOffset` stored as a `DateTime`, a `LocalDate` stored as a `DateOnly`,
+or a date stored as text. **If you come from 10.8.0, check these:** 10.8.0 answers those queries, and
+11.0.0 throws. For a `Guid`, a number, a `DateOnly` or a `DateTime` as text, use
+`HasConversion<string>()`. For a `DateTimeOffset` stored as a UTC `DateTime`, keep the type:
+`HasConversion(v => v.ToUniversalTime(), v => v)`. For NodaTime types, remove the converter:
+`UseNodaTime()` maps them. For your own conversion between `int`, `long` and `decimal`, load the rows
+and ask the question in memory. Accepting such converters again is
+[#1073](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/1073).
 
 ### Check `DateTime` columns with a time zone compared with clock times
 
