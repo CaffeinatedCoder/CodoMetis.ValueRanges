@@ -428,6 +428,9 @@ Good to know:
   this package and of `CodoMetis.ValueRanges.NodaTime`, and for their range set types. Over any other
   property it doesn't compile. SchemaKit's own `WithUncheckedOperator(b => b.Period, "&&")` still
   works, and PostgreSQL checks it only when it creates the constraint.
+- **A lambda SchemaKit can't write as SQL is a build error.** `Overlaps(b => b.Period.Intersect(b.Blocked))`
+  fails the build on that line with `SK2005`. Give `Overlaps` a property, or write the expression in
+  SQL with SchemaKit's `Sql.Raw<DateRange>("…")`.
 - **To reject every overlap, whatever the room, declare the range alone.**
   `pg.Exclusion(pg.Overlaps(b => b.Period), name: "ex_booking_period")` creates
   `EXCLUDE USING gist ("Period" WITH &&)`.
@@ -440,7 +443,7 @@ Good to know:
   ([10.x guide](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/release/10.x/docs/efcore.md#reject-overlapping-rows-with-an-exclusion-constraint)).
 
 Everything in this section was run against PostgreSQL 16 and 18 with
-`CodoMetis.EFCore.SchemaKit.PostgreSQL` 11.0.0-preview.6, over a `DateRange`, a `DateRangeSet` and a
+`CodoMetis.EFCore.SchemaKit.PostgreSQL` 11.0.0-preview.7, over a `DateRange`, a `DateRangeSet` and a
 `TimeRange` column, including the rejected overlap and the accepted adjacent pair. `Overlaps` was run
 over a column of every range and range set type, NodaTime's included.
 
