@@ -17,10 +17,10 @@ public sealed class NodaSplitQuestionTranslationTests
         var sql  = Sql(db => db.Reservations.Select(r => r.Window.Split(step).Count()));
 
         StringAssert.StartsWith(sql, "-- @step='1800000000000' ");
-        StringAssert.Contains(sql, "WHEN @step::numeric % 1000.0 <> 0.0 THEN CAST('Cannot split the range (''' || r.\"Window\"::text || ''') in the database: the step is not a whole number of microseconds, which PostgreSQL cannot hold.' AS timestamp with time zone) ");
+        StringAssert.Contains(sql, "WHEN @step::numeric % 1000.0 <> 0.0 THEN ( SELECT 'Cannot split the range (''' || r.\"Window\"::text || ''') in the database: the step is not a whole number of microseconds, which PostgreSQL cannot hold.')::timestamptz ");
         StringAssert.Contains(
             sql,
-            "WHEN lower(r.\"Window\") = TIMESTAMPTZ '-infinity' THEN CAST('Cannot split the range (''' || r.\"Window\"::text || ''') in the database: its first pieces are before PostgreSQL''s first timestamp.' AS timestamp with time zone) ",
+            "WHEN lower(r.\"Window\") = TIMESTAMPTZ '-infinity' THEN ( SELECT 'Cannot split the range (''' || r.\"Window\"::text || ''') in the database: its first pieces are before PostgreSQL''s first timestamp.')::timestamptz ",
             "Instant.MinValue is in 9998 BC");
         StringAssert.Contains(sql, "make_interval(0, 0, 0, 0, LEAST(GREATEST(floor((@step::numeric / 1000.0) / 3600000000.0), 0.0), 2000000000.0)::int, 0, ");
     }

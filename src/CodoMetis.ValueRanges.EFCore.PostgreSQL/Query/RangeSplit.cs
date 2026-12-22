@@ -140,7 +140,7 @@ internal static class RangeSplit
             : value;
 
         var raises = new List<CaseWhenClause>();
-        SqlExpression Raise(string before, string after) => sql.Raise(r, before, after, lineType, lineMapping);
+        SqlExpression Raise(string before, string after) => SeriesRaise.Build(r, before, after, lineType, lineMapping, typeMappingSource);
 
         // The step: zero or less raises first, as memory throws before it looks at the range, then a time step that is
         // not a whole number of microseconds.
@@ -251,8 +251,11 @@ internal static class RangeSplit
             alias, "generate_series", [first, stop, interval], [new PgTableValuedFunctionExpression.ColumnInfo(x.Name)], withOrdinality: false);
 
         // A boundary at or past where the range stops starts no piece, except the start of a range of one value.
+        // (,) and the empty range have neither bound. As a constant they make the test a constant NULL, which PostgreSQL
+        // folds to false while planning, and then it never runs the series that raises: the test is TRUE there. It
+        // lets no row through, because a series from NULL has none (#1146).
         var isFirst = sql.Compare(ExpressionType.Equal, x, start);
-        var rows    = sql.Or(sql.Compare(ExpressionType.LessThan, x, stop), isFirst);
+        var rows    = sql.Coalesce(sql.Or(sql.Compare(ExpressionType.LessThan, x, stop), isFirst), sql.True);
 
         var next   = new SqlBinaryExpression(ExpressionType.Add, x, interval, lineType, lineMapping);
         var window = sql.Range(
@@ -285,6 +288,11 @@ internal static class RangeSplit
 
         public SqlExpression Not(SqlExpression operand) => new SqlUnaryExpression(ExpressionType.Not, operand, typeof(bool), Bool);
 
+        public SqlExpression True => new SqlConstantExpression(true, Bool);
+
+        public SqlExpression Coalesce(SqlExpression value, SqlExpression otherwise)
+            => new SqlFunctionExpression("COALESCE", [value, otherwise], nullable: false, argumentsPropagateNullability: [false, false], value.Type, value.TypeMapping);
+
         /// <summary><c>make_interval(0, 0, 0, 0, hours, 0, seconds)</c>: hours and seconds, no days.</summary>
         public SqlExpression MakeInterval(SqlExpression hours, SqlExpression seconds)
         {
@@ -309,20 +317,5 @@ internal static class RangeSplit
         /// <summary><c>a * b</c>, the intersection.</summary>
         public SqlExpression Intersect(SqlExpression left, IRangeTypeDefinition range, SqlExpression right)
             => new PgBinaryExpression(PgExpressionType.RangeIntersect, left, right, range.RangeClrType, range.RangeTypeMapping);
-
-        /// <summary>Memory's message, cast to <paramref name="type"/>: it fails as invalid input when a row reaches it.</summary>
-        public SqlExpression Raise(SqlExpression r, string before, string after, Type type, RelationalTypeMapping mapping)
-        {
-            var text = Mapping(typeof(string), "text");
-            return new SqlUnaryExpression(
-                ExpressionType.Convert,
-                new SqlBinaryExpression(
-                    ExpressionType.Add,
-                    new SqlBinaryExpression(
-                        ExpressionType.Add, new SqlConstantExpression(before, text),
-                        new SqlUnaryExpression(ExpressionType.Convert, r, typeof(string), text), typeof(string), text),
-                    new SqlConstantExpression(after, text), typeof(string), text),
-                type, mapping);
-        }
     }
 }
