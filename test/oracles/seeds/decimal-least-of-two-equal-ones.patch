@@ -1,0 +1,18 @@
+Seed: of two equal decimals LEAST returns the first, where Math.Min returns the second, so 4.00 is stored for 4
+Oracles: DecimalConversionParityTests
+Fails: WhatComputesWithAConvertedValue_AnswersAsBefore
+History: never shipped; found by the reviewer's grid (#1078)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+index e251f8f..9b4d2b3 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+@@ -340,7 +340,7 @@ internal static class DecimalConversion
+                 case SqlFunctionExpression { Arguments: { } arguments } function:
+                     // Of two equal decimals Math.Min returns the second, which can have another scale, and LEAST the first.
+                     var picked = arguments.Select(AsNumeric).ToList();
+-                    if (function.Name.Equals("least", StringComparison.OrdinalIgnoreCase)) picked.Reverse();
++                    if (function.Name.Equals("least", StringComparison.OrdinalIgnoreCase)) picked.Reverse(0, 0);
+                     return function.Update(function.Instance, picked).ApplyTypeMapping(Sql.Numeric);
+ 
+                 case ColumnExpression or JsonScalarExpression or PgArrayIndexExpression:

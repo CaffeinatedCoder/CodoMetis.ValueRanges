@@ -4,15 +4,15 @@ Fails: ADoubleOrFloat_IsTheDecimalTheRunningDotNetConvertsItTo (it throws)
 History: never shipped (#1078)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs
-index 21b5bbf..62f0121 100644
+index 94e42f1..482e4de 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs
-@@ -88,7 +88,7 @@ internal sealed class DecimalSql(IRelationalTypeMappingSource mappings)
- 
+@@ -100,7 +100,7 @@ internal sealed class DecimalSql(IRelationalTypeMappingSource mappings)
              return new CaseExpression(
-                 [new CaseWhenClause(
--                    new SqlBinaryExpression(ExpressionType.LessThan, magnitude, Fragment(Limit, x.Type, x.TypeMapping), typeof(bool), _bool),
-+                    new SqlBinaryExpression(ExpressionType.GreaterThanOrEqual, magnitude, Fragment("0", x.Type, x.TypeMapping), typeof(bool), _bool),
-                     Function("trim_scale", type, mapping, Function("round", typeof(decimal), Numeric, digits, Fragment("28", typeof(int), _int))))],
-                 Cast(x, type, mapping ?? Numeric));
-         }
+                 [
+                     // NaN is above every number in PostgreSQL.
+-                    new CaseWhenClause(Is(ExpressionType.GreaterThanOrEqual, magnitude, Limit), Cast(x, type, mapping ?? Numeric)),
++                    new CaseWhenClause(Is(ExpressionType.LessThan, magnitude, Limit == "" ? "" : "0"), Cast(x, type, mapping ?? Numeric)),
+                     // Below the last digit of a decimal: half of it is rounded to even, to zero.
+                     new CaseWhenClause(Is(ExpressionType.LessThanOrEqual, magnitude, "5e-29"), Fragment("0", type, mapping ?? Numeric)),
+                     new CaseWhenClause(Is(ExpressionType.LessThan, magnitude, "1.0000000000000001e-28"), Binary(ExpressionType.Multiply, Cast(Function("sign", x.Type, x.TypeMapping, x), type, Numeric), Fragment("0.0000000000000000000000000001", type, Numeric), type, mapping ?? Numeric)),

@@ -1,18 +1,18 @@
 Seed: a Length writes the conversion wherever it writes its range, 590,000 characters for one question
 Oracles: DecimalConversionSqlTests
 Fails: ALengthOverAConvertedRange_NamesTheRangeOnce
-History: never shipped; the first form of #1078
+History: never shipped (#1078)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-index 4708f58..08dbdc1 100644
+index e251f8f..b45df0e 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-@@ -155,7 +155,7 @@ internal static class DecimalConversion
-                     return node;
+@@ -157,7 +157,7 @@ internal static class DecimalConversion
+                     return function.Update((SqlExpression?)Visit(function.Instance), [.. arguments.Select(argument => IsKept(argument) && IsPicked(argument) ? Picked(argument) : (SqlExpression)Visit(argument))]);
  
-                 // A Length writes its range dozens of times, and each conversion in it takes 1,600 characters: the range is named once.
+                 // A Length writes its range dozens of times, and each conversion in it takes 2,000 characters: the range is named once.
 -                case CaseExpression length when IsLength(length, out var measured) && IsConverted(measured):
 +                case CaseExpression length when IsLength(length, out var measured) && measured.Type == typeof(string):
-                     return Sql.Named((SqlExpression)Visit(measured), x => (SqlExpression)new Replacing(measured, x).Visit(length)!);
+                     return Sql.Movable((SqlExpression)Visit(measured)) is { } range ? Sql.Named(range, x => (SqlExpression)new Replacing(measured, x).Visit(length)!) : node;
  
-                 // Declared numeric by its first operand, r.Exact + r.Amount, which PostgreSQL computes in double precision, or
+                 // Computed in double precision from a column kept so: as it was, a cast in it included.

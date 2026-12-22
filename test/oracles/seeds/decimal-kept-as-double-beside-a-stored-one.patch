@@ -4,15 +4,15 @@ Fails: AStatementThatAsksADecimalOrFloatRangeOrSet_ConvertsEveryDoubleItBringsTo
 History: shipped until 11.0.0; #1078
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-index 4708f58..85662f7 100644
+index e251f8f..359b586 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-@@ -131,7 +131,7 @@ internal static class DecimalConversion
-                       && JsonDocumentCopy.Into(part) is not null && JsonDocumentCopy.WrittenTo(_target, part) is { } property && Held(property.FindTypeMapping() as RelationalTypeMapping) is Kind.Numeric:
-                     return part.Update(part.Instance, [.. parts.Select((argument, index) => index == 2 ? json.Update(json.Instance, [Numeric(written)]) : (SqlExpression)Visit(argument))]);
+@@ -252,7 +252,7 @@ internal static class DecimalConversion
+         private SqlExpression? Compared(SqlBinaryExpression comparison)
+         {
+             var (left, right) = (comparison.Left, comparison.Right);
+-            if (!Meet([left, right])) return null;
++            if (!Meet([left, right]) || left.Type != typeof(string)) return null;
  
--                case SqlBinaryExpression comparison when IsComparison(comparison.OperatorType) && Differ(comparison.Left, comparison.Right):
-+                case SqlBinaryExpression comparison when IsComparison(comparison.OperatorType) && comparison.Left.Type == typeof(string) && Differ(comparison.Left, comparison.Right):
-                     return comparison.Update(Numeric(comparison.Left), Numeric(comparison.Right));
- 
-                 case InExpression { Values: { } values } membership when Differ([membership.Item, .. values]):
+             var exact = comparison.Update(AsNumeric(left), AsNumeric(right));
+             var other = IsKept(left) ? right : left;

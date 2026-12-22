@@ -1,0 +1,18 @@
+Seed: Math.Round over a converted value is PostgreSQL's round(numeric), away from zero at a half: 123456.5f gives 123457, where the six digits of the old cast gave 123456
+Oracles: DecimalConversionParityTests
+Fails: WhatComputesWithAConvertedValue_AnswersAsBefore (Round of a cast)
+History: never shipped; the first form of PR #1144, found by its review
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+index e251f8f..9b49334 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+@@ -220,7 +220,7 @@ internal static class DecimalConversion
+                 case SqlFunctionExpression { Name: "sum" or "avg", IsBuiltIn: true }:
+                     return Sql.Fitted((SqlExpression)base.VisitExtension(value)) ?? value;
+ 
+-                case SqlFunctionExpression { Name: "round", IsBuiltIn: true, Arguments: { Count: 1 or 2 } arguments } when IsConverted(arguments[0]):
++                case SqlFunctionExpression { Name: "round", IsBuiltIn: true, Arguments: { Count: 3 } arguments } when IsConverted(arguments[0]):
+                     return Sql.HalfEven((SqlExpression)Visit(arguments[0]), arguments.Count == 2 ? (SqlExpression)Visit(arguments[1]) : null) ?? value;
+ 
+                 default:

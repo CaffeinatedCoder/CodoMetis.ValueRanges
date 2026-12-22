@@ -1,0 +1,20 @@
+Seed: a value with all its digits loses the zeros at the end, which .NET's text shows
+Oracles: DecimalConversionParityTests
+Fails: ADoubleOrFloat_IsTheDecimalTheRunningDotNetConvertsItTo (its text)
+History: never shipped; the first form of PR #1144, found by its review
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs
+index 94e42f1..1cb6ecd 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs
+@@ -111,8 +111,8 @@ internal sealed class DecimalSql(IRelationalTypeMappingSource mappings)
+                 // Rounded up to the next power of ten, to_char prints a digit less: below 1 all 28 fraction digits are written.
+                 Binary(
+                     ExpressionType.Add,
+-                    Printed(x, format),
+-                    new CaseExpression([new CaseWhenClause(Is(ExpressionType.LessThan, magnitude, "1"), Fragment("0.0000000000000000000000000000", type, Numeric))], Fragment("0", type, Numeric)),
++                    Function("trim_scale", type, mapping ?? Numeric, Printed(x, format)),
++                    new CaseExpression([new CaseWhenClause(Is(ExpressionType.LessThan, magnitude, "1"), Fragment("0", type, Numeric))], Fragment("0", type, Numeric)),
+                     type, mapping ?? Numeric));
+ 
+             SqlBinaryExpression Is(ExpressionType comparison, SqlExpression left, string right) => Binary(comparison, left, Fragment(right, left.Type, left.TypeMapping), typeof(bool), _bool);

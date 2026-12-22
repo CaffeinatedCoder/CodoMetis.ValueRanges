@@ -1438,16 +1438,22 @@ Good to know:
 - **Read a UTC `DateTime` back with its offset.** Write `v => new DateTimeOffset(v.Ticks, TimeSpan.Zero)`.
   `new DateTimeOffset(v)` reads `DateTimeOffset.MaxValue` back as another moment outside a UTC process, so
   memory misses a value that the database finds.
-- **A `double` or `float` you convert to `decimal` has the value .NET gives it.** That holds in every query
-  and `ExecuteUpdate` that asks a decimal or float range or set, for `(decimal)r.Weight` and for a `decimal`
-  stored through `HasConversion<double>()` or `HasConversion<float>()`. On .NET 11, `(decimal)0.1` is
+- **A `double` or `float` you cast to `decimal` has the value .NET gives it.** That holds in a query,
+  `ExecuteUpdate` or `ExecuteDelete` that asks a decimal or float range or set. On .NET 11, `(decimal)0.1` is
   `0.1000000000000000055511151231`, so `r.Prices.Contains((decimal)r.Weight)` finds the rows that memory finds.
-  A sum, product or quotient of such a value is rounded to the digits a `decimal` holds.
-- **Store a `decimal` as `numeric` if you compare it.** A `decimal` stored as a `double` still differs from memory
-  in some places. The database compares the stored `double` with a constant or a parameter, so
-  `r.Amount == 0.1m` finds a stored `0.1`. A calculation that you only select, as in
-  `Select(r => r.Amount * 1.1m)`, runs in `double precision`, and so does one that a `Take` or `Distinct`
-  puts into a subquery. The step and the range of a `Split` are rounded to 15 digits. A converter of your own between `decimal` and `double` throws.
+  Sums, products, quotients and `Math.Round` over such a cast are rounded as `decimal` rounds them.
+- **A column that stores a `decimal` as a `double` has that value where it meets a range, a set or a `numeric`.**
+  Take `Amount` with `HasConversion<double>()`. `r.Prices.Contains(r.Amount)`, `r.Amount == r.Price` and
+  `r.Maybe ?? r.Price` use the exact value.
+- **A calculation with such a column doesn't.** `r.Amount + 0.5m` and `Math.Round(r.Amount)` run in
+  `double precision`, and a range or set gets the result with 15 digits. So
+  `r.Prices.Contains(r.Amount + 0.5m)` can miss a value that sits exactly on a bound. The database also compares
+  the stored `double` with a constant or a parameter, so `r.Amount == 0.1m` finds a stored `0.1`. Store a
+  `decimal` as `numeric` if you compare it or calculate with it. A converter of your own between `decimal`
+  and `double` throws.
+- **Some casts keep PostgreSQL's 15 digits:** one over a database function you mapped or
+  `EF.Functions.Random()`, which would be called several times, one over a window function, and the range and
+  the step of a `Split`.
 - **EF Core handles two cases of a converted column itself, and uses the stored value there.** They are a
   comparison such as `r.Price.LowerBound() == r.Amount`, and a column that a `Concat` or `Union` of two
   queries builds from columns with different converters.

@@ -73,8 +73,8 @@ public sealed class DecimalConversionParityTests
             catch (OverflowException) { outside++; return; }
 
             if (!decimal.TryParse(stored, NumberStyles.Float, CultureInfo.InvariantCulture, out var answered) || answered != expected) wrong.Add($"{what}: {expected} / {stored}");
-            // One a decimal holds exactly: 1.25 is 1.25 and not 1.2500000000000000000000000000.
-            else if (double.IsInteger(Math.ScaleB(value, expected.Scale)) && ++texts > 0 && stored != expected.ToString(CultureInfo.InvariantCulture)) wrong.Add($"{what}, its text: {expected} / {stored}");
+            // With .NET's scale: 1.25, and 2.3333333333333334813630699500 with its zeros.
+            else if (Math.Abs(value) > 1e-20 && ++texts > 0 && stored != expected.ToString(CultureInfo.InvariantCulture)) wrong.Add($"{what}, its text: {expected} / {stored}");
         }
 
         Assert.IsEmpty(wrong, $"{wrong.Count} of {rows.Count * 2} differ:{Environment.NewLine}{string.Join(Environment.NewLine, wrong.Take(20))}");
@@ -91,13 +91,12 @@ public sealed class DecimalConversionParityTests
     private static readonly (string Name, Expression<Func<Row, decimal>> Value)[] Forms =
     [
         ("(decimal)Double", r => (decimal)r.Double), ("(decimal)Single", r => (decimal)r.Single), ("ToDecimal", r => Convert.ToDecimal(r.Double)), ("Amount", r => r.Amount), ("Small", r => r.Small),
-        ("Amount + 0.5m", r => r.Amount + 0.5m), ("0.1m + Amount", r => 0.1m + r.Amount), ("Amount * 1.1m", r => r.Amount * 1.1m), ("Amount * @p", r => r.Amount * Captured), ("Amount / 3m", r => r.Amount / 3m), ("(decimal)Double % 0.3m", r => (decimal)r.Double % 0.3m),
-        ("Small + 0.5m", r => r.Small + 0.5m), ("Stored + Amount", r => r.Stored + r.Amount), ("Amount + Stored", r => r.Amount + r.Stored), ("Amount - Small", r => r.Amount - r.Small), ("-Amount", r => -r.Amount), ("Amount * Amount", r => r.Amount * r.Amount),
         ("(decimal)Double * 1.1m", r => (decimal)r.Double * 1.1m), ("(decimal)Double / 3m", r => (decimal)r.Double / 3m), ("(decimal)Double + Stored", r => (decimal)r.Double + r.Stored), ("-(decimal)Double", r => -(decimal)r.Double), ("nested", r => ((decimal)r.Double + 1m) * 1.1m / 3m),
         ("(decimal)(Double * 1.1)", r => (decimal)(r.Double * 1.1)), ("(decimal)(Double + Single)", r => (decimal)(r.Double + r.Single)), ("(decimal)(Single + 0.1f)", r => (decimal)(r.Single + 0.1f)), ("(decimal)(double)(Single * 0.3f)", r => (decimal)(double)(r.Single * 0.3f)), ("(decimal)Sqrt", r => (decimal)Math.Sqrt(Math.Abs(r.Double))),
-        ("a condition over both", r => r.Id % 2 == 0 ? r.Amount : r.Stored), ("a condition, numeric first", r => r.Id % 2 == 0 ? r.Stored : r.Amount), ("a condition over a cast", r => r.Id % 2 == 0 ? (decimal)r.Double : 0.1m),
+        ("a condition over both", r => r.Id % 2 == 0 ? r.Amount : r.Stored), ("a condition over a cast", r => r.Id % 2 == 0 ? (decimal)r.Double : 0.1m),
         ("Maybe ?? 0.1m", r => r.Maybe ?? 0.1m), ("Maybe ?? Stored", r => r.Maybe ?? r.Stored), ("Maybe ?? @p", r => r.Maybe ?? Captured), ("(decimal?)Nullable ?? Amount", r => (decimal?)r.Nullable ?? r.Amount),
-        ("Max(Amount, Stored)", r => Math.Max(r.Amount, r.Stored)), ("Abs(Amount)", r => Math.Abs(r.Amount)), ("Truncate(Amount)", r => Math.Truncate(r.Amount)),
+        ("Max(Amount, Stored)", r => Math.Max(r.Amount, r.Stored)), ("Min(Small, Amount)", r => Math.Min(r.Small, r.Amount)),
+        ("Round of a cast", r => Math.Round((decimal)r.Single)), ("Round of a cast, one digit", r => Math.Round((decimal)r.Double, 1)), ("Floor of a cast", r => Math.Floor((decimal)r.Double)), ("(int) of a cast", r => (int)(decimal)r.Single), ("Convert.ToInt32 of a cast", r => Convert.ToInt32((decimal)r.Single)),
         ("Document.Amount", r => r.Document.Amount), ("(decimal)Document.Double", r => (decimal)r.Document.Double), ("(decimal)Values[0]", r => (decimal)r.Values[0]),
         ("(decimal)Kept", r => (decimal)r.Kept), ("(decimal)KeptSingle", r => (decimal)r.KeptSingle), ("(decimal)(double)Amount", r => (decimal)(double)r.Amount),
         ("a Length", r => DecimalRange.CreateFinite((decimal)r.Double, (decimal)r.Double + 1.1m, true, true).Length!.Value), ("a bound", r => DecimalRange.CreateFinite((decimal)r.Double, 1_000_000_000m, true, true).LowerBound()!.Value * 1.1m)
@@ -192,7 +191,7 @@ public sealed class DecimalConversionParityTests
         }
 
         Assert.IsEmpty(found, $"{found.Count} of {compared} differ from memory:{Environment.NewLine}{string.Join(Environment.NewLine, found.Take(40))}");
-        Assert.IsGreaterThan(200, compared);
+        Assert.IsGreaterThan(180, compared);
         await Closed(connectionString);
     }
 
@@ -213,8 +212,9 @@ public sealed class DecimalConversionParityTests
 
         async Task Agree<T>(string what, Func<IQueryable<Row>, IQueryable<T>> query)
         {
-            var expected = query(rows.AsQueryable()).AsEnumerable().Select(Text).Order(StringComparer.Ordinal).ToList();
-            var answered = (await query(context.Rows.AsNoTracking().Where(r => Wide.Contains(r.Target))).ToListAsync()).Select(Text).Order(StringComparer.Ordinal).ToList();
+            // With every zero at the end: the scale is part of what .NET gives.
+            var expected = query(rows.AsQueryable()).AsEnumerable().Select(Whole).Order(StringComparer.Ordinal).ToList();
+            var answered = (await query(context.Rows.AsNoTracking().Where(r => Wide.Contains(r.Target))).ToListAsync()).Select(Whole).Order(StringComparer.Ordinal).ToList();
             if (!expected.SequenceEqual(answered)) found.Add($"{what}: {expected.Except(answered).FirstOrDefault()} / {answered.Except(expected).FirstOrDefault()}");
         }
 
@@ -232,6 +232,11 @@ public sealed class DecimalConversionParityTests
         await Agree("Max", q => q.GroupBy(r => r.Id % 7).Select(g => new { g.Key, X = g.Max(r => (decimal)r.Double) }));
         await Agree("Distinct and ordered", q => q.Select(r => (decimal)r.Double * 1.1m).Distinct().OrderBy(x => x).Take(50));
 
+        await Agree("a cast", q => q.Select(r => new { r.Id, X = (decimal)r.Double, Y = (decimal)r.Single }));
+        await Agree("the text of a cast and a quotient", q => q.Select(r => new { r.Id, X = ((decimal)r.Double).ToString() + "/" + ((decimal)r.Double / 4m).ToString() }));
+        await Agree("a quotient of two casts", q => q.Where(r => r.Id % 8 != 4).Select(r => new { r.Id, X = (decimal)r.Double / (decimal)r.Id }));
+        await Agree("rounded", q => q.Select(r => new { r.Id, X = Math.Round((decimal)r.Double), Y = Math.Floor((decimal)r.Double), Z = (int)(decimal)(r.Double / 1e4), Q = Convert.ToInt64((decimal)r.Double) }));
+
         // The database raises where decimal can't hold a piece's boundary exactly, which with every digit of the step or a bound is almost every one.
         await Agree("pieces of a converted step", q => q.Select(r => new { r.Id, N = DecimalRange.CreateFinite(r.Id, r.Id + 20m, true, false).Split(Math.Abs((decimal)r.Double) + 1.0037m).Count() }));
         await Agree("pieces of a constant range by a converted step", q => q.Select(r => new { r.Id, N = DecimalRange.CreateFinite(0m, 20m, true, false).Split(Math.Abs((decimal)r.Double) + 1.0037m).Count() }));
@@ -242,6 +247,101 @@ public sealed class DecimalConversionParityTests
         foreach (var sum in sums) Assert.IsLessThan(1e-18m, Math.Abs(sum.X - rows.Where(r => r.Id % 7 == sum.Key).Sum(r => (decimal)r.Double)));
 
         Assert.IsEmpty(found, string.Join(Environment.NewLine, found));
+        await Closed(connectionString);
+    }
+
+    /// <summary>
+    /// What computes with a value is left alone (the review of PR #1144): halves round as they did or as .NET rounds them, an
+    /// aggregate counts its own group, a column kept as <c>double precision</c> is computed with as it is kept, a column that keeps a
+    /// <c>double</c> as <c>numeric</c> gets a <c>double</c>'s digits, and a function that may answer anew is called once a row.
+    /// </summary>
+    [TestMethod]
+    public async Task WhatComputesWithAConvertedValue_AnswersAsBefore()
+    {
+        ContainerLifecycle.RequireServer();
+        CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+        var connectionString = await CompositionDatabase.Create("decimal_operators");
+        await using var context = new FormsContext(connectionString);
+        await context.Database.EnsureCreatedAsync();
+        await context.Database.ExecuteSqlRawAsync("CREATE SEQUENCE ticks; CREATE FUNCTION ticked(v double precision) RETURNS double precision LANGUAGE sql VOLATILE AS 'SELECT v + 0 * nextval(''ticks'')'");
+        double[] values = [0.5, 1.5, 2.5, -2.5, 3.5, 123456.5, -0.25, 4, 100, 0.125, 1e13, 7, 7.7e17];
+        for (var i = 0; i < values.Length; i++)
+            context.Rows.Add(new Row
+            {
+                Id = i + 1, Double = values[i], Single = (float)values[i], Amount = (decimal)values[i], Small = (decimal)(float)values[i], Maybe = i % 3 == 0 ? null : (decimal)values[i], Stored = i switch { 12 => 770_000_000_000_000_000.5m, 7 => 4.00m, _ => i % 4 == 0 ? (decimal)values[i] : i },
+                Divisor = i % 4 == 0 ? 1m : 0m, Values = [values[i]], From = DecimalRange.CreateFinite(-1e20m, 1e20m, true, true), Document = new Held { Amount = (decimal)values[i] }
+            });
+        await context.SaveChangesAsync();
+        context.ChangeTracker.Clear();
+        var rows  = await context.Rows.AsNoTracking().OrderBy(r => r.Id).ToListAsync();
+        var found = new List<string>();
+
+        async Task Agree<T>(string what, Func<IQueryable<Row>, IQueryable<T>> query)
+        {
+            var expected = query(rows.AsQueryable()).AsEnumerable().Select(Whole).Order(StringComparer.Ordinal).ToList();
+            try
+            {
+                var answered = (await query(context.Rows.AsNoTracking().Where(r => Wide.Contains(r.Target))).ToListAsync()).Select(Whole).Order(StringComparer.Ordinal).ToList();
+                if (!expected.SequenceEqual(answered)) found.Add($"{what}: {expected.Except(answered).FirstOrDefault()} / {answered.Except(expected).FirstOrDefault()}");
+            }
+            catch (Exception e) { found.Add($"{what}: {e.GetBaseException().Message.Split('\n')[0]}"); }
+        }
+
+        var even = DecimalSet.From([2m, 4m, -2m, 0m, 123456m]);
+        await Agree("Round of a kept one, in a set", q => q.Select(r => new { r.Id, X = even.Contains(Math.Round(r.Amount)), Y = even.Contains(Math.Round(r.Small)) }));
+        await Agree("Round of a cast", q => q.Select(r => new { r.Id, X = Math.Round((decimal)r.Single), Y = Math.Round((decimal)r.Double, 1) }));
+        await Agree("casts to integers", q => q.Where(r => r.Id != 11 && r.Id != 13).Select(r => new { r.Id, A = (int)(decimal)r.Single, B = (long)(decimal)r.Double, C = Convert.ToInt32((decimal)r.Single), D = Convert.ToInt64((decimal)r.Double), E = (int)((decimal)r.Double * 1.5m) }));
+        await Agree("a sum by count(*)", q => q.GroupBy(r => r.Id % 3).Select(g => new { g.Key, X = (decimal)(g.Sum(r => r.Single) / g.Count()), Y = (decimal)(g.Sum(r => r.Double) / g.Count() * 2 + 1) }));
+        await Agree("a decimal sum by count(*)", q => q.GroupBy(r => r.Id % 3).Select(g => new { g.Key, X = g.Sum(r => (decimal)r.Double) / g.Count(), Y = g.Sum(r => (decimal)r.Double) * g.Count() + 1m }));
+        await Agree("beside a filtered count", q => q.GroupBy(r => r.Id % 3).Select(g => new { g.Key, X = g.Sum(r => (decimal)r.Double) / g.Count(r => r.Id > 2) }));
+        await Agree("a group kept by its average", q => q.GroupBy(r => r.Id % 3).Where(g => g.Sum(r => (decimal)r.Double) / g.Count() > 100m).Select(g => g.Key));
+        await Agree("a correlated count", q => q.Select(r => new { r.Id, X = (decimal)r.Double * q.Count(o => o.Id < r.Id) }));
+        await Agree("a kept one, computed and compared", q => q.Where(r => r.Amount + 0.5m == r.Stored + 0.5m || Math.Min(r.Stored, r.Small) == r.Small && r.Small * 2m >= r.Stored).Select(r => r.Id));
+        await Agree("the text of a quotient of kept ones", q => q.Where(r => new[] { 1, 3, 4, 7, 10 }.Contains(r.Id)).Select(r => new { r.Id, X = (r.Stored / r.Small).ToString() + "/" + (r.Stored / r.Amount) }));
+        await Agree("a stored one rounded, compared with a kept one", q => q.Where(r => Math.Round(r.Stored) == r.Amount).Select(r => r.Id));
+        await Agree("a condition that guards a division", q => q.Where(r => r.Amount <= r.Stored && r.Divisor > 0m && r.From.Contains(r.Stored / r.Divisor)).Select(r => r.Id));
+
+        // Swapped, negative, NULL on either side, unequal, denied, and selected.
+        await Agree("compared, selected", q => q.Select(r => new { r.Id, A = r.Amount == r.Stored, B = r.Stored == r.Amount, C = r.Amount != r.Stored, D = !(r.Amount < r.Stored), E = r.Stored > r.Amount, F = -r.Stored < r.Amount, G = r.Maybe == r.Stored, H = r.Maybe != r.Stored, I = r.Maybe >= r.Stored, J = !(r.Maybe >= r.Stored), K = r.Maybe == (r.Id > 3 ? (decimal?)r.Stored : null) }));
+        await Agree("compared, filtered", q => q.Where(r => r.Maybe != r.Stored && !(r.Amount > r.Stored) || r.Stored <= r.Small).Select(r => r.Id));
+
+        // A double column kept as numeric(38,17) holds what SaveChanges writes, which loads again.
+        await context.Rows.Where(r => Wide.Contains(r.Target)).ExecuteUpdateAsync(s => s.SetProperty(r => r.Kept, r => (double)((decimal)r.Double / 3m)));
+        var kept = await context.Rows.AsNoTracking().OrderBy(r => r.Id).Select(r => r.Kept).ToListAsync();
+        for (var i = 0; i < values.Length; i++) Assert.AreEqual((double)((decimal)values[i] / 3m), kept[i], 1e-15 * Math.Abs(values[i]) + 1e-17, $"{values[i]:R} / 3");
+
+        // Of two equal decimals Math.Min returns the second, 4 and not 4.00.
+        await context.Rows.Where(r => Wide.Contains(r.Target)).ExecuteUpdateAsync(s => s.SetProperty(r => r.Target, r => Math.Min(r.Stored, r.Amount)));
+        Assert.AreEqual(string.Join(' ', rows.Select(r => Whole(Math.Min(r.Stored, r.Amount)))), string.Join(' ', (await context.Rows.AsNoTracking().OrderBy(r => r.Id).ToListAsync()).Select(r => Whole(r.Target))));
+
+        // Called once a row, however long the SQL of its conversion would be.
+        await context.Rows.Where(r => Wide.Contains(r.Target)).Select(r => new { X = (decimal)FormsContext.Ticked(r.Double), Y = (decimal)FormsContext.Ticked(r.Double) * 1.5m }).ToListAsync();
+        Assert.AreEqual(2L * values.Length, (await context.Database.SqlQueryRaw<long>("SELECT last_value AS \"Value\" FROM ticks").ToListAsync()).Single(), "calls of a volatile function");
+        var random = await context.Rows.Where(r => Wide.Contains(r.Target)).Select(r => (decimal)EF.Functions.Random() * 1.5m).ToListAsync();
+        Assert.AreEqual(values.Length, random.Distinct().Count(), "one random number a row");
+
+        Assert.IsEmpty(found, string.Join(Environment.NewLine, found));
+        await Closed(connectionString);
+    }
+
+    /// <summary>A comparison of a column kept as <c>double precision</c> with a <c>numeric</c> one is still answered by the column's index.</summary>
+    [TestMethod]
+    public async Task AKeptColumnComparedWithANumericOne_UsesItsIndex()
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await CompositionDatabase.Create("decimal_index");
+        await using var context = new FormsContext(connectionString);
+        await Seed(context);
+        await context.Database.ExecuteSqlRawAsync("CREATE INDEX by_amount ON \"Rows\" (\"Amount\"); ANALYZE \"Rows\"");
+
+        var sql = context.Rows.Where(r => Wide.Contains(r.Target)).Join(context.Rows, r => r.Stored, o => o.Amount, (r, o) => new { A = r.Id, B = o.Id }).ToQueryString();
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using var plan = new NpgsqlCommand("SET enable_seqscan = off; SET enable_hashjoin = off; SET enable_mergejoin = off; EXPLAIN " + string.Join('\n', sql.Split('\n').Where(line => !line.StartsWith("--", StringComparison.Ordinal))).Replace("@Wide", "'[-1e20,1e20]'::numrange", StringComparison.Ordinal), connection);
+        var lines = new List<string>();
+        await using (var reader = await plan.ExecuteReaderAsync())
+            while (await reader.ReadAsync()) lines.Add(reader.GetString(0));
+        StringAssert.Contains(string.Join(Environment.NewLine, lines), "by_amount");
         await Closed(connectionString);
     }
 
@@ -301,6 +401,8 @@ public sealed class DecimalConversionParityTests
     private static string Text<T>(T row)
         => System.Text.RegularExpressions.Regex.Replace(string.Create(CultureInfo.InvariantCulture, $"{row}"), @"\.(\d*?)0+(?=\D|$)", match => match.Groups[1].Length == 0 ? "" : "." + match.Groups[1].Value);
 
+    private static string Whole<T>(T row) => string.Create(CultureInfo.InvariantCulture, $"{row}");
+
     private static async Task Closed(string connectionString)
     {
         await using var connection = new NpgsqlConnection(connectionString);
@@ -357,6 +459,9 @@ public sealed class DecimalConversionParityTests
 
         public decimal Stored { get; set; }
 
+        /// <summary>Zero where a condition keeps the row from being divided.</summary>
+        public decimal Divisor { get; set; }
+
         /// <summary>Kept as <c>numeric</c>.</summary>
         public double Kept { get; set; }
 
@@ -396,10 +501,15 @@ public sealed class DecimalConversionParityTests
     {
         public DbSet<Row> Rows => Set<Row>();
 
+        /// <summary>A volatile function, which counts its calls.</summary>
+        public static double Ticked(double value) => throw new NotSupportedException();
+
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) => CompositionDatabase.Configure(optionsBuilder, connectionString);
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
-            => modelBuilder.Entity<Row>(row =>
+        {
+            modelBuilder.HasDbFunction(() => Ticked(default)).HasName("ticked");
+            modelBuilder.Entity<Row>(row =>
             {
                 row.Property(r => r.Id).ValueGeneratedNever();
                 row.Property(r => r.Amount).HasConversion<double>();
@@ -413,5 +523,6 @@ public sealed class DecimalConversionParityTests
                     document.Property(d => d.Amount).HasConversion<double>();
                 });
             });
+        }
     }
 }

@@ -2465,12 +2465,20 @@ other rows than on 11.0.0, and now select the rows that the same code selects in
 - `Where(r => r.Prices.Contains((decimal)r.Weight))`, with `Weight` a `double` column
 - `Where(r => r.Prices.Contains(r.Amount))`, with `Amount` a `decimal` stored through
   `HasConversion<double>()`
+- `Where(r => r.Amount == r.Price)` beside such a question, with `Price` stored as `numeric`
 
-Everything else in such a query is converted the same way: `(decimal)r.Weight == r.Price`, a
-`Select`, a grouping key, and a value that `ExecuteUpdate` writes. `ExecuteUpdate` now stores
-`0.1000000000000000055511151231` for `(decimal)r.Weight` where it stored `0.1`. A value that is exact
-in binary, such as 1.25, answers as before. A `float` changes in the same way: `(decimal)0.1f` is
-`0.100000001490116119384765625`.
+The cast is converted wherever such a query holds one: in a comparison, a `Select`, a grouping key, and
+a value that `ExecuteUpdate` writes. `ExecuteUpdate` now stores `0.1000000000000000055511151231` for
+`(decimal)r.Weight` where it stored `0.1`. A value that is exact in binary, such as 1.25, answers as
+before. A `float` changes in the same way: `(decimal)0.1f` is `0.100000001490116119384765625`.
+
+Two things around a cast now follow .NET too. `Math.Round((decimal)r.Weight)` rounds a half to the even
+number, so 2.5 gives 2 and not 3. `(int)(decimal)r.Weight` cuts the fraction off, where the database
+rounded it.
+
+**A calculation with a column stored as a `double` answers as before.** `r.Amount + 0.5m` runs in
+`double precision`, and a range gets the sum with 15 digits. With 0.1 in the column, memory has
+`0.6000000000000000055511151231` and the query `0.6`.
 
 Look for a `double` or a `float` that meets a decimal range or set in a query. If you want the short
 number, round it yourself, as in `Math.Round((decimal)r.Weight, 2)`, or store the column as a `decimal`
@@ -2480,11 +2488,13 @@ Good to know:
 
 - **An index on the cast is no longer used.** An index on `("Weight"::numeric)` doesn't help such a
   query any more, and PostgreSQL can't index the new expression. Store the column as `numeric`, and
-  index that. An index on the range column is used as before.
+  index that. An index on the range column, and one on a column stored as a `double`, are used as before.
 - **A query without a decimal or float range or set keeps PostgreSQL's cast.** EF Core writes that
   query by itself.
 - **A value outside `decimal`'s range doesn't fail the query.** In memory the cast throws
   `OverflowException`. The query compares the number as PostgreSQL's cast gives it.
+- **EF Core drops a cast there and back.** `(decimal)(float)r.Price` over a `decimal` is sent as
+  `r.Price`, so the query doesn't cut it to a `float`.
 
 ### Check `ExecuteDelete` over a joined query
 

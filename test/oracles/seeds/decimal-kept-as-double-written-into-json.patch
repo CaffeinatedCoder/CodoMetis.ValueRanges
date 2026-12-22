@@ -4,15 +4,15 @@ Fails: AConvertedDecimal_AnswersAsMemoryDoes_InEveryForm (Amount, a JSON propert
 History: shipped until 11.0.0; #1078
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-index 4708f58..c8f0240 100644
+index e251f8f..d1dd38d 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-@@ -127,7 +127,7 @@ internal static class DecimalConversion
+@@ -135,7 +135,7 @@ internal static class DecimalConversion
  
                  // A decimal kept as double precision written into a decimal of a JSON document: to_jsonb would print the double.
                  case SqlFunctionExpression { Arguments: { Count: > 2 } parts } part
--                    when _target is not null && parts[2] is SqlFunctionExpression { Name: "to_jsonb", Arguments: [var written] } json && IsBinaryDecimal(written) && Convertible(written)
-+                    when _target is not null && parts[2] is SqlFunctionExpression { Name: "to_json", Arguments: [var written] } json && IsBinaryDecimal(written) && Convertible(written)
+-                    when _target is not null && parts[2] is SqlFunctionExpression { Name: "to_jsonb", Arguments: [var written] } json && IsKept(written) && IsPicked(written)
++                    when _target is not null && parts[2] is SqlFunctionExpression { Name: "to_json", Arguments: [var written] } json && IsKept(written) && IsPicked(written)
                        && JsonDocumentCopy.Into(part) is not null && JsonDocumentCopy.WrittenTo(_target, part) is { } property && Held(property.FindTypeMapping() as RelationalTypeMapping) is Kind.Numeric:
-                     return part.Update(part.Instance, [.. parts.Select((argument, index) => index == 2 ? json.Update(json.Instance, [Numeric(written)]) : (SqlExpression)Visit(argument))]);
+                     return part.Update(part.Instance, [.. parts.Select((argument, index) => index == 2 ? json.Update(json.Instance, [Picked(written)]) : (SqlExpression)Visit(argument))]);
  

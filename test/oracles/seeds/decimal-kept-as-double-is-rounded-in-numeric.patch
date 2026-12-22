@@ -1,0 +1,18 @@
+Seed: a column kept as double precision is converted below Math.Round as well, so round(double precision), half to even, becomes round(numeric), away from zero
+Oracles: DecimalConversionParityTests
+Fails: WhatComputesWithAConvertedValue_AnswersAsBefore (Round of a kept one, in a set)
+History: never shipped; the first form of PR #1144, found by its review
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+index e251f8f..89440fe 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+@@ -500,7 +500,7 @@ internal static class DecimalConversion
+ 
+         /// <summary>One of its arguments, unchanged.</summary>
+         private static bool IsPick(SqlFunctionExpression function)
+-            => function.IsBuiltIn && function.Name.ToUpperInvariant() is "COALESCE" or "GREATEST" or "LEAST" or "MIN" or "MAX";
++            => function.IsBuiltIn && function.Name.ToUpperInvariant() is "COALESCE" or "GREATEST" or "LEAST" or "MIN" or "MAX" or "ROUND";
+ 
+         private static bool CanProject(SelectExpression subquery) => !(subquery.IsDistinct && subquery.Orderings.Count > 0);
+ 

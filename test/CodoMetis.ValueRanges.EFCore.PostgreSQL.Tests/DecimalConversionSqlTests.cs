@@ -21,15 +21,14 @@ public sealed class DecimalConversionSqlTests
 
         foreach (var (what, query, parts) in new (string, IQueryable, string[])[]
                  {
-                     ("a cast", context.Rows.Where(r => r.Prices.Contains((decimal)r.Weight)), ["r.\"Prices\" @> CASE WHEN abs(r.\"Weight\") < 7.922816251426434e28", Exact + "r.\"Weight\""]),
+                     ("a cast", context.Rows.Where(r => r.Prices.Contains((decimal)r.Weight)), ["r.\"Prices\" @> CASE WHEN abs(r.\"Weight\") >= 7.922816251426434e28", Exact + "r.\"Weight\""]),
                      ("a decimal kept as double precision", context.Rows.Where(r => r.Prices.Contains(r.Amount)), [Exact + "r.\"Amount\""]),
                      ("one in a set's array", context.Rows.Where(r => r.Set.Contains(r.Amount)), ["r.\"Set\" @> ARRAY[CASE WHEN", Exact + "r.\"Amount\""]),
                      ("beside the question", context.Rows.Where(r => r.Prices.Contains(1m) && (decimal)r.Weight == r.Stored), [Exact + "r.\"Weight\"", "END = r.\"Stored\""]),
                      ("beside a float question", context.Rows.Where(r => r.Score.Contains(r.Weight) && (decimal)r.Weight == r.Stored), [Exact + "r.\"Weight\"", "END = r.\"Stored\""]),
-                     ("two columns kept as different types", context.Rows.Where(r => r.Prices.Contains(1m) && r.Amount == r.Stored), [Exact + "r.\"Amount\"", "END = r.\"Stored\""]),
-                     // Computed after the conversion, with the constant and the parameter as numeric, and rounded as decimal is.
-                     ("a sum", context.Rows.Where(r => r.Prices.Contains(r.Amount + 0.1m)), [Exact + "r.\"Amount\"", "END + 0.1 AS x", "round(vd.x, vk.k)"]),
-                     ("a sum with a parameter", context.Rows.Where(r => r.Prices.Contains(r.Amount + price)), ["@price='0.1'", "END + @price AS x"]),
+                     ("two columns kept as different types", context.Rows.Where(r => r.Prices.Contains(1m) && r.Amount == r.Stored), ["r.\"Amount\" = r.\"Stored\" AND", Exact + "r.\"Amount\"", "END = r.\"Stored\""]),
+                     ("one picked beside a parameter", context.Rows.Where(r => r.Prices.Contains(r.Id > 1 ? r.Amount : price)), ["@price='0.1'", Exact + "r.\"Amount\"", "ELSE @price"]),
+                     ("a sum of a cast", context.Rows.Where(r => r.Prices.Contains((decimal)r.Weight + 0.1m)), [Exact + "r.\"Weight\"", "END + 0.1 AS x", "round(vd.x, vk.k)"]),
                      ("a float sum", context.Rows.Where(r => r.Prices.Contains((decimal)(r.Small + 0.1f))), ["r.\"Small\" + 0.1::float4"])
                  })
         {
@@ -67,6 +66,12 @@ public sealed class DecimalConversionSqlTests
                      ("no range or set", context.Rows.Where(r => (decimal)r.Weight == r.Stored).Select(r => new { X = (decimal)r.Weight, r.Prices })),
                      // With every digit in the step the pieces' boundaries fit no decimal, and the database raises.
                      ("the step of a Split", context.Rows.Select(r => r.Prices.Split((decimal)r.Weight).Count())),
+                     // Computed in double precision as it was: rounded, picked and added there, half to even as .NET does.
+                     ("a sum of a kept one", context.Rows.Where(r => r.Prices.Contains(r.Amount + 0.5m))),
+                     ("a sum with a stored one", context.Rows.Where(r => r.Prices.Contains(r.Stored + r.Amount))),
+                     ("a rounded kept one", context.Rows.Where(r => r.Prices.Contains(Math.Round(r.Amount)) && Math.Round(r.Amount) == r.Stored)),
+                     ("a function of the consumer's own", context.Rows.Where(r => r.Prices.Contains((decimal)ConversionContext.Own(r.Weight)))),
+                     ("a random number", context.Rows.Where(r => r.Prices.Contains((decimal)EF.Functions.Random() * 1.5m))),
                      ("a range tested for NULL", context.Rows.Where(r => r.Maybe != null && (decimal)r.Weight == r.Stored)),
                      ("a range of integers", context.Rows.Where(r => r.Days.Contains(r.Id) && (decimal)r.Weight == r.Stored)),
                      // Its sum was computed in double precision; converted as one value it is another number than memory's.
@@ -117,12 +122,15 @@ public sealed class DecimalConversionSqlTests
     {
         public DbSet<Row> Rows => Set<Row>();
 
+        public static double Own(double value) => throw new NotSupportedException();
+
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
             => optionsBuilder.UseNpgsql("Host=localhost;Database=design_time", npgsql => npgsql.UseValueRanges());
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             modelBuilder.HasPostgresRange("float8range", "double precision");
+            modelBuilder.HasDbFunction(() => Own(default)).HasName("own");
             modelBuilder.Entity<Row>().Property(r => r.Amount).HasConversion<double>();
         }
     }

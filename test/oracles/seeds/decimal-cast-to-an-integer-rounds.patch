@@ -1,0 +1,18 @@
+Seed: (int)(decimal)x over a converted value is rounded by PostgreSQL, where .NET truncates
+Oracles: DecimalConversionParityTests
+Fails: WhatComputesWithAConvertedValue_AnswersAsBefore (casts to integers)
+History: never shipped; the first form of PR #1144, found by its review
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+index e251f8f..c6bd014 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+@@ -191,7 +191,7 @@ internal static class DecimalConversion
+             }
+ 
+             // PostgreSQL rounds away from zero, .NET truncates, and Convert.ToInt32, a node of its own, rounds half to even.
+-            if (IsInteger(to) && IsDecimal(of.Type) && !IsKept(of) && IsConverted(of) && of is not SqlFunctionExpression { Name: "trunc" or "floor" or "ceiling" })
++            if (IsInteger(to) && to == typeof(sbyte) && IsDecimal(of.Type) && !IsKept(of) && IsConverted(of) && of is not SqlFunctionExpression { Name: "trunc" or "floor" or "ceiling" })
+             {
+                 var whole = (SqlExpression)Visit(of);
+                 return conversion.Update(conversion is RoundedConversionExpression ? Sql.HalfEven(whole, null) ?? whole : DecimalSql.Function("trunc", of.Type, Sql.Numeric, whole));
