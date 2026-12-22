@@ -4,15 +4,15 @@ Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/Ne
 History: #1139, found by the review of PR #1138, which has the same code
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index cbb9d982..9eadce0a 100644
+index 5c6a5dbc..cba1fbad 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-@@ -63,7 +63,7 @@ internal static class TimestampAtUtc
-         var rewriter = new Rewriter(Kinds.In(stepped), sql, typeMappingSource, bound);
-         // One clock for the whole statement where it reads a bound or its steps are in UTC. Any other statement keeps its own SQL
+@@ -64,7 +64,7 @@ internal static class TimestampAtUtc
          // but for the operands of a range or a set, which has one kind of timestamp (#1139).
--        return LocalClockValue.Remove(bound || !ReferenceEquals(stepped, statement) ? rewriter.Visit(stepped) : new Operands(rewriter).Visit(stepped)!);
-+        return LocalClockValue.Remove(bound ? rewriter.Visit(stepped) : new Operands(rewriter).Visit(stepped)!);
+         var kinds = Kinds.In(stepped);
+         // An operand of a range or a set is beside one, whatever the rest of the statement reads.
+-        return LocalClockValue.Remove(bound || !ReferenceEquals(stepped, statement)
++        return LocalClockValue.Remove(bound
+                                           ? new Rewriter(kinds, sql, typeMappingSource, bound).Visit(stepped)
+                                           : new Operands(new Rewriter(kinds, sql, typeMappingSource, bound: true)).Visit(stepped)!);
      }
- 
-     /// <summary>Whether Npgsql's legacy timestamp behaviour is on: read once, as Npgsql itself reads it.</summary>

@@ -4,7 +4,7 @@ Fails: in a Berlin session Where(r => r.Inst.Contains(r.Dto.AddDays(1)) && r.Dto
 History: #1013, the first form of its fix, found by the review of PR #1043
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
-index c39755ad..100ddc92 100644
+index 93278b75..100ddc92 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
 @@ -107,9 +107,8 @@ internal static class StepInUtc
@@ -12,7 +12,7 @@ index c39755ad..100ddc92 100644
                      if (IsStep(expression, out var step))
                      {
 -                        Steps.Add(step);
--                        if (_local) Local.Add(step);
+-                        if (_local || TimestampAtUtc.Reads(step.Left, part => LocalClockValue.In(part) is not null)) Local.Add(step);
 -                        Found |= IsLibrary(step.Left) || IsLibrary(step.Right);
 +                        if (IsLibrary(step.Left) || IsLibrary(step.Right)) Steps.Add(step);
 +                        Found = Steps.Count > 0;

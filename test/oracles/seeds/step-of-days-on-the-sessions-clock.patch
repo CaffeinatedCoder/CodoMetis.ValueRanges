@@ -4,7 +4,7 @@ Fails: in a Berlin session LowerBound()!.Value.AddDays(1) of a range from 2026-0
 History: #1013, on the session's clock through 10.7.0
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index cbb9d982..60691112 100644
+index 5c6a5dbc..f80c7509 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 @@ -58,7 +58,7 @@ internal static class TimestampAtUtc
@@ -14,5 +14,5 @@ index cbb9d982..60691112 100644
 -        var stepped = StepInUtc.Rewrite(statement, sql, typeMappingSource, dateTimes: !Legacy, bound);
 +        var stepped = statement;
          if (Legacy) return LocalClockValue.Remove(stepped);
-         var rewriter = new Rewriter(Kinds.In(stepped), sql, typeMappingSource, bound);
          // One clock for the whole statement where it reads a bound or its steps are in UTC. Any other statement keeps its own SQL
+         // but for the operands of a range or a set, which has one kind of timestamp (#1139).

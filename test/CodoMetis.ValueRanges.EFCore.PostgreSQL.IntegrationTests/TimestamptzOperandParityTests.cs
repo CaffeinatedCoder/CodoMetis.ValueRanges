@@ -116,6 +116,8 @@ public sealed class TimestamptzOperandParityTests
         ("day of bound ?? value", r => r.Id != 6 && (r.Open.LowerBound() ?? r.Utc).AddHours(9).Day == 15),
         ("day of the year of value ?? bound", r => (r.MaybeUtc ?? r.Wall.LowerBound()!.Value).DayOfYear == 15),
         ("DateOnly of bound ?? value", r => r.Id != 6 && DateOnly.FromDateTime(r.Open.LowerBound() ?? r.Utc.AddHours(10)) == new DateOnly(2026, 1, 15)),
+        ("time of day of a timestamptz(3) clock time, beside a step into a range", r => r.Id != 6 && r.Span.Contains(r.Moment.AddDays(1)) && r.Moment3.DateTime.TimeOfDay == new TimeSpan(12, 30, 0)),
+        ("TimeOnly of a timestamptz(3) clock time, beside a step into a range", r => r.Id != 6 && r.Span.Contains(r.Moment.AddDays(1)) && TimeOnly.FromDateTime(r.Moment3.DateTime) == new TimeOnly(12, 30)),
         ("time of day of bound ?? value", r => (r.Open.LowerBound() ?? r.Utc).TimeOfDay == new TimeSpan(12, 30, 0)),
         ("TimeOnly of the least of two plain columns, beside a bound", r => r.Wall.LowerBound() != null && TimeOnly.FromDateTime(new[] { r.Ts, r.Utc }.Min()) == new TimeOnly(12, 30)),
         ("hour of the least of two plain columns, beside a bound", r => r.Wall.LowerBound() != null && new[] { r.Ts, r.Utc }.Min().Hour == 12),
@@ -238,6 +240,16 @@ public sealed class TimestamptzOperandParityTests
                 var row  = rows[read.Id];
                 var next = TimeZoneInfo.ConvertTimeToUtc(TimeZoneInfo.ConvertTimeFromUtc(new[] { Utc(row.Ts), row.Utc }.Min(), clock).AddDays(1), clock);
                 if (read.File != next.ToFileTimeUtc()) differences.Add($"[{zone}] row {row.Id}: ToFileTime() of the least of two columns, a day on, is that of {DateTime.FromFileTimeUtc(read.File):O}, not of {next:O}");
+            }
+
+            // A part of ToLocalTime() is the session's too, and so is a day on from it.
+            foreach (var read in await context.Rows.Where(r => r.Id != 6 && r.Wall.LowerBound() != null).Select(r => new { r.Id, new[] { r.Ts, r.Utc }.Min().ToLocalTime().Hour, Day = DateTime.SpecifyKind(r.Id > 1 ? r.Moment.UtcDateTime : r.Wall.LowerBound()!.Value, DateTimeKind.Unspecified).Day }).ToListAsync())
+            {
+                var row   = rows[read.Id];
+                var local = TimeZoneInfo.ConvertTimeFromUtc(new[] { Utc(row.Ts), row.Utc }.Min(), clock);
+                if (read.Hour != local.Hour) differences.Add($"[{zone}] row {row.Id}: ToLocalTime().Hour of the least of two columns is {read.Hour}, not {local.Hour}");
+                var day = row.Id > 1 ? row.Moment.UtcDateTime.Day : row.Wall.LowerBound()!.Value.Day;
+                if (read.Day != day) differences.Add($"[{zone}] row {row.Id}: the day of UtcDateTime or bound, made Unspecified, is {read.Day}, not {day}");
             }
 
             foreach (var row in rows.Values.Where(r => r.Id is 1 or 4 or 5))

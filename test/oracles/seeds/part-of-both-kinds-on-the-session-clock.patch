@@ -4,13 +4,13 @@ Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/Ne
 History: #1139, found by the review of PR #1138, which has the same code
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index e3c8c63c..2444e607 100644
+index 0995dc14..7c4f55ef 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-@@ -446,7 +446,7 @@ internal static class TimestampAtUtc
-                 ("date_trunc", [var unit, var truncated, var zone]) when kinds.Of(truncated) == false
-                                                                         => function.Update(function.Instance, [unit, As(truncated, KindMapping(true)), zone]),
+@@ -443,7 +443,7 @@ internal static class TimestampAtUtc
                  // Npgsql asks a part of a clock time only: of a timestamptz PostgreSQL gives the session's.
+                 // One of ToLocalTime() is read of the value as it was given (#1139).
+                 ("date_part", [_, var given]) when LocalClockValue.In(given) is not null => function,
 -                ("date_part", [var part, var asked]) when kinds.Of(asked) == true
 +                ("date_part", [var part, var asked]) when false && kinds.Of(asked) == true
                                                                          => function.Update(function.Instance, [part, As(asked, KindMapping(false))]),

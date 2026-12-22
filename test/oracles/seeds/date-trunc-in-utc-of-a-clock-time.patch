@@ -4,10 +4,10 @@ Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/Ne
 History: #1139, found by the review of PR #1138, which has the same code
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index e3c8c63c..f0265eb0 100644
+index 0995dc14..2ef7bfd9 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-@@ -443,7 +443,7 @@ internal static class TimestampAtUtc
+@@ -438,7 +438,7 @@ internal static class TimestampAtUtc
                  ("date_trunc", [var unit, var truncated]) when kinds.Of(truncated) == true && Kind(function.TypeMapping) == false
                                                                          => (SqlFunctionExpression)sql.Function("date_trunc", [unit, truncated, sql.Constant("UTC", typeMappingSource.FindMapping(typeof(string))!)],
                                                                                 nullable: true, argumentsPropagateNullability: [false, true, false], function.Type, KindMapping(true)),
@@ -15,4 +15,4 @@ index e3c8c63c..f0265eb0 100644
 +                ("date_trunc", [var unit, var truncated, var zone]) when false && kinds.Of(truncated) == false
                                                                          => function.Update(function.Instance, [unit, As(truncated, KindMapping(true)), zone]),
                  // Npgsql asks a part of a clock time only: of a timestamptz PostgreSQL gives the session's.
-                 ("date_part", [var part, var asked]) when kinds.Of(asked) == true
+                 // One of ToLocalTime() is read of the value as it was given (#1139).

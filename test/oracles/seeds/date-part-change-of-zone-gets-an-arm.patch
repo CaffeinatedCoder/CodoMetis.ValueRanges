@@ -4,15 +4,16 @@ Fails: OrderBy(r => r.Call.UpperBound()!.Value.ToLocalTime()) puts the row at th
 History: #1081, regression 2 of the second review of PR #1070
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
-index 90292b57..8c4ddafb 100644
+index 3cc1a313..4bb1aa3e 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
-@@ -76,7 +76,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
+@@ -76,8 +76,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
          // A comparison is not a part: its other operand may be an infinity too, which a finite stand-in is not. Nor is a change
          // of time zone: memory's answer at an extreme is in the process's zone, the server's for every other row in the session's,
          // so an arm would order and compare the extremes apart from the rest (#1081). It is Npgsql's, as in 10.7.0.
 -        if (method.Name is nameof(DateTime.ToLocalTime) or nameof(DateTime.ToUniversalTime) && method.DeclaringType == typeof(DateTime) || method.DeclaringType == typeof(TimeZoneInfo)) return Local(() => Provider(instance, arguments));
-+        if (method.Name is nameof(DateTime.ToLocalTime) or nameof(DateTime.ToUniversalTime) && method.DeclaringType == typeof(DateTime) || false) return Local(() => Provider(instance, arguments));
-         if (method.Name is nameof(Equals) or "CompareTo" or nameof(DateTime.ToUniversalTime) or nameof(DateTime.ToLocalTime)) return null;
+-        if (method.Name is nameof(Equals) or "CompareTo" or nameof(DateTime.ToUniversalTime) or nameof(DateTime.ToLocalTime)) return null;
++        if (method.Name is nameof(Equals) or "CompareTo") return null;
  
          // DateOnly.FromDateTime(x), TimeOnly.FromDateTime(x) and DateTime.SpecifyKind(x, kind) are parts of x, written the other
+         // way round. Npgsql's translators of them know only its own mappings, as those of an instance member do (#949).
