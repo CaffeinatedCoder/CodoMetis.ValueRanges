@@ -1,17 +1,17 @@
-Seed: a step or a year is asked for its converter from the outside only, so a converted column inside a sum is computed as stored
+Seed: an operand is asked for its converter from the outside only, so a converted column that is not the first operand of a sum, a CASE or a function is compared as stored
 Oracles: ConvertedElementParityTests
-Fails: AConvertedElement_AnswersAsMemoryDoes_OrIsRefused: sum as a step: answered 0, where it must be refused
+Fails: AConvertedElement_AnswersAsMemoryDoes_OrIsRefused: second operand of a sum: answered 0, where it must be refused
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
-index 1dbff45a..00a0f551 100644
+index 1dbff45a..57c22bf1 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
-@@ -105,7 +105,7 @@ internal static class ConvertedElement
-     /// </summary>
-     public static SqlExpression Require(SqlExpression operand, RelationalTypeMapping? element)
-     {
--        new Carriers(operand, element).Visit(operand);
-+        Check(operand, element, new Place(null, Computed: false, Ordered: false), operand);
-         return operand;
-     }
- 
+@@ -190,7 +190,7 @@ internal static class ConvertedElement
+                 _place = HandsOn(reader)
+                              ? _place with { Ordered = _place.Ordered || reader is SqlFunctionExpression { Name: "max" or "min" or "GREATEST" or "LEAST" } }
+                              : new Place(reader, _place.Computed || !(_ofMoments && ReadsAsMoment(reader)), Ordered: false);
+-            var visited = Parts(node);
++            var visited = node;
+             _place = outer;
+             return visited;
+         }

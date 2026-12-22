@@ -1,6 +1,6 @@
 Seed: a step kept as a decimal is cast to an integer, which PostgreSQL 16 plans another way over a captured range and raises for
 Oracles: ConvertedElementParityTests
-Fails: AConvertedElement_AnswersAsMemoryDoes_OrIsRefused: built-in: step of a captured range's Split, an int as a decimal: PostgresException 22P02
+Fails: AStepKeptAsAWiderNumber_IsSentAsItIsStored_OverACapturedRange: the step is cast
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
 index 1dbff45a..bcaa31da 100644
