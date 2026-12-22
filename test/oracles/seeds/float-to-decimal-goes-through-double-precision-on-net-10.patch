@@ -1,14 +1,14 @@
-Seed: a float computed beside a float question goes to decimal through double precision, as on main, fifteen digits where .NET 10 keeps seven, so (decimal)0.2f answers 0.200000002980232 where 10.7.0 answered 0.2 as memory does
+Seed: a float computed beside a float question goes to decimal through double precision, fifteen digits where .NET 10 keeps seven, so (decimal)0.2f answers 0.200000002980232 where 10.7.0 answered 0.2 as memory does
 Oracles: FloatStatementParityTests, FloatExitParityTests
 Fails: AStatementThatWritesBesideAFloatQuestion_StoresWhatMemoryComputes (a computed decimal), AFloatThatLeavesFloat_IsConvertedAsDotNetConvertsIt_InEveryPosition ((int)(decimal), (decimal) > 0.255m)
 History: main's rule of #1016, measured against .NET 10 while porting it as #1051
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
-index d8d186fe..9ed561d0 100644
+index 21669f9..875ddb9 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
-@@ -269,7 +269,7 @@ internal static class FloatArithmetic
-         /// 10.7.0 answered as memory does (#1051).
+@@ -274,7 +274,7 @@ internal static class FloatArithmetic
+         /// that it is a <c>real</c>: .NET 10 keeps seven digits of it, and 15 of a <c>double</c> (#1074).
          /// </summary>
          private SqlUnaryExpression Decimal(SqlUnaryExpression conversion, SqlExpression value)
 -            => (SqlUnaryExpression)conversion.Update(Real(value));

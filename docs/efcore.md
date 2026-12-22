@@ -953,7 +953,7 @@ Good to know:
   `double` range or set, which the query converts in SQL. A `float` constant in such a value, as in
   `r.Small + 0.1f` or `r.Small + EF.Constant(k)`, is sent as `real`, also when the value goes to a `double`
   range or set, so the database computes `float` arithmetic in it as .NET does. A value you convert to
-  `decimal` or an integer on the way is computed as EF Core writes it.
+  an integer on the way is computed as EF Core writes it.
   The rest of such a query computes `float` as .NET does too, so `x.V == x.Small + 0.1f` beside
   `x.Ratio.Contains(x.V)` finds the rows memory finds, and a `Sum` of `float` values adds in `double` and rounds once.
   `(int)x.V` truncates, as C# does, where PostgreSQL rounds. This
@@ -1192,6 +1192,16 @@ Good to know:
   added and divided as one, so `r.Total + 1.5m` loses the half. That holds for `HasConversion<string>()`
   and `HasConversion<long>()` too. `ToString()` of a value that your converter stores as another text,
   such as a `Guid` without hyphens or a number padded with zeros, throws.
+- **A `double` or `float` you convert to `decimal` has the value your .NET gives it.** That holds in every query
+  and `ExecuteUpdate` that asks a decimal or float range or set, for `(decimal)r.Weight` and, in a set, for a
+  `decimal` stored through `HasConversion<double>()` or `HasConversion<float>()`. .NET 10 keeps 15 digits of a
+  `double` and seven of a `float`. On .NET 11, `(decimal)0.1` is `0.1000000000000000055511151231`, so
+  `r.Prices.Contains((decimal)r.Weight)` finds the rows that memory finds on both.
+- **Store a `decimal` as `numeric` if you compare it.** A `decimal` stored as a `double` still differs from memory
+  on .NET 11 in some places. The database compares the stored `double` with a constant or a parameter, so
+  `r.Amount == 0.1m` finds a stored `0.1`. A calculation that you only select, as in
+  `Select(r => r.Amount * 1.1m)`, runs in `double precision`, and so does one that a `Take` or `Distinct`
+  puts into a subquery. A decimal range asked about such a column fails (`42883`).
 - **EF Core handles two cases of a converted column itself, and uses the stored value there.** They are a
   comparison such as `r.Price.LowerBound() == r.Amount`, and a column that a `Concat` or `Union` of two
   queries builds from columns with different converters.

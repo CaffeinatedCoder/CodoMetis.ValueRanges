@@ -1,0 +1,18 @@
+Seed: every statement is rewritten, also one that asks no range or set, which is EF Core's alone
+Oracles: DecimalConversionSqlTests
+Fails: WhatNeedsNoNumeric_AndAStatementWithoutAQuestion_StayAsEfCoreWritesThem (no range or set)
+History: never shipped (#1074)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+index c221cea..b785369 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+@@ -50,7 +50,7 @@ internal static class DecimalConversion
+     {
+         var question = new Question();
+         question.Visit(statement);
+-        if (!question.Asked) return statement;
++        if (!question.Asked && mappings is null) return statement;
+ 
+         var rewriter  = new AsDotNet(mappings, FiniteFloatSql.TablesOf(statement));
+         var rewritten = rewriter.Visit(statement);

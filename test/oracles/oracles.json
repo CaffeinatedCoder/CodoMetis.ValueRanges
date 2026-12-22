@@ -450,6 +450,21 @@
     ]
   },
   {
+    "class": "DecimalConversionParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "the running .NET's own conversion, .NET 10's and .NET 11's, for some 7,000 generated doubles and as many floats (every magnitude, halves, exact ties at the 28th digit, each threshold where the number of digits changes, what has no decimal), and memory row by row for 43 decimals of a row, cast from or kept as double precision or real and computed from one, each at a range bound, a set element and a stored decimal of exactly memory's value, in 21 positions of a filter, a projection, a setter, a subquery and a delete",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
+    "class": "DecimalConversionSqlTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests",
+    "kind": "exception",
+    "against": "the SQL of a statement that converts a double or float to decimal: on .NET 11 every conversion beside a decimal or float question, on .NET 10 a float to seven digits and a double as EF Core writes it, constants converted by .NET, and a column compared with a constant or parameter, a derived table's sum and a statement without a question as EF Core writes them"
+  },
+  {
     "class": "RangeSetCountParityTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
     "kind": "differential",

@@ -13,15 +13,14 @@ public sealed partial class FiniteFloatOperandParityTests
     /// <c>Float32Set</c> operand. Two forms were left in <c>double precision</c>: a constant written with
     /// <c>EF.Constant</c>, which EF Core inlines after translation, and a <c>float</c> expression handed to a
     /// <c>Float64Range</c>, <c>Float64RangeSet</c> or <c>Float64Set</c>, which .NET computes in <c>float</c> and then
-    /// widens. A <c>float</c> constant below a conversion to <c>decimal</c> stays as EF Core writes it (the family is
-    /// <see cref="AFloatConstantBelowAConversion_IsTypedRealOnlyWhereDotNetComputesAFloat"/>).
+    /// widens. A <c>float</c> below a conversion to <c>decimal</c> is computed so too, and converted as .NET does (#1074;
+    /// the family is <see cref="AFloatConstantBelowAConversion_IsTypedRealOnlyWhereDotNetComputesAFloat"/>).
     /// </summary>
     /// <remarks>
     /// <para>
     /// The sweep: twelve constants, three in each magnitude band (0.1, 1, 10, 100) and of both signs; for each, 400
     /// <c>float</c> operands in the same band; the four operators, the constant alone, which a <c>double</c> target
-    /// widens, and <c>(float)(r.Dec + (decimal)k)</c> over an unconstrained <c>numeric</c> column, whose reference is
-    /// the value EF Core computes for it in a projection (see the comment there). Each row's range and
+    /// widens, and <c>(float)(r.Dec + (decimal)k)</c> over an unconstrained <c>numeric</c> column. Each row's range and
     /// range set are the singleton at the value memory computes, and its set holds that value alone, so a query
     /// answers every row exactly when it computes what memory does. The value goes to <c>Contains</c> on each of the
     /// six types, to <c>Overlaps</c> and <c>==</c> with a factory, and to <c>Float64Set.Add</c>; and
@@ -89,20 +88,6 @@ public sealed partial class FiniteFloatOperandParityTests
         var converted = Array.IndexOf(operators, ExpressionType.Convert);
         foreach (var form in new[] { "literal", "EF.Constant" })
         {
-            // (decimal)k: EF Core writes an inlined float as its shortest round-trip text, which is not the decimal
-            // .NET converts it to (exact on .NET 11, seven digits on .NET 10), outside any range or set too. That form's reference is the value EF Core computes in a
-            // projection: the operand test must not change it, as typing k real did (0.1234567::float4::numeric is
-            // 0.123457).
-            var reference = rows.ToDictionary(r => r.Id, r => Compute(operators[r.Op], r.Small, constants[r.K]));
-            for (var k = 0; k < constants.Length; k++)
-            {
-                var kk    = k;
-                var value = Lambda<float>((Expression<Func<SweepRow, float, float>>)((row, v) => v), form, ExpressionType.Convert, constants[k], false);
-                var ids   = await context.Rows.Where(r => r.K == kk && r.Op == converted).OrderBy(r => r.Id).Select(r => r.Id).ToListAsync();
-                var sums  = await context.Rows.Where(r => r.K == kk && r.Op == converted).OrderBy(r => r.Id).Select(value).ToListAsync();
-                foreach (var (id, sum) in ids.Zip(sums)) reference[id] = sum;
-            }
-
             foreach (var (target, widened, template) in Targets)
             {
                 var key = $"{target}, {form}";
@@ -116,9 +101,7 @@ public sealed partial class FiniteFloatOperandParityTests
                     var where    = Lambda<bool>(template, form, operators[o], constants[k], widened);
                     // EF.Constant runs in a query only; in memory it is the value it holds.
                     var inMemory = Lambda<bool>(template, "literal", operators[o], constants[k], widened).Compile();
-                    var expected = o == converted
-                        ? rows.Where(r => r.K == kk && r.Op == oo && reference[r.Id] == Compute(operators[o], r.Small, constants[k])).Select(r => r.Id).ToHashSet()
-                        : rows.Where(r => r.K == kk && r.Op == oo).Where(inMemory).Select(r => r.Id).ToHashSet();
+                    var expected = rows.Where(r => r.K == kk && r.Op == oo).Where(inMemory).Select(r => r.Id).ToHashSet();
                     var answered = (await context.Rows.Where(r => r.K == kk && r.Op == oo).Where(where).Select(r => r.Id).ToListAsync()).ToHashSet();
                     compared += perConstant;
                     var differ = expected.Count + answered.Count - 2 * expected.Intersect(answered).Count();
@@ -168,7 +151,7 @@ public sealed partial class FiniteFloatOperandParityTests
                 if (row.Op == converted && form == "literal") continue;
 
                 var before  = rows[row.Id - 1];
-                var v       = reference[row.Id];
+                var v       = Compute(operators[row.Op], before.Small, constants[row.K]);
                 var ratio   = Float32Range.CreateFinite(v, v, true, true);
                 var score   = Float64Range.CreateFinite(v, v, true, true);
                 var weights = before.Weights.Add(v);

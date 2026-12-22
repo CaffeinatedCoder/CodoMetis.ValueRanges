@@ -93,6 +93,8 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
         // The key of a GroupBy that ends the query is declared as nullable by a placeholder, taken out first, so that no step
         // sees it and the key's SQL is the one it would have without this library (#1032).
         // A statement that asks a float range or set computes float in real throughout, as .NET does, before that decision is made (#1016).
+        // A double or float a query converts to decimal beside a decimal or float range or set has the value the running .NET
+        // converts it to (#1074). It runs after the floats are computed in real and before the guard builds an element's array.
         // Npgsql's processor has made a DELETE its own node, which shows a visitor neither its table nor its USING items:
         // every step gets EF Core's node back, and the provider its own after the last one (#849).
         // EF Core renumbers table aliases and drops the table's column, or a function's mapping, from what it renumbers: each
@@ -109,12 +111,12 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
                             FiniteFloatSql.Setters(
                                 LastDateUpdateRefusal.Check(
                                     FiniteFloatSql.Columns(
-                                        FloatArithmetic.Rewrite(
+                                        DecimalConversion.Rewrite(FloatArithmetic.Rewrite(
                                             TemporalOrigin.Resolve(
                                                 TableColumns.Restore(FinalGroupingKey.Expand(DeleteStatement.Open(inner.Process(queryExpression, parametersDecorator))), model),
                                                 Dependencies.SqlExpressionFactory,
                                                 Dependencies.TypeMappingSource),
-                                            Dependencies.TypeMappingSource),
+                                            Dependencies.TypeMappingSource), Dependencies.TypeMappingSource),
                                         Dependencies.SqlExpressionFactory,
                                         Dependencies.TypeMappingSource),
                                     parametersDecorator),

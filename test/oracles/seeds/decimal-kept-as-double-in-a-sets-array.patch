@@ -1,0 +1,18 @@
+Seed: a decimal kept as double precision goes into the array a set is compared with as it is, and PostgreSQL converts it in the array's cast, at 15 digits
+Oracles: DecimalConversionParityTests, DecimalConversionSqlTests
+Fails: AConvertedDecimal_AnswersAsMemoryDoes_InEveryForm (Small, a set)
+History: shipped until 10.8.0; #1074
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+index c221cea..5c48daa 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+@@ -159,7 +159,7 @@ internal static class DecimalConversion
+                     return membership.Update(Numeric(membership.Item), Projecting(subquery, Numeric(only.Expression)));
+ 
+                 // The array an element is compared as, ARRAY[r."Amount"]::numeric[]: PostgreSQL would convert it in the cast.
+-                case PgNewArrayExpression array when array.TypeMapping?.StoreType is "numeric[]" && array.Expressions.Any(Changes):
++                case PgNewArrayExpression array when array.TypeMapping?.StoreType is "" && array.Expressions.Any(Changes):
+                     return array.Update([.. array.Expressions.Select(Numeric)]);
+ 
+                 // An element beside a set, which array_remove takes, and which the guard puts into an array of its own.

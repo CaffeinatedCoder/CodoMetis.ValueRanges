@@ -1,0 +1,438 @@
+using System.Globalization;
+using System.Linq.Expressions;
+using CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests.Composition;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+
+namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
+
+/// <summary>
+/// A <c>double</c> or <c>float</c> a statement converts to <c>decimal</c> beside a decimal or float range or set is the
+/// <c>decimal</c> the running .NET converts it to (#1074): value by value over a generated set, and row by row for every form
+/// that brings one to a range, a set, a <c>decimal</c> column or a setter, at the bound memory computes. Every expected value
+/// comes from the runtime, never from a literal: the compiler folds <c>(decimal)0.1</c> with the runtime it runs on.
+/// </summary>
+[TestClass]
+public sealed class DecimalConversionParityTests
+{
+    private static readonly DecimalRange Wide = DecimalRange.CreateFinite(-1e20m, 1e20m, true, true);
+
+    /// <summary>Bound as a parameter: EF Core inlines a <c>static readonly</c> field as a constant.</summary>
+    private static decimal Captured { get; } = 0.1m;
+
+    /// <summary>
+    /// Whether the running .NET converts every digit, as .NET 11 does. The tests run on both: .NET 10 keeps 15 digits of a
+    /// <c>double</c>, as PostgreSQL does, and seven of a <c>float</c>.
+    /// </summary>
+    private static readonly bool IsExact = (decimal)BitConverter.Int64BitsToDouble(0x3FB999999999999A) != 0.1m;
+
+    /// <summary>
+    /// A <c>double</c> .NET 10 and PostgreSQL convert alike. .NET 10 scales it before it rounds, so the last of the 15 digits can be
+    /// another one where it has 16 or more; the query keeps PostgreSQL's (<c>docs/migration.md</c>).
+    /// </summary>
+    private static double Alike(double value) => IsExact ? value : double.Parse(value.ToString("G15", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// Ordinary decimals, one to twenty digits, halves of the last digit kept, exact ties at the 28th fraction digit, every
+    /// magnitude from below the smallest <c>decimal</c> to above the largest, the values around each threshold where the number
+    /// of digits changes, and what has no <c>decimal</c>.
+    /// </summary>
+    private static IEnumerable<double> Values()
+    {
+        var random = new Random(1074);
+        for (var i = 0; i <= 400; i++) yield return i / 100.0;
+        for (var digits = 1; digits <= 20; digits++)
+            for (var i = 0; i < 25; i++)
+                yield return double.Parse(string.Concat(Enumerable.Range(0, digits).Select(at => (char)('0' + random.Next(at == 0 ? 1 : 0, 10)))) + "E" + random.Next(-digits - 6, 8), CultureInfo.InvariantCulture);
+        for (var i = 0; i < 300; i++) yield return Math.ScaleB((double)(random.NextInt64(1L << random.Next(1, 52)) | 1), -29);
+        for (var i = 0; i < 300; i++) yield return random.NextInt64(1_000_000, 9_999_999) + 0.5;
+        for (var i = 0; i < 1500; i++) yield return Math.ScaleB(1 + random.NextDouble(), random.Next(-100, 97));
+        for (var exponent = -29; exponent <= 28; exponent++)
+            foreach (var at in new[] { 7.9228162514264337593543950335 * Math.Pow(10, exponent), double.Parse("1E" + exponent, CultureInfo.InvariantCulture), double.Parse("5E" + exponent, CultureInfo.InvariantCulture) })
+                foreach (var near in new[] { at, Math.BitIncrement(at), Math.BitDecrement(at) })
+                    yield return near;
+        foreach (var edge in new[] { 0.0, double.NegativeZero, double.Epsilon, 1e-310, double.MaxValue, Math.ScaleB(1, 96), Math.BitDecrement(Math.ScaleB(1, 96)), double.NaN, double.PositiveInfinity }) yield return edge;
+    }
+
+    [TestMethod]
+    public async Task ADoubleOrFloat_IsTheDecimalTheRunningDotNetConvertsItTo()
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await CompositionDatabase.Create("decimal_values");
+        await using var context = new ValuesContext(connectionString);
+        await context.Database.EnsureCreatedAsync();
+        foreach (var (value, index) in Values().SelectMany(value => new[] { value, -value }).Distinct().Select((value, index) => (value, index)))
+            context.Rows.Add(new Value { Id = index, Double = value, Single = (float)value });
+        await context.SaveChangesAsync();
+        var rows = await context.Rows.AsNoTracking().OrderBy(row => row.Id).ToListAsync();
+
+        // Read as text, so a value no decimal holds is seen as well: it keeps the cast, and nothing raises.
+        var read = await context.Rows.Where(row => row.Prices.Contains(row.Price)).OrderBy(row => row.Id)
+                                .Select(row => new { Double = ((decimal)row.Double).ToString(), Single = ((decimal)row.Single).ToString() }).ToListAsync();
+        Assert.HasCount(rows.Count, read);
+
+        var (wrong, texts, outside) = (new List<string>(), 0, 0);
+        for (var i = 0; i < rows.Count; i++)
+        {
+            Held($"(decimal){rows[i].Double:R}", rows[i].Double, () => (decimal)rows[i].Double, read[i].Double);
+            Held($"(decimal){rows[i].Single:R}f", rows[i].Single, () => (decimal)rows[i].Single, read[i].Single);
+        }
+
+        void Held(string what, double value, Func<decimal> memory, string stored)
+        {
+            decimal expected;
+            try { expected = memory(); }
+            catch (OverflowException) { outside++; return; }
+
+            // One in the last of the 15 digits, or beyond the 28 fraction digits of a decimal, which numeric has more of.
+            var apart = IsExact || what.EndsWith('f') ? 0m : Math.Abs(expected) * 1e-14m + 1e-28m;
+            if (!decimal.TryParse(stored, NumberStyles.Float, CultureInfo.InvariantCulture, out var answered) || Math.Abs(answered - expected) > apart) wrong.Add($"{what}: {expected} / {stored}");
+            // One a decimal holds exactly: 1.25 is 1.25 and not 1.2500000000000000000000000000.
+            else if (apart == 0m && double.IsInteger(Math.ScaleB(value, expected.Scale)) && ++texts > 0 && stored != expected.ToString(CultureInfo.InvariantCulture)) wrong.Add($"{what}, its text: {expected} / {stored}");
+        }
+
+        Assert.IsEmpty(wrong, $"{wrong.Count} of {rows.Count * 2} differ:{Environment.NewLine}{string.Join(Environment.NewLine, wrong.Take(20))}");
+        Assert.IsGreaterThan(4000, rows.Count);
+        Assert.IsGreaterThan(500, texts);
+        Assert.IsGreaterThan(20, outside);
+        await Closed(connectionString);
+    }
+
+    /// <summary>
+    /// A <c>decimal</c> of the row. <c>Amount</c> is kept as <c>double precision</c>, <c>Small</c> as <c>real</c>, <c>Stored</c> as
+    /// <c>numeric</c>.
+    /// </summary>
+    private static readonly (string Name, Expression<Func<Row, decimal>> Value)[] Forms =
+    [
+        ("(decimal)Double", r => (decimal)r.Double), ("(decimal)Single", r => (decimal)r.Single), ("ToDecimal", r => Convert.ToDecimal(r.Double)), ("Amount", r => r.Amount), ("Small", r => r.Small),
+        ("Amount + 0.5m", r => r.Amount + 0.5m), ("0.1m + Amount", r => 0.1m + r.Amount), ("Amount * 1.1m", r => r.Amount * 1.1m), ("Amount * @p", r => r.Amount * Captured), ("Amount / 3m", r => r.Amount / 3m), ("Small * @p", r => r.Small * Captured), ("Small / 3m", r => r.Small / 3m), ("-Small", r => -r.Small), ("Stored + Small", r => r.Stored + r.Small), ("a condition over Small and Stored", r => r.Id % 2 == 0 ? r.Small : r.Stored), ("Max(Small, Stored)", r => Math.Max(r.Small, r.Stored)), ("(decimal)Double % 0.3m", r => (decimal)r.Double % 0.3m),
+        ("Small + 0.5m", r => r.Small + 0.5m), ("Stored + Amount", r => r.Stored + r.Amount), ("Amount + Stored", r => r.Amount + r.Stored), ("Amount - Small", r => r.Amount - r.Small), ("-Amount", r => -r.Amount), ("Amount * Amount", r => r.Amount * r.Amount),
+        ("(decimal)Double * 1.1m", r => (decimal)r.Double * 1.1m), ("(decimal)Double / 3m", r => (decimal)r.Double / 3m), ("(decimal)Double + Stored", r => (decimal)r.Double + r.Stored), ("-(decimal)Double", r => -(decimal)r.Double), ("nested", r => ((decimal)r.Double + 1m) * 1.1m / 3m),
+        ("(decimal)(Double * 1.1)", r => (decimal)(r.Double * 1.1)), ("(decimal)(Double + Single)", r => (decimal)(r.Double + r.Single)), ("(decimal)(Single + 0.1f)", r => (decimal)(r.Single + 0.1f)), ("(decimal)(double)(Single * 0.3f)", r => (decimal)(double)(r.Single * 0.3f)), ("(decimal)Sqrt", r => (decimal)Math.Sqrt(Math.Abs(r.Double))),
+        ("a condition over both", r => r.Id % 2 == 0 ? r.Amount : r.Stored), ("a condition, numeric first", r => r.Id % 2 == 0 ? r.Stored : r.Amount), ("a condition over a cast", r => r.Id % 2 == 0 ? (decimal)r.Double : 0.1m),
+        ("Maybe ?? 0.1m", r => r.Maybe ?? 0.1m), ("Maybe ?? Stored", r => r.Maybe ?? r.Stored), ("Maybe ?? @p", r => r.Maybe ?? Captured), ("(decimal?)Nullable ?? Amount", r => (decimal?)r.Nullable ?? r.Amount),
+        ("Max(Amount, Stored)", r => Math.Max(r.Amount, r.Stored)), ("Abs(Amount)", r => Math.Abs(r.Amount)), ("Truncate(Amount)", r => Math.Truncate(r.Amount)),
+        ("Document.Amount", r => r.Document.Amount), ("(decimal)Document.Double", r => (decimal)r.Document.Double), ("(decimal)Values[0]", r => (decimal)r.Values[0]),
+        ("(decimal)Kept", r => (decimal)r.Kept), ("(decimal)KeptSingle", r => (decimal)r.KeptSingle), ("(decimal)(double)Amount", r => (decimal)(double)r.Amount),
+        ("a bound", r => DecimalRange.CreateFinite((decimal)r.Double, 1_000_000_000m, true, true).LowerBound()!.Value * 1.1m)
+    ];
+
+    private static readonly HashSet<string> LongOnDotNet10 =
+        ["(decimal)(Double * 1.1)", "(decimal)(Double + Single)", "(decimal)Sqrt", "(decimal)(double)(Single * 0.3f)", "(decimal)Double / 3m", "Amount / 3m", "nested"];
+
+    /// <summary>
+    /// Before each form is asked, <c>Target</c>, the bounds of the ranges and the set are set to what memory computes for it, so a
+    /// value off by one in its last digit answers another way.
+    /// </summary>
+    [TestMethod]
+    [DataRow(0), DataRow(1), DataRow(2), DataRow(3)]
+    public async Task AConvertedDecimal_AnswersAsMemoryDoes_InEveryForm(int part)
+    {
+        ContainerLifecycle.RequireServer();
+        CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+        var connectionString = await CompositionDatabase.Create("decimal_forms");
+        await using var context = new FormsContext(connectionString);
+        await Seed(context);
+        var (found, compared) = (new List<string>(), 0);
+
+        foreach (var (name, form) in Forms.Where((_, index) => index % 4 == part))
+        {
+            // Computed with more digits than .NET 10 and PostgreSQL convert alike, divided, where numeric keeps fewer than decimal, or
+            // computed over a decimal kept as double precision, which stays in it there, as in 10.8.0.
+            if (!IsExact && (LongOnDotNet10.Contains(name) || name is not ("Amount" or "Document.Amount") && (name.Contains("Amount") || name.Contains("Maybe") || name.StartsWith("a condition over both") || name == "a condition, numeric first"))) continue;
+
+            // On this line a range asked about a decimal kept as another type has no operator, as in 10.8.0.
+            var refused = name.Contains("Amount") || name.Contains("Small") || name.Contains("Maybe") || name.StartsWith("a condition");
+            var rows = await Aimed(context, form);
+
+            async Task Filter(string what, Expression<Func<Row, decimal, bool>> question)
+            {
+                var filter = On(form, question);
+                await Agree(what, async () => await context.Rows.Where(filter).Select(r => r.Id).ToListAsync(), () => rows.Where(filter.Compile()).Select(r => r.Id));
+            }
+
+            async Task Agree<T>(string what, Func<Task<List<T>>> database, Func<IEnumerable<T>> memory)
+            {
+                var expected = memory().Select(Text).Order(StringComparer.Ordinal).ToList();
+                compared++;
+                try
+                {
+                    var answered = (await database()).Select(Text).Order(StringComparer.Ordinal).ToList();
+                    if (!expected.SequenceEqual(answered)) found.Add($"{name}, {what}: {expected.Except(answered).Count()} missing, {answered.Except(expected).Count()} extra; {expected.Except(answered).FirstOrDefault()} / {answered.Except(expected).FirstOrDefault()}");
+                }
+                catch (PostgresException e) when (refused && e.SqlState == PostgresErrorCodes.UndefinedFunction && what is not ("a set" or "a set with it" or "a decimal" or "a JSON property" or "== a stored one" or "a stored one <= it" or "a list" or "a bound == it" or "a bound >= it")) { }
+                catch (InvalidCastException) when (refused && what == "clamped") { }
+                catch (Exception e) { found.Add($"{name}, {what}: {e.GetBaseException().Message.Split('\n')[0]}"); }
+            }
+
+            async Task Project<T>(string what, Expression<Func<Row, decimal, T>> of)
+            {
+                var projection = Kept(On(form, of));
+                await Agree(what, async () => await context.Rows.Where(r => Wide.Contains(r.Target)).Select(projection).ToListAsync(), () => rows.Select(projection.Compile()));
+            }
+
+            async Task Store<T>(string what, Expression<Func<Row, T>> property, Expression<Func<Row, decimal, T>> of)
+            {
+                var (set, read) = (On(form, of), property.Compile());
+                var compute = set.Compile();
+                await using var transaction = await context.Database.BeginTransactionAsync();
+                await Agree(what, async () =>
+                {
+                    await context.Rows.Where(r => Wide.Contains(r.Target)).ExecuteUpdateAsync(s => s.SetProperty(property, set));
+                    return (await context.Rows.AsNoTracking().ToListAsync()).Select(r => new Pair<T>(r.Id, read(r))).ToList();
+                }, () => rows.Select(r => new Pair<T>(r.Id, compute(r))));
+                await transaction.RollbackAsync();
+            }
+
+            await Filter("starts at it", (r, x) => r.From.Contains(x));
+            await Filter("ends at it", (r, x) => r.To.Contains(x));
+            await Filter("not above it", (r, x) => !r.Above.Contains(x));
+            await Filter("a set", (r, x) => r.Set.Contains(x));
+            await Filter("a range set", (r, x) => r.Ranges.Contains(x));
+            await Filter("a factory", (r, x) => DecimalRange.CreateFinite(x, x + 1m, true, false).Contains(r.Target));
+            await Filter("a bound == it", (r, x) => r.From.LowerBound() == x);
+            await Filter("a bound >= it", (r, x) => r.To.UpperBound() >= x);
+            await Filter("== a stored one", (r, x) => Wide.Contains(r.Target) && x == r.Target);
+            await Filter("a stored one <= it", (r, x) => Wide.Contains(r.Target) && r.Target <= x);
+            await Filter("a list", (r, x) => Wide.Contains(r.Target) && new[] { x, -7m }.Contains(r.Target));
+            await Filter("in a condition", (r, x) => (r.From.Contains(x) ? 1 : 0) == 1);
+            await Project("clamped", (r, x) => r.To.Clamp(x));
+            await Project("a range", (r, x) => DecimalRange.CreateUnboundedEnd(x, true));
+            await Project("a set with it", (r, x) => r.Set.Add(x).Count);
+            await Store("a decimal", r => r.Stored, (r, x) => x);
+            await Store("a range", r => r.Range, (r, x) => DecimalRange.CreateUnboundedEnd(x, true));
+            await Store("a set", r => r.Set, (r, x) => r.Set.Add(x));
+            // Copied out of the document as the text it holds, EF Core's own.
+            if (name != "Document.Amount") await Store("a JSON property", r => r.Document.Exact, (r, x) => x);
+
+            var max = On(form, (r, x) => x);
+            var contains = Within(max, context.Rows);
+            await Agree("a subquery", async () => await context.Rows.Where(contains).Select(r => r.Id).ToListAsync(), () => rows.Select(r => r.Id));
+
+            var delete  = On(form, (r, x) => r.From.Contains(x));
+            var deleted = delete.Compile();
+            await using var deleting = await context.Database.BeginTransactionAsync();
+            await Agree("ExecuteDelete", async () => { await context.Rows.Where(delete).ExecuteDeleteAsync(); return await context.Rows.Select(r => r.Id).ToListAsync(); }, () => rows.Where(r => !deleted(r)).Select(r => r.Id));
+            await deleting.RollbackAsync();
+        }
+
+        Assert.IsEmpty(found, $"{found.Count} of {compared} differ from memory:{Environment.NewLine}{string.Join(Environment.NewLine, found.Take(40))}");
+        Assert.IsGreaterThan(IsExact ? 200 : 80, compared);
+        await Closed(connectionString);
+    }
+
+    /// <summary>
+    /// What is selected, grouped or added up as a <c>numeric</c>: <c>numeric</c> holds more digits of a sum or product than a
+    /// <c>decimal</c>, which Npgsql refuses to read.
+    /// </summary>
+    [TestMethod]
+    public async Task WhatIsComputedFromAConvertedDouble_IsRoundedAsDecimalRoundsIt()
+    {
+        ContainerLifecycle.RequireServer();
+        CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+        var connectionString = await CompositionDatabase.Create("decimal_digits");
+        await using var context = new FormsContext(connectionString);
+        await Seed(context);
+        var rows = await Aimed(context, r => (decimal)r.Double);
+        var found = new List<string>();
+
+        async Task Agree<T>(string what, Func<IQueryable<Row>, IQueryable<T>> query)
+        {
+            var expected = query(rows.AsQueryable()).AsEnumerable().Select(Text).Order(StringComparer.Ordinal).ToList();
+            var answered = (await query(context.Rows.AsNoTracking().Where(r => Wide.Contains(r.Target))).ToListAsync()).Select(Text).Order(StringComparer.Ordinal).ToList();
+            if (!expected.SequenceEqual(answered)) found.Add($"{what}: {expected.Except(answered).FirstOrDefault()} / {answered.Except(expected).FirstOrDefault()}");
+        }
+
+        await Agree("a product", q => q.Select(r => new { r.Id, X = (decimal)r.Double * 1.1m }));
+        await Agree("a product with a half", q => q.Select(r => new { r.Id, X = (decimal)r.Double * 0.5m }));
+        if (IsExact) await Agree("a quotient", q => q.Select(r => new { r.Id, X = (decimal)r.Double / 2m }));
+        await Agree("a sum", q => q.Select(r => new { r.Id, X = (decimal)r.Double + 0.1m }));
+        await Agree("a difference", q => q.Select(r => new { r.Id, X = 0.1m - (decimal)r.Double }));
+        await Agree("a product over a derived table", q => q.OrderBy(r => r.Id).Select(r => new { r.Id, V = (decimal)r.Double }).Take(100).Select(x => new { x.Id, X = x.V * 1.1m }));
+        await Agree("a grouping key", q => q.GroupBy(r => (decimal)r.Double).Select(g => new { g.Key, N = g.Count() }));
+        await Agree("a computed grouping key", q => q.GroupBy(r => (decimal)r.Double * 1.1m).Select(g => new { g.Key, N = g.Count() }));
+        await Agree("a key computed with", q => q.GroupBy(r => (decimal)r.Double).Select(g => new { g.Key, X = g.Key * 1.1m, N = g.Count() }));
+        await Agree("Sum of one", q => q.GroupBy(r => r.Id).Select(g => new { g.Key, X = g.Sum(r => (decimal)r.Double * 1.1m) }));
+        if (IsExact) await Agree("Average of one", q => q.GroupBy(r => r.Id).Select(g => new { g.Key, X = g.Average(r => (decimal)r.Double) }));
+        await Agree("Max", q => q.GroupBy(r => r.Id % 7).Select(g => new { g.Key, X = g.Max(r => (decimal)r.Double) }));
+        await Agree("Distinct and ordered", q => q.Select(r => (decimal)r.Double * 1.1m).Distinct().OrderBy(x => x).Take(50));
+
+        // Memory rounds after each addition, the database once: a sum of many can differ in its last digits, and is read.
+        var sums = await context.Rows.Where(r => Wide.Contains(r.Target)).GroupBy(r => r.Id % 7).Select(g => new { g.Key, X = g.Sum(r => (decimal)r.Double) }).ToListAsync();
+        foreach (var sum in sums) Assert.IsLessThan(1e-18m, Math.Abs(sum.X - rows.Where(r => r.Id % 7 == sum.Key).Sum(r => (decimal)r.Double)));
+
+        Assert.IsEmpty(found, string.Join(Environment.NewLine, found));
+        await Closed(connectionString);
+    }
+
+    private static async Task Seed(FormsContext context)
+    {
+        await context.Database.EnsureCreatedAsync();
+        var random = new Random(5);
+        for (var i = 1; i <= 160; i++)
+        {
+            var value = (i % 8) switch { 0 => i / 8.0, 1 => i / 100.0, 2 => i / 3.0 * 0.7, 3 => i, 4 => -i / 100.0, 5 => random.NextDouble() * Math.Pow(10, random.Next(-6, 9)), 6 => i / 1000.0, _ => i * 0.1 + 0.2 };
+            value = Alike(value);
+            var single = (i % 4) switch { 0 => i / 8f, 1 => i / 100f, 2 => -i / 7f, _ => (float)random.NextDouble() * i };
+            context.Rows.Add(new Row
+            {
+                Id = i, Double = value, Nullable = i % 5 == 0 ? null : value, Single = single, Amount = (decimal)value, Maybe = i % 4 == 0 ? null : (decimal)value, Small = (decimal)single, Stored = i % 2 == 0 ? (decimal)value : i / 100m,
+                Kept = i / 100.0, KeptSingle = i / 100f, Values = [value, single], Document = new Held { Amount = (decimal)value, Double = value }
+            });
+        }
+
+        await context.SaveChangesAsync();
+        context.ChangeTracker.Clear();
+    }
+
+    /// <summary>The rows, with the ranges, the set and <c>Target</c> at the value memory computes for <paramref name="form"/>.</summary>
+    private static async Task<List<Row>> Aimed(FormsContext context, Expression<Func<Row, decimal>> form)
+    {
+        var compute = form.Compile();
+        foreach (var row in await context.Rows.ToListAsync())
+        {
+            var value = compute(row);
+            (row.Target, row.From, row.To, row.Above, row.Set, row.Ranges) =
+                (value, DecimalRange.CreateFinite(value, value + 1m, true, false), DecimalRange.CreateFinite(value - 1m, value, false, true), DecimalRange.CreateFinite(value, value + 1m, false, false), DecimalSet.From([value]), RangeSet<DecimalRange, decimal>.From([DecimalRange.CreateFinite(value, value, true, true)]));
+        }
+
+        await context.SaveChangesAsync();
+        context.ChangeTracker.Clear();
+        return await context.Rows.AsNoTracking().OrderBy(r => r.Id).ToListAsync();
+    }
+
+    private static Expression<Func<Row, T>> On<T>(Expression<Func<Row, decimal>> form, Expression<Func<Row, decimal, T>> position)
+        => Expression.Lambda<Func<Row, T>>(new Substitute(position.Parameters[0], form.Parameters[0], position.Parameters[1], form.Body).Visit(position.Body)!, form.Parameters);
+
+    private static Expression<Func<Row, Pair<T>>> Kept<T>(Expression<Func<Row, T>> value)
+        => Expression.Lambda<Func<Row, Pair<T>>>(Expression.New(typeof(Pair<T>).GetConstructors()[0], Expression.Property(value.Parameters[0], nameof(Row.Id)), value.Body), value.Parameters);
+
+    /// <summary><c>r => r.From.Contains(rows.Where(o => o.Id == r.Id).Max(form))</c>.</summary>
+    private static Expression<Func<Row, bool>> Within(Expression<Func<Row, decimal>> form, IQueryable<Row> rows)
+    {
+        Expression<Func<Row, decimal, bool>> question = (r, x) => r.From.Contains(x);
+        Expression<Func<Row, Row, bool>> same = (r, o) => o.Id == r.Id;
+        var other  = Expression.Lambda<Func<Row, bool>>(new Substitute(same.Parameters[0], question.Parameters[0], same.Parameters[1], same.Parameters[1]).Visit(same.Body)!, same.Parameters[1]);
+        var filter = Expression.Call(typeof(Queryable), nameof(Queryable.Where), [typeof(Row)], rows.Expression, Expression.Quote(other));
+        var max    = Expression.Call(typeof(Queryable), nameof(Queryable.Max), [typeof(Row), typeof(decimal)], filter, Expression.Quote(form));
+        return Expression.Lambda<Func<Row, bool>>(new Substitute(question.Parameters[1], max, question.Parameters[1], max).Visit(question.Body)!, question.Parameters[0]);
+    }
+
+    /// <summary>A row as text, without the zeros at the end of a number: a stored <c>decimal</c> and a computed one can differ in them.</summary>
+    private static string Text<T>(T row)
+        => System.Text.RegularExpressions.Regex.Replace(string.Create(CultureInfo.InvariantCulture, $"{row}"), @"\.(\d*?)0+(?=\D|$)", match => match.Groups[1].Length == 0 ? "" : "." + match.Groups[1].Value);
+
+    private static async Task Closed(string connectionString)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        NpgsqlConnection.ClearPool(connection);
+    }
+
+    private sealed class Substitute(Expression one, Expression oneBy, Expression other, Expression otherBy) : ExpressionVisitor
+    {
+        public override Expression? Visit(Expression? node) => node == one ? oneBy : node == other ? otherBy : base.Visit(node);
+    }
+
+    private sealed record Pair<T>(int Id, T? Value);
+
+    public sealed class Value
+    {
+        public int Id { get; set; }
+
+        public double Double { get; set; }
+
+        public float Single { get; set; }
+
+        public decimal Price { get; set; }
+
+        public DecimalRange Prices { get; set; } = DecimalRange.Infinite;
+    }
+
+    private sealed class ValuesContext(string connectionString) : DbContext
+    {
+        public DbSet<Value> Rows => Set<Value>();
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) => CompositionDatabase.Configure(optionsBuilder, connectionString);
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.Entity<Value>().Property(row => row.Id).ValueGeneratedNever();
+    }
+
+    public sealed class Row
+    {
+        public int Id { get; set; }
+
+        public double Double { get; set; }
+
+        public double? Nullable { get; set; }
+
+        public float Single { get; set; }
+
+        /// <summary>Kept as <c>double precision</c>.</summary>
+        public decimal Amount { get; set; }
+
+        /// <summary>Kept as <c>double precision</c>.</summary>
+        public decimal? Maybe { get; set; }
+
+        /// <summary>Kept as <c>real</c>.</summary>
+        public decimal Small { get; set; }
+
+        public decimal Stored { get; set; }
+
+        /// <summary>Kept as <c>numeric</c>.</summary>
+        public double Kept { get; set; }
+
+        /// <summary>Kept as <c>numeric</c>.</summary>
+        public float KeptSingle { get; set; }
+
+        public double[] Values { get; set; } = [];
+
+        public Held Document { get; set; } = new();
+
+        public decimal Target { get; set; }
+
+        public DecimalRange From { get; set; } = DecimalRange.Empty;
+
+        public DecimalRange To { get; set; } = DecimalRange.Empty;
+
+        public DecimalRange Above { get; set; } = DecimalRange.Empty;
+
+        public DecimalRange Range { get; set; } = DecimalRange.Empty;
+
+        public DecimalSet Set { get; set; } = DecimalSet.Empty;
+
+        public RangeSet<DecimalRange, decimal> Ranges { get; set; } = RangeSet<DecimalRange, decimal>.Empty;
+    }
+
+    /// <summary>A JSON document. Its <c>Amount</c> is written as a <c>double</c>.</summary>
+    public sealed class Held
+    {
+        public double Double { get; set; }
+
+        public decimal Amount { get; set; }
+
+        public decimal Exact { get; set; }
+    }
+
+    private sealed class FormsContext(string connectionString) : DbContext
+    {
+        public DbSet<Row> Rows => Set<Row>();
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) => CompositionDatabase.Configure(optionsBuilder, connectionString);
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+            => modelBuilder.Entity<Row>(row =>
+            {
+                row.Property(r => r.Id).ValueGeneratedNever();
+                row.Property(r => r.Amount).HasConversion<double>();
+                row.Property(r => r.Maybe).HasConversion<double?>();
+                row.Property(r => r.Small).HasConversion<float>();
+                row.Property(r => r.Kept).HasConversion<decimal>();
+                row.Property(r => r.KeptSingle).HasConversion<decimal>();
+                row.ComplexProperty(r => r.Document, document =>
+                {
+                    document.ToJson();
+                    document.Property(d => d.Amount).HasConversion<double>();
+                });
+            });
+    }
+}

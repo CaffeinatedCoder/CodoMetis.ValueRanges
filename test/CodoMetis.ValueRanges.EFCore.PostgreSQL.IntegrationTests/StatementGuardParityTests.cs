@@ -71,7 +71,9 @@ public sealed class StatementGuardParityTests
                                   + "asks the guards that read it in every statement",
         ["DeleteStatement.Close"] = "not a guard: the rebuild of Npgsql's DELETE this sweep holds",
         ["FloatArithmetic.Rewrite"] = "refuses nothing: it types the float constants of a statement that asks a float range or set (#1016); "
-                                  + "FloatStatementParityTests holds it in every statement"
+                                  + "FloatStatementParityTests holds it in every statement",
+        ["DecimalConversion.Rewrite"] = "refuses nothing: it converts a double or float to decimal as the running .NET does (#1074); "
+                                  + "DecimalConversionParityTests holds it in every statement"
     };
 
     private static readonly double[] Values = [double.NaN, 1.5];

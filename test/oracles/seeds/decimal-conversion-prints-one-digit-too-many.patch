@@ -1,0 +1,18 @@
+Seed: a float keeps eight digits, where .NET 10 keeps seven
+Oracles: DecimalConversionParityTests
+Fails: ADoubleOrFloat_IsTheDecimalTheRunningDotNetConvertsItTo (the floats, on .NET 10)
+History: never shipped; the rule .NET 10 rounds by (#1074)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs
+index 9da2034..66bb30e 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs
+@@ -55,7 +55,7 @@ internal sealed class DecimalSql(IRelationalTypeMappingSource mappings)
+     /// </summary>
+     private const string SingleThresholds = "'{1.0000000000000001e-28,1e-27,1e-26,1e-25,1.0000000000000001e-24,1.0000000000000001e-23,1e-22}'::float8[]";
+ 
+-    private const string SingleWidths = "('{19,2,3,4,5,6,7,8}'::int[])";
++    private const string SingleWidths = "('{19,9,9,9,9,9,9,9}'::int[])";
+ 
+     /// <summary>The column <c>x</c> of the subquery that names a value once.</summary>
+     private const string Alias = "vd";
