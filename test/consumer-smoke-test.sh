@@ -1035,4 +1035,16 @@ assert_contains 'EXCLUDE USING gist ("RoomId" WITH =, "Days" WITH &&)'          
 assert_contains 'EXCLUDE USING gist ("RoomId" WITH =, "Hours" WITH &&)'             "$work/schemakit.out" "Overlaps over a TimeRange (timerange) column"
 assert_contains 'EXCLUDE USING gist ("Stay" WITH &&)'                               "$work/schemakit.out" "Overlaps alone over a NodaTime LocalDateRange column"
 
+# SchemaKit's analyzer reaches a consumer that installs the satellite alone, and looks at the satellite's
+# lambdas (#1141): the build above passed, and one lambda SchemaKit has no SQL for fails it.
+echo "==> schemakit: a lambda SchemaKit refuses fails the consumer's build"
+cd "$work/schemakit"
+sed 's/pg.Overlaps(b => b.Stay)/pg.Overlaps(b => b.Period.Intersect(b.Period))/' "$work/schemakit.cs" > Program.cs
+if dotnet build > "$work/schemakit.refused" 2>&1; then
+    echo "  FAIL: the build passed over a lambda SchemaKit refuses"
+    failed=1
+fi
+assert_contains 'error SK2005' "$work/schemakit.refused" "the analyzer reports the lambda where it is written"
+assert_absent   'error CS'     "$work/schemakit.refused" "and the compiler itself refuses nothing"
+
 finish

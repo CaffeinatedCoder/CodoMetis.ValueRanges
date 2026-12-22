@@ -76,6 +76,11 @@ public partial class SchemaKitCrossTests
             await setup.SaveChangesAsync();
         }
 
+        // What the catalog holds is the constraint the model declares, element for element, and no other.
+        CollectionAssert.AreEqual(
+            SpanColumns.Select(column => $"{OverlapsContext.Name(column.Name)}: EXCLUDE USING gist (\"RoomId\" WITH =, \"{column.Name}\" WITH &&)").Order(StringComparer.Ordinal).ToList(),
+            await ExclusionConstraintsOf(connectionString, "Spans"));
+
         var saved = new List<string>();
         var wrong = new List<string>();
         foreach (var column in SpanColumns)
@@ -102,6 +107,20 @@ public partial class SchemaKitCrossTests
 
         await using var read = new OverlapsContext(connectionString);
         CollectionAssert.AreEqual(new[] { 1, 2 }, await read.Spans.OrderBy(s => s.Id).Select(s => s.Id).ToListAsync());
+    }
+
+    /// <summary>Name and definition of every exclusion constraint of the table, as PostgreSQL prints them from its catalog.</summary>
+    private static async Task<List<string>> ExclusionConstraintsOf(string connectionString, string table)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(
+            "SELECT conname || ': ' || pg_get_constraintdef(oid) FROM pg_constraint WHERE contype = 'x' AND conrelid = quote_ident($1)::regclass",
+            connection)
+        {
+            Parameters = { new NpgsqlParameter { Value = table } }
+        };
+        return [.. (await ReadAll(command)).Order(StringComparer.Ordinal)];
     }
 
     private static Span SpanWith(int id, int room, Func<(string Base, string Overlapping, string Far), string> pick)

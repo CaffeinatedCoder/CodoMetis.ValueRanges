@@ -849,6 +849,21 @@
     ]
   },
   {
+    "id": "E48-typed-overlaps-refused-lambda-is-a-build-error",
+    "source": "docs/efcore.md#reject-overlapping-rows-with-an-exclusion-constraint",
+    "quote": "**A lambda SchemaKit can't write as SQL is a build error.** `Overlaps(b => b.Period.Intersect(b.Blocked))` fails the build on that line with `SK2005`.",
+    "claim": "SchemaKit's analyzer, as restored with the satellite, reports SK2005 as an error for a method call SchemaKit's translator refuses in Overlaps, on PgSchema, ExclusionDraft and ExclusionElements, over a range and over a range set; it reports nothing for a property or Sql.Raw, which the translator takes; and every lambda parameter the package exports carries the marker the analyzer looks for.",
+    "oracle": "exception",
+    "surfaces": [
+      "PgSchemaOverlaps.Overlaps",
+      "ExclusionDraftOverlaps.Overlaps",
+      "ExclusionElementsOverlaps.Overlaps"
+    ],
+    "heldBy": [
+      "OverlapsAnalyzerTests"
+    ]
+  },
+  {
     "id": "E53-ensurecreated-with-complexindexes-registration",
     "source": "docs/efcore.md#reject-overlapping-rows-with-an-exclusion-constraint",
     "quote": "**`EnsureCreated()` creates the constraint too**, as a migration does.",
