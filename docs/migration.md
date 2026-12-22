@@ -2862,7 +2862,8 @@ var text = ends.Select(end => end?.ToString());
 
 ### Check queries that combine a clock time and a moment beside a range
 
-This applies to EF Core queries that ask a range or a set of timestamps something, and do one of these:
+This applies to EF Core queries that read a bound or an element, or pass a value to a range or a set of
+timestamps, and do one of these:
 
 - Combine a `timestamp` with a `timestamp with time zone` column in `??`, `?:`, `Min()` or `Max()`. Npgsql
   stores a `DateTime` as `timestamp with time zone` unless you map it otherwise.
