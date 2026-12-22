@@ -144,7 +144,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
 
         // Npgsql gives a step the type of what it steps from. A step of UtcDateTime in a DateTimeOffset's SQL is a DateTimeOffset
         // then, which EF Core cannot read as the DateTime the query has, so it stays as it was (#1139).
-        if (viewed && returnType == typeof(DateTime) && StoredInfinityPart.Underlying(finite.Type) == typeof(DateTimeOffset)) return null;
+        if (viewed && returnType == typeof(DateTime) && StoredInfinityPart.Underlying(finite.Type) == typeof(DateTimeOffset) && !member.Name.StartsWith("Specify", StringComparison.Ordinal)) return null;
 
         var plain = Ask(reading.Plain);
         if (plain is null) return null;

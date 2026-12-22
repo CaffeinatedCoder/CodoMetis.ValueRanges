@@ -350,7 +350,7 @@ internal sealed class ValueRangesMethodCallTranslator(
         // A value whose time zone differs from the range's elements runs in memory (MixesTimeZones).
         if (generic == ClampMethod)
         {
-            return MixesTimeZones(Unwrap(arguments[1]), definition) ? null : ClampFunction(Range(0), ApplyElementMapping(arguments[1], definition, inUtc: false), definition);
+            return MixesTimeZones(Unwrap(arguments[1]), definition) ? null : ClampFunction(Range(0), ApplyElementMapping(arguments[1], definition), definition);
         }
 
         return null;
@@ -978,16 +978,16 @@ internal sealed class ValueRangesMethodCallTranslator(
 
     /// <summary>
     /// Applies the range subtype mapping to a bound or element expression. <c>Clamp</c> gives its value back, so there one of
-    /// both timestamp kinds, <c>r.Open.LowerBound() ?? r.CreatedAt</c>, is not converted (<paramref name="inUtc"/>):
+    /// both timestamp kinds, <c>r.Open.LowerBound() ?? r.CreatedAt</c>, is not converted here:
     /// <see cref="TimestampAtUtc"/> brings the bounds to it in the finished statement, and it keeps its <c>Kind</c> (#1139).
     /// </summary>
-    private SqlExpression ApplyElementMapping(SqlExpression expression, IRangeTypeDefinition definition, bool inUtc = true)
+    private SqlExpression ApplyElementMapping(SqlExpression expression, IRangeTypeDefinition definition)
     {
         var operand = ConvertedElement.Operand(Unwrap(expression), expression, ElementMapping(definition), sqlExpressionFactory);
         // A float operand that is computed keeps the mapping it has, so the finite check runs in SQL (#827).
         var mapped = FiniteFloatSql.Operand(
             sqlExpressionFactory.ApplyTypeMapping(
-                inUtc ? TimestampAtUtc.Operand(operand, ElementMapping(definition), sqlExpressionFactory) : operand,
+                TimestampAtUtc.Operand(operand, ElementMapping(definition), sqlExpressionFactory),
                 ElementMapping(definition)),
             definition.ElementStoreType, sqlExpressionFactory, typeMappingSource);
 

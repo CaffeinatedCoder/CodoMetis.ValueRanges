@@ -108,7 +108,7 @@ internal static class StepInUtc
                     if (IsStep(expression, out var step))
                     {
                         Steps.Add(step);
-                        if (_local) Local.Add(step);
+                        if (_local || TimestampAtUtc.Reads(step.Left, part => LocalClockValue.In(part) is not null)) Local.Add(step);
                         Found |= IsLibrary(step.Left) || IsLibrary(step.Right);
                     }
 

@@ -60,10 +60,13 @@ internal static class TimestampAtUtc
         var bound   = !Legacy && Reads(statement, IsOwn);
         var stepped = StepInUtc.Rewrite(statement, sql, typeMappingSource, dateTimes: !Legacy, bound);
         if (Legacy) return LocalClockValue.Remove(stepped);
-        var rewriter = new Rewriter(Kinds.In(stepped), sql, typeMappingSource, bound);
         // One clock for the whole statement where it reads a bound or its steps are in UTC. Any other statement keeps its own SQL
         // but for the operands of a range or a set, which has one kind of timestamp (#1139).
-        return LocalClockValue.Remove(bound || !ReferenceEquals(stepped, statement) ? rewriter.Visit(stepped) : new Operands(rewriter).Visit(stepped)!);
+        var kinds = Kinds.In(stepped);
+        // An operand of a range or a set is beside one, whatever the rest of the statement reads.
+        return LocalClockValue.Remove(bound || !ReferenceEquals(stepped, statement)
+                                          ? new Rewriter(kinds, sql, typeMappingSource, bound).Visit(stepped)
+                                          : new Operands(new Rewriter(kinds, sql, typeMappingSource, bound: true)).Visit(stepped)!);
     }
 
     /// <summary>Whether Npgsql's legacy timestamp behaviour is on: read once, as Npgsql itself reads it.</summary>
@@ -342,6 +345,9 @@ internal static class TimestampAtUtc
                 finally { _local = local; }
             }
 
+            // A date or a time of day of it, DateOnly.FromDateTime(x.ToLocalTime()), is read of the value as it was given.
+            if (node is SqlUnaryExpression { OperatorType: ExpressionType.Convert, Operand: var cast } && LocalClockValue.In(cast) is not null) return base.VisitExtension(node);
+
             var made    = node is AtTimeZoneExpression && Made.TryGetValue((SqlExpression)node, out var written) ? written : null;
             var visited = Visited(node, base.VisitExtension(node));
             if (made is not null) Made.AddOrUpdate((SqlExpression)visited, made);
@@ -424,7 +430,7 @@ internal static class TimestampAtUtc
             };
 
         /// <summary>Whether <paramref name="value"/> is read as local time (<see cref="LocalClockValue"/>) and reads no value of this library.</summary>
-        private static bool IsPlainLocalClock(SqlExpression value) => LocalClockValue.In(value) is { } clock && !Reads(clock, IsOwn);
+        private static bool IsPlainLocalClock(SqlExpression value) => Reads(value, part => LocalClockValue.In(part) is not null) && !Reads(value, IsOwn);
 
         private SqlFunctionExpression Function(SqlFunctionExpression function, IReadOnlyList<SqlExpression> arguments, IReadOnlyList<SqlExpression> before)
             => (function.Name, arguments) switch
@@ -438,6 +444,8 @@ internal static class TimestampAtUtc
                 ("date_trunc", [var unit, var truncated, var zone]) when kinds.Of(truncated) == false
                                                                         => function.Update(function.Instance, [unit, As(truncated, KindMapping(true)), zone]),
                 // Npgsql asks a part of a clock time only: of a timestamptz PostgreSQL gives the session's.
+                // One of ToLocalTime() is read of the value as it was given (#1139).
+                ("date_part", [_, var given]) when LocalClockValue.In(given) is not null => function,
                 ("date_part", [var part, var asked]) when kinds.Of(asked) == true
                                                                         => function.Update(function.Instance, [part, As(asked, KindMapping(false))]),
                 // The constructor of a range: tsrange(timestamptz, …) does not exist, and a part of a value of both kinds,
@@ -452,7 +460,7 @@ internal static class TimestampAtUtc
                 // These take either kind and give it back, ask nothing of the clock, or were given theirs above. to_jsonb is written by
                 // the setter around it (Document).
                 ("COALESCE" or "GREATEST" or "LEAST" or "max" or "min" or "count" or "isfinite" or "date_trunc" or "date_part" or "to_jsonb" or "array_agg" or "tsrange" or "tstzrange", _) => function,
-                _ when before.Count == arguments.Count                  => function.Update(function.Instance, [.. arguments.Select((argument, i) => before[i] is AtTimeZoneExpression ? argument : Given(before[i], argument))]),
+                _ when before.Count == arguments.Count                  => function.Update(function.Instance, [.. arguments.Select((argument, i) => before[i] is AtTimeZoneExpression || LocalClockValue.In(before[i]) is not null ? argument : Given(before[i], argument))]),
                 _                                                       => function
             };
 
@@ -706,7 +714,7 @@ internal static class TimestampAtUtc
     private static bool IsOwn(Expression node)
         => node is SqlExpression { TypeMapping: { } mapping } value && Kind(mapping) is not null && (ConvertedElement.IsOwn(mapping) || StoredInfinityPart.WasOwn(value));
 
-    private static bool Reads(Expression expression, Func<Expression, bool> test)
+    internal static bool Reads(Expression expression, Func<Expression, bool> test)
     {
         var finder = new Finder(test);
         finder.Visit(expression);
