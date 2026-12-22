@@ -4,7 +4,7 @@ Fails: WhatComputesWithAConvertedValue_AnswersAsBefore (it throws)
 History: never shipped; the first form of PR #1145, found by its review
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-index a01f564..fd7db71 100644
+index 43a90e1..36471f3 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 @@ -188,7 +188,7 @@ internal static class DecimalConversion
@@ -15,4 +15,4 @@ index a01f564..fd7db71 100644
 +                if (IsFloatingPoint(to) && to == typeof(Half) && IsDecimal(of.Type) && IsConverted(of))
                  {
                      var number = DecimalSql.Cast(Converts(of) ? Picked(of) : (SqlExpression)Visit(of), to, to == typeof(float) ? _float4 : _float8);
-                     // .NET 10 writes the 15 digits of the double; a float goes through one, so that the column gives it back.
+                     // On .NET 10 as the shortest text that reads back as the same double: numeric's cast would cut it to 15 digits.

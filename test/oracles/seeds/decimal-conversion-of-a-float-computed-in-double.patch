@@ -4,10 +4,10 @@ Fails: AConvertedDecimal_AnswersAsMemoryDoes_InEveryForm ((decimal)(Single + 0.1
 History: shipped until 10.8.0 outside a float question; #1074
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-index a01f564..6154921 100644
+index 43a90e1..558df29 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-@@ -408,7 +408,7 @@ internal static class DecimalConversion
+@@ -412,7 +412,7 @@ internal static class DecimalConversion
              // PostgreSQL computes r."Small" + 0.1 in double precision, where .NET computes it in single, also where it is widened
              // first. Beside a float question FloatArithmetic has done so, except inside the question's own operand.
              var single = Underlying(value.Type) == typeof(float);

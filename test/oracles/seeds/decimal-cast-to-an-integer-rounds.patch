@@ -4,11 +4,11 @@ Fails: WhatComputesWithAConvertedValue_AnswersAsBefore (casts to integers)
 History: never shipped; the first form of PR #1145, found by its review
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-index a01f564..c1cbbf0 100644
+index 43a90e1..2cd6230 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-@@ -198,7 +198,7 @@ internal static class DecimalConversion
-             }
+@@ -202,7 +202,7 @@ internal static class DecimalConversion
+                 return conversion.Update(Picked(of));
  
              // PostgreSQL rounds away from zero, .NET truncates, and Convert.ToInt32, a node of its own, rounds half to even.
 -            if (IsInteger(to) && IsDecimal(of.Type) && !IsKept(of) && IsConverted(of) && of is not SqlFunctionExpression { Name: "trunc" or "floor" or "ceiling" })

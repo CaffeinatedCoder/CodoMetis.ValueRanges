@@ -4,7 +4,7 @@ Fails: WhatComputesWithAConvertedValue_AnswersAsBefore (Math.Max of a cast and a
 History: never shipped; found by the reviewer's grid (#1074)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-index a01f564..1364c09 100644
+index 43a90e1..e2ee280 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 @@ -190,7 +190,7 @@ internal static class DecimalConversion
@@ -13,6 +13,6 @@ index a01f564..1364c09 100644
                  {
 -                    var number = DecimalSql.Cast(Converts(of) ? Picked(of) : (SqlExpression)Visit(of), to, to == typeof(float) ? _float4 : _float8);
 +                    var number = DecimalSql.Cast(Converts(of) && Parameters.Count < 0 ? Picked(of) : (SqlExpression)Visit(of), to, to == typeof(float) ? _float4 : _float8);
-                     // .NET 10 writes the 15 digits of the double; a float goes through one, so that the column gives it back.
-                     return !DecimalSql.IsExact ? DecimalSql.Cast(to == typeof(float) ? DecimalSql.Cast(number, typeof(double), _float8) : number, conversion.Type, Sql.Numeric)
-                                                : Sql.AsDotNet(number, to == typeof(float), conversion.Type, Sql.Numeric) ?? (SqlExpression)conversion;
+                     // On .NET 10 as the shortest text that reads back as the same double: numeric's cast would cut it to 15 digits.
+                     return DecimalSql.IsExact ? Sql.AsDotNet(number, to == typeof(float), conversion.Type, Sql.Numeric) ?? (SqlExpression)conversion
+                                               : DecimalSql.Cast(DecimalSql.Cast(number, typeof(string), mappings.FindMapping(typeof(string), "text")!), conversion.Type, Sql.Numeric);
