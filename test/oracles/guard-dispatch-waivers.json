@@ -720,5 +720,12 @@
     "arm": "default: _is = false; return node;",
     "verdict": "fails-closed",
     "reason": "A node or function nobody has listed is taken for one that may answer anew, so the cast over it keeps the SQL of 11.0.0 and is written once."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs",
+    "member": "DecimalConversion.AsDotNet.AsJson",
+    "arm": "_ => (SqlExpression)Visit(value)",
+    "verdict": "descends",
+    "reason": "Anything else written into the document is walked as every other expression. This step changes how a value is converted, not which are allowed."
   }
 ]

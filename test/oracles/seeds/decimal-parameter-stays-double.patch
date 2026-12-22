@@ -4,10 +4,10 @@ Fails: AConvertedDecimal_AnswersAsMemoryDoes_InEveryForm (Maybe ?? @p)
 History: never shipped (#1078)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-index 42377df..a16d20b 100644
+index 4997355..9e47b17 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-@@ -333,7 +333,6 @@ internal static class DecimalConversion
+@@ -341,7 +341,6 @@ internal static class DecimalConversion
                      return new SqlConstantExpression(constant.Value, constant.Type, Sql.Numeric);
  
                  case SqlParameterExpression parameter:

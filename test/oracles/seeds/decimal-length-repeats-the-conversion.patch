@@ -4,7 +4,7 @@ Fails: ALengthOverAConvertedRange_NamesTheRangeOnce
 History: never shipped (#1078)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-index 42377df..82ed024 100644
+index 4997355..a2fa99f 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 @@ -164,7 +164,7 @@ internal static class DecimalConversion

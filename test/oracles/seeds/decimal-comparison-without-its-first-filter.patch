@@ -4,10 +4,10 @@ Fails: WhatComputesWithAConvertedValue_AnswersAsBefore (a condition that guards 
 History: never shipped; the first form of PR #1144, found by its review
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-index 42377df..4f1208b 100644
+index 4997355..1f1390b 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-@@ -270,7 +270,7 @@ internal static class DecimalConversion
+@@ -278,7 +278,7 @@ internal static class DecimalConversion
  
              var exact = comparison.Update(AsNumeric(left), AsNumeric(right));
              var other = IsKept(left) ? right : left;
