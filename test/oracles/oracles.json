@@ -453,7 +453,7 @@
     "class": "DecimalConversionParityTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
     "kind": "differential",
-    "against": "the running .NET's own conversion, .NET 10's and .NET 11's, for some 7,000 generated doubles and as many floats (every magnitude, halves, exact ties at the 28th digit, each threshold where the number of digits changes, what has no decimal), and memory row by row for 43 decimals of a row, cast from or kept as double precision or real and computed from one, each at a range bound, a set element and a stored decimal of exactly memory's value, in 21 positions of a filter, a projection, a setter, a subquery and a delete",
+    "against": "the running .NET's own conversion, .NET 10's and .NET 11's, digits and scale, for some 7,000 generated doubles and as many floats (every magnitude, halves, exact ties at the 28th digit, each threshold where the number of digits changes, what has no decimal); memory row by row for some 34 decimals of a row, cast from or kept as double precision or real, each at a range bound, a set element and a stored decimal of exactly memory's value, in 21 positions of a filter, a projection, a setter, a subquery and a delete; and memory's text for what computes with one: arithmetic, quotients, rounding of halves, integer casts, aggregates with count(*), every comparison, a guarded division, a column of doubles kept as numeric, the calls of a volatile function and the plan of an indexed join",
     "needs": [
       "docker"
     ]

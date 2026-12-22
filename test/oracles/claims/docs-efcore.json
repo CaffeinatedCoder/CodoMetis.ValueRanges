@@ -1520,6 +1520,51 @@
     ]
   },
   {
+    "id": "E99-calculation-with-a-decimal-kept-as-double-stays-in-double",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "`r.Amount + 0.5m` and `Math.Round(r.Amount)` run in\n  `double precision`, and a set gets the result with 15 digits.",
+    "claim": "What is computed from a column that keeps a decimal as double precision has the SQL it had: a sum with a constant and with a numeric column, Math.Round, a comparison with a constant or a parameter, and a sum in a derived table; rounded halves, a quotient's text and Math.Min compared with the column answer as memory.",
+    "oracle": "claim",
+    "surfaces": [
+      "RangeExtensions.Contains",
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "DecimalConversionParityTests",
+      "DecimalConversionSqlTests"
+    ]
+  },
+  {
+    "id": "E99-cast-over-a-volatile-function-keeps-its-sql",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "**Some casts keep PostgreSQL's digits:**",
+    "claim": "A cast over a mapped function and over EF.Functions.Random() is written once: a volatile function that counts its calls is called once a row and cast, and each row gets a random number of its own.",
+    "oracle": "claim",
+    "surfaces": [
+      "RangeExtensions.Contains",
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "DecimalConversionParityTests",
+      "DecimalConversionSqlTests"
+    ]
+  },
+  {
+    "id": "E99-computed-from-a-converted-double-is-rounded-as-decimal",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "Where the cast gives another\n  number than PostgreSQL's, sums, products, quotients and `Math.Round` over it are rounded as `decimal` rounds them.",
+    "claim": "A sum, difference, product and quotient of a cast, a Sum and an Average, a sum by count(*) and by a filtered count, a computed grouping key, a Distinct, a value over a derived table, Math.Round with and without digits, casts to int and long and Convert.ToInt32 equal memory's decimal with its zeros, halves included, and are read, where numeric holds more digits than Npgsql takes.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Contains",
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "DecimalConversionParityTests",
+      "DecimalConversionSqlTests"
+    ]
+  },
+  {
     "id": "E99-computed-start-before-the-first-day-fails",
     "source": "docs/efcore.md#store-timestamp-ranges",
     "quote": "The statement fails the same way (`PostgresException`, `22P02`), and the row stays as it was.",
@@ -1651,24 +1696,25 @@
     ]
   },
   {
-    "id": "E99-decimal-kept-as-double-stays-where-nothing-needs-numeric",
+    "id": "E99-decimal-kept-as-double-meets-a-numeric",
     "source": "docs/efcore.md#what-runs-where",
-    "quote": "The database compares the stored `double` with a constant or a parameter, so\n  `r.Amount == 0.1m` finds a stored `0.1`.",
-    "claim": "A decimal kept as double precision is compared with a constant and a parameter as it is kept, and selected and computed in a Select as it is; a sum of one that a Distinct and Take put into a derived table keeps PostgreSQL's cast.",
-    "oracle": "claim",
+    "quote": "**A column that stores a `decimal` as a `double` or `float` has that value where it meets a set or a `numeric`.**",
+    "claim": "A column kept as double precision or real, bare or picked by ??, a condition, Math.Max or Math.Min, answers as memory on the running .NET at exactly its value, in a set, in every comparison with a numeric column (swapped, unequal, denied, NULL on either side, selected) and in a setter; on .NET 11 the comparison still uses the column's index and still runs before a division it guards.",
+    "oracle": "differential",
     "surfaces": [
       "RangeExtensions.Contains",
       "ValueSetExtensions.Contains"
     ],
     "heldBy": [
+      "DecimalConversionParityTests",
       "DecimalConversionSqlTests"
     ]
   },
   {
     "id": "E99-double-to-decimal-is-dotnets",
     "source": "docs/efcore.md#what-runs-where",
-    "quote": "**A `double` or `float` you convert to `decimal` has the value your .NET gives it.**",
-    "claim": "Beside a decimal or float question a cast, Convert.ToDecimal and a decimal kept as double precision or real give the decimal the running .NET gives, digit by digit over a generated set of doubles and floats, on .NET 10 and .NET 11 (a double of 16 digits or more within one of the 15th on .NET 10), and answer as memory at a bound of exactly that value, in a filter, a projection, a list, a comparison, a set's array, a factory, a subquery, a setter into a column, a range, a set and a JSON property, and a delete; a value with no decimal keeps PostgreSQL's cast and raises nothing.",
+    "quote": "**A `double` or `float` you cast to `decimal` has the value your .NET gives it.**",
+    "claim": "Beside a decimal or float question a cast and Convert.ToDecimal give the decimal the running .NET gives, digit by digit over a generated set of doubles and floats, on .NET 10 and .NET 11 (a double of 16 digits or more within one of the 15th on .NET 10), and answer as memory at a bound of exactly that value, in a filter, a projection, a list, a comparison, a set's array, a factory, a subquery, a setter into a column, a range, a set and a JSON property, and a delete; a value with no decimal keeps PostgreSQL's cast and raises nothing.",
     "oracle": "differential",
     "surfaces": [
       "RangeExtensions.Contains",

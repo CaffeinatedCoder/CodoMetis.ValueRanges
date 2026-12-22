@@ -2077,9 +2077,16 @@ other rows than on 10.8.0, and now select the rows that the same code selects in
 - `Where(r => r.Discounts.Contains(r.Amount))`, on a `DecimalSet`, with `Amount` a `decimal` stored
   through `HasConversion<float>()`, or through `HasConversion<double>()` when you run on .NET 11
 
-Everything else in such a query is converted the same way: `(decimal)r.Weight == r.Price`, a
-`Select`, a grouping key, and a value that `ExecuteUpdate` writes. A value that is exact in binary,
-such as 1.25, answers as before.
+The cast is converted wherever such a query holds one: in a comparison, a `Select`, a grouping key, and
+a value that `ExecuteUpdate` writes. A value that is exact in binary, such as 1.25, answers as before.
+
+Two things around such a cast now follow .NET too, for a `float`, and on .NET 11 also for a `double`.
+`Math.Round((decimal)r.Weight)` rounds a half to the even number, so 2.5 gives 2 and not 3.
+`(int)(decimal)r.Weight` cuts the fraction off, where the database rounded it.
+
+**A calculation with a column stored as a `double` answers as before.** `r.Amount + 0.5m` runs in
+`double precision`, and a set gets the sum with 15 digits. With 0.1 in the column, memory on .NET 11 has
+`0.6000000000000000055511151231` and the query `0.6`.
 
 **On .NET 10, look for a `float` with seven digits.** A `double` is converted as before, because
 PostgreSQL rounds it to 15 digits as .NET 10 does.
@@ -2102,3 +2109,5 @@ Good to know:
   query by itself.
 - **A value outside `decimal`'s range doesn't fail the query.** In memory the cast throws
   `OverflowException`. The query compares the number as PostgreSQL's cast gives it.
+- **EF Core drops a cast there and back.** `(decimal)(float)r.Price` over a `decimal` is sent as
+  `r.Price`, so the query doesn't cut it to a `float`.

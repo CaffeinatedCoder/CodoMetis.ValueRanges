@@ -1,13 +1,13 @@
-Seed: a sum a derived table computed in double precision is converted as one value, so the row whose stored decimal 10.8.0 found equal is below it
+Seed: a sum a derived table computed in double precision is converted as one value, which is another number than memory's
 Oracles: DecimalConversionSqlTests
 Fails: WhatNeedsNoNumeric_AndAStatementWithoutAQuestion_StayAsEfCoreWritesThem (a derived table that computed one)
-History: never shipped; found by the grid of #1074
+History: never shipped (#1074)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-index c221cea..bfc0944 100644
+index d6abc6d..07ae0fb 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-@@ -360,7 +360,7 @@ internal static class DecimalConversion
+@@ -452,7 +452,7 @@ internal static class DecimalConversion
          /// is not converted as one value: memory converts each <c>decimal</c> in it.
          /// </summary>
          private bool IsStored(ColumnExpression column, HashSet<(string, string)> seen)

@@ -4,20 +4,16 @@ Fails: ADoubleOrFloat_IsTheDecimalTheRunningDotNetConvertsItTo, and every form a
 History: shipped until 10.8.0; #1074
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs
-index 9da2034..c3b0fc9 100644
+index db84c9d..9d38f45 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs
-@@ -92,9 +92,10 @@ internal sealed class DecimalSql(IRelationalTypeMappingSource mappings)
- 
-         // The value stands four times in the SQL. One that is more than a column or a small sum is named once in a subquery, which
-         // also keeps a conversion inside a conversion from multiplying.
--        return Size.Of(value) <= 5
--                   ? Converted(value)
--                   : Named(value, Converted);
+@@ -103,7 +103,8 @@ internal sealed class DecimalSql(IRelationalTypeMappingSource mappings)
+         // The value stands thirteen times in the SQL. One that is more than a column or a small sum is named once in a subquery,
+         // which also keeps a conversion inside a conversion from multiplying.
+         Func<SqlExpression, SqlExpression> converted = IsExact ? Converted : Seven;
+-        return Size.Of(value) <= 5 ? converted(value) : Movable(value) is { } moved ? Named(moved, x => converted(x)) : null;
 +        if (value is not null) return Cast(value, type, mapping ?? Numeric);
-+        return Size.Of(value!) <= 5
-+                   ? Converted(value!)
-+                   : Named(value!, Converted);
++        return Size.Of(value!) <= 5 ? converted(value!) : Movable(value!) is { } moved ? Named(moved, x => converted(x)) : null;
  
-         SqlExpression Converted(SqlExpression x)
+         SqlExpression Seven(SqlExpression x)
          {

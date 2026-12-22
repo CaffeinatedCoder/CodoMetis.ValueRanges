@@ -1,18 +1,18 @@
 Seed: a float computed with a constant is computed in double precision before it is converted, where .NET computes it in single
-Oracles: DecimalConversionSqlTests
-Fails: AStatementThatAsksADecimalOrFloatRangeOrSet_ConvertsWhatItBringsToDecimal_AsTheRunningDotNetDoes (a float sum)
+Oracles: DecimalConversionParityTests, DecimalConversionSqlTests
+Fails: AConvertedDecimal_AnswersAsMemoryDoes_InEveryForm ((decimal)(Single + 0.1f))
 History: shipped until 10.8.0 outside a float question; #1074
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-index c221cea..9453deb 100644
+index d6abc6d..acd1f91 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-@@ -300,7 +300,7 @@ internal static class DecimalConversion
+@@ -393,7 +393,7 @@ internal static class DecimalConversion
              // PostgreSQL computes r."Small" + 0.1 in double precision, where .NET computes it in single, also where it is widened
              // first. Beside a float question FloatArithmetic has done so, except inside the question's own operand.
-             // On .NET 10 a double keeps its SQL, a float in it included: the 15 digits of the right value can be one off where 10.8.0's were not.
--            if (IsFloat(value.Type) || DecimalSql.IsExact && !IsDecimal(value.Type)) value = FloatArithmetic.Alone(value, mappings);
-+            if (value is ColumnExpression || DecimalSql.IsExact && !IsDecimal(value.Type)) value = FloatArithmetic.Alone(value, mappings);
-             var visited = (SqlExpression)Visit(value);
+             var single = Underlying(value.Type) == typeof(float);
+-            var alone  = FloatArithmetic.Alone(value, mappings);
++            var alone  = value;
+             var held   = Of(alone);
+             var visited = (SqlExpression)Visit(alone);
  
-             var single = IsFloat(value.Type) || Of(value) is Kind.Real;

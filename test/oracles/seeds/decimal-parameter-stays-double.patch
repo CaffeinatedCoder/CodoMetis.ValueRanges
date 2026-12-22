@@ -1,17 +1,17 @@
-Seed: a parameter beside a decimal kept as double precision is still bound as double precision, so what is computed from the converted column and it is computed in double precision
+Seed: a parameter picked beside a decimal kept as double precision is still bound as double precision, so the pick is computed in double precision
 Oracles: DecimalConversionParityTests
-Fails: AConvertedDecimal_AnswersAsMemoryDoes_InEveryForm (Small * @p)
+Fails: AConvertedDecimal_AnswersAsMemoryDoes_InEveryForm (Maybe ?? @p)
 History: never shipped (#1074)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-index c221cea..f881a4f 100644
+index d6abc6d..db68eb9 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-@@ -200,7 +200,6 @@ internal static class DecimalConversion
+@@ -333,7 +333,6 @@ internal static class DecimalConversion
                      return new SqlConstantExpression(constant.Value, constant.Type, Sql.Numeric);
  
                  case SqlParameterExpression parameter:
 -                    Parameters.Add(parameter.Name);
                      return parameter;
  
-                 case ColumnExpression or JsonScalarExpression or PgArrayIndexExpression:
+                 // (decimal)r.Weight beside a column kept as double precision, whose type EF Core gives it, so it writes no cast.

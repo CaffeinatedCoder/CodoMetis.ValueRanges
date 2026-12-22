@@ -4,15 +4,15 @@ Fails: AStatementThatAsksADecimalOrFloatRangeOrSet_ConvertsWhatItBringsToDecimal
 History: shipped until 10.8.0; #1074
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-index c221cea..edec174 100644
+index d6abc6d..eec940f 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-@@ -149,7 +149,7 @@ internal static class DecimalConversion
-                 case SqlFunctionExpression { Name: "to_jsonb", Arguments: [var written] } json when _intoNumeric && Changes(written) && Convertible(written):
-                     return json.Update(json.Instance, [Numeric(written)]);
+@@ -260,7 +260,7 @@ internal static class DecimalConversion
+         private SqlExpression? Compared(SqlBinaryExpression comparison)
+         {
+             var (left, right) = (comparison.Left, comparison.Right);
+-            if (!Meet([left, right])) return null;
++            if (!Meet([left, right]) || left.Type != typeof(string)) return null;
  
--                case SqlBinaryExpression comparison when IsComparison(comparison.OperatorType) && Differ(comparison.Left, comparison.Right):
-+                case SqlBinaryExpression comparison when IsComparison(comparison.OperatorType) && comparison.Left.Type == typeof(string) && Differ(comparison.Left, comparison.Right):
-                     return comparison.Update(Numeric(comparison.Left), Numeric(comparison.Right));
- 
-                 case InExpression { Values: { } values } membership when Differ([membership.Item, .. values]):
+             var exact = comparison.Update(AsNumeric(left), AsNumeric(right));
+             var other = IsKept(left) ? right : left;

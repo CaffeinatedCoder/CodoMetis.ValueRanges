@@ -4,7 +4,7 @@ Fails: ADoubleOrFloat_IsTheDecimalTheRunningDotNetConvertsItTo, on either runtim
 History: never shipped; the package runs on both runtimes (#1074)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs
-index 9da2034..03235f2 100644
+index db84c9d..3235290 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs
 @@ -21,7 +21,7 @@ internal sealed class DecimalSql(IRelationalTypeMappingSource mappings)
@@ -14,5 +14,5 @@ index 9da2034..03235f2 100644
 -    public static readonly bool IsExact = (decimal)BitConverter.Int64BitsToDouble(0x3FB999999999999A) != 0.1m;
 +    public static readonly bool IsExact = (decimal)BitConverter.Int64BitsToDouble(0x3FB999999999999A) == 0.1m;
  
-     /// <summary>The largest <c>double</c> below 2^96 has a <see cref="decimal"/>; the one named here and every one above it have none.</summary>
-     private const string Limit = "7.922816251426434e28";
+     /// <summary>
+     /// The magnitudes below which a <see cref="decimal"/> has fewer than the seven digits .NET 10 keeps of a <c>float</c>, and the

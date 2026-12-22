@@ -1,0 +1,18 @@
+Seed: 0.5m % (decimal)r.Weight has the digits of the divisor, 0.50000000000000000, where .NET hands back the smaller dividend as it is
+Oracles: DecimalConversionParityTests
+Fails: WhatIsComputedFromAConvertedDouble_IsRoundedAsDecimalRoundsIt (a remainder)
+History: never shipped; found by the reviewer's grid (#1074)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+index d6abc6d..1ddb5e0 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+@@ -214,7 +214,7 @@ internal static class DecimalConversion
+                 case SqlBinaryExpression { OperatorType: ExpressionType.Divide } quotient:
+                     return Sql.Divided((SqlBinaryExpression)quotient.Update((SqlExpression)Visit(quotient.Left), (SqlExpression)Visit(quotient.Right))) ?? value;
+ 
+-                case SqlBinaryExpression { OperatorType: ExpressionType.Modulo } remainder:
++                case SqlBinaryExpression { OperatorType: ExpressionType.Modulo, Left: SqlFragmentExpression } remainder:
+                     return Sql.Remainder((SqlBinaryExpression)remainder.Update((SqlExpression)Visit(remainder.Left), (SqlExpression)Visit(remainder.Right))) ?? value;
+ 
+                 // Of two equal decimals Math.Min returns the second, which can have another scale, and LEAST the first.
