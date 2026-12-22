@@ -468,7 +468,7 @@
     "class": "GuardedConditionParityTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
     "kind": "differential",
-    "against": "memory, for six conditions over a converted double or float in front of twelve that raise for exactly the rows the first excludes, in ten positions of a query and in ExecuteUpdate and ExecuteDelete; and the plan of a join over a GiST index on the guard's range",
+    "against": "memory, for seven conditions over a converted double or float in front of twelve that raise for exactly the rows the first excludes, in ten positions of a query and in ExecuteUpdate and ExecuteDelete; and the plan of a join over a GiST index on the guard's range",
     "needs": [
       "docker"
     ]

@@ -4,15 +4,15 @@ Fails: WhatAQueryInsideOrAGroupGuards_RunsAfterIt (Any)
 History: never shipped (#1074)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/GuardedConditions.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/GuardedConditions.cs
-index 793d021..b4662b3 100644
+index fdf5e21..23a0fff 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/GuardedConditions.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/GuardedConditions.cs
-@@ -132,7 +132,7 @@ internal sealed class GuardedConditions(IRelationalTypeMappingSource mappings)
-                            .OrderBy(guard => guard.CanRaise).ThenBy(guard => guard.Cost).ToList();
+@@ -159,7 +159,7 @@ internal sealed class GuardedConditions(IRelationalTypeMappingSource mappings)
+                            .OrderBy(guard => guard.CanRaise).ThenBy(guard => guard.Position).ToList();
          var result = guards.Count == 0 ? condition.After
                     : !condition.CanRaise ? condition.After
 -                   : condition.IsJoin    ? Within(condition.After, guards)
 +                   : condition.IsJoin    ? condition.After
-                                          : Behind(guards, condition.After);
+                                          : Behind(All(guards.Select(guard => guard.After)), condition.After);
          _known[result] = condition;
          return result;
