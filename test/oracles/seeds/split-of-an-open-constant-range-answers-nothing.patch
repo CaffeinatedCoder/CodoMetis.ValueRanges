@@ -1,0 +1,18 @@
+Seed: the filter that ends a continuous range's pieces is NULL for a constant (,) or empty range, so PostgreSQL folds it to false while planning and never runs the series that raises (#1146)
+Oracles: ConstantRangeStepParityTests
+Fails: on PostgreSQL 16 and 18, "(,)" and "empty, the step" zero or below it, for the five continuous range types: the database answers 0 where memory throws
+History: shipped in 11.0.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/RangeSplit.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/RangeSplit.cs
+index 5c4a16e6..3746e0df 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/RangeSplit.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/RangeSplit.cs
+@@ -255,7 +255,7 @@ internal static class RangeSplit
+         // folds to false while planning, and then it never runs the series that raises: the test is TRUE there. It
+         // lets no row through, because a series from NULL has none (#1146).
+         var isFirst = sql.Compare(ExpressionType.Equal, x, start);
+-        var rows    = sql.Coalesce(sql.Or(sql.Compare(ExpressionType.LessThan, x, stop), isFirst), sql.True);
++        var rows    = sql.Or(sql.Compare(ExpressionType.LessThan, x, stop), isFirst);
+ 
+         var next   = new SqlBinaryExpression(ExpressionType.Add, x, interval, lineType, lineMapping);
+         var window = sql.Range(

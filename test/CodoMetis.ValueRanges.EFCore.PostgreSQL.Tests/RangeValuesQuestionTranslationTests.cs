@@ -16,7 +16,7 @@ public sealed class RangeValuesQuestionTranslationTests
     {
         var sql = Sql(db => db.Bookings.Where(b => b.Seats.Values().Any(s => s % 10 == 0)).Select(b => b.Id));
 
-        StringAssert.Contains(sql, "WHERE EXISTS ( SELECT 1 FROM generate_series(CASE WHEN lower_inf(b.\"Seats\") OR upper_inf(b.\"Seats\") THEN CAST('Cannot enumerate an unbounded range (''' || b.\"Seats\"::text || '''): the sequence would not terminate.' AS integer) ELSE lower(b.\"Seats\") END, upper(b.\"Seats\") - 1) AS ve0(x) WHERE ve0.x % 10 = 0)");
+        StringAssert.Contains(sql, "WHERE EXISTS ( SELECT 1 FROM generate_series(CASE WHEN lower_inf(b.\"Seats\") OR upper_inf(b.\"Seats\") THEN ( SELECT 'Cannot enumerate an unbounded range (''' || b.\"Seats\"::text || '''): the sequence would not terminate.')::int ELSE lower(b.\"Seats\") END, upper(b.\"Seats\") - 1) AS ve0(x) WHERE ve0.x % 10 = 0)");
     }
 
     [TestMethod]
@@ -25,7 +25,7 @@ public sealed class RangeValuesQuestionTranslationTests
         var step = 5;
         var sql  = Sql(db => db.Bookings.Where(b => b.Seats.Values(step).Any(s => s > 100)).Select(b => b.Id));
 
-        StringAssert.Contains(sql, "generate_series(CASE WHEN @step <= 0 THEN CAST('Cannot step through the range (''");
+        StringAssert.Contains(sql, "generate_series(CASE WHEN @step <= 0 THEN ( SELECT 'Cannot step through the range (''");
         StringAssert.Contains(sql, "upper(b.\"Seats\") - 1, @step) AS ve0(x)");
     }
 

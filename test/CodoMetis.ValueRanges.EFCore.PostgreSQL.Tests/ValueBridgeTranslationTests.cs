@@ -15,7 +15,8 @@ public sealed class ValueBridgeTranslationTests
         """
         unnest(b."SeatBlocks") AS vr0(r)
             CROSS JOIN generate_series(CASE
-                WHEN lower_inf(vr0.r) OR upper_inf(vr0.r) THEN CAST('Cannot enumerate an unbounded range (''' || vr0.r::text || '''): the sequence would not terminate.' AS integer)
+                WHEN lower_inf(vr0.r) OR upper_inf(vr0.r) THEN (
+                    SELECT 'Cannot enumerate an unbounded range (''' || vr0.r::text || '''): the sequence would not terminate.')::int
                 ELSE lower(vr0.r)
             END, upper(vr0.r) - 1) AS vr1(x)
         """;
@@ -86,7 +87,8 @@ public sealed class ValueBridgeTranslationTests
                 END AS x
                 FROM unnest(b."BlockedDays") AS vr0(r)
                 CROSS JOIN generate_series(CAST(CASE
-                    WHEN lower_inf(vr0.r) OR upper_inf(vr0.r) THEN CAST('Cannot enumerate an unbounded range (''' || vr0.r::text || '''): the sequence would not terminate.' AS date)
+                    WHEN lower_inf(vr0.r) OR upper_inf(vr0.r) THEN (
+                        SELECT 'Cannot enumerate an unbounded range (''' || vr0.r::text || '''): the sequence would not terminate.')::date
                     WHEN lower(vr0.r) = DATE '-infinity' THEN CASE
                         WHEN lower_inc(vr0.r) THEN DATE '0001-01-02' - 1
                         ELSE DATE '0001-01-02'
