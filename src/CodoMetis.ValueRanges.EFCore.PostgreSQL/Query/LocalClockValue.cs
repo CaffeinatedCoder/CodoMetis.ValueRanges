@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using System.Reflection;
+using CodoMetis.ValueRanges.Core;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Query;
@@ -52,6 +53,24 @@ internal static class LocalClockValue
     /// <summary>Whether <paramref name="expression"/> is a mark in a query.</summary>
     public static bool IsMarked(Expression expression) => !ReferenceEquals(Unmarked(expression), expression);
 
+    /// <summary>Whether <paramref name="value"/> itself is one of several values, which may be of both kinds: not a conversion of one, or a step.</summary>
+    public static bool IsAChoice(Expression value)
+    {
+        while (true)
+        {
+            switch (value)
+            {
+                case UnaryExpression { NodeType: ExpressionType.Convert, Operand: var converted }:                             value = converted; break;
+                case MemberExpression { Member.Name: nameof(Nullable<int>.Value), Expression: { } nullable }:                  value = nullable;  break;
+                case BinaryExpression { NodeType: ExpressionType.Coalesce } or ConditionalExpression:                          return true;
+                // new[] { a, b }.Max(), as it is written or as EF Core hands it on.
+                case MethodCallExpression { Method.DeclaringType: var of, Arguments: [var source] } when of == typeof(Queryable) || of == typeof(Enumerable):
+                    return source is NewArrayExpression or InlineQueryRootExpression or MethodCallExpression { Arguments: [NewArrayExpression or InlineQueryRootExpression] };
+                default:                                                                                                       return false;
+            }
+        }
+    }
+
     /// <summary>What <paramref name="expression"/> marks in a query, or itself.</summary>
     public static Expression Unmarked(Expression expression)
         => expression is MethodCallExpression { Method: { IsGenericMethod: true } method, Arguments: [var value] } && method.GetGenericMethodDefinition() == OfMethod ? value : expression;
@@ -97,23 +116,18 @@ internal static class LocalClockValue
             => IsAClockTime(value) || new ChoiceSearch().Finds(value) ? Expression.Call(OfMethod.MakeGenericMethod(value.Type), value) : value;
     }
 
+    /// <summary>Whether a query reads a range, a multirange or a value set, of a satellite too: each implements an interface of the core.</summary>
     private sealed class LibrarySearch : ExpressionVisitor
     {
         public bool Found { get; private set; }
 
-        public override Expression? Visit(Expression? node) => Found ? node : base.Visit(node);
-
-        protected override Expression VisitMethodCall(MethodCallExpression node)
+        public override Expression? Visit(Expression? node)
         {
-            Found |= node.Method.DeclaringType?.Assembly.GetName().Name?.StartsWith("CodoMetis.ValueRanges", StringComparison.Ordinal) == true;
-            return base.VisitMethodCall(node);
+            Found |= node is not null && IsOfTheLibrary(node.Type);
+            return Found ? node : base.Visit(node);
         }
 
-        protected override Expression VisitMember(MemberExpression node)
-        {
-            Found |= node.Member.DeclaringType?.Assembly.GetName().Name?.StartsWith("CodoMetis.ValueRanges", StringComparison.Ordinal) == true;
-            return base.VisitMember(node);
-        }
+        private static bool IsOfTheLibrary(Type type) => type.GetInterfaces().Any(i => i.Assembly == typeof(IRange<>).Assembly);
     }
 
     /// <summary>Whether an expression picks one of several values, which may be of both kinds: <c>??</c>, <c>?:</c>, an array written out.</summary>

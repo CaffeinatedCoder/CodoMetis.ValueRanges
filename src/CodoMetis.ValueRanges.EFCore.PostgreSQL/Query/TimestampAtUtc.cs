@@ -46,9 +46,18 @@ internal static class TimestampAtUtc
     /// kind than it is declared as is left to <see cref="Rewrite"/>, which knows what it holds once its arms are brought to one type.
     /// </summary>
     public static SqlExpression Operand(SqlExpression value, RelationalTypeMapping? element, ISqlExpressionFactory sql)
-        => !Legacy && element is not null && Kinds.None.Of(value) is { } held && held == Declared(value) && Kind(element) is { } wanted && held != wanted
+        => (!Legacy || IsUtcDateTimeOfAnOffset(value)) && element is not null && Kinds.None.Of(value) is { } held && held == Declared(value) && Kind(element) is { } wanted && held != wanted
                ? AtUtc(value, element, sql)
                : value;
+
+    /// <summary>
+    /// Whether <paramref name="value"/> is the <c>UtcDateTime</c> of a <see cref="DateTimeOffset"/>, for which Npgsql gives the instant itself. It is a
+    /// UTC clock time under the legacy timestamp behaviour too, where a <see cref="DateTime"/> column is the process's, and so is one brought
+    /// together with a clock time (#1055).
+    /// </summary>
+    private static bool IsUtcDateTimeOfAnOffset(SqlExpression value)
+        => ((Nullable.GetUnderlyingType(value.Type) ?? value.Type) == typeof(DateTimeOffset) || value.TypeMapping is SessionZoneTimestampMapping)
+        && !Reads(value, part => part is SqlExpression pick && Kinds.None.Mixes(pick));
 
     /// <summary><paramref name="statement"/> with every mixed pair EF Core built over a bound or an element converted in UTC.</summary>
     public static Expression Rewrite(Expression statement, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource)

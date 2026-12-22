@@ -45,7 +45,8 @@ internal static class StepInUtc
     public static Expression Rewrite(Expression statement, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource, bool dateTimes = true, bool converted = false)
     {
         var finder = new Finder(statement, converted);
-        if (!dateTimes) finder.Steps.RemoveWhere(step => step is SqlExpression { Type: var type } && (Nullable.GetUnderlyingType(type) ?? type) == typeof(DateTime));
+        // bound ?? x.UtcDateTime is a DateTime whose SQL Npgsql types as a DateTimeOffset (#1055).
+        if (!dateTimes) finder.Steps.RemoveWhere(step => step is SqlExpression { Type: var type } value && ((Nullable.GetUnderlyingType(type) ?? type) == typeof(DateTime) || finder.IsOfBothKinds(value)));
         return !finder.Found || finder.Steps.Count == 0 ? statement : new Rewriter(finder.Steps, sql, typeMappingSource).Visit(statement)!;
     }
 
@@ -134,6 +135,13 @@ internal static class StepInUtc
 
             _library[value] = false; // a source that reads itself has no other answer
             return _library[value] = IsOwn(value) || _converted && IsConverted(value) || From(value).Any(part => IsValue(part) && IsLibrary(part));
+        }
+
+        /// <summary>Whether <paramref name="step"/> goes on from a value that brings a <c>timestamp</c> and a <c>timestamptz</c> together.</summary>
+        public bool IsOfBothKinds(SqlExpression step)
+        {
+            while (step is SqlBinaryExpression { OperatorType: ExpressionType.Add or ExpressionType.Subtract, Left: var from }) step = from;
+            return IsConverted(step);
         }
 
         /// <summary>Whether <paramref name="value"/> brings a <c>timestamp</c> and a <c>timestamptz</c> together: in one node, or in the rows of a derived column.</summary>
