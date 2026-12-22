@@ -1455,8 +1455,8 @@ Good to know:
   `decimal` as `numeric` if you compare it or calculate with it. A converter of your own between `decimal`
   and `double` throws.
 - **Some casts keep PostgreSQL's 15 digits:** one over a database function you mapped or
-  `EF.Functions.Random()`, which would be called several times, one over a window function, and the range and
-  the step of a `Split`.
+  `EF.Functions.Random()`, which would be called several times, one over a function this package doesn't know,
+  such as `similarity()`, one over a window function, and the range and the step of a `Split`.
 - **A condition in front of another still protects it.** In
   `r.Prices.Contains((decimal)r.Weight) && r.Total / r.Count > 1m` the range keeps the rows with a `Count` of zero
   from the division. PostgreSQL would run the division first, because the exact conversion isn't cheap. So the

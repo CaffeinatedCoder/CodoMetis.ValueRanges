@@ -1,0 +1,18 @@
+Seed: r.Tenth < r.Next keeps < in the comparison in double precision, which finds the two equal, so a row whose stored decimal is the next one is lost
+Oracles: DecimalConversionParityTests
+Fails: WhatComputesWithAConvertedValue_AnswersAsBefore (a kept one just below a stored one)
+History: never shipped (#1078)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+index 2c04cbe..eb8e54c 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+@@ -299,7 +299,7 @@ internal static class DecimalConversion
+ 
+             var weak = comparison.OperatorType switch
+             {
+-                ExpressionType.LessThan    => ExpressionType.LessThanOrEqual,
++                ExpressionType.LessThan    => ExpressionType.LessThan,
+                 ExpressionType.GreaterThan => ExpressionType.GreaterThanOrEqual,
+                 var same                   => same
+             };

@@ -4,7 +4,7 @@ Fails: WhatIsComputedFromAConvertedDouble_IsRoundedAsDecimalRoundsIt (it throws)
 History: never shipped (#1078)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-index 2dbb4f1..c1eaa81 100644
+index 2c04cbe..d49b9d1 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 @@ -133,7 +133,7 @@ internal static class DecimalConversion

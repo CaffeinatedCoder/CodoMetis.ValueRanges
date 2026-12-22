@@ -1,0 +1,18 @@
+Seed: Math.Min(r.Third, (decimal)r.Double) picked in double precision gets 15 digits of the double, so twelve thirds are 399.9999999999996
+Oracles: DecimalConversionParityTests
+Fails: WhatComputesWithAConvertedValue_AnswersAsBefore (a cast picked in double precision)
+History: shipped until 11.0.0, hidden by the 15 digits of the next cast; #1078
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+index 2c04cbe..2bf6ef1 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+@@ -170,7 +170,7 @@ internal static class DecimalConversion
+                     return function.Update((SqlExpression?)Visit(function.Instance), [.. arguments.Select(argument => IsKept(argument) && IsPicked(argument) ? Picked(argument) : (SqlExpression)Visit(argument))]);
+ 
+                 // Math.Min(r.Amount, (decimal)r.Weight) picked in double precision takes the double itself, not its 15 digits.
+-                case SqlFunctionExpression { Arguments: { } picked } pick when IsPick(pick) && IsKept(pick) && picked.Any(IsCast) && picked.All(one => IsCast(one) || Of(one) is Kind.Double):
++                case SqlFunctionExpression { Arguments: { } picked } pick when IsPick(pick) && IsKept(pick) && picked.Count < 0 && picked.All(one => IsCast(one) || Of(one) is Kind.Double):
+                     return pick.Update(pick.Instance, [.. picked.Select(one => IsCast(one) ? DecimalSql.Cast((SqlExpression)Visit(((SqlUnaryExpression)one).Operand), one.Type, _float8) : (SqlExpression)Visit(one))]);
+ 
+                 // A Length writes its range dozens of times, and each conversion in it takes 2,000 characters: the range is named once.

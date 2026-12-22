@@ -1,0 +1,18 @@
+Seed: a product of a Length over converted bounds is not rounded as decimal does, because scale() is not known to be repeatable, and Npgsql refuses to read it
+Oracles: DecimalConversionParityTests
+Fails: WhatIsComputedFromAConvertedDouble_IsRoundedAsDecimalRoundsIt (a product of a Length)
+History: never shipped; found by the second review of PR #1144
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+index 2c04cbe..636180f 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+@@ -603,7 +603,7 @@ internal static class DecimalConversion
+         {
+             "sum", "avg", "min", "max", "count", "coalesce", "greatest", "least", "nullif", "abs", "round", "trunc", "floor", "ceiling", "ceil", "sign", "sqrt", "cbrt", "power", "exp", "ln", "log",
+             "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "sinh", "cosh", "tanh", "asinh", "acosh", "atanh", "degrees", "radians", "mod", "date_part", "extract", "length", "cardinality",
+-            "scale", "numrange", "lower", "upper", "isempty", "lower_inc", "upper_inc", "lower_inf", "upper_inf"
++            "numrange", "lower", "upper", "isempty", "lower_inc", "upper_inc", "lower_inf", "upper_inf"
+         };
+     }
+ 
