@@ -879,6 +879,12 @@
     "against": "Any, All, Count and LongCount over Split(step) compiled and run over the loaded row, for every discovered range type whose Split steps by int, long, decimal, TimeSpan or Duration, over the empty range, the probe range, one value, the ranges at the element type's ends, an open range and a NULL column, each piece compared for equality with pieces memory cut and asked whether it holds a probe bound, steps that do and don't divide the range, past its end and past the domain's, and a bound one; a day's step over a timestamptz in Europe/Berlin across the change to summer time; and the error memory throws for an unbounded range and a step of zero"
   },
   {
+    "class": "ConstantRangeStepParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "Split(step) and Values(step) of a constant range counted in memory over the loaded rows, the step read from the row, for every range type that takes a translated step, with the range as a constant, a parameter and an inline array's only element; the error memory throws for a step of zero or less, over the empty range too, and for an unbounded range, (,) included, and no error where no such row is read; and the reported decimal query in a filter, an ordering, a grouping, a join, a conditional, ExecuteUpdate and ExecuteDelete"
+  },
+  {
     "class": "StatementGuardParityTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
     "kind": "differential",

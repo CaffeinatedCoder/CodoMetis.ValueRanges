@@ -2872,8 +2872,36 @@ var text = ends.Select(end => end?.ToString());
 
 ## Changed answers in 11.1.0
 
-Some calls answer differently. Your code stays the same, so the compiler can't show you where. This
-one is described under [Migration from v10.x](#migration-from-v10x), because it goes back to a change
-in .NET 11:
+Some calls answer differently. Your code stays the same, so the compiler can't show you where.
+
+One of them goes back to a change in .NET 11, so it is described under
+[Migration from v10.x](#migration-from-v10x):
 
 - [Check `double` and `float` values cast to `decimal` in queries](#check-double-and-float-values-cast-to-decimal-in-queries)
+
+The other one is described here.
+
+### Check `Split` of an unbounded or empty range your code passes in
+
+A question about the pieces of a range fails for the calls that throw in memory. Two of them answered
+`0` to `Count` and `false` to `Any` on 11.0.0, when your code passes the range in and the step comes
+from the row:
+
+| The range | The step | In memory | 11.0.0 | 11.1.0 |
+|---|---|---|---|---|
+| unbounded on both sides, `(,)` | any | `NotSupportedException` | `0` | `PostgresException` |
+| empty | zero or less | `ArgumentOutOfRangeException` | `0` | `PostgresException` |
+
+```csharp
+var open = DecimalRange.Infinite;
+
+// 11.0.0: 0 in every row. 11.1.0: PostgresException.
+db.Rows.Select(r => open.Split(r.Step).Count());
+```
+
+This applies to `DecimalRange`, `TimeRange`, `DateTimeRange`, `DateTimeOffsetRange` and
+`InstantRange`. The other range types already failed, and a range from a column did too.
+
+Look for `Split` on a range that isn't a column. Test it with `IsInfinity()` before you build the
+query, and leave out the rows whose step is zero or less. An empty range with a positive step still
+has no pieces.

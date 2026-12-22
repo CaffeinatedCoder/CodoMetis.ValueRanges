@@ -334,5 +334,18 @@
       "DecimalConversionParityTests",
       "DecimalConversionSqlTests"
     ]
+  },
+  {
+    "id": "M36-split-of-an-open-constant-range-fails",
+    "source": "docs/migration.md#check-split-of-an-unbounded-or-empty-range-your-code-passes-in",
+    "quote": "This applies to `DecimalRange`, `TimeRange`, `DateTimeRange`, `DateTimeOffsetRange` and `InstantRange`. The other range types already failed, and a range from a column did too.",
+    "claim": "Count and Any over Split(step) of (,) and, with a step of zero or less, of the empty range raise in PostgreSQL 16 and 18 for every range type whose Split takes a translated step, with the range as a constant, a parameter or an array's only element and the step a column, where memory throws; the empty range with a positive step has no pieces.",
+    "oracle": "differential",
+    "surfaces": [
+      "*Range.Split"
+    ],
+    "heldBy": [
+      "ConstantRangeStepParityTests"
+    ]
   }
 ]
