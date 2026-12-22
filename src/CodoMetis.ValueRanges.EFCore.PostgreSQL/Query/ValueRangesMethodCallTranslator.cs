@@ -348,7 +348,7 @@ internal sealed class ValueRangesMethodCallTranslator(
         {
             // Asked before the value's converter is: in memory one that changes the value does no harm (#1012).
             if (MixesTimeZones(Unwrap(arguments[1]), definition)) return null;
-            return ClampFunction(Range(0), ApplyElementMapping(arguments[1], definition, inUtc: false), definition);
+            return ClampFunction(Range(0), ApplyElementMapping(arguments[1], definition), definition);
         }
 
         return null;
@@ -954,16 +954,16 @@ internal sealed class ValueRangesMethodCallTranslator(
 
     /// <summary>
     /// Applies the range subtype mapping to a bound or element expression. <c>Clamp</c> gives its value back, so there one of
-    /// both timestamp kinds, <c>r.Open.LowerBound() ?? r.CreatedAt</c>, is not converted (<paramref name="inUtc"/>):
+    /// both timestamp kinds, <c>r.Open.LowerBound() ?? r.CreatedAt</c>, is not converted here:
     /// <see cref="TimestampAtUtc"/> brings the bounds to it in the finished statement, and it keeps its <c>Kind</c> (#1055).
     /// </summary>
-    private SqlExpression ApplyElementMapping(SqlExpression expression, IRangeTypeDefinition definition, bool inUtc = true)
+    private SqlExpression ApplyElementMapping(SqlExpression expression, IRangeTypeDefinition definition)
     {
         var operand = ConvertedElement.Require(Unwrap(expression), ElementMapping(definition));
         // A float operand that is computed keeps the mapping it has, so the finite check runs in SQL (#827).
         var mapped = FiniteFloatSql.Operand(
             sqlExpressionFactory.ApplyTypeMapping(
-                inUtc ? TimestampAtUtc.Operand(operand, ElementMapping(definition), sqlExpressionFactory) : operand,
+                TimestampAtUtc.Operand(operand, ElementMapping(definition), sqlExpressionFactory),
                 ElementMapping(definition)),
             definition.ElementStoreType, sqlExpressionFactory, typeMappingSource);
 
