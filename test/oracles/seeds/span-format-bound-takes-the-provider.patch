@@ -1,0 +1,17 @@
+Seed: a range's TryFormat hands the caller's provider to the bound although no format was asked for: [2026-01-01,…] is written as [2569-01-01,…] for th-TH (#656)
+Oracles: SpanFormatContractTests, LiteralProviderContractTests
+Fails: EveryRangeShapeAndRangeSet_WritesItsToStringText_IntoASpan with no format under de-DE, sv-SE, fa-IR, th-TH and ar-SA; EveryRangeShape_IgnoresTheProvider_ForTheLiteral
+
+diff --git a/src/CodoMetis.ValueRanges/Internals/RangeFormat.cs b/src/CodoMetis.ValueRanges/Internals/RangeFormat.cs
+index 8366d494..bbb8317e 100644
+--- a/src/CodoMetis.ValueRanges/Internals/RangeFormat.cs
++++ b/src/CodoMetis.ValueRanges/Internals/RangeFormat.cs
+@@ -52,8 +52,6 @@ internal static class RangeFormat
+         where TRange : IRangeFactory<TRange, T>
+         where T : struct, IComparable<T>, IEquatable<T>
+     {
+-        if (format.IsEmpty) provider = CultureInfo.InvariantCulture;
+-
+         return range switch
+         {
+             IEmptyRange<T>    => literal.TryAppend("empty"),

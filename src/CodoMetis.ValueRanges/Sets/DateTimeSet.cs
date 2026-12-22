@@ -80,6 +80,12 @@ public sealed class DateTimeSet : IValueSet<DateTime>, IValueSetFactory<DateTime
     public static string FormatValue(DateTime value, string? format, IFormatProvider? provider)
         => value.ToString(string.IsNullOrEmpty(format) ? "O" : format, provider ?? CultureInfo.InvariantCulture);
 
+    /// <summary>The text <c>FormatValue</c> gives, through the element's own span form.</summary>
+    static bool IValueSetFactory<DateTimeSet, DateTime>.TryFormatValue(DateTime value, Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
+        => format.IsEmpty
+               ? value.TryFormat(destination, out charsWritten, "O", CultureInfo.InvariantCulture)
+               : SpanLiteral.TryWritePattern(value, destination, out charsWritten, format, provider);
+
     /// <summary>
     /// Parses a PostgreSQL array literal (e.g. <c>{2024-01-01T08:00:00,2024-01-02T08:00:00}</c>, <c>{}</c>) into a
     /// <see cref="DateTimeSet"/>, normalizing to canonical form.
@@ -136,7 +142,7 @@ public sealed class DateTimeSet : IValueSet<DateTime>, IValueSetFactory<DateTime
     /// gives: without <paramref name="format"/> the invariant array literal whatever <paramref name="provider"/>.
     /// </remarks>
     public bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
-        => SpanLiteral.TryWrite(SetFormat.Format<DateTimeSet, DateTime>(this, SpanLiteral.Format(format), provider), destination, out charsWritten);
+        => SetFormat.TryFormat<DateTimeSet, DateTime>(this, destination, out charsWritten, format, provider);
 
     /// <inheritdoc />
     /// <remarks>
@@ -144,7 +150,7 @@ public sealed class DateTimeSet : IValueSet<DateTime>, IValueSetFactory<DateTime
     /// gives: without <paramref name="format"/> the invariant array literal whatever <paramref name="provider"/>.
     /// </remarks>
     public bool TryFormat(Span<byte> utf8Destination, out int bytesWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
-        => SpanLiteral.TryWriteUtf8(SetFormat.Format<DateTimeSet, DateTime>(this, SpanLiteral.Format(format), provider), utf8Destination, out bytesWritten);
+        => SetFormat.TryFormat<DateTimeSet, DateTime>(this, utf8Destination, out bytesWritten, format, provider);
 }
 
 /// <summary>

@@ -73,6 +73,10 @@ public sealed class Int64Set : IValueSet<long>, IValueSetFactory<Int64Set, long>
     public static long ParseValue(ReadOnlySpan<char> s, IFormatProvider? provider)
         => IntegerLiteral.Parse<long>(s);
 
+    /// <summary>The text <c>FormatValue</c> gives, through the element's own span form.</summary>
+    static bool IValueSetFactory<Int64Set, long>.TryFormatValue(long value, Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
+        => value.TryFormat(destination, out charsWritten, format, provider ?? CultureInfo.InvariantCulture);
+
     /// <summary>
     /// Parses a PostgreSQL array literal (e.g. <c>{1,2}</c>, <c>{}</c>) into an
     /// <see cref="Int64Set"/>, normalizing to canonical form.
@@ -129,7 +133,7 @@ public sealed class Int64Set : IValueSet<long>, IValueSetFactory<Int64Set, long>
     /// gives: without <paramref name="format"/> the invariant array literal whatever <paramref name="provider"/>.
     /// </remarks>
     public bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
-        => SpanLiteral.TryWrite(SetFormat.Format<Int64Set, long>(this, SpanLiteral.Format(format), provider), destination, out charsWritten);
+        => SetFormat.TryFormat<Int64Set, long>(this, destination, out charsWritten, format, provider);
 
     /// <inheritdoc />
     /// <remarks>
@@ -137,7 +141,7 @@ public sealed class Int64Set : IValueSet<long>, IValueSetFactory<Int64Set, long>
     /// gives: without <paramref name="format"/> the invariant array literal whatever <paramref name="provider"/>.
     /// </remarks>
     public bool TryFormat(Span<byte> utf8Destination, out int bytesWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
-        => SpanLiteral.TryWriteUtf8(SetFormat.Format<Int64Set, long>(this, SpanLiteral.Format(format), provider), utf8Destination, out bytesWritten);
+        => SetFormat.TryFormat<Int64Set, long>(this, utf8Destination, out bytesWritten, format, provider);
 }
 
 /// <summary>

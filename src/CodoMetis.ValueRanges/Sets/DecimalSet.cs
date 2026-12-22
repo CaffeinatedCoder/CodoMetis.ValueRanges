@@ -76,6 +76,10 @@ public sealed class DecimalSet : IValueSet<decimal>, IValueSetFactory<DecimalSet
     public static decimal ParseValue(ReadOnlySpan<char> s, IFormatProvider? provider)
         => DecimalLiteral.Parse(s);
 
+    /// <summary>The text <c>FormatValue</c> gives, through the element's own span form.</summary>
+    static bool IValueSetFactory<DecimalSet, decimal>.TryFormatValue(decimal value, Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
+        => value.TryFormat(destination, out charsWritten, format, provider ?? CultureInfo.InvariantCulture);
+
     /// <summary>
     /// Parses a PostgreSQL array literal (e.g. <c>{1.5,2.25}</c>, <c>{}</c>) into a
     /// <see cref="DecimalSet"/>, normalizing to canonical form.
@@ -132,7 +136,7 @@ public sealed class DecimalSet : IValueSet<decimal>, IValueSetFactory<DecimalSet
     /// gives: without <paramref name="format"/> the invariant array literal whatever <paramref name="provider"/>.
     /// </remarks>
     public bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
-        => SpanLiteral.TryWrite(SetFormat.Format<DecimalSet, decimal>(this, SpanLiteral.Format(format), provider), destination, out charsWritten);
+        => SetFormat.TryFormat<DecimalSet, decimal>(this, destination, out charsWritten, format, provider);
 
     /// <inheritdoc />
     /// <remarks>
@@ -140,7 +144,7 @@ public sealed class DecimalSet : IValueSet<decimal>, IValueSetFactory<DecimalSet
     /// gives: without <paramref name="format"/> the invariant array literal whatever <paramref name="provider"/>.
     /// </remarks>
     public bool TryFormat(Span<byte> utf8Destination, out int bytesWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
-        => SpanLiteral.TryWriteUtf8(SetFormat.Format<DecimalSet, decimal>(this, SpanLiteral.Format(format), provider), utf8Destination, out bytesWritten);
+        => SetFormat.TryFormat<DecimalSet, decimal>(this, utf8Destination, out bytesWritten, format, provider);
 }
 
 /// <summary>

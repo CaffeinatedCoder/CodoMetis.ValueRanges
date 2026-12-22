@@ -1,0 +1,17 @@
+Seed: TimeSet writes an element into a span with TimeOnly's own default instead of the round-trip O: 09:30:15.25 is written as 09:30, while ToString keeps it (#656)
+Oracles: SpanFormatContractTests
+Fails: EverySetType_WritesItsToStringText_IntoASpan, for TimeSet with no format
+
+diff --git a/src/CodoMetis.ValueRanges/Sets/TimeSet.cs b/src/CodoMetis.ValueRanges/Sets/TimeSet.cs
+index f414b12a..67bdcc57 100644
+--- a/src/CodoMetis.ValueRanges/Sets/TimeSet.cs
++++ b/src/CodoMetis.ValueRanges/Sets/TimeSet.cs
+@@ -82,7 +82,7 @@ public sealed class TimeSet : IValueSet<TimeOnly>, IValueSetFactory<TimeSet, Tim
+     /// <summary>The text <c>FormatValue</c> gives, through the element's own span form.</summary>
+     static bool IValueSetFactory<TimeSet, TimeOnly>.TryFormatValue(TimeOnly value, Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
+         => format.IsEmpty
+-               ? value.TryFormat(destination, out charsWritten, "O", CultureInfo.InvariantCulture)
++               ? value.TryFormat(destination, out charsWritten, default, CultureInfo.InvariantCulture)
+                : SpanLiteral.TryWritePattern(value, destination, out charsWritten, format, provider);
+ 
+     /// <summary>

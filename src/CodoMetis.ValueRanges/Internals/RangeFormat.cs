@@ -7,6 +7,85 @@ namespace CodoMetis.ValueRanges.Internals;
 
 internal static class RangeFormat
 {
+    /// <summary>The range's <see cref="IFormattable.ToString(string, IFormatProvider)"/> text into <paramref name="destination"/>, whole or not at all.</summary>
+    internal static bool TryFormat<TRange, T>(
+        IRange<T> range, Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
+        where TRange : IRangeFactory<TRange, T>
+        where T : struct, IComparable<T>, IEquatable<T>
+    {
+        charsWritten = 0;
+        var literal = new LiteralWriter(stackalloc char[SpanLiteral.StackChars], destination.Length);
+        try
+        {
+            return TryAppend<TRange, T>(ref literal, range, format, provider) && literal.TryCopyTo(destination, out charsWritten);
+        }
+        finally
+        {
+            literal.Return();
+        }
+    }
+
+    /// <summary>The same text as UTF-8, whole or not at all.</summary>
+    internal static bool TryFormat<TRange, T>(
+        IRange<T> range, Span<byte> utf8Destination, out int bytesWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
+        where TRange : IRangeFactory<TRange, T>
+        where T : struct, IComparable<T>, IEquatable<T>
+    {
+        bytesWritten = 0;
+        var literal = new LiteralWriter(stackalloc char[SpanLiteral.StackChars], utf8Destination.Length);
+        try
+        {
+            return TryAppend<TRange, T>(ref literal, range, format, provider) && literal.TryCopyTo(utf8Destination, out bytesWritten);
+        }
+        finally
+        {
+            literal.Return();
+        }
+    }
+
+    /// <summary>
+    /// Appends the range's literal: the text of <c>IRangeFactory</c>'s <c>ToString</c>, by its rule. No format
+    /// asks for the literal, which is invariant whatever <paramref name="provider"/> is passed.
+    /// </summary>
+    internal static bool TryAppend<TRange, T>(
+        ref LiteralWriter literal, IRange<T> range, ReadOnlySpan<char> format, IFormatProvider? provider)
+        where TRange : IRangeFactory<TRange, T>
+        where T : struct, IComparable<T>, IEquatable<T>
+    {
+        if (format.IsEmpty) provider = CultureInfo.InvariantCulture;
+
+        return range switch
+        {
+            IEmptyRange<T>    => literal.TryAppend("empty"),
+            IInfinityRange<T> => literal.TryAppend("(,)"),
+            IFiniteRange<T> f => literal.TryAppend(f.StartInclusive ? '[' : '(')
+                              && TryAppendBound<TRange, T>(ref literal, f.Start, format, provider)
+                              && literal.TryAppend(',')
+                              && TryAppendBound<TRange, T>(ref literal, f.End, format, provider)
+                              && literal.TryAppend(f.EndInclusive ? ']' : ')'),
+            IUnboundedStartRange<T> us => literal.TryAppend("(,")
+                                       && TryAppendBound<TRange, T>(ref literal, us.End, format, provider)
+                                       && literal.TryAppend(us.EndInclusive ? ']' : ')'),
+            IUnboundedEndRange<T> ue => literal.TryAppend(ue.StartInclusive ? '[' : '(')
+                                     && TryAppendBound<TRange, T>(ref literal, ue.Start, format, provider)
+                                     && literal.TryAppend(",)"),
+            _ => throw new InvalidOperationException($"Unknown range variant: {range.GetType()}.")
+        };
+    }
+
+    private static bool TryAppendBound<TRange, T>(
+        ref LiteralWriter literal, T value, ReadOnlySpan<char> format, IFormatProvider? provider)
+        where TRange : IRangeFactory<TRange, T>
+        where T : struct, IComparable<T>, IEquatable<T>
+    {
+        int written;
+        while (!TRange.TryFormatValue(value, literal.Free, out written, format, provider))
+            if (!literal.TryGrow()) return false;
+
+        literal.Advance(written);
+        return true;
+    }
+
     // `provider` arrives through the IParsable signatures and is deliberately unused: the literal is
     // invariant (see ParseBound). Do not thread it back to the element parser.
     internal static TRange Parse<TRange, T>(ReadOnlySpan<char> s, IFormatProvider? provider)

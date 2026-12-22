@@ -1356,5 +1356,96 @@
     "member": "IRange<$T>.NormalizeElement($T)",
     "kind": "lone body",
     "reason": "a non-ISO year-month spans parts of two ISO months, so the element is refused with the bounds' RequireIso message, where a date or a date-time has one ISO value to read it as (#767)"
+  },
+  {
+    "family": "core value sets",
+    "unit": "DateSet",
+    "member": "IValueSetFactory<$TYPE, $T>.TryFormatValue($T, Span<char>, int, ReadOnlySpan<char>, IFormatProvider?)",
+    "kind": "lone body",
+    "reason": "the default text is yyyy-MM-dd, which .NET reads as a pattern: the invariant literal goes through O, the same text, and any other provider's through the pattern, whole or not at all (#656)"
+  },
+  {
+    "family": "core value sets",
+    "unit": "DateTimeOffsetSet + DateTimeSet + TimeSet",
+    "member": "IValueSetFactory<$TYPE, $T>.TryFormatValue($T, Span<char>, int, ReadOnlySpan<char>, IFormatProvider?)",
+    "kind": "lone body",
+    "reason": "the default text is the round-trip O, not the element's own default; under a pattern .NET writes a date or time piece by piece, so an explicit format goes through SpanLiteral.TryWritePattern, whole or not at all, where numbers need neither (#656)"
+  },
+  {
+    "family": "core value sets",
+    "unit": "GuidSet",
+    "member": "IValueSetFactory<$TYPE, $T>.TryFormatValue($T, Span<char>, int, ReadOnlySpan<char>, IFormatProvider?)",
+    "kind": "lone body",
+    "reason": "a UUID's text has no culture: Guid's own span form takes no provider, and the one that does is explicit, so calling it could box the element (#656)"
+  },
+  {
+    "family": "core ranges",
+    "unit": "Float32Range",
+    "member": "IRangeFactory<$TYPE, $T>.TryFormatValue($T, Span<char>, int, ReadOnlySpan<char>, IFormatProvider?)",
+    "kind": "missing",
+    "reason": "float8out's and float4out's shortest digits are computed as a string (FloatLiteral), which is not the element's own span form, so the two take the interface's default: FormatValue, copied (#656)"
+  },
+  {
+    "family": "core ranges",
+    "unit": "Float64Range",
+    "member": "IRangeFactory<$TYPE, $T>.TryFormatValue($T, Span<char>, int, ReadOnlySpan<char>, IFormatProvider?)",
+    "kind": "missing",
+    "reason": "float8out's and float4out's shortest digits are computed as a string (FloatLiteral), which is not the element's own span form, so the two take the interface's default: FormatValue, copied (#656)"
+  },
+  {
+    "family": "core ranges",
+    "unit": "DateRange",
+    "member": "IRangeFactory<$TYPE, $T>.TryFormatValue($T, Span<char>, int, ReadOnlySpan<char>, IFormatProvider?)",
+    "kind": "lone body",
+    "reason": "the default text is yyyy-MM-dd, which .NET reads as a pattern: the invariant literal goes through O, the same text, and any other provider's through the pattern, whole or not at all (#656)"
+  },
+  {
+    "family": "core value sets",
+    "unit": "Float32Set",
+    "member": "IValueSetFactory<$TYPE, $T>.TryFormatValue($T, Span<char>, int, ReadOnlySpan<char>, IFormatProvider?)",
+    "kind": "missing",
+    "reason": "float8out's and float4out's shortest digits are computed as a string (FloatLiteral), which is not the element's own span form, so the two take the interface's default: FormatValue, copied (#656)"
+  },
+  {
+    "family": "core value sets",
+    "unit": "Float64Set",
+    "member": "IValueSetFactory<$TYPE, $T>.TryFormatValue($T, Span<char>, int, ReadOnlySpan<char>, IFormatProvider?)",
+    "kind": "missing",
+    "reason": "float8out's and float4out's shortest digits are computed as a string (FloatLiteral), which is not the element's own span form, so the two take the interface's default: FormatValue, copied (#656)"
+  },
+  {
+    "family": "core value sets",
+    "unit": "StringSet",
+    "member": "IValueSetFactory<$TYPE, $T>.TryFormatValue($T, Span<char>, int, ReadOnlySpan<char>, IFormatProvider?)",
+    "kind": "lone body",
+    "reason": "an element is its own text: no format or provider applies to it, so it is copied (#656)"
+  },
+  {
+    "family": "core value sets",
+    "unit": "Float32Set + Float64Set",
+    "member": "TryFormat(Span<byte>, int, ReadOnlySpan<char>, IFormatProvider?)",
+    "kind": "lone body",
+    "reason": "each bound or element makes a string either way (FloatLiteral), and writing the literal without one more was measured no faster, so the two copy their ToString text (#656)"
+  },
+  {
+    "family": "core value sets",
+    "unit": "Float32Set + Float64Set",
+    "member": "TryFormat(Span<char>, int, ReadOnlySpan<char>, IFormatProvider?)",
+    "kind": "lone body",
+    "reason": "each bound or element makes a string either way (FloatLiteral), and writing the literal without one more was measured no faster, so the two copy their ToString text (#656)"
+  },
+  {
+    "family": "core ranges",
+    "unit": "Float32Range + Float64Range",
+    "member": "TryFormat(Span<byte>, int, ReadOnlySpan<char>, IFormatProvider?)",
+    "kind": "lone body",
+    "reason": "each bound or element makes a string either way (FloatLiteral), and writing the literal without one more was measured no faster, so the two copy their ToString text (#656)"
+  },
+  {
+    "family": "core ranges",
+    "unit": "Float32Range + Float64Range",
+    "member": "TryFormat(Span<char>, int, ReadOnlySpan<char>, IFormatProvider?)",
+    "kind": "lone body",
+    "reason": "each bound or element makes a string either way (FloatLiteral), and writing the literal without one more was measured no faster, so the two copy their ToString text (#656)"
   }
 ]

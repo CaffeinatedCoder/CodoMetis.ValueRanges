@@ -759,8 +759,8 @@
   {
     "id": "J43-tryformat-writes-the-tostring-text",
     "source": "docs/serialization.md#print-a-range-as-a-literal",
-    "quote": "`TryFormat` writes exactly the text `ToString(format, provider)` returns, as UTF-16 or as UTF-8, by the same rule. When the destination is too small, it returns `false` and counts nothing written:",
-    "claim": "For every range shape, range set and value set, TryFormat into a char span and into a UTF-8 byte span writes the text ToString(format, provider) returns for every format and provider (a refused format refused alike), and every destination shorter than it gets false with 0 written; interpolation and Utf8.TryWrite give the invariant literal under any culture.",
+    "quote": "`TryFormat` writes exactly the text `ToString(format, provider)` returns, as UTF-16 or as UTF-8, by the same rule. When the destination is too small, it returns `false` and writes nothing:",
+    "claim": "For every range shape, range set and value set, TryFormat into a char span and into a UTF-8 byte span writes the text ToString(format, provider) returns for every format and provider (a refused format refused alike), and every destination shorter than it gets false with 0 written and keeps what it held; interpolation and Utf8.TryWrite give the invariant literal under any culture.",
     "oracle": "differential",
     "surfaces": [
       "*Range.TryFormat",

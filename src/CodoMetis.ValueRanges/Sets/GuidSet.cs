@@ -75,6 +75,10 @@ public sealed class GuidSet : IValueSet<Guid>, IValueSetFactory<GuidSet, Guid>, 
     /// </remarks>
     public static Guid ParseValue(ReadOnlySpan<char> s, IFormatProvider? provider) => UuidLiteral.Parse(s);
 
+    /// <summary>The text <c>FormatValue</c> gives, through the element's own span form, which has no provider: a UUID's text has no culture.</summary>
+    static bool IValueSetFactory<GuidSet, Guid>.TryFormatValue(Guid value, Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
+        => value.TryFormat(destination, out charsWritten, format);
+
     /// <summary>
     /// Parses a PostgreSQL array literal of UUIDs into a <see cref="GuidSet"/>,
     /// normalizing to canonical form.
@@ -131,7 +135,7 @@ public sealed class GuidSet : IValueSet<Guid>, IValueSetFactory<GuidSet, Guid>, 
     /// gives: without <paramref name="format"/> the invariant array literal whatever <paramref name="provider"/>.
     /// </remarks>
     public bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
-        => SpanLiteral.TryWrite(SetFormat.Format<GuidSet, Guid>(this, SpanLiteral.Format(format), provider), destination, out charsWritten);
+        => SetFormat.TryFormat<GuidSet, Guid>(this, destination, out charsWritten, format, provider);
 
     /// <inheritdoc />
     /// <remarks>
@@ -139,7 +143,7 @@ public sealed class GuidSet : IValueSet<Guid>, IValueSetFactory<GuidSet, Guid>, 
     /// gives: without <paramref name="format"/> the invariant array literal whatever <paramref name="provider"/>.
     /// </remarks>
     public bool TryFormat(Span<byte> utf8Destination, out int bytesWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
-        => SpanLiteral.TryWriteUtf8(SetFormat.Format<GuidSet, Guid>(this, SpanLiteral.Format(format), provider), utf8Destination, out bytesWritten);
+        => SetFormat.TryFormat<GuidSet, Guid>(this, utf8Destination, out bytesWritten, format, provider);
 }
 
 /// <summary>
