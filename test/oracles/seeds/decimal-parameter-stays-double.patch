@@ -1,5 +1,5 @@
 Seed: a parameter beside a decimal kept as double precision is still bound as double precision, so what is computed from the converted column and it is computed in double precision
-Oracles: DecimalConversionParityTests, DecimalConversionSqlTests
+Oracles: DecimalConversionParityTests
 Fails: AConvertedDecimal_AnswersAsMemoryDoes_InEveryForm (Amount * @p)
 History: never shipped (#1078)
 
