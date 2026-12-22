@@ -1,0 +1,18 @@
+Seed: the date and the time of day of a value that holds a timestamptz are cast from it as it is, on the session's clock, without an error
+Oracles: TimestamptzOperandParityTests
+Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/New_York] time of day of bound ?? value: memory [...], the query [...]
+History: #1139, found by the review of PR #1138, which has the same code
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index e3c8c63c..f6965189 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -344,7 +344,7 @@ internal static class TimestampAtUtc
+                     => zone.Update(Given(given, zone.Operand), zone.TimeZone),
+                 SqlUnaryExpression unary when Kinds.IsUtcDateTime(unary) => InUtc(unary),
+                 // A date or a time of day is the clock time's: a timestamptz would give the session's.
+-                SqlUnaryExpression { OperatorType: ExpressionType.Convert } unary when TakesAClock(unary.TypeMapping) && kinds.Of(unary.Operand) == true
++                SqlUnaryExpression { OperatorType: ExpressionType.Convert } unary when false && TakesAClock(unary.TypeMapping) && kinds.Of(unary.Operand) == true
+                     => unary.Update(As(unary.Operand, KindMapping(false))),
+                 SqlUnaryExpression { OperatorType: ExpressionType.Convert } unary when Kind(unary.TypeMapping) is null && node is SqlUnaryExpression { Operand: not AtTimeZoneExpression and var given }
+                     => unary.Update(Given(given, unary.Operand)),

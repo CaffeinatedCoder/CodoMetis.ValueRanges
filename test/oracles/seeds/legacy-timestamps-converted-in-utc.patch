@@ -3,17 +3,26 @@ Oracles: LegacyTimestampParityTests
 Fails: ATimestamptzValue_IsComparedAsPostgreSqlConvertsIt_InTheProcessZone: set Contains: memory [1,3,4,6], the query [1,2,3,4,5,6]
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index 6d572eae..7a6ba3c3 100644
+index e3c8c63c..022e41d8 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-@@ -52,8 +52,8 @@ internal static class TimestampAtUtc
+@@ -46,7 +46,7 @@ internal static class TimestampAtUtc
+     /// kind than it is declared as is left to <see cref="Rewrite"/>, which knows what it holds once its arms are brought to one type.
+     /// </summary>
+     public static SqlExpression Operand(SqlExpression value, RelationalTypeMapping? element, ISqlExpressionFactory sql)
+-        => !Legacy && element is not null && Kinds.None.Of(value) is { } held && held == Declared(value) && Kind(element) is { } wanted && held != wanted
++        => element is not null && Kinds.None.Of(value) is { } held && held == Declared(value) && Kind(element) is { } wanted && held != wanted
+                ? AtUtc(value, element, sql)
+                : value;
+ 
+@@ -57,8 +57,8 @@ internal static class TimestampAtUtc
          statement = TemporalOrigin.Resolve(statement, sql, typeMappingSource);
          // A step from a bound is made in UTC before anything below compares it. Under the legacy switch a DateTime is read
          // as the process's clock, so only a DateTimeOffset's step is (#1092).
--        var converted = !Legacy && FromLibrary(statement);
--        statement = StepInUtc.Rewrite(statement, sql, typeMappingSource, dateTimes: !Legacy, converted);
-+        var converted = FromLibrary(statement);
-+        statement = StepInUtc.Rewrite(statement, sql, typeMappingSource, dateTimes: true, converted);
-         return converted ? new Rewriter(Kinds.In(statement), sql, typeMappingSource).Visit(statement) : statement;
+-        var asks    = !Legacy && Question.In(statement);
+-        var stepped = StepInUtc.Rewrite(statement, sql, typeMappingSource, dateTimes: !Legacy, asks);
++        var asks    = Question.In(statement);
++        var stepped = StepInUtc.Rewrite(statement, sql, typeMappingSource, dateTimes: true, asks);
+         // One clock for the whole statement: where its steps are in UTC, so is every pair it brings together (#1139).
+         return asks || !Legacy && !ReferenceEquals(stepped, statement) ? new Rewriter(Kinds.In(stepped), sql, typeMappingSource).Visit(stepped) : stepped;
      }
- 

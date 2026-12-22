@@ -1,0 +1,18 @@
+Seed: a function mapped for a timestamp is given the timestamptz a value of both kinds holds, and answers on the session's clock, without an error
+Oracles: TimestamptzOperandParityTests
+Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/New_York] a function of the consumer's over bound ?? value: memory [...], the query [...]
+History: #1139, found by the review of PR #1138, which has the same code
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index e3c8c63c..af68fa99 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -460,7 +460,7 @@ internal static class TimestampAtUtc
+                 // These take either kind and give it back, ask nothing of the clock, or were given theirs above. to_jsonb is written by
+                 // the setter around it (Document).
+                 ("COALESCE" or "GREATEST" or "LEAST" or "max" or "min" or "count" or "isfinite" or "date_trunc" or "date_part" or "to_jsonb" or "array_agg" or "tsrange" or "tstzrange", _) => function,
+-                _ when before.Count == arguments.Count                  => function.Update(function.Instance, [.. arguments.Select((argument, i) => before[i] is AtTimeZoneExpression ? argument : Given(before[i], argument))]),
++                _ when before.Count == arguments.Count                  => function.Update(function.Instance, [.. arguments.Select((argument, i) => argument)]),
+                 _                                                       => function
+             };
+ 

@@ -1,0 +1,18 @@
+Seed: the steps of a statement are made in UTC because one of them reaches a set of hours, and two plain columns it brings together are left to the session
+Oracles: TimestamptzOperandParityTests
+Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/New_York] least of two plain columns, a day on == a constant, beside a step into a set of hours: memory [2], the query []
+History: #1139, found by the review of PR #1138, which has the same code
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index e3c8c63c..daa1f1bf 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -60,7 +60,7 @@ internal static class TimestampAtUtc
+         var asks    = !Legacy && Question.In(statement);
+         var stepped = StepInUtc.Rewrite(statement, sql, typeMappingSource, dateTimes: !Legacy, asks);
+         // One clock for the whole statement: where its steps are in UTC, so is every pair it brings together (#1139).
+-        return asks || !Legacy && !ReferenceEquals(stepped, statement) ? new Rewriter(Kinds.In(stepped), sql, typeMappingSource).Visit(stepped) : stepped;
++        return asks ? new Rewriter(Kinds.In(stepped), sql, typeMappingSource).Visit(stepped) : stepped;
+     }
+ 
+     /// <summary>Whether Npgsql's legacy timestamp behaviour is on: read once, as Npgsql itself reads it.</summary>

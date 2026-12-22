@@ -1,0 +1,18 @@
+Seed: the text of a value that holds a timestamptz is the session's, though the query was written for a timestamp's, without an error
+Oracles: TimestamptzOperandParityTests
+Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/New_York] text of the least of two plain columns, beside a bound: memory [...], the query [...]
+History: #1139, found by the review of PR #1138, which has the same code
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index e3c8c63c..668869d3 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -346,7 +346,7 @@ internal static class TimestampAtUtc
+                 // A date or a time of day is the clock time's: a timestamptz would give the session's.
+                 SqlUnaryExpression { OperatorType: ExpressionType.Convert } unary when TakesAClock(unary.TypeMapping) && kinds.Of(unary.Operand) == true
+                     => unary.Update(As(unary.Operand, KindMapping(false))),
+-                SqlUnaryExpression { OperatorType: ExpressionType.Convert } unary when Kind(unary.TypeMapping) is null && node is SqlUnaryExpression { Operand: not AtTimeZoneExpression and var given }
++                SqlUnaryExpression { OperatorType: ExpressionType.Convert } unary when false && Kind(unary.TypeMapping) is null && node is SqlUnaryExpression { Operand: not AtTimeZoneExpression and var given }
+                     => unary.Update(Given(given, unary.Operand)),
+                 SqlBinaryExpression { OperatorType: ExpressionType.Equal or ExpressionType.NotEqual or ExpressionType.LessThan or ExpressionType.LessThanOrEqual
+                                                  or ExpressionType.GreaterThan or ExpressionType.GreaterThanOrEqual or ExpressionType.Subtract } pair => Pair(pair),

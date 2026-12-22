@@ -3,11 +3,11 @@ Oracles: TimestamptzOperandParityTests
 Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/New_York] greatest of two plain columns == bound: memory [1,2,3,4,6], the query []
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index 6d572eae..22c8037d 100644
+index e3c8c63c..663c46f0 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-@@ -264,7 +264,7 @@ internal static class TimestampAtUtc
-         private SqlFunctionExpression Function(SqlFunctionExpression function, IReadOnlyList<SqlExpression> arguments)
+@@ -437,7 +437,7 @@ internal static class TimestampAtUtc
+         private SqlFunctionExpression Function(SqlFunctionExpression function, IReadOnlyList<SqlExpression> arguments, IReadOnlyList<SqlExpression> before)
              => (function.Name, arguments) switch
              {
 -                ("COALESCE" or "GREATEST" or "LEAST", _) when kinds.Mixes(function)

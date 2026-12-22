@@ -1,0 +1,18 @@
+Seed: date_trunc with a time zone given takes a clock time, which PostgreSQL casts to timestamptz in the session's zone, without an error
+Oracles: TimestamptzOperandParityTests
+Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/New_York] date of the clock time of timestamptz(3), beside a bound: memory [2], the query []
+History: #1139, found by the review of PR #1138, which has the same code
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index e3c8c63c..f0265eb0 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -443,7 +443,7 @@ internal static class TimestampAtUtc
+                 ("date_trunc", [var unit, var truncated]) when kinds.Of(truncated) == true && Kind(function.TypeMapping) == false
+                                                                         => (SqlFunctionExpression)sql.Function("date_trunc", [unit, truncated, sql.Constant("UTC", typeMappingSource.FindMapping(typeof(string))!)],
+                                                                                nullable: true, argumentsPropagateNullability: [false, true, false], function.Type, KindMapping(true)),
+-                ("date_trunc", [var unit, var truncated, var zone]) when kinds.Of(truncated) == false
++                ("date_trunc", [var unit, var truncated, var zone]) when false && kinds.Of(truncated) == false
+                                                                         => function.Update(function.Instance, [unit, As(truncated, KindMapping(true)), zone]),
+                 // Npgsql asks a part of a clock time only: of a timestamptz PostgreSQL gives the session's.
+                 ("date_part", [var part, var asked]) when kinds.Of(asked) == true

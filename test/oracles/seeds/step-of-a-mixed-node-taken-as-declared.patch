@@ -3,15 +3,15 @@ Oracles: TimestamptzOperandParityTests
 Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/New_York] bound or value, an hour on == value an hour on: memory [1,2,3,4,5,6], the query []
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index 6f824186..99bbfbb1 100644
+index e3c8c63c..026c4097 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-@@ -126,7 +126,7 @@ internal static class TimestampAtUtc
+@@ -205,7 +205,7 @@ internal static class TimestampAtUtc
                  ScalarSubqueryExpression { Subquery.Projection: [var only] }                     => Of(only.Expression) ?? declared,
                  // A step holds what it steps from: a step of a node of both kinds is declared as its first arm (#1092).
                  SqlBinaryExpression { OperatorType: ExpressionType.Add or ExpressionType.Subtract, Left: var from, Right: var by } when Of(by) is null
 -                                                                                                 => Of(from) ?? declared,
 +                                                                                                 => declared,
-                 SqlFunctionExpression { Name: "date_trunc", Arguments: [_, var truncated, ..] }  => Of(truncated) ?? declared,
-                 _                                                                                => declared
-             };
+                 // With a time zone given it takes a timestamptz only.
+                 SqlFunctionExpression { Name: "date_trunc", Arguments: [_, _, _] }               => true,
+                 SqlFunctionExpression { Name: "date_trunc", Arguments: [_, var truncated] }      => Of(truncated) ?? declared,
