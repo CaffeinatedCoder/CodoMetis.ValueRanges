@@ -264,6 +264,8 @@ public sealed class DecimalConversionParityTests
         if (IsExact) await Agree("a quotient of two casts", q => q.Where(r => r.Id % 8 != 4).Select(r => new { r.Id, X = (decimal)r.Double / (decimal)r.Id }));
         if (IsExact) await Agree("rounded", q => q.Select(r => new { r.Id, X = Math.Round((decimal)r.Double), Y = Math.Floor((decimal)r.Double), Z = (int)(decimal)(r.Double / 1e4), Q = Convert.ToInt64((decimal)r.Double) }));
 
+        await Agree("a product of a Length", q => q.Select(r => new { r.Id, X = DecimalRange.CreateFinite((decimal)r.Double, (decimal)r.Double + 1.5m, true, true).Length!.Value * 1.1m }));
+
         // Memory rounds after each addition, the database once: a sum of many can differ in its last digits, and is read.
         var sums = await context.Rows.Where(r => Wide.Contains(r.Target)).GroupBy(r => r.Id % 7).Select(g => new { g.Key, X = g.Sum(r => (decimal)r.Double) }).ToListAsync();
         foreach (var sum in sums) Assert.IsLessThan(1e-18m, Math.Abs(sum.X - rows.Where(r => r.Id % 7 == sum.Key).Sum(r => (decimal)r.Double)));
@@ -291,7 +293,7 @@ public sealed class DecimalConversionParityTests
             context.Rows.Add(new Row
             {
                 Id = i + 1, Double = values[i], Single = (float)values[i], Amount = (decimal)values[i], Small = (decimal)(float)values[i], Maybe = i % 3 == 0 ? null : (decimal)values[i], Stored = i switch { 12 => 770_000_000_000_000_000.5m, 7 => 4.00m, _ => i % 4 == 0 ? (decimal)values[i] : i },
-                Divisor = i % 4 == 0 ? 1m : 0m, Values = [values[i]], From = DecimalRange.CreateFinite(-1e20m, 1e20m, true, true), Document = new Held { Amount = (decimal)values[i] }
+                Divisor = i % 4 == 0 ? 1m : 0m, Scaled = i == 10 ? 99_999_999m : Math.Clamp(Math.Round((decimal)values[i], 2), -99_999_999m, 99_999_999m), Third = (decimal)(values[i] / 3), Values = [values[i]], From = DecimalRange.CreateFinite(-1e20m, 1e20m, true, true), Document = new Held { Amount = (decimal)values[i] }
             });
         await context.SaveChangesAsync();
         context.ChangeTracker.Clear();
@@ -326,6 +328,16 @@ public sealed class DecimalConversionParityTests
         await Agree("a correlated count", q => q.Select(r => new { r.Id, X = (decimal)r.Double * q.Count(o => o.Id < r.Id) }));
         await Agree("a kept one, computed and compared", q => q.Where(r => r.Id != 13).Where(r => r.Amount + 0.5m == r.Stored + 0.5m || Math.Min(r.Stored, r.Small) == r.Small && r.Small * 2m >= r.Stored).Select(r => r.Id));
         await Agree("the text of a quotient of kept ones", q => q.Where(r => new[] { 1, 3, 4, 7, 10 }.Contains(r.Id)).Select(r => new { r.Id, X = (r.Stored / r.Small).ToString() + "/" + (r.Stored / r.Amount) }));
+        // A cast beside a numeric(10,2) column keeps its digits: 2.675 is not 2.68, and 1e13 fits.
+        if (IsExact) await Agree("a cast beside a column with a scale", q => q.Select(r => new { r.Id, A = (decimal)r.Double == r.Scaled, B = (decimal)r.Double > r.Scaled, C = (decimal)r.Single - r.Scaled, D = r.Scaled * (decimal)r.Double }));
+        if (IsExact) await Agree("a cast beside a column with a scale, filtered", q => q.Where(r => (decimal)r.Double / 3m > r.Scaled || (decimal)r.Double / 3m == r.Scaled).Select(r => r.Id));
+        await Agree("a cast picked in double precision", q => q.Where(r => r.Id != 11 && r.Id != 13).Select(r => new { r.Id, X = (decimal)((double)Math.Min(r.Third, (decimal)(r.Double / 3)) * 12) }));
+        // Beside a column kept as real the pick stays one: in double precision it would show digits the column does not have.
+        Assert.IsFalse(context.Rows.Where(r => Wide.Contains(r.Target)).Select(r => Math.Min((decimal)r.Double, r.Small)).ToQueryString().Contains("float8", StringComparison.Ordinal), "a pick beside a real");
+        await Agree("the smaller of a stored one and a cast", q => q.Select(r => new { r.Id, X = Math.Min(r.Stored, (decimal)r.Double), Y = Math.Min((decimal)r.Double, r.Stored) }));
+        await Agree("a cast of a float beside a column with a scale", q => q.Select(r => new { r.Id, A = (decimal)r.Single == r.Scaled, B = (decimal)r.Single > r.Scaled, C = r.Scaled * (decimal)r.Single }));
+        // Equal in double precision, and smaller by a digit that numeric holds.
+        if (IsExact) await Agree("a kept one just below a stored one", q => q.Select(r => new { r.Id, A = r.Tenth < r.Next, B = r.Tenth <= r.Next, C = r.Next > r.Tenth, D = r.Tenth >= r.Next, E = r.Tenth == r.Next }));
         await Agree("a stored one rounded, compared with a kept one", q => q.Where(r => Math.Round(r.Stored) == r.Amount).Select(r => r.Id));
         await Agree("a stored one cast to an integer, in a list with a kept one", q => q.Where(r => new[] { r.Divisor - 7m, r.Amount }.Contains((decimal)(long)r.Stored)).Select(r => r.Id));
         if (IsExact) await Agree("a real or a stored one, as a double", q => q.Select(r => new { r.Id, X = (decimal)(double)(r.Id % 2 == 0 ? r.Small : r.Stored) }));
@@ -513,6 +525,18 @@ public sealed class DecimalConversionParityTests
 
         public decimal Stored { get; set; }
 
+        /// <summary><c>numeric(10,2)</c>.</summary>
+        public decimal Scaled { get; set; }
+
+        /// <summary>A third of <see cref="Double"/>, kept as <c>double precision</c>.</summary>
+        public decimal Third { get; set; }
+
+        /// <summary>0.1, kept as <c>double precision</c>.</summary>
+        public decimal Tenth { get; set; } = (decimal)BitConverter.Int64BitsToDouble(0x3FB999999999999A);
+
+        /// <summary>The next <c>decimal</c> after 0.1's double.</summary>
+        public decimal Next { get; set; } = 0.1000000000000000055511151232m;
+
         /// <summary>Zero where a condition keeps the row from being divided.</summary>
         public decimal Divisor { get; set; }
 
@@ -570,6 +594,9 @@ public sealed class DecimalConversionParityTests
             {
                 row.Property(r => r.Id).ValueGeneratedNever();
                 row.Property(r => r.Amount).HasConversion<double>();
+                row.Property(r => r.Third).HasConversion<double>();
+                row.Property(r => r.Tenth).HasConversion<double>();
+                row.Property(r => r.Scaled).HasPrecision(10, 2);
                 row.Property(r => r.Maybe).HasConversion<double?>();
                 row.Property(r => r.Small).HasConversion<float>();
                 row.Property(r => r.Kept).HasConversion<decimal>();

@@ -1195,7 +1195,7 @@ Good to know:
 - **A `double` or `float` you cast to `decimal` has the value your .NET gives it.** That holds in a query,
   `ExecuteUpdate` or `ExecuteDelete` that asks a decimal or float range or set. .NET 10 keeps 15 digits of a
   `double` and seven of a `float`. On .NET 11, `(decimal)0.1` is `0.1000000000000000055511151231`, so
-  `r.Prices.Contains((decimal)r.Weight)` finds the rows that memory finds on both. Where the cast gives another
+  `r.Prices.Contains((decimal)r.Weight)` finds the rows that memory finds. Where the cast gives another
   number than PostgreSQL's, sums, products, quotients and `Math.Round` over it are rounded as `decimal` rounds them.
 - **A column that stores a `decimal` as a `double` or `float` has that value where it meets a set or a `numeric`.**
   Take `Amount` with `HasConversion<float>()`. `r.Set.Contains(r.Amount)`, `r.Amount == r.Price` and
@@ -1206,7 +1206,8 @@ Good to know:
   can miss an element. The database also compares the stored `double` with a constant or a parameter, so
   `r.Amount == 0.1m` finds a stored `0.1`. Store a `decimal` as `numeric` if you compare it or calculate with it.
 - **Some casts keep PostgreSQL's digits:** one over a database function you mapped or
-  `EF.Functions.Random()`, which would be called several times, and one over a window function.
+  `EF.Functions.Random()`, which would be called several times, one over a function this package doesn't know,
+  such as `similarity()`, and one over a window function.
 - **A condition in front of another still protects it.** In
   `r.Prices.Contains((decimal)r.Weight) && r.Total / r.Count > 1m` the range keeps the rows with a `Count` of zero
   from the division. PostgreSQL would run the division first, because the exact conversion isn't cheap. So the

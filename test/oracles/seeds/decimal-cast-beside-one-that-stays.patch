@@ -4,10 +4,10 @@ Fails: WhatComputesWithAConvertedValue_AnswersAsBefore (a float beside a mapped 
 History: never shipped; found by FloatExitParityTests (#1074)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-index f442d08..3159692 100644
+index 5960199..25a8cd6 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-@@ -636,7 +636,7 @@ internal static class DecimalConversion
+@@ -648,7 +648,7 @@ internal static class DecimalConversion
  
          protected override Expression VisitExtension(Expression node)
          {

@@ -261,7 +261,7 @@ internal sealed class DecimalSql(IRelationalTypeMappingSource mappings)
     public static SqlFunctionExpression Function(string name, Type type, RelationalTypeMapping? mapping, params SqlExpression[] arguments)
         => new(name, arguments, nullable: true, argumentsPropagateNullability: [.. arguments.Select(_ => true)], type, mapping);
 
-    private static SqlFragmentExpression Fragment(string sql, Type type, RelationalTypeMapping? mapping = null) => new(sql, type, mapping);
+    public static SqlFragmentExpression Fragment(string sql, Type type, RelationalTypeMapping? mapping = null) => new(sql, type, mapping);
 
     private static readonly HashSet<string> AggregateNames = new(StringComparer.OrdinalIgnoreCase) { "sum", "avg", "min", "max", "count" };
 

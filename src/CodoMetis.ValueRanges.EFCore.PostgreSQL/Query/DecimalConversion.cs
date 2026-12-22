@@ -168,6 +168,10 @@ internal static class DecimalConversion
                 case SqlFunctionExpression { Arguments: { } arguments } function when arguments.Any(IsDecimalSet) && arguments.Any(argument => Converts(argument)):
                     return function.Update((SqlExpression?)Visit(function.Instance), [.. arguments.Select(argument => Converts(argument) ? Picked(argument) : (SqlExpression)Visit(argument))]);
 
+                // Math.Min(r.Amount, (decimal)r.Weight) picked in double precision takes the double itself, as .NET 11 converts it.
+                case SqlFunctionExpression { Arguments: { } picked } pick when DecimalSql.IsExact && IsPick(pick) && IsKept(pick) && picked.Any(IsCast) && picked.All(one => IsCast(one) || Of(one) is Kind.Double):
+                    return pick.Update(pick.Instance, [.. picked.Select(one => IsCast(one) ? DecimalSql.Cast((SqlExpression)Visit(((SqlUnaryExpression)one).Operand), one.Type, _float8) : (SqlExpression)Visit(one))]);
+
                 // Computed in double precision from a column kept so: as it was, a cast in it included.
                 case SqlExpression kept and not CaseExpression when IsKept(kept) && IsComputed(kept):
                     return node;
@@ -187,7 +191,7 @@ internal static class DecimalConversion
             if (Held(conversion.TypeMapping) is Kind.Numeric)
             {
                 // (decimal)r.Weight.
-                if (to == typeof(decimal) && IsFloatingPoint(of.Type)) return Converted(of, conversion.Type, conversion.TypeMapping, conversion);
+                if (to == typeof(decimal) && IsFloatingPoint(of.Type)) return Converted(of, conversion.Type, conversion);
 
                 // A decimal kept as double precision cast to the numeric a range takes.
                 if (to == typeof(decimal) && IsKept(of)) return Converts(of) ? Picked(of) : conversion;
@@ -196,10 +200,14 @@ internal static class DecimalConversion
                 // EF Core sees numeric on both sides and writes no cast, so the column would get the decimal's digits.
                 if (IsFloatingPoint(to) && IsDecimal(of.Type) && IsConverted(of))
                 {
-                    var number = DecimalSql.Cast(Converts(of) ? Picked(of) : (SqlExpression)Visit(of), to, to == typeof(float) ? _float4 : _float8);
-                    // On .NET 10 as the shortest text that reads back as the same double: numeric's cast would cut it to 15 digits.
-                    return DecimalSql.IsExact ? Sql.AsDotNet(number, to == typeof(float), conversion.Type, Sql.Numeric) ?? (SqlExpression)conversion
-                                              : DecimalSql.Cast(DecimalSql.Cast(number, typeof(string), mappings.FindMapping(typeof(string), "text")!), conversion.Type, Sql.Numeric);
+                    var number = Converts(of) ? Picked(of) : (SqlExpression)Visit(of);
+                    if (DecimalSql.IsExact) return Sql.AsDotNet(DecimalSql.Cast(number, to, to == typeof(float) ? _float4 : _float8), to == typeof(float), conversion.Type, Sql.Numeric) ?? (SqlExpression)conversion;
+
+                    // .NET 10 keeps the decimal's digits, as 10.8.0 did: read back, they give the double .NET computes from them. Twenty at
+                    // most where it is large, for with the 17 fraction digits of EF Core's numeric(38,17) Npgsql can't read more.
+                    return Sql.Movable(number) is { } moved
+                               ? Sql.Named(moved, _ => DecimalSql.Fragment("CASE WHEN abs(vd.x) < 1e11 THEN vd.x ELSE round(vd.x, greatest(20 - length(trunc(abs(vd.x))::text), 0)) END", conversion.Type, Sql.Numeric))
+                               : conversion.Update(number);
                 }
             }
 
@@ -259,13 +267,16 @@ internal static class DecimalConversion
                    SqlFunctionExpression { Name: "COALESCE", Arguments: [var written, var otherwise] } nullable                        => nullable.Update(nullable.Instance, [AsJson(written), otherwise]),
                    _                                                                                                                   => (SqlExpression)Visit(value)
                };
+        /// <summary><c>(decimal)r.Weight</c>, over a value that can be written once more.</summary>
+        private static bool IsCast(SqlExpression value)
+            => value is SqlUnaryExpression { OperatorType: ExpressionType.Convert } cast && IsDecimal(cast.Type) && Held(cast.TypeMapping) is Kind.Numeric && IsFloatingPoint(cast.Operand.Type);
 
         private SqlExpression Written(ColumnExpression column, SqlExpression value)
         {
             _target = column;
             var written = value is SqlConstantExpression or SqlParameterExpression || Held(column.TypeMapping) is not Kind.Numeric ? (SqlExpression)Visit(value)
                         : Converts(value)                                                                        ? Picked(value)
-                        : DecimalSql.IsExact && IsFloatingPoint(value.Type) && IsBinary(value)                                                         ? Converted(value, value.Type, Sql.Numeric, null)
+                        : DecimalSql.IsExact && IsFloatingPoint(value.Type) && IsBinary(value)                                                         ? Converted(value, value.Type, null)
                                                                                                                                  : (SqlExpression)Visit(value);
             _target = null;
             return written;
@@ -325,7 +336,7 @@ internal static class DecimalConversion
         private bool Converts(SqlExpression value) => IsKept(value) && IsPicked(value) && (DecimalSql.IsExact || HoldsReal.Is(value));
 
         private SqlExpression AsNumeric(SqlExpression value)
-            => IsFloatingPoint(value.Type) ? Converted(value, value.Type, Sql.Numeric, null)
+            => IsFloatingPoint(value.Type) ? Converted(value, value.Type, null)
              : IsKept(value)               ? Picked(value)
                                            : (SqlExpression)Visit(value);
 
@@ -363,7 +374,7 @@ internal static class DecimalConversion
 
                 // (decimal)r.Weight beside a column kept as double precision, whose type EF Core gives it, so it writes no cast.
                 case SqlUnaryExpression { OperatorType: ExpressionType.Convert } conversion:
-                    return IsFloatingPoint(conversion.Operand.Type) ? Converted(conversion.Operand, conversion.Type, Sql.Numeric, null)
+                    return IsFloatingPoint(conversion.Operand.Type) ? Converted(conversion.Operand, conversion.Type, null)
                          : IsDecimal(conversion.Operand.Type)       ? Picked(conversion.Operand)
                                                                     : DecimalSql.Cast((SqlExpression)Visit(conversion.Operand), conversion.Type, Sql.Numeric);
 
@@ -392,11 +403,12 @@ internal static class DecimalConversion
 
         /// <summary>
         /// A <c>double</c> or <c>float</c> converted as .NET converts it, or <paramref name="conversion"/>, PostgreSQL's cast, where it
-        /// can't be written more than once.
+        /// can't be written more than once. Always <c>numeric</c> without a scale: beside a <c>numeric(10,2)</c> column EF Core gives the cast
+        /// the column's type, which would round it to two digits.
         /// </summary>
-        private SqlExpression Converted(SqlExpression value, Type type, RelationalTypeMapping? mapping, SqlUnaryExpression? conversion)
+        private SqlExpression Converted(SqlExpression value, Type type, SqlUnaryExpression? conversion)
         {
-            var cast = conversion ?? DecimalSql.Cast(value, type, mapping ?? Sql.Numeric);
+            var cast = conversion ?? DecimalSql.Cast(value, type, Sql.Numeric);
             switch (value)
             {
                 case SqlConstantExpression { Value: null }:
@@ -409,7 +421,7 @@ internal static class DecimalConversion
 
                 // Once inside the subquery, not around it.
                 case ScalarSubqueryExpression { Subquery: { Projection: [var only] } subquery } when CanProject(subquery) && Repeatable.Is(only.Expression):
-                    return new ScalarSubqueryExpression(Projecting(subquery, Converted(only.Expression, type, mapping, null)));
+                    return new ScalarSubqueryExpression(Projecting(subquery, Converted(only.Expression, type, null)));
             }
 
             // .NET 10 converts a double as PostgreSQL does, and a float kept as numeric has its seven digits already.
@@ -424,7 +436,7 @@ internal static class DecimalConversion
 
             // Kept as numeric or as text, or a conversion to float EF Core saw no need to write, (float)(r.Maybe ?? r.Price).
             if (held is not Kind.Real && (single || held is not Kind.Double)) visited = DecimalSql.Cast(visited, value.Type, single ? _float4 : _float8);
-            return Sql.AsDotNet(visited, single || held is Kind.Real, type, mapping) ?? cast;
+            return Sql.AsDotNet(visited, single || held is Kind.Real, type, Sql.Numeric) ?? cast;
         }
 
         /// <summary>Whether the running .NET converts a <c>double</c> or <c>float</c> to another <c>decimal</c> than PostgreSQL.</summary>
@@ -596,7 +608,7 @@ internal static class DecimalConversion
         {
             "sum", "avg", "min", "max", "count", "coalesce", "greatest", "least", "nullif", "abs", "round", "trunc", "floor", "ceiling", "ceil", "sign", "sqrt", "cbrt", "power", "exp", "ln", "log",
             "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "sinh", "cosh", "tanh", "asinh", "acosh", "atanh", "degrees", "radians", "mod", "date_part", "extract", "length", "cardinality",
-            "numrange", "lower", "upper", "isempty", "lower_inc", "upper_inc", "lower_inf", "upper_inf"
+            "scale", "numrange", "lower", "upper", "isempty", "lower_inc", "upper_inc", "lower_inf", "upper_inf"
         };
     }
 
