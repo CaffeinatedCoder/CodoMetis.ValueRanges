@@ -4,7 +4,7 @@ Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [UTC] range
 History: #1139, the generated grid of the port against 10.8.0
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index e3c8c63c..eb178dfd 100644
+index 87178343..08769f58 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 @@ -450,7 +450,7 @@ internal static class TimestampAtUtc

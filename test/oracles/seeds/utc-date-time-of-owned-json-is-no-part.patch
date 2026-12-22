@@ -1,6 +1,6 @@
 Seed: a member of UtcDateTime over a condition that EF Core typed as a DateTimeOffset is taken for no part, and Npgsql does not translate it, where 10.8.0 ran the query
 Oracles: TimestamptzOperandParityTests
-Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [UTC] date of UtcDateTime of an owned JSON property or bound == date of value: the query [InvalidOperationException ...]
+Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [UTC] date of UtcDateTime of a bound or a column == date of value: the query [InvalidOperationException ...]
 History: #1139, found by the generated sweep against 10.8.0
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs

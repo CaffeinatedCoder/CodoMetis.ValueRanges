@@ -31,6 +31,11 @@ public sealed class TimestamptzOperandParityTests
         ("set Contains, computed", r => r.Walls.Contains(r.Utc.AddMinutes(30))),
         ("set Contains, UtcDateTime", r => r.Walls.Contains(r.Moment.UtcDateTime)),
         ("set Add", r => r.Walls.Add(r.Utc).Count == r.Walls.Count),
+        ("set Add of a timestamptz(3) clock time, half an hour on", r => r.Id != 6 && r.Walls.Add(r.Moment3.DateTime.AddMinutes(30)) == r.Walls),
+        ("set Add of a timestamptz(3) clock time", r => r.Id != 6 && r.Walls.Add(r.Moment3.DateTime) == r.Walls),
+        // The operand converted for the set makes the statement one that reads a clock time in UTC, plain columns brought together too (#1139).
+        ("hour of the least of two plain columns, beside set Contains", r => r.Walls.Contains(r.Utc) && new[] { r.Ts, r.Utc }.Min().Hour == 12),
+        ("least of two plain columns in a list, beside a bound", r => r.Id != 6 && new[] { r.Ts, r.Wall.UpperBound()!.Value }.Contains(new[] { r.Ts, r.Utc }.Min())),
         ("set Add, compared", r => r.Walls.Add(r.Utc) == r.Walls),
         ("set Remove", r => r.Walls.Remove(r.Utc).Count == r.Walls.Count),
         ("set Remove, compared", r => r.Walls.Remove(r.Utc) == r.Walls),
@@ -145,6 +150,7 @@ public sealed class TimestamptzOperandParityTests
         ("hour of bound ?? UtcDateTime == hour of value", r => (r.Open.LowerBound() ?? r.Moment.UtcDateTime).Hour == r.Utc.Hour),
         ("UtcDateTime ?? bound, a day on == value a day on", r => r.Id != 6 && ((r.Id > 0 ? (DateTime?)r.Moment.UtcDateTime : null) ?? r.Wall.LowerBound()!.Value).AddDays(1) == r.Utc.AddDays(1)),
         // EF Core reads UtcDateTime of a condition over an owned JSON property arm by arm, and types the condition as an offset (#1139).
+        ("date of UtcDateTime of a bound or a column == date of value", r => r.Id != 6 && (r.Id > 1 ? r.Span.LowerBound()!.Value : r.Moment).UtcDateTime.Date == r.Utc.Date),
         ("date of UtcDateTime of an owned JSON property or bound == date of value", r => r.Id != 6 && (r.Id > 1 ? r.Note.Off : r.Span.LowerBound()!.Value).UtcDateTime.Date == r.Utc.Date),
         // The elements of a list are typed by the first question about them, and compared with the other kind after it (#1139).
         ("an element of a list in the range and <= greatest of value and bound", r => Clocks.Any(c => c <= new[] { r.Utc, r.Wall.LowerBound()!.Value }.Max() && r.Wall.Contains(c))),
@@ -342,6 +348,7 @@ public sealed class TimestamptzOperandParityTests
         ("condition, bound first", q => q.OrderBy(r => r.Id).Select(r => r.Id > 1 ? r.Wall.LowerBound()!.Value : r.Utc)),
         ("condition, value first", q => q.OrderBy(r => r.Id).Select(r => r.Id > 1 ? r.Utc : r.Wall.LowerBound()!.Value)),
         ("greatest of value and bound", q => q.OrderBy(r => r.Id).Select(r => new[] { r.Wall.LowerBound()!.Value, r.Utc }.Max())),
+        ("SpecifyKind of the least of two plain columns, beside a bound", q => q.Where(r => r.Id != 6 && r.Wall.LowerBound() != null).OrderBy(r => r.Id).Select(r => DateTime.SpecifyKind(new[] { r.Ts, r.Utc }.Min(), DateTimeKind.Utc))),
         ("SpecifyKind of bound ?? value", q => q.OrderBy(r => r.Id).Select(r => DateTime.SpecifyKind(r.Open.LowerBound() ?? r.Utc, DateTimeKind.Utc))),
         ("Clamp of bound ?? value", q => q.OrderBy(r => r.Id).Select(r => r.Wall.Clamp(r.Open.LowerBound() ?? r.Utc)!.Value)),
         ("Concat, bound first", q => q.Select(r => r.Wall.LowerBound()!.Value).Concat(q.Select(r => r.Utc)).OrderBy(v => v)),
@@ -537,6 +544,16 @@ public sealed class TimestamptzOperandParityTests
                 if (row.MaybeUtc != old.Utc.AddHours(-1)) differences.Add($"[{zone}] row {row.Id}: MaybeUtc holds {row.MaybeUtc:O}, memory {old.Utc.AddHours(-1):O}");
                 if (row.Moved != old.Wall.LowerBound()) differences.Add($"[{zone}] row {row.Id}: Moved holds {row.Moved:O}, the bound is {old.Wall.LowerBound():O}");
                 if (row.Milli != old.Wall.LowerBound()) differences.Add($"[{zone}] row {row.Id}: Milli holds {row.Milli:O}, the bound is {old.Wall.LowerBound():O}");
+            }
+
+            // A clock time Npgsql declares as a moment, a step of it too, is added as the clock time it is (#1139).
+            await using (var added = await context.Database.BeginTransactionAsync())
+            {
+                await context.Rows.Where(r => r.Id < 4).ExecuteUpdateAsync(s => s.SetProperty(r => r.Walls, r => r.Walls.Add(r.Moment3.DateTime.AddDays(1))));
+                var grown = await context.Rows.AsNoTracking().OrderBy(r => r.Id).ToListAsync();
+                await added.RollbackAsync();
+                foreach (var (old, row) in before.Zip(grown).Where(pair => pair.First.Id < 4))
+                    if (row.Walls != old.Walls.Add(old.Moment3.DateTime.AddDays(1))) differences.Add($"[{zone}] row {row.Id}: Walls.Add(Moment3.DateTime, a day on) holds {row.Walls}, memory {old.Walls.Add(old.Moment3.DateTime.AddDays(1))}");
             }
 
             // A step of a node of both kinds, written and matched (#1092).
