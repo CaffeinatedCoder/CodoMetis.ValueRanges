@@ -1,0 +1,17 @@
+Seed: a value set's TryFormat hands the caller's provider to the element although no format was asked for: {1.5} is written as {"1,5"} for de-DE (#656)
+Oracles: SpanFormatContractTests, LiteralProviderContractTests
+Fails: EverySetType_WritesItsToStringText_IntoASpan with no format under de-DE, sv-SE, fa-IR, th-TH and ar-SA; EverySetType_IgnoresTheProvider_ForTheLiteral
+
+diff --git a/src/CodoMetis.ValueRanges/Internals/SetFormat.cs b/src/CodoMetis.ValueRanges/Internals/SetFormat.cs
+index 574399eb..2e3a34bd 100644
+--- a/src/CodoMetis.ValueRanges/Internals/SetFormat.cs
++++ b/src/CodoMetis.ValueRanges/Internals/SetFormat.cs
+@@ -75,7 +75,7 @@ internal static class SetFormat
+         where T : IEquatable<T>
+     {
+         // The rule of Format: without a format the literal, invariant whatever provider is passed.
+-        provider = format.IsEmpty ? CultureInfo.InvariantCulture : provider ?? CultureInfo.InvariantCulture;
++        provider ??= CultureInfo.InvariantCulture;
+ 
+         if (!literal.TryAppend('{')) return false;
+ 

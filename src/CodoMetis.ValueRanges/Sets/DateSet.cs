@@ -78,6 +78,15 @@ public sealed class DateSet : IValueSet<DateOnly>, IValueSetFactory<DateSet, Dat
         => value.ToString(string.IsNullOrEmpty(format) ? "yyyy-MM-dd" : format, provider ?? CultureInfo.InvariantCulture);
 
     /// <summary>
+    /// The text <see cref="FormatValue"/> gives, through the element's own span form. Without a format,
+    /// <c>O</c> is the same text as <c>yyyy-MM-dd</c> in the invariant culture, and is written without reading a pattern.
+    /// </summary>
+    static bool IValueSetFactory<DateSet, DateOnly>.TryFormatValue(DateOnly value, Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
+        => format.IsEmpty && (provider is null || ReferenceEquals(provider, CultureInfo.InvariantCulture))
+               ? value.TryFormat(destination, out charsWritten, "O", CultureInfo.InvariantCulture)
+               : SpanLiteral.TryWritePattern(value, destination, out charsWritten, format.IsEmpty ? "yyyy-MM-dd" : format, provider);
+
+    /// <summary>
     /// Parses a PostgreSQL array literal (e.g. <c>{2024-01-01,2024-12-24}</c>, <c>{}</c>) into a
     /// <see cref="DateSet"/>, normalizing to canonical form.
     /// </summary>
@@ -133,7 +142,7 @@ public sealed class DateSet : IValueSet<DateOnly>, IValueSetFactory<DateSet, Dat
     /// gives: without <paramref name="format"/> the invariant array literal whatever <paramref name="provider"/>.
     /// </remarks>
     public bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
-        => SpanLiteral.TryWrite(SetFormat.Format<DateSet, DateOnly>(this, SpanLiteral.Format(format), provider), destination, out charsWritten);
+        => SetFormat.TryFormat<DateSet, DateOnly>(this, destination, out charsWritten, format, provider);
 
     /// <inheritdoc />
     /// <remarks>
@@ -141,7 +150,7 @@ public sealed class DateSet : IValueSet<DateOnly>, IValueSetFactory<DateSet, Dat
     /// gives: without <paramref name="format"/> the invariant array literal whatever <paramref name="provider"/>.
     /// </remarks>
     public bool TryFormat(Span<byte> utf8Destination, out int bytesWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
-        => SpanLiteral.TryWriteUtf8(SetFormat.Format<DateSet, DateOnly>(this, SpanLiteral.Format(format), provider), utf8Destination, out bytesWritten);
+        => SetFormat.TryFormat<DateSet, DateOnly>(this, utf8Destination, out bytesWritten, format, provider);
 }
 
 /// <summary>

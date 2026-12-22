@@ -321,6 +321,10 @@ public closed partial record DecimalRange
     public static decimal ParseValue(ReadOnlySpan<char> s, IFormatProvider? provider)
         => DecimalLiteral.Parse(s);
 
+    /// <summary>The text <c>FormatValue</c> gives, through the element's own span form.</summary>
+    static bool IRangeFactory<DecimalRange, decimal>.TryFormatValue(decimal value, Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
+        => value.TryFormat(destination, out charsWritten, format, provider ?? CultureInfo.InvariantCulture);
+
     /// <summary>
     /// Parses a PostgreSQL range literal (e.g. <c>[1.5,9.9)</c>, <c>empty</c>, <c>(,)</c>)
     /// into a <see cref="DecimalRange"/>.
@@ -406,7 +410,7 @@ public closed partial record DecimalRange
     /// gives: without <paramref name="format"/> the invariant range literal whatever <paramref name="provider"/>.
     /// </remarks>
     public bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
-        => SpanLiteral.TryWrite(((IFormattable)this).ToString(SpanLiteral.Format(format), provider), destination, out charsWritten);
+        => RangeFormat.TryFormat<DecimalRange, decimal>(this, destination, out charsWritten, format, provider);
 
     /// <inheritdoc />
     /// <remarks>
@@ -414,5 +418,5 @@ public closed partial record DecimalRange
     /// gives: without <paramref name="format"/> the invariant range literal whatever <paramref name="provider"/>.
     /// </remarks>
     public bool TryFormat(Span<byte> utf8Destination, out int bytesWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
-        => SpanLiteral.TryWriteUtf8(((IFormattable)this).ToString(SpanLiteral.Format(format), provider), utf8Destination, out bytesWritten);
+        => RangeFormat.TryFormat<DecimalRange, decimal>(this, utf8Destination, out bytesWritten, format, provider);
 }

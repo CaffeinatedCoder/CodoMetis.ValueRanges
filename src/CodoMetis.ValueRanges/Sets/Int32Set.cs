@@ -73,6 +73,10 @@ public sealed class Int32Set : IValueSet<int>, IValueSetFactory<Int32Set, int>, 
     public static int ParseValue(ReadOnlySpan<char> s, IFormatProvider? provider)
         => IntegerLiteral.Parse<int>(s);
 
+    /// <summary>The text <c>FormatValue</c> gives, through the element's own span form.</summary>
+    static bool IValueSetFactory<Int32Set, int>.TryFormatValue(int value, Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
+        => value.TryFormat(destination, out charsWritten, format, provider ?? CultureInfo.InvariantCulture);
+
     /// <summary>
     /// Parses a PostgreSQL array literal (e.g. <c>{1,2}</c>, <c>{}</c>) into an
     /// <see cref="Int32Set"/>, normalizing to canonical form.
@@ -129,7 +133,7 @@ public sealed class Int32Set : IValueSet<int>, IValueSetFactory<Int32Set, int>, 
     /// gives: without <paramref name="format"/> the invariant array literal whatever <paramref name="provider"/>.
     /// </remarks>
     public bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
-        => SpanLiteral.TryWrite(SetFormat.Format<Int32Set, int>(this, SpanLiteral.Format(format), provider), destination, out charsWritten);
+        => SetFormat.TryFormat<Int32Set, int>(this, destination, out charsWritten, format, provider);
 
     /// <inheritdoc />
     /// <remarks>
@@ -137,7 +141,7 @@ public sealed class Int32Set : IValueSet<int>, IValueSetFactory<Int32Set, int>, 
     /// gives: without <paramref name="format"/> the invariant array literal whatever <paramref name="provider"/>.
     /// </remarks>
     public bool TryFormat(Span<byte> utf8Destination, out int bytesWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
-        => SpanLiteral.TryWriteUtf8(SetFormat.Format<Int32Set, int>(this, SpanLiteral.Format(format), provider), utf8Destination, out bytesWritten);
+        => SetFormat.TryFormat<Int32Set, int>(this, utf8Destination, out bytesWritten, format, provider);
 }
 
 /// <summary>

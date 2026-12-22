@@ -79,6 +79,12 @@ public sealed class TimeSet : IValueSet<TimeOnly>, IValueSetFactory<TimeSet, Tim
     public static string FormatValue(TimeOnly value, string? format, IFormatProvider? provider)
         => value.ToString(string.IsNullOrEmpty(format) ? "O" : format, provider ?? CultureInfo.InvariantCulture);
 
+    /// <summary>The text <c>FormatValue</c> gives, through the element's own span form.</summary>
+    static bool IValueSetFactory<TimeSet, TimeOnly>.TryFormatValue(TimeOnly value, Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
+        => format.IsEmpty
+               ? value.TryFormat(destination, out charsWritten, "O", CultureInfo.InvariantCulture)
+               : SpanLiteral.TryWritePattern(value, destination, out charsWritten, format, provider);
+
     /// <summary>
     /// Parses a PostgreSQL array literal (e.g. <c>{09:00:00,17:00:00}</c>, <c>{}</c>) into a
     /// <see cref="TimeSet"/>, normalizing to canonical form.
@@ -135,7 +141,7 @@ public sealed class TimeSet : IValueSet<TimeOnly>, IValueSetFactory<TimeSet, Tim
     /// gives: without <paramref name="format"/> the invariant array literal whatever <paramref name="provider"/>.
     /// </remarks>
     public bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
-        => SpanLiteral.TryWrite(SetFormat.Format<TimeSet, TimeOnly>(this, SpanLiteral.Format(format), provider), destination, out charsWritten);
+        => SetFormat.TryFormat<TimeSet, TimeOnly>(this, destination, out charsWritten, format, provider);
 
     /// <inheritdoc />
     /// <remarks>
@@ -143,7 +149,7 @@ public sealed class TimeSet : IValueSet<TimeOnly>, IValueSetFactory<TimeSet, Tim
     /// gives: without <paramref name="format"/> the invariant array literal whatever <paramref name="provider"/>.
     /// </remarks>
     public bool TryFormat(Span<byte> utf8Destination, out int bytesWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
-        => SpanLiteral.TryWriteUtf8(SetFormat.Format<TimeSet, TimeOnly>(this, SpanLiteral.Format(format), provider), utf8Destination, out bytesWritten);
+        => SetFormat.TryFormat<TimeSet, TimeOnly>(this, utf8Destination, out bytesWritten, format, provider);
 }
 
 /// <summary>

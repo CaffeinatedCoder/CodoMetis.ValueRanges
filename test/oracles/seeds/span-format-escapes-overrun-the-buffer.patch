@@ -1,0 +1,17 @@
+Seed: quoting an element asks for one char less room than it needs, so an element whose quoted text is exactly one char longer than the scratch buffer throws IndexOutOfRangeException (#656)
+Oracles: SpanFormatContractTests
+Fails: LiteralsLongerThanTheScratchBuffer_AreWrittenWhole, at one length per buffer size
+
+diff --git a/src/CodoMetis.ValueRanges/Internals/LiteralWriter.cs b/src/CodoMetis.ValueRanges/Internals/LiteralWriter.cs
+index 7ea24154..f6b7c36b 100644
+--- a/src/CodoMetis.ValueRanges/Internals/LiteralWriter.cs
++++ b/src/CodoMetis.ValueRanges/Internals/LiteralWriter.cs
+@@ -66,7 +66,7 @@ internal ref struct LiteralWriter(Span<char> initial, int limit)
+         foreach (var c in _buffer[start.._length])
+             if (c is '"' or '\\') added++;
+ 
+-        while (_buffer.Length - _length < added)
++        while (_buffer.Length - _length < added - 1)
+             if (!TryGrow()) return false;
+ 
+         var write = _length + added;

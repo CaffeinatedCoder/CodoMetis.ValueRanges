@@ -295,6 +295,12 @@ public closed partial record TimeRange
     public static string FormatValue(TimeOnly value, string? format, IFormatProvider? provider)
         => value.ToString(string.IsNullOrEmpty(format) ? "O" : format, provider ?? CultureInfo.InvariantCulture);
 
+    /// <summary>The text <c>FormatValue</c> gives, through the element's own span form.</summary>
+    static bool IRangeFactory<TimeRange, TimeOnly>.TryFormatValue(TimeOnly value, Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
+        => format.IsEmpty
+               ? value.TryFormat(destination, out charsWritten, "O", CultureInfo.InvariantCulture)
+               : SpanLiteral.TryWritePattern(value, destination, out charsWritten, format, provider);
+
     /// <summary>
     /// Parses a PostgreSQL range literal (e.g. <c>[09:00:00,17:00:00)</c>, <c>empty</c>, <c>(,)</c>)
     /// into a <see cref="TimeRange"/>.
@@ -380,7 +386,7 @@ public closed partial record TimeRange
     /// gives: without <paramref name="format"/> the invariant range literal whatever <paramref name="provider"/>.
     /// </remarks>
     public bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
-        => SpanLiteral.TryWrite(((IFormattable)this).ToString(SpanLiteral.Format(format), provider), destination, out charsWritten);
+        => RangeFormat.TryFormat<TimeRange, TimeOnly>(this, destination, out charsWritten, format, provider);
 
     /// <inheritdoc />
     /// <remarks>
@@ -388,5 +394,5 @@ public closed partial record TimeRange
     /// gives: without <paramref name="format"/> the invariant range literal whatever <paramref name="provider"/>.
     /// </remarks>
     public bool TryFormat(Span<byte> utf8Destination, out int bytesWritten, ReadOnlySpan<char> format = default, IFormatProvider? provider = null)
-        => SpanLiteral.TryWriteUtf8(((IFormattable)this).ToString(SpanLiteral.Format(format), provider), utf8Destination, out bytesWritten);
+        => RangeFormat.TryFormat<TimeRange, TimeOnly>(this, utf8Destination, out bytesWritten, format, provider);
 }

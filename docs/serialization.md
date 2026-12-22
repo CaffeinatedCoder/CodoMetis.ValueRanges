@@ -63,8 +63,8 @@ var thai = CultureInfo.GetCultureInfo("th-TH");
 **`TryFormat` writes the same text into a span.** Every range, range set and value set is
 `ISpanFormattable` and `IUtf8SpanFormattable`, which is what string interpolation and `Utf8.TryWrite`
 call. `TryFormat` writes exactly the text `ToString(format, provider)` returns, as UTF-16 or as
-UTF-8, by the same rule. When the destination is too small, it returns `false` and counts nothing
-written:
+UTF-8, by the same rule. When the destination is too small, it returns `false` and writes
+nothing:
 
 ```csharp
 Span<char> buffer = stackalloc char[32];

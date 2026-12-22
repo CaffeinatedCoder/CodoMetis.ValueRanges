@@ -1,0 +1,26 @@
+Seed: a value set's TryFormat quotes an element and leaves its quotes and backslashes as they are, so {"say \"hi\""} is written as {"say "hi""}, which does not parse (#656)
+Oracles: SpanFormatContractTests
+Fails: NonAsciiAndQuotedElements_CountInTheirOwnUnits, LiteralsLongerThanTheScratchBuffer_AreWrittenWhole and the set sweep, for the elements that hold a quote or a backslash
+
+diff --git a/src/CodoMetis.ValueRanges/Internals/LiteralWriter.cs b/src/CodoMetis.ValueRanges/Internals/LiteralWriter.cs
+index 7ea24154..2bcb50e9 100644
+--- a/src/CodoMetis.ValueRanges/Internals/LiteralWriter.cs
++++ b/src/CodoMetis.ValueRanges/Internals/LiteralWriter.cs
+@@ -63,9 +63,6 @@ internal ref struct LiteralWriter(Span<char> initial, int limit)
+     internal bool TryQuoteFrom(int start)
+     {
+         var added = 2;
+-        foreach (var c in _buffer[start.._length])
+-            if (c is '"' or '\\') added++;
+-
+         while (_buffer.Length - _length < added)
+             if (!TryGrow()) return false;
+ 
+@@ -75,7 +72,6 @@ internal ref struct LiteralWriter(Span<char> initial, int limit)
+         {
+             var c = _buffer[read];
+             _buffer[--write] = c;
+-            if (c is '"' or '\\') _buffer[--write] = '\\';
+         }
+ 
+         _buffer[--write] = '"';

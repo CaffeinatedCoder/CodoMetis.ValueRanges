@@ -1,0 +1,30 @@
+Seed: TryFormatValue under an explicit pattern writes a date or time straight into the destination, where .NET leaves the pieces that fit (#656)
+Oracles: SpanFormatContractTests
+Fails: both sweeps, "left a part of the text behind" for TryFormatValue of the date and time types, under explicit formats only
+
+diff --git a/src/CodoMetis.ValueRanges/Internals/SpanLiteral.cs b/src/CodoMetis.ValueRanges/Internals/SpanLiteral.cs
+index de7b9f9a..cde85701 100644
+--- a/src/CodoMetis.ValueRanges/Internals/SpanLiteral.cs
++++ b/src/CodoMetis.ValueRanges/Internals/SpanLiteral.cs
+@@ -73,20 +73,6 @@ internal static class SpanLiteral
+         T value, Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
+         where T : ISpanFormattable
+     {
+-        charsWritten = 0;
+-        var text = new LiteralWriter(stackalloc char[StackChars], destination.Length);
+-        try
+-        {
+-            int written;
+-            while (!value.TryFormat(text.Free, out written, format, provider ?? CultureInfo.InvariantCulture))
+-                if (!text.TryGrow()) return false;
+-
+-            text.Advance(written);
+-            return text.TryCopyTo(destination, out charsWritten);
+-        }
+-        finally
+-        {
+-            text.Return();
+-        }
++        return value.TryFormat(destination, out charsWritten, format, provider ?? CultureInfo.InvariantCulture);
+     }
+ }
