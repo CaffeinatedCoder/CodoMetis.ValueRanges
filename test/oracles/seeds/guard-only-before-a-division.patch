@@ -1,0 +1,18 @@
+Seed: only a division stands behind its guard, so a square root, an integer sum or a number read from text raises for a row the guard excludes
+Oracles: GuardedConditionParityTests
+Fails: AConvertedGuard_RunsBeforeWhatItGuards_InEveryPosition
+History: never shipped (#1074)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/GuardedConditions.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/GuardedConditions.cs
+index 793d021..9d11e36 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/GuardedConditions.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/GuardedConditions.cs
+@@ -283,7 +283,7 @@ internal sealed class GuardedConditions(IRelationalTypeMappingSource mappings)
+                     return base.VisitExtension(node);
+ 
+                 default:
+-                    _is = false;
++                    _is = node is not SqlBinaryExpression { OperatorType: ExpressionType.Divide or ExpressionType.Modulo };
+                     return node;
+             }
+         }

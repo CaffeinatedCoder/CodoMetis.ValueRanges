@@ -1967,6 +1967,21 @@
     ]
   },
   {
+    "id": "E99-guard-of-a-converted-value-runs-first",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "**A condition in front of another still protects it.**",
+    "claim": "A converted condition runs before every condition that can raise, in a filter, a chained one, an inner and a left join, a DISTINCT, a UNION and UNION ALL, inside Any and Count, a HAVING, ExecuteUpdate and ExecuteDelete, for rows only the guard excludes; a GiST index on the guard's range is still used; a condition that can't raise, an OR, a filter without a conversion and a guard with a volatile function keep their SQL.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Contains",
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "DecimalConversionSqlTests",
+      "GuardedConditionParityTests"
+    ]
+  },
+  {
     "id": "E99-json-document-era-form-before-year-1",
     "source": "docs/efcore.md#put-a-range-or-set-inside-a-json-column",
     "quote": "PostgreSQL's era form, `\"[0006-03-01 BC,2026-01-01]\"` — the cast reads it, and the ISO form fails it",

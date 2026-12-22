@@ -1,13 +1,13 @@
 Seed: a function of the consumer's own is taken for repeatable, so it is called at each of the thirteen places its value stands in the SQL
-Oracles: DecimalConversionParityTests, DecimalConversionSqlTests
-Fails: WhatComputesWithAConvertedValue_AnswersAsBefore (calls of a volatile function)
+Oracles: DecimalConversionParityTests
+Fails: WhatComputesWithAConvertedValue_AnswersAsBefore (calls of a volatile function of a float)
 History: never shipped; the first form of PR #1145, found by its review
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-index 43a90e1..d46741c 100644
+index f442d08..9d1d808 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-@@ -558,7 +558,7 @@ internal static class DecimalConversion
+@@ -567,7 +567,7 @@ internal static class DecimalConversion
          {
              var repeatable = new Repeatable();
              repeatable.Visit(value);

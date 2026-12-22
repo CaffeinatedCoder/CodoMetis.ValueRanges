@@ -88,6 +88,8 @@ public sealed class DecimalConversionParityTests
             var apart = IsExact || what.EndsWith('f') ? 0m : Math.Abs(expected) * 1e-14m + 1e-28m;
             if (!decimal.TryParse(stored, NumberStyles.Float, CultureInfo.InvariantCulture, out var answered) || Math.Abs(answered - expected) > apart) wrong.Add($"{what}: {expected} / {stored}");
             // With .NET's scale: 1.25, and 2.3333333333333334813630699500 with its zeros.
+            // .NET 10 gives some floats a zero more, 0.010 for 0.01f; the query gives none a zero, as 10.8.0.
+            else if (!IsExact && what.EndsWith('f') && stored != Text(stored)) wrong.Add($"{what}, its text: {stored}");
             else if (IsExact && Math.Abs(value) > 1e-20 && ++texts > 0 && stored != expected.ToString(CultureInfo.InvariantCulture)) wrong.Add($"{what}, its text: {expected} / {stored}");
         }
 
@@ -283,8 +285,8 @@ public sealed class DecimalConversionParityTests
         var connectionString = await CompositionDatabase.Create("decimal_operators");
         await using var context = new FormsContext(connectionString);
         await context.Database.EnsureCreatedAsync();
-        await context.Database.ExecuteSqlRawAsync("CREATE SEQUENCE ticks; CREATE FUNCTION ticked(v double precision) RETURNS double precision LANGUAGE sql VOLATILE AS 'SELECT v + 0 * nextval(''ticks'')'");
-        double[] values = [0.5, 1.5, 2.5, -2.5, 3.5, 123456.5, -0.25, 4, 100, 0.125, 1e13, 7, 7.7e17];
+        await context.Database.ExecuteSqlRawAsync("CREATE SEQUENCE ticks; CREATE FUNCTION ticked_single(v real) RETURNS real LANGUAGE sql VOLATILE AS 'SELECT (v + 0 * nextval(''ticks''))::real'; CREATE FUNCTION ticked(v double precision) RETURNS double precision LANGUAGE sql VOLATILE AS 'SELECT v + 0 * nextval(''ticks'')'");
+        double[] values = [0.5, 1.5, 2.5, -2.5, 3.5, 123456.5, -0.25, 4, 100, 0.125, 1e13, 7, 7.7e17, 0.1, 1.234567];
         for (var i = 0; i < values.Length; i++)
             context.Rows.Add(new Row
             {
@@ -309,6 +311,10 @@ public sealed class DecimalConversionParityTests
 
         var even = DecimalSet.From([2m, 4m, -2m, 0m, 123456m]);
         await Agree("Round of a kept one, in a set", q => q.Select(r => new { r.Id, X = even.Contains(Math.Round(r.Amount)), Y = even.Contains(Math.Round(r.Small)) }));
+        await Agree("a quotient of a float", q => q.Where(r => r.Id != 13).Select(r => new { r.Id, X = (decimal)r.Single / 3m }));
+        // Half of the 28th digit, to the even one, and 34 digits, which no decimal holds.
+        await Agree("a product of a float with a half", q => q.Where(r => r.Id != 13).Select(r => new { r.Id, X = (decimal)r.Single * 1.0000000000000000000000000001m }));
+        Assert.AreEqual("0.5", (await context.Rows.Where(r => Wide.Contains(r.Target) && r.Id == 15).Select(r => 0.5m % (decimal)r.Single).SingleAsync()).ToString(CultureInfo.InvariantCulture), "a remainder smaller than its divisor");
         await Agree("Round and integers of a float", q => q.Where(r => r.Id != 11 && r.Id != 13).Select(r => new { r.Id, X = Math.Round((decimal)r.Single), Y = Math.Round((decimal)r.Single, 1), A = (int)(decimal)r.Single, C = Convert.ToInt32((decimal)r.Single), E = (int)((decimal)r.Single * 1.5m) }));
         // On .NET 10 a double keeps PostgreSQL's cast, and so what is around it, as in 10.8.0.
         if (IsExact) await Agree("Round of a cast", q => q.Select(r => new { r.Id, X = Math.Round((decimal)r.Single), Y = Math.Round((decimal)r.Double, 1) }));
@@ -341,10 +347,20 @@ public sealed class DecimalConversionParityTests
         // A cast beside a column kept as real, picked and cast back: PostgreSQL would compute the pick in real.
         await context.Rows.Where(r => Wide.Contains(r.Target)).ExecuteUpdateAsync(s => s.SetProperty(r => r.Kept, r => (double)Math.Max((decimal)r.Double, r.Small)));
         if (IsExact) CollectionAssert.AreEqual(rows.Select(r => (double)Math.Max((decimal)r.Double, r.Small)).ToList(), await context.Rows.AsNoTracking().OrderBy(r => r.Id).Select(r => r.Kept).ToListAsync());
+        await context.Rows.Where(r => Wide.Contains(r.Target)).ExecuteUpdateAsync(s => s.SetProperty(r => r.Kept, r => (double)Math.Max((decimal)r.Single, r.Small)));
+        CollectionAssert.AreEqual(rows.Select(r => (double)Math.Max((decimal)r.Single, r.Small)).ToList(), await context.Rows.AsNoTracking().OrderBy(r => r.Id).Select(r => r.Kept).ToListAsync());
 
         // Of two equal decimals Math.Min returns the second, 4 and not 4.00.
         await context.Rows.Where(r => Wide.Contains(r.Target)).ExecuteUpdateAsync(s => s.SetProperty(r => r.Target, r => Math.Min(r.Stored, r.Amount)));
         Assert.AreEqual(string.Join(' ', rows.Select(r => Whole(Math.Min(r.Stored, r.Amount)))), string.Join(' ', (await context.Rows.AsNoTracking().OrderBy(r => r.Id).ToListAsync()).Select(r => Whole(r.Target))));
+
+        await context.Rows.Where(r => Wide.Contains(r.Target)).ExecuteUpdateAsync(s => s.SetProperty(r => r.Target, r => Math.Min(r.Stored, r.Small)));
+        Assert.AreEqual("4", (await context.Rows.AsNoTracking().SingleAsync(r => r.Id == 8)).Target.ToString(CultureInfo.InvariantCulture), "of 4.00 and 4, the second");
+
+        await context.Rows.Where(r => Wide.Contains(r.Target)).Select(r => new { X = (decimal)FormsContext.TickedSingle(r.Single) }).ToListAsync();
+        Assert.AreEqual((long)values.Length, (await context.Database.SqlQueryRaw<long>("SELECT last_value AS \"Value\" FROM ticks").ToListAsync()).Single(), "calls of a volatile function of a float");
+        Assert.AreEqual(values.Length, await context.Rows.CountAsync(r => Wide.Contains(r.Target) && (decimal)FormsContext.TickedSingle(r.Single) == (decimal)r.Single), "a float beside a mapped function");
+        await context.Database.ExecuteSqlRawAsync("ALTER SEQUENCE ticks RESTART");
 
         // Called once a row, however long the SQL of its conversion would be.
         await context.Rows.Where(r => Wide.Contains(r.Target)).Select(r => new { X = (decimal)FormsContext.Ticked(r.Double), Y = (decimal)FormsContext.Ticked(r.Double) * 1.5m }).ToListAsync();
@@ -542,11 +558,14 @@ public sealed class DecimalConversionParityTests
         /// <summary>A volatile function, which counts its calls.</summary>
         public static double Ticked(double value) => throw new NotSupportedException();
 
+        public static float TickedSingle(float value) => throw new NotSupportedException();
+
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) => CompositionDatabase.Configure(optionsBuilder, connectionString);
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             modelBuilder.HasDbFunction(() => Ticked(default)).HasName("ticked");
+            modelBuilder.HasDbFunction(() => TickedSingle(default)).HasName("ticked_single");
             modelBuilder.Entity<Row>(row =>
             {
                 row.Property(r => r.Id).ValueGeneratedNever();

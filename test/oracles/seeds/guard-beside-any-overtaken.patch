@@ -1,0 +1,18 @@
+Seed: PostgreSQL makes Any a join and moves a condition in it that reads only the outer row beside the guard, and runs it first
+Oracles: GuardedConditionParityTests
+Fails: WhatAQueryInsideOrAGroupGuards_RunsAfterIt (Any)
+History: never shipped (#1074)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/GuardedConditions.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/GuardedConditions.cs
+index 793d021..b4662b3 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/GuardedConditions.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/GuardedConditions.cs
+@@ -132,7 +132,7 @@ internal sealed class GuardedConditions(IRelationalTypeMappingSource mappings)
+                            .OrderBy(guard => guard.CanRaise).ThenBy(guard => guard.Cost).ToList();
+         var result = guards.Count == 0 ? condition.After
+                    : !condition.CanRaise ? condition.After
+-                   : condition.IsJoin    ? Within(condition.After, guards)
++                   : condition.IsJoin    ? condition.After
+                                          : Behind(guards, condition.After);
+         _known[result] = condition;
+         return result;

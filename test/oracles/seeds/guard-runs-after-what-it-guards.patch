@@ -1,0 +1,18 @@
+Seed: a condition over a converted value is dear, so PostgreSQL runs the division it guards first and raises 22012 for a row 10.8.0 left out
+Oracles: GuardedConditionParityTests, DecimalConversionSqlTests
+Fails: AConvertedGuard_RunsBeforeWhatItGuards_InEveryPosition, ACondition_StandsBehindItsGuard_WhereItCanRaise
+History: never shipped; found by the review of PR #1145
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/GuardedConditions.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/GuardedConditions.cs
+index 793d021..a09ff08 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/GuardedConditions.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/GuardedConditions.cs
+@@ -61,7 +61,7 @@ internal sealed class GuardedConditions(IRelationalTypeMappingSource mappings)
+         /// with a query in it was dearer than any other, so it never did.
+         /// </summary>
+         public bool Guards(Condition other)
+-            => this != other && IsConverted && (!CanRaise && Cost < Costs.Query || Cost < other.Cost || Cost == other.Cost && Position < other.Position);
++            => this != other && IsConverted && Position < 0 && (!CanRaise && Cost < Costs.Query || Cost < other.Cost || Cost == other.Cost && Position < other.Position);
+     }
+ 
+     /// <summary><paramref name="after"/>, the converted <paramref name="before"/>, with each guard in front of what it guards.</summary>

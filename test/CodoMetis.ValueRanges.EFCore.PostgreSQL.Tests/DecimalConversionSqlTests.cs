@@ -48,10 +48,10 @@ public sealed class DecimalConversionSqlTests
     public void AConstant_IsConvertedByDotNet()
     {
         using var context = new ConversionContext();
-        var weight = 0.1;
+        var weight = 0.1 + BitConverter.Int64BitsToDouble(0x3FC999999999999A); // 0.30000000000000004
 
         var sql = context.Rows.Where(r => r.Prices.Contains((decimal)EF.Constant(weight))).ToQueryString();
-        StringAssert.Contains(sql, "@> " + ((decimal)weight).ToString(CultureInfo.InvariantCulture));
+        StringAssert.EndsWith(sql, "@> " + ((decimal)weight).ToString(CultureInfo.InvariantCulture).TrimEnd('0'));
     }
 
     [TestMethod]
@@ -79,9 +79,35 @@ public sealed class DecimalConversionSqlTests
                      ("a range tested for NULL", context.Rows.Where(r => r.Maybe != null && (decimal)r.Weight == r.Stored)),
                      ("a range of integers", context.Rows.Where(r => r.Days.Contains(r.Id) && (decimal)r.Weight == r.Stored)),
                      // Its sum was computed in double precision; converted as one value it is another number than memory's.
-                     ("a derived table that computed one", context.Rows.OrderBy(r => r.Id).Select(r => new { r.Prices, r.Stored, X = r.Amount + 0.5m }).Distinct().Take(9).Where(x => x.X >= x.Stored && x.Prices.Contains(x.X)))
+                     ("a derived table that computed one", context.Rows.OrderBy(r => r.Id).Select(r => new { r.Prices, r.Stored, X = r.Lesser + 0.5m }).Distinct().Take(9).Where(x => x.X >= x.Stored && x.Prices.Contains(x.Stored)))
                  })
             Assert.DoesNotContain(Exact, query.ToQueryString(), what);
+    }
+
+    /// <summary>
+    /// A condition that can raise stands behind the converted one that guards it; one that can't, such as a comparison an index
+    /// answers, stays as it is, and so does every filter without a conversion.
+    /// </summary>
+    [TestMethod]
+    public void ACondition_StandsBehindItsGuard_WhereItCanRaise()
+    {
+        using var context = new ConversionContext();
+        const string behind = "ELSE FALSE";
+
+        var guarded = context.Rows.Where(r => r.Stored / r.Id > 1m && r.Prices.Contains((decimal)r.Small)).ToQueryString();
+        StringAssert.Contains(guarded, behind);
+        StringAssert.EndsWith(guarded.Split("ELSE FALSE")[0].TrimEnd(), "THEN r.\"Stored\" / r.\"Id\"::numeric > 1.0");
+        Assert.HasCount(3, guarded.Split("r.\"Prices\" @> CASE"), "the guard, in the CASE and beside it");
+
+        foreach (var (what, query) in new (string, IQueryable)[]
+                 {
+                     ("a comparison", context.Rows.Where(r => r.Prices.Contains((decimal)r.Small) && r.Stored > 1m && r.Id == 3)),
+                     ("no conversion", context.Rows.Where(r => r.Prices.Contains(r.Stored) && r.Stored / r.Id > 1m)),
+                     ("no range or set", context.Rows.Where(r => (decimal)r.Small == r.Stored && r.Stored / r.Id > 1m)),
+                     ("the written order of an OR", context.Rows.Where(r => r.Prices.Contains((decimal)r.Small) && r.Stored / r.Id > 1m || r.Id == 3)),
+                     ("a guard that may answer anew", context.Rows.Where(r => (r.Prices.Contains((decimal)r.Small) || EF.Functions.Random() > 0.5) && r.Stored / r.Id > 1m))
+                 })
+            Assert.DoesNotContain(behind, query.ToQueryString(), what);
     }
 
     private sealed class Row

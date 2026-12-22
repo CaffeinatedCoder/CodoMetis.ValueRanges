@@ -1207,6 +1207,13 @@ Good to know:
   `r.Amount == 0.1m` finds a stored `0.1`. Store a `decimal` as `numeric` if you compare it or calculate with it.
 - **Some casts keep PostgreSQL's digits:** one over a database function you mapped or
   `EF.Functions.Random()`, which would be called several times, and one over a window function.
+- **A condition in front of another still protects it.** In
+  `r.Prices.Contains((decimal)r.Weight) && r.Total / r.Count > 1m` the range keeps the rows with a `Count` of zero
+  from the division. PostgreSQL runs the cheaper condition first, whatever order you write, and the exact
+  conversion isn't cheap. So the query puts the second condition behind the first, in a `CASE`. That holds for
+  every condition that can fail, such as a division, a square root, a cast to `int` or a function of your own.
+  It costs time, and the second condition can't use an index
+  ([Migration](migration.md#check-double-and-float-values-cast-to-decimal-in-queries)).
 - **EF Core handles two cases of a converted column itself, and uses the stored value there.** They are a
   comparison such as `r.Price.LowerBound() == r.Amount`, and a column that a `Concat` or `Union` of two
   queries builds from columns with different converters.

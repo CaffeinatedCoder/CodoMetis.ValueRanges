@@ -240,7 +240,7 @@ internal sealed class DecimalSql(IRelationalTypeMappingSource mappings)
     private ScalarSubqueryExpression Subquery(IReadOnlyList<ProjectionExpression> values, SqlExpression result)
         => new(Select(null, [Select(Alias, [], values, Fragment("0", typeof(int), _int))], [new ProjectionExpression(result, "")]));
 
-    private static SelectExpression Select(string? alias, IReadOnlyList<TableExpressionBase> tables, IReadOnlyList<ProjectionExpression> projections, SqlExpression? offset = null)
+    public static SelectExpression Select(string? alias, IReadOnlyList<TableExpressionBase> tables, IReadOnlyList<ProjectionExpression> projections, SqlExpression? offset = null)
         => new(
             alias,
             tables,
