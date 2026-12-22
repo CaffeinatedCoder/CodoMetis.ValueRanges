@@ -232,7 +232,7 @@ public sealed class DecimalConversionParityTests
         await Agree("Distinct and ordered", q => q.Select(r => (decimal)r.Double * 1.1m).Distinct().OrderBy(x => x).Take(50));
 
         // The database raises where decimal can't hold a piece's boundary exactly, which with every digit of the step or a bound is almost every one.
-        await Agree("pieces of a converted step", q => q.Select(r => new { r.Id, N = DecimalRange.CreateFinite(0m, 20m, true, false).Split(Math.Abs((decimal)r.Double) + 1.37m).Count() }));
+        await Agree("pieces of a converted step", q => q.Select(r => new { r.Id, N = DecimalRange.CreateFinite(r.Id, r.Id + 20m, true, false).Split(Math.Abs((decimal)r.Double) + 1.0037m).Count() }));
         await Agree("pieces of a converted range", q => q.Select(r => new { r.Id, N = DecimalRange.CreateFinite((decimal)r.Double, (decimal)r.Double + 20m, true, false).Split(1m).Count() }));
 
         // Memory rounds after each addition, the database once: a sum of many can differ in its last digits, and is read.
