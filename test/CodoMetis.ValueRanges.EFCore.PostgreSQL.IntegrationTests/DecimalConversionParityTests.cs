@@ -17,7 +17,8 @@ public sealed class DecimalConversionParityTests
 {
     private static readonly DecimalRange Wide = DecimalRange.CreateFinite(-1e20m, 1e20m, true, true);
 
-    private static readonly decimal Captured = 0.1m;
+    /// <summary>Bound as a parameter: EF Core inlines a <c>static readonly</c> field as a constant.</summary>
+    private static decimal Captured { get; } = 0.1m;
 
     /// <summary>
     /// Ordinary decimals, one to twenty digits, halves of the last digit kept, exact ties at the 28th fraction digit, every
