@@ -364,6 +364,13 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
     {
         if (type?.IsAssignableFrom(reading.Arms.Type) == true) return reading;
 
+        // A member of DateTime read from a DateTimeOffset's SQL is one of its UtcDateTime, for which Npgsql gives the value itself: EF
+        // Core reads UtcDateTime of a condition over an owned JSON property arm by arm, and the condition has the arms' type (#1055).
+        // One mapped as a bound, lower(x) ?? UtcDateTime, is a DateTime under that type and is left to Npgsql.
+        if (type == typeof(DateTime) && reading.Arms.Type == typeof(DateTimeOffset)
+         && reading.Value.TypeMapping is { } mapped && (mapped is SessionZoneTimestampMapping || !ConvertedElement.IsOwn(mapped)))
+            return reading with { Arms = reading.Arms with { Type = type, Temporal = false, Max = (reading.Arms.Max as DateTimeOffset?)?.UtcDateTime, Min = (reading.Arms.Min as DateTimeOffset?)?.UtcDateTime } };
+
         Func<object, object>? view;
         lock (StoreValuesLock)
             if (type is null || !Views.TryGetValue((reading.Arms.Type, type), out view)) return null;

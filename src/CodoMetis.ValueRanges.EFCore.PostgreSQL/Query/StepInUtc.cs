@@ -235,11 +235,11 @@ internal static class StepInUtc
             // A step from a step goes on from its clock time.
             var from = step.Left is AtTimeZoneExpression { Operand: SqlBinaryExpression { TypeMapping: var held } before } && held == _timestamp
                            ? before
-                           : TimestampAtUtc.AtUtc(step.Left, _timestamp, sql);
+                           : TimestampAtUtc.Converted(step.Left, _timestamp, sql);
             // What comes back is a timestamptz, whatever the step was declared as: a step of a node of both kinds is declared as
             // its first arm, and typed so, the comparison around it converted it again (#1092).
             var zoned = typeMappingSource.FindMapping(step.Type, "timestamp with time zone") ?? step.TypeMapping!;
-            return TimestampAtUtc.AtUtc(new SqlBinaryExpression(step.OperatorType, from, step.Right, step.Type, _timestamp), zoned, sql);
+            return TimestampAtUtc.Converted(new SqlBinaryExpression(step.OperatorType, from, step.Right, step.Type, _timestamp), zoned, sql, TimestampAtUtc.Declared(step));
         }
     }
 }

@@ -66,7 +66,8 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
     /// <inheritdoc />
     public SqlExpression? Translate(SqlExpression? instance, MemberInfo member, Type returnType, IDiagnosticsLogger<DbLoggerCategory.Query> logger)
         // DateTimeOffset.LocalDateTime is a change of time zone, as ToLocalTime() is: an arm would be built in the process's zone (review of PR #1102).
-        => member is PropertyInfo { Name: nameof(DateTimeOffset.LocalDateTime) } local && local.DeclaringType == typeof(DateTimeOffset) ? null
+        => member is PropertyInfo { Name: nameof(DateTimeOffset.LocalDateTime) } local && local.DeclaringType == typeof(DateTimeOffset)
+               ? Local(() => services.GetRequiredService<IMemberTranslatorProvider>().Translate(instance, member, returnType, logger))
          : Part(instance, member, [], returnType, (value, _) => services.GetRequiredService<IMemberTranslatorProvider>().Translate(value, member, returnType, logger));
 
     /// <inheritdoc />
@@ -75,8 +76,8 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
         // A comparison is not a part: its other operand may be an infinity too, which a finite stand-in is not. Nor is a change
         // of time zone: memory's answer at an extreme is in the process's zone, the server's for every other row in the session's,
         // so an arm would order and compare the extremes apart from the rest (#1081). It is Npgsql's, as in 10.7.0.
-        if (method.Name is nameof(Equals) or "CompareTo" or nameof(DateTime.ToUniversalTime) or nameof(DateTime.ToLocalTime)
-         || method.DeclaringType == typeof(TimeZoneInfo)) return null;
+        if (method.Name is nameof(DateTime.ToLocalTime) && method.DeclaringType == typeof(DateTime) || method.DeclaringType == typeof(TimeZoneInfo)) return Local(() => Provider(instance, arguments));
+        if (method.Name is nameof(Equals) or "CompareTo" or nameof(DateTime.ToUniversalTime) or nameof(DateTime.ToLocalTime)) return null;
 
         // DateOnly.FromDateTime(x), TimeOnly.FromDateTime(x) and DateTime.SpecifyKind(x, kind) are parts of x, written the other
         // way round. Npgsql's translators of them know only its own mappings, as those of an instance member do (#949).
@@ -86,6 +87,15 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
 
         SqlExpression? Provider(SqlExpression? value, IReadOnlyList<SqlExpression> given)
             => services.GetRequiredService<IMethodCallTranslatorProvider>().Translate(Model(), value, method, given, logger);
+    }
+
+    /// <summary>Npgsql's own answer, a cast in the session's time zone, marked as one the query asked for (<see cref="TimestampAtUtc.SessionClock"/>).</summary>
+    private SqlExpression? Local(Func<SqlExpression?> translate)
+    {
+        if (_asking) return null;
+        _asking = true;
+        try { return TimestampAtUtc.SessionClock.On(translate()); }
+        finally { _asking = false; }
     }
 
     private Microsoft.EntityFrameworkCore.Metadata.IModel Model() => services.GetRequiredService<SqlExpressionFactoryDependencies>().Model;
@@ -110,7 +120,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
         SqlExpression? Ask(SqlExpression value, IReadOnlyList<SqlExpression>? given = null)
         {
             _asking = true;
-            try { return translate(value, given ?? arguments); }
+            try { return TimestampAtUtc.AsHeld(translate(value, given ?? arguments), typeMappingSource); }
             finally { _asking = false; }
         }
 
