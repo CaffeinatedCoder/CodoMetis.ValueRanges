@@ -1,0 +1,18 @@
+Seed: a Length writes the conversion wherever it writes its range, 590,000 characters for one question
+Oracles: DecimalConversionSqlTests
+Fails: ALengthOverAConvertedRange_NamesTheRangeOnce
+History: never shipped; the first form of #1078
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+index f0ada5d..99a0030 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+@@ -149,7 +149,7 @@ internal static class DecimalConversion
+                     return function.Update((SqlExpression?)Visit(function.Instance), [.. arguments.Select(argument => IsBinaryDecimal(argument) ? Numeric(argument) : (SqlExpression)Visit(argument))]);
+ 
+                 // A Length writes its range dozens of times, and each conversion in it takes 1,600 characters: the range is named once.
+-                case CaseExpression length when IsLength(length, out var measured) && IsConverted(measured):
++                case CaseExpression length when IsLength(length, out var measured) && measured.Type == typeof(string):
+                     return Sql.Named((SqlExpression)Visit(measured), x => (SqlExpression)new Replacing(measured, x).Visit(length)!);
+ 
+                 // Declared numeric by its first operand, r.Exact + r.Amount, which PostgreSQL computes in double precision, or

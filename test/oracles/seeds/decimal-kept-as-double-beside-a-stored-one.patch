@@ -1,0 +1,18 @@
+Seed: a decimal kept as double precision is compared with one kept as numeric in double precision, where PostgreSQL finds two equal that memory tells apart
+Oracles: DecimalConversionSqlTests
+Fails: AStatementThatAsksADecimalOrFloatRangeOrSet_ConvertsEveryDoubleItBringsToDecimal (two columns kept as different types)
+History: shipped until 11.0.0; #1078
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+index f0ada5d..ebc384b 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+@@ -131,7 +131,7 @@ internal static class DecimalConversion
+                       && JsonDocumentCopy.Into(part) is not null && JsonDocumentCopy.WrittenTo(_target, part) is { } property && Held(property.FindTypeMapping() as RelationalTypeMapping) is Kind.Numeric:
+                     return part.Update(part.Instance, [.. parts.Select((argument, index) => index == 2 ? json.Update(json.Instance, [Numeric(written)]) : (SqlExpression)Visit(argument))]);
+ 
+-                case SqlBinaryExpression comparison when IsComparison(comparison.OperatorType) && Differ(comparison.Left, comparison.Right):
++                case SqlBinaryExpression comparison when IsComparison(comparison.OperatorType) && comparison.Left.Type == typeof(string) && Differ(comparison.Left, comparison.Right):
+                     return comparison.Update(Numeric(comparison.Left), Numeric(comparison.Right));
+ 
+                 case InExpression { Values: { } values } membership when Differ([membership.Item, .. values]):

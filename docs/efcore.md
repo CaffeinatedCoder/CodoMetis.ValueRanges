@@ -1103,7 +1103,7 @@ Good to know:
   `double` range or set, which the query converts in SQL. A `float` constant in such a value, as in
   `r.Small + 0.1f` or `r.Small + EF.Constant(k)`, is sent as `real`, also when the value goes to a `double`
   range or set, so the database computes `float` arithmetic in it as .NET does. A value you convert to
-  `decimal` or an integer on the way is computed as EF Core writes it.
+  an integer on the way is computed as EF Core writes it.
   The rest of such a query computes `float` as .NET does too, so `x.V == x.Small + 0.1f` beside
   `x.Ratio.Contains(x.V)` finds the rows memory finds, and a `Sum` of `float` values adds in `double` and rounds once.
   `(int)x.V` truncates, as C# does, where PostgreSQL rounds. For `MathF.Pow`, `Exp`, `Sin`, `Cos`, `Asin` and
@@ -1436,9 +1436,16 @@ Good to know:
 - **Read a UTC `DateTime` back with its offset.** Write `v => new DateTimeOffset(v.Ticks, TimeSpan.Zero)`.
   `new DateTimeOffset(v)` reads `DateTimeOffset.MaxValue` back as another moment outside a UTC process, so
   memory misses a value that the database finds.
-- **Don't store a `decimal` as a `double` if you compare it.** From .NET 11 on, `(decimal)0.1` is
-  `0.1000000000000000055511151231`, where PostgreSQL reads `0.1`. A converter of your own throws, and
-  `HasConversion<double>()` compares the two.
+- **A `double` or `float` you convert to `decimal` has the value .NET gives it.** That holds in every query
+  and `ExecuteUpdate` that asks a decimal or float range or set, for `(decimal)r.Weight` and for a `decimal`
+  stored through `HasConversion<double>()` or `HasConversion<float>()`. On .NET 11, `(decimal)0.1` is
+  `0.1000000000000000055511151231`, so `r.Prices.Contains((decimal)r.Weight)` finds the rows that memory finds.
+  A sum, product or quotient of such a value is rounded to the digits a `decimal` holds.
+- **Store a `decimal` as `numeric` if you compare it.** A `decimal` stored as a `double` still differs from memory
+  in some places. The database compares the stored `double` with a constant or a parameter, so
+  `r.Amount == 0.1m` finds a stored `0.1`. A calculation that you only select, as in
+  `Select(r => r.Amount * 1.1m)`, runs in `double precision`, and so does one that a `Take` or `Distinct`
+  puts into a subquery. A converter of your own between `decimal` and `double` throws.
 - **EF Core handles two cases of a converted column itself, and uses the stored value there.** They are a
   comparison such as `r.Price.LowerBound() == r.Amount`, and a column that a `Concat` or `Union` of two
   queries builds from columns with different converters.

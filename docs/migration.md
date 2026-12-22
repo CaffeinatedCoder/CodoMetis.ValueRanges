@@ -987,8 +987,8 @@ Some queries return different rows, and the compiler can't show you where, so ch
   where a `Float64Range` or `Float64Set` takes a `double`, as a compiled query's parameter,
   `EF.Parameter` or `EF.Constant`, matched every row with an open end where memory throws
   ([details](#check-a-float-of-the-other-type-in-a-float-query)).
-- **.NET 11: a `double` or `float` cast to `decimal` in a query can answer differently from memory.**
-  .NET 11 converts it exactly, and PostgreSQL rounds it as .NET 10 did. Not fixed in 11.0.0
+- **.NET 11: a `double` or `float` cast to `decimal` has more digits.** .NET 11 converts it exactly.
+  A query over a decimal range or set rounded it as .NET 10 did until 11.1.0
   ([details](#check-double-and-float-values-cast-to-decimal-in-queries)).
 - **EF Core: `ExecuteDelete` over a joined subquery refuses what the query refuses.** A `NaN`
   compared with a float `Length`, or a string set compared under a case-insensitive collation, ran
@@ -2383,7 +2383,7 @@ as the first table shows for `0.1f`. On a `Float32Set` and the three `Float64` t
 ulp away for some values. A `float` value you hand to a `Float64Range`, `Float64RangeSet` or
 `Float64Set` is computed by .NET in `float` and then widened to `double`, while the database computed it
 in `double precision`, which gives another `double` for almost every value. A value you convert to
-`decimal` or an integer on the way is computed as before, as EF Core writes it:
+an integer on the way is computed as before, as EF Core writes it:
 
 | Query | Before | Now |
 |---|---|---|
@@ -2449,30 +2449,42 @@ number answers as before.
 
 ### Check `double` and `float` values cast to `decimal` in queries
 
-This one comes from .NET 11, not from this package, and 11.0.0 does not fix it yet. .NET 11 converts
-a `double` or a `float` to `decimal` exactly, where .NET 10 rounded a `double` to 15 digits.
-PostgreSQL still rounds:
+From 11.1.0 on, a query over a decimal or float range or set converts a `double` or a `float` to
+`decimal` as .NET 11 does. .NET 11 converts it exactly, where .NET 10 rounded a `double` to 15 digits.
+PostgreSQL's own cast still rounds, and 11.0.0 used it:
 
-| | .NET 10 | .NET 11 | PostgreSQL |
+| | .NET 10 | .NET 11 | PostgreSQL's cast |
 |---|---|---|---|
 | `(decimal)0.1` | `0.1` | `0.1000000000000000055511151231` | `0.1` |
 | `(decimal)100.1` | `100.1` | `100.09999999999999431565811392` | `100.1` |
 | `(decimal)1.25` | `1.25` | `1.25` | `1.25` |
 
-A cast in a query runs in the database. So a question that brings a `double` to a decimal range or
-set can select other rows in the database than the same code selects in memory, without an error:
+So a value that sits exactly on a bound can move to the other side of it. These queries can select
+other rows than on 11.0.0, and now select the rows that the same code selects in memory:
 
 - `Where(r => r.Prices.Contains((decimal)r.Weight))`, with `Weight` a `double` column
 - `Where(r => r.Prices.Contains(r.Amount))`, with `Amount` a `decimal` stored through
   `HasConversion<double>()`
 
-A value that is exact in binary, such as 1.25, answers the same on both sides. A `float` differs in
-the same way: `(decimal)0.1f` is `0.100000001490116119384765625` on .NET 11.
+Everything else in such a query is converted the same way: `(decimal)r.Weight == r.Price`, a
+`Select`, a grouping key, and a value that `ExecuteUpdate` writes. `ExecuteUpdate` now stores
+`0.1000000000000000055511151231` for `(decimal)r.Weight` where it stored `0.1`. A value that is exact
+in binary, such as 1.25, answers as before. A `float` changes in the same way: `(decimal)0.1f` is
+`0.100000001490116119384765625`.
 
-Until the query converts as the runtime does
-([#1078](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/1078)), keep such a
-column as a `decimal` without the converter, which PostgreSQL stores as `numeric`. The 10.x
-packages answer the same way when they run on .NET 11.
+Look for a `double` or a `float` that meets a decimal range or set in a query. If you want the short
+number, round it yourself, as in `Math.Round((decimal)r.Weight, 2)`, or store the column as a `decimal`
+without the converter, which PostgreSQL keeps as `numeric`.
+
+Good to know:
+
+- **An index on the cast is no longer used.** An index on `("Weight"::numeric)` doesn't help such a
+  query any more, and PostgreSQL can't index the new expression. Store the column as `numeric`, and
+  index that. An index on the range column is used as before.
+- **A query without a decimal or float range or set keeps PostgreSQL's cast.** EF Core writes that
+  query by itself.
+- **A value outside `decimal`'s range doesn't fail the query.** In memory the cast throws
+  `OverflowException`. The query compares the number as PostgreSQL's cast gives it.
 
 ### Check `ExecuteDelete` over a joined query
 
@@ -2857,3 +2869,11 @@ var text = ends.Select(end => end?.ToString());
 - **A join on `LocalDate - LocalDate` can match more rows.** Npgsql 11 writes the subtraction as
   `age()`, which gives years, months and days where Npgsql 10 gave days. PostgreSQL counts
   `11 mons 30 days` and `1 year` as equal in a join. A plain column answers the same.
+
+## Changed answers in 11.1.0
+
+Some calls answer differently. Your code stays the same, so the compiler can't show you where. This
+one is described under [Migration from v10.x](#migration-from-v10x), because it goes back to a change
+in .NET 11:
+
+- [Check `double` and `float` values cast to `decimal` in queries](#check-double-and-float-values-cast-to-decimal-in-queries)

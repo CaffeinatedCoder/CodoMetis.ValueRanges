@@ -1,0 +1,18 @@
+Seed: an inlined double constant is converted by the database and not by .NET, 1,600 characters for a number
+Oracles: DecimalConversionSqlTests
+Fails: AConstant_IsConvertedByDotNet
+History: never shipped (#1078)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+index f0ada5d..301763c 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+@@ -270,7 +270,7 @@ internal static class DecimalConversion
+                 case SqlConstantExpression { Value: null }:
+                     return conversion ?? value;
+ 
+-                case SqlConstantExpression { Value: double or float } constant:
++                case SqlConstantExpression { Value: string } constant:
+                     try { return new SqlConstantExpression(constant.Value is double wide ? (decimal)wide : (decimal)(float)constant.Value, type, Sql.Numeric); }
+                     // It has no decimal: as before.
+                     catch (OverflowException) { return conversion ?? DecimalSql.Cast(value, type, mapping ?? Sql.Numeric); }

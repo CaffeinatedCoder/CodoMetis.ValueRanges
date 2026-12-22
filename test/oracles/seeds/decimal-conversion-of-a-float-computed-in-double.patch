@@ -1,0 +1,18 @@
+Seed: a float computed with a constant is computed in double precision before it is converted, where .NET computes it in single
+Oracles: DecimalConversionParityTests, DecimalConversionSqlTests
+Fails: AConvertedDecimal_AnswersAsMemoryDoes_InEveryForm ((decimal)(Single + 0.1f))
+History: shipped until 11.0.0 outside a float question; #1078
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+index f0ada5d..65825cf 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+@@ -282,7 +282,7 @@ internal static class DecimalConversion
+ 
+             // PostgreSQL computes r."Small" + 0.1 in double precision, where .NET computes it in single, also where it is widened
+             // first. Beside a float question FloatArithmetic has done so, except inside the question's own operand.
+-            if (!IsDecimal(value.Type)) value = FloatArithmetic.Alone(value, mappings);
++            if (value is ColumnExpression) value = FloatArithmetic.Alone(value, mappings);
+             var visited = (SqlExpression)Visit(value);
+ 
+             // A double kept as numeric or as text is the double memory loads.

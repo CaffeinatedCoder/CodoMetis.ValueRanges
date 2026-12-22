@@ -650,5 +650,75 @@
     "arm": "_ => true",
     "verdict": "fails-closed",
     "reason": "An interval it cannot read is taken for one with days: stepping it in UTC is right for every interval, and needless for hours."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs",
+    "member": "DecimalConversion.AsDotNet.VisitExtension",
+    "arm": "case SqlExpression value when IsDecimal(value.Type) && Held(value.TypeMapping) is Kind.Numeric && (IsArithmetic(value) || IsPicked(value)) && (IsBinary(value) || IsArithmetic(value) && IsConverted(value)): return Computed(value);",
+    "verdict": "descends",
+    "reason": "A decimal the statement computes is rebuilt from its operands, each of them visited (#1078). It refuses nothing: the step changes how a value is converted, not which are allowed."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs",
+    "member": "DecimalConversion.AsDotNet.VisitExtension",
+    "arm": "default: return base.VisitExtension(node);",
+    "verdict": "descends",
+    "reason": "Every other node is walked. A conversion the step does not know stays PostgreSQL's cast, the answer of 11.0.0."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs",
+    "member": "DecimalConversion.AsDotNet.Numeric",
+    "arm": "default: return Computed(value);",
+    "verdict": "complete",
+    "reason": "Convertible has passed the value, so it is arithmetic or a pick between decimals; Computed throws for any other node."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs",
+    "member": "DecimalConversion.AsDotNet.Convertible",
+    "arm": "_ when !IsBinaryDecimal(value) => true",
+    "verdict": "complete",
+    "reason": "PostgreSQL holds the value as numeric already, so there is nothing to convert."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs",
+    "member": "DecimalConversion.AsDotNet.Convertible",
+    "arm": "_ => false",
+    "verdict": "fails-closed",
+    "reason": "What the step does not know how to convert keeps the SQL of 11.0.0: PostgreSQL's cast, or its own comparison in double precision."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs",
+    "member": "DecimalConversion.AsDotNet.Converted",
+    "arm": "no default: switch (value)",
+    "verdict": "descends",
+    "reason": "Only a constant and a subquery are converted in another place; any other value goes on to DecimalSql.Exact below the switch."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs",
+    "member": "DecimalConversion.AsDotNet.ConversionFinder.VisitExtension",
+    "arm": "case SqlExpression held when rewriter.IsBinaryDecimal(held) && held is not (SqlConstantExpression or SqlParameterExpression): Found = true; return node;",
+    "verdict": "complete",
+    "reason": "A decimal kept as double precision or real is a converted value wherever it stands, so nothing below it has to be looked at."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs",
+    "member": "DecimalConversion.AsDotNet.IsStored",
+    "arm": "_ => false",
+    "verdict": "fails-closed",
+    "reason": "A derived column computed in any other way is not taken for one value that memory converts, and keeps the SQL of 11.0.0."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs",
+    "member": "DecimalConversion.AsDotNet.Of",
+    "arm": "_ => Held(value.TypeMapping)",
+    "verdict": "decided",
+    "reason": "A column, a parameter, a constant, a cast and a function hold what their mapping says; what is computed or picked is told by its operands above."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs",
+    "member": "DecimalConversion.Held",
+    "arm": "_ => held == typeof(decimal) ? Kind.Numeric : held == typeof(double) ? Kind.Double : Kind.Real",
+    "verdict": "decided",
+    "reason": "A domain or float(53): the store type has a name no list foresees, so the type its converter writes decides, as in FiniteFloatSql.Holds (#871)."
   }
 ]

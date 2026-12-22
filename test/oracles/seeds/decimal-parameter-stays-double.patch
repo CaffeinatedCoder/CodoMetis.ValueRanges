@@ -1,0 +1,17 @@
+Seed: a parameter beside a decimal kept as double precision is still bound as double precision, so what is computed from the converted column and it is computed in double precision
+Oracles: DecimalConversionParityTests, DecimalConversionSqlTests
+Fails: AConvertedDecimal_AnswersAsMemoryDoes_InEveryForm (Amount * @p)
+History: never shipped (#1078)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+index f0ada5d..90e952f 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+@@ -186,7 +186,6 @@ internal static class DecimalConversion
+                     return new SqlConstantExpression(constant.Value, constant.Type, Sql.Numeric);
+ 
+                 case SqlParameterExpression parameter:
+-                    Parameters.Add(parameter.Name);
+                     return parameter;
+ 
+                 case ColumnExpression or JsonScalarExpression or PgArrayIndexExpression:

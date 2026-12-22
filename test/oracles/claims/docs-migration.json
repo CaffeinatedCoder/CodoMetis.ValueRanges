@@ -319,5 +319,20 @@
     "heldBy": [
       "DatePartInMemoryShapeTests"
     ]
+  },
+  {
+    "id": "M35-query-converts-double-to-decimal-as-dotnet-11",
+    "source": "docs/migration.md#check-double-and-float-values-cast-to-decimal-in-queries",
+    "quote": "From 11.1.0 on, a query over a decimal or float range or set converts a `double` or a `float` to\n`decimal` as .NET 11 does.",
+    "claim": "The conversion equals the running .NET's over the generated values, a statement without such a range or set keeps EF Core's cast, and a NaN, an infinity and a value above decimal.MaxValue raise nothing.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Contains",
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "DecimalConversionParityTests",
+      "DecimalConversionSqlTests"
+    ]
   }
 ]

@@ -1623,6 +1623,20 @@
     ]
   },
   {
+    "id": "E99-computed-from-a-converted-double-is-rounded-as-decimal",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "A sum, product or quotient of such a value is rounded to the digits a `decimal` holds.",
+    "claim": "A sum, difference, product and quotient of a converted double, a Sum and an Average of one row, a computed grouping key, a Distinct and a value computed over a derived table equal memory's decimal and are read, where numeric holds more than 29 digits, which Npgsql refuses.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Contains",
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "DecimalConversionParityTests"
+    ]
+  },
+  {
     "id": "E99-computed-start-before-the-first-day-fails",
     "source": "docs/efcore.md#store-timestamp-ranges",
     "quote": "The statement fails the same way (`PostgresException`, `22P02`), and the row stays as it was.",
@@ -1820,6 +1834,20 @@
     ]
   },
   {
+    "id": "E99-decimal-kept-as-double-stays-where-nothing-needs-numeric",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "The database compares the stored `double` with a constant or a parameter, so\n  `r.Amount == 0.1m` finds a stored `0.1`.",
+    "claim": "A decimal kept as double precision is compared with a constant and a parameter as it is kept, and selected and computed in a Select as it is; a sum of one that a Distinct and Take put into a derived table keeps PostgreSQL's cast.",
+    "oracle": "claim",
+    "surfaces": [
+      "RangeExtensions.Contains",
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "DecimalConversionSqlTests"
+    ]
+  },
+  {
     "id": "E99-decimal-length-rounds-as-decimal",
     "source": "docs/efcore.md#what-runs-where",
     "quote": "The query rounds it as .NET does, so `[0.1,79228162514264337593543950335]` measures `79228162514264337593543950335` in both. Where the subtraction overflows in .NET, as it does for `[decimal.MinValue,decimal.MaxValue]`, `Length` is `null` in both.",
@@ -1830,6 +1858,21 @@
     ],
     "heldBy": [
       "ContinuousLengthParityTests"
+    ]
+  },
+  {
+    "id": "E99-double-to-decimal-is-dotnets",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "**A `double` or `float` you convert to `decimal` has the value .NET gives it.**",
+    "claim": "Beside a decimal or float question a cast, Convert.ToDecimal and a decimal kept as double precision or real give the decimal the running .NET gives, digit by digit over a generated set of doubles and floats, and answer as memory at a bound of exactly that value, in a filter, a projection, a list, a comparison, a set's array, a factory, a subquery, a setter into a column, a range, a set and a JSON property, and a delete; a value with no decimal keeps PostgreSQL's cast and raises nothing.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Contains",
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "DecimalConversionParityTests",
+      "DecimalConversionSqlTests"
     ]
   },
   {
@@ -1892,7 +1935,7 @@
   {
     "id": "E99-float-constant-in-real-arithmetic-is-real",
     "source": "docs/efcore.md#float64range-and-the-custom-float8range-type",
-    "quote": "A `float` constant in such a value, as in `r.Small + 0.1f` or `r.Small + EF.Constant(k)`, is sent as `real`, also when the value goes to a `double` range or set, so the database computes `float` arithmetic in it as .NET does. A value you convert to `decimal` or an integer on the way is computed as EF Core writes it.",
+    "quote": "A `float` constant in such a value, as in `r.Small + 0.1f` or `r.Small + EF.Constant(k)`, is sent as `real`, also when the value goes to a `double` range or set, so the database computes `float` arithmetic in it as .NET does. A value you convert to an integer on the way is computed as EF Core writes it.",
     "claim": "Float32Range.Contains, Float32Set.Contains and a Float32Range factory over r.Small + 0.1f, r.Small + 0.3f and r.Small * 0.1f, for values a search found one ulp apart when computed in double precision, answer what memory answers with a bound and an element at the value memory computes and one ulp above it. A sweep of twelve constants in four magnitude bands, 400 float operands each, the four operators, the constant alone and (float)(r.Dec + (decimal)k), each written as a literal and as EF.Constant, answers what memory answers through Contains on Float32Range, Float32RangeSet, Float32Set, Float64Range, Float64RangeSet and Float64Set, Float32Range.Overlaps and Float64Range == with a CreateFinite factory, and Float64Set.Add(v).Count, each row holding exactly the value memory computes; ExecuteUpdate stores the CreateFinite singleton at memory's value and Float64Set.Add adds it. The decimal form is held to the value EF Core computes for it in a projection, which the operand test leaves as it is: EF Core writes the inlined float as its shortest round-trip text, which is not the exact decimal .NET converts it to (#927). A family sweep of thirteen conversion chains (none, double, double?, Convert.ToDouble, decimal, decimal?, int, long, short, Convert.ToDecimal, Convert.ToInt32, (double)(decimal), (decimal)(double)) over k, k + Small, k * Small, Small + k and Small * k, as a literal and as EF.Constant, through Contains on the six types, answers what memory answers where every conversion is to a float type, and what EF Core computes in a projection for the same expression below any other conversion.",
     "oracle": "differential",
     "surfaces": [
@@ -2078,7 +2121,7 @@
     "id": "E99-float-statement-computes-as-dotnet",
     "source": "docs/efcore.md#float64range-and-the-custom-float8range-type",
     "quote": "The rest of such a query computes `float` as .NET does too, so `x.V == x.Small + 0.1f` beside `x.Ratio.Contains(x.V)` finds the rows memory finds, and a `Sum` of `float` values adds in `double` and rounds once.",
-    "claim": "Beside a float range question, every other comparison answers as memory: 29 conditions on a value, a stored float, a stored double and constants, over nine row sources (limited, Distinct, Concat in both orders, Union, GroupBy key, array element, join, stored column), with the question in the filter or only returned; joins, correlated subqueries, Intersect, Except, GroupBy and the values themselves; Concat arms that mix real and double precision. Sum over a column, a product, a nullable column, no rows, a condition, Distinct, a constant and a subquery equals Enumerable.Sum and is real on the server. ExecuteUpdate stores memory's float, double, text and range, and a decimal at fifteen digits; ExecuteDelete removes memory's rows. A comparison with an indexed real or double precision column keeps its index. A statement without a question has no typed constant.",
+    "claim": "Beside a float range question, every other comparison answers as memory: 29 conditions on a value, a stored float, a stored double and constants, over nine row sources (limited, Distinct, Concat in both orders, Union, GroupBy key, array element, join, stored column), with the question in the filter or only returned; joins, correlated subqueries, Intersect, Except, GroupBy and the values themselves; Concat arms that mix real and double precision. Sum over a column, a product, a nullable column, no rows, a condition, Distinct, a constant and a subquery equals Enumerable.Sum and is real on the server. ExecuteUpdate stores memory's float, double, text and range, and a decimal with every digit; ExecuteDelete removes memory's rows. A comparison with an indexed real or double precision column keeps its index. A statement without a question has no typed constant.",
     "oracle": "differential",
     "surfaces": [
       "RangeExtensions.Contains",

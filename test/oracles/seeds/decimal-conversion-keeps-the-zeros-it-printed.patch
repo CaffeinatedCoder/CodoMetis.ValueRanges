@@ -1,0 +1,18 @@
+Seed: an exact value keeps the zeros to_char printed, so the text of 1.25 is 1.2500000000000000000000000000 where 11.0.0 and memory have 1.25
+Oracles: DecimalConversionParityTests
+Fails: ADoubleOrFloat_IsTheDecimalTheRunningDotNetConvertsItTo (its text)
+History: never shipped; the first prototype of #1078
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs
+index 21b5bbf..893193c 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs
+@@ -89,7 +89,7 @@ internal sealed class DecimalSql(IRelationalTypeMappingSource mappings)
+             return new CaseExpression(
+                 [new CaseWhenClause(
+                     new SqlBinaryExpression(ExpressionType.LessThan, magnitude, Fragment(Limit, x.Type, x.TypeMapping), typeof(bool), _bool),
+-                    Function("trim_scale", type, mapping, Function("round", typeof(decimal), Numeric, digits, Fragment("28", typeof(int), _int))))],
++                    Function("round", type, mapping, digits, Fragment("28", typeof(int), _int)))],
+                 Cast(x, type, mapping ?? Numeric));
+         }
+     }

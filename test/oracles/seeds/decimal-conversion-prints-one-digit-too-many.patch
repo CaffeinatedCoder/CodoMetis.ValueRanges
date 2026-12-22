@@ -1,0 +1,18 @@
+Seed: every magnitude is printed with 29 digits, so 8.1 keeps a digit that decimal's 96 bits do not hold
+Oracles: DecimalConversionParityTests
+Fails: ADoubleOrFloat_IsTheDecimalTheRunningDotNetConvertsItTo (from 7.93 to 10 times each power of ten)
+History: never shipped; the rule .NET 11 rounds by (#1078)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs
+index 21b5bbf..96351ed 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs
+@@ -40,7 +40,7 @@ internal sealed class DecimalSql(IRelationalTypeMappingSource mappings)
+     /// digits, so the rounding to 28 fraction digits afterwards is the only one.
+     /// </summary>
+     private static readonly string Widths =
+-        "('{" + string.Join(',', (int[])[30, .. Enumerable.Range(2, 29), .. Enumerable.Range(0, 57).Select(i => i % 2 == 0 ? 29 : 30)]) + "}'::int[])";
++        "('{" + string.Join(',', (int[])[30, .. Enumerable.Range(2, 29), .. Enumerable.Range(0, 57).Select(i => 30)]) + "}'::int[])";
+ 
+     /// <summary>The column <c>x</c> of the subquery that names a value once.</summary>
+     private const string Alias = "vd";

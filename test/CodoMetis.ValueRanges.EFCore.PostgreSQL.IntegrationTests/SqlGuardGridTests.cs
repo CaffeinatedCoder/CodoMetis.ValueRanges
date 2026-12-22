@@ -75,6 +75,8 @@ public sealed partial class SqlGuardGridTests
                                   + "RenumberedAliasParityTests holds them in the statements EF Core renumbers",
         ["FloatArithmetic.Rewrite"] = "refuses nothing: it types the float constants of a statement that asks a float range or set (#1016); "
                                   + "FloatStatementParityTests holds it in every statement",
+        ["DecimalConversion.Rewrite"] = "refuses nothing: it converts a double or float to decimal as .NET does (#1078); "
+                                  + "DecimalConversionParityTests holds it in every statement",
         ["Placeholder.Refuse"]    = "refuses a placeholder that every step missed, which no query should reach: every cell of the grid goes through "
                                   + "it, and FiniteFloatOperandKindTests hands it one (#1018)"
     };

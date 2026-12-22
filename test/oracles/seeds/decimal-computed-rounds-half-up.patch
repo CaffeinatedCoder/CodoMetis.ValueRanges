@@ -1,0 +1,18 @@
+Seed: a product of a converted double is rounded away from zero at a half, as PostgreSQL's round does, where decimal rounds to the even digit
+Oracles: DecimalConversionParityTests
+Fails: WhatIsComputedFromAConvertedDouble_IsRoundedAsDecimalRoundsIt (a product with a half)
+History: never shipped (#1078)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs
+index 21b5bbf..49f2e82 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs
+@@ -108,7 +108,7 @@ internal sealed class DecimalSql(IRelationalTypeMappingSource mappings)
+ 
+     private const string Fit =
+         "CASE WHEN abs(vd.x) >= 79228162514264337593543950335.5 THEN vd.x ELSE (SELECT CASE WHEN scale(vd.x) <= vk.k THEN vd.x "
+-      + "WHEN (abs(vd.x) * power(10.0, vk.k) + 0.5) % 2.0 = 1.0 THEN trunc(vd.x, vk.k) ELSE round(vd.x, vk.k) END "
++      + "WHEN (abs(vd.x) * power(10.0, vk.k) + 0.5) % 2.0 = 1.0 THEN round(vd.x, vk.k) ELSE round(vd.x, vk.k) END "
+       + "FROM (SELECT vn.n - (abs(vd.x) * power(10.0, vn.n) >= 79228162514264337593543950335.5)::int AS k "
+       + "FROM (SELECT 29 - length(trunc(abs(vd.x))::text) AS n) AS vn) AS vk) END";
+ 
