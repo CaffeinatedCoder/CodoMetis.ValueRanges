@@ -267,7 +267,11 @@ column:
   as `r.Wall.LowerBound()!.Value.AddHours(1) == r.CreatedAt`. A column declared as a domain over
   `timestamptz` is still compared in the session's time zone.
 - **A value that can be either comes back in UTC.** `r.Open.LowerBound() ?? r.CreatedAt` is a `timestamptz`
-  with `Kind` `Utc`, so you can save it into such a column.
+  with `Kind` `Utc`, so you can save it into such a column. Its parts, such as `Hour` or `Date`, are read in
+  UTC too.
+- **What asks for the local time still gets the session's.** `LocalDateTime`, `ToLocalTime()`,
+  `ToUniversalTime()` and the methods of `TimeZoneInfo` use the session's time zone, where memory uses your
+  application's. The two agree when both use the same one.
 - **A step of days or months is made in UTC.** PostgreSQL adds days and months on the session's clock, so
   across a daylight-saving change the day after `2026-03-28 12:00+00` is `11:00+00` in a Berlin session. A
   query that steps from a bound or `Clamp` with `AddDays`, `AddMonths`, `AddYears` or a `TimeSpan` makes
