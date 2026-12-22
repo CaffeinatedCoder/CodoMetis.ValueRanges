@@ -31,6 +31,11 @@ public sealed class TimestamptzOperandParityTests
         ("set Contains, computed", r => r.Walls.Contains(r.Utc.AddMinutes(30))),
         ("set Contains, UtcDateTime", r => r.Walls.Contains(r.Moment.UtcDateTime)),
         ("set Add", r => r.Walls.Add(r.Utc).Count == r.Walls.Count),
+        ("set Add of a timestamptz(3) clock time, half an hour on", r => r.Id != 6 && r.Walls.Add(r.Moment3.DateTime.AddMinutes(30)) == r.Walls),
+        ("set Add of a timestamptz(3) clock time", r => r.Id != 6 && r.Walls.Add(r.Moment3.DateTime) == r.Walls),
+        // The operand converted for the set makes the statement one that reads a clock time in UTC, plain columns brought together too (#1055).
+        ("hour of the least of two plain columns, beside set Contains", r => r.Walls.Contains(r.Utc) && new[] { r.Ts, r.Utc }.Min().Hour == 12),
+        ("least of two plain columns in a list, beside a bound", r => r.Id != 6 && new[] { r.Ts, r.Wall.UpperBound()!.Value }.Contains(new[] { r.Ts, r.Utc }.Min())),
         ("set Add, compared", r => r.Walls.Add(r.Utc) == r.Walls),
         ("set Remove", r => r.Walls.Remove(r.Utc).Count == r.Walls.Count),
         ("set Remove, compared", r => r.Walls.Remove(r.Utc) == r.Walls),
@@ -191,15 +196,15 @@ public sealed class TimestamptzOperandParityTests
             }
 
             // ToUniversalTime() reads a clock time in the session's time zone, as memory does in the process's, and with it the step in
-            // the value it converts: a day on is a day on that clock, across a change of it too (#1055).
+            // the value it converts: 60 days on are that on this clock, across a change of it too (#1055).
             var clock = TimeZoneInfo.FindSystemTimeZoneById(zone);
             foreach (var row in rows.Where(r => r.Wall.LowerBound() is { } from && from.Year == 2026))
             {
-                var next = row.Wall.LowerBound()!.Value.AddDays(1);
-                if (clock.IsInvalidTime(next.AddDays(-1)) || clock.IsInvalidTime(next) || clock.IsAmbiguousTime(next)) continue;
+                var next = row.Wall.LowerBound()!.Value.AddDays(60);
+                if (clock.IsInvalidTime(next.AddDays(-60)) || clock.IsInvalidTime(next) || clock.IsAmbiguousTime(next)) continue;
                 var moment = TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(next, DateTimeKind.Unspecified), clock);
-                var found  = await context.Rows.Where(r => (r.Wall.LowerBound() ?? r.Utc).AddDays(1).ToUniversalTime() == moment).Select(r => r.Id).ToListAsync();
-                if (!found.Contains(row.Id)) differences.Add($"[{zone}] bound ?? value, a day on, to universal time: row {row.Id} is not found at {moment:O}");
+                var found  = await context.Rows.Where(r => (r.Wall.LowerBound() ?? r.Utc).AddDays(60).ToUniversalTime() == moment).Select(r => r.Id).ToListAsync();
+                if (!found.Contains(row.Id)) differences.Add($"[{zone}] bound ?? value, 60 days on, to universal time: row {row.Id} is not found at {moment:O}");
             }
 
             // So do the members EF Core computes in memory that take a clock time for local time. The value comes back as a UTC
@@ -366,6 +371,7 @@ public sealed class TimestamptzOperandParityTests
         ("condition, bound first", q => q.OrderBy(r => r.Id).Select(r => r.Id > 1 ? r.Wall.LowerBound()!.Value : r.Utc)),
         ("condition, value first", q => q.OrderBy(r => r.Id).Select(r => r.Id > 1 ? r.Utc : r.Wall.LowerBound()!.Value)),
         ("greatest of value and bound", q => q.OrderBy(r => r.Id).Select(r => new[] { r.Wall.LowerBound()!.Value, r.Utc }.Max())),
+        ("SpecifyKind of the least of two plain columns, beside a bound", q => q.Where(r => r.Id != 6 && r.Wall.LowerBound() != null).OrderBy(r => r.Id).Select(r => DateTime.SpecifyKind(new[] { r.Ts, r.Utc }.Min(), DateTimeKind.Utc))),
         ("SpecifyKind of bound ?? value", q => q.OrderBy(r => r.Id).Select(r => DateTime.SpecifyKind(r.Open.LowerBound() ?? r.Utc, DateTimeKind.Utc))),
         ("Clamp of bound ?? value", q => q.OrderBy(r => r.Id).Select(r => r.Wall.Clamp(r.Open.LowerBound() ?? r.Utc)!.Value)),
         ("Concat, bound first", q => q.Select(r => r.Wall.LowerBound()!.Value).Concat(q.Select(r => r.Utc)).OrderBy(v => v)),
@@ -564,6 +570,16 @@ public sealed class TimestamptzOperandParityTests
                 if (row.MaybeUtc != old.Utc.AddHours(-1)) differences.Add($"[{zone}] row {row.Id}: MaybeUtc holds {row.MaybeUtc:O}, memory {old.Utc.AddHours(-1):O}");
                 if (row.Moved != old.Wall.LowerBound()) differences.Add($"[{zone}] row {row.Id}: Moved holds {row.Moved:O}, the bound is {old.Wall.LowerBound():O}");
                 if (row.Milli != old.Wall.LowerBound()) differences.Add($"[{zone}] row {row.Id}: Milli holds {row.Milli:O}, the bound is {old.Wall.LowerBound():O}");
+            }
+
+            // A clock time Npgsql declares as a moment, a step of it too, is added as the clock time it is (#1055).
+            await using (var added = await context.Database.BeginTransactionAsync())
+            {
+                await context.Rows.Where(r => r.Id < 4).ExecuteUpdateAsync(s => s.SetProperty(r => r.Walls, r => r.Walls.Add(r.Moment3.DateTime.AddDays(1))));
+                var grown = await context.Rows.AsNoTracking().OrderBy(r => r.Id).ToListAsync();
+                await added.RollbackAsync();
+                foreach (var (old, row) in before.Zip(grown).Where(pair => pair.First.Id < 4))
+                    if (row.Walls != old.Walls.Add(old.Moment3.DateTime.AddDays(1))) differences.Add($"[{zone}] row {row.Id}: Walls.Add(Moment3.DateTime, a day on) holds {row.Walls}, memory {old.Walls.Add(old.Moment3.DateTime.AddDays(1))}");
             }
 
             // A step of a node of both kinds, written and matched (#1092).

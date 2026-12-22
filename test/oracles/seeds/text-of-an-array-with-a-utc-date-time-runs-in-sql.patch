@@ -4,11 +4,11 @@ Fails: AValueOfBothKinds_IsReturnedAsATimestamptz_InEverySession: text of the le
 History: #1055, found by the generated sweep against 10.8.0
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
-index 09beb90b..badfc130 100644
+index 21cbae2a..c7060e2e 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
-@@ -326,7 +326,7 @@ internal static class DatePartInMemory
-             if (LocalClockValue.IsMarked(value) && new InstantSearch().Finds(value)) return null;
+@@ -363,7 +363,7 @@ internal static class DatePartInMemory
+             if ((LocalClockValue.IsMarked(value) || TimestampAtUtc.Legacy && member.Name == nameof(DateTime.ToLocalTime)) && new InstantSearch().Finds(value)) return null;
  
              // The greatest of an array, or a step of it, is typed by its first value: where that is one of them, EF Core cannot read it as a DateTime either (#1055).
 -            if (Listed(value) is [var first, ..] && IsOfAnInstant(first)) return null;

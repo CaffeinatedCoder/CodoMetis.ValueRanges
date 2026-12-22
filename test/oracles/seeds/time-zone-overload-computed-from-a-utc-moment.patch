@@ -4,7 +4,7 @@ Fails: AValueOfBothKinds_IsReturnedAsATimestamptz_InEverySession: ArgumentExcept
 History: #1070, found by the generated sweep of #1055 against 10.8.0
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
-index 3eab3cdf..22595342 100644
+index 29d6e0c5..33c92203 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
 @@ -127,7 +127,7 @@ internal static class DatePartInMemory
@@ -13,6 +13,6 @@ index 3eab3cdf..22595342 100644
          MethodInfo { Name: var name } m when m.DeclaringType == typeof(TimeZoneInfo) && name.StartsWith("ConvertTime", StringComparison.Ordinal)
 -                                          && m.GetParameters().All(p => p.ParameterType != typeof(TimeZoneInfo)) => Kind.ZoneOrPeriod,
 +                                          && m.GetParameters().All(p => p.ParameterType != typeof(object)) => Kind.ZoneOrPeriod,
-         PropertyInfo { Name: nameof(DateTime.TimeOfDay) } p when p.DeclaringType == typeof(DateTime) || p.DeclaringType == typeof(DateTimeOffset) => Kind.BeyondTheStore,
-         _ => Registered.TryGetValue(member, out var registered) ? registered : Kind.None
-     };
+         // There a DateTime is the process's local clock time, and SQL reads the parts of a timestamptz column in UTC: 10.8.0
+         // computed a part of test ? r.CreatedAt : bound in memory (#1055).
+         PropertyInfo p when TimestampAtUtc.Legacy && p.DeclaringType == typeof(DateTime) => Kind.LocalPart,

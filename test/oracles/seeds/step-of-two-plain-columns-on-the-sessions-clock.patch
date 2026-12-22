@@ -4,10 +4,10 @@ Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/Ne
 History: #1055, found while the generated grid's findings were fixed
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
-index 1d3e3edf..a6c64ffd 100644
+index cef268dc..04953d73 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
-@@ -128,7 +128,7 @@ internal static class StepInUtc
+@@ -134,7 +134,7 @@ internal static class StepInUtc
              if (_library.TryGetValue(value, out var known)) return known;
  
              _library[value] = false; // a source that reads itself has no other answer
@@ -15,4 +15,4 @@ index 1d3e3edf..a6c64ffd 100644
 +            return _library[value] = IsOwn(value) || From(value).Any(part => IsValue(part) && IsLibrary(part));
          }
  
-         /// <summary>Whether <paramref name="value"/> brings a <c>timestamp</c> and a <c>timestamptz</c> together: in one node, or in the rows of a derived column.</summary>
+         /// <summary>Whether <paramref name="step"/> goes on from a value that brings a <c>timestamp</c> and a <c>timestamptz</c> together.</summary>

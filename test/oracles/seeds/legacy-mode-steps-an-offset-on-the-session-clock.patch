@@ -3,14 +3,14 @@ Oracles: LegacyTimestampParityTests
 Fails: ATimestamptzValue_IsComparedAsPostgreSqlConvertsIt_InTheProcessZone: offset bound a day on == the instant a day later: memory [1,2,3,4,5,6], the query [...]
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
-index 1d3e3edf..98fcf7fd 100644
+index cef268dc..b1444ec9 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
-@@ -41,7 +41,7 @@ internal static class StepInUtc
-     public static Expression Rewrite(Expression statement, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource, bool dateTimes = true, bool converted = false)
+@@ -46,7 +46,7 @@ internal static class StepInUtc
      {
          var finder = new Finder(statement, converted);
--        if (!dateTimes) finder.Steps.RemoveWhere(step => step is SqlExpression { Type: var type } && (Nullable.GetUnderlyingType(type) ?? type) == typeof(DateTime));
+         // bound ?? x.UtcDateTime is a DateTime whose SQL Npgsql types as a DateTimeOffset (#1055).
+-        if (!dateTimes) finder.Steps.RemoveWhere(step => step is SqlExpression { Type: var type } value && ((Nullable.GetUnderlyingType(type) ?? type) == typeof(DateTime) || finder.IsOfBothKinds(value)));
 +        if (!dateTimes) finder.Steps.Clear();
          return !finder.Found || finder.Steps.Count == 0 ? statement : new Rewriter(finder.Steps, sql, typeMappingSource).Visit(statement)!;
      }

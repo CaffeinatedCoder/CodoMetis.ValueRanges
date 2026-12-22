@@ -4,15 +4,15 @@ Fails: AMemberThatTakesAClockTimeForLocalTime_GetsTheLastReleasesValue_InEverySe
 History: #1055, found by the generated sweep against 10.8.0
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs
-index eaed6380..40cfac8b 100644
+index 6278bada..39674e98 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs
-@@ -102,7 +102,7 @@ internal static class LocalClockValue
+@@ -108,7 +108,7 @@ internal static class LocalClockValue
  
-         protected override Expression VisitMethodCall(MethodCallExpression node)
+         public override Expression? Visit(Expression? node)
          {
--            Found |= node.Method.DeclaringType?.Assembly.GetName().Name?.StartsWith("CodoMetis.ValueRanges", StringComparison.Ordinal) == true;
-+            Found |= TemporalOrigin.IsPlace(node);
-             return base.VisitMethodCall(node);
+-            Found |= node is not null && IsOfTheLibrary(node.Type);
++            Found |= node is MethodCallExpression call && TemporalOrigin.IsPlace(call);
+             return Found ? node : base.Visit(node);
          }
  

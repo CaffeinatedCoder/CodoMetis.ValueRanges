@@ -4,22 +4,22 @@ Fails: r.PT!.Value.ToString() of a plain column is computed in memory where Npgs
 History: review of PR #1102, finding 1
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
-index 284df61e..ec6f76ba 100644
+index 21cbae2a..c1044f30 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
-@@ -98,7 +98,7 @@ internal static class DatePartInMemory
+@@ -100,7 +100,7 @@ internal static class DatePartInMemory
      /// <summary><paramref name="query"/> with the members above marked where they read a bound.</summary>
-     public static Expression Mark(Expression query)
+     public static Expression Mark(Expression query, IModel model)
          // A query that reads no bound is left as it is, and so is one whose last operator is no Select.
--        => new PlaceSearch().Finds(query) && Final(query) is { } final ? new Marker(final).Visit(query)! : query;
-+        => Final(query) is { } final ? new Marker(final).Visit(query)! : query;
+-        => new PlaceSearch().Finds(query) && Final(query, out var valuesFirst) is { } final ? new Marker(final, model, valuesFirst).Visit(query)! : query;
++        => Final(query, out var valuesFirst) is { } final ? new Marker(final, model, valuesFirst).Visit(query)! : query;
  
      // ---- which members --------------------------------------------------------------------------------------------
  
-@@ -315,7 +315,7 @@ internal static class DatePartInMemory
-             if (value is null || rest.Count > 2) return null;
+@@ -348,7 +348,7 @@ internal static class DatePartInMemory
+             // Typed by UtcDateTime, or by a first value that a JSON document keeps in UTC, the part ran in SQL in 10.8.0, in UTC as the value is.
+             if (kind == Kind.LocalPart && (new InstantSearch().Finds(value) || First(value) is { } decides && new DocumentSearch(model).Finds(decides))) return null;
  
-             var sides = Resolve(value, 0);
 -            if (!sides.Any(side => new PlaceSearch().Finds(side) && (kind != Kind.ZoneOrPeriod || IsStep(side)))) return null;
 +            if (!sides.Any(side => kind != Kind.ZoneOrPeriod || IsStep(side))) return null;
  

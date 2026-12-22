@@ -4,10 +4,10 @@ Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [UTC] range
 History: #1055, the generated grid of the port against 10.8.0
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index af5442ba..05458a64 100644
+index 37aa8ced..a65acee1 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-@@ -435,7 +435,7 @@ internal static class TimestampAtUtc
+@@ -424,7 +424,7 @@ internal static class TimestampAtUtc
                                                                          => function.Update(function.Instance, [part, As(asked, KindMapping(false))]),
                  // The constructor of a range: tsrange(timestamptz, …) does not exist, and a part of a value of both kinds,
                  // (r.Open.LowerBound() ?? r.CreatedAt).Date, holds a timestamptz that its translation did not know of (#1055).

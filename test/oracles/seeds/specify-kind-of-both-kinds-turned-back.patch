@@ -1,13 +1,13 @@
 Seed: SpecifyKind over a value of both kinds is written for the clock time, and is given the timestamptz the value holds, so it turns it into a clock time and comes back with Kind Unspecified
 Oracles: TimestamptzOperandParityTests
-Fails: AValueOfBothKinds_IsReturnedAsATimestamptz_InEverySession: [UTC] SpecifyKind of bound ?? value: returned Kind Unspecified, where PostgreSQL returns a timestamptz
+Fails: AValueOfBothKinds_IsReturnedAsATimestamptz_InEverySession: [UTC] SpecifyKind of the least of two plain columns, beside a bound: returned Kind Unspecified, where PostgreSQL returns a timestamptz
 History: #1055, found by the review of PR #1138
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index 91ba2a77..91b47849 100644
+index 37aa8ced..54beffc2 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-@@ -343,7 +343,7 @@ internal static class TimestampAtUtc
+@@ -342,7 +342,7 @@ internal static class TimestampAtUtc
                  // Made by a step before this one, over what its operand holds.
                  AtTimeZoneExpression when Made.TryGetValue((SqlExpression)node, out _) => visited,
                  AtTimeZoneExpression zone when node is AtTimeZoneExpression { Operand: not AtTimeZoneExpression and var given }

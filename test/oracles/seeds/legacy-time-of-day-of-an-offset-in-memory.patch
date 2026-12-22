@@ -1,0 +1,18 @@
+Seed: under Npgsql's legacy timestamp behaviour the time of day of a DateTimeOffset bound in a JSON document is read in memory, on the clock of the local offset it is given there, where 10.8.0 read it in SQL
+Oracles: LegacyTimestampParityTests
+Fails: APartOfAColumnOrABound_IsSelectedAsIn10_8_0: time of day of an offset's bound in a document: memory [...], the query [...]
+History: #1070, found by the legacy sweep of #1055 against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+index 21cbae2a..7bbea3fb 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+@@ -357,7 +357,7 @@ internal static class DatePartInMemory
+ 
+             // Under the legacy timestamp behaviour a DateTimeOffset SQL returns has the local offset, where one of a JSON document
+             // keeps its own: its time of day is asked of SQL, as in 10.8.0 (#1055).
+-            if (TimestampAtUtc.Legacy && kind == Kind.BeyondTheStore && value.Type.IsAssignableFrom(typeof(DateTimeOffset)) && sides.Any(side => new DocumentSearch(model).Finds(side))) return null;
++            if (false && TimestampAtUtc.Legacy && kind == Kind.BeyondTheStore && value.Type.IsAssignableFrom(typeof(DateTimeOffset)) && sides.Any(side => new DocumentSearch(model).Finds(side))) return null;
+ 
+             // A step of UtcDateTime ?? bound is the session's clock time, which the conversion in SQL reads on that clock too (#1055).
+             if ((LocalClockValue.IsMarked(value) || TimestampAtUtc.Legacy && member.Name == nameof(DateTime.ToLocalTime)) && new InstantSearch().Finds(value)) return null;
