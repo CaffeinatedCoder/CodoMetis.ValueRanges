@@ -19,6 +19,8 @@ public class GuardedConditionParityTests
     [
         ("a cast", i => i.Prices.Contains((decimal)i.Weight)), ("a cast of a float", i => i.Prices.Contains((decimal)i.Small)), ("a kept one in a set", i => i.Set.Contains(i.Lesser)),
         ("two", i => i.Prices.Contains((decimal)i.Small) && i.Prices.Contains((decimal)i.Small / i.Divisor)), ("a rounded one", i => i.Prices.Contains(Math.Round((decimal)i.Small))),
+        // Written once, in the CASE alone: a function of the consumer's own may answer anew.
+        ("a cast or a function of the consumer's own", i => i.Prices.Contains((decimal)i.Small) || ItemContext.Root(i.Small) > 1e300),
         // 11.0.0 compared both as one number, so only the exact comparison excludes the row.
         ("a kept one, unequal", i => i.Prices.Contains(i.Divisor) && i.Lesser != i.Same)
     ];
@@ -212,11 +214,14 @@ public class GuardedConditionParityTests
 
         public static decimal Own(decimal value) => 1m / value;
 
+        public static double Root(double value) => Math.Cbrt(value);
+
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) => CompositionDatabase.Configure(optionsBuilder, connectionString);
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             modelBuilder.HasDbFunction(() => Own(default)).HasName("own");
+            modelBuilder.HasDbFunction(() => Root(default)).HasName("cbrt");
             modelBuilder.Entity<Item>().Property(i => i.Id).ValueGeneratedNever();
             modelBuilder.Entity<Item>().Property(i => i.Lesser).HasConversion<float>();
             modelBuilder.Entity<Part>().Property(p => p.Id).ValueGeneratedNever();

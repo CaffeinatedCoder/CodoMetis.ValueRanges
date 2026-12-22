@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
 using Microsoft.EntityFrameworkCore.Query;
@@ -23,8 +22,13 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// order. The guard also stays where it was, so its index is used.
 /// </para>
 /// <para>
-/// <b>Which condition guards which.</b> A converted one that can't raise guards every condition that can. Of two that both can, the
-/// one PostgreSQL ran first before the conversion guards the other: the cheaper, and of two alike the one written first.
+/// <b>Which condition guards which.</b> A converted one that can't raise guards every condition that can. One that can raise guards
+/// what is written after it, as in memory. It also guards one written before it that is not converted, where PostgreSQL ran it first
+/// for its lower cost: such a query answered, and still does.
+/// </para>
+/// <para>
+/// <b>A guard that may answer anew is written once.</b> One that holds <c>random()</c> or a function of the consumer's own stands
+/// only in the CASE, and what it guards follows it there: <c>CASE WHEN &lt;guard&gt; THEN &lt;one&gt; AND &lt;other&gt; ELSE FALSE END</c>.
 /// </para>
 /// <para>
 /// <b>Only a filter needs it:</b> the conditions joined by AND at the top of a WHERE, a HAVING or a join. False and NULL are the same
@@ -56,12 +60,15 @@ internal sealed class GuardedConditions(IRelationalTypeMappingSource mappings)
 
         public HashSet<string> Tables { get; } = Sources.Of(Before);
 
+        /// <summary>Whether it can stand in a CASE and in front of it: it gives the same answer both times.</summary>
+        public bool IsRepeatable { get; } = DecimalConversion.IsRepeatable(Before);
+
         /// <summary>
-        /// Whether it stands in front of <paramref name="other"/>: always where it can't raise, and else where PostgreSQL ran it first. One
-        /// with a query in it was dearer than any other, so it never did.
+        /// Whether it stands in front of <paramref name="other"/>. One with a query in it was dearer than any other, so it ran
+        /// last and isn't written twice. The cost of a function of the consumer's own is taken for the default, the highest.
         /// </summary>
         public bool Guards(Condition other)
-            => this != other && IsConverted && (!CanRaise && Cost < Costs.Query || Cost < other.Cost || Cost == other.Cost && Position < other.Position);
+            => this != other && IsConverted && (Cost < Costs.Query || other.Cost >= Costs.Query) && (!CanRaise || Position < other.Position || !other.IsConverted && Cost < other.Cost);
     }
 
     /// <summary><paramref name="after"/>, the converted <paramref name="before"/>, with each guard in front of what it guards.</summary>
@@ -91,14 +98,15 @@ internal sealed class GuardedConditions(IRelationalTypeMappingSource mappings)
             return after;
         }
 
+        var following  = filters.Append(groups).SelectMany(Following).ToDictionary(pair => pair.Key, pair => pair.Value);
         var tables     = after.Tables.Select((table, index) =>
         {
             if (raises) table = Fenced(table);
-            return joined[index] is { } own && table is PredicateJoinExpressionBase join ? join.Update(join.Table, Joined(own, filters.First(filter => filter.Contains(own[0])))!) : table;
+            return joined[index] is { } own && table is PredicateJoinExpressionBase join ? join.Update(join.Table, Joined(own, filters.First(filter => filter.Contains(own[0])), following) ?? new SqlConstantExpression(true, typeof(bool), _bool)) : table;
         }).ToList();
 
         var result = after.Update(
-            tables, Joined(where, filters[0]), [.. after.GroupBy], Joined(having, groups), [.. after.Projection], [.. after.Orderings], after.Offset, after.Limit);
+            tables, Joined(where, filters[0], following), [.. after.GroupBy], Joined(having, groups, following), [.. after.Projection], [.. after.Orderings], after.Offset, after.Limit);
         if (conditions.Any(condition => condition.IsConverted) || tables.Any(IsFiltered)) _filtered.Add(result);
         return result;
     }
@@ -121,26 +129,44 @@ internal sealed class GuardedConditions(IRelationalTypeMappingSource mappings)
         }
     }
 
-    [return: NotNullIfNotNull(nameof(own))]
-    private SqlExpression? Joined(List<Condition>? own, List<Condition> filter)
-        => own?.Select(condition => Guarded(condition, filter)).Aggregate((left, right) => new SqlBinaryExpression(ExpressionType.AndAlso, left, right, typeof(bool), _bool));
+    /// <summary>
+    /// The conditions that follow a guard written once, by that guard: all it guards, in the order
+    /// they are written. A condition over more tables runs after it anyway, once they are joined.
+    /// </summary>
+    private static IEnumerable<KeyValuePair<Condition, List<Condition>>> Following(List<Condition> filter)
+    {
+        foreach (var same in filter.GroupBy(condition => condition.IsGrouped ? "" : string.Join(' ', condition.Tables.Order(StringComparer.Ordinal))))
+        {
+            var ordered = same.Where(condition => condition.CanRaise && !condition.IsJoin).OrderBy(condition => condition.Position).ToList();
+            var first   = ordered.FirstOrDefault(condition => condition is { IsConverted: true, IsRepeatable: false });
+            var behind  = ordered.Where(condition => first?.Guards(condition) == true).ToList();
+            if (behind.Count > 0) yield return new(first!, behind);
+        }
+    }
+
+    private SqlExpression? Joined(List<Condition>? own, List<Condition> filter, Dictionary<Condition, List<Condition>> following)
+        => own?.Where(condition => !following.Values.Any(behind => behind.Contains(condition)))
+               .Select(condition => following.TryGetValue(condition, out var behind) ? Behind(Guarded(condition, filter), All(behind.Select(one => Guarded(one, filter)))) : Guarded(condition, filter))
+               .ToList() is { Count: > 0 } left ? All(left) : null;
+
+    private SqlExpression All(IEnumerable<SqlExpression> conditions)
+        => conditions.Aggregate((left, right) => new SqlBinaryExpression(ExpressionType.AndAlso, left, right, typeof(bool), _bool));
 
     private SqlExpression Guarded(Condition condition, List<Condition> filter)
     {
         // A guard over more tables ran later than the condition, once they were joined. The groups are there before any HAVING.
-        var guards = filter.Where(guard => guard.Guards(condition) && (condition.IsGrouped || guard.Tables.IsSubsetOf(condition.Tables)) && DecimalConversion.IsRepeatable(guard.Before))
-                           .OrderBy(guard => guard.CanRaise).ThenBy(guard => guard.Cost).ToList();
+        var guards = filter.Where(guard => guard.Guards(condition) && (condition.IsGrouped || guard.Tables.IsSubsetOf(condition.Tables)) && guard.IsRepeatable)
+                           .OrderBy(guard => guard.CanRaise).ThenBy(guard => guard.Position).ToList();
         var result = guards.Count == 0 ? condition.After
                    : !condition.CanRaise ? condition.After
                    : condition.IsJoin    ? Within(condition.After, guards)
-                                         : Behind(guards, condition.After);
+                                         : Behind(All(guards.Select(guard => guard.After)), condition.After);
         _known[result] = condition;
         return result;
     }
 
-    private CaseExpression Behind(List<Condition> guards, SqlExpression condition)
-        => new([new CaseWhenClause(guards.Select(guard => guard.After).Aggregate((left, right) => new SqlBinaryExpression(ExpressionType.AndAlso, left, right, typeof(bool), _bool)), condition)],
-               new SqlConstantExpression(false, typeof(bool), _bool));
+    private CaseExpression Behind(SqlExpression guard, SqlExpression condition)
+        => new([new CaseWhenClause(guard, condition)], new SqlConstantExpression(false, typeof(bool), _bool));
 
     /// <summary>
     /// <c>EXISTS</c> and <c>IN</c> become a join, and a condition inside that reads nothing but the outer row is then run beside the
@@ -175,7 +201,7 @@ internal sealed class GuardedConditions(IRelationalTypeMappingSource mappings)
                 var outer = guards.Where(guard => guard.Tables.IsSubsetOf(known.Tables)).ToList();
                 if (outer.Count == 0) return value;
                 found = true;
-                return Behind(outer, value);
+                return Behind(All(outer.Select(guard => guard.After)), value);
             }
         }
     }
@@ -223,6 +249,11 @@ internal sealed class GuardedConditions(IRelationalTypeMappingSource mappings)
         return DecimalSql.Select(arm.Alias, [fenced], [.. arm.Projection.Select(one => new ProjectionExpression(new ColumnExpression(one.Alias, "vg", one.Type, one.Expression.TypeMapping, nullable: true), one.Alias))]);
     }
 
+    private static bool IsAggregate(Expression node) => node is SqlFunctionExpression { IsBuiltIn: true, Name: var name } && Aggregates.Contains(name);
+
+    private static readonly HashSet<string> Aggregates = new(StringComparer.OrdinalIgnoreCase)
+        { "sum", "avg", "min", "max", "count", "bool_and", "bool_or", "string_agg", "array_agg", "range_agg", "range_intersect_agg" };
+
     /// <summary>The tables a condition reads, without those of a query inside it.</summary>
     private sealed class Sources : ExpressionVisitor
     {
@@ -267,8 +298,7 @@ internal sealed class GuardedConditions(IRelationalTypeMappingSource mappings)
                 case ColumnExpression or SqlConstantExpression or SqlParameterExpression or SqlFragmentExpression { Sql: "*" } or TableExpression:
                     return node;
 
-                // Computed before any HAVING.
-                case SqlFunctionExpression { IsBuiltIn: true, Name: var name } when Aggregates.Contains(name) || name.StartsWith("valueranges_", StringComparison.Ordinal):
+                case SqlFunctionExpression { IsBuiltIn: true, Name: var name } when IsAggregate(node) || name.StartsWith("valueranges_", StringComparison.Ordinal):
                     return node;
 
                 case SqlFunctionExpression { IsBuiltIn: true, Name: var name } when Functions.Contains(name):
@@ -302,9 +332,6 @@ internal sealed class GuardedConditions(IRelationalTypeMappingSource mappings)
              : type == typeof(float)                                                 ? 5
              : type == typeof(double)                                                ? 6 : 0;
 
-        private static readonly HashSet<string> Aggregates = new(StringComparer.OrdinalIgnoreCase)
-            { "sum", "avg", "min", "max", "count", "bool_and", "bool_or", "string_agg", "array_agg", "range_agg", "range_intersect_agg" };
-
         private static readonly HashSet<string> Functions = new(StringComparer.OrdinalIgnoreCase)
         {
             "coalesce", "greatest", "least", "nullif", "trunc", "floor", "ceiling", "ceil", "round", "sign", "length", "cardinality",
@@ -313,7 +340,7 @@ internal sealed class GuardedConditions(IRelationalTypeMappingSource mappings)
     }
 
     /// <summary>
-    /// The cost PostgreSQL gives a condition: one for each operator, function and cast that reads a column, a hundred for a function
+    /// The cost PostgreSQL gives a condition: one for each operator, function and cast that reads a column, a hundred for one
     /// of the consumer's own, and more than all of these for a query. AND, OR, CASE and COALESCE cost nothing.
     /// </summary>
     private sealed class Costs : ExpressionVisitor
@@ -339,8 +366,8 @@ internal sealed class GuardedConditions(IRelationalTypeMappingSource mappings)
                     return node;
                 }
 
-                // A value without a column is computed once, before the query runs.
-                if (Sources.Of(value).Count == 0) return node;
+                // A value without a column is computed once, before the query runs, and an aggregate before any HAVING.
+                if (Sources.Of(value).Count == 0 || IsAggregate(node)) return node;
                 _cost += value switch
                 {
                     SqlBinaryExpression { OperatorType: ExpressionType.AndAlso or ExpressionType.OrElse }                                    => 0,

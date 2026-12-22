@@ -4,15 +4,15 @@ Fails: AConvertedGuard_RunsBeforeWhatItGuards_InEveryPosition (a DISTINCT, a UNI
 History: never shipped (#1078)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/GuardedConditions.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/GuardedConditions.cs
-index e90f7fb..a8f821a 100644
+index 52a4a1d..16a9eb9 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/GuardedConditions.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/GuardedConditions.cs
-@@ -93,7 +93,7 @@ internal sealed class GuardedConditions(IRelationalTypeMappingSource mappings)
- 
+@@ -101,7 +101,7 @@ internal sealed class GuardedConditions(IRelationalTypeMappingSource mappings)
+         var following  = filters.Append(groups).SelectMany(Following).ToDictionary(pair => pair.Key, pair => pair.Value);
          var tables     = after.Tables.Select((table, index) =>
          {
 -            if (raises) table = Fenced(table);
 +            if (raises && index < 0) table = Fenced(table);
-             return joined[index] is { } own && table is PredicateJoinExpressionBase join ? join.Update(join.Table, Joined(own, filters.First(filter => filter.Contains(own[0])))!) : table;
+             return joined[index] is { } own && table is PredicateJoinExpressionBase join ? join.Update(join.Table, Joined(own, filters.First(filter => filter.Contains(own[0])), following) ?? new SqlConstantExpression(true, typeof(bool), _bool)) : table;
          }).ToList();
  

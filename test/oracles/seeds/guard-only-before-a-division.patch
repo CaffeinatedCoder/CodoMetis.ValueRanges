@@ -4,10 +4,10 @@ Fails: AConvertedGuard_RunsBeforeWhatItGuards_InEveryPosition
 History: never shipped (#1078)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/GuardedConditions.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/GuardedConditions.cs
-index e90f7fb..cbe6829 100644
+index 52a4a1d..98c0710 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/GuardedConditions.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/GuardedConditions.cs
-@@ -283,7 +283,7 @@ internal sealed class GuardedConditions(IRelationalTypeMappingSource mappings)
+@@ -313,7 +313,7 @@ internal sealed class GuardedConditions(IRelationalTypeMappingSource mappings)
                      return base.VisitExtension(node);
  
                  default:

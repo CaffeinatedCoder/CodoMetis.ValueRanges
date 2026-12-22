@@ -109,13 +109,18 @@ public sealed class DecimalConversionSqlTests
         StringAssert.EndsWith(guarded.Split("ELSE FALSE")[0].TrimEnd(), "THEN r.\"Stored\" / r.\"Id\"::numeric > 1.0");
         Assert.HasCount(3, guarded.Split("r.\"Prices\" @> CASE"), "the guard, in the CASE and beside it");
 
+        // Written once, in the CASE alone, with all it guards behind it.
+        var anew = context.Rows.Where(r => r.Stored / r.Id > 1m && (r.Prices.Contains((decimal)r.Small) || EF.Functions.Random() > 0.5) && r.Id % r.Stored > 2m).ToQueryString();
+        StringAssert.Contains(anew, behind);
+        Assert.HasCount(2, anew.Split("random()"), "random() is called once a row");
+        StringAssert.Contains(anew.Split("random()")[1], "THEN r.\"Stored\" / r.\"Id\"::numeric > 1.0 AND r.\"Id\"::numeric % r.\"Stored\" > 2.0");
+
         foreach (var (what, query) in new (string, IQueryable)[]
                  {
                      ("a comparison", context.Rows.Where(r => r.Prices.Contains((decimal)r.Small) && r.Stored > 1m && r.Id == 3)),
                      ("no conversion", context.Rows.Where(r => r.Prices.Contains(r.Stored) && r.Stored / r.Id > 1m)),
                      ("no range or set", context.Rows.Where(r => (decimal)r.Small == r.Stored && r.Stored / r.Id > 1m)),
-                     ("the written order of an OR", context.Rows.Where(r => r.Prices.Contains((decimal)r.Small) && r.Stored / r.Id > 1m || r.Id == 3)),
-                     ("a guard that may answer anew", context.Rows.Where(r => (r.Prices.Contains((decimal)r.Small) || EF.Functions.Random() > 0.5) && r.Stored / r.Id > 1m))
+                     ("the written order of an OR", context.Rows.Where(r => r.Prices.Contains((decimal)r.Small) && r.Stored / r.Id > 1m || r.Id == 3))
                  })
             Assert.DoesNotContain(behind, query.ToQueryString(), what);
     }
