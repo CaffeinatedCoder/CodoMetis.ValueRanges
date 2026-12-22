@@ -1,0 +1,17 @@
+Seed: a decimal kept as a double is compared, which PostgreSQL casts to 15 digits
+Oracles: ConvertedElementParityTests
+Fails: AConvertedElement_AnswersAsMemoryDoes_OrIsRefused: decimal as a double: answered 1, where it must be refused
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+index 1dbff45a..6cda0d66 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+@@ -508,7 +508,7 @@ internal static class ConvertedElement
+     }
+ 
+     /// <summary>A number both sides hold exactly. A <c>double</c> is not: PostgreSQL casts one to 15 digits.</summary>
+-    private static bool IsExact(object value) => Type.GetTypeCode(value.GetType()) is >= TypeCode.SByte and <= TypeCode.UInt64 or TypeCode.Decimal;
++    private static bool IsExact(object value) => Type.GetTypeCode(value.GetType()) is >= TypeCode.SByte and <= TypeCode.Decimal;
+ 
+     /// <summary>A time as Npgsql binds it, cut to the microsecond; text and any other value as they are.</summary>
+     private static object? Bound(object? value)

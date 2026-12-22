@@ -1,0 +1,17 @@
+Seed: an id of five digits takes none of the samples, so one kept as text is refused
+Oracles: ConvertedElementParityTests
+Fails: AConvertedElement_AnswersAsMemoryDoes_OrIsRefused: id of five digits as text, set: InvalidOperationException
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+index 1dbff45a..0ea5ba59 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+@@ -69,7 +69,7 @@ internal static class ConvertedElement
+     private static readonly Dictionary<Type, object[]> StoredSamples = new()
+     {
+         [typeof(short)]          = [(short)1, (short)2, (short)10, (short)250, (short)12_345, (short)-3, short.MaxValue],
+-        [typeof(int)]            = [1, 2, 10, 250, 12_345, 100_000, 1_234_567, 12_345_678, -3, int.MaxValue],
++        [typeof(int)]            = [1, 2, 10, 250, 100_000, 1_234_567, 12_345_678, -3, int.MaxValue],
+         [typeof(long)]           = [1L, 2L, 10L, 250L, 12_345L, 100_000L, 1_234_567L, 12_345_678L, -3L, long.MaxValue],
+         [typeof(decimal)]        = [1m, 2.5m, 10m, 250m, 100_000m, -3m, 0.1m, 1_234_567m, 1.255m, 0.125m, 12_345_678_901_234.56m],
+         [typeof(string)]         = ["a", "Ab", "abcd", "QUJD", "1", "EUR", "en-US", "user@example.com", " ab", "ab "],

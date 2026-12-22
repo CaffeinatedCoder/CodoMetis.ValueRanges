@@ -1399,19 +1399,48 @@ Good to know:
   `false` to `Any` and `All`, and `null` to `Count`, as it does for `Contains`.
 - **A value you compare with a range or set can come from a column with a value converter, if the
   converter keeps the value.** `HasConversion<string>()`, `HasConversion<decimal>()` and EF Core's other
-  conversions between numbers, text and `Guid` work, and so does a converter that stores the same type
-  and reads back what is stored, such as `v => v.ToUniversalTime()` or an ID type's `v => v.Value`. The
-  database only sees what the column stores. So when money is kept in cents,
-  `r.Price.Contains(r.Amount)` would compare 125 with `[1,2)`, and the query throws
-  (`InvalidOperationException`) before any SQL is sent. The message names the column. That holds for
-  ranges, range sets and value sets, in a filter, a `Select`, `ExecuteUpdate` and `ExecuteDelete`, and for
-  a year or a step you read from a column, also where the column is part of an expression such as
-  `r.Base + r.Amount`. The plugin recognizes your own converter by reading a few sample values through
-  it. One that changes only rare values isn't noticed, and one that rejects every sample is refused,
-  unless it makes a type of your own. Two more values aren't checked: an ID type you cast to a number, as in
-  `(int)r.OrderId`, and what you pass to a database function you mapped with `HasDbFunction`, which gets
-  the stored value. EF Core handles two cases itself, and uses the stored value there:
-  a comparison such as `r.Price.LowerBound() == r.Amount`, and a column that a `Concat` or `Union` of two
+  conversions between numbers, text and `Guid` keep it. So does a converter of your own when PostgreSQL
+  reads the stored value as the converter does, such as `v => v.ToUniversalTime()` or an ID type's
+  `v => v.Value`. A `DateOnly` may be stored as a `DateTime` at midnight in a `date` or
+  `timestamp without time zone` column, and a `DateTimeOffset` as a UTC `DateTime` in a
+  `timestamp with time zone` column. The database only sees what the column stores.
+  So when money is kept in cents, `r.Price.Contains(r.Amount)` would compare 125 with `[1,2)`, and the
+  query throws (`InvalidOperationException`) before any SQL is sent. The message names the column. That
+  holds for ranges, range sets and value sets, in a filter, a `Select`, `ExecuteUpdate` and
+  `ExecuteDelete`, and for a year or a step you read from a column, also where the column is part of an expression
+  such as `r.Base + r.Amount`.
+- **Keep the extremes and the microseconds as a range or set does.** A range or set stores
+  `DateOnly.MaxValue` and the other extremes as `infinity`, and Npgsql writes `DateTime.MinValue` and
+  `DateTime.MaxValue` so too. So store `DateOnly.MaxValue` as `DateTime.MaxValue`, not as
+  `9999-12-31 00:00`, and write a date or time kept as text as `infinity` or `-infinity` at the extremes.
+  Text keeps at most six fraction digits, because PostgreSQL reads it to the microsecond. A converter of
+  your own that does otherwise throws, since an open end such as `DateOnly.MaxValue` would answer
+  differently in the database.
+- **The plugin recognizes your own converter by writing and reading a few sample values through it.** One
+  that changes only rare values isn't noticed, and neither is one that stores another value for `null`
+  alone. One that rejects every sample is refused, unless it makes a type of your own and stores the type
+  the set stores. Two more values aren't checked: a type of your own that you cast to a number, as in
+  `(int)r.OrderId` or `(decimal)r.Total`, and what you pass to a database function you mapped with
+  `HasDbFunction`. Both use the stored value, so a `Total` kept in cents is compared in cents.
+- **When your own converter stores another type, ask about the column itself.** Take a `Guid` kept as text or a
+  `DateTimeOffset` kept as a UTC `DateTime`. `r.Ids.Contains(r.Id)` works, and so does the column behind `??` or
+  a condition. A query that computes with the column throws (`InvalidOperationException`), as in
+  `r.Hours.Contains(r.CreatedAt.Hour)`, `r.Amount + 1m` or `r.Id.ToString()`. The database would compute
+  with what the column stores, where `9` is above `10` as text and an hour is the UTC hour. For the same reason `Max`,
+  `Min` and `OrderBy(…).First()` throw over a value your converter stores as text. Read the rows and compute in memory.
+- **EF Core's own converters don't throw there, and the database computes with the stored value.** With
+  `HasConversion<string>()` over an `int`, `Max` takes `9` over `10`.
+- **Some types throw as soon as your own converter stores another type:** a `double` or a `float` on either
+  side, a `string` kept as a number or a `Guid`, and NodaTime's types. PostgreSQL and .NET cut the digits
+  of a `double` differently, and `default(LocalDate)` is `DateOnly.MinValue`, which Npgsql stores as `-infinity`.
+- **Read a UTC `DateTime` back with its offset.** Write `v => new DateTimeOffset(v.Ticks, TimeSpan.Zero)`.
+  `new DateTimeOffset(v)` reads `DateTimeOffset.MaxValue` back as another moment outside a UTC process, so
+  memory misses a value that the database finds.
+- **Don't store a `decimal` as a `double` if you compare it.** From .NET 11 on, `(decimal)0.1` is
+  `0.1000000000000000055511151231`, where PostgreSQL reads `0.1`. A converter of your own throws, and
+  `HasConversion<double>()` compares the two.
+- **EF Core handles two cases of a converted column itself, and uses the stored value there.** They are a
+  comparison such as `r.Price.LowerBound() == r.Amount`, and a column that a `Concat` or `Union` of two
   queries builds from columns with different converters.
 - **`Length` on `Int32Range` and `Int64Range` counts in the database as it does in memory.** `[1,10]`
   measures 10, the empty range 0, and a range unbounded on either side `null`. An `Int64Range` whose

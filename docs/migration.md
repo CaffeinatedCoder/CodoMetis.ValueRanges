@@ -2138,25 +2138,48 @@ The database sees what the column stores. With money kept in cents,
 | `Where(r => r.Prices.Contains(r.Amount))` | matches | no match | throws `InvalidOperationException` |
 | `Where(r => r.Levels.Contains(r.Level))`, an `int` stored times 10 | matches | no match | throws `InvalidOperationException` |
 
-The message names the column; from `ExecuteUpdate` it is the inner exception's. Load the rows and ask the question in memory, or store the column
-without the converter.
+The message names the column; from `ExecuteUpdate` it is the inner exception's. Load the rows and ask the
+question in memory, or store the column without the converter. If `ExecuteUpdate` wrote ranges or sets from
+such a column, compute them again.
 
 These converters still work:
 
 - **EF Core's own** between numbers, text and `Guid`, such as `HasConversion<string>()`.
-- **Yours, when it stores the type the range or set stores and reads back what is stored.** Examples are
-  `v => v.ToUniversalTime()` on a `DateTimeOffset` and `v => v.Value` on an ID type. The plugin reads a few
-  sample values through the converter to find out.
+- **Yours, when PostgreSQL reads the stored value as your converter does.** Examples are
+  `v => v.ToUniversalTime()` on a `DateTimeOffset`, `v => v.Value` on an ID type, and a date as `yyyy-MM-dd`
+  text. A `DateTimeOffset` stored as a UTC `DateTime` works in a `timestamp with time zone` column, and a
+  `DateOnly` stored as a `DateTime` at midnight in a `date` or `timestamp without time zone` column. The
+  plugin writes and reads a few sample values through the converter to find out. Each must keep the
+  extremes as a range or set does: `DateOnly.MaxValue` as `DateTime.MaxValue`, and `infinity` in text
+  ([What runs where](efcore.md#what-runs-where)).
 
-A converter of yours that stores another type is refused even where it keeps the value, such as a
-`Guid` stored as text, a `DateTimeOffset` stored as a `DateTime`, a `LocalDate` stored as a `DateOnly`,
-or a date stored as text. **If you come from 10.8.0, check these:** 10.8.0 answers those queries, and
-11.0.0 throws. For a `Guid`, a number, a `DateOnly` or a `DateTime` as text, use
-`HasConversion<string>()`. For a `DateTimeOffset` stored as a UTC `DateTime`, keep the type:
-`HasConversion(v => v.ToUniversalTime(), v => v)`. For NodaTime types, remove the converter:
-`UseNodaTime()` maps them. For your own conversion between `int`, `long` and `decimal`, load the rows
-and ask the question in memory. Accepting such converters again is
-[#1073](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/1073).
+11.0.0 refused every converter of yours that stores another type, even where it keeps the value, such as a
+`Guid` stored as text, which 10.8.0 answers. 11.1.0 accepts the converters above again
+([#1073](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/1073)). **If you come from 10.8.0,
+check these,** which 10.8.0 answers and this line still refuses:
+
+- **A date as other text, such as `MM/dd/yyyy`, or a `DateTimeOffset` as text without its offset.**
+  PostgreSQL reads it by the session's `DateStyle` or `TimeZone`, so it was right in some sessions only.
+  Write the date as `yyyy-MM-dd`, or use `HasConversion<string>()`.
+- **A `DateOnly` stored as a `DateTime` in a `timestamp with time zone` column, or at another time than
+  midnight.** PostgreSQL reads the first by the session's `TimeZone`, and `Days.Remove(r.Day)` removed
+  nothing for the second. Map the column as `date`.
+- **The length of a text the converter changes, `r.Levels.Contains(r.Code.Length)`.** It was right only
+  where the stored text is as long as the text you read.
+- **A date or a moment stored as a finite value at its extreme, or a time as text with seven fraction
+  digits.** A range or set holds `DateOnly.MaxValue` as `infinity`, where `v.ToDateTime(TimeOnly.MinValue)`
+  stores `9999-12-31`, and PostgreSQL rounds a seventh digit away. Store the extremes as `DateTime.MaxValue`
+  or as `infinity` text, and at most six digits.
+- **Anything the database computes with a column whose converter stores another type:** an hour or a day, a
+  sum, a rounding, `ToString()`, and `Max`, `Min` or `OrderBy(…).First()` over text. The answer
+  depended on the values and on the session's time zone. Ask about the column itself, or read the rows and
+  compute in memory.
+- **A `decimal` stored as a `double` or a `float` by your own converter.** .NET 11 reads the stored value
+  with every digit, `0.1000000000000000055511151231`, where PostgreSQL reads `0.1`. Store it as `decimal`.
+  Any other `double` or `float` that your converter stores as another type, or the other way round, throws too.
+- **A NodaTime type stored as another type, and a `string` stored as a number or a `Guid`.** Npgsql stores
+  `default(LocalDate)` kept as a `DateOnly` as `-infinity`, which a set doesn't hold. Map NodaTime's types with
+  `UseNodaTime()`, without a converter.
 
 ### Check `DateTime` columns with a time zone compared with clock times
 

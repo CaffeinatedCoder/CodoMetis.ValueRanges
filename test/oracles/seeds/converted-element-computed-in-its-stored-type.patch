@@ -1,0 +1,17 @@
+Seed: what SQL computes with a value kept as another type passes, such as the hour of a DateTimeOffset kept as a DateTime
+Oracles: ConvertedElementParityTests
+Fails: AConvertedElement_AnswersAsMemoryDoes_OrIsRefused: DateTimeOffset as a UTC DateTime, a month on: answered 0, where it must be refused
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+index 1dbff45a..fafb7e10 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+@@ -303,7 +303,7 @@ internal static class ConvertedElement
+             Refuse(operand, converter, whole, computed: false);
+ 
+         // The value is the same, what SQL computes from it is not, whatever computes it; as text 9 is above 10.
+-        if (place.Computed || place.Ordered && (Compared(converter, element) == typeof(string) || Underlying(converter.ProviderClrType) == typeof(string)))
++        if (place.Ordered && (Compared(converter, element) == typeof(string) || Underlying(converter.ProviderClrType) == typeof(string)))
+             Refuse(operand, converter, whole, computed: true);
+         return true;
+     }

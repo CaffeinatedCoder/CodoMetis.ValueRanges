@@ -1,0 +1,17 @@
+Seed: an element kept as another type reaches a range as it is stored, and PostgreSQL has no daterange @> text
+Oracles: ConvertedElementParityTests
+Fails: AConvertedElement_AnswersAsMemoryDoes_OrIsRefused: DateOnly as ISO text of the consumer's own, range: PostgresException 42883
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+index 1dbff45a..3a180338 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+@@ -126,7 +126,7 @@ internal static class ConvertedElement
+         return element is not null && carriers.StoredAsAnother && operand.TypeMapping is { Converter: not null } held && !IsOwn(held)
+             && !held.StoreTypeNameBase.Equals(element.StoreTypeNameBase, StringComparison.OrdinalIgnoreCase)
+             && !(IsTimestamp(held.StoreType) && IsTimestamp(element.StoreType))
+-                   ? sql.Convert(operand, operand.Type, element)
++                   ? operand
+                    : operand;
+     }
+ 

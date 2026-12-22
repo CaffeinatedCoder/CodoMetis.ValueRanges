@@ -1,0 +1,17 @@
+Seed: a year or a step that a converter keeps as text or as a wider number reaches make_date or generate_series as it is
+Oracles: ConvertedElementParityTests
+Fails: AConvertedElement_AnswersAsMemoryDoes_OrIsRefused: calendar year, an int as text of the consumer's own: PostgresException 42883
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+index 1dbff45a..0cabe20a 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+@@ -155,7 +155,7 @@ internal static class ConvertedElement
+             && checkedNumber.TypeMapping is { Converter: { } converter } held
+             && (always || carriers.StoredAsAnother || Underlying(converter.ProviderClrType) == typeof(string))
+             && typeMappingSource.FindMapping(Underlying(number.Type)) is { } plain && held.StoreType != plain.StoreType
+-                   ? sql.Convert(checkedNumber, number.Type, plain)
++                   ? checkedNumber
+                    : checkedNumber;
+     }
+ 

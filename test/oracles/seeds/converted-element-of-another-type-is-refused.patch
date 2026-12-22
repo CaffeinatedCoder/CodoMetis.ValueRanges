@@ -1,0 +1,17 @@
+Seed: a converter that stores another type is refused whatever PostgreSQL reads, as in 11.0.0, where 10.8.0 answers
+Oracles: ConvertedElementParityTests
+Fails: AConvertedElement_AnswersAsMemoryDoes_OrIsRefused: DateTimeOffset as a UTC DateTime, range: InvalidOperationException
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+index 1dbff45a..9e86b938 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConvertedElement.cs
+@@ -418,7 +418,7 @@ internal static class ConvertedElement
+     private static bool KeepsStored(RelationalTypeMapping mapping, ValueConverter converter, RelationalTypeMapping? element, bool instant)
+     {
+         var own = element?.Converter;
+-        if (!StoredSamples.TryGetValue(Compared(converter, element), out var samples)) return false;
++        if (!StoredSamples.TryGetValue(Compared(converter, element), out var samples) || Underlying(converter.ProviderClrType) != Compared(converter, element)) return false;
+ 
+         // Written first: what a column holds went through the converter, so one that lower-cases both ways keeps the value.
+         var read = false;

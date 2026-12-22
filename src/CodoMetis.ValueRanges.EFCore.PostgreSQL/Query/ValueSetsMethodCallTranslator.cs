@@ -359,7 +359,7 @@ internal sealed class ValueSetsMethodCallTranslator(
         // A float element that is computed keeps the mapping it has, so the finite check runs in SQL (#827).
         => FiniteFloatSql.Operand(
             sqlExpressionFactory.ApplyTypeMapping(
-                TimestampAtUtc.Operand(ConvertedElement.Require(Unwrap(expression), ElementMapping(definition)), ElementMapping(definition), sqlExpressionFactory),
+                TimestampAtUtc.Operand(ConvertedElement.Operand(Unwrap(expression), expression, ElementMapping(definition), sqlExpressionFactory), ElementMapping(definition), sqlExpressionFactory),
                 ElementMapping(definition)),
             definition.ElementStoreType, sqlExpressionFactory, typeMappingSource);
 
