@@ -57,6 +57,27 @@ public sealed class StepInUtcTests
         } is var sql && sql.Contains("AT TIME ZONE", StringComparison.Ordinal), sql);
     }
 
+    /// <summary>
+    /// What means the session's clock keeps it (#1055): <c>LocalDateTime</c> and <c>ToLocalTime()</c>, which PostgreSQL is sent as the
+    /// same cast EF Core writes for <c>(DateTime?)x.UtcDateTime</c>, and <c>ToUniversalTime()</c>, for each arm of a value of both kinds.
+    /// </summary>
+    [TestMethod]
+    public void AConversionInTheSessionsTimeZone_StaysOne()
+    {
+        StringAssert.Contains(Sql(q => q.Select(r => (r.Id > 1 ? (DateTime?)r.Dto.LocalDateTime : null) ?? r.Wall.LowerBound()!.Value)), "THEN r.\"Dto\"::timestamp\n");
+        StringAssert.Contains(Sql(q => q.Select(r => (r.Id > 1 ? (DateTime?)r.Dto.UtcDateTime.ToLocalTime() : null) ?? r.Wall.LowerBound()!.Value)), "THEN r.\"Dto\"::timestamp\n");
+        StringAssert.Contains(Sql(q => q.Select(r => (r.Id > 1 ? (DateTime?)r.Dto.UtcDateTime : null) ?? r.Wall.LowerBound()!.Value)), "THEN r.\"Dto\" AT TIME ZONE 'UTC'\n");
+        StringAssert.Contains(Sql(q => q.Where(r => (r.Wall.LowerBound() ?? r.Utc).ToUniversalTime() == r.Utc)), "COALESCE(lower(r.\"Wall\")::timestamptz, r.\"Utc\")");
+    }
+
+    /// <summary>A range that is only selected asks nothing, so an entity's query has the SQL it has without this package.</summary>
+    [TestMethod]
+    public void ASelectedRange_ConvertsNothing()
+    {
+        Assert.DoesNotContain("AT TIME ZONE", Sql(q => q.Where(r => new[] { r.Clock, r.Utc }.Min() <= new DateTime(2026, 1, 1))));
+        StringAssert.Contains(Sql(q => q.Where(r => r.Wall.Contains(r.Clock) && new[] { r.Clock, r.Utc }.Min() <= new DateTime(2026, 1, 1))), "LEAST(r.\"Clock\" AT TIME ZONE 'UTC', r.\"Utc\")");
+    }
+
     private static string Sql<T>(Func<IQueryable<Stepped>, IQueryable<T>> query)
     {
         using var context = new StepContext();
@@ -74,6 +95,11 @@ public sealed class StepInUtcTests
         public DateTimeOffset Dto { get; set; }
 
         public DateTimeOffset Other { get; set; }
+
+        public DateTime Utc { get; set; }
+
+        [System.ComponentModel.DataAnnotations.Schema.Column(TypeName = "timestamp without time zone")]
+        public DateTime Clock { get; set; }
 
         public Int32Set Hours { get; set; } = Int32Set.Empty;
 

@@ -1,0 +1,18 @@
+Seed: a part of a value that holds a timestamptz is asked of it as it is, and PostgreSQL gives the hour or the day of the session's clock, without an error
+Oracles: TimestamptzOperandParityTests
+Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/New_York] hour of bound ?? value: memory [...], the query [...]
+History: #1055, found by the review of PR #1138
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index af5442ba..3c363746 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -431,7 +431,7 @@ internal static class TimestampAtUtc
+                 ("date_trunc", [var unit, var truncated, var zone]) when kinds.Of(truncated) == false
+                                                                         => function.Update(function.Instance, [unit, As(truncated, KindMapping(true)), zone]),
+                 // Npgsql asks a part of a clock time only: of a timestamptz PostgreSQL gives the session's.
+-                ("date_part", [var part, var asked]) when kinds.Of(asked) == true
++                ("date_part", [var part, var asked]) when false && kinds.Of(asked) == true
+                                                                         => function.Update(function.Instance, [part, As(asked, KindMapping(false))]),
+                 // The constructor of a range: tsrange(timestamptz, …) does not exist, and a part of a value of both kinds,
+                 // (r.Open.LowerBound() ?? r.CreatedAt).Date, holds a timestamptz that its translation did not know of (#1055).

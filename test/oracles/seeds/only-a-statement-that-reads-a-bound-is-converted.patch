@@ -1,0 +1,18 @@
+Seed: a statement that asks a range something without reading a bound is not converted, so two plain columns brought together follow the session's clock beside an operand read in UTC
+Oracles: TimestamptzOperandParityTests
+Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/New_York] least of two plain columns == a constant, beside Contains: memory [2], the query [...]
+History: #1055, found by the review of PR #1138
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index af5442ba..c9adbaf0 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -678,7 +678,7 @@ internal static class TimestampAtUtc
+         public override Expression? Visit(Expression? node)
+         {
+             if (_found || node is ProjectionExpression { Expression: ColumnExpression }) return node;
+-            _found = node is not null && (IsOwn(node) || node is SqlExpression { TypeMapping: { } mapping } && OfTimestamps(mapping) && ConvertedElement.IsOwn(mapping));
++            _found = node is not null && (IsOwn(node) );
+             return _found ? node : base.Visit(node);
+         }
+ 
