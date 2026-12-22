@@ -162,6 +162,7 @@ internal static class DatePartInMemory
     private static IReadOnlyList<Expression> Listed(Expression value)
         => value switch
         {
+            MethodCallExpression { Object: { } stepped }      => Listed(stepped),
             MethodCallExpression { Arguments: [var source] }  => Listed(source),
             // What EF Core makes of an array written out in a query, before this sees it.
             InlineQueryRootExpression { Values: var members } => members,
@@ -316,10 +317,11 @@ internal static class DatePartInMemory
 
             // A value computed by an operator, LocalDate - Period, or read through a DateTimeOffset's DateTime (AT TIME ZONE, which
             // Npgsql reads as NodaTime's LocalDateTime) is one Npgsql cannot read back as its type: it stays in SQL.
-            if (kind == Kind.BeyondTheStore && (sides.Any(side => new OperatorSearch().Finds(side)) || IsOfAnInstant(value)
-                // The greatest of an array of them is typed by its first, which EF Core cannot read as a DateTime either (#1139).
-                || Listed(value).Any(IsOfAnInstant)))
+            if (kind == Kind.BeyondTheStore && (sides.Any(side => new OperatorSearch().Finds(side)) || IsOfAnInstant(value)))
                 return null;
+
+            // The greatest of an array, or a step of it, is typed by its first value: where that is one of them, EF Core cannot read it as a DateTime either (#1139).
+            if (Listed(value) is [var first, ..] && IsOfAnInstant(first)) return null;
 
             // The value is read in SQL as a nullable, so a row whose bound is NULL reads (a conditional around the part skips the call).
             var read = value.Type.IsValueType && Nullable.GetUnderlyingType(value.Type) is null ? typeof(Nullable<>).MakeGenericType(value.Type) : value.Type;
@@ -414,6 +416,7 @@ internal static class DatePartInMemory
         {
             while (true)
             {
+                resolved = LocalClockValue.Unmarked(resolved);
                 if (resolved is UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked } convert) resolved = convert.Operand;
                 else if (resolved is MemberExpression { Member.Name: nameof(Nullable<int>.Value), Expression: { } nullable } && Nullable.GetUnderlyingType(nullable.Type) is not null) resolved = nullable;
                 else break;

@@ -58,7 +58,7 @@ internal sealed class ValueRangesQueryTranslationPreprocessorFactory(
         public override Expression Process(Expression query)
         {
             // A part of a bound whose SQL cannot give memory's answer stays in memory, as in 10.7.0 (#1081).
-            var processed = DatePartInMemory.Mark(inner.Process(query));
+            var processed = DatePartInMemory.Mark(LocalClockValue.Mark(inner.Process(query)));
             // The query filters are in it by now.
             TemporalOrigin.Compiling(processed, model: null);
             return processed;

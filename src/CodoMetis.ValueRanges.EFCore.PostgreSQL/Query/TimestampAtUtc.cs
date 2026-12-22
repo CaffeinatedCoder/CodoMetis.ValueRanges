@@ -57,10 +57,13 @@ internal static class TimestampAtUtc
         statement = TemporalOrigin.Resolve(statement, sql, typeMappingSource);
         // A step from a bound is made in UTC before anything below compares it. Under the legacy switch a DateTime is read
         // as the process's clock, so only a DateTimeOffset's step is (#1092).
-        var asks    = !Legacy && Question.In(statement);
-        var stepped = StepInUtc.Rewrite(statement, sql, typeMappingSource, dateTimes: !Legacy, asks);
-        // One clock for the whole statement: where its steps are in UTC, so is every pair it brings together (#1139).
-        return asks || !Legacy && !ReferenceEquals(stepped, statement) ? new Rewriter(Kinds.In(stepped), sql, typeMappingSource).Visit(stepped) : stepped;
+        var bound   = !Legacy && Reads(statement, IsOwn);
+        var stepped = StepInUtc.Rewrite(statement, sql, typeMappingSource, dateTimes: !Legacy, bound);
+        if (Legacy) return LocalClockValue.Remove(stepped);
+        var rewriter = new Rewriter(Kinds.In(stepped), sql, typeMappingSource, bound);
+        // One clock for the whole statement where it reads a bound or its steps are in UTC. Any other statement keeps its own SQL
+        // but for the operands of a range or a set, which has one kind of timestamp (#1139).
+        return LocalClockValue.Remove(bound || !ReferenceEquals(stepped, statement) ? rewriter.Visit(stepped) : new Operands(rewriter).Visit(stepped)!);
     }
 
     /// <summary>Whether Npgsql's legacy timestamp behaviour is on: read once, as Npgsql itself reads it.</summary>
@@ -91,7 +94,7 @@ internal static class TimestampAtUtc
                : value;
 
     /// <summary>
-    /// The mark of a conversion in the session's time zone that a query asked for: <c>LocalDateTime</c>, <c>ToLocalTime()</c> and
+    /// The mark of a conversion in the session's time zone that a query asked for: <c>LocalDateTime</c>, <c>ToLocalTime()</c>, <c>ToUniversalTime()</c> and
     /// <see cref="TimeZoneInfo"/>'s, whose SQL is that of <c>UtcDateTime</c> and <c>SpecifyKind</c>. It is Npgsql's own mapping,
     /// which carries the mark through EF Core's passes and changes neither the SQL nor what is read.
     /// </summary>
@@ -207,6 +210,7 @@ internal static class TimestampAtUtc
                 // A step holds what it steps from: a step of a node of both kinds is declared as its first arm (#1092).
                 SqlBinaryExpression { OperatorType: ExpressionType.Add or ExpressionType.Subtract, Left: var from, Right: var by } when Of(by) is null
                                                                                                  => Of(from) ?? declared,
+                SqlFunctionExpression { Name: LocalClockValue.Placeholder, Arguments: [var marked] } => Of(marked) ?? declared,
                 // With a time zone given it takes a timestamptz only.
                 SqlFunctionExpression { Name: "date_trunc", Arguments: [_, _, _] }               => true,
                 SqlFunctionExpression { Name: "date_trunc", Arguments: [_, var truncated] }      => Of(truncated) ?? declared,
@@ -307,7 +311,7 @@ internal static class TimestampAtUtc
     /// is declared as comes from its first arm, so the arms of a set operation and the rows of <c>VALUES</c> are
     /// brought to that type, or a comparison outside would convert what PostgreSQL already has.
     /// </summary>
-    private sealed class Rewriter(Kinds kinds, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource) : ExpressionVisitor
+    private sealed class Rewriter(Kinds kinds, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource, bool bound) : ExpressionVisitor
     {
         /// <summary>
         /// The nodes of both kinds that were converted. Two plain columns under <c>GREATEST</c> or <c>??</c> are, where the
@@ -315,6 +319,9 @@ internal static class TimestampAtUtc
         /// <c>(r.Ts ?? r.Utc) &lt;= @clock</c> read one side in UTC and the other on the session's clock (#1139).
         /// </summary>
         private readonly HashSet<Expression> _brought = new(ReferenceEqualityComparer.Instance);
+
+        /// <summary>Whether what is visited is given to a member that takes a clock time for local time.</summary>
+        private bool _local;
 
         private T Brought<T>(T node) where T : Expression
         {
@@ -324,15 +331,16 @@ internal static class TimestampAtUtc
 
         protected override Expression VisitExtension(Expression node)
         {
-            // ToUniversalTime, ConvertTimeToUtc and a change of time zone read a clock time in the session's: each arm of both
-            // kinds by itself.
-            if (node is SqlUnaryExpression { OperatorType: ExpressionType.Convert } cast && Kind(cast.TypeMapping) == true && Kinds.Arms(cast.Operand) is not null)
-                node = cast.Update(InSessionZone(cast.Operand, cast.TypeMapping!));
-            // ToLocalTime reads one in UTC, and an instant is one: brought together, the arms are timestamptz.
-            if (node is SqlUnaryExpression { OperatorType: ExpressionType.Convert } local && SessionClock.Is(local.TypeMapping))
-                node = local.Update(InstantsOf(local.Operand));
-            if (node is AtTimeZoneExpression change && SessionClock.Is(change.TypeMapping) && Declared(change.Operand) == true)
-                node = change.Update(InSessionZone(change.Operand, KindMapping(true)), change.TimeZone);
+            // What takes a clock time for local time gets the value 11.0.0 gave it (LocalClockValue): the pair converted beside a bound only,
+            // and the cast of UtcDateTime in the session's time zone (#1139).
+            if (LocalClockValue.In(node) is not null)
+            {
+                if (!bound) return node;
+                var local = _local;
+                _local = true;
+                try { return base.VisitExtension(node); }
+                finally { _local = local; }
+            }
 
             var made    = node is AtTimeZoneExpression && Made.TryGetValue((SqlExpression)node, out var written) ? written : null;
             var visited = Visited(node, base.VisitExtension(node));
@@ -345,14 +353,15 @@ internal static class TimestampAtUtc
             {
                 // Made by a step before this one, over what its operand holds.
                 AtTimeZoneExpression when Made.TryGetValue((SqlExpression)node, out _) => visited,
+                // TimeZoneInfo's converts the moment the two were brought to in UTC.
+                AtTimeZoneExpression converted when SessionClock.Is(converted.TypeMapping) => visited,
                 AtTimeZoneExpression zone when node is AtTimeZoneExpression { Operand: not AtTimeZoneExpression and var given }
                     => zone.Update(Given(given, zone.Operand), zone.TimeZone),
-                SqlUnaryExpression unary when Kinds.IsUtcDateTime(unary) => InUtc(unary),
-                // A date or a time of day is the clock time's: a timestamptz would give the session's.
-                SqlUnaryExpression { OperatorType: ExpressionType.Convert } unary when TakesAClock(unary.TypeMapping) && kinds.Of(unary.Operand) == true
+                SqlUnaryExpression unary when !_local && Kinds.IsUtcDateTime(unary) => InUtc(unary),
+                // A date, a time of day and a text are the clock time's: a timestamptz would give the session's. The text of a
+                // moment alone, a column or a bound of a range of them, is Npgsql's own.
+                SqlUnaryExpression { OperatorType: ExpressionType.Convert } unary when kinds.Of(unary.Operand) == true && (TakesAClock(unary.TypeMapping) || Kind(unary.TypeMapping) is null && HoldsBoth(unary.Operand))
                     => unary.Update(As(unary.Operand, KindMapping(false))),
-                SqlUnaryExpression { OperatorType: ExpressionType.Convert } unary when Kind(unary.TypeMapping) is null && node is SqlUnaryExpression { Operand: not AtTimeZoneExpression and var given }
-                    => unary.Update(Given(given, unary.Operand)),
                 SqlBinaryExpression { OperatorType: ExpressionType.Equal or ExpressionType.NotEqual or ExpressionType.LessThan or ExpressionType.LessThanOrEqual
                                                  or ExpressionType.GreaterThan or ExpressionType.GreaterThanOrEqual or ExpressionType.Subtract } pair => Pair(pair),
                 InExpression { Values: { } values } list       => list.Update(list.Item, null, [.. Like(list.Item, values)], null),
@@ -386,34 +395,6 @@ internal static class TimestampAtUtc
         private static bool TakesAClock(RelationalTypeMapping? mapping)
             => mapping?.StoreType.ToLowerInvariant() is { } store && (store == "date" || store.StartsWith("time", StringComparison.Ordinal) && !store.StartsWith("timestamp", StringComparison.Ordinal));
 
-        /// <summary><paramref name="value"/> with each arm that is <c>UtcDateTime</c> as the instant it is.</summary>
-        private SqlExpression InstantsOf(SqlExpression value)
-            => value is SqlUnaryExpression instant && Kinds.IsUtcDateTime(instant) ? new SqlUnaryExpression(ExpressionType.Convert, instant.Operand, instant.Type, KindMapping(true)) : Armwise(value, InstantsOf);
-
-        /// <summary><paramref name="value"/> with each value it chooses between changed.</summary>
-        private static SqlExpression Armwise(SqlExpression value, Func<SqlExpression, SqlExpression> change)
-            => value switch
-            {
-                _ when Kinds.Arms(value) is null => value,
-                SqlFunctionExpression function   => (SqlExpression)function.Update(function.Instance, [.. function.Arguments!.Select(change)]),
-                CaseExpression condition         => condition.Update(condition.Operand,
-                                                                     [.. condition.WhenClauses.Select(clause => change(clause.Result) is var result && result == clause.Result ? clause : new CaseWhenClause(clause.Test, result))],
-                                                                     condition.ElseResult is { } rest ? change(rest) : null),
-                _                                => value
-            };
-
-        /// <summary>
-        /// <paramref name="value"/> with each <c>timestamp</c> arm cast by itself, as PostgreSQL casts one. <c>UtcDateTime</c> is the
-        /// instant already.
-        /// </summary>
-        private SqlExpression InSessionZone(SqlExpression value, RelationalTypeMapping zoned)
-            => value switch
-            {
-                SqlUnaryExpression instant when Kinds.IsUtcDateTime(instant) => new SqlUnaryExpression(ExpressionType.Convert, instant.Operand, instant.Type, zoned),
-                _ when Kinds.Arms(value) is null        => kinds.Of(value) == false ? sql.Convert(value, value.Type, zoned) : value,
-                _                                       => Armwise(value, arm => InSessionZone(arm, zoned))
-            };
-
         private SqlBinaryExpression Pair(SqlBinaryExpression pair)
         {
             if (pair is { Left: PgRowValueExpression left, Right: PgRowValueExpression right } && left.Values.Count == right.Values.Count)
@@ -434,10 +415,16 @@ internal static class TimestampAtUtc
         private (SqlExpression Left, SqlExpression Right) Both(SqlExpression left, SqlExpression right)
             => (kinds.Of(left), kinds.Of(right)) switch
             {
+                // A plain column's clock time read as local time whose conversion Npgsql dropped, as of (DateTimeOffset)x.At3.DateTime: PostgreSQL
+                // makes it here, as in 11.0.0 (#1139).
+                _ when IsPlainLocalClock(left) || IsPlainLocalClock(right) => (left, right),
                 (false, true) => ReadsAColumn(right) ? (As(left, right), right) : (left, As(right, left)),
                 (true, false) => ReadsAColumn(left) ? (left, As(right, left)) : (As(left, right), right),
                 _             => (left, right)
             };
+
+        /// <summary>Whether <paramref name="value"/> is read as local time (<see cref="LocalClockValue"/>) and reads no value of this library.</summary>
+        private static bool IsPlainLocalClock(SqlExpression value) => LocalClockValue.In(value) is { } clock && !Reads(clock, IsOwn);
 
         private SqlFunctionExpression Function(SqlFunctionExpression function, IReadOnlyList<SqlExpression> arguments, IReadOnlyList<SqlExpression> before)
             => (function.Name, arguments) switch
@@ -661,7 +648,12 @@ internal static class TimestampAtUtc
         /// <summary>Whether a pair is this library's to convert: one side reads a bound, or holds two plain columns it converted.</summary>
         private bool Mixed(SqlExpression left, SqlExpression right) => IsOurs(left) || IsOurs(right);
 
-        private bool IsOurs(SqlExpression value) => Reads(value, node => IsOwn(node) || node is SqlExpression { TypeMapping: { StoreType: var store } own } && store.EndsWith("[]", StringComparison.Ordinal) && ConvertedElement.IsOwn(own) || _brought.Contains(node) || node is ColumnExpression column && kinds.IsZoned(column));
+        private bool IsOurs(SqlExpression value) => Reads(value, node => IsOwn(node) || node is SqlExpression { TypeMapping: { StoreType: var store } own } && store.EndsWith("[]", StringComparison.Ordinal) && ConvertedElement.IsOwn(own) || BroughtTogether(node));
+
+        /// <summary>Whether <paramref name="value"/> reads a clock time and a moment that were brought together.</summary>
+        private bool HoldsBoth(SqlExpression value) => Reads(value, BroughtTogether);
+
+        private bool BroughtTogether(Expression node) => _brought.Contains(node) || node is ColumnExpression column && kinds.IsZoned(column);
 
         private SqlExpression As(SqlExpression value, SqlExpression target) => As(value, MappingOf(target)!);
 
@@ -675,30 +667,39 @@ internal static class TimestampAtUtc
     }
 
     /// <summary>
-    /// Whether a statement asks a range or a set of timestamps something: it reads a bound, or passes the range or set to an
-    /// operator or a function. A column that is only selected, as each of an entity's is, asks nothing.
+    /// Converts what a range or a set of timestamps is asked with, or made of, and nothing beside it: <c>x @> v</c>, <c>x = y</c>,
+    /// <c>tsrange(a, b)</c> with the test around it. A plain clause of the same statement is Npgsql's own (#1139).
     /// </summary>
-    private sealed class Question : ExpressionVisitor
+    private sealed class Operands(Rewriter rewriter) : ExpressionVisitor
     {
-        private bool _found;
-
-        public static bool In(Expression statement)
-        {
-            var question = new Question();
-            question.Visit(statement);
-            return question._found;
-        }
-
         public override Expression? Visit(Expression? node)
+            => node is SqlExpression value and not ColumnExpression && (IsRangeOrSet(value) || HasPart(value)) ? rewriter.Visit(value) : base.Visit(node);
+
+        private static bool HasPart(SqlExpression value)
         {
-            if (_found || node is ProjectionExpression { Expression: ColumnExpression }) return node;
-            _found = node is not null && (IsOwn(node) || node is SqlExpression { TypeMapping: { } mapping } && OfTimestamps(mapping) && ConvertedElement.IsOwn(mapping));
-            return _found ? node : base.Visit(node);
+            var parts = new Parts();
+            parts.Look(value);
+            return parts.Found;
         }
 
-        private static bool OfTimestamps(RelationalTypeMapping mapping)
-            => mapping.StoreType is "tsrange" or "tstzrange" or "tsmultirange" or "tstzmultirange"
-            || mapping.StoreType.EndsWith("[]", StringComparison.Ordinal) && mapping.StoreType.StartsWith("timestamp", StringComparison.Ordinal);
+        private static bool IsRangeOrSet(Expression value)
+            => value is SqlExpression { TypeMapping: { } mapping } && ConvertedElement.IsOwn(mapping)
+            && (mapping.StoreType is "tsrange" or "tstzrange" or "tsmultirange" or "tstzmultirange"
+             || mapping.StoreType.EndsWith("[]", StringComparison.Ordinal) && mapping.StoreType.StartsWith("timestamp", StringComparison.Ordinal));
+
+        /// <summary>Looks at the expressions directly under one.</summary>
+        private sealed class Parts : ExpressionVisitor
+        {
+            public bool Found { get; private set; }
+
+            public void Look(SqlExpression value) => base.VisitExtension(value);
+
+            public override Expression? Visit(Expression? node)
+            {
+                Found |= node is not null && IsRangeOrSet(node);
+                return node;
+            }
+        }
     }
 
     /// <summary>Whether an expression reads a value the library mapped: a bound, an element, a value bound as one.</summary>

@@ -45,6 +45,8 @@ internal static class StepInUtc
     public static Expression Rewrite(Expression statement, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource, bool dateTimes = true, bool converted = false)
     {
         var finder = new Finder(statement, converted);
+        // What takes a clock time for local time gets the step 11.0.0 made: in UTC where one of the statement's was a range's (LocalClockValue, #1139).
+        if (finder.Local.Count > 0 && !new Finder(statement, converted: false).Found) finder.Steps.ExceptWith(finder.Local);
         if (!dateTimes) finder.Steps.RemoveWhere(step => step is SqlExpression { Type: var type } && (Nullable.GetUnderlyingType(type) ?? type) == typeof(DateTime));
         return !finder.Found || finder.Steps.Count == 0 ? statement : new Rewriter(finder.Steps, sql, typeMappingSource).Visit(statement)!;
     }
@@ -61,6 +63,11 @@ internal static class StepInUtc
 
         public HashSet<Expression> Steps { get; } = new(ReferenceEqualityComparer.Instance);
 
+        /// <summary>Those of <see cref="Steps"/> in a value that is given to a member that takes a clock time for local time.</summary>
+        public HashSet<Expression> Local { get; } = new(ReferenceEqualityComparer.Instance);
+
+        private bool _local;
+
         /// <summary>Whether one of <see cref="Steps"/> is this library's.</summary>
         public bool Found { get; private set; }
 
@@ -75,6 +82,12 @@ internal static class StepInUtc
         public override Expression? Visit(Expression? node)
         {
             if (node is null || !_visited.Add(node)) return node;
+            if (!_local && LocalClockValue.In(node) is not null)
+            {
+                _local = true;
+                try { return base.Visit(node); }
+                finally { _local = false; }
+            }
 
             switch (node)
             {
@@ -95,6 +108,7 @@ internal static class StepInUtc
                     if (IsStep(expression, out var step))
                     {
                         Steps.Add(step);
+                        if (_local) Local.Add(step);
                         Found |= IsLibrary(step.Left) || IsLibrary(step.Right);
                     }
 

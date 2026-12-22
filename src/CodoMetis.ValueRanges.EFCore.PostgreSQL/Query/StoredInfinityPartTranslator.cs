@@ -76,7 +76,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
         // A comparison is not a part: its other operand may be an infinity too, which a finite stand-in is not. Nor is a change
         // of time zone: memory's answer at an extreme is in the process's zone, the server's for every other row in the session's,
         // so an arm would order and compare the extremes apart from the rest (#1081). It is Npgsql's, as in 10.7.0.
-        if (method.Name is nameof(DateTime.ToLocalTime) && method.DeclaringType == typeof(DateTime) || method.DeclaringType == typeof(TimeZoneInfo)) return Local(() => Provider(instance, arguments));
+        if (method.Name is nameof(DateTime.ToLocalTime) or nameof(DateTime.ToUniversalTime) && method.DeclaringType == typeof(DateTime) || method.DeclaringType == typeof(TimeZoneInfo)) return Local(() => Provider(instance, arguments));
         if (method.Name is nameof(Equals) or "CompareTo" or nameof(DateTime.ToUniversalTime) or nameof(DateTime.ToLocalTime)) return null;
 
         // DateOnly.FromDateTime(x), TimeOnly.FromDateTime(x) and DateTime.SpecifyKind(x, kind) are parts of x, written the other
@@ -141,6 +141,10 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
         // answers with the value itself, DateTimeOffset.UtcDateTime, is packed like every part, so it is read with the provider's
         // mapping and not the library's.
         if (viewed && ReferenceEquals(finite, asked)) return Ask(instance);
+
+        // Npgsql gives a step the type of what it steps from. A step of UtcDateTime in a DateTimeOffset's SQL is a DateTimeOffset
+        // then, which EF Core cannot read as the DateTime the query has, so it stays as it was (#1139).
+        if (viewed && returnType == typeof(DateTime) && StoredInfinityPart.Underlying(finite.Type) == typeof(DateTimeOffset)) return null;
 
         var plain = Ask(reading.Plain);
         if (plain is null) return null;
