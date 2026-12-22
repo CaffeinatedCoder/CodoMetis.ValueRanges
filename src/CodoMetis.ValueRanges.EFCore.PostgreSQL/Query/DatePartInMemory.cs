@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Linq.Expressions;
+using Microsoft.EntityFrameworkCore.Query;
 using System.Reflection;
 
 namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
@@ -157,6 +158,19 @@ internal static class DatePartInMemory
 
     // ---- marking --------------------------------------------------------------------------------------------------
 
+    /// <summary>The values of the array <paramref name="value"/> picks one of, as <c>new[] { a, b }.Max()</c> does.</summary>
+    private static IReadOnlyList<Expression> Listed(Expression value)
+        => value switch
+        {
+            MethodCallExpression { Arguments: [var source] }  => Listed(source),
+            // What EF Core makes of an array written out in a query, before this sees it.
+            InlineQueryRootExpression { Values: var members } => members,
+            _                                                 => []
+        };
+
+    /// <summary>Whether <paramref name="value"/> is read through a <see cref="DateTimeOffset"/>, as <c>UtcDateTime</c>, whose SQL Npgsql types as one.</summary>
+    private static bool IsOfAnInstant(Expression value) => value is MemberExpression { Expression.Type: var through } && through == typeof(DateTimeOffset);
+
     private sealed class Marker(LambdaExpression? final) : ExpressionVisitor
     {
         /// <summary>The most alternatives a value is followed through, one per side of each set operation it reads.</summary>
@@ -302,7 +316,9 @@ internal static class DatePartInMemory
 
             // A value computed by an operator, LocalDate - Period, or read through a DateTimeOffset's DateTime (AT TIME ZONE, which
             // Npgsql reads as NodaTime's LocalDateTime) is one Npgsql cannot read back as its type: it stays in SQL.
-            if (kind == Kind.BeyondTheStore && (sides.Any(side => new OperatorSearch().Finds(side)) || value is MemberExpression { Expression.Type: var through } && through == typeof(DateTimeOffset)))
+            if (kind == Kind.BeyondTheStore && (sides.Any(side => new OperatorSearch().Finds(side)) || IsOfAnInstant(value)
+                // The greatest of an array of them is typed by its first, which EF Core cannot read as a DateTime either (#1139).
+                || Listed(value).Any(IsOfAnInstant)))
                 return null;
 
             // The value is read in SQL as a nullable, so a row whose bound is NULL reads (a conditional around the part skips the call).
