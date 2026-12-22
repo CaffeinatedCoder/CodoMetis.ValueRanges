@@ -3,26 +3,18 @@ Oracles: LegacyTimestampParityTests
 Fails: ATimestamptzValue_IsComparedAsPostgreSqlConvertsIt_InTheProcessZone: set Contains: memory [1,3,4,6], the query [1,2,3,4,5,6]
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index af5442ba..995952ee 100644
+index 63d0799b..4c05eb7d 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-@@ -46,7 +46,7 @@ internal static class TimestampAtUtc
-     /// kind than it is declared as is left to <see cref="Rewrite"/>, which knows what it holds once its arms are brought to one type.
-     /// </summary>
-     public static SqlExpression Operand(SqlExpression value, RelationalTypeMapping? element, ISqlExpressionFactory sql)
--        => !Legacy && element is not null && Kinds.None.Of(value) is { } held && held == Declared(value) && Kind(element) is { } wanted && held != wanted
-+        => element is not null && Kinds.None.Of(value) is { } held && held == Declared(value) && Kind(element) is { } wanted && held != wanted
-                ? AtUtc(value, element, sql)
-                : value;
- 
-@@ -57,8 +57,8 @@ internal static class TimestampAtUtc
+@@ -57,9 +57,8 @@ internal static class TimestampAtUtc
          statement = TemporalOrigin.Resolve(statement, sql, typeMappingSource);
          // A step from a bound is made in UTC before anything below compares it. Under the legacy switch a DateTime is read
          // as the process's clock, so only a DateTimeOffset's step is (#1092).
--        var asks    = !Legacy && Question.In(statement);
--        var stepped = StepInUtc.Rewrite(statement, sql, typeMappingSource, dateTimes: !Legacy, asks);
-+        var asks    = Question.In(statement);
-+        var stepped = StepInUtc.Rewrite(statement, sql, typeMappingSource, dateTimes: true, asks);
-         // One clock for the whole statement: where its steps are in UTC, so is every pair it brings together (#1055).
-         return asks || !Legacy && !ReferenceEquals(stepped, statement) ? new Rewriter(Kinds.In(stepped), sql, typeMappingSource).Visit(stepped) : stepped;
-     }
+-        var bound   = !Legacy && Reads(statement, IsOwn);
+-        var stepped = StepInUtc.Rewrite(statement, sql, typeMappingSource, dateTimes: !Legacy, bound);
+-        if (Legacy) return LocalClockValue.Remove(stepped);
++        var bound   = Reads(statement, IsOwn);
++        var stepped = StepInUtc.Rewrite(statement, sql, typeMappingSource, dateTimes: true, bound);
+         var rewriter = new Rewriter(Kinds.In(stepped), sql, typeMappingSource);
+         // One clock for the whole statement where it reads a bound or its steps are in UTC. Any other statement keeps its own SQL
+         // but for the operands of a range or a set, which has one kind of timestamp (#1055).

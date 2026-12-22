@@ -1,0 +1,18 @@
+Seed: ConvertTimeToUtc(x, zone) of UtcDateTime or a bound, made Unspecified, is read as a Utc moment, which TimeZoneInfo refuses, where 10.8.0 read it with its Kind
+Oracles: TimestamptzOperandParityTests
+Fails: AValueOfBothKinds_IsReturnedAsATimestamptz_InEverySession: ArgumentException: The conversion could not be completed because the supplied DateTime did not have the Kind property set correctly
+History: #1070, found by the generated sweep of #1055 against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+index 3eab3cdf..22595342 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+@@ -127,7 +127,7 @@ internal static class DatePartInMemory
+             => Kind.ZoneOrPeriod,
+         // An overload that takes a zone has no SQL: EF Core computes it itself, from the value as it reads it, with the Kind it has (#1055).
+         MethodInfo { Name: var name } m when m.DeclaringType == typeof(TimeZoneInfo) && name.StartsWith("ConvertTime", StringComparison.Ordinal)
+-                                          && m.GetParameters().All(p => p.ParameterType != typeof(TimeZoneInfo)) => Kind.ZoneOrPeriod,
++                                          && m.GetParameters().All(p => p.ParameterType != typeof(object)) => Kind.ZoneOrPeriod,
+         PropertyInfo { Name: nameof(DateTime.TimeOfDay) } p when p.DeclaringType == typeof(DateTime) || p.DeclaringType == typeof(DateTimeOffset) => Kind.BeyondTheStore,
+         _ => Registered.TryGetValue(member, out var registered) ? registered : Kind.None
+     };

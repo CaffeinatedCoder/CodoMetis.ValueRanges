@@ -4,15 +4,15 @@ Fails: in a Berlin session LowerBound()!.Value.AddDays(1) of a range from 2026-0
 History: #1013, on the session's clock through 10.7.0
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index af5442ba..0a72207e 100644
+index 63d0799b..7ef1bb56 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 @@ -58,7 +58,7 @@ internal static class TimestampAtUtc
          // A step from a bound is made in UTC before anything below compares it. Under the legacy switch a DateTime is read
          // as the process's clock, so only a DateTimeOffset's step is (#1092).
-         var asks    = !Legacy && Question.In(statement);
--        var stepped = StepInUtc.Rewrite(statement, sql, typeMappingSource, dateTimes: !Legacy, asks);
+         var bound   = !Legacy && Reads(statement, IsOwn);
+-        var stepped = StepInUtc.Rewrite(statement, sql, typeMappingSource, dateTimes: !Legacy, bound);
 +        var stepped = statement;
-         // One clock for the whole statement: where its steps are in UTC, so is every pair it brings together (#1055).
-         return asks || !Legacy && !ReferenceEquals(stepped, statement) ? new Rewriter(Kinds.In(stepped), sql, typeMappingSource).Visit(stepped) : stepped;
-     }
+         if (Legacy) return LocalClockValue.Remove(stepped);
+         var rewriter = new Rewriter(Kinds.In(stepped), sql, typeMappingSource);
+         // One clock for the whole statement where it reads a bound or its steps are in UTC. Any other statement keeps its own SQL

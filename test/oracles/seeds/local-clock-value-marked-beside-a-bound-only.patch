@@ -1,0 +1,18 @@
+Seed: ToFileTime() of the least of two plain columns, in a query that steps into a range, is that of the pair in UTC, where 10.8.0 read it in the session's time zone
+Oracles: TimestamptzOperandParityTests
+Fails: AMemberThatTakesAClockTimeForLocalTime_GetsTheLastReleasesValue_InEverySession: [America/New_York] row 1: ToFileTime() of the least of two columns is that of [...], not of [...]
+History: #1055, found by the generated sweep against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs
+index eaed6380..40cfac8b 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs
+@@ -102,7 +102,7 @@ internal static class LocalClockValue
+ 
+         protected override Expression VisitMethodCall(MethodCallExpression node)
+         {
+-            Found |= node.Method.DeclaringType?.Assembly.GetName().Name?.StartsWith("CodoMetis.ValueRanges", StringComparison.Ordinal) == true;
++            Found |= TemporalOrigin.IsPlace(node);
+             return base.VisitMethodCall(node);
+         }
+ 

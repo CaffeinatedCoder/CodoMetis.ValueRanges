@@ -1,0 +1,18 @@
+Seed: a step of a value of both kinds inside ToUniversalTime() is made in UTC, and the conversion around it in the session's time zone, so the query no longer agrees with memory where 10.8.0 did
+Oracles: TimestamptzOperandParityTests
+Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/New_York] bound ?? value, a day on, to universal time: row [...] is not found
+History: #1055, found by the generated sweep against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
+index 55339982..aab6100e 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
+@@ -75,7 +75,7 @@ internal static class StepInUtc
+         public override Expression? Visit(Expression? node)
+         {
+             // A step in ToUniversalTime() of a value of both kinds is made where that brings the two together (#1055).
+-            if (node is null || !_visited.Add(node) || TimestampAtUtc.StaysInTheSessionsZone(node, _kinds)) return node;
++            if (node is null || !_visited.Add(node)) return node;
+ 
+             switch (node)
+             {

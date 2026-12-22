@@ -4,15 +4,15 @@ Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/Ne
 History: #1055, the generated grid of the port against 10.8.0
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index af5442ba..02abcfe0 100644
+index 31aa7647..e9c10ce6 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-@@ -645,7 +645,7 @@ internal static class TimestampAtUtc
+@@ -631,7 +631,7 @@ internal static class TimestampAtUtc
          /// <summary>Whether a pair is this library's to convert: one side reads a bound, or holds two plain columns it converted.</summary>
          private bool Mixed(SqlExpression left, SqlExpression right) => IsOurs(left) || IsOurs(right);
  
--        private bool IsOurs(SqlExpression value) => Reads(value, node => IsOwn(node) || node is SqlExpression { TypeMapping: { StoreType: var store } own } && store.EndsWith("[]", StringComparison.Ordinal) && ConvertedElement.IsOwn(own) || _brought.Contains(node) || node is ColumnExpression column && kinds.IsZoned(column));
+-        private bool IsOurs(SqlExpression value) => Reads(value, node => IsOwn(node) || node is SqlExpression { TypeMapping: { StoreType: var store } own } && store.EndsWith("[]", StringComparison.Ordinal) && ConvertedElement.IsOwn(own) || BroughtTogether(node));
 +        private bool IsOurs(SqlExpression value) => Reads(value, node => IsOwn(node) || node is SqlExpression { TypeMapping: { StoreType: var store } own } && store.EndsWith("[]", StringComparison.Ordinal) && ConvertedElement.IsOwn(own));
  
-         private SqlExpression As(SqlExpression value, SqlExpression target) => As(value, MappingOf(target)!);
- 
+         /// <summary>Whether <paramref name="value"/> reads a clock time and a moment that were brought together.</summary>
+         private bool HoldsBoth(SqlExpression value) => Reads(value, BroughtTogether);

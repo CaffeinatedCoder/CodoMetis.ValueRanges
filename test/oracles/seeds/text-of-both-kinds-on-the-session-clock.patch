@@ -1,18 +1,18 @@
-Seed: the text of a value that holds a timestamptz is the session's, though the query was written for a timestamp's, without an error
+Seed: the text of a value that holds a timestamptz is written on the session's clock, with an offset, where the clock time of a bound was asked for, without an error
 Oracles: TimestamptzOperandParityTests
 Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/New_York] text of the least of two plain columns, beside a bound: memory [...], the query [...]
 History: #1055, found by the review of PR #1138
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index af5442ba..374daf17 100644
+index 31aa7647..f4885d65 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-@@ -332,7 +332,7 @@ internal static class TimestampAtUtc
-                 // A date or a time of day is the clock time's: a timestamptz would give the session's.
-                 SqlUnaryExpression { OperatorType: ExpressionType.Convert } unary when TakesAClock(unary.TypeMapping) && kinds.Of(unary.Operand) == true
+@@ -345,7 +345,7 @@ internal static class TimestampAtUtc
+                 SqlUnaryExpression unary when Kinds.IsUtcDateTime(unary) => InUtc(unary),
+                 // A date, a time of day and a text are the clock time's: a timestamptz would give the session's. The text of a
+                 // moment alone, a column or a bound of a range of them, is Npgsql's own.
+-                SqlUnaryExpression { OperatorType: ExpressionType.Convert } unary when kinds.Of(unary.Operand) == true && (TakesAClock(unary.TypeMapping) || Kind(unary.TypeMapping) is null && HoldsBoth(unary.Operand))
++                SqlUnaryExpression { OperatorType: ExpressionType.Convert } unary when kinds.Of(unary.Operand) == true && (TakesAClock(unary.TypeMapping))
                      => unary.Update(As(unary.Operand, KindMapping(false))),
--                SqlUnaryExpression { OperatorType: ExpressionType.Convert } unary when Kind(unary.TypeMapping) is null && node is SqlUnaryExpression { Operand: not AtTimeZoneExpression and var given }
-+                SqlUnaryExpression { OperatorType: ExpressionType.Convert } unary when false && Kind(unary.TypeMapping) is null && node is SqlUnaryExpression { Operand: not AtTimeZoneExpression and var given }
-                     => unary.Update(Given(given, unary.Operand)),
                  SqlBinaryExpression { OperatorType: ExpressionType.Equal or ExpressionType.NotEqual or ExpressionType.LessThan or ExpressionType.LessThanOrEqual
                                                   or ExpressionType.GreaterThan or ExpressionType.GreaterThanOrEqual or ExpressionType.Subtract } pair => Pair(pair),
