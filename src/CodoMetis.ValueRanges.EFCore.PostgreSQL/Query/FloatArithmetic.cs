@@ -170,8 +170,6 @@ internal static class FloatArithmetic
                     return Cast(Held(constant) is Kind.Real ? constant : new SqlConstantExpression(constant.Value, constant.Type, _real), constant.Type, _float4);
 
                 case SqlConstantExpression:
-                // Typed already: a value converted to decimal is computed by itself (Alone), in a statement that was rewritten too.
-                case SqlUnaryExpression { OperatorType: ExpressionType.Convert, Operand: SqlConstantExpression { Value: float }, TypeMapping.StoreType: "float4" }:
                     return value;
 
                 case SqlBinaryExpression binary:
@@ -179,6 +177,10 @@ internal static class FloatArithmetic
 
                 case SqlUnaryExpression { OperatorType: ExpressionType.Negate } negated:
                     return new SqlUnaryExpression(ExpressionType.Negate, Real(negated.Operand), negated.Type, _real);
+
+                // Typed already: a value converted to decimal is computed by itself (Alone), in a statement that was rewritten too.
+                case SqlUnaryExpression { OperatorType: ExpressionType.Convert, Operand: SqlConstantExpression { Value: float }, TypeMapping.StoreType: "float4" }:
+                    return value;
 
                 case SqlUnaryExpression { OperatorType: ExpressionType.Convert } conversion:
                     return conversion.Operand is SqlConstantExpression { Value: float } || Held(conversion) is not Kind.Real

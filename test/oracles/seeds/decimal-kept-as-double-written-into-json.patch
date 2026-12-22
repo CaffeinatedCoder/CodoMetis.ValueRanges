@@ -4,7 +4,7 @@ Fails: AConvertedDecimal_AnswersAsMemoryDoes_InEveryForm (Amount, a JSON propert
 History: shipped until 11.0.0; #1078
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-index f0ada5d..47d8bb2 100644
+index 4708f58..c8f0240 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 @@ -127,7 +127,7 @@ internal static class DecimalConversion

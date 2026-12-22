@@ -231,6 +231,10 @@ public sealed class DecimalConversionParityTests
         await Agree("Max", q => q.GroupBy(r => r.Id % 7).Select(g => new { g.Key, X = g.Max(r => (decimal)r.Double) }));
         await Agree("Distinct and ordered", q => q.Select(r => (decimal)r.Double * 1.1m).Distinct().OrderBy(x => x).Take(50));
 
+        // The database raises where decimal can't hold a piece's boundary exactly, which with every digit of the step or a bound is almost every one.
+        await Agree("pieces of a converted step", q => q.Select(r => new { r.Id, N = DecimalRange.CreateFinite(0m, 20m, true, false).Split(Math.Abs((decimal)r.Double) + 1m).Count() }));
+        await Agree("pieces of a converted range", q => q.Select(r => new { r.Id, N = DecimalRange.CreateFinite((decimal)r.Double, (decimal)r.Double + 20m, true, false).Split(1m).Count() }));
+
         // Memory rounds after each addition, the database once: a sum of many can differ in its last digits, and is read.
         var sums = await context.Rows.Where(r => Wide.Contains(r.Target)).GroupBy(r => r.Id % 7).Select(g => new { g.Key, X = g.Sum(r => (decimal)r.Double) }).ToListAsync();
         foreach (var sum in sums) Assert.IsLessThan(1e-18m, Math.Abs(sum.X - rows.Where(r => r.Id % 7 == sum.Key).Sum(r => (decimal)r.Double)));

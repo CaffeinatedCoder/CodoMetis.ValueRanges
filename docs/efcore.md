@@ -1445,7 +1445,7 @@ Good to know:
   in some places. The database compares the stored `double` with a constant or a parameter, so
   `r.Amount == 0.1m` finds a stored `0.1`. A calculation that you only select, as in
   `Select(r => r.Amount * 1.1m)`, runs in `double precision`, and so does one that a `Take` or `Distinct`
-  puts into a subquery. A converter of your own between `decimal` and `double` throws.
+  puts into a subquery. The step and the range of a `Split` are rounded to 15 digits. A converter of your own between `decimal` and `double` throws.
 - **EF Core handles two cases of a converted column itself, and uses the stored value there.** They are a
   comparison such as `r.Price.LowerBound() == r.Amount`, and a column that a `Concat` or `Union` of two
   queries builds from columns with different converters.

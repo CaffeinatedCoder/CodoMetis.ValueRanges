@@ -1,0 +1,18 @@
+Seed: the step of a Split is converted with every digit of the double, so decimal holds almost no boundary of its pieces and the database raises where 11.0.0 counted them
+Oracles: DecimalConversionParityTests, DecimalConversionSqlTests
+Fails: WhatIsComputedFromAConvertedDouble_IsRoundedAsDecimalRoundsIt (it throws), and the step of a Split
+History: never shipped; the first form of #1078
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+index 4708f58..cee3bb8 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+@@ -151,7 +151,7 @@ internal static class DecimalConversion
+                 // The pieces of a Split start a whole number of steps from the range's start, and the database raises where decimal
+                 // can't hold a boundary exactly (RangeSplit). With every digit of a double in the step or a bound almost none could
+                 // be held, so both keep PostgreSQL's cast, whose pieces 11.0.0 counted as memory does.
+-                case SqlFunctionExpression { Name: SetElementSubquery.PiecesPlaceholder }:
++                case SqlFunctionExpression { Name: SetElementSubquery.PiecesPlaceholder, Arguments: null }:
+                     return node;
+ 
+                 // A Length writes its range dozens of times, and each conversion in it takes 1,600 characters: the range is named once.

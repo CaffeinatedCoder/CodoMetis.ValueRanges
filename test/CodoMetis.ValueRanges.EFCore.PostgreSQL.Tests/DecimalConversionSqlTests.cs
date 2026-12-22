@@ -65,6 +65,8 @@ public sealed class DecimalConversionSqlTests
         foreach (var (what, query) in new (string, IQueryable)[]
                  {
                      ("no range or set", context.Rows.Where(r => (decimal)r.Weight == r.Stored).Select(r => new { X = (decimal)r.Weight, r.Prices })),
+                     // With every digit in the step the pieces' boundaries fit no decimal, and the database raises.
+                     ("the step of a Split", context.Rows.Select(r => r.Prices.Split((decimal)r.Weight).Count())),
                      ("a range tested for NULL", context.Rows.Where(r => r.Maybe != null && (decimal)r.Weight == r.Stored)),
                      ("a range of integers", context.Rows.Where(r => r.Days.Contains(r.Id) && (decimal)r.Weight == r.Stored)),
                      // Its sum was computed in double precision; converted as one value it is another number than memory's.

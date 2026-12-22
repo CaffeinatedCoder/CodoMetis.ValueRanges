@@ -35,8 +35,8 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// </para>
 /// <para>
 /// A column kept as <c>double precision</c> stays as it is where nothing asks for a <c>numeric</c>: selected, grouped, compared with a
-/// constant, a parameter or another such column, where its index is used. So does what a derived table computed from one: its SQL
-/// is the cast of 11.0.0. A statement that asks no such range or set is EF Core's alone.
+/// constant, a parameter or another such column, where its index is used. So does what a derived table computed from one, and the
+/// range and the step of a <c>Split</c>: their SQL is the cast of 11.0.0. A statement that asks no such range or set is EF Core's alone.
 /// </para>
 /// </remarks>
 internal static class DecimalConversion
@@ -147,6 +147,12 @@ internal static class DecimalConversion
                 // An element beside a set, which array_remove takes, and which the guard puts into an array of its own.
                 case SqlFunctionExpression { Arguments: { } arguments } function when arguments.Any(IsDecimalSet) && arguments.Any(IsBinaryDecimal):
                     return function.Update((SqlExpression?)Visit(function.Instance), [.. arguments.Select(argument => IsBinaryDecimal(argument) ? Numeric(argument) : (SqlExpression)Visit(argument))]);
+
+                // The pieces of a Split start a whole number of steps from the range's start, and the database raises where decimal
+                // can't hold a boundary exactly (RangeSplit). With every digit of a double in the step or a bound almost none could
+                // be held, so both keep PostgreSQL's cast, whose pieces 11.0.0 counted as memory does.
+                case SqlFunctionExpression { Name: SetElementSubquery.PiecesPlaceholder }:
+                    return node;
 
                 // A Length writes its range dozens of times, and each conversion in it takes 1,600 characters: the range is named once.
                 case CaseExpression length when IsLength(length, out var measured) && IsConverted(measured):

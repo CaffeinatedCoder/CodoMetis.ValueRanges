@@ -4,10 +4,10 @@ Fails: AConvertedDecimal_AnswersAsMemoryDoes_InEveryForm (Amount + 0.5m)
 History: never shipped; found by the design of #1078
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-index f0ada5d..4e037a4 100644
+index 4708f58..a524dce 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-@@ -202,7 +202,7 @@ internal static class DecimalConversion
+@@ -208,7 +208,7 @@ internal static class DecimalConversion
                      return new ScalarSubqueryExpression(Projecting(subquery, Numeric(only.Expression)));
  
                  default:
