@@ -2093,7 +2093,8 @@ Good to know:
 
 - **The last digit of a long `double` can still differ on .NET 10.** .NET 10 scales a `double` before it
   rounds, so the 15th digit is one off from PostgreSQL's for about 3% of the values with 16 digits or
-  more, such as `1 / 3.0`. That is as in 10.8.0.
+  more. `(decimal)(25 / 3.0)` is `8.33333333333334` in memory and `8.33333333333333` in the database, as in
+  10.8.0.
 - **An index on the cast is no longer used where the SQL changed.** An index on `("Weight"::numeric)`
   doesn't help such a query any more, and PostgreSQL can't index the new expression. Store the column
   as `numeric`, and index that. An index on the range column is used as before.
