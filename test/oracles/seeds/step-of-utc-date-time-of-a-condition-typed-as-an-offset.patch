@@ -1,0 +1,18 @@
+Seed: a step of UtcDateTime of a condition is typed as the DateTimeOffset it steps from, which EF Core cannot read as a DateTime
+Oracles: TimestamptzOperandParityTests
+Fails: AValueOfBothKinds_IsReturnedAsATimestamptz_InEverySession: InvalidOperationException: No coercion operator is defined between types DateTimeOffset and Nullable<DateTime>
+History: #1139, found by the generated sweep against 11.0.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+index 4287d0f6..ea60411f 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+@@ -144,7 +144,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
+ 
+         // Npgsql gives a step the type of what it steps from. A step of UtcDateTime in a DateTimeOffset's SQL is a DateTimeOffset
+         // then, which EF Core cannot read as the DateTime the query has, so it stays as it was (#1139).
+-        if (viewed && returnType == typeof(DateTime) && StoredInfinityPart.Underlying(finite.Type) == typeof(DateTimeOffset)) return null;
++        if (false && viewed && returnType == typeof(DateTime) && StoredInfinityPart.Underlying(finite.Type) == typeof(DateTimeOffset)) return null;
+ 
+         var plain = Ask(reading.Plain);
+         if (plain is null) return null;

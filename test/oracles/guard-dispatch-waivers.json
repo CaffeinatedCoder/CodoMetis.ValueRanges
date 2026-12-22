@@ -660,34 +660,6 @@
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs",
-    "member": "TimestampAtUtc.Rewriter.Armwise",
-    "arm": "_ when Kinds.Arms(value) is null => value",
-    "verdict": "complete",
-    "reason": "Only COALESCE, GREATEST, LEAST and CASE choose between values; every other value is no choice, and the caller handles it itself."
-  },
-  {
-    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs",
-    "member": "TimestampAtUtc.Rewriter.Armwise",
-    "arm": "_ => value",
-    "verdict": "complete",
-    "reason": "Kinds.Arms names a function and a CASE only, and both have an arm above."
-  },
-  {
-    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs",
-    "member": "TimestampAtUtc.Rewriter.InSessionZone",
-    "arm": "_ when Kinds.Arms(value) is null => kinds.Of(value) == false ? sql.Convert(value, value.Type, zoned) : value",
-    "verdict": "complete",
-    "reason": "A clock time is cast in the session's time zone, as PostgreSQL casts one; a timestamptz, and a value of no known kind, is what the cast around it takes already."
-  },
-  {
-    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs",
-    "member": "TimestampAtUtc.Rewriter.InSessionZone",
-    "arm": "_ => Armwise(value, arm => InSessionZone(arm, zoned))",
-    "verdict": "descends",
-    "reason": "A node that chooses between values: each of them is asked."
-  },
-  {
-    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs",
     "member": "TimestampAtUtc.Rewriter.Function",
     "arm": "_ when before.Count == arguments.Count => function.Update(function.Instance, [.. arguments.Select((argument, i) => before[i] is AtTimeZoneExpression ? argument : Given(before[i], argument))])",
     "verdict": "complete",
@@ -695,16 +667,16 @@
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs",
-    "member": "TimestampAtUtc.Question.Visit",
-    "arm": "if (_found || node is ProjectionExpression { Expression: ColumnExpression }) return node;",
-    "verdict": "complete",
-    "reason": "A column that is only selected asks the library nothing, so an entity query keeps its SQL; where it is read out of a derived table, the question about it is found there."
-  },
-  {
-    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs",
     "member": "TimestampAtUtc.AsHeld",
     "arm": "value is AtTimeZoneExpression zone && Kinds.None.Of(zone) is { } held && Kind(zone.TypeMapping) != held && typeMappingSource.FindMapping(held ? \"timestamp with time zone\" : \"timestamp without time zone\") is { } mapping ? … : value",
     "verdict": "complete",
     "reason": "Corrects the mapping of an AT TIME ZONE that names the wrong kind. Every other node is typed by Npgsql as what it holds, and Kinds.Of reads the kind again in the finished statement."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs",
+    "member": "LocalClockValue.Unmarked",
+    "arm": "expression is MethodCallExpression { Method: { IsGenericMethod: true } method, Arguments: [var value] } && method.GetGenericMethodDefinition() == OfMethod ? … : expression",
+    "verdict": "complete",
+    "reason": "Only this package's own mark is taken off; any other expression is read as it is written (#1139)."
   }
 ]

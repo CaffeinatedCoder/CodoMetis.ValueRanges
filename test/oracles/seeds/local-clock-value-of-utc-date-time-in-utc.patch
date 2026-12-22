@@ -1,0 +1,18 @@
+Seed: ToFileTime() of UtcDateTime or a bound takes the UTC clock time for local time, where 11.0.0 gave it the session's
+Oracles: TimestamptzOperandParityTests
+Fails: AMemberThatTakesAClockTimeForLocalTime_GetsTheLastReleasesValue_InEverySession: [America/New_York] row 1: ToFileTime() of UtcDateTime ?? bound is that of [...], not of [...]
+History: #1139, found by the generated sweep against 11.0.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index cbb9d982..d2b1e7e7 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -357,7 +357,7 @@ internal static class TimestampAtUtc
+                 AtTimeZoneExpression converted when SessionClock.Is(converted.TypeMapping) => visited,
+                 AtTimeZoneExpression zone when node is AtTimeZoneExpression { Operand: not AtTimeZoneExpression and var given }
+                     => zone.Update(Given(given, zone.Operand), zone.TimeZone),
+-                SqlUnaryExpression unary when !_local && Kinds.IsUtcDateTime(unary) => InUtc(unary),
++                SqlUnaryExpression unary when Kinds.IsUtcDateTime(unary) => InUtc(unary),
+                 // A date, a time of day and a text are the clock time's: a timestamptz would give the session's. The text of a
+                 // moment alone, a column or a bound of a range of them, is Npgsql's own.
+                 SqlUnaryExpression { OperatorType: ExpressionType.Convert } unary when kinds.Of(unary.Operand) == true && (TakesAClock(unary.TypeMapping) || Kind(unary.TypeMapping) is null && HoldsBoth(unary.Operand))

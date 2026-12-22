@@ -1,0 +1,18 @@
+Seed: the text of the least of a bound and UtcDateTime in a final Select is PostgreSQL's, where EF Core can read the value and memory writes it with the culture
+Oracles: TimestamptzOperandParityTests
+Fails: AValueOfBothKinds_IsReturnedAsATimestamptz_InEverySession: text of the least of bound and UtcDateTime: memory [...], the query [...]
+History: #1139, found by the generated sweep against 11.0.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+index cb551bd4..224b1e13 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+@@ -321,7 +321,7 @@ internal static class DatePartInMemory
+                 return null;
+ 
+             // The greatest of an array, or a step of it, is typed by its first value: where that is one of them, EF Core cannot read it as a DateTime either (#1139).
+-            if (Listed(value) is [var first, ..] && IsOfAnInstant(first)) return null;
++            if (Listed(value).Any(IsOfAnInstant)) return null;
+ 
+             // The value is read in SQL as a nullable, so a row whose bound is NULL reads (a conditional around the part skips the call).
+             var read = value.Type.IsValueType && Nullable.GetUnderlyingType(value.Type) is null ? typeof(Nullable<>).MakeGenericType(value.Type) : value.Type;

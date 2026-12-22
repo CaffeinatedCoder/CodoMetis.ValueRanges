@@ -59,7 +59,7 @@ public sealed class StepInUtcTests
 
     /// <summary>
     /// What means the session's clock keeps it (#1139): <c>LocalDateTime</c> and <c>ToLocalTime()</c>, which PostgreSQL is sent as the
-    /// same cast EF Core writes for <c>(DateTime?)x.UtcDateTime</c>, and <c>ToUniversalTime()</c>, for each arm of a value of both kinds.
+    /// same cast EF Core writes for <c>(DateTime?)x.UtcDateTime</c>. A value of both kinds is brought together in UTC first.
     /// </summary>
     [TestMethod]
     public void AConversionInTheSessionsTimeZone_StaysOne()
@@ -67,15 +67,25 @@ public sealed class StepInUtcTests
         StringAssert.Contains(Sql(q => q.Select(r => (r.Id > 1 ? (DateTime?)r.Dto.LocalDateTime : null) ?? r.Wall.LowerBound()!.Value)), "THEN r.\"Dto\"::timestamp\n");
         StringAssert.Contains(Sql(q => q.Select(r => (r.Id > 1 ? (DateTime?)r.Dto.UtcDateTime.ToLocalTime() : null) ?? r.Wall.LowerBound()!.Value)), "THEN r.\"Dto\"::timestamp\n");
         StringAssert.Contains(Sql(q => q.Select(r => (r.Id > 1 ? (DateTime?)r.Dto.UtcDateTime : null) ?? r.Wall.LowerBound()!.Value)), "THEN r.\"Dto\" AT TIME ZONE 'UTC'\n");
-        StringAssert.Contains(Sql(q => q.Where(r => (r.Wall.LowerBound() ?? r.Utc).ToUniversalTime() == r.Utc)), "COALESCE(lower(r.\"Wall\")::timestamptz, r.\"Utc\")");
+        // Both in a condition too, where nothing says that a value may be missing.
+        StringAssert.Contains(Sql(q => q.Where(r => (r.Id > 1 ? r.Dto.LocalDateTime : r.Wall.LowerBound()!.Value) == r.Clock)), "THEN r.\"Dto\"::timestamp\n");
+        StringAssert.Contains(Sql(q => q.Where(r => (r.Id > 2 ? (DateTime?)r.Dto.LocalDateTime : r.Id > 1 ? (DateTime?)r.Dto.UtcDateTime : r.Wall.LowerBound()) == r.Clock)), "THEN r.\"Dto\"::timestamp\n    WHEN r.\"Id\" > 1 THEN r.\"Dto\" AT TIME ZONE 'UTC'\n");
+        StringAssert.Contains(Sql(q => q.Where(r => (r.Wall.LowerBound() ?? r.Utc).ToUniversalTime() == r.Utc)), "COALESCE(lower(r.\"Wall\") AT TIME ZONE 'UTC', r.\"Utc\")::timestamptz");
     }
 
-    /// <summary>A range that is only selected asks nothing, so an entity's query has the SQL it has without this package.</summary>
+    /// <summary>
+    /// A plain clause keeps its own SQL beside a range that is selected, or asked something without reading a bound: only the
+    /// range's operand is converted (#1139).
+    /// </summary>
     [TestMethod]
-    public void ASelectedRange_ConvertsNothing()
+    public void APlainClauseBesideARange_KeepsItsSql()
     {
-        Assert.DoesNotContain("AT TIME ZONE", Sql(q => q.Where(r => new[] { r.Clock, r.Utc }.Min() <= new DateTime(2026, 1, 1))));
-        StringAssert.Contains(Sql(q => q.Where(r => r.Wall.Contains(r.Clock) && new[] { r.Clock, r.Utc }.Min() <= new DateTime(2026, 1, 1))), "LEAST(r.\"Clock\" AT TIME ZONE 'UTC', r.\"Utc\")");
+        const string plain = "LEAST(r.\"Clock\", r.\"Utc\") <= TIMESTAMP '2026-01-01T00:00:00'";
+        StringAssert.Contains(Sql(q => q.Where(r => new[] { r.Clock, r.Utc }.Min() <= new DateTime(2026, 1, 1))), plain);
+        StringAssert.Contains(Sql(q => q.Where(r => r.Wall.Contains(r.Clock) && new[] { r.Clock, r.Utc }.Min() <= new DateTime(2026, 1, 1))), plain);
+        var both = Sql(q => q.Where(r => r.Wall.Contains(new[] { r.Clock, r.Utc }.Min()) && new[] { r.Clock, r.Utc }.Min() <= new DateTime(2026, 1, 1)));
+        StringAssert.Contains(both, plain);
+        StringAssert.Contains(both, "r.\"Wall\" @> LEAST(r.\"Clock\" AT TIME ZONE 'UTC', r.\"Utc\") AT TIME ZONE 'UTC'");
     }
 
     private static string Sql<T>(Func<IQueryable<Stepped>, IQueryable<T>> query)

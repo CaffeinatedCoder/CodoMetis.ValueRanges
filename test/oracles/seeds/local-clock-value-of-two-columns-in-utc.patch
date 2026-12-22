@@ -1,0 +1,17 @@
+Seed: ToFileTime() of the least of two plain columns, in a query that steps into a range, is that of the pair in UTC, where 11.0.0 read it in the session's time zone
+Oracles: TimestamptzOperandParityTests
+Fails: AMemberThatTakesAClockTimeForLocalTime_GetsTheLastReleasesValue_InEverySession: [America/New_York] row 1: ToFileTime() of the least of two columns is that of [...], not of [...]
+History: #1139, found by the generated sweep against 11.0.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index cbb9d982..25832a23 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -335,7 +335,6 @@ internal static class TimestampAtUtc
+             // and the cast of UtcDateTime in the session's time zone (#1139).
+             if (LocalClockValue.In(node) is not null)
+             {
+-                if (!bound) return node;
+                 var local = _local;
+                 _local = true;
+                 try { return base.VisitExtension(node); }

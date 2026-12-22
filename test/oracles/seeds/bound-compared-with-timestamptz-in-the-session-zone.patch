@@ -3,15 +3,15 @@ Oracles: TimestamptzOperandParityTests
 Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/New_York] lower ==: memory [1,2,3], the query [4]
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index e3c8c63c..93b6ad77 100644
+index cbb9d982..cb131b46 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-@@ -60,7 +60,7 @@ internal static class TimestampAtUtc
-         var asks    = !Legacy && Question.In(statement);
-         var stepped = StepInUtc.Rewrite(statement, sql, typeMappingSource, dateTimes: !Legacy, asks);
-         // One clock for the whole statement: where its steps are in UTC, so is every pair it brings together (#1139).
--        return asks || !Legacy && !ReferenceEquals(stepped, statement) ? new Rewriter(Kinds.In(stepped), sql, typeMappingSource).Visit(stepped) : stepped;
-+        return stepped;
+@@ -63,7 +63,7 @@ internal static class TimestampAtUtc
+         var rewriter = new Rewriter(Kinds.In(stepped), sql, typeMappingSource, bound);
+         // One clock for the whole statement where it reads a bound or its steps are in UTC. Any other statement keeps its own SQL
+         // but for the operands of a range or a set, which has one kind of timestamp (#1139).
+-        return LocalClockValue.Remove(bound || !ReferenceEquals(stepped, statement) ? rewriter.Visit(stepped) : new Operands(rewriter).Visit(stepped)!);
++        return LocalClockValue.Remove(stepped);
      }
  
      /// <summary>Whether Npgsql's legacy timestamp behaviour is on: read once, as Npgsql itself reads it.</summary>

@@ -3,13 +3,13 @@ Oracles: LegacyTimestampParityTests
 Fails: ATimestamptzValue_IsComparedAsPostgreSqlConvertsIt_InTheProcessZone: offset bound a day on == the instant a day later: memory [1,2,3,4,5,6], the query [...]
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
-index 4ee55952..2bacbd32 100644
+index c39755ad..43660829 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
-@@ -45,7 +45,7 @@ internal static class StepInUtc
-     public static Expression Rewrite(Expression statement, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource, bool dateTimes = true, bool converted = false)
-     {
+@@ -47,7 +47,7 @@ internal static class StepInUtc
          var finder = new Finder(statement, converted);
+         // What takes a clock time for local time gets the step 11.0.0 made: in UTC where one of the statement's was a range's (LocalClockValue, #1139).
+         if (finder.Local.Count > 0 && !new Finder(statement, converted: false).Found) finder.Steps.ExceptWith(finder.Local);
 -        if (!dateTimes) finder.Steps.RemoveWhere(step => step is SqlExpression { Type: var type } && (Nullable.GetUnderlyingType(type) ?? type) == typeof(DateTime));
 +        if (!dateTimes) finder.Steps.Clear();
          return !finder.Found || finder.Steps.Count == 0 ? statement : new Rewriter(finder.Steps, sql, typeMappingSource).Visit(statement)!;

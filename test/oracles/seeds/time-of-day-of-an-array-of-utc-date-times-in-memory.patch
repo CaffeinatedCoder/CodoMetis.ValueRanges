@@ -4,15 +4,15 @@ Fails: AValueOfBothKinds_IsReturnedAsATimestamptz_InEverySession: InvalidOperati
 History: #1139, found by the generated sweep against 10.8.0
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
-index 1e2fa968..aec8c206 100644
+index cb551bd4..2860c0a0 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
-@@ -318,7 +318,7 @@ internal static class DatePartInMemory
-             // Npgsql reads as NodaTime's LocalDateTime) is one Npgsql cannot read back as its type: it stays in SQL.
-             if (kind == Kind.BeyondTheStore && (sides.Any(side => new OperatorSearch().Finds(side)) || IsOfAnInstant(value)
-                 // The greatest of an array of them is typed by its first, which EF Core cannot read as a DateTime either (#1139).
--                || Listed(value).Any(IsOfAnInstant)))
-+                || false && Listed(value).Any(IsOfAnInstant)))
+@@ -321,7 +321,7 @@ internal static class DatePartInMemory
                  return null;
  
+             // The greatest of an array, or a step of it, is typed by its first value: where that is one of them, EF Core cannot read it as a DateTime either (#1139).
+-            if (Listed(value) is [var first, ..] && IsOfAnInstant(first)) return null;
++            if (false && Listed(value) is [var first, ..] && IsOfAnInstant(first)) return null;
+ 
              // The value is read in SQL as a nullable, so a row whose bound is NULL reads (a conditional around the part skips the call).
+             var read = value.Type.IsValueType && Nullable.GetUnderlyingType(value.Type) is null ? typeof(Nullable<>).MakeGenericType(value.Type) : value.Type;
