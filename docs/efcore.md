@@ -287,7 +287,8 @@ column:
   a step as `(at AT TIME ZONE 'UTC' + interval '1 day') AT TIME ZONE 'UTC'`.
 - **With Npgsql's `Npgsql.EnableLegacyTimestampBehavior` switch on, no `DateTime` is converted.** Npgsql then
   reads the column as the process's local time. PostgreSQL's own conversion matches that when the session
-  uses the same time zone. Only a step of a `DateTimeOffset` is made in UTC.
+  uses the same time zone. Only what is made from a `DateTimeOffset` is read in UTC: a step of one, and its
+  `UtcDateTime` when you ask a range for it.
 - **`DateTime.MaxValue` becomes `infinity`.** By default Npgsql maps `DateTime.MinValue` and
   `MaxValue` to PostgreSQL's `-infinity` and `infinity`. So a *finite* bound of `DateTime.MaxValue`
   becomes an explicit `infinity` bound in the database. That is still different from an
