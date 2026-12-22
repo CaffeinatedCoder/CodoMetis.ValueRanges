@@ -1459,11 +1459,12 @@ Good to know:
   the step of a `Split`.
 - **A condition in front of another still protects it.** In
   `r.Prices.Contains((decimal)r.Weight) && r.Total / r.Count > 1m` the range keeps the rows with a `Count` of zero
-  from the division. PostgreSQL runs the cheaper condition first, whatever order you write, and the exact
-  conversion isn't cheap. So the query puts the second condition behind the first, in a `CASE`. That holds for
-  every condition that can fail, such as a division, a square root, a cast to `int` or a function of your own.
-  It costs time, and the second condition can't use an index
-  ([Migration](migration.md#check-double-and-float-values-cast-to-decimal-in-queries)).
+  from the division. PostgreSQL would run the division first, because the exact conversion isn't cheap. So the
+  query puts it behind the range, in a `CASE`. That holds for every condition that can fail, such as a division,
+  a square root, a cast to `int` or a function of your own. It costs time, and the second condition can't use an
+  index ([Migration](migration.md#check-double-and-float-values-cast-to-decimal-in-queries)).
+- **Write the condition that protects first.** Of two conditions that can both fail, the first one protects the
+  second, as in memory. A condition that can fail and stands before its guard isn't protected.
 - **EF Core handles two cases of a converted column itself, and uses the stored value there.** They are a
   comparison such as `r.Price.LowerBound() == r.Amount`, and a column that a `Concat` or `Union` of two
   queries builds from columns with different converters.
