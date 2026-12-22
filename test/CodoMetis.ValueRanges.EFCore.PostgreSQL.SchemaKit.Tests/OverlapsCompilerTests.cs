@@ -1,5 +1,4 @@
 using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
 
 namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.SchemaKit.Tests;
 
@@ -35,20 +34,8 @@ public class OverlapsCompilerTests
         }
         """;
 
-    private static readonly Lazy<IReadOnlyList<MetadataReference>> References = new(
-        () => [.. ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
-                                                                             .Select(path => MetadataReference.CreateFromFile(path))]);
-
     private static IReadOnlyList<Diagnostic> Compile(string expression)
-    {
-        var compilation = CSharpCompilation.Create(
-            "OverlapsProbe",
-            [CSharpSyntaxTree.ParseText(Model.Replace("EXPRESSION", expression, StringComparison.Ordinal), new CSharpParseOptions(LanguageVersion.Preview))],
-            References.Value,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
-
-        return [.. compilation.GetDiagnostics().Where(d => d.Severity >= DiagnosticSeverity.Warning)];
-    }
+        => ConsumerCompilation.Of(Model.Replace("EXPRESSION", expression, StringComparison.Ordinal)).Complaints();
 
     [TestMethod]
     [DataRow("pg.Equal(s => s.RoomId).Overlaps(s => s.Period)")]

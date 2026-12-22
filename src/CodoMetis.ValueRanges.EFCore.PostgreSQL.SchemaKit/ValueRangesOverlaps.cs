@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using CodoMetis.ValueRanges;
+using CodoMetis.ValueRanges.EFCore.PostgreSQL.SchemaKit.Internal;
 
 namespace CodoMetis.EFCore.SchemaKit.PostgreSQL;
 
@@ -24,7 +25,7 @@ public static class PgSchemaOverlaps
     /// <param name="range">A property, or an expression over the entity.</param>
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, Expression<Func<TEntity, Int32Range?>> range)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, Int32Range?>> range)
         where TEntity : class
         => pg.WithUncheckedOperator(range, RangeOperator.Overlaps);
 
@@ -33,7 +34,7 @@ public static class PgSchemaOverlaps
     /// <param name="rangeSet">A property, or an expression over the entity.</param>
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, Expression<Func<TEntity, Int32RangeSet?>> rangeSet)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, Int32RangeSet?>> rangeSet)
         where TEntity : class
         => pg.WithUncheckedOperator(rangeSet, RangeOperator.Overlaps);
 
@@ -42,7 +43,7 @@ public static class PgSchemaOverlaps
     /// <param name="range">A property, or an expression over the entity.</param>
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, Expression<Func<TEntity, Int64Range?>> range)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, Int64Range?>> range)
         where TEntity : class
         => pg.WithUncheckedOperator(range, RangeOperator.Overlaps);
 
@@ -51,7 +52,7 @@ public static class PgSchemaOverlaps
     /// <param name="rangeSet">A property, or an expression over the entity.</param>
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, Expression<Func<TEntity, Int64RangeSet?>> rangeSet)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, Int64RangeSet?>> rangeSet)
         where TEntity : class
         => pg.WithUncheckedOperator(rangeSet, RangeOperator.Overlaps);
 
@@ -60,7 +61,7 @@ public static class PgSchemaOverlaps
     /// <param name="range">A property, or an expression over the entity.</param>
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, Expression<Func<TEntity, DecimalRange?>> range)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, DecimalRange?>> range)
         where TEntity : class
         => pg.WithUncheckedOperator(range, RangeOperator.Overlaps);
 
@@ -69,7 +70,7 @@ public static class PgSchemaOverlaps
     /// <param name="rangeSet">A property, or an expression over the entity.</param>
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, Expression<Func<TEntity, DecimalRangeSet?>> rangeSet)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, DecimalRangeSet?>> rangeSet)
         where TEntity : class
         => pg.WithUncheckedOperator(rangeSet, RangeOperator.Overlaps);
 
@@ -78,7 +79,7 @@ public static class PgSchemaOverlaps
     /// <param name="range">A property, or an expression over the entity.</param>
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, Expression<Func<TEntity, DateRange?>> range)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, DateRange?>> range)
         where TEntity : class
         => pg.WithUncheckedOperator(range, RangeOperator.Overlaps);
 
@@ -87,7 +88,7 @@ public static class PgSchemaOverlaps
     /// <param name="rangeSet">A property, or an expression over the entity.</param>
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, Expression<Func<TEntity, DateRangeSet?>> rangeSet)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, DateRangeSet?>> rangeSet)
         where TEntity : class
         => pg.WithUncheckedOperator(rangeSet, RangeOperator.Overlaps);
 
@@ -96,7 +97,7 @@ public static class PgSchemaOverlaps
     /// <param name="range">A property, or an expression over the entity.</param>
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, Expression<Func<TEntity, DateTimeRange?>> range)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, DateTimeRange?>> range)
         where TEntity : class
         => pg.WithUncheckedOperator(range, RangeOperator.Overlaps);
 
@@ -105,7 +106,7 @@ public static class PgSchemaOverlaps
     /// <param name="rangeSet">A property, or an expression over the entity.</param>
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, Expression<Func<TEntity, DateTimeRangeSet?>> rangeSet)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, DateTimeRangeSet?>> rangeSet)
         where TEntity : class
         => pg.WithUncheckedOperator(rangeSet, RangeOperator.Overlaps);
 
@@ -114,7 +115,7 @@ public static class PgSchemaOverlaps
     /// <param name="range">A property, or an expression over the entity.</param>
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, Expression<Func<TEntity, DateTimeOffsetRange?>> range)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, DateTimeOffsetRange?>> range)
         where TEntity : class
         => pg.WithUncheckedOperator(range, RangeOperator.Overlaps);
 
@@ -123,7 +124,7 @@ public static class PgSchemaOverlaps
     /// <param name="rangeSet">A property, or an expression over the entity.</param>
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, Expression<Func<TEntity, DateTimeOffsetRangeSet?>> rangeSet)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, DateTimeOffsetRangeSet?>> rangeSet)
         where TEntity : class
         => pg.WithUncheckedOperator(rangeSet, RangeOperator.Overlaps);
 
@@ -132,7 +133,7 @@ public static class PgSchemaOverlaps
     /// <param name="range">A property, or an expression over the entity.</param>
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, Expression<Func<TEntity, TimeRange?>> range)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, TimeRange?>> range)
         where TEntity : class
         => pg.WithUncheckedOperator(range, RangeOperator.Overlaps);
 
@@ -141,7 +142,7 @@ public static class PgSchemaOverlaps
     /// <param name="rangeSet">A property, or an expression over the entity.</param>
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, Expression<Func<TEntity, TimeRangeSet?>> rangeSet)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, TimeRangeSet?>> rangeSet)
         where TEntity : class
         => pg.WithUncheckedOperator(rangeSet, RangeOperator.Overlaps);
 
@@ -150,7 +151,7 @@ public static class PgSchemaOverlaps
     /// <param name="range">A property, or an expression over the entity.</param>
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, Expression<Func<TEntity, Float64Range?>> range)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, Float64Range?>> range)
         where TEntity : class
         => pg.WithUncheckedOperator(range, RangeOperator.Overlaps);
 
@@ -159,7 +160,7 @@ public static class PgSchemaOverlaps
     /// <param name="rangeSet">A property, or an expression over the entity.</param>
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, Expression<Func<TEntity, Float64RangeSet?>> rangeSet)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, Float64RangeSet?>> rangeSet)
         where TEntity : class
         => pg.WithUncheckedOperator(rangeSet, RangeOperator.Overlaps);
 
@@ -168,7 +169,7 @@ public static class PgSchemaOverlaps
     /// <param name="range">A property, or an expression over the entity.</param>
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, Expression<Func<TEntity, Float32Range?>> range)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, Float32Range?>> range)
         where TEntity : class
         => pg.WithUncheckedOperator(range, RangeOperator.Overlaps);
 
@@ -177,7 +178,7 @@ public static class PgSchemaOverlaps
     /// <param name="rangeSet">A property, or an expression over the entity.</param>
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, Expression<Func<TEntity, Float32RangeSet?>> rangeSet)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, Float32RangeSet?>> rangeSet)
         where TEntity : class
         => pg.WithUncheckedOperator(rangeSet, RangeOperator.Overlaps);
 
@@ -186,7 +187,7 @@ public static class PgSchemaOverlaps
     /// <param name="range">A property, or an expression over the entity.</param>
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, Expression<Func<TEntity, LocalDateRange?>> range)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, LocalDateRange?>> range)
         where TEntity : class
         => pg.WithUncheckedOperator(range, RangeOperator.Overlaps);
 
@@ -195,7 +196,7 @@ public static class PgSchemaOverlaps
     /// <param name="rangeSet">A property, or an expression over the entity.</param>
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, Expression<Func<TEntity, LocalDateRangeSet?>> rangeSet)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, LocalDateRangeSet?>> rangeSet)
         where TEntity : class
         => pg.WithUncheckedOperator(rangeSet, RangeOperator.Overlaps);
 
@@ -204,7 +205,7 @@ public static class PgSchemaOverlaps
     /// <param name="range">A property, or an expression over the entity.</param>
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, Expression<Func<TEntity, LocalDateTimeRange?>> range)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, LocalDateTimeRange?>> range)
         where TEntity : class
         => pg.WithUncheckedOperator(range, RangeOperator.Overlaps);
 
@@ -213,7 +214,7 @@ public static class PgSchemaOverlaps
     /// <param name="rangeSet">A property, or an expression over the entity.</param>
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, Expression<Func<TEntity, LocalDateTimeRangeSet?>> rangeSet)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, LocalDateTimeRangeSet?>> rangeSet)
         where TEntity : class
         => pg.WithUncheckedOperator(rangeSet, RangeOperator.Overlaps);
 
@@ -222,7 +223,7 @@ public static class PgSchemaOverlaps
     /// <param name="range">A property, or an expression over the entity.</param>
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, Expression<Func<TEntity, InstantRange?>> range)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, InstantRange?>> range)
         where TEntity : class
         => pg.WithUncheckedOperator(range, RangeOperator.Overlaps);
 
@@ -231,7 +232,7 @@ public static class PgSchemaOverlaps
     /// <param name="rangeSet">A property, or an expression over the entity.</param>
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, Expression<Func<TEntity, InstantRangeSet?>> rangeSet)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, InstantRangeSet?>> rangeSet)
         where TEntity : class
         => pg.WithUncheckedOperator(rangeSet, RangeOperator.Overlaps);
 
@@ -240,7 +241,7 @@ public static class PgSchemaOverlaps
     /// <param name="range">A property, or an expression over the entity.</param>
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, Expression<Func<TEntity, YearMonthRange?>> range)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, YearMonthRange?>> range)
         where TEntity : class
         => pg.WithUncheckedOperator(range, RangeOperator.Overlaps);
 
@@ -249,7 +250,7 @@ public static class PgSchemaOverlaps
     /// <param name="rangeSet">A property, or an expression over the entity.</param>
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, Expression<Func<TEntity, YearMonthRangeSet?>> rangeSet)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this PgSchema<TEntity> pg, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, YearMonthRangeSet?>> rangeSet)
         where TEntity : class
         => pg.WithUncheckedOperator(rangeSet, RangeOperator.Overlaps);
 }
@@ -271,7 +272,7 @@ public static class ExclusionDraftOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="draft" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, Expression<Func<TEntity, Int32Range?>> range)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, Int32Range?>> range)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(draft);
@@ -284,7 +285,7 @@ public static class ExclusionDraftOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="draft" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, Expression<Func<TEntity, Int32RangeSet?>> rangeSet)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, Int32RangeSet?>> rangeSet)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(draft);
@@ -297,7 +298,7 @@ public static class ExclusionDraftOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="draft" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, Expression<Func<TEntity, Int64Range?>> range)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, Int64Range?>> range)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(draft);
@@ -310,7 +311,7 @@ public static class ExclusionDraftOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="draft" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, Expression<Func<TEntity, Int64RangeSet?>> rangeSet)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, Int64RangeSet?>> rangeSet)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(draft);
@@ -323,7 +324,7 @@ public static class ExclusionDraftOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="draft" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, Expression<Func<TEntity, DecimalRange?>> range)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, DecimalRange?>> range)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(draft);
@@ -336,7 +337,7 @@ public static class ExclusionDraftOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="draft" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, Expression<Func<TEntity, DecimalRangeSet?>> rangeSet)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, DecimalRangeSet?>> rangeSet)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(draft);
@@ -349,7 +350,7 @@ public static class ExclusionDraftOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="draft" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, Expression<Func<TEntity, DateRange?>> range)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, DateRange?>> range)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(draft);
@@ -362,7 +363,7 @@ public static class ExclusionDraftOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="draft" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, Expression<Func<TEntity, DateRangeSet?>> rangeSet)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, DateRangeSet?>> rangeSet)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(draft);
@@ -375,7 +376,7 @@ public static class ExclusionDraftOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="draft" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, Expression<Func<TEntity, DateTimeRange?>> range)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, DateTimeRange?>> range)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(draft);
@@ -388,7 +389,7 @@ public static class ExclusionDraftOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="draft" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, Expression<Func<TEntity, DateTimeRangeSet?>> rangeSet)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, DateTimeRangeSet?>> rangeSet)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(draft);
@@ -401,7 +402,7 @@ public static class ExclusionDraftOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="draft" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, Expression<Func<TEntity, DateTimeOffsetRange?>> range)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, DateTimeOffsetRange?>> range)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(draft);
@@ -414,7 +415,7 @@ public static class ExclusionDraftOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="draft" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, Expression<Func<TEntity, DateTimeOffsetRangeSet?>> rangeSet)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, DateTimeOffsetRangeSet?>> rangeSet)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(draft);
@@ -427,7 +428,7 @@ public static class ExclusionDraftOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="draft" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, Expression<Func<TEntity, TimeRange?>> range)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, TimeRange?>> range)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(draft);
@@ -440,7 +441,7 @@ public static class ExclusionDraftOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="draft" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, Expression<Func<TEntity, TimeRangeSet?>> rangeSet)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, TimeRangeSet?>> rangeSet)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(draft);
@@ -453,7 +454,7 @@ public static class ExclusionDraftOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="draft" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, Expression<Func<TEntity, Float64Range?>> range)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, Float64Range?>> range)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(draft);
@@ -466,7 +467,7 @@ public static class ExclusionDraftOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="draft" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, Expression<Func<TEntity, Float64RangeSet?>> rangeSet)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, Float64RangeSet?>> rangeSet)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(draft);
@@ -479,7 +480,7 @@ public static class ExclusionDraftOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="draft" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, Expression<Func<TEntity, Float32Range?>> range)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, Float32Range?>> range)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(draft);
@@ -492,7 +493,7 @@ public static class ExclusionDraftOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="draft" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, Expression<Func<TEntity, Float32RangeSet?>> rangeSet)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, Float32RangeSet?>> rangeSet)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(draft);
@@ -505,7 +506,7 @@ public static class ExclusionDraftOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="draft" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, Expression<Func<TEntity, LocalDateRange?>> range)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, LocalDateRange?>> range)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(draft);
@@ -518,7 +519,7 @@ public static class ExclusionDraftOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="draft" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, Expression<Func<TEntity, LocalDateRangeSet?>> rangeSet)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, LocalDateRangeSet?>> rangeSet)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(draft);
@@ -531,7 +532,7 @@ public static class ExclusionDraftOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="draft" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, Expression<Func<TEntity, LocalDateTimeRange?>> range)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, LocalDateTimeRange?>> range)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(draft);
@@ -544,7 +545,7 @@ public static class ExclusionDraftOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="draft" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, Expression<Func<TEntity, LocalDateTimeRangeSet?>> rangeSet)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, LocalDateTimeRangeSet?>> rangeSet)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(draft);
@@ -557,7 +558,7 @@ public static class ExclusionDraftOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="draft" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, Expression<Func<TEntity, InstantRange?>> range)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, InstantRange?>> range)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(draft);
@@ -570,7 +571,7 @@ public static class ExclusionDraftOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="draft" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, Expression<Func<TEntity, InstantRangeSet?>> rangeSet)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, InstantRangeSet?>> rangeSet)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(draft);
@@ -583,7 +584,7 @@ public static class ExclusionDraftOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="draft" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, Expression<Func<TEntity, YearMonthRange?>> range)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, YearMonthRange?>> range)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(draft);
@@ -596,7 +597,7 @@ public static class ExclusionDraftOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="draft" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, Expression<Func<TEntity, YearMonthRangeSet?>> rangeSet)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionDraft<TEntity> draft, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, YearMonthRangeSet?>> rangeSet)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(draft);
@@ -621,7 +622,7 @@ public static class ExclusionElementsOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="elements" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, Expression<Func<TEntity, Int32Range?>> range)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, Int32Range?>> range)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(elements);
@@ -634,7 +635,7 @@ public static class ExclusionElementsOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="elements" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, Expression<Func<TEntity, Int32RangeSet?>> rangeSet)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, Int32RangeSet?>> rangeSet)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(elements);
@@ -647,7 +648,7 @@ public static class ExclusionElementsOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="elements" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, Expression<Func<TEntity, Int64Range?>> range)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, Int64Range?>> range)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(elements);
@@ -660,7 +661,7 @@ public static class ExclusionElementsOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="elements" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, Expression<Func<TEntity, Int64RangeSet?>> rangeSet)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, Int64RangeSet?>> rangeSet)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(elements);
@@ -673,7 +674,7 @@ public static class ExclusionElementsOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="elements" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, Expression<Func<TEntity, DecimalRange?>> range)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, DecimalRange?>> range)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(elements);
@@ -686,7 +687,7 @@ public static class ExclusionElementsOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="elements" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, Expression<Func<TEntity, DecimalRangeSet?>> rangeSet)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, DecimalRangeSet?>> rangeSet)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(elements);
@@ -699,7 +700,7 @@ public static class ExclusionElementsOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="elements" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, Expression<Func<TEntity, DateRange?>> range)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, DateRange?>> range)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(elements);
@@ -712,7 +713,7 @@ public static class ExclusionElementsOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="elements" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, Expression<Func<TEntity, DateRangeSet?>> rangeSet)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, DateRangeSet?>> rangeSet)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(elements);
@@ -725,7 +726,7 @@ public static class ExclusionElementsOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="elements" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, Expression<Func<TEntity, DateTimeRange?>> range)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, DateTimeRange?>> range)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(elements);
@@ -738,7 +739,7 @@ public static class ExclusionElementsOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="elements" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, Expression<Func<TEntity, DateTimeRangeSet?>> rangeSet)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, DateTimeRangeSet?>> rangeSet)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(elements);
@@ -751,7 +752,7 @@ public static class ExclusionElementsOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="elements" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, Expression<Func<TEntity, DateTimeOffsetRange?>> range)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, DateTimeOffsetRange?>> range)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(elements);
@@ -764,7 +765,7 @@ public static class ExclusionElementsOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="elements" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, Expression<Func<TEntity, DateTimeOffsetRangeSet?>> rangeSet)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, DateTimeOffsetRangeSet?>> rangeSet)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(elements);
@@ -777,7 +778,7 @@ public static class ExclusionElementsOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="elements" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, Expression<Func<TEntity, TimeRange?>> range)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, TimeRange?>> range)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(elements);
@@ -790,7 +791,7 @@ public static class ExclusionElementsOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="elements" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, Expression<Func<TEntity, TimeRangeSet?>> rangeSet)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, TimeRangeSet?>> rangeSet)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(elements);
@@ -803,7 +804,7 @@ public static class ExclusionElementsOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="elements" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, Expression<Func<TEntity, Float64Range?>> range)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, Float64Range?>> range)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(elements);
@@ -816,7 +817,7 @@ public static class ExclusionElementsOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="elements" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, Expression<Func<TEntity, Float64RangeSet?>> rangeSet)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, Float64RangeSet?>> rangeSet)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(elements);
@@ -829,7 +830,7 @@ public static class ExclusionElementsOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="elements" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, Expression<Func<TEntity, Float32Range?>> range)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, Float32Range?>> range)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(elements);
@@ -842,7 +843,7 @@ public static class ExclusionElementsOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="elements" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, Expression<Func<TEntity, Float32RangeSet?>> rangeSet)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, Float32RangeSet?>> rangeSet)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(elements);
@@ -855,7 +856,7 @@ public static class ExclusionElementsOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="elements" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, Expression<Func<TEntity, LocalDateRange?>> range)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, LocalDateRange?>> range)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(elements);
@@ -868,7 +869,7 @@ public static class ExclusionElementsOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="elements" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, Expression<Func<TEntity, LocalDateRangeSet?>> rangeSet)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, LocalDateRangeSet?>> rangeSet)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(elements);
@@ -881,7 +882,7 @@ public static class ExclusionElementsOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="elements" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, Expression<Func<TEntity, LocalDateTimeRange?>> range)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, LocalDateTimeRange?>> range)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(elements);
@@ -894,7 +895,7 @@ public static class ExclusionElementsOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="elements" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, Expression<Func<TEntity, LocalDateTimeRangeSet?>> rangeSet)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, LocalDateTimeRangeSet?>> rangeSet)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(elements);
@@ -907,7 +908,7 @@ public static class ExclusionElementsOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="elements" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, Expression<Func<TEntity, InstantRange?>> range)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, InstantRange?>> range)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(elements);
@@ -920,7 +921,7 @@ public static class ExclusionElementsOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="elements" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, Expression<Func<TEntity, InstantRangeSet?>> rangeSet)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, InstantRangeSet?>> rangeSet)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(elements);
@@ -933,7 +934,7 @@ public static class ExclusionElementsOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="elements" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, Expression<Func<TEntity, YearMonthRange?>> range)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, YearMonthRange?>> range)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(elements);
@@ -946,7 +947,7 @@ public static class ExclusionElementsOverlaps
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <returns>The elements, ready for <c>pg.Exclusion</c>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="elements" /> is null.</exception>
-    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, Expression<Func<TEntity, YearMonthRangeSet?>> rangeSet)
+    public static ExclusionElements<TEntity> Overlaps<TEntity>(this ExclusionElements<TEntity> elements, [DeclarationLambda("PostgreSQL")] Expression<Func<TEntity, YearMonthRangeSet?>> rangeSet)
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(elements);
