@@ -4,7 +4,7 @@ Fails: WhatNeedsNoNumeric_AndAStatementWithoutAQuestion_StayAsEfCoreWritesThem (
 History: never shipped (#1078)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-index 2c04cbe..da0cd39 100644
+index facdbda..48f957c 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 @@ -51,7 +51,7 @@ internal static class DecimalConversion
@@ -15,4 +15,4 @@ index 2c04cbe..da0cd39 100644
 +        if (!question.Asked && mappings is null) return statement;
  
          var rewriter  = new AsDotNet(mappings, RowSources.ByAlias(statement));
-         var rewritten = rewriter.Visit(statement);
+         var rewritten = new PublishedOrder(mappings, rewriter.Values).Of(rewriter.Visit(statement));

@@ -1713,6 +1713,36 @@
     ]
   },
   {
+    "id": "E99-converted-condition-in-an-update-is-one-with-the-others",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "**`ExecuteUpdate` and `ExecuteDelete` can't use such a join.**",
+    "claim": "In ExecuteUpdate and ExecuteDelete, over an aggregate and over raw SQL the conditions on a row run as one CASE in the order of their cost, and answer as memory; of all SQL nodes of EF Core and Npgsql only seven listed kinds can stay beside it.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Contains",
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "DecimalConversionSqlTests",
+      "PublishedOrderParityTests"
+    ]
+  },
+  {
+    "id": "E99-converted-condition-keeps-its-place",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "**The conditions of a filter run in the same order as with the cast.**",
+    "claim": "A converted condition runs before one that raises for the rows it excludes, in a filter, a chained one, an inner and a left join, a DISTINCT, inside and after a UNION and UNION ALL, inside Any and Count, over the keys and over an aggregate of a group, after a LIMIT and over raw SQL; EXPLAIN gives the statement the cost it had with the cast, on every server version CI runs on; the GiST index of the converted condition, the index of the one beside it and the key of a join are used, and Any stays a join.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Contains",
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "DecimalConversionSqlTests",
+      "PublishedOrderParityTests"
+    ]
+  },
+  {
     "id": "E99-converted-element-keeps-the-value-or-is-refused",
     "source": "docs/efcore.md#what-runs-where",
     "quote": "So when money is kept in cents, `r.Price.Contains(r.Amount)` would compare 125 with `[1,2)`, and the query throws (`InvalidOperationException`) before any SQL is sent.",
@@ -2221,21 +2251,6 @@
       "FiniteFloatOperandParityTests",
       "LastDateRefusalTests",
       "StatementGuardParityTests"
-    ]
-  },
-  {
-    "id": "E99-guard-of-a-converted-value-runs-first",
-    "source": "docs/efcore.md#what-runs-where",
-    "quote": "**A condition in front of another still protects it.**",
-    "claim": "A converted condition runs before every condition that can raise, in a filter, a chained one, an inner and a left join, a DISTINCT, a UNION and UNION ALL, inside Any and Count, a HAVING, ExecuteUpdate and ExecuteDelete, for rows only the guard excludes; a GiST index on the guard's range is still used; a guard with random() or a mapped function is written once; a condition that can't raise, an OR and a filter without a conversion keep their SQL.",
-    "oracle": "differential",
-    "surfaces": [
-      "RangeExtensions.Contains",
-      "ValueSetExtensions.Contains"
-    ],
-    "heldBy": [
-      "DecimalConversionSqlTests",
-      "GuardedConditionParityTests"
     ]
   },
   {

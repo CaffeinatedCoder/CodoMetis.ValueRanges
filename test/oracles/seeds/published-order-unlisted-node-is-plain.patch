@@ -1,0 +1,18 @@
+Seed: a CASE counts as a condition that can't raise and stays beside the others in an UPDATE
+Oracles: DecimalConversionSqlTests
+Fails: OnlyListedConditions_StayBesideTheOnesThatRunTogether
+History: never shipped (#1078)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/PublishedOrder.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/PublishedOrder.cs
+index 6e7b45b..63e710b 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/PublishedOrder.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/PublishedOrder.cs
+@@ -489,7 +489,7 @@ internal sealed class PublishedOrder(IRelationalTypeMappingSource mappings, IRea
+     /// <summary>The kinds of node a condition can be to stay outside. One nobody has listed is never plain.</summary>
+     internal static readonly IReadOnlySet<Type> PlainKinds = new HashSet<Type>
+     {
+-        typeof(SqlUnaryExpression), typeof(SqlBinaryExpression), typeof(PgBinaryExpression), typeof(LikeExpression), typeof(InExpression), typeof(PgAnyExpression), typeof(ColumnExpression)
++        typeof(SqlUnaryExpression), typeof(SqlBinaryExpression), typeof(PgBinaryExpression), typeof(LikeExpression), typeof(InExpression), typeof(PgAnyExpression), typeof(CaseExpression), typeof(ColumnExpression)
+     };
+ 
+     private static TableExpressionBase Bare(TableExpressionBase table) => table is JoinExpressionBase join ? join.Table : table;

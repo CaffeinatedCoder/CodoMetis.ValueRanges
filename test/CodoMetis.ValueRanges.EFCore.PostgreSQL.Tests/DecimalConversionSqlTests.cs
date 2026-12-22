@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Query.SqlExpressions;
 
 namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests;
 
@@ -21,12 +23,12 @@ public sealed class DecimalConversionSqlTests
 
         foreach (var (what, query, parts) in new (string, IQueryable, string[])[]
                  {
-                     ("a cast", context.Rows.Where(r => r.Prices.Contains((decimal)r.Weight)), ["r.\"Prices\" @> CASE WHEN abs(r.\"Weight\") >= 7.922816251426434e28", Exact + "r.\"Weight\""]),
+                     ("a cast", context.Rows.Where(r => r.Prices.Contains((decimal)r.Weight)), ["LATERAL ( SELECT CASE WHEN abs(r.\"Weight\") >= 7.922816251426434e28", "r.\"Prices\" @> numeric_uplus(vc0.x)", Exact + "r.\"Weight\""]),
                      ("a decimal kept as double precision", context.Rows.Where(r => r.Prices.Contains(r.Amount)), [Exact + "r.\"Amount\""]),
-                     ("one in a set's array", context.Rows.Where(r => r.Set.Contains(r.Amount)), ["r.\"Set\" @> ARRAY[CASE WHEN", Exact + "r.\"Amount\""]),
-                     ("beside the question", context.Rows.Where(r => r.Prices.Contains(1m) && (decimal)r.Weight == r.Stored), [Exact + "r.\"Weight\"", "END = r.\"Stored\""]),
-                     ("beside a float question", context.Rows.Where(r => r.Score.Contains(r.Weight) && (decimal)r.Weight == r.Stored), [Exact + "r.\"Weight\"", "END = r.\"Stored\""]),
-                     ("two columns kept as different types", context.Rows.Where(r => r.Prices.Contains(1m) && r.Amount == r.Stored), ["r.\"Amount\" = r.\"Stored\" AND", Exact + "r.\"Amount\"", "END = r.\"Stored\""]),
+                     ("one in a set's array", context.Rows.Where(r => r.Set.Contains(r.Amount)), ["r.\"Set\" @> ARRAY[numeric_uplus(vc0.x)]", Exact + "r.\"Amount\""]),
+                     ("beside the question", context.Rows.Where(r => r.Prices.Contains(1m) && (decimal)r.Weight == r.Stored), [Exact + "r.\"Weight\"", "numeric_uplus(vc0.x) = r.\"Stored\""]),
+                     ("beside a float question", context.Rows.Where(r => r.Score.Contains(r.Weight) && (decimal)r.Weight == r.Stored), [Exact + "r.\"Weight\"", "numeric_uplus(vc0.x) = r.\"Stored\""]),
+                     ("two columns kept as different types", context.Rows.Where(r => r.Prices.Contains(1m) && r.Amount == r.Stored), ["r.\"Amount\" = r.\"Stored\" AND", Exact + "r.\"Amount\"", "numeric_uplus(vc0.x) = r.\"Stored\""]),
                      ("one picked beside a parameter", context.Rows.Where(r => r.Prices.Contains(r.Id > 1 ? r.Amount : price)), ["@price='0.1'", Exact + "r.\"Amount\"", "ELSE @price"]),
                      ("a sum of a cast", context.Rows.Where(r => r.Prices.Contains((decimal)r.Weight + 0.1m)), [Exact + "r.\"Weight\"", "END + 0.1 AS x", "round(vd.x, vk.k)"]),
                      ("a float sum", context.Rows.Where(r => r.Prices.Contains((decimal)(r.Small + 0.1f))), ["r.\"Small\" + 0.1::float4"])
@@ -95,34 +97,43 @@ public sealed class DecimalConversionSqlTests
     }
 
     /// <summary>
-    /// A condition that can raise stands behind the converted one that guards it; one that can't, such as a comparison an index
-    /// answers, stays as it is, and so does every filter without a conversion.
+    /// A converted value is computed in a join and costs the filter what the cast did: one unary plus for each operator and cast. Where no
+    /// join can stand, the conditions of the row are one, except those an index can answer.
     /// </summary>
     [TestMethod]
-    public void ACondition_StandsBehindItsGuard_WhereItCanRaise()
+    public void AConvertedCondition_KeepsItsCost_OrRunsWithTheOthersOfItsRow()
     {
         using var context = new ConversionContext();
-        const string behind = "ELSE FALSE";
 
-        var guarded = context.Rows.Where(r => r.Stored / r.Id > 1m && r.Prices.Contains((decimal)r.Small)).ToQueryString();
-        StringAssert.Contains(guarded, behind);
-        StringAssert.EndsWith(guarded.Split("ELSE FALSE")[0].TrimEnd(), "THEN r.\"Stored\" / r.\"Id\"::numeric > 1.0");
-        Assert.HasCount(3, guarded.Split("r.\"Prices\" @> CASE"), "the guard, in the CASE and beside it");
+        var one = context.Rows.Where(r => r.Prices.Contains((decimal)r.Small) && r.Stored / r.Id > 1m).ToQueryString();
+        StringAssert.Contains(one, "AS vc0 ON TRUE");
+        StringAssert.Contains(one, "WHERE r.\"Prices\" @> numeric_uplus(vc0.x) AND r.\"Stored\" / r.\"Id\"::numeric > 1.0");
+        StringAssert.Contains(context.Rows.Where(r => r.Prices.Contains((decimal)r.Small * 1.1m)).ToQueryString(), "@> numeric_uplus(numeric_uplus(vc0.x))");
+        Assert.HasCount(2, context.Rows.Where(r => r.Prices.Contains((decimal)r.Small) && r.Maybe!.Contains((decimal)r.Small)).ToQueryString().Split("LEFT JOIN LATERAL"), "the same value, computed once");
 
-        // Written once, in the CASE alone, with all it guards behind it.
-        var anew = context.Rows.Where(r => r.Stored / r.Id > 1m && (r.Prices.Contains((decimal)r.Small) || EF.Functions.Random() > 0.5) && r.Id % r.Stored > 2m).ToQueryString();
-        StringAssert.Contains(anew, behind);
-        Assert.HasCount(2, anew.Split("random()"), "random() is called once a row");
-        StringAssert.Contains(anew.Split("random()")[1], "THEN r.\"Stored\" / r.\"Id\"::numeric > 1.0 AND r.\"Id\"::numeric % r.\"Stored\" > 2.0");
+        // Over an aggregate: one condition, and the key's own stays in the WHERE.
+        var group = context.Rows.GroupBy(r => r.Id).Where(g => DecimalRange.CreateFinite(0m, 1m).Contains((decimal)g.Max(r => r.Small)) && g.Sum(r => r.Stored) / g.Count() > 1m && g.Key > 3).Select(g => g.Key).ToQueryString();
+        StringAssert.EndsWith(group.TrimEnd(), "THEN TRUE" + Environment.NewLine + "    ELSE FALSE" + Environment.NewLine + "END AND r.\"Id\" > 3");
 
         foreach (var (what, query) in new (string, IQueryable)[]
                  {
-                     ("a comparison", context.Rows.Where(r => r.Prices.Contains((decimal)r.Small) && r.Stored > 1m && r.Id == 3)),
                      ("no conversion", context.Rows.Where(r => r.Prices.Contains(r.Stored) && r.Stored / r.Id > 1m)),
                      ("no range or set", context.Rows.Where(r => (decimal)r.Small == r.Stored && r.Stored / r.Id > 1m)),
-                     ("the written order of an OR", context.Rows.Where(r => r.Prices.Contains((decimal)r.Small) && r.Stored / r.Id > 1m || r.Id == 3))
+                     ("selected", context.Rows.Select(r => r.Prices.Contains((decimal)r.Small)))
                  })
-            Assert.DoesNotContain(behind, query.ToQueryString(), what);
+            Assert.DoesNotContain("LATERAL", query.ToQueryString(), what);
+    }
+
+    /// <summary>Of all the nodes EF Core and Npgsql have, those a condition can be to stay beside the others. A new one is not.</summary>
+    [TestMethod]
+    public void OnlyListedConditions_StayBesideTheOnesThatRunTogether()
+    {
+        var nodes = new[] { typeof(SqlExpression).Assembly, typeof(NpgsqlDbContextOptionsBuilderExtensions).Assembly, typeof(PublishedOrder).Assembly }
+                   .SelectMany(assembly => assembly.GetTypes()).Where(type => type.IsAssignableTo(typeof(SqlExpression)) && !type.IsAbstract).ToList();
+        Assert.IsGreaterThan(28, nodes.Count);
+        CollectionAssert.AreEquivalent(
+            new[] { "ColumnExpression", "InExpression", "LikeExpression", "PgAnyExpression", "PgBinaryExpression", "SqlBinaryExpression", "SqlUnaryExpression" },
+            nodes.Where(PublishedOrder.PlainKinds.Contains).Select(type => type.Name).ToList());
     }
 
     private sealed class Row

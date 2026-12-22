@@ -4,15 +4,15 @@ Fails: AConvertedDecimal_AnswersAsMemoryDoes_InEveryForm (Amount, a set)
 History: shipped until 11.0.0; #1078
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-index 2c04cbe..47a7ea4 100644
+index facdbda..cb52581 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-@@ -162,7 +162,7 @@ internal static class DecimalConversion
+@@ -159,7 +159,7 @@ internal static class DecimalConversion
                      return membership.Update(AsNumeric(membership.Item), Projecting(subquery, AsNumeric(only.Expression)));
  
                  // The array an element is compared as, ARRAY[r."Amount"]::numeric[]: PostgreSQL would convert it in the cast.
 -                case PgNewArrayExpression array when array.TypeMapping?.StoreType is "numeric[]" && array.Expressions.Any(element => IsKept(element) && IsPicked(element)):
 +                case PgNewArrayExpression array when array.TypeMapping?.StoreType is "" && array.Expressions.Any(element => IsKept(element) && IsPicked(element)):
-                     return array.Update([.. array.Expressions.Select(element => IsKept(element) && IsPicked(element) ? Picked(element) : (SqlExpression)Visit(element))]);
+                     return array.Update([.. array.Expressions.Select(element => IsKept(element) && IsPicked(element) ? AsNumeric(element) : (SqlExpression)Visit(element))]);
  
                  // An element beside a set, which array_remove takes, and which the guard puts into an array of its own.

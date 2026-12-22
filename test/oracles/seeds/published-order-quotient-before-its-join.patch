@@ -1,0 +1,18 @@
+Seed: a quotient over a joined table is computed as the table is read, for the rows the join excludes as well
+Oracles: PublishedOrderParityTests
+Fails: AQueryInsideAndAGroup_KeepTheirPlace (a quotient of a joined table)
+History: never shipped; found by the plan comparison (#1078)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/PublishedOrder.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/PublishedOrder.cs
+index 6e7b45b..4b0729f 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/PublishedOrder.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/PublishedOrder.cs
+@@ -262,7 +262,7 @@ internal sealed class PublishedOrder(IRelationalTypeMappingSource mappings, IRea
+ 
+         // Beside a table, a value of a join is computed as its rows are read: before the join, and before the conditions on it. In the
+         // condition of these rows alone it is computed there. So one that can raise is, and in no table the condition moves into or whose rows are counted first.
+-        if (!Safe.Is(was.Published) && (_reads is not null && !_reads.IsSubsetOf(read) || read.Any(alias => owner.Aliases.IndexOf(alias) is var one and >= 0 && Bare(owner.Written[one]) is var from && (IsGathered(from) || from is SelectExpression { Limit: not null } or SelectExpression { Offset: not null })))) return null;
++        if (was.Cost < 0 && (_reads is not null && !_reads.IsSubsetOf(read) || read.Any(alias => owner.Aliases.IndexOf(alias) is var one and >= 0 && Bare(owner.Written[one]) is var from && (IsGathered(from) || from is SelectExpression { Limit: not null } or SelectExpression { Offset: not null })))) return null;
+ 
+         // Read from a derived table alone, it is computed in there.
+         if (read.Count == 1 && owner.Aliases.IndexOf(read.Single()) is var single and >= 0 && Bare(owner.Written[single]) is SelectExpression or SetOperationBase)

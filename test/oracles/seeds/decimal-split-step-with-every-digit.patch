@@ -4,10 +4,10 @@ Fails: WhatIsComputedFromAConvertedDouble_IsRoundedAsDecimalRoundsIt (it throws)
 History: never shipped (#1078)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-index 2c04cbe..d49b9d1 100644
+index facdbda..ec03874 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-@@ -133,7 +133,7 @@ internal static class DecimalConversion
+@@ -130,7 +130,7 @@ internal static class DecimalConversion
                  // The pieces of a Split start a whole number of steps from the range's start, and the database raises where decimal
                  // can't hold a boundary exactly (RangeSplit). With every digit of a double in the step or a bound almost none could
                  // be held, so both keep PostgreSQL's cast, whose pieces 11.0.0 counted as memory does.

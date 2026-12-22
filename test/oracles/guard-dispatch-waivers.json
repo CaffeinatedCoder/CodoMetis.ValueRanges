@@ -688,13 +688,6 @@
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs",
-    "member": "DecimalConversion.AsDotNet.VisitExtension",
-    "arm": "case SqlExpression value when IsDecimal(value.Type) && IsConverted(value) && Repeatable.Is(value): return Computed(value) ?? base.VisitExtension(node);",
-    "verdict": "descends",
-    "reason": "What computes with a converted value is walked, and rounded and divided as decimal does it (#1078). It refuses nothing: the step changes how a value is converted, not which are allowed."
-  },
-  {
-    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs",
     "member": "DecimalConversion.AsDotNet.Computed",
     "arm": "default: return null;",
     "verdict": "complete",
@@ -727,5 +720,103 @@
     "arm": "_ => (SqlExpression)Visit(value)",
     "verdict": "descends",
     "reason": "Anything else written into the document is walked as every other expression. This step changes how a value is converted, not which are allowed."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs",
+    "member": "DecimalConversion.AsDotNet.VisitExtension",
+    "arm": "case SqlExpression value when IsDecimal(value.Type) && IsConverted(value) && Repeatable.Is(value): return Computed(value) is { } computed ? Known(computed, value) : base.VisitExtension(node);",
+    "verdict": "descends",
+    "reason": "What computes with a converted value is walked, and rounded and divided as decimal does it (#1078). It refuses nothing: the step changes how a value is converted, not which are allowed."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs",
+    "member": "DecimalConversion.AsDotNet.IsBinaryNumber",
+    "arm": "_ => null",
+    "verdict": "complete",
+    "reason": "Neither a double precision nor a numeric: no cast between the two is added beside it."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs",
+    "member": "DecimalConversion.Repeatable.VisitExtension",
+    "arm": "case SqlExpression known when _converted?.ContainsKey(known) == true: return node;",
+    "verdict": "complete",
+    "reason": "A converted value was found repeatable before it was converted; its SQL holds fragments the list does not know."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/PublishedOrder.cs",
+    "member": "Costs.VisitExtension",
+    "arm": "if (node is not SqlExpression value || value is ColumnExpression or SqlConstantExpression or SqlParameterExpression or SqlFragmentExpression) return node;",
+    "verdict": "complete",
+    "reason": "A column, a constant and a parameter cost PostgreSQL nothing; what is no expression is not counted."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/PublishedOrder.cs",
+    "member": "Costs.VisitExtension",
+    "arm": "if (value is SqlFunctionExpression aggregate && DecimalSql.IsAggregate(aggregate) || !Reads.Column(value)) return node;",
+    "verdict": "complete",
+    "reason": "An aggregate and a value without a column are computed before the condition runs and cost it nothing."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/PublishedOrder.cs",
+    "member": "Costs.VisitExtension",
+    "arm": "_ => 1",
+    "verdict": "decided",
+    "reason": "PostgreSQL gives an operator and a built-in function the cost 1 unless its catalogue says otherwise. The estimate orders conditions of an UPDATE, a DELETE and a HAVING only; PublishedOrderParityTests compares it with EXPLAIN."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/PublishedOrder.cs",
+    "member": "Costs.Name",
+    "arm": "_ => type",
+    "verdict": "complete",
+    "reason": "Only three names of one type each are brought to the other; any other name stands for itself."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/PublishedOrder.cs",
+    "member": "PublishedOrder.VisitExtension",
+    "arm": "case SqlExpression value when converted.TryGetValue(value, out var was): return Placed(value, was) ?? value;",
+    "verdict": "fails-closed",
+    "reason": "A value no join can compute stays in its condition, and that condition runs as one with the others of its row."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/PublishedOrder.cs",
+    "member": "PublishedOrder.Derived",
+    "arm": "_ => (TableExpressionBase)Visit(table)",
+    "verdict": "descends",
+    "reason": "A table, a function or raw SQL is walked; whether a value may be computed beside it is decided by IsGathered."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/PublishedOrder.cs",
+    "member": "PublishedOrder.IsPlain",
+    "arm": "_ => false",
+    "verdict": "fails-closed",
+    "reason": "A condition nobody has listed does not stay beside the others."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/PublishedOrder.cs",
+    "member": "PublishedOrder.Showing",
+    "arm": "default: return null;",
+    "verdict": "fails-closed",
+    "reason": "Only a query and a set operation can show one more column. The value stays in its condition otherwise."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/PublishedOrder.cs",
+    "member": "PublishedOrder.With",
+    "arm": "_ => derived",
+    "verdict": "complete",
+    "reason": "A table without a join around it is replaced by the derived one."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/PublishedOrder.cs",
+    "member": "PublishedOrder.Bare",
+    "arm": "table is JoinExpressionBase join ? … : table",
+    "verdict": "complete",
+    "reason": "A table that is no join is the table itself."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/PublishedOrder.cs",
+    "member": "PublishedOrder.Safe.VisitExtension",
+    "arm": "_ => false",
+    "verdict": "fails-closed",
+    "reason": "A value nobody has listed can raise, so it is computed only in the condition of its own rows."
   }
 ]

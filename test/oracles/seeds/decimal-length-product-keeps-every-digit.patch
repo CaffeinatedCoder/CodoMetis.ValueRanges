@@ -4,10 +4,10 @@ Fails: WhatIsComputedFromAConvertedDouble_IsRoundedAsDecimalRoundsIt (a product 
 History: never shipped; found by the second review of PR #1144
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-index 2c04cbe..636180f 100644
+index facdbda..3fb6874 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-@@ -603,7 +603,7 @@ internal static class DecimalConversion
+@@ -619,7 +619,7 @@ internal static class DecimalConversion
          {
              "sum", "avg", "min", "max", "count", "coalesce", "greatest", "least", "nullif", "abs", "round", "trunc", "floor", "ceiling", "ceil", "sign", "sqrt", "cbrt", "power", "exp", "ln", "log",
              "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "sinh", "cosh", "tanh", "asinh", "acosh", "atanh", "degrees", "radians", "mod", "date_part", "extract", "length", "cardinality",

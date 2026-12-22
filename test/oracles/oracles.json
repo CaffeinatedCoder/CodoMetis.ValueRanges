@@ -657,10 +657,10 @@
     "against": "the SQL of a statement that converts a double to decimal: every conversion beside a decimal or float question, constants converted by .NET, a column compared with a constant or parameter as it is kept, a derived table's sum and a statement without a question as EF Core writes them, and a Length that names its range once"
   },
   {
-    "class": "GuardedConditionParityTests",
+    "class": "PublishedOrderParityTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
     "kind": "differential",
-    "against": "memory, for seven conditions over a converted double or float in front of thirteen that raise for exactly the rows the first excludes, in ten positions of a query and in ExecuteUpdate and ExecuteDelete; and the plan of a join over a GiST index on the guard's range",
+    "against": "memory, for seven conditions over a converted double or float in front of up to sixteen that raise for exactly the rows the first excludes, in twelve positions of a query and in ExecuteUpdate and ExecuteDelete; the estimated cost of nine statements with the published cast in place of the converted value; and the plans of six, for their indexes and joins",
     "needs": [
       "docker"
     ]
