@@ -4,10 +4,10 @@ Fails: WhatComputesWithAConvertedValue_AnswersAsBefore (a cast of a float beside
 History: never shipped this way; found by the second review of PR #1145
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-index 5960199..d2eca60 100644
+index 784685c..e4ac0b5 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-@@ -436,7 +436,7 @@ internal static class DecimalConversion
+@@ -444,7 +444,7 @@ internal static class DecimalConversion
  
              // Kept as numeric or as text, or a conversion to float EF Core saw no need to write, (float)(r.Maybe ?? r.Price).
              if (held is not Kind.Real && (single || held is not Kind.Double)) visited = DecimalSql.Cast(visited, value.Type, single ? _float4 : _float8);

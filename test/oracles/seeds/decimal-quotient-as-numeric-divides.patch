@@ -4,10 +4,10 @@ Fails: WhatIsComputedFromAConvertedDouble_IsRoundedAsDecimalRoundsIt (a quotient
 History: shipped until 10.8.0; #1074
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-index 5960199..2fb7772 100644
+index 784685c..693a9e0 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-@@ -236,7 +236,7 @@ internal static class DecimalConversion
+@@ -233,7 +233,7 @@ internal static class DecimalConversion
                  case SqlBinaryExpression { OperatorType: ExpressionType.Add or ExpressionType.Subtract or ExpressionType.Multiply } binary:
                      return Sql.Fitted(binary.Update((SqlExpression)Visit(binary.Left), (SqlExpression)Visit(binary.Right))) ?? value;
  

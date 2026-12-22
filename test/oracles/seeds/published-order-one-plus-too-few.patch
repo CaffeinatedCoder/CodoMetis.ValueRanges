@@ -1,0 +1,18 @@
+Seed: a converted value costs one operator less than the published one, so the statement's estimated cost and the order beside a condition of that cost change
+Oracles: PublishedOrderParityTests, DecimalConversionSqlTests
+Fails: AConvertedFilter_CostsWhatItDidWithTheCast
+History: never shipped (#1074)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/PublishedOrder.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/PublishedOrder.cs
+index a163445..9a92c1c 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/PublishedOrder.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/PublishedOrder.cs
+@@ -317,7 +317,7 @@ internal sealed class PublishedOrder(IRelationalTypeMappingSource mappings, IRea
+     private static SqlExpression Padded(ColumnExpression value, ConvertedValue was)
+     {
+         SqlExpression padded = value;
+-        for (var i = 0; i < was.Cost; i++) padded = DecimalSql.Function(Plus(value.Type, was)!, value.Type, value.TypeMapping, padded);
++        for (var i = 0; i < was.Cost - 1; i++) padded = DecimalSql.Function(Plus(value.Type, was)!, value.Type, value.TypeMapping, padded);
+         return padded;
+     }
+ 

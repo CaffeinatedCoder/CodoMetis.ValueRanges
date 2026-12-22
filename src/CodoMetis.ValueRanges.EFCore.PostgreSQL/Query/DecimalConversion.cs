@@ -59,7 +59,7 @@ internal static class DecimalConversion
         if (!question.Asked) return statement;
 
         var rewriter  = new AsDotNet(mappings, FiniteFloatSql.TablesOf(statement));
-        var rewritten = rewriter.Visit(statement);
+        var rewritten = new PublishedOrder(mappings, rewriter.Values).Of(rewriter.Visit(statement));
         return rewriter.Parameters.Count == 0 ? rewritten : new Retyper(rewriter.Parameters, rewriter.Sql.Numeric).Visit(rewritten);
     }
 
@@ -113,7 +113,8 @@ internal static class DecimalConversion
         /// <summary>The column the setter being visited writes.</summary>
         private ColumnExpression? _target;
 
-        private readonly GuardedConditions _guarded = new(mappings);
+        /// <summary>What each converted value was, for <see cref="PublishedOrder"/>.</summary>
+        public Dictionary<SqlExpression, ConvertedValue> Values { get; } = new(ReferenceEqualityComparer.Instance);
 
         public DecimalSql Sql { get; } = new(mappings);
 
@@ -128,10 +129,6 @@ internal static class DecimalConversion
         {
             switch (node)
             {
-                // A converted condition is dear, so PostgreSQL would run the one it guards first.
-                case SelectExpression select:
-                    return _guarded.Of(select, (SelectExpression)base.VisitExtension(node));
-
                 case UpdateExpression update:
                     return update.Update((SelectExpression)Visit(update.SelectExpression), [.. update.ColumnValueSetters.Select(setter => setter with { Value = Written(setter.Column, setter.Value) })]);
 
@@ -162,22 +159,22 @@ internal static class DecimalConversion
 
                 // The array an element is compared as, ARRAY[r."Amount"]::numeric[]: PostgreSQL would convert it in the cast.
                 case PgNewArrayExpression array when array.TypeMapping?.StoreType is "numeric[]" && array.Expressions.Any(element => Converts(element)):
-                    return array.Update([.. array.Expressions.Select(element => Converts(element) ? Picked(element) : (SqlExpression)Visit(element))]);
+                    return array.Update([.. array.Expressions.Select(element => Converts(element) ? AsNumeric(element) : (SqlExpression)Visit(element))]);
 
                 // An element beside a set, which array_remove takes, and which the guard puts into an array of its own.
                 case SqlFunctionExpression { Arguments: { } arguments } function when arguments.Any(IsDecimalSet) && arguments.Any(argument => Converts(argument)):
-                    return function.Update((SqlExpression?)Visit(function.Instance), [.. arguments.Select(argument => Converts(argument) ? Picked(argument) : (SqlExpression)Visit(argument))]);
+                    return function.Update((SqlExpression?)Visit(function.Instance), [.. arguments.Select(argument => Converts(argument) ? AsNumeric(argument) : (SqlExpression)Visit(argument))]);
 
                 // Math.Min(r.Amount, (decimal)r.Weight) picked in double precision takes the double itself, as .NET 11 converts it.
                 case SqlFunctionExpression { Arguments: { } picked } pick when DecimalSql.IsExact && IsPick(pick) && IsKept(pick) && picked.Any(IsCast) && picked.All(one => IsCast(one) || Of(one) is Kind.Double):
-                    return pick.Update(pick.Instance, [.. picked.Select(one => IsCast(one) ? DecimalSql.Cast((SqlExpression)Visit(((SqlUnaryExpression)one).Operand), one.Type, _float8) : (SqlExpression)Visit(one))]);
+                    return Known(pick.Update(pick.Instance, [.. picked.Select(one => IsCast(one) ? DecimalSql.Cast((SqlExpression)Visit(((SqlUnaryExpression)one).Operand), one.Type, _float8) : (SqlExpression)Visit(one))]), pick, isDouble: true);
 
                 // Computed in double precision from a column kept so: as it was, a cast in it included.
                 case SqlExpression kept and not CaseExpression when IsKept(kept) && IsComputed(kept):
                     return node;
 
                 case SqlExpression value when IsDecimal(value.Type) && IsConverted(value) && Repeatable.Is(value):
-                    return Computed(value) ?? base.VisitExtension(node);
+                    return Computed(value) is { } computed ? Known(computed, value) : base.VisitExtension(node);
 
                 default:
                     return base.VisitExtension(node);
@@ -191,35 +188,35 @@ internal static class DecimalConversion
             if (Held(conversion.TypeMapping) is Kind.Numeric)
             {
                 // (decimal)r.Weight.
-                if (to == typeof(decimal) && IsFloatingPoint(of.Type)) return Converted(of, conversion.Type, conversion);
+                if (to == typeof(decimal) && IsFloatingPoint(of.Type)) return Known(Converted(of, conversion.Type, conversion), conversion);
 
                 // A decimal kept as double precision cast to the numeric a range takes.
-                if (to == typeof(decimal) && IsKept(of)) return Converts(of) ? Picked(of) : conversion;
+                if (to == typeof(decimal) && IsKept(of)) return Converts(of) ? Known(Picked(of), conversion) : conversion;
 
                 // (double)((decimal)r.Weight / 3m) written into a column that keeps the double as numeric, or compared with one:
                 // EF Core sees numeric on both sides and writes no cast, so the column would get the decimal's digits.
                 if (IsFloatingPoint(to) && IsDecimal(of.Type) && IsConverted(of))
                 {
                     var number = Converts(of) ? Picked(of) : (SqlExpression)Visit(of);
-                    if (DecimalSql.IsExact) return Sql.AsDotNet(DecimalSql.Cast(number, to, to == typeof(float) ? _float4 : _float8), to == typeof(float), conversion.Type, Sql.Numeric) ?? (SqlExpression)conversion;
+                    if (DecimalSql.IsExact) return Known(Sql.AsDotNet(DecimalSql.Cast(number, to, to == typeof(float) ? _float4 : _float8), to == typeof(float), conversion.Type, Sql.Numeric) ?? conversion, conversion);
 
                     // .NET 10 keeps the decimal's digits, as 10.8.0 did: read back, they give the double .NET computes from them. Twenty at
                     // most where it is large, for with the 17 fraction digits of EF Core's numeric(38,17) Npgsql can't read more.
                     return Sql.Movable(number) is { } moved
-                               ? Sql.Named(moved, _ => DecimalSql.Fragment("CASE WHEN abs(vd.x) < 1e11 THEN vd.x ELSE round(vd.x, greatest(20 - length(trunc(abs(vd.x))::text), 0)) END", conversion.Type, Sql.Numeric))
+                               ? Known(Sql.Named(moved, _ => DecimalSql.Fragment("CASE WHEN abs(vd.x) < 1e11 THEN vd.x ELSE round(vd.x, greatest(20 - length(trunc(abs(vd.x))::text), 0)) END", conversion.Type, Sql.Numeric)), conversion)
                                : conversion.Update(number);
                 }
             }
 
             // (double)(r.Small ?? r.Stored): PostgreSQL picks between a real and a numeric in real, so the stored one loses digits.
             if (IsFloatingPoint(to) && Held(conversion.TypeMapping) is Kind.Double && Converts(of) && HoldsNumeric.Is(of))
-                return conversion.Update(Picked(of));
+                return Known(conversion.Update(Picked(of)), conversion);
 
             // PostgreSQL rounds away from zero, .NET truncates, and Convert.ToInt32, a node of its own, rounds half to even.
             if (IsInteger(to) && IsDecimal(of.Type) && !IsKept(of) && IsConverted(of) && of is not SqlFunctionExpression { Name: "trunc" or "floor" or "ceiling" })
             {
                 var whole = (SqlExpression)Visit(of);
-                return conversion.Update(conversion is RoundedConversionExpression ? Sql.HalfEven(whole, null) ?? whole : DecimalSql.Function("trunc", of.Type, Sql.Numeric, whole));
+                return Known(conversion.Update(conversion is RoundedConversionExpression ? Sql.HalfEven(whole, null) ?? whole : DecimalSql.Function("trunc", of.Type, Sql.Numeric, whole)), conversion);
             }
 
             return base.VisitExtension(conversion);
@@ -290,8 +287,9 @@ internal static class DecimalConversion
         /// <remarks>
         /// The first comparison is widened to <c>&gt;=</c> and <c>&lt;=</c>, so a row it answered rightly is never lost: where memory
         /// and 10.8.0 agree, both conditions say so. A value that is converted itself, <c>(decimal)r.Weight == r.Price</c>, has no such
-        /// first comparison: 10.8.0's rounded the value to 15 digits and misses the rows this step is for. Nor has a <c>real</c> on .NET
-        /// 10: seven digits of it are another number than the <c>real</c>, so 0.1 is not 0.1f, and the first comparison would drop it.
+        /// first comparison: 10.8.0's rounded the value to 15 digits and misses the rows this step is for. Nor has <c>&lt;&gt;</c>, which no
+        /// index answers: what differs in <c>double precision</c> differs in <c>numeric</c>. And none on .NET 10: seven
+        /// digits of a <c>real</c> are another number than the <c>real</c>, so 0.1 is not 0.1f, and the first comparison would drop it.
         /// </remarks>
         private SqlExpression? Compared(SqlBinaryExpression comparison)
         {
@@ -300,7 +298,7 @@ internal static class DecimalConversion
 
             var exact = comparison.Update(AsNumeric(left), AsNumeric(right));
             var other = IsKept(left) ? right : left;
-            if (!DecimalSql.IsExact || !(IsKept(left) || IsKept(right)) || !IsDecimal(other.Type) || IsConverted(other)) return exact;
+            if (!DecimalSql.IsExact || comparison.OperatorType is ExpressionType.NotEqual || !(IsKept(left) || IsKept(right)) || !IsDecimal(other.Type) || IsConverted(other)) return exact;
 
             var weak = comparison.OperatorType switch
             {
@@ -309,7 +307,7 @@ internal static class DecimalConversion
                 var same                   => same
             };
             return new SqlBinaryExpression(
-                weak is ExpressionType.NotEqual ? ExpressionType.OrElse : ExpressionType.AndAlso,
+                ExpressionType.AndAlso,
                 new SqlBinaryExpression(weak, left, right, comparison.Type, comparison.TypeMapping), exact, comparison.Type, comparison.TypeMapping);
         }
 
@@ -336,9 +334,19 @@ internal static class DecimalConversion
         private bool Converts(SqlExpression value) => IsKept(value) && IsPicked(value) && (DecimalSql.IsExact || HoldsReal.Is(value));
 
         private SqlExpression AsNumeric(SqlExpression value)
-            => IsFloatingPoint(value.Type) ? Converted(value, value.Type, null)
-             : IsKept(value)               ? Picked(value)
+            => IsFloatingPoint(value.Type) ? Known(Converted(value, value.Type, null), value, 1)
+             : IsKept(value)               ? Known(Picked(value), value, 1)
                                            : (SqlExpression)Visit(value);
+
+        /// <summary>
+        /// Remembers what a converted value was. <paramref name="added"/> is the cast PostgreSQL put around it itself where a <c>double
+        /// precision</c> met a <c>numeric</c>.
+        /// </summary>
+        private SqlExpression Known(SqlExpression value, SqlExpression published, int added = 0, bool isDouble = false)
+        {
+            if (!ReferenceEquals(value, published) && value is not (ColumnExpression or SqlConstantExpression or SqlParameterExpression or SqlUnaryExpression { OperatorType: ExpressionType.Convert, Operand: ColumnExpression })) Values[value] = new ConvertedValue(published, Costs.Of(published) + added, isDouble);
+            return value;
+        }
 
         /// <summary>
         /// Whether a <c>decimal</c> kept as <c>double precision</c> is a stored one, or picked from stored ones, so each of them can be
@@ -503,6 +511,8 @@ internal static class DecimalConversion
 
         private static bool IsBinary(SqlExpression value) => Of(value) is Kind.Double or Kind.Real;
 
+        public static bool? IsBinaryNumber(SqlExpression value) => Of(value) switch { Kind.Double or Kind.Real => true, Kind.Numeric => false, _ => null };
+
         /// <summary>
         /// What PostgreSQL computes <paramref name="value"/> as. The mapping does not say so where it is computed or picked, which has
         /// its first operand's, nor for a conversion between two types the mappings call by one name, which is not written.
@@ -563,8 +573,11 @@ internal static class DecimalConversion
                 (SqlExpression?)Visit(subquery.Limit));
     }
 
-    /// <summary>Whether an expression can be written twice (<see cref="Repeatable"/>).</summary>
-    public static bool IsRepeatable(SqlExpression value) => Repeatable.Is(value);
+    /// <summary>Whether a condition is the same wherever it stands (<see cref="Repeatable"/>); a converted value is, by what it was.</summary>
+    public static bool IsRepeatable(SqlExpression condition, IReadOnlyDictionary<SqlExpression, ConvertedValue>? converted) => Repeatable.Is(condition, converted);
+
+    /// <summary>Whether PostgreSQL holds a number as <c>double precision</c> or <c>real</c>, or as <c>numeric</c>; <see langword="null"/> for any other value.</summary>
+    public static bool? IsBinaryNumber(SqlExpression value) => AsDotNet.IsBinaryNumber(value);
 
     /// <summary>
     /// Whether an expression is the same value wherever and however often it is written: built from columns, constants and
@@ -575,9 +588,11 @@ internal static class DecimalConversion
     {
         private bool _is = true;
 
-        public static bool Is(SqlExpression value)
+        private IReadOnlyDictionary<SqlExpression, ConvertedValue>? _converted;
+
+        public static bool Is(SqlExpression value, IReadOnlyDictionary<SqlExpression, ConvertedValue>? converted = null)
         {
-            var repeatable = new Repeatable();
+            var repeatable = new Repeatable { _converted = converted };
             repeatable.Visit(value);
             return repeatable._is;
         }
@@ -587,6 +602,7 @@ internal static class DecimalConversion
             switch (node)
             {
                 case ColumnExpression or SqlConstantExpression or SqlParameterExpression or SqlFragmentExpression { Sql: "*" }:
+                case SqlExpression known when _converted?.ContainsKey(known) == true:
                     return node;
 
                 // Written as a whole, and its rows are its own.

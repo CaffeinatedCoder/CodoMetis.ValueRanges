@@ -1,0 +1,18 @@
+Seed: the exact conversion stands in the condition, sixty operators where the cast was one, so PostgreSQL runs the division beside it first and raises 22012
+Oracles: PublishedOrderParityTests, DecimalConversionSqlTests
+Fails: AConvertedCondition_KeepsItsPlace_InEveryPosition, AConvertedFilter_CostsWhatItDidWithTheCast
+History: never shipped; found by the review of PR #1145
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/PublishedOrder.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/PublishedOrder.cs
+index a163445..d4bd34f 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/PublishedOrder.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/PublishedOrder.cs
+@@ -124,7 +124,7 @@ internal sealed class PublishedOrder(IRelationalTypeMappingSource mappings, IRea
+                 return Query(select, isTarget: false, isDerived: false);
+ 
+             case SqlExpression value when converted.TryGetValue(value, out var was):
+-                return Placed(value, was) ?? value;
++                return Placed(value, was) is null ? value : value;
+ 
+             case TableValuedFunctionExpression function:
+                 _isArgument = true;

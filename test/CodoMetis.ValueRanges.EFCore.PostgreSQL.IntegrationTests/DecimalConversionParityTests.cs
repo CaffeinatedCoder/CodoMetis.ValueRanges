@@ -110,7 +110,7 @@ public sealed class DecimalConversionParityTests
         ("(decimal)Double * 1.1m", r => (decimal)r.Double * 1.1m), ("(decimal)Double / 3m", r => (decimal)r.Double / 3m), ("(decimal)Double + Stored", r => (decimal)r.Double + r.Stored), ("-(decimal)Double", r => -(decimal)r.Double), ("nested", r => ((decimal)r.Double + 1m) * 1.1m / 3m),
         ("(decimal)(Double * 1.1)", r => (decimal)(r.Double * 1.1)), ("(decimal)(Double + Single)", r => (decimal)(r.Double + r.Single)), ("(decimal)(Single + 0.1f)", r => (decimal)(r.Single + 0.1f)), ("(decimal)(double)(Single * 0.3f)", r => (decimal)(double)(r.Single * 0.3f)), ("(decimal)Sqrt", r => (decimal)Math.Sqrt(Math.Abs(r.Double))),
         ("a condition over both", r => r.Id % 2 == 0 ? r.Amount : r.Stored), ("a condition over a cast", r => r.Id % 2 == 0 ? (decimal)r.Double : 0.1m),
-        ("Maybe ?? 0.1m", r => r.Maybe ?? 0.1m), ("Maybe ?? Stored", r => r.Maybe ?? r.Stored), ("Maybe ?? @p", r => r.Maybe ?? Captured), ("(decimal?)Nullable ?? Amount", r => (decimal?)r.Nullable ?? r.Amount),
+        ("Maybe ?? 0.1m", r => r.Maybe ?? 0.1m), ("Maybe ?? Stored", r => r.Maybe ?? r.Stored), ("Maybe ?? @p", r => r.Maybe ?? Captured), ("a condition over a parameter", r => r.Id % 2 == 0 ? Captured : r.Amount), ("(decimal?)Nullable ?? Amount", r => (decimal?)r.Nullable ?? r.Amount),
         ("Max(Amount, Stored)", r => Math.Max(r.Amount, r.Stored)), ("Min(Small, Amount)", r => Math.Min(r.Small, r.Amount)),
         ("Round of a cast", r => Math.Round((decimal)r.Single)), ("Round of a cast, one digit", r => Math.Round((decimal)r.Double, 1)), ("Floor of a cast", r => Math.Floor((decimal)r.Double)), ("(int) of a cast", r => (int)(decimal)r.Single), ("Convert.ToInt32 of a cast", r => Convert.ToInt32((decimal)r.Single)),
         ("Document.Amount", r => r.Document.Amount), ("(decimal)Document.Double", r => (decimal)r.Document.Double), ("(decimal)Values[0]", r => (decimal)r.Values[0]),
@@ -142,7 +142,7 @@ public sealed class DecimalConversionParityTests
             if (!IsExact && LongOnDotNet10.Contains(name)) continue;
 
             // On this line a range asked about a decimal kept as another type has no operator, as in 10.8.0.
-            var refused = name.Contains("Amount") || name.Contains("Small") || name.Contains("Maybe") || name.Contains("both");
+            var refused = name.Contains("Amount") || name.Contains("Small") || name.Contains("Maybe") || name.Contains("both") || name.Contains("over a parameter");
             var rows = await Aimed(context, form);
 
             async Task Filter(string what, Expression<Func<Row, decimal, bool>> question)
@@ -334,6 +334,7 @@ public sealed class DecimalConversionParityTests
         await Agree("a cast picked in double precision", q => q.Where(r => r.Id != 11 && r.Id != 13).Select(r => new { r.Id, X = (decimal)((double)Math.Min(r.Third, (decimal)(r.Double / 3)) * 12) }));
         // Beside a column kept as real the pick stays one: in double precision it would show digits the column does not have.
         Assert.IsFalse(context.Rows.Where(r => Wide.Contains(r.Target)).Select(r => Math.Min((decimal)r.Double, r.Small)).ToQueryString().Contains("float8", StringComparison.Ordinal), "a pick beside a real");
+        await Agree("a cast picked in double precision, compared", q => q.Where(r => Math.Max(r.Third, (decimal)r.Double) > 1m && Math.Min(r.Third, (decimal)r.Double) < 1e13m).Select(r => r.Id));
         await Agree("the smaller of a stored one and a cast", q => q.Select(r => new { r.Id, X = Math.Min(r.Stored, (decimal)r.Double), Y = Math.Min((decimal)r.Double, r.Stored) }));
         await Agree("a cast of a float beside a column with a scale", q => q.Select(r => new { r.Id, A = (decimal)r.Single == r.Scaled, B = (decimal)r.Single > r.Scaled, C = r.Scaled * (decimal)r.Single }));
         // Equal in double precision, and smaller by a digit that numeric holds.

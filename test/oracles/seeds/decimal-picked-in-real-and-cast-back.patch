@@ -4,15 +4,15 @@ Fails: WhatComputesWithAConvertedValue_AnswersAsBefore (Math.Max of a cast and a
 History: never shipped; found by the reviewer's grid (#1074)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-index 5960199..90b6b5e 100644
+index 784685c..aa78749 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-@@ -200,7 +200,7 @@ internal static class DecimalConversion
+@@ -197,7 +197,7 @@ internal static class DecimalConversion
                  // EF Core sees numeric on both sides and writes no cast, so the column would get the decimal's digits.
                  if (IsFloatingPoint(to) && IsDecimal(of.Type) && IsConverted(of))
                  {
 -                    var number = Converts(of) ? Picked(of) : (SqlExpression)Visit(of);
 +                    var number = Converts(of) && Parameters.Count < 0 ? Picked(of) : (SqlExpression)Visit(of);
-                     if (DecimalSql.IsExact) return Sql.AsDotNet(DecimalSql.Cast(number, to, to == typeof(float) ? _float4 : _float8), to == typeof(float), conversion.Type, Sql.Numeric) ?? (SqlExpression)conversion;
+                     if (DecimalSql.IsExact) return Known(Sql.AsDotNet(DecimalSql.Cast(number, to, to == typeof(float) ? _float4 : _float8), to == typeof(float), conversion.Type, Sql.Numeric) ?? conversion, conversion);
  
                      // .NET 10 keeps the decimal's digits, as 10.8.0 did: read back, they give the double .NET computes from them. Twenty at

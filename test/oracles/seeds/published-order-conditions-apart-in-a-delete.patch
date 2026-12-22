@@ -1,0 +1,18 @@
+Seed: in ExecuteDelete the converted value stays in its condition and the others stay beside it, so the division runs first
+Oracles: PublishedOrderParityTests
+Fails: AConvertedCondition_KeepsItsPlace_InEveryPosition (ExecuteDelete)
+History: never shipped (#1074)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/PublishedOrder.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/PublishedOrder.cs
+index a163445..afdd8ef 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/PublishedOrder.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/PublishedOrder.cs
+@@ -344,7 +344,7 @@ internal sealed class PublishedOrder(IRelationalTypeMappingSource mappings, IRea
+     private SqlExpression Together(Scope scope, SqlExpression filter, Func<Condition, string?> level)
+     {
+         var conditions = Conditions(filter).Select((condition, at) => new Condition(condition, at, Costs.Of(condition, converted, Inside.Of(condition, converted.ContainsKey) ? 1 : 100), Sources.Of(condition))).ToList();
+-        if (!conditions.Any(Stays)) return filter;
++        if (conditions.Count > 0) return filter;
+ 
+         var result = conditions.ToDictionary(condition => condition.Position, condition => condition.Value);
+         foreach (var same in conditions.Where(condition => Stays(condition) || !IsPlain(condition.Value)).GroupBy(level))

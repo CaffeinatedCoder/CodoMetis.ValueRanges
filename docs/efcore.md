@@ -1208,14 +1208,17 @@ Good to know:
 - **Some casts keep PostgreSQL's digits:** one over a database function you mapped or
   `EF.Functions.Random()`, which would be called several times, one over a function this package doesn't know,
   such as `similarity()`, and one over a window function.
-- **A condition in front of another still protects it.** In
-  `r.Prices.Contains((decimal)r.Weight) && r.Total / r.Count > 1m` the range keeps the rows with a `Count` of zero
-  from the division. PostgreSQL would run the division first, because the exact conversion isn't cheap. So the
-  query puts it behind the range, in a `CASE`. That holds for every condition that can fail, such as a division,
-  a square root, a cast to `int` or a function of your own. It costs time, and the second condition can't use an
-  index ([Migration](migration.md#check-double-and-float-values-cast-to-decimal-in-queries)).
-- **Write the condition that protects first.** Of two conditions that can both fail, the first one protects the
-  second, as in memory. A condition that can fail and stands before its guard isn't protected.
+- **The conditions of a filter run in the same order as with the cast.** In
+  `r.Prices.Contains((decimal)r.Weight) && r.Total / r.Count > 1m` the range excludes the rows with a `Count` of
+  zero before the division runs. PostgreSQL orders conditions by their estimated cost. So the query computes the
+  exact value in a `LEFT JOIN LATERAL`, where it adds nothing to that cost. Every condition keeps its index. This
+  relies on how PostgreSQL 16 to 19 estimate costs. If a later version changes that, a query like this one can
+  throw. It never returns a wrong row.
+- **`ExecuteUpdate` and `ExecuteDelete` can't use such a join.** The same goes for a value over a `Sum` or a `Max` in
+  a grouped query, for one over two tables in a left join or inside `Any`, and for raw SQL that does more than
+  select from one table. There the conditions on a row become one `CASE`, in the order of their cost. Only a
+  condition that compares plain columns with each other or with a constant keeps its index. The cost of a database
+  function of your own isn't known to the query, so write the condition that protects first there.
 - **EF Core handles two cases of a converted column itself, and uses the stored value there.** They are a
   comparison such as `r.Price.LowerBound() == r.Amount`, and a column that a `Concat` or `Union` of two
   queries builds from columns with different converters.
