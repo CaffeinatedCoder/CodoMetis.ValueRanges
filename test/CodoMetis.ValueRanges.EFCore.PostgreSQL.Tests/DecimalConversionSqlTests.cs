@@ -55,7 +55,7 @@ public sealed class DecimalConversionSqlTests
         var weight = 0.1 + BitConverter.Int64BitsToDouble(0x3FC999999999999A); // 0.30000000000000004
 
         var sql = context.Rows.Where(r => r.Prices.Contains((decimal)EF.Constant(weight))).ToQueryString();
-        StringAssert.Contains(sql, "@> " + ((decimal)weight).ToString(CultureInfo.InvariantCulture).TrimEnd('0'));
+        StringAssert.EndsWith(sql, "@> " + ((decimal)weight).ToString(CultureInfo.InvariantCulture).TrimEnd('0'));
     }
 
     [TestMethod]
