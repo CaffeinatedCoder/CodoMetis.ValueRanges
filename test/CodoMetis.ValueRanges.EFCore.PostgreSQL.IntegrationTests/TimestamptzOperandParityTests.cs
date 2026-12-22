@@ -114,6 +114,8 @@ public sealed class TimestamptzOperandParityTests
         ("day of bound ?? value", r => r.Id != 6 && (r.Open.LowerBound() ?? r.Utc).AddHours(9).Day == 15),
         ("day of the year of value ?? bound", r => (r.MaybeUtc ?? r.Wall.LowerBound()!.Value).DayOfYear == 15),
         ("DateOnly of bound ?? value", r => r.Id != 6 && DateOnly.FromDateTime(r.Open.LowerBound() ?? r.Utc.AddHours(10)) == new DateOnly(2026, 1, 15)),
+        ("time of day of a timestamptz(3) clock time, beside a step into a range", r => r.Id != 6 && r.Span.Contains(r.Moment.AddDays(1)) && r.Moment3.DateTime.TimeOfDay == new TimeSpan(12, 30, 0)),
+        ("TimeOnly of a timestamptz(3) clock time, beside a step into a range", r => r.Id != 6 && r.Span.Contains(r.Moment.AddDays(1)) && TimeOnly.FromDateTime(r.Moment3.DateTime) == new TimeOnly(12, 30)),
         ("time of day of bound ?? value", r => (r.Open.LowerBound() ?? r.Utc).TimeOfDay == new TimeSpan(12, 30, 0)),
         ("TimeOnly of the least of two plain columns, beside a bound", r => r.Wall.LowerBound() != null && TimeOnly.FromDateTime(new[] { r.Ts, r.Utc }.Min()) == new TimeOnly(12, 30)),
         ("hour of the least of two plain columns, beside a bound", r => r.Wall.LowerBound() != null && new[] { r.Ts, r.Utc }.Min().Hour == 12),
