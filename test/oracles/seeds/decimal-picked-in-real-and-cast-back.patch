@@ -4,7 +4,7 @@ Fails: WhatComputesWithAConvertedValue_AnswersAsBefore (Math.Max of a cast and a
 History: never shipped; found by the reviewer's grid (#1078)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-index 4997355..87e2aaf 100644
+index f9d4b06..8380cf2 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 @@ -194,7 +194,7 @@ internal static class DecimalConversion
@@ -15,4 +15,4 @@ index 4997355..87e2aaf 100644
 +                    return Sql.Exact(DecimalSql.Cast(IsKept(of) && IsPicked(of) && Parameters.Count < 0 ? Picked(of) : (SqlExpression)Visit(of), to, to == typeof(float) ? _float4 : _float8), to == typeof(float), conversion.Type, Sql.Numeric) ?? (SqlExpression)conversion;
              }
  
-             // PostgreSQL rounds away from zero, .NET truncates, and Convert.ToInt32, a node of its own, rounds half to even.
+             // (double)(r.Small ?? r.Stored): PostgreSQL picks between a real and a numeric in real, so the stored one loses digits.

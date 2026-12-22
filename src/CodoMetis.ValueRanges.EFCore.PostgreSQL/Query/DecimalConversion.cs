@@ -197,6 +197,10 @@ internal static class DecimalConversion
                     return Sql.Exact(DecimalSql.Cast(IsKept(of) && IsPicked(of) ? Picked(of) : (SqlExpression)Visit(of), to, to == typeof(float) ? _float4 : _float8), to == typeof(float), conversion.Type, Sql.Numeric) ?? (SqlExpression)conversion;
             }
 
+            // (double)(r.Small ?? r.Stored): PostgreSQL picks between a real and a numeric in real, so the stored one loses digits.
+            if (IsFloatingPoint(to) && Held(conversion.TypeMapping) is Kind.Double && IsKept(of) && IsPicked(of) && HoldsNumeric.Is(of))
+                return conversion.Update(Picked(of));
+
             // PostgreSQL rounds away from zero, .NET truncates, and Convert.ToInt32, a node of its own, rounds half to even.
             if (IsInteger(to) && IsDecimal(of.Type) && !IsKept(of) && IsConverted(of) && of is not SqlFunctionExpression { Name: "trunc" or "floor" or "ceiling" })
             {
@@ -303,7 +307,7 @@ internal static class DecimalConversion
                  // A float kept as numeric beside a decimal: EF Core dropped its conversion.
                  || held.Any(value => IsFloatingPoint(value.Type)) && held.Any(value => IsDecimal(value.Type)))
                 // PostgreSQL rounds a numeric half away from zero, so it is not the number memory compares: as before.
-                && !held.Any(value => !IsKept(value) && !IsConverted(value) && RoundsAway.Is(value))
+                && !held.Any(value => !IsConverted(value) && RoundsAway.Is(value))
                 && values.All(value => IsFloatingPoint(value.Type) ? value is SqlConstantExpression || Repeatable.Is(value) : !IsKept(value) || IsPicked(value));
         }
 
@@ -583,6 +587,25 @@ internal static class DecimalConversion
             "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "sinh", "cosh", "tanh", "asinh", "acosh", "atanh", "degrees", "radians", "mod", "date_part", "extract", "length", "cardinality",
             "numrange", "lower", "upper", "isempty", "lower_inc", "upper_inc", "lower_inf", "upper_inf"
         };
+    }
+
+    /// <summary>Whether a <c>decimal</c> kept as <c>numeric</c> is among what a value is picked from.</summary>
+    private sealed class HoldsNumeric : ExpressionVisitor
+    {
+        private bool _found;
+
+        public static bool Is(SqlExpression value)
+        {
+            var finder = new HoldsNumeric();
+            finder.Visit(value);
+            return finder._found;
+        }
+
+        protected override Expression VisitExtension(Expression node)
+        {
+            _found |= node is ColumnExpression or JsonScalarExpression && node is SqlExpression leaf && IsDecimal(leaf.Type) && Held(leaf.TypeMapping) is Kind.Numeric;
+            return _found ? node : base.VisitExtension(node);
+        }
     }
 
     /// <summary>

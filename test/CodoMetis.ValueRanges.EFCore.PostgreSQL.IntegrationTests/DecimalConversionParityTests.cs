@@ -300,6 +300,8 @@ public sealed class DecimalConversionParityTests
         await Agree("a kept one, computed and compared", q => q.Where(r => r.Id != 13).Where(r => r.Amount + 0.5m == r.Stored + 0.5m || Math.Min(r.Stored, r.Small) == r.Small && r.Small * 2m >= r.Stored).Select(r => r.Id));
         await Agree("the text of a quotient of kept ones", q => q.Where(r => new[] { 1, 3, 4, 7, 10 }.Contains(r.Id)).Select(r => new { r.Id, X = (r.Stored / r.Small).ToString() + "/" + (r.Stored / r.Amount) }));
         await Agree("a stored one rounded, compared with a kept one", q => q.Where(r => Math.Round(r.Stored) == r.Amount).Select(r => r.Id));
+        await Agree("a stored one cast to an integer, in a list with a kept one", q => q.Where(r => new[] { r.Divisor - 7m, r.Amount }.Contains((decimal)(long)r.Stored)).Select(r => r.Id));
+        await Agree("a real or a stored one, as a double", q => q.Select(r => new { r.Id, X = (decimal)(double)(r.Id % 2 == 0 ? r.Small : r.Stored) }));
         await Agree("a condition that guards a division", q => q.Where(r => r.Amount <= r.Stored && r.Divisor > 0m && r.From.Contains(r.Stored / r.Divisor)).Select(r => r.Id));
 
         // Swapped, negative, NULL on either side, unequal, denied, and selected.
