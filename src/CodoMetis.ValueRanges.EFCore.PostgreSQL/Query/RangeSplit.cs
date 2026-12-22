@@ -140,7 +140,7 @@ internal static class RangeSplit
             : value;
 
         var raises = new List<CaseWhenClause>();
-        SqlExpression Raise(string before, string after) => sql.Raise(r, before, after, lineType, lineMapping);
+        SqlExpression Raise(string before, string after) => SeriesRaise.Build(r, before, after, lineType, lineMapping, typeMappingSource);
 
         // The step: zero or less raises first, as memory throws before it looks at the range, then a time step that is
         // not a whole number of microseconds.
@@ -309,20 +309,5 @@ internal static class RangeSplit
         /// <summary><c>a * b</c>, the intersection.</summary>
         public SqlExpression Intersect(SqlExpression left, IRangeTypeDefinition range, SqlExpression right)
             => new PgBinaryExpression(PgExpressionType.RangeIntersect, left, right, range.RangeClrType, range.RangeTypeMapping);
-
-        /// <summary>Memory's message, cast to <paramref name="type"/>: it fails as invalid input when a row reaches it.</summary>
-        public SqlExpression Raise(SqlExpression r, string before, string after, Type type, RelationalTypeMapping mapping)
-        {
-            var text = Mapping(typeof(string), "text");
-            return new SqlUnaryExpression(
-                ExpressionType.Convert,
-                new SqlBinaryExpression(
-                    ExpressionType.Add,
-                    new SqlBinaryExpression(
-                        ExpressionType.Add, new SqlConstantExpression(before, text),
-                        new SqlUnaryExpression(ExpressionType.Convert, r, typeof(string), text), typeof(string), text),
-                    new SqlConstantExpression(after, text), typeof(string), text),
-                type, mapping);
-        }
     }
 }

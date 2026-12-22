@@ -24,8 +24,9 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// <b>An unbounded range raises.</b> Memory throws <see cref="NotSupportedException"/>, and
 /// <c>generate_series(NULL, …)</c> has no rows, so the bare series would drop the range without an error. The
 /// first value is instead memory's message cast to the element type, which fails as <c>invalid input
-/// syntax</c> (22P02 for a number, 22007 for a date) when a row reaches it. A step of zero or less raises
-/// the same way, as memory throws <see cref="ArgumentOutOfRangeException"/> for it.
+/// syntax</c> (22P02 for a number, 22007 for a date) when a row reaches it, and not before
+/// (<see cref="SeriesRaise"/>). A step of zero or less raises the same way, as memory throws
+/// <see cref="ArgumentOutOfRangeException"/> for it.
 /// </para>
 /// <para>
 /// <b>Dates step as timestamps</b>, by a day, or by the element's span for a type whose element spans several
@@ -76,7 +77,6 @@ internal static class RangeSeries
     {
         var boolMapping = typeMappingSource.FindMapping(typeof(bool));
         var intMapping  = typeMappingSource.FindMapping(typeof(int));
-        var textMapping = typeMappingSource.FindMapping(typeof(string), "text");
         var element     = typeof(Nullable<>).MakeGenericType(range.ElementClrType);
         var mapping     = range.ElementTypeMapping ?? typeMappingSource.FindMapping(range.ElementClrType, range.ElementStoreType);
 
@@ -89,15 +89,7 @@ internal static class RangeSeries
         var upper = Function("upper", [r], element, mapping);
         var unbounded = Or(Function("lower_inf", [r], typeof(bool), boolMapping), Function("upper_inf", [r], typeof(bool), boolMapping));
 
-        SqlExpression Raise(string before, string after) => new SqlUnaryExpression(
-            ExpressionType.Convert,
-            new SqlBinaryExpression(
-                ExpressionType.Add,
-                new SqlBinaryExpression(
-                    ExpressionType.Add, new SqlConstantExpression(before, textMapping),
-                    new SqlUnaryExpression(ExpressionType.Convert, r, typeof(string), textMapping), typeof(string), textMapping),
-                new SqlConstantExpression(after, textMapping), typeof(string), textMapping),
-            element, mapping);
+        SqlExpression Raise(string before, string after) => SeriesRaise.Build(r, before, after, element, mapping, typeMappingSource);
 
         // Checked first, so a step of zero or less raises on the empty range too, as memory throws before it looks
         // at the range.

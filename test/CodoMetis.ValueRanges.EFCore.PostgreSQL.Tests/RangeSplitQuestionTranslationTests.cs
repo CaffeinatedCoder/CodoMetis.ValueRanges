@@ -11,8 +11,8 @@ namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests;
 [TestClass]
 public sealed class RangeSplitQuestionTranslationTests
 {
-    private const string NotPositive = "CASE WHEN 4 <= 0 THEN CAST('Cannot step through the range (''' || b.\"Seats\"::text || '''): the step must be greater than zero.' AS integer) ";
-    private const string Unbounded   = "WHEN lower_inf(b.\"Seats\") OR upper_inf(b.\"Seats\") THEN CAST('Cannot enumerate an unbounded range (''' || b.\"Seats\"::text || '''): the sequence would not terminate.' AS integer) ";
+    private const string NotPositive = "CASE WHEN 4 <= 0 THEN ( SELECT 'Cannot step through the range (''' || b.\"Seats\"::text || '''): the step must be greater than zero.')::int ";
+    private const string Unbounded   = "WHEN lower_inf(b.\"Seats\") OR upper_inf(b.\"Seats\") THEN ( SELECT 'Cannot enumerate an unbounded range (''' || b.\"Seats\"::text || '''): the sequence would not terminate.')::int ";
 
     [TestMethod]
     public void Any_OverAnIntegerRangesPieces_BuildsEachPieceFromItsBoundary()
@@ -26,6 +26,25 @@ public sealed class RangeSplitQuestionTranslationTests
           + "ELSE int4range(ve0.x, upper(b.\"Seats\") - 1, '[]') END @> 13)",
             sql,
             "the next boundary is compared in bigint, where it cannot overflow, and the last piece ends on the range's last value");
+    }
+
+    /// <summary>
+    /// PostgreSQL evaluates the arguments of <c>generate_series</c> while planning, so a message without a column would
+    /// fail for every row. A scalar subquery is never evaluated there. The server's answers are
+    /// <c>ConstantRangeStepParityTests</c>' (integration) to show.
+    /// </summary>
+    [TestMethod]
+    public void AConstantRange_CutByAStepFromTheRow_RaisesThroughASubquery()
+    {
+        var pieces = Sql(db => db.Bookings.Select(b => Int32Range.CreateFinite(0, 20, true, false).Split(b.Id).Count()));
+        var values = Sql(db => db.Bookings.Select(b => Int32Range.CreateFinite(0, 20, true, false).Values(b.Id).Count()));
+        var prices = Sql(db => db.Bookings.Select(b => DecimalRange.CreateFinite(0m, 20m, true, false).Split(b.Id + 1.5m).Count()));
+
+        foreach (var (sql, raises) in new[] { (pieces, 2), (values, 2), (prices, 3) })
+        {
+            Assert.AreEqual(raises, sql.Split("( SELECT 'Cannot ").Length - 1, sql);
+            Assert.DoesNotContain("CAST('Cannot ", sql);
+        }
     }
 
     [TestMethod]
@@ -68,12 +87,12 @@ public sealed class RangeSplitQuestionTranslationTests
                            + "WHEN lower(b.\"InstantTime\") = TIMESTAMPTZ 'infinity' THEN TIMESTAMPTZ '10000-01-01 00:00:00+00' ELSE lower(b.\"InstantTime\") END";
         const string stop  = "CASE WHEN upper(b.\"InstantTime\") = TIMESTAMPTZ '-infinity' THEN TIMESTAMPTZ '0001-01-01 00:00:00+00' "
                            + "WHEN upper(b.\"InstantTime\") = TIMESTAMPTZ 'infinity' THEN TIMESTAMPTZ '10000-01-01 00:00:00+00' ELSE upper(b.\"InstantTime\") END";
-        const string raise = "CAST('Cannot split the range (''' || b.\"InstantTime\"::text || '''";
+        const string raise = "( SELECT 'Cannot split the range (''' || b.\"InstantTime\"::text || '''";
         Assert.AreEqual(
             "-- @step='18000000000' SELECT EXISTS ( SELECT 1 FROM generate_series("
-          + "CASE WHEN @step::numeric <= 0.0 THEN " + raise + "): the step must be greater than zero.' AS timestamp with time zone) "
-          + "WHEN @step::numeric % 10.0 <> 0.0 THEN " + raise + ") in the database: the step is not a whole number of microseconds, which PostgreSQL cannot hold.' AS timestamp with time zone) "
-          + "WHEN lower_inf(b.\"InstantTime\") OR upper_inf(b.\"InstantTime\") THEN CAST('Cannot split an unbounded range (''' || b.\"InstantTime\"::text || '''): the sequence would not terminate.' AS timestamp with time zone) "
+          + "CASE WHEN @step::numeric <= 0.0 THEN " + raise + "): the step must be greater than zero.')::timestamptz "
+          + "WHEN @step::numeric % 10.0 <> 0.0 THEN " + raise + ") in the database: the step is not a whole number of microseconds, which PostgreSQL cannot hold.')::timestamptz "
+          + "WHEN lower_inf(b.\"InstantTime\") OR upper_inf(b.\"InstantTime\") THEN ( SELECT 'Cannot split an unbounded range (''' || b.\"InstantTime\"::text || '''): the sequence would not terminate.')::timestamptz "
           + "ELSE " + start + " END, " + stop + ", "
           + "make_interval(0, 0, 0, 0, LEAST(GREATEST(floor((@step::numeric / 10.0) / 3600000000.0), 0.0), 2000000000.0)::int, 0, CAST(((@step::numeric / 10.0) % 3600000000.0) / 1000000.0 AS double precision))) AS ve0(x) "
           + "WHERE ve0.x < " + stop + " OR ve0.x = " + start + ") FROM \"Bookings\" AS b",
@@ -193,7 +212,7 @@ public sealed class RangeSplitQuestionTranslationTests
             "WHEN GREATEST(min_scale(lower(b.\"Price\")), min_scale(2.5)) > 28 "
           + "OR GREATEST(abs(lower(b.\"Price\")), abs(" + last + ")) * power(10.0, GREATEST(min_scale(lower(b.\"Price\")), min_scale(2.5))::numeric) >= 79228162514264337593543950336 "
           + "OR (min_scale(2.5) > 0 AND (upper(b.\"Price\") - lower(b.\"Price\")) * power(10.0, min_scale(2.5)::numeric) >= 79228162514264337593543950336) "
-          + "THEN CAST('Cannot split the range (''' || b.\"Price\"::text || ''') in the database: decimal cannot hold its boundaries exactly, and rounds them.' AS numeric)");
+          + "THEN ( SELECT 'Cannot split the range (''' || b.\"Price\"::text || ''') in the database: decimal cannot hold its boundaries exactly, and rounds them.')::numeric");
         StringAssert.Contains(sql, "ELSE lower(b.\"Price\") END, upper(b.\"Price\"), 2.5) AS ve0(x)");
         Assert.DoesNotContain("abs(upper(", sql, "the end is not a boundary: a step that lands on it computes it in a value decimal holds (#744)");
     }

@@ -1,0 +1,29 @@
+Seed: the raise of a range or step memory refuses is a cast of the message itself, which PostgreSQL evaluates while planning generate_series when the range is a constant (#1146)
+Oracles: ConstantRangeStepParityTests
+Fails: on PostgreSQL 16 every Int32Range and Int64Range row, on 18 every range type, "positive steps" and "unbounded, no row", and on 18 the reported decimal query
+History: shipped in 11.0.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SeriesRaise.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SeriesRaise.cs
+index c3aec626..11b2ad55 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SeriesRaise.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SeriesRaise.cs
+@@ -35,18 +35,6 @@ internal static class SeriesRaise
+                 ExpressionType.Add, new SqlConstantExpression(before, text),
+                 new SqlUnaryExpression(ExpressionType.Convert, r, typeof(string), text), typeof(string), text),
+             new SqlConstantExpression(after, text), typeof(string), text);
+-        var select = new SelectExpression(
+-            alias: null,
+-            tables: [],
+-            predicate: null,
+-            groupBy: [],
+-            having: null,
+-            projections: [new ProjectionExpression(message, "")],
+-            distinct: false,
+-            orderings: [],
+-            offset: null,
+-            limit: null,
+-            sqlAliasManager: new SqlAliasManager());
+-        return new SqlUnaryExpression(ExpressionType.Convert, new ScalarSubqueryExpression(select), type, mapping);
++        return new SqlUnaryExpression(ExpressionType.Convert, message, type, mapping);
+     }
+ }
