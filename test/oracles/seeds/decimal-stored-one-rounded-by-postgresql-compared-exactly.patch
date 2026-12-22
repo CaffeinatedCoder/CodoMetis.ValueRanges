@@ -4,10 +4,10 @@ Fails: WhatComputesWithAConvertedValue_AnswersAsBefore (a stored one rounded, co
 History: never shipped; found by the reviewer's grid (#1074)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-index d6abc6d..a2bfd32 100644
+index 125e5db..3aac3b8 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-@@ -289,7 +289,7 @@ internal static class DecimalConversion
+@@ -296,7 +296,7 @@ internal static class DecimalConversion
                   // A float kept as numeric beside a decimal: EF Core dropped its conversion.
                   || DecimalSql.IsExact && held.Any(value => IsFloatingPoint(value.Type)) && held.Any(value => IsDecimal(value.Type)))
                  // PostgreSQL rounds a numeric half away from zero, so it is not the number memory compares: as before.

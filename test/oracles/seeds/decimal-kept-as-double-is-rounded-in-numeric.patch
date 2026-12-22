@@ -4,10 +4,10 @@ Fails: WhatComputesWithAConvertedValue_AnswersAsBefore (Round of a kept one, in 
 History: never shipped; the first form of PR #1145, found by its review
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-index d6abc6d..77dd21d 100644
+index 125e5db..e6b75f2 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-@@ -510,7 +510,7 @@ internal static class DecimalConversion
+@@ -517,7 +517,7 @@ internal static class DecimalConversion
  
          /// <summary>One of its arguments, unchanged.</summary>
          private static bool IsPick(SqlFunctionExpression function)

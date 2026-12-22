@@ -4,10 +4,10 @@ Fails: AConvertedDecimal_AnswersAsMemoryDoes_InEveryForm (Amount, a set)
 History: shipped until 10.8.0; #1074
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-index d6abc6d..e0d6757 100644
+index 125e5db..4222748 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-@@ -148,7 +148,7 @@ internal static class DecimalConversion
+@@ -155,7 +155,7 @@ internal static class DecimalConversion
                      return membership.Update(AsNumeric(membership.Item), Projecting(subquery, AsNumeric(only.Expression)));
  
                  // The array an element is compared as, ARRAY[r."Amount"]::numeric[]: PostgreSQL would convert it in the cast.

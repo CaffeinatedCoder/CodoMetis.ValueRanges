@@ -4,10 +4,10 @@ Fails: WhatComputesWithAConvertedValue_AnswersAsBefore (Math.Max of a cast and a
 History: never shipped; found by the reviewer's grid (#1074)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-index d6abc6d..638b17b 100644
+index 125e5db..984cb0b 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-@@ -183,7 +183,7 @@ internal static class DecimalConversion
+@@ -190,7 +190,7 @@ internal static class DecimalConversion
                  // EF Core sees numeric on both sides and writes no cast, so the column would get the decimal's digits.
                  if (IsFloatingPoint(to) && IsDecimal(of.Type) && IsConverted(of))
                  {
