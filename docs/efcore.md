@@ -271,11 +271,14 @@ column:
   session's time zone is. `Clamp` is the exception: it
   [runs in memory](#what-runs-where) for such a column. Two plain columns, one with a time zone and one
   without, are Npgsql's own, which refuses most such comparisons (`NotSupportedException`). In a list or a
-  `Union` the two are converted in UTC when the query also reads a bound or an element. A value you compute
+  `Union` the two are converted in UTC when the query also asks a range or a set something, and so is what you
+  compare the result with. A value you compute
   from a bound is converted too, such as `r.Wall.LowerBound()!.Value.AddHours(1) == r.CreatedAt`. A column
   declared as a domain over `timestamptz` is still compared in the session's time zone. A value that can be
   either, such as `r.Open.LowerBound() ?? r.CreatedAt`, comes back as a `timestamptz` with `Kind` `Utc`, so you
-  can save it into such a column. With Npgsql's `Npgsql.EnableLegacyTimestampBehavior` switch on, nothing is
+  can save it into such a column. Its parts, such as `Hour` or `Date`, are read in UTC too. `LocalDateTime`,
+  `ToLocalTime()`, `ToUniversalTime()` and the methods of `TimeZoneInfo` still use the session's time zone, where
+  memory uses your application's. With Npgsql's `Npgsql.EnableLegacyTimestampBehavior` switch on, nothing is
   converted and no step is made in UTC: Npgsql then reads the column as the process's local time, which
   PostgreSQL's own conversion matches when the session uses the same time zone.
 - **A step of days or months is made in UTC.** PostgreSQL adds days and months on the session's clock, so

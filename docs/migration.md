@@ -2862,9 +2862,12 @@ var text = ends.Select(end => end?.ToString());
 
 ### Check queries that combine a clock time and a moment beside a range
 
-This applies to EF Core queries that read a bound of a `DateTimeRange` or an element of a `DateTimeSet`, and
-combine a `timestamp` with a `timestamp with time zone` column in `??`, `?:`, `Min()` or `Max()`. Npgsql
-stores a `DateTime` as `timestamp with time zone` unless you map it otherwise.
+This applies to EF Core queries that ask a range or a set of timestamps something, and do one of these:
+
+- Combine a `timestamp` with a `timestamp with time zone` column in `??`, `?:`, `Min()` or `Max()`. Npgsql
+  stores a `DateTime` as `timestamp with time zone` unless you map it otherwise.
+- Read the clock time of a column with a precision, such as `timestamp(3) with time zone`: `DateTime` or `Date`
+  of a `DateTimeOffset`, or `InUtc().LocalDateTime` of an `Instant`.
 
 11.0.0 read the two columns in UTC there, and what you compared them with in the session's time zone. With
 `Open` = `(,)`, so that `LowerBound()` is `null`:
@@ -2874,10 +2877,14 @@ stores a `DateTime` as `timestamp with time zone` unless you map it otherwise.
 | `Where(r => r.Wall.LowerBound() != null && new[] { r.Start, r.CreatedAt }.Min() <= clock)` | matches | by the session's time zone | matches |
 | the same with `.Min().AddDays(1) == clock` | matches | by the session's time zone | matches |
 | `SetProperty(r => r.Times, r => r.Times.Add((r.Open.LowerBound() ?? r.CreatedAt).AddDays(1)))` | that time in UTC | that time in the session's time zone | that time in UTC |
+| `Where(r => (r.Open.LowerBound() ?? r.CreatedAt).Hour == 12)`, also `Day`, `Date`, `TimeOfDay` | matches | by the session's time zone | matches |
+| `Where(r => ((r.Id > 0 ? (DateTime?)r.At.UtcDateTime : null) ?? r.Wall.LowerBound()) == r.CreatedAt)` | matches | by the session's time zone | matches |
+| `Where(r => r.Times.Contains(r.At3.DateTime))`, `At3` a `timestamp(3) with time zone` | matches | by the session's time zone | matches |
+| `Where(r => r.Wall.Contains(r.At3.DateTime))` | matches | fails with `42883` | matches |
 | `Select(r => r.Wall.Clamp(r.Open.LowerBound() ?? r.CreatedAt))` | `Kind` is `Utc` | `Unspecified`, and saving it throws | `Utc` |
 | `Select(r => DateTimeRange.CreateUnboundedEnd((r.Open.LowerBound() ?? r.CreatedAt).Date, true).Overlaps(r.Wall))` | answers | fails with `42883` | answers |
 
-The first three were right in 11.0.0 for sessions in UTC.
+Those marked "the session's time zone" were right in 11.0.0 for sessions in UTC.
 
 `ExecuteUpdate` of such a value into a `DateTime` property of a JSON document that you map to `timestamp without
 time zone` wrote it with an offset. An application whose own time zone isn't UTC read it back as another
