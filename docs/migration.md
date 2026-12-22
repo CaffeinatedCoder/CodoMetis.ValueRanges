@@ -2857,3 +2857,28 @@ var text = ends.Select(end => end?.ToString());
 - **A join on `LocalDate - LocalDate` can match more rows.** Npgsql 11 writes the subtraction as
   `age()`, which gives years, months and days where Npgsql 10 gave days. PostgreSQL counts
   `11 mons 30 days` and `1 year` as equal in a join. A plain column answers the same.
+
+## Changed answers in 11.1.0
+
+### Check queries that combine a clock time and a moment beside a range
+
+This applies to EF Core queries that read a bound of a `DateTimeRange` or an element of a `DateTimeSet`, and
+combine a `timestamp` with a `timestamp with time zone` column in `??`, `?:`, `Min()` or `Max()`. Npgsql
+stores a `DateTime` as `timestamp with time zone` unless you map it otherwise.
+
+11.0.0 read the two columns in UTC there, and what you compared them with in the session's time zone. With
+`Open` = `(,)`, so that `LowerBound()` is `null`:
+
+| Query | Memory | 11.0.0 | 11.1.0 |
+|---|---|---|---|
+| `Where(r => r.Wall.LowerBound() != null && new[] { r.Start, r.CreatedAt }.Min() <= clock)` | matches | by the session's time zone | matches |
+| the same with `.Min().AddDays(1) == clock` | matches | by the session's time zone | matches |
+| `SetProperty(r => r.Times, r => r.Times.Add((r.Open.LowerBound() ?? r.CreatedAt).AddDays(1)))` | that time in UTC | that time in the session's time zone | that time in UTC |
+| `Select(r => r.Wall.Clamp(r.Open.LowerBound() ?? r.CreatedAt))` | `Kind` is `Utc` | `Unspecified`, and saving it throws | `Utc` |
+| `Select(r => DateTimeRange.CreateUnboundedEnd((r.Open.LowerBound() ?? r.CreatedAt).Date, true).Overlaps(r.Wall))` | answers | fails with `42883` | answers |
+
+The first three were right in 11.0.0 for sessions in UTC.
+
+`ExecuteUpdate` of such a value into a `DateTime` property of a JSON document that you map to `timestamp without
+time zone` wrote it with an offset. An application whose own time zone isn't UTC read it back as another
+time. If you ran such an update, write those properties again.

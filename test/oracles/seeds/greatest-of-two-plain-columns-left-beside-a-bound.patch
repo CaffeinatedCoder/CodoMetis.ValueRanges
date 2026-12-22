@@ -3,15 +3,15 @@ Oracles: TimestamptzOperandParityTests
 Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/New_York] greatest of two plain columns == bound: memory [1,2,3,4,6], the query []
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index 6f824186..3a50bfcd 100644
+index 6d572eae..22c8037d 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-@@ -248,7 +248,7 @@ internal static class TimestampAtUtc
+@@ -264,7 +264,7 @@ internal static class TimestampAtUtc
          private SqlFunctionExpression Function(SqlFunctionExpression function, IReadOnlyList<SqlExpression> arguments)
              => (function.Name, arguments) switch
              {
 -                ("COALESCE" or "GREATEST" or "LEAST", _) when kinds.Mixes(function)
 +                ("COALESCE" or "GREATEST" or "LEAST", _) when kinds.Mixes(function) && arguments.Any(FromLibrary)
-                                                                         => ((SqlFunctionExpression)function.Update(function.Instance, [.. arguments.Select(Zoned)])).ApplyTypeMapping(KindMapping(true)),
+                                                                         => Brought(((SqlFunctionExpression)function.Update(function.Instance, [.. arguments.Select(Zoned)])).ApplyTypeMapping(KindMapping(true))),
                  // Npgsql truncates a timestamptz in UTC, with a third argument; a value of both kinds was declared as its first arm (#1092).
                  ("date_trunc", [var unit, var truncated]) when kinds.Of(truncated) == true && Kind(function.TypeMapping) == false

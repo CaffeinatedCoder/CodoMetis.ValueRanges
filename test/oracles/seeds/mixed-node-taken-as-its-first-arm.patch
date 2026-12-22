@@ -3,11 +3,11 @@ Oracles: TimestamptzOperandParityTests
 Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/New_York] bound ?? value, a day on == value a day on: memory [1,2,3,4,5], the query [...]
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index 6f824186..2c041f9e 100644
+index 6d572eae..d0f27b1f 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 @@ -121,7 +121,7 @@ internal static class TimestampAtUtc
-             if (value is ColumnExpression column && _zoned.Contains((column.TableAlias, column.Name))) return true;
+             if (value is ColumnExpression column && IsZoned(column)) return true;
              return value switch
              {
 -                _ when Arms(value) is { } arms                                                   => declared || arms.Any(arm => Of(arm) == true),

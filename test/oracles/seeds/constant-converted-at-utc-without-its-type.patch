@@ -4,10 +4,10 @@ Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/Ne
 History: #1105, the generated sweep of the review of PR #1092
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index 6f8b8a6b..cb9e62a8 100644
+index 6d572eae..bf3e0a2a 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-@@ -420,7 +420,7 @@ internal static class TimestampAtUtc
+@@ -481,7 +481,7 @@ internal static class TimestampAtUtc
          // A constant is cast to its own type first: this library writes its literal without a type, and PostgreSQL reads an
          // untyped literal before AT TIME ZONE as a timestamptz in the session's time zone (#1105).
          private SqlExpression As(SqlExpression value, RelationalTypeMapping target)
@@ -15,4 +15,4 @@ index 6f8b8a6b..cb9e62a8 100644
 +            => AtUtc(value is SqlConstantExpression { TypeMapping: { } own } constant && Kind(own) is null ? sql.Convert(constant, constant.Type, own) : value,
                       typeMappingSource.FindMapping(value.Type, target.StoreType) ?? target, sql);
  
-         private static bool ReadsAColumn(SqlExpression expression)
+         private static bool ReadsAColumn(SqlExpression expression) => Reads(expression, node => node is ColumnExpression or ScalarSubqueryExpression);

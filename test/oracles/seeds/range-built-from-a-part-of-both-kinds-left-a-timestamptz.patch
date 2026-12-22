@@ -1,0 +1,18 @@
+Seed: a bound of a range's constructor that holds a timestamptz its translation did not know of is left as it is, and tsrange has no such form (42883), where 10.8.0 built the range in memory
+Oracles: TimestamptzOperandParityTests
+Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [UTC] range from the date of bound ?? value: memory [...], the query [PostgresException 42883: function tsrange(timestamp with time zone, timestamp without time zone, unknown) does not exist]
+History: #1139, the generated grid of the port against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index 6d572eae..4b16f3e3 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -272,7 +272,7 @@ internal static class TimestampAtUtc
+                                                                                nullable: true, argumentsPropagateNullability: [false, true, false], function.Type, KindMapping(true)),
+                 // The constructor of a range: tsrange(timestamptz, …) does not exist, and a part of a value of both kinds,
+                 // (r.Open.LowerBound() ?? r.CreatedAt).Date, holds a timestamptz that its translation did not know of (#1139).
+-                ("tsrange" or "tstzrange", _) when RangeElement(function.TypeMapping) is { } zone && arguments.Any(argument => kinds.Of(argument) == !zone)
++                ("tsrange_" or "tstzrange_", _) when RangeElement(function.TypeMapping) is { } zone && arguments.Any(argument => kinds.Of(argument) == !zone)
+                                                                         => function.Update(function.Instance, [.. arguments.Select(argument => kinds.Of(argument) == !zone ? As(argument, KindMapping(zone)) : argument)]),
+                 // Add is built after this step, by ValueSetSqlGuard, which casts the array it makes of the element (#1139).
+                 ("array_position" or "array_append" or "array_remove" or ValueSetSqlGuard.CanonicalAdd, [var array, var item, ..])
