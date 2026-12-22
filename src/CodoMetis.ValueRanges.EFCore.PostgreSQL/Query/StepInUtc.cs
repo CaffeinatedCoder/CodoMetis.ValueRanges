@@ -39,10 +39,12 @@ internal static class StepInUtc
     /// <summary>
     /// <paramref name="statement"/> with every step made in UTC, where one of them is this library's; a step of a
     /// <see cref="DateTime"/> only where <paramref name="dateTimes"/>, which it is not under Npgsql's legacy switch.
+    /// Where <paramref name="converted"/>, <see cref="TimestampAtUtc"/> brings a <c>timestamp</c> and a <c>timestamptz</c> column
+    /// together in UTC, so a step of the two is made there too: on the session's clock it was an hour off across a change (#1139).
     /// </summary>
-    public static Expression Rewrite(Expression statement, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource, bool dateTimes = true)
+    public static Expression Rewrite(Expression statement, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource, bool dateTimes = true, bool converted = false)
     {
-        var finder = new Finder(statement);
+        var finder = new Finder(statement, converted);
         if (!dateTimes) finder.Steps.RemoveWhere(step => step is SqlExpression { Type: var type } && (Nullable.GetUnderlyingType(type) ?? type) == typeof(DateTime));
         return !finder.Found || finder.Steps.Count == 0 ? statement : new Rewriter(finder.Steps, sql, typeMappingSource).Visit(statement)!;
     }
@@ -50,6 +52,7 @@ internal static class StepInUtc
     /// <summary>Finds the steps, and whether one is this library's. Every answer is kept by node: a tree whose nodes are shared is walked once.</summary>
     private sealed class Finder : ExpressionVisitor
     {
+        private readonly bool                                         _converted;
         private readonly TimestampAtUtc.Kinds                         _kinds;
         private readonly Dictionary<string, List<TableExpressionBase>> _sources;
         private readonly Dictionary<Expression, bool>                  _library = new(ReferenceEqualityComparer.Instance);
@@ -61,10 +64,11 @@ internal static class StepInUtc
         /// <summary>Whether one of <see cref="Steps"/> is this library's.</summary>
         public bool Found { get; private set; }
 
-        public Finder(Expression statement)
+        public Finder(Expression statement, bool converted)
         {
-            _kinds   = TimestampAtUtc.Kinds.In(statement);
-            _sources = RowSources.ByAlias(statement);
+            _converted = converted;
+            _kinds     = TimestampAtUtc.Kinds.In(statement);
+            _sources   = RowSources.ByAlias(statement);
             Visit(statement);
         }
 
@@ -130,8 +134,13 @@ internal static class StepInUtc
             _library[value] = false; // a source that reads itself has no other answer
             return _library[value] = IsOwn(value)
                                   || value is SqlFunctionExpression { Name: SetElementSubquery.ElementPlaceholder }
+                                  || _converted && IsConverted(value)
                                   || From(value).Any(part => IsValue(part) && IsLibrary(part));
         }
+
+        /// <summary>Whether <paramref name="value"/> brings a <c>timestamp</c> and a <c>timestamptz</c> together: in one node, or in the rows of a derived column.</summary>
+        private bool IsConverted(SqlExpression value)
+            => _kinds.Mixes(value) || value is ColumnExpression column && From(column).Select(_kinds.Of).ToList() is var held && held.Contains(true) && held.Contains(false);
 
         /// <summary>What <paramref name="value"/> is made of, through a subquery and a derived table's column.</summary>
         private IReadOnlyList<SqlExpression> From(SqlExpression value) => value switch

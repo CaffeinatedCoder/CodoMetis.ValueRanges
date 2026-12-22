@@ -33,6 +33,11 @@ public sealed class TimestamptzOperandParityTests
         ("set Remove, compared", r => r.Walls.Remove(r.Utc) == r.Walls),
         ("wrapper set Contains", r => r.Stamps.Contains(r.Stamp)),
         ("element ==", r => r.Walls.Values.Any(v => v == r.Utc)),
+        ("set Add of a step of bound ?? value", r => r.Id != 6 && r.Walls.Add((r.Open.LowerBound() ?? r.Utc).AddMinutes(30)) == r.Walls),
+        ("least of two plain columns <= a constant, beside a bound", r => r.Wall.LowerBound() != null && new[] { r.Ts, r.Utc }.Min() <= new DateTime(2026, 1, 15, 12, 30, 0)),
+        ("least of two plain columns, a day on == a constant, beside a bound", r => r.Wall.LowerBound() != null && new[] { r.Ts, r.Utc }.Min().AddDays(1) == new DateTime(2026, 3, 9, 2, 30, 0)),
+        ("range from the date of bound ?? value", r => r.Id != 6 && DateTimeRange.CreateFinite((r.Open.LowerBound() ?? r.Utc).Date, r.Utc.Date.AddDays(1), true, false).Contains(r.Ts)),
+        ("Clamp of bound ?? value == value", r => r.Wall.Clamp(r.Open.LowerBound() ?? r.Utc) == r.Utc),
         ("element <", r => r.Walls.Values.Count(v => v < r.Utc) == 1),
         ("range Contains", r => r.Wall.Contains(r.Utc)),
         ("range set Contains", r => r.Shifts.Contains(r.Utc)),
@@ -213,6 +218,7 @@ public sealed class TimestamptzOperandParityTests
         ("condition, bound first", q => q.OrderBy(r => r.Id).Select(r => r.Id > 1 ? r.Wall.LowerBound()!.Value : r.Utc)),
         ("condition, value first", q => q.OrderBy(r => r.Id).Select(r => r.Id > 1 ? r.Utc : r.Wall.LowerBound()!.Value)),
         ("greatest of value and bound", q => q.OrderBy(r => r.Id).Select(r => new[] { r.Wall.LowerBound()!.Value, r.Utc }.Max())),
+        ("Clamp of bound ?? value", q => q.OrderBy(r => r.Id).Select(r => r.Wall.Clamp(r.Open.LowerBound() ?? r.Utc)!.Value)),
         ("Concat, bound first", q => q.Select(r => r.Wall.LowerBound()!.Value).Concat(q.Select(r => r.Utc)).OrderBy(v => v)),
         ("Union, bound first", q => q.Select(r => r.Wall.LowerBound()!.Value).Union(q.Select(r => r.Utc)).OrderBy(v => v)),
         ("Except, bound first", q => q.Select(r => r.Wall.LowerBound()!.Value).Except(q.Where(r => r.Id < 3).Select(r => r.Utc)).OrderBy(v => v)),
@@ -305,6 +311,7 @@ public sealed class TimestamptzOperandParityTests
                 .SetProperty(r => r.Utcs, r => new[] { r.Wall.LowerBound()!.Value })
                 .SetProperty(r => r.Doc.At, r => r.Wall.LowerBound()!.Value)
                 .SetProperty(r => r.Doc.Maybe, r => r.Id > 1 ? r.Wall.LowerBound() : r.Utc)
+                .SetProperty(r => r.Doc.Plain, r => r.Open.LowerBound() ?? r.Utc)
                 .SetProperty(r => r.MaybeUtc, r => r.Utc - (r.Slot.UpperBound()!.Value - r.Slot.LowerBound()!.Value))
                 .SetProperty(r => r.Moved, r => r.Wall.LowerBound()!.Value)
                 .SetProperty(r => r.Milli, r => r.Wall.LowerBound()!.Value));
@@ -318,6 +325,7 @@ public sealed class TimestamptzOperandParityTests
                 if (row.Walls != old.Walls.Add(old.Utc)) differences.Add($"[{zone}] row {row.Id}: Walls holds {row.Walls}, memory {old.Walls.Add(old.Utc)}");
                 if (row.Open != DateTimeRange.CreateUnboundedEnd(old.Utc, true)) differences.Add($"[{zone}] row {row.Id}: Open holds {row.Open}");
                 if (!row.Utcs.SequenceEqual([old.Wall.LowerBound()!.Value])) differences.Add($"[{zone}] row {row.Id}: Utcs holds {string.Join(" ", row.Utcs)}");
+                if (row.Doc.Plain != old.Utc) differences.Add($"[{zone}] row {row.Id}: Doc.Plain holds {row.Doc.Plain:O}, memory {old.Utc:O}");
                 if (row.Doc.At != old.Wall.LowerBound() || row.Doc.Maybe != old.Utc) differences.Add($"[{zone}] row {row.Id}: Doc holds {row.Doc.At:O}, {row.Doc.Maybe:O}");
                 if (row.MaybeUtc != old.Utc.AddHours(-1)) differences.Add($"[{zone}] row {row.Id}: MaybeUtc holds {row.MaybeUtc:O}, memory {old.Utc.AddHours(-1):O}");
                 if (row.Moved != old.Wall.LowerBound()) differences.Add($"[{zone}] row {row.Id}: Moved holds {row.Moved:O}, the bound is {old.Wall.LowerBound():O}");
