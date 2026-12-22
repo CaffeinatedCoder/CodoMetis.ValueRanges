@@ -271,7 +271,8 @@ column:
   UTC too.
 - **What asks for the local time still gets the session's.** `LocalDateTime`, `ToLocalTime()`,
   `ToUniversalTime()` and the methods of `TimeZoneInfo` use the session's time zone, where memory uses your
-  application's. The two agree when both use the same one.
+  application's. The two agree when both use the same one. The same holds for `ToFileTime()` and a conversion
+  to `DateTimeOffset`, of a value that can be either: .NET takes a clock time for local time there.
 - **A step of days or months is made in UTC.** PostgreSQL adds days and months on the session's clock, so
   across a daylight-saving change the day after `2026-03-28 12:00+00` is `11:00+00` in a Berlin session. A
   query that steps from a bound or `Clamp` with `AddDays`, `AddMonths`, `AddYears` or a `TimeSpan` makes
