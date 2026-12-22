@@ -4,10 +4,10 @@ Fails: WhatComputesWithAConvertedValue_AnswersAsBefore (Round of a cast)
 History: never shipped; the first form of PR #1144, found by its review
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-index cde3618..549945e 100644
+index a52a143..b07d73c 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-@@ -224,7 +224,7 @@ internal static class DecimalConversion
+@@ -227,7 +227,7 @@ internal static class DecimalConversion
                  case SqlFunctionExpression { Name: "sum" or "avg", IsBuiltIn: true }:
                      return Sql.Fitted((SqlExpression)base.VisitExtension(value)) ?? value;
  

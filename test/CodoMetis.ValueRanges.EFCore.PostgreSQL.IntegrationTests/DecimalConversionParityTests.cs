@@ -221,6 +221,7 @@ public sealed class DecimalConversionParityTests
         await Agree("a product", q => q.Select(r => new { r.Id, X = (decimal)r.Double * 1.1m }));
         await Agree("a product with a half", q => q.Select(r => new { r.Id, X = (decimal)r.Double * 0.5m }));
         await Agree("a quotient", q => q.Select(r => new { r.Id, X = (decimal)r.Double / 2m }));
+        await Agree("a remainder", q => q.Where(r => r.Double != 0).Select(r => new { r.Id, X = 0.50m % (decimal)r.Double, Y = (decimal)r.Double % 7m }));
         await Agree("a sum", q => q.Select(r => new { r.Id, X = (decimal)r.Double + 0.1m }));
         await Agree("a difference", q => q.Select(r => new { r.Id, X = 0.1m - (decimal)r.Double }));
         await Agree("a product over a derived table", q => q.OrderBy(r => r.Id).Select(r => new { r.Id, V = (decimal)r.Double }).Take(100).Select(x => new { x.Id, X = x.V * 1.1m }));

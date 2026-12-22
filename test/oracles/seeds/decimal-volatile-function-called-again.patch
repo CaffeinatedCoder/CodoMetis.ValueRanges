@@ -4,10 +4,10 @@ Fails: WhatComputesWithAConvertedValue_AnswersAsBefore (calls of a volatile func
 History: never shipped; the first form of PR #1144, found by its review
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-index cde3618..b994351 100644
+index a52a143..70cc8bf 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-@@ -535,7 +535,7 @@ internal static class DecimalConversion
+@@ -538,7 +538,7 @@ internal static class DecimalConversion
          {
              var repeatable = new Repeatable();
              repeatable.Visit(value);

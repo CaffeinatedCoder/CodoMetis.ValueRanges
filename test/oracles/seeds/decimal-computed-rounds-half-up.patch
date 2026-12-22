@@ -4,10 +4,10 @@ Fails: WhatIsComputedFromAConvertedDouble_IsRoundedAsDecimalRoundsIt (a product 
 History: never shipped (#1078)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs
-index 94e42f1..ab654ea 100644
+index 2830e57..b8ae3d8 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs
-@@ -168,7 +168,7 @@ internal sealed class DecimalSql(IRelationalTypeMappingSource mappings)
+@@ -179,7 +179,7 @@ internal sealed class DecimalSql(IRelationalTypeMappingSource mappings)
  
      private static string Fit(string x)
          => $"CASE WHEN abs({x}) >= 79228162514264337593543950335.5 THEN {x} ELSE (SELECT CASE WHEN scale({x}) <= vk.k THEN {x} "

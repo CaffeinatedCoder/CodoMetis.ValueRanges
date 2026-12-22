@@ -4,10 +4,10 @@ Fails: WhatNeedsNoNumeric_AndAStatementWithoutAQuestion_StayAsEfCoreWritesThem (
 History: never shipped (#1078)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-index cde3618..d09b1f9 100644
+index a52a143..aa63023 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-@@ -448,7 +448,7 @@ internal static class DecimalConversion
+@@ -451,7 +451,7 @@ internal static class DecimalConversion
          /// is not converted as one value: memory converts each <c>decimal</c> in it.
          /// </summary>
          private bool IsStored(ColumnExpression column, HashSet<(string, string)> seen)

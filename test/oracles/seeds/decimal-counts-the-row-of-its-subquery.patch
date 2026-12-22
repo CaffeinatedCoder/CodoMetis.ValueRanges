@@ -4,10 +4,10 @@ Fails: WhatComputesWithAConvertedValue_AnswersAsBefore (a sum by count(*))
 History: never shipped; the first form of PR #1144, found by its review
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs
-index 94e42f1..a011559 100644
+index 2830e57..d8d2c6c 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs
-@@ -182,7 +182,7 @@ internal sealed class DecimalSql(IRelationalTypeMappingSource mappings)
+@@ -193,7 +193,7 @@ internal sealed class DecimalSql(IRelationalTypeMappingSource mappings)
      {
          var aggregates = new Aggregates();
          aggregates.Visit(value);

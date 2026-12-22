@@ -148,6 +148,17 @@ internal sealed class DecimalSql(IRelationalTypeMappingSource mappings)
                      + $"FROM (SELECT {Fit("vp.p")} AS z FROM (SELECT round(vd.x, 60) / vd.y AS p) AS vp OFFSET 0) AS vq)", quotient.Type, Numeric))
                : null;
 
+    /// <summary>
+    /// <paramref name="remainder"/> with <see cref="decimal"/>'s scale: .NET hands back a dividend smaller than the divisor as it is,
+    /// <c>0.5m % 7.125m</c> is <c>0.5</c>, where <c>numeric</c> gives it the digits of the divisor.
+    /// </summary>
+    public SqlExpression? Remainder(SqlBinaryExpression remainder)
+        => Movable(remainder) is SqlBinaryExpression { Left: var dividend, Right: var divisor }
+               ? Subquery(
+                   [new ProjectionExpression(dividend, "x"), new ProjectionExpression(divisor, "y")],
+                   Fragment($"CASE WHEN abs(vd.x) < abs(vd.y) THEN round(vd.x, {Scale(dividend, "vd.x")}) ELSE vd.x % vd.y END", remainder.Type, Numeric))
+               : null;
+
     /// <summary>The average of <paramref name="values"/>: .NET divides their sum by their number.</summary>
     public SqlExpression? Average(SqlExpression values, Type type)
         => Fitted(Function("sum", type, Numeric, values)) is { } sum

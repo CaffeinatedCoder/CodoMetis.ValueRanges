@@ -4,7 +4,7 @@ Fails: WhatIsComputedFromAConvertedDouble_IsRoundedAsDecimalRoundsIt (a quotient
 History: shipped until 11.0.0; #1078
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-index cde3618..37f0fcb 100644
+index a52a143..beaf8a5 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 @@ -211,7 +211,7 @@ internal static class DecimalConversion
@@ -15,4 +15,4 @@ index cde3618..37f0fcb 100644
 +                case SqlBinaryExpression { OperatorType: ExpressionType.Divide, Left: SqlFragmentExpression } quotient:
                      return Sql.Divided((SqlBinaryExpression)quotient.Update((SqlExpression)Visit(quotient.Left), (SqlExpression)Visit(quotient.Right))) ?? value;
  
-                 // Of two equal decimals Math.Min returns the second, which can have another scale, and LEAST the first.
+                 case SqlBinaryExpression { OperatorType: ExpressionType.Modulo } remainder:

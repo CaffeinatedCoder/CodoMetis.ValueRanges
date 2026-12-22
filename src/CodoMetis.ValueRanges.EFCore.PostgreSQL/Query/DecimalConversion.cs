@@ -214,6 +214,9 @@ internal static class DecimalConversion
                 case SqlBinaryExpression { OperatorType: ExpressionType.Divide } quotient:
                     return Sql.Divided((SqlBinaryExpression)quotient.Update((SqlExpression)Visit(quotient.Left), (SqlExpression)Visit(quotient.Right))) ?? value;
 
+                case SqlBinaryExpression { OperatorType: ExpressionType.Modulo } remainder:
+                    return Sql.Remainder((SqlBinaryExpression)remainder.Update((SqlExpression)Visit(remainder.Left), (SqlExpression)Visit(remainder.Right))) ?? value;
+
                 // Of two equal decimals Math.Min returns the second, which can have another scale, and LEAST the first.
                 case SqlFunctionExpression { IsBuiltIn: true, Arguments: { Count: 2 } arguments } least when least.Name.Equals("least", StringComparison.OrdinalIgnoreCase):
                     return least.Update(least.Instance, [(SqlExpression)Visit(arguments[1]), (SqlExpression)Visit(arguments[0])]);
