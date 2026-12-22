@@ -19,7 +19,8 @@ public sealed class ValueRangesMethodCallTranslatorPlugin : IMethodCallTranslato
     ) => Translators =
     [
         new ValueRangesMethodCallTranslator((NpgsqlSqlExpressionFactory)sqlExpressionFactory, typeMappingSource),
-        new FinalGroupingKeyTranslator(sqlExpressionFactory)
+        new FinalGroupingKeyTranslator(sqlExpressionFactory),
+        new LocalClockValue.Translator(sqlExpressionFactory)
     ];
 
     /// <inheritdoc />

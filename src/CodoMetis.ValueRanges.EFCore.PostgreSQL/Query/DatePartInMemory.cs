@@ -122,7 +122,9 @@ internal static class DatePartInMemory
         MethodInfo { Name: nameof(DateTime.ToString) } m when m.DeclaringType == typeof(DateTime) || m.DeclaringType == typeof(DateTimeOffset) => Kind.Text,
         MethodInfo { Name: nameof(DateTime.ToUniversalTime) or nameof(DateTime.ToLocalTime) } m when m.DeclaringType == typeof(DateTime) || m.DeclaringType == typeof(DateTimeOffset)
             => Kind.ZoneOrPeriod,
-        MethodInfo { Name: var name } m when m.DeclaringType == typeof(TimeZoneInfo) && name.StartsWith("ConvertTime", StringComparison.Ordinal) => Kind.ZoneOrPeriod,
+        // An overload that takes a zone has no SQL: EF Core computes it itself, from the value as it reads it, with the Kind it has (#1055).
+        MethodInfo { Name: var name } m when m.DeclaringType == typeof(TimeZoneInfo) && name.StartsWith("ConvertTime", StringComparison.Ordinal)
+                                          && m.GetParameters().All(p => p.ParameterType != typeof(TimeZoneInfo)) => Kind.ZoneOrPeriod,
         PropertyInfo { Name: nameof(DateTime.TimeOfDay) } p when p.DeclaringType == typeof(DateTime) || p.DeclaringType == typeof(DateTimeOffset) => Kind.BeyondTheStore,
         _ => Registered.TryGetValue(member, out var registered) ? registered : Kind.None
     };
@@ -162,6 +164,7 @@ internal static class DatePartInMemory
     private static IReadOnlyList<Expression> Listed(Expression value)
         => value switch
         {
+            MethodCallExpression { Object: { } stepped }      => Listed(stepped),
             MethodCallExpression { Arguments: [var source] }  => Listed(source),
             // What EF Core makes of an array written out in a query, before this sees it.
             InlineQueryRootExpression { Values: var members } => members,
@@ -316,10 +319,14 @@ internal static class DatePartInMemory
 
             // A value computed by an operator, LocalDate - Period, or read through a DateTimeOffset's DateTime (AT TIME ZONE, which
             // Npgsql reads as NodaTime's LocalDateTime) is one Npgsql cannot read back as its type: it stays in SQL.
-            if (kind == Kind.BeyondTheStore && (sides.Any(side => new OperatorSearch().Finds(side)) || IsOfAnInstant(value)
-                // The greatest of an array of them is typed by its first, which EF Core cannot read as a DateTime either (#1055).
-                || Listed(value).Any(IsOfAnInstant)))
+            if (kind == Kind.BeyondTheStore && (sides.Any(side => new OperatorSearch().Finds(side)) || IsOfAnInstant(value)))
                 return null;
+
+            // A step of UtcDateTime ?? bound is the session's clock time, which the conversion in SQL reads on that clock too (#1055).
+            if (LocalClockValue.IsMarked(value) && new InstantSearch().Finds(value)) return null;
+
+            // The greatest of an array, or a step of it, is typed by its first value: where that is one of them, EF Core cannot read it as a DateTime either (#1055).
+            if (Listed(value) is [var first, ..] && IsOfAnInstant(first)) return null;
 
             // The value is read in SQL as a nullable, so a row whose bound is NULL reads (a conditional around the part skips the call).
             var read = value.Type.IsValueType && Nullable.GetUnderlyingType(value.Type) is null ? typeof(Nullable<>).MakeGenericType(value.Type) : value.Type;
@@ -414,6 +421,7 @@ internal static class DatePartInMemory
         {
             while (true)
             {
+                resolved = LocalClockValue.Unmarked(resolved);
                 if (resolved is UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked } convert) resolved = convert.Operand;
                 else if (resolved is MemberExpression { Member.Name: nameof(Nullable<int>.Value), Expression: { } nullable } && Nullable.GetUnderlyingType(nullable.Type) is not null) resolved = nullable;
                 else break;
@@ -537,6 +545,24 @@ internal static class DatePartInMemory
         {
             _found |= node.Method is not null && node.NodeType is ExpressionType.Add or ExpressionType.Subtract;
             return base.VisitBinary(node);
+        }
+    }
+
+    /// <summary>Whether an expression reads the clock time of a <see cref="DateTimeOffset"/>, as <c>UtcDateTime</c> does.</summary>
+    private sealed class InstantSearch : ExpressionVisitor
+    {
+        private bool _found;
+
+        public bool Finds(Expression expression)
+        {
+            Visit(expression);
+            return _found;
+        }
+
+        public override Expression? Visit(Expression? node)
+        {
+            _found |= node is not null && IsOfAnInstant(node);
+            return _found ? node : base.Visit(node);
         }
     }
 

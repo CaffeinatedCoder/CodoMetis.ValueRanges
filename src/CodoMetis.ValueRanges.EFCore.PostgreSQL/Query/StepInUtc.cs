@@ -74,7 +74,8 @@ internal static class StepInUtc
 
         public override Expression? Visit(Expression? node)
         {
-            if (node is null || !_visited.Add(node)) return node;
+            // A step in ToUniversalTime() of a value of both kinds is made where that brings the two together (#1055).
+            if (node is null || !_visited.Add(node) || TimestampAtUtc.StaysInTheSessionsZone(node, _kinds)) return node;
 
             switch (node)
             {

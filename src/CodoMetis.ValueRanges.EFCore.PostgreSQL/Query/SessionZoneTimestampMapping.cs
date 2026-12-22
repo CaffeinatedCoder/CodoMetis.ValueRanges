@@ -36,7 +36,8 @@ internal sealed class SessionZoneTimestampMapping : RelationalTypeMapping
 
     /// <inheritdoc />
     public override DbParameter CreateParameter(DbCommand command, string name, object? value, bool? nullable = null, ParameterDirection direction = ParameterDirection.Input)
-        => _provider.CreateParameter(command, name, value, nullable, direction);
+        // Npgsql refuses a Utc DateTime for a timestamp. 10.7.0 sent its ticks, as the library's mapping of a bound does (#1055).
+        => _provider.CreateParameter(command, name, value is DateTime { Kind: DateTimeKind.Utc } moment && _provider.StoreType.StartsWith("timestamp without", StringComparison.Ordinal) ? DateTime.SpecifyKind(moment, DateTimeKind.Unspecified) : value, nullable, direction);
 
     /// <inheritdoc />
     public override MethodInfo GetDataReaderMethod() => _provider.GetDataReaderMethod();
