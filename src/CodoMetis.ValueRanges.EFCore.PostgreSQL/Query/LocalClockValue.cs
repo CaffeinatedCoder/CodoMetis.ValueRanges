@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using System.Reflection;
+using CodoMetis.ValueRanges.Core;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Query;
@@ -94,23 +95,18 @@ internal static class LocalClockValue
             => IsAClockTime(value) || new ChoiceSearch().Finds(value) ? Expression.Call(OfMethod.MakeGenericMethod(value.Type), value) : value;
     }
 
+    /// <summary>Whether a query reads a range, a multirange or a value set, of a satellite too: each implements an interface of the core.</summary>
     private sealed class LibrarySearch : ExpressionVisitor
     {
         public bool Found { get; private set; }
 
-        public override Expression? Visit(Expression? node) => Found ? node : base.Visit(node);
-
-        protected override Expression VisitMethodCall(MethodCallExpression node)
+        public override Expression? Visit(Expression? node)
         {
-            Found |= node.Method.DeclaringType?.Assembly.GetName().Name?.StartsWith("CodoMetis.ValueRanges", StringComparison.Ordinal) == true;
-            return base.VisitMethodCall(node);
+            Found |= node is not null && IsOfTheLibrary(node.Type);
+            return Found ? node : base.Visit(node);
         }
 
-        protected override Expression VisitMember(MemberExpression node)
-        {
-            Found |= node.Member.DeclaringType?.Assembly.GetName().Name?.StartsWith("CodoMetis.ValueRanges", StringComparison.Ordinal) == true;
-            return base.VisitMember(node);
-        }
+        private static bool IsOfTheLibrary(Type type) => type.GetInterfaces().Any(i => i.Assembly == typeof(IRange<>).Assembly);
     }
 
     /// <summary>Whether an expression picks one of several values, which may be of both kinds: <c>??</c>, <c>?:</c>, an array written out.</summary>
