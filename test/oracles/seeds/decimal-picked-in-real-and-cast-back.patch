@@ -4,7 +4,7 @@ Fails: WhatComputesWithAConvertedValue_AnswersAsBefore (Math.Max of a cast and a
 History: never shipped; found by the reviewer's grid (#1074)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-index 125e5db..984cb0b 100644
+index a01f564..1364c09 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 @@ -190,7 +190,7 @@ internal static class DecimalConversion

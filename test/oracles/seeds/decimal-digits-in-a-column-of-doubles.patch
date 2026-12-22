@@ -4,7 +4,7 @@ Fails: WhatComputesWithAConvertedValue_AnswersAsBefore (it throws)
 History: never shipped; the first form of PR #1145, found by its review
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-index 125e5db..6767fd0 100644
+index a01f564..fd7db71 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 @@ -188,7 +188,7 @@ internal static class DecimalConversion

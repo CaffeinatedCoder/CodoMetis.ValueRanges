@@ -4,15 +4,15 @@ Fails: WhatComputesWithAConvertedValue_AnswersAsBefore (a condition that guards 
 History: never shipped; the first form of PR #1145, found by its review
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-index 125e5db..28ae61d 100644
+index a01f564..ebc9fa2 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-@@ -271,7 +271,7 @@ internal static class DecimalConversion
+@@ -279,7 +279,7 @@ internal static class DecimalConversion
  
              var exact = comparison.Update(AsNumeric(left), AsNumeric(right));
              var other = IsKept(left) ? right : left;
 -            if (!DecimalSql.IsExact || !(IsKept(left) || IsKept(right)) || !IsDecimal(other.Type) || IsConverted(other)) return exact;
-+            if (!DecimalSql.IsExact || !(IsKept(left) || IsKept(right)) || !IsDecimal(other.Type) || IsConverted(other) || exact is not null) return exact;
++            if (!DecimalSql.IsExact || !(IsKept(left) || IsKept(right)) || !IsDecimal(other.Type) || IsConverted(other) || exact.Type == typeof(bool)) return exact;
  
              var weak = comparison.OperatorType switch
              {

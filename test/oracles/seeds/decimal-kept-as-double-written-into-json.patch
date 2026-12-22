@@ -4,15 +4,15 @@ Fails: AConvertedDecimal_AnswersAsMemoryDoes_InEveryForm (Amount, a JSON propert
 History: shipped until 10.8.0; #1074
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-index 125e5db..688c69d 100644
+index a01f564..035caa6 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-@@ -134,7 +134,7 @@ internal static class DecimalConversion
- 
-                 // A decimal kept as double precision written into a decimal of a JSON document: to_jsonb would print the double.
-                 case SqlFunctionExpression { Arguments: { Count: > 2 } parts } part
--                    when _target is not null && parts[2] is SqlFunctionExpression { Name: "to_jsonb", Arguments: [var written] } json && Converts(written)
-+                    when _target is not null && parts[2] is SqlFunctionExpression { Name: "to_json", Arguments: [var written] } json && Converts(written)
-                       && JsonDocumentCopy.Into(part) is not null && JsonDocumentCopy.WrittenTo(_target, part) is { } property && Held(property.FindTypeMapping() as RelationalTypeMapping) is Kind.Numeric:
-                     return part.Update(part.Instance, [.. parts.Select((argument, index) => index == 2 ? json.Update(json.Instance, [Picked(written)]) : (SqlExpression)Visit(argument))]);
- 
+@@ -245,7 +245,7 @@ internal static class DecimalConversion
+         private SqlExpression AsJson(SqlExpression value)
+             => value switch
+                {
+-                   SqlFunctionExpression { Name: "to_jsonb", Arguments: [var written] } json when Converts(written) => json.Update(json.Instance, [Picked(written)]),
++                   SqlFunctionExpression { Name: "to_json", Arguments: [var written] } json when Converts(written) => json.Update(json.Instance, [Picked(written)]),
+                    SqlFunctionExpression { Name: "COALESCE", Arguments: [var written, var otherwise] } nullable                        => nullable.Update(nullable.Instance, [AsJson(written), otherwise]),
+                    _                                                                                                                   => (SqlExpression)Visit(value)
+                };

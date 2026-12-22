@@ -134,9 +134,9 @@ internal static class DecimalConversion
 
                 // A decimal kept as double precision written into a decimal of a JSON document: to_jsonb would print the double.
                 case SqlFunctionExpression { Arguments: { Count: > 2 } parts } part
-                    when _target is not null && parts[2] is SqlFunctionExpression { Name: "to_jsonb", Arguments: [var written] } json && Converts(written)
-                      && JsonDocumentCopy.Into(part) is not null && JsonDocumentCopy.WrittenTo(_target, part) is { } property && Held(property.FindTypeMapping() as RelationalTypeMapping) is Kind.Numeric:
-                    return part.Update(part.Instance, [.. parts.Select((argument, index) => index == 2 ? json.Update(json.Instance, [Picked(written)]) : (SqlExpression)Visit(argument))]);
+                    when _target is not null && JsonDocumentCopy.Into(part) is not null
+                      && JsonDocumentCopy.WrittenTo(_target, part) is { } property && Held(property.FindTypeMapping() as RelationalTypeMapping) is Kind.Numeric:
+                    return part.Update(part.Instance, [.. parts.Select((argument, index) => index == 2 ? AsJson(argument) : (SqlExpression)Visit(argument))]);
 
                 // (decimal)Own(r.Weight) == (decimal)r.Weight: one side keeps PostgreSQL's cast, so the other does, or two equal
                 // values would differ.
@@ -241,6 +241,14 @@ internal static class DecimalConversion
                     return null;
             }
         }
+        /// <summary>What <c>to_jsonb</c> writes into a <c>decimal</c> of a document; a value that can be NULL is <c>COALESCE(to_jsonb(x), 'null')</c>.</summary>
+        private SqlExpression AsJson(SqlExpression value)
+            => value switch
+               {
+                   SqlFunctionExpression { Name: "to_jsonb", Arguments: [var written] } json when Converts(written) => json.Update(json.Instance, [Picked(written)]),
+                   SqlFunctionExpression { Name: "COALESCE", Arguments: [var written, var otherwise] } nullable                        => nullable.Update(nullable.Instance, [AsJson(written), otherwise]),
+                   _                                                                                                                   => (SqlExpression)Visit(value)
+               };
 
         private SqlExpression Written(ColumnExpression column, SqlExpression value)
         {

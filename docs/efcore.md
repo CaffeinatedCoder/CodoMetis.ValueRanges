@@ -1199,8 +1199,8 @@ Good to know:
   number than PostgreSQL's, sums, products, quotients and `Math.Round` over it are rounded as `decimal` rounds them.
 - **A column that stores a `decimal` as a `double` or `float` has that value where it meets a set or a `numeric`.**
   Take `Amount` with `HasConversion<float>()`. `r.Set.Contains(r.Amount)`, `r.Amount == r.Price` and
-  `r.Maybe ?? r.Price` use the value your .NET gives it. A decimal range asked about such a column fails
-  (`42883`).
+  `r.Maybe ?? r.Price` use the value your .NET gives it. On .NET 10 a column stored as a `double` is compared
+  in `double precision`. A decimal range asked about either column fails (`42883`).
 - **A calculation with such a column doesn't.** `r.Amount + 0.5m` and `Math.Round(r.Amount)` run in
   `double precision`, and a set gets the result with 15 digits. So on .NET 11 `r.Set.Contains(r.Amount + 0.5m)`
   can miss an element. The database also compares the stored `double` with a constant or a parameter, so
