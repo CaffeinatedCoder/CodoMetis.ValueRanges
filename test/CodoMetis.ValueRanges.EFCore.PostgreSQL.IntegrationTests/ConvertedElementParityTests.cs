@@ -108,9 +108,6 @@ public sealed class ConvertedElementParityTests
         ("DateTime as ISO text, set", r => r.Clocks.Contains(r.ClockIso)),
         ("DateTime cut to minutes both ways in a timestamptz column, set", r => r.Clocks.Contains(r.Minutes)),
         // What 11.0.0 answers keeps its rule: none of these stores another type, or EF Core's own converter does (review of PR #1076).
-        ("built-in: step of a captured range's Split, an int as a decimal", r => Captured.Split(r.StepAsNumeric).Count() == 2),
-        ("built-in: step of a captured range's Values, an int as a decimal", r => Captured.Values(r.StepAsNumeric).Count() == 2),
-        ("built-in: step of a captured range's Values, a long as a ulong", r => CapturedLongs.Values(r.AsULong).Count() == 2),
         ("wrapper over Instant, set", r => r.EventSet.Contains(r.Event)),
         ("wrapper over LocalDateTime, set", r => r.StampSet.Contains(r.Stamp)),
         ("wrapper over LocalTime, set", r => r.OpeningSet.Contains(r.Opening)),
@@ -319,6 +316,36 @@ public sealed class ConvertedElementParityTests
         Assert.AreEqual(1, await context.Rows.CountAsync(r => DateRange.Year(r.YearAsNumeric).Contains(new DateOnly(2027, 3, 7))));
         var error = await Assert.ThrowsExactlyAsync<PostgresException>(() => context.Rows.CountAsync(r => DateRange.Year(1000 + r.YearAsNumeric / 2).Contains(new DateOnly(2013, 3, 7))));
         Assert.AreEqual("42883", error.SqlState);
+    }
+
+    /// <summary>
+    /// A step 11.0.0 answers is sent as it was: cast to an integer, a step over a range the query captured is planned another
+    /// way, and PostgreSQL 16 raises that it is not greater than zero (#1073). PostgreSQL 18 raises for the step as it is too,
+    /// as it does for 11.0.0, so the answer is asked of an older server only.
+    /// </summary>
+    [TestMethod]
+    public async Task AStepKeptAsAWiderNumber_IsSentAsItIsStored_OverACapturedRange()
+    {
+        ContainerLifecycle.RequireServer();
+        await using var context = new ConvertedContext(await CompositionDatabase.Create("converted_elements_step"));
+        await context.Database.EnsureCreatedAsync();
+        context.Rows.Add(new ConvertedRow { Id = 1 });
+        await context.SaveChangesAsync();
+        await context.Database.OpenConnectionAsync();
+        var old = ((NpgsqlConnection)context.Database.GetDbConnection()).PostgreSqlVersion.Major < 18;
+
+        foreach (var (where, column) in new (Expression<Func<ConvertedRow, bool>>, string)[]
+                 {
+                     (r => Captured.Split(r.StepAsNumeric).Count() == 2, "StepAsNumeric"),
+                     (r => Captured.Values(r.StepAsNumeric).Count() == 2, "StepAsNumeric"),
+                     (r => CapturedLongs.Values(r.AsULong).Count() == 2, "AsULong")
+                 })
+        {
+            var query = context.Rows.Where(where);
+            StringAssert.Contains(query.ToQueryString(), $"r.\"{column}\"");
+            Assert.DoesNotContain($"r.\"{column}\"::", query.ToQueryString(), "the step is cast");
+            if (old) Assert.AreEqual(1, await query.CountAsync(), $"{where}");
+        }
     }
 
     /// <summary>
