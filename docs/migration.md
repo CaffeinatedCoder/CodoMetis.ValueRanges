@@ -2489,6 +2489,9 @@ Good to know:
 - **An index on the cast is no longer used.** An index on `("Weight"::numeric)` doesn't help such a
   query any more, and PostgreSQL can't index the new expression. Store the column as `numeric`, and
   index that. An index on the range column, and one on a column stored as a `double`, are used as before.
+- **Such a filter takes longer.** `r.Prices.Contains((decimal)r.Weight) && r.Total / r.Count > 1m` took 259 ms
+  over 200,000 rows, and 92 ms on 11.0.0. The query computes the first condition twice, so that no division
+  runs for a row it excludes. The second condition can't use an index any more. The first one can.
 - **A query without a decimal or float range or set keeps PostgreSQL's cast.** EF Core writes that
   query by itself.
 - **A value outside `decimal`'s range doesn't fail the query.** In memory the cast throws

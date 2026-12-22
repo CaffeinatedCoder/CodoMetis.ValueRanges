@@ -4,7 +4,7 @@ Fails: ADoubleOrFloat_IsTheDecimalTheRunningDotNetConvertsItTo, and every form a
 History: shipped until 11.0.0; #1078
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs
-index 9de3cb0..0489606 100644
+index 183ab02..a800e68 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs
 @@ -85,7 +85,8 @@ internal sealed class DecimalSql(IRelationalTypeMappingSource mappings)

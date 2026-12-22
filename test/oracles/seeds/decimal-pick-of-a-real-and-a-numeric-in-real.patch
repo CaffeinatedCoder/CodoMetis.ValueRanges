@@ -4,10 +4,10 @@ Fails: WhatComputesWithAConvertedValue_AnswersAsBefore (a real or a stored one, 
 History: shipped until 11.0.0, where the 15 digits of the next cast hid some of it; #1078
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-index f9d4b06..afefc39 100644
+index 2dbb4f1..1b59de5 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-@@ -198,7 +198,7 @@ internal static class DecimalConversion
+@@ -204,7 +204,7 @@ internal static class DecimalConversion
              }
  
              // (double)(r.Small ?? r.Stored): PostgreSQL picks between a real and a numeric in real, so the stored one loses digits.

@@ -108,6 +108,8 @@ internal static class DecimalConversion
         /// <summary>The column the setter being visited writes.</summary>
         private ColumnExpression? _target;
 
+        private readonly GuardedConditions _guarded = new(mappings);
+
         public DecimalSql Sql { get; } = new(mappings);
 
         /// <summary>
@@ -121,6 +123,10 @@ internal static class DecimalConversion
         {
             switch (node)
             {
+                // A converted condition is dear, so PostgreSQL would run the one it guards first.
+                case SelectExpression select:
+                    return _guarded.Of(select, (SelectExpression)base.VisitExtension(node));
+
                 case UpdateExpression update:
                     return update.Update((SelectExpression)Visit(update.SelectExpression), [.. update.ColumnValueSetters.Select(setter => setter with { Value = Written(setter.Column, setter.Value) })]);
 
@@ -544,6 +550,9 @@ internal static class DecimalConversion
                 (SqlExpression?)Visit(subquery.Limit));
     }
 
+    /// <summary>Whether an expression can be written twice (<see cref="Repeatable"/>).</summary>
+    public static bool IsRepeatable(SqlExpression value) => Repeatable.Is(value);
+
     /// <summary>
     /// Whether an expression is the same value wherever and however often it is written: built from columns, constants and
     /// parameters by operators and functions known to be so. Any other, <c>random()</c>, a function of the consumer's own, a window
@@ -572,7 +581,8 @@ internal static class DecimalConversion
                     return node;
 
                 case SqlFunctionExpression { IsBuiltIn: true, Name: var name } when Functions.Contains(name) || name.StartsWith("valueranges_", StringComparison.Ordinal):
-                case SqlBinaryExpression or SqlUnaryExpression or CaseExpression or DistinctExpression or InExpression or OrderingExpression or JsonScalarExpression or PgArrayIndexExpression:
+                case SqlBinaryExpression or SqlUnaryExpression or CaseExpression or DistinctExpression or InExpression or OrderingExpression or JsonScalarExpression or PgArrayIndexExpression
+                  or PgBinaryExpression or PgNewArrayExpression or PgAnyExpression or LikeExpression:
                     return base.VisitExtension(node);
 
                 default:

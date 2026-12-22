@@ -4,10 +4,10 @@ Fails: ALengthOverAConvertedRange_NamesTheRangeOnce
 History: never shipped (#1078)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-index f9d4b06..dec0e85 100644
+index 2dbb4f1..76111ed 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-@@ -164,7 +164,7 @@ internal static class DecimalConversion
+@@ -170,7 +170,7 @@ internal static class DecimalConversion
                      return function.Update((SqlExpression?)Visit(function.Instance), [.. arguments.Select(argument => IsKept(argument) && IsPicked(argument) ? Picked(argument) : (SqlExpression)Visit(argument))]);
  
                  // A Length writes its range dozens of times, and each conversion in it takes 2,000 characters: the range is named once.

@@ -1,0 +1,18 @@
+Seed: PostgreSQL moves a condition on a DISTINCT, a UNION or a joined query into it, beside the guard, and runs it first
+Oracles: GuardedConditionParityTests
+Fails: AConvertedGuard_RunsBeforeWhatItGuards_InEveryPosition (a DISTINCT, a UNION, an inner join)
+History: never shipped (#1078)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/GuardedConditions.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/GuardedConditions.cs
+index e90f7fb..a8f821a 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/GuardedConditions.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/GuardedConditions.cs
+@@ -93,7 +93,7 @@ internal sealed class GuardedConditions(IRelationalTypeMappingSource mappings)
+ 
+         var tables     = after.Tables.Select((table, index) =>
+         {
+-            if (raises) table = Fenced(table);
++            if (raises && index < 0) table = Fenced(table);
+             return joined[index] is { } own && table is PredicateJoinExpressionBase join ? join.Update(join.Table, Joined(own, filters.First(filter => filter.Contains(own[0])))!) : table;
+         }).ToList();
+ 

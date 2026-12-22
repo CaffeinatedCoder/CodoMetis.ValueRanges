@@ -2209,6 +2209,21 @@
     ]
   },
   {
+    "id": "E99-guard-of-a-converted-value-runs-first",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "**A condition in front of another still protects it.**",
+    "claim": "A converted condition runs before every condition that can raise, in a filter, a chained one, an inner and a left join, a DISTINCT, a UNION and UNION ALL, inside Any and Count, a HAVING, ExecuteUpdate and ExecuteDelete, for rows only the guard excludes; a GiST index on the guard's range is still used; a condition that can't raise, an OR, a filter without a conversion and a guard with a volatile function keep their SQL.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Contains",
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "DecimalConversionSqlTests",
+      "GuardedConditionParityTests"
+    ]
+  },
+  {
     "id": "E99-immutable-array-any-all-ranges",
     "source": "docs/efcore.md#match-a-column-against-a-list-of-ranges",
     "quote": "**On an `ImmutableArray<T>`, write `wanted.AsEnumerable().Any(…)`.** `ImmutableArray<T>` has its own `Any` and `All`, which EF Core doesn't translate for any element type. Calling them with a condition throws (`InvalidOperationException`, \"could not be translated\"). With `AsEnumerable()` the query runs as SQL. `Contains` and `Count` need nothing.",
