@@ -115,8 +115,10 @@ public sealed class NodaRangeBridgeTranslationTests
                 END AS x
                 FROM unnest(r."BlockedDays") AS vr0(r)
                 CROSS JOIN generate_series(CAST(CASE
-                    WHEN lower_inf(vr0.r) OR upper_inf(vr0.r) THEN CAST('Cannot enumerate an unbounded range (''' || vr0.r::text || '''): the sequence would not terminate.' AS date)
-                    WHEN lower(vr0.r) = DATE '-infinity' THEN CAST('Cannot enumerate the range (''' || vr0.r::text || ''') in the database: its first dates are before PostgreSQL''s first date.' AS date)
+                    WHEN lower_inf(vr0.r) OR upper_inf(vr0.r) THEN (
+                        SELECT 'Cannot enumerate an unbounded range (''' || vr0.r::text || '''): the sequence would not terminate.')::date
+                    WHEN lower(vr0.r) = DATE '-infinity' THEN (
+                        SELECT 'Cannot enumerate the range (''' || vr0.r::text || ''') in the database: its first dates are before PostgreSQL''s first date.')::date
                     WHEN lower(vr0.r) = DATE 'infinity' THEN DATE '9999-12-30' + 1
                     ELSE lower(vr0.r)
                 END AS timestamp without time zone), CAST(CASE
@@ -147,8 +149,10 @@ public sealed class NodaRangeBridgeTranslationTests
                 SELECT vr1.x::date AS x
                 FROM unnest(r."BillingPeriods") AS vr0(r)
                 CROSS JOIN generate_series(CAST(CASE
-                    WHEN lower_inf(vr0.r) OR upper_inf(vr0.r) THEN CAST('Cannot enumerate an unbounded range (''' || vr0.r::text || '''): the sequence would not terminate.' AS date)
-                    WHEN NOT (isfinite(lower(vr0.r))) THEN CAST('Cannot enumerate the range (''' || vr0.r::text || ''') in the database: its first months are before PostgreSQL''s first date.' AS date)
+                    WHEN lower_inf(vr0.r) OR upper_inf(vr0.r) THEN (
+                        SELECT 'Cannot enumerate an unbounded range (''' || vr0.r::text || '''): the sequence would not terminate.')::date
+                    WHEN NOT (isfinite(lower(vr0.r))) THEN (
+                        SELECT 'Cannot enumerate the range (''' || vr0.r::text || ''') in the database: its first months are before PostgreSQL''s first date.')::date
                     ELSE lower(vr0.r)
                 END AS timestamp without time zone), CAST(CASE
                     WHEN NOT (isfinite(upper(vr0.r))) THEN DATE '9999-12-01'

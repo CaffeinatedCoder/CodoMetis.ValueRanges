@@ -2488,6 +2488,20 @@
     ]
   },
   {
+    "id": "E99-range-split-questions-constant-range",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "With a step from the row, `Split(r.Step)`, PostgreSQL cuts it.",
+    "claim": "Count over Split(step) of a range the code passes in, as a constant, a parameter or an inline array's only element, with the step a column, runs as SQL and answers as memory does on PostgreSQL 16 and 18, for every range type whose Split takes a translated step; it raises for a row whose step is zero or less, over the empty range too, and for an unbounded range, (,) included, and for no row that is not read.",
+    "oracle": "differential",
+    "surfaces": [
+      "*Range.Split"
+    ],
+    "heldBy": [
+      "ConstantRangeStepParityTests",
+      "RangeSplitQuestionTranslationTests"
+    ]
+  },
+  {
     "id": "E99-range-split-questions-decimal-rounds-fails",
     "source": "docs/efcore.md#what-runs-where",
     "quote": "A `DecimalRange` whose boundaries `decimal` can't hold exactly fails too, where memory rounds them.",
@@ -2543,6 +2557,20 @@
       "NodaSplitQuestionTranslationTests",
       "Float64TranslationTests",
       "LetQuestionTests"
+    ]
+  },
+  {
+    "id": "E99-range-values-questions-constant-range",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "With a step from the row, `Values(r.Step)`, PostgreSQL lists them.",
+    "claim": "Count over Values(step) of a range the code passes in, as a constant, a parameter or an inline array's only element, with the step a column, runs as SQL and answers as memory does on PostgreSQL 16 and 18, for every range type whose Values takes a translated step; it raises for a row whose step is zero or less, over the empty range too, and for an unbounded range, (,) included, and for no row that is not read.",
+    "oracle": "differential",
+    "surfaces": [
+      "*Range.Values"
+    ],
+    "heldBy": [
+      "ConstantRangeStepParityTests",
+      "RangeSplitQuestionTranslationTests"
     ]
   },
   {

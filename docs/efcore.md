@@ -1338,7 +1338,8 @@ Good to know:
   the last day, and `Count(d => d.Year == 9999)` counts every day (see the next point).
   An unbounded range or a step of zero or less fails the query
   (`PostgresException`), where memory throws. Over a range your code passes in, EF Core lists the values
-  in memory before the query and sends them as an array.
+  in memory before the query and sends them as an array. With a step from the row, `Values(r.Step)`,
+  PostgreSQL lists them.
 - **A part of a date or time read from a range or a set gives memory's answer, at the extremes too.**
   Npgsql stores the first and last values of `DateOnly`, `DateTime`, `DateTimeOffset`, `LocalDate`,
   `LocalDateTime` and `Instant` as `-infinity` and `infinity`, and PostgreSQL reads no year or month
@@ -1386,6 +1387,7 @@ Good to know:
   rounds them. A step read from the row runs as SQL when its column is an `interval` or a `time`. A
   `TimeSpan` column stored another way, such as `HasConversion<long>()`, makes the query throw
   (`InvalidOperationException`). Over a range your code passes in, EF Core cuts it in memory before the query.
+  With a step from the row, `Split(r.Step)`, PostgreSQL cuts it.
 - **A question about a range set's ranges runs in the database too.** Write
   `b.Slots.Any(r => r.Overlaps(window))`, `All(…)` or `Count(…)` on a range set column and PostgreSQL
   answers it over `unnest(x)`, one range at a time, in the order memory holds them. The same rules
