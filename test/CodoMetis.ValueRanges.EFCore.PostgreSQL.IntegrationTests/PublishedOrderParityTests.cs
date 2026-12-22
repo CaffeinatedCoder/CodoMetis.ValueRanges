@@ -125,6 +125,28 @@ public class PublishedOrderParityTests
     }
 
     /// <summary>
+    /// Where the conditions of a row run as one, each converted one runs before what it excludes: of three rows that raise, one is excluded
+    /// by the first condition alone, one by the second alone, and one by both. The second is a product, dearer than the first and what it
+    /// excludes together, so it would run last if it stood beside them.
+    /// </summary>
+    [TestMethod]
+    public async Task TwoConvertedConditions_BothRunBeforeWhatTheyExclude()
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await CompositionDatabase.Create("published_two");
+        await using var context = new ItemContext(connectionString);
+        await Seed(context);
+        await context.Items.Where(i => i.Id == 3).ExecuteUpdateAsync(s => s.SetProperty(i => i.Small, 2.5f));
+        await context.Items.Where(i => i.Id == 6).ExecuteUpdateAsync(s => s.SetProperty(i => i.Other, 2.5f));
+        var all = DecimalRange.CreateFinite(0m, 100m, true, true);
+
+        Assert.AreEqual(8, await context.Items.Where(i => i.Prices.Contains((decimal)i.Small) && i.Prices.Contains((decimal)i.Other * 1.1m) && (i.Stored / i.Divisor * 2m + 1m) * 2m > 1m).ExecuteUpdateAsync(s => s.SetProperty(i => i.Marked, true)), "ExecuteUpdate");
+        Assert.AreEqual(8, await context.Items.GroupBy(i => i.Id).Where(g => all.Contains((decimal)g.Max(i => i.Small)) && all.Contains((decimal)g.Max(i => i.Other) * 1.1m) && (g.Sum(i => i.Stored) / g.Sum(i => i.Divisor) * 2m + 1m) * 2m > 1m).CountAsync(), "a HAVING");
+        Assert.AreEqual(8, await context.Items.Where(i => i.Prices.Contains((decimal)i.Other * 1.1m) && i.Prices.Contains((decimal)i.Small) && (i.Stored / i.Divisor * 2m + 1m) * 2m > 1m).ExecuteDeleteAsync(), "ExecuteDelete");
+        await Closed(connectionString);
+    }
+
+    /// <summary>
     /// What the order rests on: with the conversion a statement costs what it cost with the cast, to the last digit of EXPLAIN. The
     /// server decides how it counts a value of the join beside the row, so this is asked of every version CI runs on.
     /// </summary>
@@ -225,7 +247,7 @@ public class PublishedOrderParityTests
             var bad = id % 3 == 0;
             context.Items.Add(new Item
             {
-                Id = id, Weight = bad ? 500.5 : 2.5, Small = bad ? 500.5f : 2.5f, Lesser = bad ? 500.5m : 2.5m, Same = bad ? 500.5m : 1m, Stored = id % 2 == 0 ? 2.5m : 3m, Divisor = bad ? 0m : 2m, Whole = bad ? 0 : 2,
+                Id = id, Weight = bad ? 500.5 : 2.5, Small = bad ? 500.5f : 2.5f, Other = bad ? 500.5f : 2.5f, Lesser = bad ? 500.5m : 2.5m, Same = bad ? 500.5m : 1m, Stored = id % 2 == 0 ? 2.5m : 3m, Divisor = bad ? 0m : 2m, Whole = bad ? 0 : 2,
                 Negative = bad ? -4 : 4, Big = bad ? int.MaxValue : 5, Huge = bad ? 1e300 : 5, Text = bad ? "x" : "5", Day = bad ? 40 : 4, Low = bad ? 9m : 1m, High = bad ? 1m : 9m
             });
             context.Parts.Add(new Part { Id = id, ItemId = id, Value = 9m, Divisor = bad ? 0m : 1m });
@@ -269,6 +291,8 @@ public class PublishedOrderParityTests
         public double Weight { get; set; }
 
         public float Small { get; set; }
+
+        public float Other { get; set; }
 
         /// <summary>Kept as <c>real</c>.</summary>
         public decimal Lesser { get; set; }
