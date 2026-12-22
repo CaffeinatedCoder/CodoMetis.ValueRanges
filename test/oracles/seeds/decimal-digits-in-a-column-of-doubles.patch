@@ -4,10 +4,10 @@ Fails: WhatComputesWithAConvertedValue_AnswersAsBefore (it throws)
 History: never shipped; the first form of PR #1144, found by its review
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-index a52a143..c63c2f0 100644
+index 42377df..340b401 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-@@ -186,7 +186,7 @@ internal static class DecimalConversion
+@@ -193,7 +193,7 @@ internal static class DecimalConversion
  
                  // (double)((decimal)r.Weight / 3m) written into a column that keeps the double as numeric, or compared with one:
                  // EF Core sees numeric on both sides and writes no cast, so the column would get the decimal's digits.

@@ -156,7 +156,7 @@ internal sealed class DecimalSql(IRelationalTypeMappingSource mappings)
         => Movable(remainder) is SqlBinaryExpression { Left: var dividend, Right: var divisor }
                ? Subquery(
                    [new ProjectionExpression(dividend, "x"), new ProjectionExpression(divisor, "y")],
-                   Fragment($"CASE WHEN abs(vd.x) < abs(vd.y) THEN round(vd.x, {Scale(dividend, "vd.x")}) ELSE vd.x % vd.y END", remainder.Type, Numeric))
+                   Fragment($"CASE WHEN abs(vd.x) < abs(vd.y) THEN round(vd.x, {Scale(dividend, "vd.x")}) ELSE round(vd.x % vd.y, greatest({Scale(dividend, "vd.x")}, {Scale(divisor, "vd.y")})) END", remainder.Type, Numeric))
                : null;
 
     /// <summary>The average of <paramref name="values"/>: .NET divides their sum by their number.</summary>

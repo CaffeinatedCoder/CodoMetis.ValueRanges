@@ -139,6 +139,13 @@ internal static class DecimalConversion
                       && JsonDocumentCopy.Into(part) is not null && JsonDocumentCopy.WrittenTo(_target, part) is { } property && Held(property.FindTypeMapping() as RelationalTypeMapping) is Kind.Numeric:
                     return part.Update(part.Instance, [.. parts.Select((argument, index) => index == 2 ? json.Update(json.Instance, [Picked(written)]) : (SqlExpression)Visit(argument))]);
 
+                // (decimal)Own(r.Weight) == (decimal)r.Weight: one side keeps PostgreSQL's cast, so the other does, or two equal
+                // values would differ.
+                case SqlBinaryExpression { OperatorType: not (ExpressionType.AndAlso or ExpressionType.OrElse) } mixed when Unconverted.Is(mixed.Left) || Unconverted.Is(mixed.Right):
+                case PgBinaryExpression operation when Unconverted.Is(operation.Left) || Unconverted.Is(operation.Right):
+                case InExpression { Values: { } listed } list when listed.Prepend(list.Item).Any(Unconverted.Is):
+                    return node;
+
                 case SqlBinaryExpression comparison when IsComparison(comparison.OperatorType):
                     return Compared(comparison) ?? base.VisitExtension(node);
 
@@ -568,6 +575,28 @@ internal static class DecimalConversion
             "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "sinh", "cosh", "tanh", "asinh", "acosh", "atanh", "degrees", "radians", "mod", "date_part", "extract", "length", "cardinality",
             "numrange", "lower", "upper", "isempty", "lower_inc", "upper_inc", "lower_inf", "upper_inf"
         };
+    }
+
+    /// <summary>
+    /// Whether a value holds a <c>double</c> or <c>float</c> cast to <c>decimal</c> that keeps PostgreSQL's cast, because it may
+    /// answer anew each time it is written (<see cref="Repeatable"/>).
+    /// </summary>
+    private sealed class Unconverted : ExpressionVisitor
+    {
+        private bool _found;
+
+        public static bool Is(SqlExpression value)
+        {
+            var finder = new Unconverted();
+            finder.Visit(value);
+            return finder._found;
+        }
+
+        protected override Expression VisitExtension(Expression node)
+        {
+            _found |= node is SqlUnaryExpression { OperatorType: ExpressionType.Convert } cast && IsDecimal(cast.Type) && IsFloatingPoint(cast.Operand.Type) && !Repeatable.Is(cast.Operand);
+            return _found || node is ScalarSubqueryExpression or SelectExpression ? node : base.VisitExtension(node);
+        }
     }
 
     /// <summary>Whether a <c>numeric</c> is computed by a rounding that is not .NET's: <c>round</c>, or a cast to an integer.</summary>
