@@ -71,6 +71,9 @@ You can write it in three places:
 
 - **The package writes no SQL.** Each `Overlaps` is SchemaKit's `WithUncheckedOperator(…, "&&")`
   with the type checked, so SchemaKit renders and creates the constraint.
+- **A lambda SchemaKit can't write as SQL is a build error.** `Overlaps(b => b.Period.Intersect(b.Blocked))`
+  fails the build on that line with `SK2005`. Give `Overlaps` a property, or write the expression in
+  SQL with SchemaKit's `Sql.Raw<DateRange>("…")`.
 - **It pins one SchemaKit preview.** SchemaKit's previews change API and stored form between them,
   so this package names the version it was tested with exactly. Install that one.
 - **It brings CodoMetis.ValueRanges.NodaTime with it,** because the NodaTime range types are in the

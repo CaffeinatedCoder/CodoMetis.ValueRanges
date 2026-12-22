@@ -20,6 +20,21 @@
 
     <ItemGroup>
         <ProjectReference Include="..\..\src\CodoMetis.ValueRanges.EFCore.PostgreSQL.SchemaKit\CodoMetis.ValueRanges.EFCore.PostgreSQL.SchemaKit.csproj" />
+        <!-- The stored model (StoredFormTests) has a column of every range type, NodaTime's included. -->
+        <ProjectReference Include="..\..\src\CodoMetis.ValueRanges.EFCore.PostgreSQL.NodaTime\CodoMetis.ValueRanges.EFCore.PostgreSQL.NodaTime.csproj" />
     </ItemGroup>
+
+    <!--
+        SchemaKit's analyzer, as the restore of the pinned version hands it to a project that references
+        the satellite and nothing of SchemaKit itself, copied beside the tests so OverlapsAnalyzerTests can
+        run it over a consumer's code. A restore that hands out none fails the build here.
+    -->
+    <Target Name="CopySchemaKitAnalyzer" AfterTargets="CopyFilesToOutputDirectory">
+        <ItemGroup>
+            <_SchemaKitAnalyzer Include="@(Analyzer)" Condition="'%(Filename)' == 'CodoMetis.EFCore.SchemaKit.Analyzers'" />
+        </ItemGroup>
+        <Error Condition="'@(_SchemaKitAnalyzer)' == ''" Text="CodoMetis.EFCore.SchemaKit.Analyzers is not among this project's analyzers." />
+        <Copy SourceFiles="@(_SchemaKitAnalyzer)" DestinationFolder="$(OutDir)analyzers" SkipUnchangedFiles="true" />
+    </Target>
 
 </Project>
