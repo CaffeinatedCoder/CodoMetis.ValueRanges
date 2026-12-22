@@ -114,6 +114,9 @@ public sealed class ConstantRangeStepParityTests
         (string Form, Func<TRange, Expression> Of)[] forms =
         [
             ("a constant", value => Count(Expression.Constant(value, typeof(TRange)))),
+            ("a constant asked with Any", value => Expression.Condition(
+                Expression.Call(typeof(Enumerable), nameof(Enumerable.Any), [typeof(TResult)], Expression.Call(Expression.Constant(value, typeof(TRange)), method, step)),
+                Expression.Constant(1), Expression.Constant(0))),
             ("a parameter", value => Count(Expression.Field(Expression.Constant(new Box<TRange> { Value = value }), nameof(Box<TRange>.Value)))),
             ("an array's only element", InAnArray)
         ];
@@ -137,9 +140,22 @@ public sealed class ConstantRangeStepParityTests
                 Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => inMemory(loaded[id - 1]));
                 await Raises($"{label}, the step {loaded[id - 1].Step}", "the step must be greater than zero", rows.Where(r => r.Id == id).Select(question));
             }
-            var overUnbounded = Question(of(unbounded));
-            await Equal($"{label}, unbounded, no row", [], rows.Where(r => r.Id < 0).Select(overUnbounded));
-            await Raises($"{label}, unbounded", "an unbounded range", rows.Where(r => r.Id == 1).Select(overUnbounded));
+            foreach (var open in new[] { unbounded, TRange.Infinite })
+            {
+                var overOpen = Question(of(open));
+                Assert.ThrowsExactly<NotSupportedException>(() => overOpen.Compile()(loaded[0]));
+                await Equal($"{label}, {open}, no row", [], rows.Where(r => r.Id < 0).Select(overOpen));
+                await Raises($"{label}, {open}", "an unbounded range", rows.Where(r => r.Id == 1).Select(overOpen));
+            }
+
+            // The empty range has no pieces, and memory still looks at the step first.
+            var overEmpty = Question(of(TRange.Empty));
+            await Equal($"{label}, empty", loaded.Where(r => r.Id < ZeroStep).Select(overEmpty.Compile()), rows.Where(r => r.Id < ZeroStep).Select(overEmpty));
+            foreach (var id in new[] { ZeroStep, NegativeStep })
+            {
+                Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => overEmpty.Compile()(loaded[id - 1]));
+                await Raises($"{label}, empty, the step {loaded[id - 1].Step}", "the step must be greater than zero", rows.Where(r => r.Id == id).Select(overEmpty));
+            }
         }
 
         return failures;
@@ -216,6 +232,39 @@ public sealed class ConstantRangeStepParityTests
         StringAssert.Contains(raised.MessageText, "decimal cannot hold its boundaries exactly");
     }
 
+    /// <summary>
+    /// A NULL range column answers NULL whatever the step, and a NULL step, which memory cannot take, cuts no piece:
+    /// the filter that keeps a constant range's raise changes neither.
+    /// </summary>
+    [TestMethod]
+    public async Task ANullRangeOrANullStep_RaisesNothing()
+    {
+        ContainerLifecycle.RequireDatabase();
+
+        await using var db   = new StepContext();
+        await using var work = await db.Database.BeginTransactionAsync();
+        var bounded = DecimalRange.CreateFinite(0m, 20m, true, false);
+        db.AddRange(
+            new NullableRow { Id = 1, Range = null, Step = 1m }, new NullableRow { Id = 2, Range = null, Step = 0m }, new NullableRow { Id = 3, Range = null, Step = null },
+            new NullableRow { Id = 4, Range = bounded, Step = null }, new NullableRow { Id = 5, Range = DecimalRange.Empty, Step = null },
+            new NullableRow { Id = 6, Range = DecimalRange.Empty, Step = 1m }, new NullableRow { Id = 7, Range = bounded, Step = 7m });
+        await db.SaveChangesAsync();
+        var rows = db.Set<NullableRow>().AsNoTracking().OrderBy(r => r.Id);
+
+        CollectionAssert.AreEqual(new int?[] { null, null, null, 0, 0, 0, 3 }, await rows.Select(r => (int?)r.Range!.Split(r.Step!.Value).Count()).ToListAsync(), "a range column");
+        CollectionAssert.AreEqual(new[] { 0, 0, 0 }, await rows.Where(r => r.Step == null).Select(r => DecimalRange.CreateFinite(0m, 20m, true, false).Split(r.Step!.Value).Count()).ToListAsync(), "a constant range");
+        await work.RollbackAsync();
+    }
+
+    private sealed class NullableRow
+    {
+        public int Id { get; set; }
+
+        public DecimalRange? Range { get; set; }
+
+        public decimal? Step { get; set; }
+    }
+
     private sealed class Box<T>
     {
         public T Value = default!;
@@ -246,6 +295,7 @@ public sealed class ConstantRangeStepParityTests
             Map<decimal>();
             Map<TimeSpan>();
             Map<Duration>();
+            modelBuilder.Entity<NullableRow>().Property(r => r.Id).ValueGeneratedNever();
             modelBuilder.HasPostgresRange("timerange", "time");
 
             void Map<TStep>() => modelBuilder.Entity<StepRow<TStep>>(row =>

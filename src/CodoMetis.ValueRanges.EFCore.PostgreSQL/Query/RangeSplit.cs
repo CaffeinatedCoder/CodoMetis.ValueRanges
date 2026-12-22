@@ -251,8 +251,11 @@ internal static class RangeSplit
             alias, "generate_series", [first, stop, interval], [new PgTableValuedFunctionExpression.ColumnInfo(x.Name)], withOrdinality: false);
 
         // A boundary at or past where the range stops starts no piece, except the start of a range of one value.
+        // (,) and the empty range have neither bound. As a constant they make the test a constant NULL, which PostgreSQL
+        // folds to false while planning, and then it never runs the series that raises: the test is TRUE there. It
+        // lets no row through, because a series from NULL has none (#1146).
         var isFirst = sql.Compare(ExpressionType.Equal, x, start);
-        var rows    = sql.Or(sql.Compare(ExpressionType.LessThan, x, stop), isFirst);
+        var rows    = sql.Coalesce(sql.Or(sql.Compare(ExpressionType.LessThan, x, stop), isFirst), sql.True);
 
         var next   = new SqlBinaryExpression(ExpressionType.Add, x, interval, lineType, lineMapping);
         var window = sql.Range(
@@ -284,6 +287,11 @@ internal static class RangeSplit
         public SqlExpression Or(SqlExpression left, SqlExpression right) => new SqlBinaryExpression(ExpressionType.OrElse, left, right, typeof(bool), Bool);
 
         public SqlExpression Not(SqlExpression operand) => new SqlUnaryExpression(ExpressionType.Not, operand, typeof(bool), Bool);
+
+        public SqlExpression True => new SqlConstantExpression(true, Bool);
+
+        public SqlExpression Coalesce(SqlExpression value, SqlExpression otherwise)
+            => new SqlFunctionExpression("COALESCE", [value, otherwise], nullable: false, argumentsPropagateNullability: [false, false], value.Type, value.TypeMapping);
 
         /// <summary><c>make_interval(0, 0, 0, 0, hours, 0, seconds)</c>: hours and seconds, no days.</summary>
         public SqlExpression MakeInterval(SqlExpression hours, SqlExpression seconds)

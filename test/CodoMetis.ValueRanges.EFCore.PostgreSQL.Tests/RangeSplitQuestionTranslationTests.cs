@@ -95,7 +95,7 @@ public sealed class RangeSplitQuestionTranslationTests
           + "WHEN lower_inf(b.\"InstantTime\") OR upper_inf(b.\"InstantTime\") THEN ( SELECT 'Cannot split an unbounded range (''' || b.\"InstantTime\"::text || '''): the sequence would not terminate.')::timestamptz "
           + "ELSE " + start + " END, " + stop + ", "
           + "make_interval(0, 0, 0, 0, LEAST(GREATEST(floor((@step::numeric / 10.0) / 3600000000.0), 0.0), 2000000000.0)::int, 0, CAST(((@step::numeric / 10.0) % 3600000000.0) / 1000000.0 AS double precision))) AS ve0(x) "
-          + "WHERE ve0.x < " + stop + " OR ve0.x = " + start + ") FROM \"Bookings\" AS b",
+          + "WHERE COALESCE(ve0.x < " + stop + " OR ve0.x = " + start + ", TRUE)) FROM \"Bookings\" AS b",
             sql,
             "the step is its ticks, an interval of hours and seconds, never days, and the series stops before where the range does; "
           + "both bounds read -infinity as the first value, so [-infinity,-infinity] is one piece (#742)");

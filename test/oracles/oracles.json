@@ -867,7 +867,7 @@
     "class": "ConstantRangeStepParityTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
     "kind": "differential",
-    "against": "Split(step) and Values(step) of a constant range counted in memory over the loaded rows, the step read from the row, for every range type that takes a translated step, with the range as a constant, a parameter and an inline array's only element; the error memory throws for a step of zero or less and an unbounded range, and no error where no such row is read; and the reported decimal query in a filter, an ordering, a grouping, a join, a conditional, ExecuteUpdate and ExecuteDelete"
+    "against": "Split(step) and Values(step) of a constant range counted in memory over the loaded rows, the step read from the row, for every range type that takes a translated step, with the range as a constant, a parameter and an inline array's only element; the error memory throws for a step of zero or less, over the empty range too, and for an unbounded range, (,) included, and no error where no such row is read; and the reported decimal query in a filter, an ordering, a grouping, a join, a conditional, ExecuteUpdate and ExecuteDelete"
   },
   {
     "class": "StatementGuardParityTests",
