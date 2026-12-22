@@ -1,0 +1,18 @@
+Seed: a cast picked beside a decimal kept as real and cast to double is picked in real, so 100.1 is stored as 100.0999984741211 where 11.0.0 stored 100.1
+Oracles: DecimalConversionParityTests
+Fails: WhatComputesWithAConvertedValue_AnswersAsBefore (Math.Max of a cast and a kept one)
+History: never shipped; found by the reviewer's grid (#1078)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+index cde3618..0c2729d 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+@@ -187,7 +187,7 @@ internal static class DecimalConversion
+                 // (double)((decimal)r.Weight / 3m) written into a column that keeps the double as numeric, or compared with one:
+                 // EF Core sees numeric on both sides and writes no cast, so the column would get the decimal's digits.
+                 if (IsFloatingPoint(to) && IsDecimal(of.Type) && IsConverted(of))
+-                    return Sql.Exact(DecimalSql.Cast(IsKept(of) && IsPicked(of) ? Picked(of) : (SqlExpression)Visit(of), to, to == typeof(float) ? _float4 : _float8), to == typeof(float), conversion.Type, Sql.Numeric) ?? (SqlExpression)conversion;
++                    return Sql.Exact(DecimalSql.Cast(IsKept(of) && IsPicked(of) && Parameters.Count < 0 ? Picked(of) : (SqlExpression)Visit(of), to, to == typeof(float) ? _float4 : _float8), to == typeof(float), conversion.Type, Sql.Numeric) ?? (SqlExpression)conversion;
+             }
+ 
+             // PostgreSQL rounds away from zero, .NET truncates, and Convert.ToInt32, a node of its own, rounds half to even.

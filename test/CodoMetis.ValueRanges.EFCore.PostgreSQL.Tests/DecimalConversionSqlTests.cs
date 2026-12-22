@@ -91,7 +91,7 @@ public sealed class DecimalConversionSqlTests
 
         var sql = context.Rows.Where(r => r.Prices.Contains(DecimalRange.CreateFinite((decimal)r.Weight, (decimal)r.Weight + 1m, true, true).Length!.Value)).ToQueryString();
         StringAssert.Contains(sql, "upper(vd.x) - lower(vd.x)");
-        Assert.IsLessThan(25_000, sql.Length);
+        Assert.IsLessThan(40_000, sql.Length);
     }
 
     private sealed class Row

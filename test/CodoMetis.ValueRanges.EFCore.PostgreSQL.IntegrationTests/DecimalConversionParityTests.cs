@@ -310,6 +310,10 @@ public sealed class DecimalConversionParityTests
         var kept = await context.Rows.AsNoTracking().OrderBy(r => r.Id).Select(r => r.Kept).ToListAsync();
         for (var i = 0; i < values.Length; i++) Assert.AreEqual((double)((decimal)values[i] / 3m), kept[i], 1e-15 * Math.Abs(values[i]) + 1e-17, $"{values[i]:R} / 3");
 
+        // A cast beside a column kept as real, picked and cast back: PostgreSQL would compute the pick in real.
+        await context.Rows.Where(r => Wide.Contains(r.Target)).ExecuteUpdateAsync(s => s.SetProperty(r => r.Kept, r => (double)Math.Max((decimal)r.Double, r.Small)));
+        CollectionAssert.AreEqual(rows.Select(r => (double)Math.Max((decimal)r.Double, r.Small)).ToList(), await context.Rows.AsNoTracking().OrderBy(r => r.Id).Select(r => r.Kept).ToListAsync());
+
         // Of two equal decimals Math.Min returns the second, 4 and not 4.00.
         await context.Rows.Where(r => Wide.Contains(r.Target)).ExecuteUpdateAsync(s => s.SetProperty(r => r.Target, r => Math.Min(r.Stored, r.Amount)));
         Assert.AreEqual(string.Join(' ', rows.Select(r => Whole(Math.Min(r.Stored, r.Amount)))), string.Join(' ', (await context.Rows.AsNoTracking().OrderBy(r => r.Id).ToListAsync()).Select(r => Whole(r.Target))));

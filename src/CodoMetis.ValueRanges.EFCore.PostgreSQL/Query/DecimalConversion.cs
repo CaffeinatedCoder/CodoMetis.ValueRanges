@@ -187,7 +187,7 @@ internal static class DecimalConversion
                 // (double)((decimal)r.Weight / 3m) written into a column that keeps the double as numeric, or compared with one:
                 // EF Core sees numeric on both sides and writes no cast, so the column would get the decimal's digits.
                 if (IsFloatingPoint(to) && IsDecimal(of.Type) && IsConverted(of))
-                    return Sql.Exact(DecimalSql.Cast((SqlExpression)Visit(of), to, to == typeof(float) ? _float4 : _float8), to == typeof(float), conversion.Type, Sql.Numeric) ?? (SqlExpression)conversion;
+                    return Sql.Exact(DecimalSql.Cast(IsKept(of) && IsPicked(of) ? Picked(of) : (SqlExpression)Visit(of), to, to == typeof(float) ? _float4 : _float8), to == typeof(float), conversion.Type, Sql.Numeric) ?? (SqlExpression)conversion;
             }
 
             // PostgreSQL rounds away from zero, .NET truncates, and Convert.ToInt32, a node of its own, rounds half to even.
@@ -213,6 +213,10 @@ internal static class DecimalConversion
 
                 case SqlBinaryExpression { OperatorType: ExpressionType.Divide } quotient:
                     return Sql.Divided((SqlBinaryExpression)quotient.Update((SqlExpression)Visit(quotient.Left), (SqlExpression)Visit(quotient.Right))) ?? value;
+
+                // Of two equal decimals Math.Min returns the second, which can have another scale, and LEAST the first.
+                case SqlFunctionExpression { IsBuiltIn: true, Arguments: { Count: 2 } arguments } least when least.Name.Equals("least", StringComparison.OrdinalIgnoreCase):
+                    return least.Update(least.Instance, [(SqlExpression)Visit(arguments[1]), (SqlExpression)Visit(arguments[0])]);
 
                 case SqlFunctionExpression { Name: "avg", IsBuiltIn: true, Arguments: [var averaged and not DistinctExpression] } average when average is not PgFunctionExpression { AggregatePredicate: not null } and not PgFunctionExpression { IsAggregateDistinct: true }:
                     return Sql.Average((SqlExpression)Visit(averaged), average.Type) ?? value;
@@ -479,7 +483,9 @@ internal static class DecimalConversion
 
             static Kind Any(IReadOnlyList<SqlExpression> values)
             {
-                var kinds = values.Where(value => value is not SqlConstantExpression { Value: null }).Select(Of).ToList();
+                // A constant is written bare, 2.0, and takes the type of what stands beside it.
+                var typed = values.Where(value => value is not SqlConstantExpression).ToList();
+                var kinds = (typed.Count > 0 ? typed : values.Where(value => value is not SqlConstantExpression { Value: null })).Select(Of).ToList();
                 return kinds.Count == 0                                    ? Kind.Numeric
                      : kinds.All(kind => kind == kinds[0])                 ? kinds[0]
                      : kinds.Any(kind => kind is Kind.Double or Kind.Real) ? Kind.Double

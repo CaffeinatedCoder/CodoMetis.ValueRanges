@@ -4,10 +4,10 @@ Fails: AStatementThatAsksADecimalOrFloatRangeOrSet_ConvertsEveryDoubleItBringsTo
 History: shipped until 11.0.0; #1078
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-index e251f8f..359b586 100644
+index cde3618..3e7855f 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-@@ -252,7 +252,7 @@ internal static class DecimalConversion
+@@ -256,7 +256,7 @@ internal static class DecimalConversion
          private SqlExpression? Compared(SqlBinaryExpression comparison)
          {
              var (left, right) = (comparison.Left, comparison.Right);

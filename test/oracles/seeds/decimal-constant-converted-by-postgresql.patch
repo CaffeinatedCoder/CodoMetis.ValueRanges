@@ -4,10 +4,10 @@ Fails: AConstant_IsConvertedByDotNet
 History: never shipped (#1078)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-index e251f8f..973418a 100644
+index cde3618..bf0a28b 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-@@ -363,7 +363,7 @@ internal static class DecimalConversion
+@@ -367,7 +367,7 @@ internal static class DecimalConversion
                  case SqlConstantExpression { Value: null }:
                      return cast;
  

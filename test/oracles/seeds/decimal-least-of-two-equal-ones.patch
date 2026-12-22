@@ -4,10 +4,10 @@ Fails: WhatComputesWithAConvertedValue_AnswersAsBefore
 History: never shipped; found by the reviewer's grid (#1078)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-index e251f8f..9b4d2b3 100644
+index cde3618..8e6e10b 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-@@ -340,7 +340,7 @@ internal static class DecimalConversion
+@@ -344,7 +344,7 @@ internal static class DecimalConversion
                  case SqlFunctionExpression { Arguments: { } arguments } function:
                      // Of two equal decimals Math.Min returns the second, which can have another scale, and LEAST the first.
                      var picked = arguments.Select(AsNumeric).ToList();
