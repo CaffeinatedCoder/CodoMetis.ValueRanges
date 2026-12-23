@@ -1,6 +1,6 @@
 Seed: a VALUES list and a UNION of a real and a product are harmless, but their column is a real for all rows, which has no room for the product
-Oracles: ConditionOrderSqlTests, ConditionOrderParityTests
-Fails: AFormThatCanRaise_KeepsPostgreSqlsCast_AndItsHarmlessSiblingDoesNot (a list of a real and a product, UNION of a real and a product), EveryForm_AnswersAsBefore
+Oracles: ConditionOrderSqlTests
+Fails: AFormThatCanRaise_KeepsPostgreSqlsCast_AndItsHarmlessSiblingDoesNot (a list of a real and a product, UNION of a real and a product)
 History: never shipped (#1074)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs

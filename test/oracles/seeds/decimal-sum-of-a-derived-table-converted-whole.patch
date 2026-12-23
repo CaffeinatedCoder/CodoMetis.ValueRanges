@@ -1,6 +1,6 @@
-Seed: a sum a derived table computed in double precision is converted as one value, which is another number than memory's
+Seed: a value a derived table computed in double precision is converted as one value, which can be another number than memory's
 Oracles: DecimalConversionSqlTests
-Fails: WhatNeedsNoNumeric_AndAStatementWithoutAQuestion_StayAsEfCoreWritesThem (a derived table that computed one)
+Fails: WhatNeedsNoNumeric_AndAStatementWithoutAQuestion_StayAsEfCoreWritesThem (a derived table that rounded one)
 History: never shipped (#1074)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs

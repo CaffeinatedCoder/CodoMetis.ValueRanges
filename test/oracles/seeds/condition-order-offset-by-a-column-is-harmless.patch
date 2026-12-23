@@ -1,6 +1,6 @@
 Seed: an OFFSET that is a column is harmless, but it raises 2201X for a negative one
-Oracles: ConditionOrderSqlTests, ConditionOrderParityTests
-Fails: AFormThatCanRaise_KeepsPostgreSqlsCast_AndItsHarmlessSiblingDoesNot (an element by a column), EveryForm_AnswersAsBefore
+Oracles: ConditionOrderSqlTests
+Fails: AFormThatCanRaise_KeepsPostgreSqlsCast_AndItsHarmlessSiblingDoesNot (an element by a column)
 History: never shipped; the fourth review of PR #1145 found it (B5)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
