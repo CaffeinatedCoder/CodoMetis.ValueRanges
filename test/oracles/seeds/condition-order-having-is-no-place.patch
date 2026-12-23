@@ -4,7 +4,7 @@ Fails: WhatTheReviewsFound_IsRight (a HAVING, a HAVING over keys)
 History: never shipped; the second and third review of PR #1144 found queries that raised because the converted condition ran later
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
-index 39ed7ddb..9eae2b61 100644
+index 49445ff2..c4723416 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
 @@ -74,7 +74,7 @@ internal static class ConditionOrder

@@ -4,7 +4,7 @@ Fails: AQueryNobodyHasRead_AndAVirtualColumn_KeepPostgreSqlsCast, AViewThatDivid
 History: never shipped; the second and third review of PR #1144 found queries that raised because the converted condition ran later (A1)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
-index 39ed7ddb..b259a88c 100644
+index 49445ff2..c6aae05c 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
 @@ -164,7 +164,7 @@ internal static class ConditionOrder

@@ -4,13 +4,13 @@ Fails: EveryEntry_NeverRaises_AtTheExtremes, AStatementThatCanRaise_KeepsItsSqlB
 History: never shipped; the second and third review of PR #1144 found queries that raised because the converted condition ran later
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
-index 39ed7ddb..0190782d 100644
+index 49445ff2..2aa0eb89 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
-@@ -407,7 +407,7 @@ internal static class Harmless
-         ["round"] = StoreKind.Numeric | StoreKind.Double | StoreKind.Real, ["trunc"] = StoreKind.Numeric | StoreKind.Double | StoreKind.Real,
+@@ -408,7 +408,7 @@ internal static class Harmless
          ["floor"] = StoreKind.Numeric | StoreKind.Double | StoreKind.Real, ["ceiling"] = StoreKind.Numeric | StoreKind.Double | StoreKind.Real,
-         ["atan"] = StoreKind.Double | StoreKind.Real, ["atan2"] = StoreKind.Double | StoreKind.Real,
+         // The conversion casts a float's result back to real, which has no room for the atan2 of the least and the greatest one.
+         ["atan"] = StoreKind.Double | StoreKind.Real, ["atan2"] = StoreKind.Double,
 -        ["scale"] = StoreKind.Numeric, ["trim_scale"] = StoreKind.Numeric,
 +        ["scale"] = StoreKind.Numeric, ["sqrt"] = StoreKind.Double, ["trim_scale"] = StoreKind.Numeric,
          ["lower"] = StoreKind.Range | StoreKind.Multirange | StoreKind.Text, ["upper"] = StoreKind.Range | StoreKind.Multirange | StoreKind.Text,

@@ -4,10 +4,10 @@ Fails: AStatementThatCanRaise_KeepsItsSqlByteForByte_AndAnyOtherIsConverted (a q
 History: never shipped; the second and third review of PR #1144 found queries that raised because the converted condition ran later
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
-index 39ed7ddb..dbdbb887 100644
+index 49445ff2..d5af7f92 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
-@@ -468,5 +468,5 @@ internal static class Harmless
+@@ -469,5 +469,5 @@ internal static class Harmless
      public static bool IsBounded(CoreTypeMapping mapping) => Provided(mapping) is var type && (type == typeof(decimal) || type == typeof(double) || type == typeof(float) || type == typeof(ulong) || type == typeof(long) || type == typeof(int));
  
      /// <summary>A constant other than zero. The least integer divided by -1 has no room either.</summary>
