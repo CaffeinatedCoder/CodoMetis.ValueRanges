@@ -465,10 +465,25 @@
     "against": "the SQL of a statement that converts a double or float to decimal: on .NET 11 every conversion beside a decimal or float question, on .NET 10 a float to seven digits and a double as EF Core writes it, constants converted by .NET, and a column compared with a constant or parameter, a derived table's sum and a statement without a question as EF Core writes them"
   },
   {
-    "class": "PublishedOrderParityTests",
+    "class": "ConditionOrderParityTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
     "kind": "differential",
-    "against": "memory, for seven conditions over a converted double or float in front of up to fifteen that raise for exactly the rows the first excludes, in twelve positions of a query and in ExecuteUpdate and ExecuteDelete; the estimated cost of nine statements with the published cast in place of the converted value; and the plans of six, for their indexes and joins",
+    "against": "memory, and the statement without the conversion: six conditions over a converted double or float in front of seventeen that raise for exactly the rows the first excludes and of nine that can't, in 24 places of a query, in ExecuteUpdate, ExecuteDelete and a setter; what the published SQL answers rightly must stay right, and what is converted must equal memory; and the queries the reviews of #1145 found, over views, raw SQL, outer rows, lists, groups and set operations",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
+    "class": "ConditionOrderSqlTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests",
+    "kind": "differential",
+    "against": "the SQL of the same statement with the conversion switched off, byte for byte: some 4,500 generated statements, each kept exactly when both conditions stand where PostgreSQL can move them and the second can raise; statements with nothing to convert; views, raw SQL and generated columns; store types nobody listed"
+  },
+  {
+    "class": "HarmlessListTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "exhaustive",
+    "against": "PostgreSQL itself: every entry of the list of what cannot raise, read from its fields by reflection, over every store type it is admitted for, at NULL, NaN, the infinities, the greatest and least values and every binary magnitude",
     "needs": [
       "docker"
     ]

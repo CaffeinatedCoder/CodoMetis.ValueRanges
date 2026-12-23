@@ -1,0 +1,22 @@
+Seed: a store type nobody listed is admitted everywhere, because every set of flags holds a zero: a comparison and a sum of a domain are converted beside
+Oracles: ConditionOrderSqlTests
+Fails: AComputationInAnUnknownType_KeepsPostgreSqlsCast
+History: never shipped; the first form of the rule (#1078)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
+index 5064e1b6..54c299fb 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
+@@ -132,10 +132,10 @@ internal static class ConditionOrder
+                };
+ 
+         /// <summary>An unknown type is zero, which every set of flags holds.</summary>
+-        private static bool IsAdmitted(SqlExpression value, StoreKind admitted) => Of(value) is not StoreKind.Other and var kind && admitted.HasFlag(kind);
++        private static bool IsAdmitted(SqlExpression value, StoreKind admitted) => admitted.HasFlag(Of(value));
+ 
+         private static bool AreComparable(SqlExpression left, SqlExpression right)
+-            => Of(left) is not StoreKind.Other and var one && Of(right) is not StoreKind.Other and var other && (one == other || Harmless.Numbers.HasFlag(one) && Harmless.Numbers.HasFlag(other));
++            => Of(left) is var one && Of(right) is var other && (one == other || Harmless.Numbers.HasFlag(one) && Harmless.Numbers.HasFlag(other));
+ 
+         /// <summary>
+         /// Whether an integer is a number of digits, as <c>DecimalRange.Length</c> counts them: those of a number, a small constant, and

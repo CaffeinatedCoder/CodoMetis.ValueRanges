@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Linq.Expressions;
 using CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests.Composition;
+using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
@@ -122,6 +123,17 @@ public sealed class DecimalConversionParityTests
         ["(decimal)(Double * 1.1)", "(decimal)(Double + Single)", "(decimal)Sqrt", "(decimal)(double)(Single * 0.3f)", "(decimal)Double / 3m", "nested", "Round of a cast, one digit"];
 
     /// <summary>
+    /// Those that can raise themselves, so a filter that asks about one keeps PostgreSQL's cast (<c>ConditionOrder</c>): computed in
+    /// <c>double precision</c> or <c>real</c>, which overflow, or cast to an integer.
+    /// </summary>
+    private static readonly string[] Raising =
+        ["(decimal)(Double * 1.1)", "(decimal)(Double + Single)", "(decimal)(Single + 0.1f)", "(decimal)(double)(Single * 0.3f)", "(decimal)Sqrt", "(int) of a cast", "Convert.ToInt32 of a cast"];
+
+    /// <summary>A column kept as <c>double precision</c> or <c>real</c>, or picked beside one: <c>+ 1m</c> is computed in it.</summary>
+    private static readonly string[] KeptOnes =
+        ["Amount", "Small", "Document.Amount", "a condition over both", "a condition over a parameter", "Maybe ?? 0.1m", "Maybe ?? Stored", "Maybe ?? @p", "(decimal?)Nullable ?? Amount", "Max(Amount, Stored)", "Min(Small, Amount)"];
+
+    /// <summary>
     /// Before each form is asked, <c>Target</c>, the bounds of the ranges and the set are set to what memory computes for it, so a
     /// value off by one in its last digit answers another way.
     /// </summary>
@@ -133,6 +145,7 @@ public sealed class DecimalConversionParityTests
         CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
         var connectionString = await CompositionDatabase.Create("decimal_forms");
         await using var context = new FormsContext(connectionString);
+        await using var plain   = new FormsContext(connectionString, isPlain: true);
         await Seed(context);
         var (found, compared) = (new List<string>(), 0);
 
@@ -148,7 +161,25 @@ public sealed class DecimalConversionParityTests
             async Task Filter(string what, Expression<Func<Row, decimal, bool>> question)
             {
                 var filter = On(form, question);
-                await Agree(what, async () => await context.Rows.Where(filter).Select(r => r.Id).ToListAsync(), () => rows.Where(filter.Compile()).Select(r => r.Id));
+                // x + 1m of a column kept as double precision is computed in it.
+                if (Raising.Contains(name) || what == "a factory" && KeptOnes.Contains(name)) await Same(what, c => c.Rows.Where(filter).Select(r => r.Id));
+                else await Agree(what, async () => await context.Rows.Where(filter).Select(r => r.Id).ToListAsync(), () => rows.Where(filter.Compile()).Select(r => r.Id));
+            }
+
+            // As the statement without this step answers, or fails: 10.8.0 has no numrange over a double precision.
+            async Task Same(string what, Func<FormsContext, IQueryable<int>> query)
+            {
+                compared++;
+                var answered = await Answered(context);
+                DecimalConversion.IsOff.Value = true;
+                if (await Answered(plain) != answered) found.Add($"{name}, {what}: not as before");
+                DecimalConversion.IsOff.Value = false;
+
+                async Task<string> Answered(FormsContext asked)
+                {
+                    try { return string.Join(' ', (await query(asked).ToListAsync()).Order()); }
+                    catch (PostgresException e) { return e.SqlState; }
+                }
             }
 
             async Task Agree<T>(string what, Func<Task<List<T>>> database, Func<IEnumerable<T>> memory)
@@ -207,10 +238,12 @@ public sealed class DecimalConversionParityTests
 
             var max = On(form, (r, x) => x);
             var contains = Within(max, context.Rows);
-            await Agree("a subquery", async () => await context.Rows.Where(contains).Select(r => r.Id).ToListAsync(), () => rows.Select(r => r.Id));
+            if (Raising.Contains(name)) await Same("a subquery", c => c.Rows.Where(Within(max, c.Rows)).Select(r => r.Id));
+            else await Agree("a subquery", async () => await context.Rows.Where(contains).Select(r => r.Id).ToListAsync(), () => rows.Select(r => r.Id));
 
             var delete  = On(form, (r, x) => r.From.Contains(x));
             var deleted = delete.Compile();
+            if (Raising.Contains(name)) continue;
             await using var deleting = await context.Database.BeginTransactionAsync();
             await Agree("ExecuteDelete", async () => { await context.Rows.Where(delete).ExecuteDeleteAsync(); return await context.Rows.Select(r => r.Id).ToListAsync(); }, () => rows.Where(r => !deleted(r)).Select(r => r.Id));
             await deleting.RollbackAsync();
@@ -372,7 +405,7 @@ public sealed class DecimalConversionParityTests
 
         await context.Rows.Where(r => Wide.Contains(r.Target)).Select(r => new { X = (decimal)FormsContext.TickedSingle(r.Single) }).ToListAsync();
         Assert.AreEqual((long)values.Length, (await context.Database.SqlQueryRaw<long>("SELECT last_value AS \"Value\" FROM ticks").ToListAsync()).Single(), "calls of a volatile function of a float");
-        Assert.AreEqual(values.Length, await context.Rows.CountAsync(r => Wide.Contains(r.Target) && (decimal)FormsContext.TickedSingle(r.Single) == (decimal)r.Single), "a float beside a mapped function");
+        Assert.AreEqual(values.Length, (await context.Rows.Where(r => Wide.Contains(r.Target)).Select(r => (decimal)FormsContext.TickedSingle(r.Single) == (decimal)r.Single).ToListAsync()).Count(same => same), "a float beside a mapped function");
         await context.Database.ExecuteSqlRawAsync("ALTER SEQUENCE ticks RESTART");
 
         // Called once a row, however long the SQL of its conversion would be.
@@ -380,12 +413,39 @@ public sealed class DecimalConversionParityTests
         Assert.AreEqual(2L * values.Length, (await context.Database.SqlQueryRaw<long>("SELECT last_value AS \"Value\" FROM ticks").ToListAsync()).Single(), "calls of a volatile function");
         // Beside one, the other side keeps PostgreSQL's cast as well: 0.1 is 0.1 on both. In a range, a list and a difference too.
         await context.Rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Double, 0.1));
-        Assert.AreEqual(values.Length, await context.Rows.CountAsync(r => Wide.Contains(r.Target) && (decimal)FormsContext.Ticked(r.Double) == (decimal)r.Double
-            && DecimalRange.CreateFinite((decimal)r.Double, 1m, true, true).Contains((decimal)FormsContext.Ticked(r.Double)) && (decimal)FormsContext.Ticked(r.Double) - (decimal)r.Double == 0m), "beside a mapped function");
+        Assert.AreEqual(values.Length, (await context.Rows.Where(r => Wide.Contains(r.Target)).Select(r => (decimal)FormsContext.Ticked(r.Double) == (decimal)r.Double
+            && DecimalRange.CreateFinite((decimal)r.Double, 1m, true, true).Contains((decimal)FormsContext.Ticked(r.Double)) && (decimal)FormsContext.Ticked(r.Double) - (decimal)r.Double == 0m).ToListAsync()).Count(same => same), "beside a mapped function");
         var random = await context.Rows.Where(r => Wide.Contains(r.Target)).Select(r => (decimal)EF.Functions.Random() * 1.5m).ToListAsync();
         Assert.AreEqual(values.Length, random.Distinct().Count(), "one random number a row");
 
         Assert.IsEmpty(found, string.Join(Environment.NewLine, found));
+        await Closed(connectionString);
+    }
+
+    /// <summary>Memory has no <c>decimal</c> for an infinity or a <c>NaN</c>. A quotient of one is what PostgreSQL's cast gives, not NULL.</summary>
+    [TestMethod]
+    public async Task AnInfinityAndANaN_StayWhatTheyAre_WhateverIsComputedFromThem()
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await CompositionDatabase.Create("decimal_infinity");
+        await using var context = new FormsContext(connectionString);
+        await using var plain   = new FormsContext(connectionString, isPlain: true);
+        await Seed(context);
+        foreach (var (id, value) in new[] { (1, double.PositiveInfinity), (2, double.NegativeInfinity), (3, double.NaN), (4, double.MaxValue) })
+            await context.Rows.Where(r => r.Id == id).ExecuteUpdateAsync(s => s.SetProperty(r => r.Double, value));
+
+        foreach (var (what, of) in new (string, Expression<Func<Row, bool>>)[]
+                 {
+                     ("/", r => Wide.Contains((decimal)r.Double / 3m)), ("%", r => Wide.Contains((decimal)r.Double % 3m)), ("*", r => Wide.Contains((decimal)r.Double * 1.1m)), ("+", r => Wide.Contains((decimal)r.Double + 1.1m)), ("-", r => Wide.Contains(-(decimal)r.Double)),
+                     ("% of itself", r => Wide.Contains((decimal)r.Double % (decimal)r.Double)), ("Round", r => Wide.Contains(Math.Round((decimal)r.Double, 2)))
+                 })
+        {
+            var now = await context.Rows.Where(r => r.Id <= 4).OrderBy(r => r.Id).Select(of).ToListAsync();
+            DecimalConversion.IsOff.Value = true;
+            CollectionAssert.AreEqual(await plain.Rows.Where(r => r.Id <= 4).OrderBy(r => r.Id).Select(of).ToListAsync(), now, what);
+            DecimalConversion.IsOff.Value = false;
+        }
+
         await Closed(connectionString);
     }
 
@@ -576,7 +636,7 @@ public sealed class DecimalConversionParityTests
         public decimal Exact { get; set; }
     }
 
-    private sealed class FormsContext(string connectionString) : DbContext
+    private sealed class FormsContext(string connectionString, bool isPlain = false) : DbContext
     {
         public DbSet<Row> Rows => Set<Row>();
 
@@ -585,7 +645,12 @@ public sealed class DecimalConversionParityTests
 
         public static float TickedSingle(float value) => throw new NotSupportedException();
 
-        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) => CompositionDatabase.Configure(optionsBuilder, connectionString);
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+        {
+            CompositionDatabase.Configure(optionsBuilder, connectionString);
+            // Services of its own, because EF Core keeps the SQL of a query it has seen.
+            if (isPlain) optionsBuilder.EnableServiceProviderCaching(false);
+        }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
