@@ -1,0 +1,18 @@
+Seed: a conversion that is only shown does not count, but its cost brings PostgreSQL to a parallel plan, which runs a division of a joined table or a subquery earlier
+Oracles: ConditionOrderSqlTests
+Fails: AStatementThatCanRaise_KeepsItsSqlByteForByte_AndAnyOtherIsConverted (beside a guard that is shown)
+History: never shipped; the reviewer's fix still had it (#1078)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
+index 39ed7ddb..3d6cce54 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
+@@ -64,7 +64,7 @@ internal static class ConditionOrder
+ 
+     /// <summary>The parts of a statement whose cost PostgreSQL chooses a plan by.</summary>
+     private static IEnumerable<Expression> Converted(Expression statement)
+-        => statement is UpdateExpression update ? [update.SelectExpression, .. update.ColumnValueSetters.SelectMany(setter => Subqueries.Of(setter.Value))] : [statement];
++        => statement is UpdateExpression update ? [update.SelectExpression, .. update.ColumnValueSetters.SelectMany(setter => Subqueries.Of(setter.Value))] : Places(statement);
+ 
+     /// <summary>The parts of a statement PostgreSQL may compute for a row that is dropped later.</summary>
+     private static IEnumerable<Expression> Places(Expression statement)

@@ -4,15 +4,15 @@ Fails: AStatementThatCanRaise_KeepsItsSqlByteForByte_AndAnyOtherIsConverted (an 
 History: never shipped; the second and third review of PR #1144 found queries that raised because the converted condition ran later
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
-index ae40914f..ddcd5474 100644
+index 39ed7ddb..cebb83d2 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
-@@ -55,7 +55,7 @@ internal static class ConditionOrder
-         {
-             if (node is not SelectExpression select) return base.VisitExtension(node);
- 
--            _places.AddRange([.. select.Tables, .. select.GroupBy, .. select.Orderings]);
-+            _places.AddRange([.. select.Tables.Take(1), .. select.GroupBy, .. select.Orderings]);
-             _places.AddRange(((SqlExpression?[])[select.Predicate, select.Having, select.Offset, select.Limit]).OfType<Expression>());
- 
-             // A subquery in what is shown has places of its own.
+@@ -74,7 +74,7 @@ internal static class ConditionOrder
+                DeleteExpression delete => Places(delete.SelectExpression),
+                SelectExpression select =>
+                [
+-                   .. select.Tables, .. select.GroupBy, .. select.Orderings, .. ((SqlExpression?[])[select.Predicate, select.Having, select.Offset, select.Limit]).OfType<Expression>(),
++                   .. select.Tables.Take(1), .. select.GroupBy, .. select.Orderings, .. ((SqlExpression?[])[select.Predicate, select.Having, select.Offset, select.Limit]).OfType<Expression>(),
+                    .. IsEarly(select) ? select.Projection : select.Projection.SelectMany(shown => Subqueries.Of(shown.Expression))
+                ],
+                _ => [statement]

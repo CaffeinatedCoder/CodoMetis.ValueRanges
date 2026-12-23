@@ -4,15 +4,15 @@ Fails: AQueryNobodyHasRead_AndAVirtualColumn_KeepPostgreSqlsCast (VirtualColumn,
 History: never shipped (#1078)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
-index ae40914f..60a2b18c 100644
+index 39ed7ddb..c69d2ef9 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
-@@ -109,7 +109,7 @@ internal static class ConditionOrder
+@@ -178,7 +178,7 @@ internal static class ConditionOrder
              => value switch
                 {
                     // A virtual generated column is computed where it is read.
 -                   ColumnExpression column                                                  => column.Column is not IColumn { ComputedColumnSql: not null, IsStored: not true },
 +                   ColumnExpression column                                                  => column.Column is not IColumn { ComputedColumnSql: not null, IsStored: null },
                     SqlFragmentExpression fragment                                           => fragment.Sql is "*" or "1",
-                    // A pattern that ends in its escape character raises.
-                    LikeExpression like                                                      => like is { Pattern: SqlConstantExpression { Value: string pattern }, EscapeChar: null } && !pattern.Contains('\\'),
+                    LikeExpression like                                                      => IsClosed(like),
+                    JsonScalarExpression scalar                                              => IsReadable(scalar),

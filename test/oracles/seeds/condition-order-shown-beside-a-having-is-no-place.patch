@@ -1,0 +1,18 @@
+Seed: what is shown beside a HAVING is not counted, but the argument of an aggregate is computed for every group where the HAVING holds a subquery
+Oracles: ConditionOrderSqlTests, ConditionOrderParityTests
+Fails: AStatementThatCanRaise_KeepsItsSqlByteForByte_AndAnyOtherIsConverted (counted beside a HAVING), WhatTheReviewsFound_IsRight (an average beside a HAVING over keys)
+History: never shipped; the fourth review of PR #1144 found it (B1)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
+index 39ed7ddb..f5e0ce3d 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
+@@ -82,7 +82,7 @@ internal static class ConditionOrder
+ 
+     /// <summary>Whether what a select shows may be computed for a row it drops: beside a <c>HAVING</c> or a <c>LIMIT</c>, and an aggregate over joined tables.</summary>
+     private static bool IsEarly(SelectExpression select)
+-        => select is not { Having: null, Limit: null, Offset: null }
++        => select is not { Limit: null, Offset: null }
+         || !ReadsOneTable(select) && select.Projection.Any(shown => Aggregates.In(shown.Expression));
+ 
+     /// <summary>EF Core computes a grouping key in a derived table. A subquery in <c>WHERE</c> is a join to PostgreSQL.</summary>

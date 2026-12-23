@@ -1,0 +1,18 @@
+Seed: a cast to a smaller integer has room, but a sum of ints cast back to int has not
+Oracles: ConditionOrderSqlTests
+Fails: AFormThatCanRaise_KeepsPostgreSqlsCast_AndItsHarmlessSiblingDoesNot (a sum of its integers)
+History: never shipped; the fourth review of PR #1144 found it as a mutant no test caught
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
+index 39ed7ddb..4bce9ec8 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
+@@ -248,7 +248,7 @@ internal static class ConditionOrder
+                 StoreKind.Numeric                   => Harmless.Casts.Contains((Of(from), StoreKind.Numeric)) && (to == "numeric" || DecimalConversion.IsConversion(cast)),
+                 // 15 digits of the largest double are more than a double holds, and a product has more digits still.
+                 StoreKind.Double or StoreKind.Real  => Harmless.Casts.Contains((Of(from), Of(cast))) && (Of(from) is not StoreKind.Numeric || IsStored(from)),
+-                StoreKind.Integer                   => (from.TypeMapping?.StoreType, to) is ("smallint", "integer" or "bigint") or ("integer", "bigint"),
++                StoreKind.Integer                   => (from.TypeMapping?.StoreType, to) is not (null, _),
+                 StoreKind.Text                      => to == "text" && Harmless.Casts.Contains((Of(from), StoreKind.Text)),
+                 _                                   => false
+             };

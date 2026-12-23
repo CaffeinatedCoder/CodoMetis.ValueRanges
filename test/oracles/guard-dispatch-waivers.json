@@ -731,7 +731,7 @@
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs",
     "member": "ConditionOrder.Raises.VisitExtension",
-    "arm": "TableExpressionBase table => !IsHarmless(table)",
+    "arm": "TableExpressionBase table => !IsHarmless(table) || Narrows(table)",
     "verdict": "fails-closed",
     "reason": "A row source is taken for one that can raise unless IsHarmless lists it, and what it holds is walked next."
   },
@@ -768,7 +768,7 @@
     "member": "ConditionOrder.Raises.IsHarmless",
     "arm": "_ => Harmless.Nodes.Contains(value.GetType())",
     "verdict": "fails-closed",
-    "reason": "A node that is not among the twelve listed can raise. ConditionOrderSqlTests names the twelve of all nodes EF Core and Npgsql have."
+    "reason": "A node that is not among the ten listed can raise. ConditionOrderSqlTests names the ten of all nodes EF Core and Npgsql have."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs",
@@ -789,7 +789,35 @@
     "member": "ConditionOrder.Raises.Met",
     "arm": "_ => []",
     "verdict": "complete",
-    "reason": "Any other node compares and picks nothing, so no two values are brought to one type in it."
+    "reason": "Lists the nodes that bring values to one type. The rest hold one value, or are asked elsewhere: a stored array by AreElementsComparable, a VALUES list and a set operation by Columns, and AND and OR hold conditions."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs",
+    "member": "ConditionOrder.Places",
+    "arm": "_ => [statement]",
+    "verdict": "fails-closed",
+    "reason": "Of a statement that is neither a query nor an UPDATE nor a DELETE every part counts, what it shows as well."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs",
+    "member": "ConditionOrder.Raises.IsReadable",
+    "arm": "_ => false",
+    "verdict": "fails-closed",
+    "reason": "A range, an array or a type nobody listed, read from a document's text, can raise."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs",
+    "member": "ConditionOrder.Raises.IsStored",
+    "arm": "_ => false",
+    "verdict": "fails-closed",
+    "reason": "What is computed can have more digits than a decimal holds."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs",
+    "member": "ConditionOrder.Raises.Columns",
+    "arm": "_ => []",
+    "verdict": "complete",
+    "reason": "Of the row sources only a VALUES list and a set operation have a column built from several values. A list bound as a parameter has none here, and an array of one type there."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs",

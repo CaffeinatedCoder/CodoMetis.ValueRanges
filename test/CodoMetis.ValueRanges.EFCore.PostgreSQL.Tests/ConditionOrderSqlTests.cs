@@ -28,15 +28,17 @@ public sealed class ConditionOrderSqlTests
             {
                 var both = Both(guard, second);
                 foreach (var (place, movable, query) in Places)
-                    Held($"{guarded}, {what}, {place}", raises && (movable || what == Queried && place != Selected), c => query(c.Items, c.Parts, guard, second, both).ToQueryString());
+                    Held($"{guarded}, {what}, {place}", raises && (movable || what == Queried), c => query(c.Items, c.Parts, guard, second, both).ToQueryString());
                 Held($"{guarded}, {what}, ExecuteDelete", raises, c => Sent(() => c.Items.Where(both).ExecuteDelete()));
                 Held($"{guarded}, {what}, ExecuteUpdate", raises, c => Sent(() => c.Items.Where(both).ExecuteUpdate(s => s.SetProperty(i => i.Marked, true))));
                 Held($"{guarded}, {what}, a setter", what == Queried, c => Sent(() => c.Items.Where(guard).ExecuteUpdate(s => s.SetProperty(i => i.Marked, second))));
+                // PostgreSQL runs no UPDATE in parallel, so what a setter costs changes no plan.
+                Held($"{guarded}, {what}, beside a setter", false, c => Sent(() => c.Items.Where(second).ExecuteUpdate(s => s.SetProperty(i => i.Marked, guard))));
             }
 
         Assert.IsEmpty(found, $"{found.Count} of {kept + converted}:{Environment.NewLine}{string.Join(Environment.NewLine, found.Take(30))}");
-        Assert.IsGreaterThan(2_000, kept);
-        Assert.IsGreaterThan(2_000, converted);
+        Assert.IsGreaterThan(2_800, kept);
+        Assert.IsGreaterThan(2_800, converted);
 
         void Held(string what, bool keeps, Func<ConditionContext, string> write)
         {
@@ -106,6 +108,43 @@ public sealed class ConditionOrderSqlTests
         }
     }
 
+    /// <summary>What the list tells by a form and not by a name: a document's number, an index, a pattern, a cast, a sum of doubles.</summary>
+    [TestMethod]
+    public void AFormThatCanRaise_KeepsPostgreSqlsCast_AndItsHarmlessSiblingDoesNot()
+    {
+        using var context = Odd();
+        using var plain   = Odd();
+        var found = new List<string>();
+
+        foreach (var (what, raises, second) in Forms.Concat(Named))
+        {
+            var now = Written(context);
+            DecimalConversion.IsOff.Value = true;
+            var before = Written(plain);
+            DecimalConversion.IsOff.Value = false;
+            if (raises != (now == before)) found.Add($"{what}: {(raises ? "converted" : "kept")}: {before}");
+
+            string Written(OddContext from) => from.Odds.Where(o => o.Prices.Contains((decimal)o.Small)).Where(second).Select(o => o.Id).ToQueryString();
+        }
+
+        // A column of a set operation has one type for both of its queries.
+        foreach (var (what, keeps, other) in new (string, bool, System.Linq.Expressions.Expression<Func<Odd, Priced>>)[] { ("a product", true, o => new Priced { Id = o.Id, Prices = o.Prices, Small = o.Small, Fee = o.Vast * o.Vast }), ("a stored one", false, o => new Priced { Id = o.Id, Prices = o.Prices, Small = o.Small, Fee = o.A }) })
+            foreach (var (name, both) in new (string, Func<IQueryable<Priced>, IQueryable<Priced>, IQueryable<Priced>>)[] { ("UNION", Queryable.Union), ("UNION ALL", Queryable.Concat), ("EXCEPT", Queryable.Except), ("INTERSECT", Queryable.Intersect) })
+            {
+                var now = Written(context);
+                DecimalConversion.IsOff.Value = true;
+                var before = Written(plain);
+                DecimalConversion.IsOff.Value = false;
+                if (keeps != (now == before)) found.Add($"{name} of a real and {what}: {(keeps ? "converted" : "kept")}: {before}");
+
+                string Written(OddContext from) => both(from.Odds.Select(o => new Priced { Id = o.Id, Prices = o.Prices, Small = o.Small, Fee = o.Lesser }), from.Odds.Select(other)).Where(o => o.Prices.Contains((decimal)o.Small)).Select(o => new { o.Id, o.Fee }).ToQueryString();
+            }
+
+        Assert.IsEmpty(found, string.Join(Environment.NewLine, found));
+
+        static OddContext Odd() => new(new DbContextOptionsBuilder().UseNpgsql("Host=localhost;Database=design_time", npgsql => npgsql.UseValueRanges()).EnableServiceProviderCaching(false).Options);
+    }
+
     /// <summary>What PostgreSQL computes in a type of the consumer's is not known, whatever the property is.</summary>
     [TestMethod]
     public void AComputationInAnUnknownType_KeepsPostgreSqlsCast()
@@ -132,6 +171,8 @@ public sealed class ConditionOrderSqlTests
         public int Id { get; set; }
 
         public double Weight { get; set; }
+
+        public float Small { get; set; }
 
         /// <summary><c>price</c>, a domain.</summary>
         public decimal Fee { get; set; }
@@ -175,7 +216,7 @@ public sealed class ConditionOrderSqlTests
                    .SelectMany(assembly => assembly.GetTypes()).Where(type => type.IsAssignableTo(typeof(SqlExpression)) && !type.IsAbstract).ToList();
         Assert.IsGreaterThan(28, nodes.Count);
         CollectionAssert.AreEquivalent(
-            new[] { "CaseExpression", "DistinctExpression", "ExistsExpression", "InExpression", "JsonScalarExpression", "PgAnyExpression", "PgArrayIndexExpression", "PgNewArrayExpression", "RowNumberExpression", "RowValueExpression", "SqlConstantExpression", "SqlParameterExpression" },
+            new[] { "CaseExpression", "DistinctExpression", "ExistsExpression", "InExpression", "PgArrayIndexExpression", "PgNewArrayExpression", "RowNumberExpression", "RowValueExpression", "SqlConstantExpression", "SqlParameterExpression" },
             nodes.Where(EntityFrameworkCore.PostgreSQL.Query.Harmless.Nodes.Contains).Select(type => type.Name).ToList());
     }
 

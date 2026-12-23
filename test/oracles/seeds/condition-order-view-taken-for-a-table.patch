@@ -4,15 +4,15 @@ Fails: AQueryNobodyHasRead_AndAVirtualColumn_KeepPostgreSqlsCast, AViewThatDivid
 History: never shipped; the second and third review of PR #1144 found queries that raised because the converted condition ran later (A1)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
-index ae40914f..31cffe74 100644
+index 39ed7ddb..b259a88c 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
-@@ -99,7 +99,7 @@ internal static class ConditionOrder
+@@ -164,7 +164,7 @@ internal static class ConditionOrder
          private static bool IsHarmless(TableExpressionBase table)
              => table switch
                 {
--                   TableExpression mapped                                                                                 => mapped.Table is ITable,
-+                   TableExpression mapped                                                                                 => mapped.Table is ITable or IView,
-                    SelectExpression or JoinExpressionBase or SetOperationBase or ValuesExpression or PgUnnestExpression   => true,
-                    TableValuedFunctionExpression { IsBuiltIn: true, Name: "unnest" }                                      => true,
-                    _                                                                                                      => false
+-                   TableExpression mapped                                                             => mapped.Table is ITable,
++                   TableExpression mapped                                                             => mapped.Table is ITable or IView,
+                    SelectExpression select                                                            => IsCount(select.Limit) && IsCount(select.Offset),
+                    JoinExpressionBase or SetOperationBase or ValuesExpression or PgUnnestExpression   => true,
+                    TableValuedFunctionExpression { IsBuiltIn: true, Name: "unnest" }                  => true,

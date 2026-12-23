@@ -1,0 +1,18 @@
+Seed: a VALUES list and a UNION of a real and a product are harmless, but their column is a real for all rows, which has no room for the product
+Oracles: ConditionOrderSqlTests, ConditionOrderParityTests
+Fails: AFormThatCanRaise_KeepsPostgreSqlsCast_AndItsHarmlessSiblingDoesNot (a list of a real and a product, UNION of a real and a product), EveryForm_AnswersAsBefore
+History: never shipped (#1078)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
+index 39ed7ddb..f7c0f563 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
+@@ -151,7 +151,7 @@ internal static class ConditionOrder
+ 
+             _found = node switch
+             {
+-                TableExpressionBase table                     => !IsHarmless(table) || Narrows(table),
++                TableExpressionBase table                     => !IsHarmless(table),
+                 SqlExpression value when _ordered.Contains(value) => false,
+                 SqlExpression value                           => !IsHarmless(value) || Narrows(value),
+                 ProjectionExpression or OrderingExpression    => false,

@@ -110,6 +110,8 @@ public class ConditionOrderParityTests
         await Right("a HAVING of two integers", items.GroupBy(i => i.Id).Where(g => all.Contains((decimal)g.Max(i => i.Small)) && g.Max(i => i.Big) + g.Max(i => i.Big) > g.Min(i => i.Whole)).Select(g => g.Key));
         await Right("a HAVING", items.GroupBy(i => i.Id).Where(g => all.Contains((decimal)g.Max(i => i.Small)) && g.Sum(i => i.Stored) / g.Sum(i => i.Divisor) > 1m).Select(g => g.Key));
         await Right("a HAVING over keys", items.GroupBy(i => new { i.Id, i.Small, i.Stored, i.Divisor }).Where(g => all.Contains((decimal)g.Key.Small) && g.Key.Stored / g.Key.Divisor > 1m).Select(g => g.Key.Id));
+        // PostgreSQL moves a HAVING over keys into WHERE, but not one that holds a subquery, as a rounded value does.
+        await Right("an average beside a HAVING over keys", items.GroupBy(i => new { i.Id, i.Prices, i.Small }).Where(g => g.Key.Prices.Contains(Math.Round((decimal)g.Key.Small, 1))).Select(g => new { g.Key.Id, Is = g.Average(i => i.Stored / i.Divisor) > 0m }).Select(x => x.Is ? x.Id : 0));
         await Right("a quotient as the key", items.Where(i => i.Prices.Contains((decimal)i.Small)).GroupBy(i => new { i.Id, X = i.Stored / i.Divisor }).Where(g => g.Key.X > 1m).Select(g => g.Key.Id));
 
         await Right("Any", guarded.Where(i => parts.Any(p => i.Stored / i.Divisor > 1m)).Select(i => i.Id));
@@ -133,6 +135,82 @@ public class ConditionOrderParityTests
         void Equal(string what, string expected, string answered)
         {
             if (answered != expected) found.Add($"{what}: {expected} / {answered}");
+        }
+    }
+
+    /// <summary>What the list tells by a form: a document's number, an index, a pattern, a cast. Each raises for a row the filter excludes.</summary>
+    [TestMethod]
+    public async Task EveryForm_AnswersAsBefore()
+    {
+        ContainerLifecycle.RequireServer();
+        await using var context = Odd(await CompositionDatabase.Create("condition_forms"));
+        await context.Database.EnsureCreatedAsync();
+        context.AddRange(Odds());
+        await context.SaveChangesAsync();
+        context.ChangeTracker.Clear();
+        var (found, good) = (new List<string>(), string.Join(' ', Enumerable.Range(1, 12).Where(id => id % 3 != 0)));
+
+        foreach (var (what, raises, second) in Forms)
+        {
+            var guarded = context.Odds.Where(o => o.Prices.Contains((decimal)o.Small));
+            var now     = await Answer(async () => string.Join(' ', (await guarded.Where(second).Select(o => o.Id).ToListAsync()).Order()));
+            if (now != good) found.Add($"{what}: {now}");
+            // Without the filter in front it does raise, or the row shows nothing. PostgreSQL 16 reads a LIKE only as far as it matches.
+            if (raises && !(await Answer(async () => (await context.Odds.Where(second).CountAsync()).ToString())).Contains(':') && !what.Contains("pattern")) found.Add($"{what}: raises for no row");
+        }
+
+        Assert.IsEmpty(found, string.Join(Environment.NewLine, found));
+        await Closed(context);
+
+        static OddContext Odd(string connectionString)
+        {
+            var options = new DbContextOptionsBuilder();
+            CompositionDatabase.Configure(options, connectionString);
+            return new OddContext(options.Options);
+        }
+    }
+
+    /// <summary>
+    /// What is shown is computed for rows a <c>LIMIT</c> drops, and a subquery that reads no outer row before the first row, once the dearer
+    /// condition brings PostgreSQL to another plan (the fourth review). The published SQL gets the plan that stops in time, and answers.
+    /// </summary>
+    [TestMethod]
+    public async Task AnotherPlan_ComputesNothingThatRaises()
+    {
+        ContainerLifecycle.RequireServer();
+        await using var context = await Seeded("condition_plans");
+        // The divisors of the second half of the table are zero, as those of half the parts. A scan of 20,000 rows is worth a worker here.
+        await context.Database.ExecuteSqlRawAsync("""
+            CREATE TABLE one AS SELECT * FROM "Items" WHERE "Id" = 1; DELETE FROM "Items"; ALTER TABLE "Items" SET (autovacuum_enabled = off);
+            DO $$ DECLARE names text := (SELECT string_agg(CASE column_name WHEN 'Id' THEN 'g' WHEN 'Day' THEN 'g % 20' WHEN 'Divisor' THEN 'CASE WHEN g <= 10000 THEN 2 ELSE 0 END' WHEN 'Small' THEN 'CASE WHEN g % 100 < 60 THEN 2.5 ELSE 500.5 END' ELSE quote_ident(column_name) END, ', ' ORDER BY ordinal_position) FROM information_schema.columns WHERE table_name = 'Items');
+            BEGIN EXECUTE 'INSERT INTO "Items" SELECT ' || names || ' FROM one, generate_series(1, 20000) g'; END $$;
+            CREATE INDEX ON "Items" ("Day"); ANALYZE "Parts";
+            """);
+        await context.Database.ExecuteSqlRawAsync("VACUUM ANALYZE \"Items\"");
+        var settings = new NpgsqlConnectionStringBuilder(context.Database.GetConnectionString()!) { Options = "-c min_parallel_table_scan_size=0 -c parallel_setup_cost=1000 -c jit=off" }.ConnectionString;
+        await using var now    = Create(settings, isOwn: true);
+        await using var before = Create(settings, isOwn: true);
+        var (none, found) = (DecimalRange.CreateFinite(900m, 1000m, true, true), new List<string>());
+
+        await Same("shown beside a LIMIT", "1.5", c => c.Items.Where(i => i.Day == 1 && i.Prices.Contains((decimal)i.Small)).OrderBy(i => i.Id).Take(1).Select(i => i.Stored / i.Divisor));
+        await Same("shown beside a LIMIT, a product", "1.5", c => c.Items.Where(i => i.Day == 1 && i.Prices.Contains((decimal)i.Small * 1.1m)).OrderBy(i => i.Id).Take(1).Select(i => i.Stored / i.Divisor));
+        await Same("shown by a subquery that stops", "1.5", c => c.Parts.Where(p => p.Id == 1).Select(p => c.Items.Where(i => i.Day == p.Id && i.Prices.Contains((decimal)i.Small * 1.1m)).OrderBy(i => i.Id).Select(i => i.Stored / i.Divisor).FirstOrDefault()));
+        // No row is left, so memory never asks the part.
+        await Same("shown by a subquery of its own", "", c => c.Items.Where(i => none.Contains((decimal)i.Small * 1.1m)).Select(i => i.Stored + c.Parts.Where(p => p.Id == 3).Select(p => p.Value / p.Divisor).FirstOrDefault()));
+        await Same("the same beside a conversion that is shown", "", c => c.Items.Where(i => i.Stored + 0m > 5m && i.Limit + 0m > 5m && !i.Prices.IsEmpty()).Select(i => (decimal)i.Small * 1.1m + (decimal)i.Weight * 1.1m + c.Parts.Where(p => p.Id == 3).Select(p => p.Value / p.Divisor).FirstOrDefault()));
+
+        Assert.IsEmpty(found, string.Join(Environment.NewLine, found));
+        await Closed(context);
+
+        async Task Same(string what, string expected, Func<ConditionContext, IQueryable<decimal>> query)
+        {
+            var answered = await Asked(now);
+            DecimalConversion.IsOff.Value = true;
+            var published = await Asked(before);
+            DecimalConversion.IsOff.Value = false;
+            if (answered != expected || published != expected) found.Add($"{what}: {expected} / {answered}, published {published}");
+
+            Task<string> Asked(ConditionContext from) => Answer(async () => string.Join(' ', (await query(from).ToListAsync()).Select(x => x.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture))));
         }
     }
 

@@ -1,0 +1,18 @@
+Seed: LIKE ANY is harmless, but a pattern in the array that ends in a backslash raises 22025
+Oracles: ConditionOrderSqlTests
+Fails: AFormThatCanRaise_KeepsPostgreSqlsCast_AndItsHarmlessSiblingDoesNot (any of its patterns)
+History: never shipped; the fourth review of PR #1144 found it (N1)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
+index 39ed7ddb..18bb73b8 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
+@@ -182,7 +182,7 @@ internal static class ConditionOrder
+                    SqlFragmentExpression fragment                                           => fragment.Sql is "*" or "1",
+                    LikeExpression like                                                      => IsClosed(like),
+                    JsonScalarExpression scalar                                              => IsReadable(scalar),
+-                   PgAnyExpression any                                                      => any.OperatorType is PgAnyOperatorType.Equal && (any.Array is PgNewArrayExpression { Expressions: var written } ? written.All(one => AreComparable(any.Item, one)) : AreElementsComparable(any.Item, any.Array)),
++                   PgAnyExpression any                                                      => (any.Array is PgNewArrayExpression { Expressions: var written } ? written.All(one => AreComparable(any.Item, one)) : AreElementsComparable(any.Item, any.Array)),
+                    ScalarSubqueryExpression { Subquery: var one }                           => one.Limit is SqlConstantExpression { Value: 1 } || one is { GroupBy.Count: 0, Projection: [var only] } && Aggregates.In(only.Expression),
+                    SqlUnaryExpression { OperatorType: ExpressionType.Convert } cast         => IsWide(cast),
+                    // IS NULL and IS NOT NULL.
