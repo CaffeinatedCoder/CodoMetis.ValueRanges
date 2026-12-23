@@ -1,0 +1,18 @@
+Seed: a real picked beside a long is taken for numeric, where a library built the pick without the conversion the C# compiler writes, so a product beside it is taken for harmless
+Oracles: ConditionOrderSqlTests
+Fails: AFormThatCanRaise_KeepsPostgreSqlsCast_AndItsHarmlessSiblingDoesNot (a real picked beside a long, and a product)
+History: never shipped; found by the fourth reviewer's sweep of the list (#1074)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+index 06d908c0..1308e78c 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+@@ -533,7 +533,7 @@ internal static class DecimalConversion
+                 CaseExpression choice                                                       => Any([.. choice.WhenClauses.Select(clause => clause.Result), .. choice.ElseResult is { } otherwise ? [otherwise] : Array.Empty<SqlExpression>()]),
+                 ScalarSubqueryExpression { Subquery.Projection: [var only] }                => Of(only.Expression),
+                 // r.Maybe ?? (long)r.Id built without the compiler's conversion is a long to EF Core, and only its mapping says real.
+-                SqlFunctionExpression { IsBuiltIn: true, Arguments: { } arguments, Name: var name } when OfItsArguments.Contains(name) && (arguments.Any(argument => IsNumber(argument.Type)) || Held(value.TypeMapping) is not (StoreKind.Double or StoreKind.Real))
++                SqlFunctionExpression { IsBuiltIn: true, Arguments: { } arguments, Name: var name } when OfItsArguments.Contains(name)
+                                                                                             => Any([.. arguments.Where(argument => IsNumber(argument.Type))]),
+                 _                                                                           => Held(value.TypeMapping)
+             };

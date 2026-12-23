@@ -428,7 +428,7 @@ internal static class DecimalConversion
 
             // PostgreSQL computes r."Small" + 0.1 in double precision, where .NET computes it in single, also where it is widened
             // first. Beside a float question FloatArithmetic has done so, except inside the question's own operand.
-            var single = Underlying(value.Type) == typeof(float);
+            var single = IsSingle(value);
             var alone  = FloatArithmetic.Alone(value, mappings);
             var held   = Of(alone);
             var visited = (SqlExpression)Visit(alone);
@@ -439,7 +439,22 @@ internal static class DecimalConversion
         }
 
         /// <summary>Whether the running .NET converts a <c>double</c> or <c>float</c> to another <c>decimal</c> than PostgreSQL.</summary>
-        public static bool IsChanged(SqlExpression value) => DecimalSql.IsExact || Underlying(value.Type) == typeof(float) && Of(value) is StoreKind.Real or StoreKind.Double;
+        public static bool IsChanged(SqlExpression value) => DecimalSql.IsExact || IsSingle(value) && Of(value) is StoreKind.Real or StoreKind.Double;
+
+        /// <summary>
+        /// Whether .NET computes a value as a <c>float</c>. EF Core gives <c>r.MaybeDouble ?? r.Single</c> the type of its right side, but it
+        /// is a <c>double</c>. <c>Expression.Coalesce</c> builds it so, where the C# compiler converts that side first.
+        /// </summary>
+        public static bool IsSingle(SqlExpression value) => Underlying(value.Type) == typeof(float) && !HoldsWider(value);
+
+        private static bool HoldsWider(SqlExpression value)
+            => value switch
+               {
+                   SqlFunctionExpression { IsBuiltIn: true, Arguments: { } picked } pick when IsPick(pick) => picked.Any(one => Underlying(one.Type) == typeof(double) || HoldsWider(one)),
+                   SqlBinaryExpression binary                                                             => HoldsWider(binary.Left) || HoldsWider(binary.Right),
+                   SqlUnaryExpression { OperatorType: ExpressionType.Negate } negated                     => HoldsWider(negated.Operand),
+                   _                                                                                      => false
+               };
 
         /// <summary>Whether a <c>double</c> or <c>float</c> cast to <c>decimal</c> is among what a value is computed from.</summary>
         private bool IsConverted(Expression value)
@@ -517,7 +532,9 @@ internal static class DecimalConversion
                 DistinctExpression distinct                                                 => Of(distinct.Operand),
                 CaseExpression choice                                                       => Any([.. choice.WhenClauses.Select(clause => clause.Result), .. choice.ElseResult is { } otherwise ? [otherwise] : Array.Empty<SqlExpression>()]),
                 ScalarSubqueryExpression { Subquery.Projection: [var only] }                => Of(only.Expression),
-                SqlFunctionExpression { IsBuiltIn: true, Arguments: { } arguments, Name: var name } when OfItsArguments.Contains(name) => Any([.. arguments.Where(argument => IsNumber(argument.Type))]),
+                // r.Maybe ?? (long)r.Id built without the compiler's conversion is a long to EF Core, and only its mapping says real.
+                SqlFunctionExpression { IsBuiltIn: true, Arguments: { } arguments, Name: var name } when OfItsArguments.Contains(name) && (arguments.Any(argument => IsNumber(argument.Type)) || Held(value.TypeMapping) is not (StoreKind.Double or StoreKind.Real))
+                                                                                            => Any([.. arguments.Where(argument => IsNumber(argument.Type))]),
                 _                                                                           => Held(value.TypeMapping)
             };
 
@@ -671,7 +688,7 @@ internal static class DecimalConversion
         protected override Expression VisitExtension(Expression node)
         {
             _found |= node is ColumnExpression or JsonScalarExpression or PgArrayIndexExpression && node is SqlExpression leaf && IsDecimal(leaf.Type) && Held(leaf.TypeMapping) is StoreKind.Real
-                   || node is SqlUnaryExpression { OperatorType: ExpressionType.Convert } cast && IsDecimal(cast.Type) && Underlying(cast.Operand.Type) == typeof(float);
+                   || node is SqlUnaryExpression { OperatorType: ExpressionType.Convert } cast && IsDecimal(cast.Type) && AsDotNet.IsSingle(cast.Operand);
             return _found ? node : base.VisitExtension(node);
         }
     }
