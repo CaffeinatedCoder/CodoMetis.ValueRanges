@@ -4,7 +4,7 @@ Fails: ATimestamptzValue_IsComparedAsPostgreSqlConvertsIt_InTheProcessZone: rang
 History: #1055, found by a sweep against 10.8.0
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index 2d6c72f7..b86a3e15 100644
+index 4fead070..a0e9ae27 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 @@ -58,7 +58,7 @@ internal static class TimestampAtUtc
@@ -13,6 +13,6 @@ index 2d6c72f7..b86a3e15 100644
          => value is not AtTimeZoneExpression
 -        && (value.TypeMapping is SessionZoneTimestampMapping mapping ? !mapping.OfAClockTime : (Nullable.GetUnderlyingType(value.Type) ?? value.Type) == typeof(DateTimeOffset))
 +        && (value.TypeMapping is SessionZoneTimestampMapping mapping ? true : (Nullable.GetUnderlyingType(value.Type) ?? value.Type) == typeof(DateTimeOffset))
-         && !ReadsBothKinds(value);
+         && !IsReadAsADateTime(StoredInfinityPart.Unpack(value)?.Value ?? value) && !ReadsBothKinds(value);
  
-     /// <summary>Whether <paramref name="value"/> reads one that brings a <c>timestamp</c> and a <c>timestamptz</c> together.</summary>
+     /// <summary>

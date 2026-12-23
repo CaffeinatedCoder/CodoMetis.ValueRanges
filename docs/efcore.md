@@ -292,7 +292,8 @@ column:
 - **With Npgsql's `Npgsql.EnableLegacyTimestampBehavior` switch on, no `DateTime` is converted.** Npgsql then
   reads the column as the process's local time. PostgreSQL's own conversion matches that when the session
   uses the same time zone. Only what is made from a `DateTimeOffset` is read in UTC: a step of one, and its
-  `UtcDateTime` when you ask a range for it.
+  `UtcDateTime` when you ask a range for it. A `DateTimeOffset` property that a value converter stores as a
+  `DateTime` counts as a `DateTime` here.
 - **`DateTime.MaxValue` becomes `infinity`.** By default Npgsql maps `DateTime.MinValue` and
   `MaxValue` to PostgreSQL's `-infinity` and `infinity`. So a *finite* bound of `DateTime.MaxValue`
   becomes an explicit `infinity` bound in the database. That is still different from an

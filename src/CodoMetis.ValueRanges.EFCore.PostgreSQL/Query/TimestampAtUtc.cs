@@ -59,7 +59,15 @@ internal static class TimestampAtUtc
     private static bool IsUtcDateTimeOfAnOffset(SqlExpression value)
         => value is not AtTimeZoneExpression
         && (value.TypeMapping is SessionZoneTimestampMapping mapping ? !mapping.OfAClockTime : (Nullable.GetUnderlyingType(value.Type) ?? value.Type) == typeof(DateTimeOffset))
-        && !ReadsBothKinds(value);
+        && !IsReadAsADateTime(StoredInfinityPart.Unpack(value)?.Value ?? value) && !ReadsBothKinds(value);
+
+    /// <summary>
+    /// Whether <paramref name="value"/> is a <see cref="DateTimeOffset"/> that a converter stores as a <see cref="DateTime"/>. Under the legacy timestamp
+    /// behaviour Npgsql reads it on the process's clock, as it does any <see cref="DateTime"/>, and 10.8.0 answered so (#1055).
+    /// </summary>
+    internal static bool IsReadAsADateTime(SqlExpression value)
+        => value.TypeMapping?.Converter is { } converter && (Nullable.GetUnderlyingType(converter.ProviderClrType) ?? converter.ProviderClrType) == typeof(DateTime)
+        && (Nullable.GetUnderlyingType(converter.ModelClrType) ?? converter.ModelClrType) == typeof(DateTimeOffset);
 
     /// <summary>Whether <paramref name="value"/> reads one that brings a <c>timestamp</c> and a <c>timestamptz</c> together.</summary>
     internal static bool ReadsBothKinds(SqlExpression value) => Reads(value, part => part is SqlExpression pick && Kinds.None.Mixes(pick));

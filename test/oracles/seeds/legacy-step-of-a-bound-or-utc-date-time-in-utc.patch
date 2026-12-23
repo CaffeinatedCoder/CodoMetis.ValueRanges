@@ -4,15 +4,15 @@ Fails: APartOfAColumnOrABound_IsSelectedAsIn10_8_0: three months after bound ?? 
 History: #1055, found by the legacy sweep against 10.8.0
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
-index cef268dc..c381d9b5 100644
+index 1f0306c3..36c87a56 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
 @@ -46,7 +46,7 @@ internal static class StepInUtc
      {
          var finder = new Finder(statement, converted);
          // bound ?? x.UtcDateTime is a DateTime whose SQL Npgsql types as a DateTimeOffset (#1055).
--        if (!dateTimes) finder.Steps.RemoveWhere(step => step is SqlExpression { Type: var type } value && ((Nullable.GetUnderlyingType(type) ?? type) == typeof(DateTime) || finder.IsOfBothKinds(value)));
-+        if (!dateTimes) finder.Steps.RemoveWhere(step => step is SqlExpression { Type: var type } value && ((Nullable.GetUnderlyingType(type) ?? type) == typeof(DateTime)));
+-        if (!dateTimes) finder.Steps.RemoveWhere(step => step is SqlExpression { Type: var type } value && ((Nullable.GetUnderlyingType(type) ?? type) == typeof(DateTime) || TimestampAtUtc.IsReadAsADateTime(value) || finder.IsOfBothKinds(value)));
++        if (!dateTimes) finder.Steps.RemoveWhere(step => step is SqlExpression { Type: var type } value && ((Nullable.GetUnderlyingType(type) ?? type) == typeof(DateTime) || TimestampAtUtc.IsReadAsADateTime(value)));
          return !finder.Found || finder.Steps.Count == 0 ? statement : new Rewriter(finder.Steps, sql, typeMappingSource).Visit(statement)!;
      }
  

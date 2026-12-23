@@ -1,0 +1,18 @@
+Seed: under the legacy timestamp behaviour a step of a DateTimeOffset that a converter stores as a DateTime is made in UTC
+Oracles: LegacyTimestampParityTests
+Fails: ATimestamptzValue_IsComparedAsPostgreSqlConvertsIt_InTheProcessZone: a day after an offset stored as a DateTime == the offset a day later: an hour off across a change of the clocks
+History: #1055, found by a sweep against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
+index 1f0306c3..32f751d0 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
+@@ -46,7 +46,7 @@ internal static class StepInUtc
+     {
+         var finder = new Finder(statement, converted);
+         // bound ?? x.UtcDateTime is a DateTime whose SQL Npgsql types as a DateTimeOffset (#1055).
+-        if (!dateTimes) finder.Steps.RemoveWhere(step => step is SqlExpression { Type: var type } value && ((Nullable.GetUnderlyingType(type) ?? type) == typeof(DateTime) || TimestampAtUtc.IsReadAsADateTime(value) || finder.IsOfBothKinds(value)));
++        if (!dateTimes) finder.Steps.RemoveWhere(step => step is SqlExpression { Type: var type } value && ((Nullable.GetUnderlyingType(type) ?? type) == typeof(DateTime) || finder.IsOfBothKinds(value)));
+         return !finder.Found || finder.Steps.Count == 0 ? statement : new Rewriter(finder.Steps, sql, typeMappingSource).Visit(statement)!;
+     }
+ 

@@ -1,0 +1,18 @@
+Seed: under the legacy timestamp behaviour the rule for a DateTimeOffset stored as a DateTime does not see it in the UtcDateTime of a value brought together with a bound
+Oracles: LegacyTimestampParityTests
+Fails: ATimestamptzValue_IsComparedAsPostgreSqlConvertsIt_InTheProcessZone: set Contains the UtcDateTime of the least of an offset stored as a DateTime and a bound: other rows
+History: #1055, found by a sweep against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index 4fead070..2025df2e 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -59,7 +59,7 @@ internal static class TimestampAtUtc
+     private static bool IsUtcDateTimeOfAnOffset(SqlExpression value)
+         => value is not AtTimeZoneExpression
+         && (value.TypeMapping is SessionZoneTimestampMapping mapping ? !mapping.OfAClockTime : (Nullable.GetUnderlyingType(value.Type) ?? value.Type) == typeof(DateTimeOffset))
+-        && !IsReadAsADateTime(StoredInfinityPart.Unpack(value)?.Value ?? value) && !ReadsBothKinds(value);
++        && !IsReadAsADateTime(value) && !ReadsBothKinds(value);
+ 
+     /// <summary>
+     /// Whether <paramref name="value"/> is a <see cref="DateTimeOffset"/> that a converter stores as a <see cref="DateTime"/>. Under the legacy timestamp

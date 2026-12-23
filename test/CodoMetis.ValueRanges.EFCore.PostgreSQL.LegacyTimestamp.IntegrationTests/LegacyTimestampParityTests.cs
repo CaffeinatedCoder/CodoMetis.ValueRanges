@@ -37,6 +37,10 @@ public sealed class LegacyTimestampParityTests
         // The clock time of a timestamp(3) with time zone is declared as a moment. It was converted in UTC once more (42883).
         ("range Contains the clock time of the least of a timestamptz(3) and a bound", r => Year.Contains(new[] { r.Later3, r.Span.LowerBound()!.Value }.Min().DateTime)),
         ("offset bound a day on == the instant a day later", r => r.Span.LowerBound()!.Value.AddDays(1) == r.Later),
+        // Stored as a DateTime, it is read on the process's clock as any DateTime is, and steps there.
+        ("a day after an offset stored as a DateTime == the offset a day later", r => r.Span.LowerBound()!.Value.AddDays(1) == r.Later && r.Stamped.AddDays(1) == r.StampedNext),
+        ("set Contains the UtcDateTime of an offset stored as a DateTime", r => r.Walls.Contains(r.Stamped.UtcDateTime)),
+        ("set Contains the UtcDateTime of the least of an offset stored as a DateTime and a bound", r => r.Walls.Contains(new[] { r.Stamped, r.Span.LowerBound()!.Value }.Min().UtcDateTime)),
         ("control: timestamp column", r => r.Walls.Contains(r.Clock) && r.Wall.LowerBound() == r.Clock)
     ];
 
@@ -248,6 +252,7 @@ public sealed class LegacyTimestampParityTests
             Id = id, Created = DateTime.SpecifyKind(created, DateTimeKind.Local), Moved = DateTime.SpecifyKind(created, DateTimeKind.Local), Clock = bound,
             Wall = DateTimeRange.CreateFinite(bound, bound.AddHours(1), true, false), Walls = DateTimeSet.From([bound, bound.AddMinutes(30)]),
             Span = DateTimeOffsetRange.CreateFinite(Instant(created), Instant(created).AddHours(1), true, false), Later = Instant(created).AddHours(24), Later3 = Instant(created).AddHours(24),
+            Stamped = new DateTimeOffset(DateTime.SpecifyKind(created, DateTimeKind.Local)), StampedNext = new DateTimeOffset(DateTime.SpecifyKind(created.AddDays(1), DateTimeKind.Local)),
             Note = new LegacyNote { At = DateTime.SpecifyKind(created, DateTimeKind.Utc), Span = DateTimeOffsetRange.CreateFinite(Instant(created), Instant(created).AddHours(1), true, false) }
         };
         DateTimeOffset Instant(DateTime clock) => new(DateTime.SpecifyKind(clock, DateTimeKind.Unspecified), TimeSpan.Zero);
@@ -292,6 +297,12 @@ public sealed class LegacyTimestampParityTests
 
         /// <summary><see cref="Later"/> as a <c>timestamp(3) with time zone</c>.</summary>
         public DateTimeOffset Later3 { get; set; }
+
+        /// <summary>Stored as a <see cref="DateTime"/> by a converter that takes what it reads for UTC.</summary>
+        public DateTimeOffset Stamped { get; set; }
+
+        /// <summary>The same clock time as <see cref="Stamped"/>'s, a day later.</summary>
+        public DateTimeOffset StampedNext { get; set; }
     }
 
     public sealed class LegacyNote
@@ -314,6 +325,8 @@ public sealed class LegacyTimestampParityTests
             rows.Property(r => r.Created).HasColumnType("timestamp with time zone");
             rows.Property(r => r.Moved).HasColumnType("timestamp with time zone");
             rows.Property(r => r.Later3).HasColumnType("timestamp(3) with time zone");
+            foreach (var stamp in new[] { rows.Property(r => r.Stamped), rows.Property(r => r.StampedNext) })
+                stamp.HasColumnType("timestamp with time zone").HasConversion(v => v.UtcDateTime, v => new DateTimeOffset(v.Ticks, TimeSpan.Zero));
             rows.OwnsOne(r => r.Note, note =>
             {
                 note.ToJson();
