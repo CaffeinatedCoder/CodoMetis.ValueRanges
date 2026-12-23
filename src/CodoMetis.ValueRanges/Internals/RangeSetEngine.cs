@@ -779,10 +779,45 @@ internal sealed class RangeSetEngine<TRange, T> : IReadOnlyList<TRange>
 
     // The span forms write what ToString writes (#41): the set types forward here, as they do for ToString.
     public bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
-        => SpanLiteral.TryWrite(ToString(SpanLiteral.Format(format), provider), destination, out charsWritten);
+    {
+        charsWritten = 0;
+        var literal = new LiteralWriter(stackalloc char[SpanLiteral.StackChars], destination.Length);
+        try
+        {
+            return TryAppend(ref literal, format, provider) && literal.TryCopyTo(destination, out charsWritten);
+        }
+        finally
+        {
+            literal.Return();
+        }
+    }
 
     public bool TryFormat(Span<byte> utf8Destination, out int bytesWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
-        => SpanLiteral.TryWriteUtf8(ToString(SpanLiteral.Format(format), provider), utf8Destination, out bytesWritten);
+    {
+        bytesWritten = 0;
+        var literal = new LiteralWriter(stackalloc char[SpanLiteral.StackChars], utf8Destination.Length);
+        try
+        {
+            return TryAppend(ref literal, format, provider) && literal.TryCopyTo(utf8Destination, out bytesWritten);
+        }
+        finally
+        {
+            literal.Return();
+        }
+    }
+
+    private bool TryAppend(ref LiteralWriter literal, ReadOnlySpan<char> format, IFormatProvider? provider)
+    {
+        if (!literal.TryAppend('{')) return false;
+
+        for (var i = 0; i < _elements.Length; i++)
+        {
+            if (i > 0 && !literal.TryAppend(',')) return false;
+            if (!RangeFormat.TryAppend<TRange, T>(ref literal, _elements[i], format, provider)) return false;
+        }
+
+        return literal.TryAppend('}');
+    }
 
     /// <param name="s">The multirange literal.</param>
     /// <param name="provider">Unused: the literal is invariant.</param>

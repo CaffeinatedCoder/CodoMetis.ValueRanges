@@ -33,6 +33,71 @@ internal static class SetFormat
         return sb.Append('}').ToString();
     }
 
+    /// <summary>The set's <see cref="Format{TSet,T}"/> text into <paramref name="destination"/>, whole or not at all.</summary>
+    internal static bool TryFormat<TSet, T>(
+        IValueSet<T> set, Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
+        where TSet : IValueSetFactory<TSet, T>, IValueSet<T>
+        where T : IEquatable<T>
+    {
+        charsWritten = 0;
+        var literal = new LiteralWriter(stackalloc char[SpanLiteral.StackChars], destination.Length);
+        try
+        {
+            return TryAppend<TSet, T>(ref literal, set, format, provider) && literal.TryCopyTo(destination, out charsWritten);
+        }
+        finally
+        {
+            literal.Return();
+        }
+    }
+
+    /// <summary>The same text as UTF-8, whole or not at all.</summary>
+    internal static bool TryFormat<TSet, T>(
+        IValueSet<T> set, Span<byte> utf8Destination, out int bytesWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
+        where TSet : IValueSetFactory<TSet, T>, IValueSet<T>
+        where T : IEquatable<T>
+    {
+        bytesWritten = 0;
+        var literal = new LiteralWriter(stackalloc char[SpanLiteral.StackChars], utf8Destination.Length);
+        try
+        {
+            return TryAppend<TSet, T>(ref literal, set, format, provider) && literal.TryCopyTo(utf8Destination, out bytesWritten);
+        }
+        finally
+        {
+            literal.Return();
+        }
+    }
+
+    private static bool TryAppend<TSet, T>(
+        ref LiteralWriter literal, IValueSet<T> set, ReadOnlySpan<char> format, IFormatProvider? provider)
+        where TSet : IValueSetFactory<TSet, T>, IValueSet<T>
+        where T : IEquatable<T>
+    {
+        // The rule of Format: without a format the literal, invariant whatever provider is passed.
+        provider = format.IsEmpty ? CultureInfo.InvariantCulture : provider ?? CultureInfo.InvariantCulture;
+
+        if (!literal.TryAppend('{')) return false;
+
+        var separate = false;
+        foreach (var element in set.Values)
+        {
+            if (separate && !literal.TryAppend(',')) return false;
+            separate = true;
+
+            // The element where it goes, and the quotes around it once its text is known.
+            var start = literal.Length;
+            int written;
+            while (!TSet.TryFormatValue(element, literal.Free, out written, format, provider))
+                if (!literal.TryGrow()) return false;
+
+            literal.Advance(written);
+            if (NeedsQuoting(literal.Written(start)) && !literal.TryQuoteFrom(start)) return false;
+        }
+
+        return literal.TryAppend('}');
+    }
+
     // `provider` arrives through the IParsable signatures and is deliberately unused: the literal is
     // invariant (see ParseElementValue). Do not thread it back to the element parser.
     internal static TSet Parse<TSet, T>(ReadOnlySpan<char> s, IFormatProvider? provider)
@@ -353,10 +418,10 @@ internal static class SetFormat
         sb.Append('"');
     }
 
-    private static bool NeedsQuoting(string text)
+    private static bool NeedsQuoting(ReadOnlySpan<char> text)
     {
         if (text.Length == 0) return true;
-        if (text.Equals("NULL", StringComparison.OrdinalIgnoreCase)) return true;
+        if (text.Length == 4 && text.Equals("NULL", StringComparison.OrdinalIgnoreCase)) return true;
 
         foreach (var c in text)
         {

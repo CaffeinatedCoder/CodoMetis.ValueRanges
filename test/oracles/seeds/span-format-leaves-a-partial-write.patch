@@ -1,0 +1,28 @@
+Seed: the UTF-8 TryFormat transcodes until the destination is full and then answers false, so the part that fit is left in a destination it reports as untouched (#656)
+Oracles: SpanFormatContractTests
+Fails: all four tests, "left a part of the text behind" for every TryFormat(byte)
+History: shipped in 11.0.0, found when the sweep began to look at the destination (#656)
+
+diff --git a/src/CodoMetis.ValueRanges/Internals/SpanLiteral.cs b/src/CodoMetis.ValueRanges/Internals/SpanLiteral.cs
+index de7b9f9a..198986c5 100644
+--- a/src/CodoMetis.ValueRanges/Internals/SpanLiteral.cs
++++ b/src/CodoMetis.ValueRanges/Internals/SpanLiteral.cs
+@@ -53,14 +53,11 @@ internal static class SpanLiteral
+     /// </summary>
+     internal static bool TryWriteUtf8(ReadOnlySpan<char> text, Span<byte> utf8Destination, out int bytesWritten)
+     {
+-        if (3L * text.Length > utf8Destination.Length && Encoding.UTF8.GetByteCount(text) > utf8Destination.Length)
+-        {
+-            bytesWritten = 0;
+-            return false;
+-        }
++        if (System.Text.Unicode.Utf8.FromUtf16(text, utf8Destination, out _, out bytesWritten) == System.Buffers.OperationStatus.Done)
++            return true;
+ 
+-        bytesWritten = Encoding.UTF8.GetBytes(text, utf8Destination);
+-        return true;
++        bytesWritten = 0;
++        return false;
+     }
+ 
+     /// <summary>

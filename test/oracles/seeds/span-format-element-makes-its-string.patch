@@ -1,0 +1,17 @@
+Seed: Int32Set writes an element into a span by making its string and copying it, so the literal is right and the allocation TryFormat exists to avoid is back (#656)
+Oracles: SpanFormatContractTests
+Fails: ALiteralWhoseElementsHaveASpanForm_IsWrittenWithoutAllocating, for Int32Set
+
+diff --git a/src/CodoMetis.ValueRanges/Sets/Int32Set.cs b/src/CodoMetis.ValueRanges/Sets/Int32Set.cs
+index 0c555bab..4d1c0b76 100644
+--- a/src/CodoMetis.ValueRanges/Sets/Int32Set.cs
++++ b/src/CodoMetis.ValueRanges/Sets/Int32Set.cs
+@@ -75,7 +75,7 @@ public sealed class Int32Set : IValueSet<int>, IValueSetFactory<Int32Set, int>,
+ 
+     /// <summary>The text <c>FormatValue</c> gives, through the element's own span form.</summary>
+     static bool IValueSetFactory<Int32Set, int>.TryFormatValue(int value, Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
+-        => value.TryFormat(destination, out charsWritten, format, provider ?? CultureInfo.InvariantCulture);
++        => SpanLiteral.TryWrite(value.ToString(SpanLiteral.Format(format), provider ?? CultureInfo.InvariantCulture), destination, out charsWritten);
+ 
+     /// <summary>
+     /// Parses a PostgreSQL array literal (e.g. <c>{1,2}</c>, <c>{}</c>) into an
