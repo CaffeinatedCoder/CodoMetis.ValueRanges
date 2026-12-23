@@ -268,11 +268,15 @@ column:
   `timestamptz` is still compared in the session's time zone.
 - **A value that can be either comes back in UTC.** `r.Open.LowerBound() ?? r.CreatedAt` is a `timestamptz`
   with `Kind` `Utc`, so you can save it into such a column. Its parts, such as `Hour` or `Date`, are read in
-  UTC too.
+  UTC too. In a filter or an ordering its `ToString()` is the UTC time without an offset, and so is that of
+  every other `DateTime` in the query, so that equal values have equal texts.
 - **What asks for the local time still gets the session's.** `LocalDateTime`, `ToLocalTime()`,
   `ToUniversalTime()` and the methods of `TimeZoneInfo` use the session's time zone, where memory uses your
   application's. The two agree when both use the same one. The same holds for `ToFileTime()` and a conversion
   to `DateTimeOffset`, of a value that can be either: .NET takes a clock time for local time there.
+  `r.Times.Contains(r.CreatedAt.ToLocalTime())` asks for the session's local time as well, or for the time as
+  it is when your application runs in UTC. `ToUniversalTime()` of a clock time isn't applied in such a
+  question: `r.Times.Contains(r.Start.ToUniversalTime())` asks for `r.Start`.
 - **A step of days or months is made in UTC.** PostgreSQL adds days and months on the session's clock, so
   across a daylight-saving change the day after `2026-03-28 12:00+00` is `11:00+00` in a Berlin session. A
   query that steps from a bound or `Clamp` with `AddDays`, `AddMonths`, `AddYears` or a `TimeSpan` makes

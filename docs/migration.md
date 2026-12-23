@@ -2089,7 +2089,15 @@ Now the value is converted in UTC, in every session.
 - **An index on the column with the time zone is still used,** because the bound is the side that is
   converted. One on the bound, such as `upper("Wall")`, isn't. Compared with `DateTime.UtcNow`, the index on
   the bound is used.
-- **With Npgsql's `Npgsql.EnableLegacyTimestampBehavior` switch on, none of this changes.** Nothing is
+- **A value that can be either is read in UTC, and so are its parts.** `(r.Open.LowerBound() ?? r.CreatedAt).Hour`
+  followed the session's time zone in 10.8.0, or failed in a filter. The same goes for `?:`, `Min()`
+  and `Max()` of a bound and such a column.
+- **The text of such a value has no offset.** In a filter or an ordering, `ToString()` of it ended with the
+  session's offset, such as `+01`. Now it is the UTC time alone, and so is the text of every other `DateTime`
+  in that query, so that two equal values still have equal texts.
+- **With Npgsql's `Npgsql.EnableLegacyTimestampBehavior` switch on, only the `UtcDateTime` of a
+  `DateTimeOffset` changes.** `r.Times.Contains(r.At.UtcDateTime)` asked for the session's time in 10.8.0, and
+  `r.Wall.Contains(r.At.UtcDateTime)` failed with `42883`. Both ask for the UTC time now. No `DateTime` is
   converted, as before.
 
 ### Check steps of days or months in sessions outside UTC
