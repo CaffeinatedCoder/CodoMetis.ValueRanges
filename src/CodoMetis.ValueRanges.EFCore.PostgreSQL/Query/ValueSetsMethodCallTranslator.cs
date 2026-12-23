@@ -305,7 +305,8 @@ internal sealed class ValueSetsMethodCallTranslator(
     private static SqlExpression Unwrap(SqlExpression expression)
     {
         while (expression is SqlUnaryExpression { OperatorType: ExpressionType.Convert } unary
-               && unary.Type.IsAssignableFrom(unary.Operand.Type))
+               && (unary.Type.IsAssignableFrom(unary.Operand.Type) && !TimestampAtUtc.SessionClock.IsLocalTime(unary)
+                || TimestampAtUtc.SessionClock.IsUniversalTimeOfAClockTime(unary)))
         {
             expression = unary.Operand;
         }

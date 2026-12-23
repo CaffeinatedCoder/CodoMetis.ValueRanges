@@ -60,19 +60,72 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
 
     private sealed class MethodPlugin(IServiceProvider services, ISqlExpressionFactory sql, IRelationalTypeMappingSource mappings) : IMethodCallTranslatorPlugin
     {
-        public IEnumerable<IMethodCallTranslator> Translators { get; } = [new StoredInfinityPartTranslator(services, sql, mappings)];
+        public IEnumerable<IMethodCallTranslator> Translators { get; } = [new StoredInfinityPartTranslator(services, sql, mappings), new DatePartInMemory.Translator(services)];
     }
+
+    /// <summary>Npgsql alone is being asked, by <see cref="IsNpgsqls"/>: neither plugin's translator is.</summary>
+    [ThreadStatic] private static bool _npgsqlOnly;
+
+    /// <summary>
+    /// Whether Npgsql translates <paramref name="member"/> of <paramref name="value"/> as it stands, a bound's mapping included. Where it does
+    /// not, EF Core computed the member in memory before this translator was there (#1055).
+    /// </summary>
+    internal static bool IsNpgsqls(IServiceProvider services, SqlExpression value, MemberInfo member, IReadOnlyList<SqlExpression> arguments, IDiagnosticsLogger<DbLoggerCategory.Query> logger)
+    {
+        try { return Alone(services, value, member, arguments, logger) is not null; }
+        catch (Exception exception) when (IsOfTheMapping(exception)) { return true; }
+    }
+
+    /// <summary>Whether Npgsql failed on a bound's mapping, and the query with it.</summary>
+    private static bool IsOfTheMapping(Exception exception) => exception is InvalidCastException or InvalidOperationException or System.Diagnostics.UnreachableException;
+
+    private static SqlExpression? Alone(IServiceProvider services, SqlExpression value, MemberInfo member, IReadOnlyList<SqlExpression> arguments, IDiagnosticsLogger<DbLoggerCategory.Query> logger)
+    {
+        // A part before this one is asked of as Npgsql typed it.
+        if (value is SqlFunctionExpression { Arguments: { } parts, ArgumentsPropagateNullability: { } propagate, TypeMapping: SessionZoneTimestampMapping { Provider: var provider } } part)
+            value = new SqlFunctionExpression(part.Name, parts, part.IsNullable, propagate, part.Type, provider);
+
+        _npgsqlOnly = true;
+        try { return Translated(services, value, member, arguments, logger); }
+        finally { _npgsqlOnly = false; }
+    }
+
+    /// <summary><paramref name="member"/> of <paramref name="value"/> in SQL; Npgsql's own where <paramref name="asNpgsql"/> and it has one.</summary>
+    internal static SqlExpression? Translated(
+        IServiceProvider services, SqlExpression value, MemberInfo member, IReadOnlyList<SqlExpression> arguments, IDiagnosticsLogger<DbLoggerCategory.Query> logger, bool asNpgsql)
+    {
+        try { if (asNpgsql && Alone(services, value, member, arguments, logger) is { } own) return own; }
+        catch (Exception exception) when (IsOfTheMapping(exception)) { }
+
+        return Translated(services, value, member, arguments, logger);
+    }
+
+    private static SqlExpression? Translated(IServiceProvider services, SqlExpression value, MemberInfo member, IReadOnlyList<SqlExpression> arguments, IDiagnosticsLogger<DbLoggerCategory.Query> logger)
+        => member switch
+        {
+            PropertyInfo property => services.GetRequiredService<IMemberTranslatorProvider>().Translate(value, property, property.PropertyType, logger),
+            MethodInfo method     => services.GetRequiredService<IMethodCallTranslatorProvider>().Translate(Model(services), value, method, arguments, logger),
+            _                     => null
+        };
 
     /// <inheritdoc />
     public SqlExpression? Translate(SqlExpression? instance, MemberInfo member, Type returnType, IDiagnosticsLogger<DbLoggerCategory.Query> logger)
-        // DateTimeOffset.LocalDateTime is a change of time zone, as ToLocalTime() is: an arm would be built in the process's zone (review of PR #1102).
-        => member is PropertyInfo { Name: nameof(DateTimeOffset.LocalDateTime) } local && local.DeclaringType == typeof(DateTimeOffset)
+        => _npgsqlOnly ? null
+         // DateTimeOffset.LocalDateTime is a change of time zone, as ToLocalTime() is: an arm would be built in the process's zone (review of PR #1102).
+         : member is PropertyInfo { Name: nameof(DateTimeOffset.LocalDateTime) } local && local.DeclaringType == typeof(DateTimeOffset)
                ? Local(() => services.GetRequiredService<IMemberTranslatorProvider>().Translate(instance, member, returnType, logger))
+         // PostgreSQL has no days of a time, which x.TimeOfDay.Days asks for: an interval of it has none (#1055).
+         : member.Name == nameof(TimeSpan.Days) && member.DeclaringType == typeof(TimeSpan) && instance?.TypeMapping?.StoreType.StartsWith("time", StringComparison.Ordinal) == true
+        && !_asking && TemporalOrigin.Of(instance) != Origin.Plain
+               ? services.GetRequiredService<IMemberTranslatorProvider>().Translate(
+                   sqlExpressionFactory.Convert(instance, typeof(TimeSpan), typeMappingSource.FindMapping(typeof(TimeSpan), "interval")), member, returnType, logger)
          : Part(instance, member, [], returnType, (value, _) => services.GetRequiredService<IMemberTranslatorProvider>().Translate(value, member, returnType, logger));
 
     /// <inheritdoc />
     public SqlExpression? Translate(SqlExpression? instance, MethodInfo method, IReadOnlyList<SqlExpression> arguments, IDiagnosticsLogger<DbLoggerCategory.Query> logger)
     {
+        if (_npgsqlOnly) return null;
+
         // A comparison is not a part: its other operand may be an infinity too, which a finite stand-in is not. Nor is a change
         // of time zone: memory's answer at an extreme is in the process's zone, the server's for every other row in the session's,
         // so an arm would order and compare the extremes apart from the rest (#1081). It is Npgsql's, as in 10.7.0.
@@ -86,7 +139,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
                    : Part(instance, method, arguments, method.ReturnType, Provider);
 
         SqlExpression? Provider(SqlExpression? value, IReadOnlyList<SqlExpression> given)
-            => services.GetRequiredService<IMethodCallTranslatorProvider>().Translate(Model(), value, method, given, logger);
+            => services.GetRequiredService<IMethodCallTranslatorProvider>().Translate(Model(services), value, method, given, logger);
     }
 
     /// <summary>Npgsql's own answer, a cast in the session's time zone, marked as one the query asked for (<see cref="TimestampAtUtc.SessionClock"/>).</summary>
@@ -98,7 +151,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
         finally { _asking = false; }
     }
 
-    private Microsoft.EntityFrameworkCore.Metadata.IModel Model() => services.GetRequiredService<SqlExpressionFactoryDependencies>().Model;
+    private static Microsoft.EntityFrameworkCore.Metadata.IModel Model(IServiceProvider services) => services.GetRequiredService<SqlExpressionFactoryDependencies>().Model;
 
     /// <summary>
     /// The readings of values a provider has not finished: what NodaTime's <c>InZone(zone)</c> gives is a node that can be
@@ -117,10 +170,18 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
         var viewed = !ReferenceEquals(read, reading);
         reading = read;
 
+        RelationalTypeMapping? declared = null;
+
         SqlExpression? Ask(SqlExpression value, IReadOnlyList<SqlExpression>? given = null)
         {
             _asking = true;
-            try { return TimestampAtUtc.AsHeld(translate(value, given ?? arguments), typeMappingSource); }
+            try
+            {
+                var answer = translate(value, given ?? arguments);
+                var typed  = TimestampAtUtc.AsHeld(answer, typeMappingSource);
+                if (!ReferenceEquals(answer, typed)) declared = answer!.TypeMapping;
+                return typed;
+            }
             finally { _asking = false; }
         }
 
@@ -134,7 +195,11 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
         if (!returnType.IsValueType)
             return reading.Arms.Library ? Ask(reading.Arms.Steps == 0 ? reading.Finite : instance) : null;
 
-        var asked = reading.Arms.TooLarge ? reading.Plain : Held(reading.Finite);
+        // SpecifyKind of a timestamp(3) with time zone is a clock time that Npgsql declares as a moment (AsHeld). Under the legacy timestamp
+        // behaviour its numbers are a moment's, as in 10.8.0: Npgsql reads them on the process's clock (#1055).
+        SqlExpression Declared(SqlExpression value) => TimestampAtUtc.Legacy && returnType != typeof(DateTime) && instance.TypeMapping is SessionZoneTimestampMapping { Provider: var moment } ? _part.DeclaredAs(moment, value) : value;
+
+        var asked = Declared(reading.Arms.TooLarge ? reading.Plain : Held(reading.Finite));
         if (Ask(asked, reading.Arms.TooLarge ? null : In(part => part.Finite)) is not { } finite) return null;
 
         // The same value under another .NET type, as Instant.InUtc() gives: it stays the node it was. Any other member Npgsql
@@ -142,11 +207,15 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
         // mapping and not the library's.
         if (viewed && ReferenceEquals(finite, asked)) return Ask(instance);
 
-        var plain = Ask(reading.Plain);
+        // Npgsql gives a moment itself for SpecifyKind(x, Utc). One that may be a plain value stays it, and an ExecuteUpdate copies a
+        // property of a JSON document as it stands there (#1055).
+        if (!reading.Arms.Library && reading.Arms.Steps == 0 && ReferenceEquals(finite, asked) && member.Name == nameof(DateTime.SpecifyKind)) return instance;
+
+        var plain = Ask(Declared(reading.Plain));
         if (plain is null) return null;
 
-        var atMax = reading.AtMax is { } max ? Ask(Held(max), In(part => _part.Arm(part, isMax: true))) : null;
-        var atMin = reading.AtMin is { } min ? Ask(Held(min), In(part => _part.Arm(part, isMax: false))) : null;
+        var atMax = reading.AtMax is { } max ? Ask(Declared(Held(max)), In(part => _part.Arm(part, isMax: true))) : null;
+        var atMin = reading.AtMin is { } min ? Ask(Declared(Held(min)), In(part => _part.Arm(part, isMax: false))) : null;
 
         var constants = arguments.Select(a => (a as SqlConstantExpression)?.Value).ToArray();
         var constant  = reading.Arms.Constant && arguments.All(a => a is SqlConstantExpression);
@@ -184,15 +253,28 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
          && typeMappingSource.FindMapping(StoredInfinityPart.Underlying(returnType), mapping.StoreType) is { } provider)
             mapping = new SessionZoneTimestampMapping(provider);
 
+        // Under the legacy timestamp behaviour Npgsql gives a date the type of a DateTime there, a timestamp, where nothing types what it is asked
+        // of: a DateTime converted to a DateTimeOffset. What is compared with it, or with a step of it, is sent as one, a day of the session's clock (#1055).
+        if (TimestampAtUtc.Legacy && StoredInfinityPart.Underlying(returnType) == typeof(DateTime) && StoredInfinityPart.IsAConvertedDateTime(reading.Value)
+         && (member.Name == nameof(DateTime.Date) || instance.TypeMapping is SessionZoneTimestampMapping { StoreType: "timestamp without time zone" })
+         && typeMappingSource.FindMapping(StoredInfinityPart.Underlying(returnType), "timestamp without time zone") is { } ofADateTime)
+            declared = ofADateTime;
+
+        // (DateTimeOffset)(bound ?? x.UtcDateTime) is mapped as the bound, a timestamp, and its last and first value are moments: .DateTime
+        // of one is the other kind than of the other (#1055).
+        SqlExpression? AsFinite(SqlExpression? arm) => arm is null ? null : TimestampAtUtc.AsKindOf(mapping, arm, sqlExpressionFactory);
+
         SqlExpression? Mapped(SqlExpression? value) => value is null ? null : sqlExpressionFactory.ApplyTypeMapping(value, mapping);
 
         return _part.Pack(
             result with
             {
-                Plain = Mapped(plain)!, Finite = Mapped(finite)!, AtMax = Mapped(atMax), AtMin = Mapped(atMin),
+                Plain = Mapped(plain)!, Finite = Mapped(finite)!, AtMax = Mapped(AsFinite(atMax)), AtMin = Mapped(AsFinite(atMin)),
                 Arguments = [.. result.Arguments.Select(a => sqlExpressionFactory.ApplyDefaultTypeMapping(a))]
             },
-            Kept(reading, returnType, mapping));
+            // Of a timestamp(3) with time zone Npgsql declares the clock time as a moment, and compares it with one and writes it into its column.
+            // It still does: what is around the part sees that type, and TimestampAtUtc what the part holds (#1055).
+            declared is null ? Kept(reading, returnType, mapping) : new SessionZoneTimestampMapping(typeMappingSource.FindMapping(StoredInfinityPart.Underlying(returnType), declared.StoreType) ?? declared, ofAClockTime: true));
     }
 
     /// <summary>

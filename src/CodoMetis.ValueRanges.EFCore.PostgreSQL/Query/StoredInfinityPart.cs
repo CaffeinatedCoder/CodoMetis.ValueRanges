@@ -440,7 +440,8 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
     public SqlExpression Answer(Reading reading, IEnumerable<SqlExpression> nullable)
     {
         var (value, arms, type) = (reading.Value, reading.Arms, reading.Arms.Type);
-        var of       = Underlying(value.Type);
+        // (DateTimeOffset)(bound ?? x.UtcDateTime) is one the bound's mapping reads as a DateTime (#1055).
+        var of       = Underlying(value.Type) is var typed && typed == typeof(DateTimeOffset) && value.TypeMapping?.ClrType == typeof(DateTime) ? typeof(DateTime) : typed;
         var answered = Stored(reading.Finite, fromMax: false, fromMin: false);
 
         SqlExpression Stored(SqlExpression part, bool fromMax, bool fromMin) => arms.Temporal ? AsStored(part, type, fromMax, fromMin) : part;
@@ -596,6 +597,12 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
                ? new SqlFunctionExpression(ProviderPlaceholder, [value], nullable: true, argumentsPropagateNullability: [true], Underlying(value.Type), provider)
                : value;
 
+    /// <summary><paramref name="value"/> declared as <paramref name="mapping"/> for the provider, where that is the other kind of timestamp. Its SQL text is its own.</summary>
+    public SqlExpression DeclaredAs(RelationalTypeMapping mapping, SqlExpression value)
+        => value.TypeMapping is { } own && !ReferenceEquals(TimestampAtUtc.AsKindOf(mapping, value, sqlExpressionFactory), value) && own.StoreType != mapping.StoreType
+               ? new SqlFunctionExpression(ProviderPlaceholder, [value], nullable: true, argumentsPropagateNullability: [true], value.Type, mapping)
+               : value;
+
     /// <summary>
     /// The value behind <see cref="ForTheProvider"/>, whose store type is the provider's already: a function
     /// (<c>lower(x)</c>) or a column retyped, any other expression as it is. The SQL text is the value's own.
@@ -631,4 +638,8 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
                : null;
 
     internal static Type Underlying(Type type) => Nullable.GetUnderlyingType(type) ?? type;
+
+    /// <summary>Whether <paramref name="value"/> is <c>(DateTimeOffset)x</c> of a <see cref="DateTime"/>.</summary>
+    internal static bool IsAConvertedDateTime(SqlExpression value)
+        => value is SqlUnaryExpression { OperatorType: ExpressionType.Convert, Operand: var clock } && Underlying(value.Type) == typeof(DateTimeOffset) && Underlying(clock.Type) == typeof(DateTime);
 }

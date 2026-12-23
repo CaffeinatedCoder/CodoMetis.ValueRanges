@@ -1,8 +1,10 @@
 using System.Collections.Concurrent;
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Query;
+using Microsoft.EntityFrameworkCore.Query.SqlExpressions;
+using Microsoft.Extensions.DependencyInjection;
 using System.Reflection;
 
 namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
@@ -56,7 +58,7 @@ internal static class DatePartInMemory
     /// The number of each member's delegate, which the query carries in its place: EF Core refuses a delegate as a constant of
     /// a client projection, and one number per member keeps a query marked twice one query in its cache.
     /// </summary>
-    private static readonly ConcurrentDictionary<(MemberInfo, string), int> Parts = new();
+    private static readonly ConcurrentDictionary<(MemberInfo, bool, string), int> Parts = new();
 
     private static readonly List<Delegate> Delegates = [];
 
@@ -64,15 +66,19 @@ internal static class DatePartInMemory
 
     private static Delegate[] Compiled = [];
 
-    private static int Number(MemberInfo member, IEnumerable<Type> signature, Func<Delegate> compile)
+    /// <summary>The member of each number, and whether it is read of a condition, <c>(test ? a : b).Hour</c>.</summary>
+    private static readonly ConcurrentDictionary<int, (MemberInfo Member, bool OfACondition)> Members = new();
+
+    private static int Number(MemberInfo member, bool ofACondition, IEnumerable<Type> signature, Func<Delegate> compile)
         // The delegate is of the value, the other arguments and the result, each as the query has it: a lifted
         // LocalDate? + LocalTime? is another delegate than LocalDate? + LocalTime (review of PR #1102).
-        => Parts.GetOrAdd((member, string.Join('|', signature.Select(t => t.AssemblyQualifiedName ?? t.ToString()))), _ =>
+        => Parts.GetOrAdd((member, ofACondition, string.Join('|', signature.Select(t => t.AssemblyQualifiedName ?? t.ToString()))), _ =>
         {
             lock (DelegatesLock)
             {
                 Delegates.Add(compile());
                 Compiled = [.. Delegates];
+                Members[Delegates.Count - 1] = (member, ofACondition);
                 return Delegates.Count - 1;
             }
         });
@@ -93,14 +99,52 @@ internal static class DatePartInMemory
             {
                 Delegates.Add(compiled);
                 Compiled = [.. Delegates];
+                Members[Delegates.Count - 1] = Members[part];
                 return Delegates.Count - 1;
             }
         });
 
     /// <summary><paramref name="query"/> with the members above marked where they read a bound.</summary>
-    public static Expression Mark(Expression query, IModel model)
+    public static Expression Mark(Expression query)
         // A query that reads no bound is left as it is, and so is one whose last operator is no Select.
-        => new PlaceSearch().Finds(query) && Final(query, out var valuesFirst) is { } final ? new Marker(final, model, valuesFirst).Visit(query)! : query;
+        => new PlaceSearch().Finds(query) && Final(query, out var valuesFirst) is { } final ? new Marker(final, valuesFirst, AskedInSql.In(query, final)).Visit(query)! : query;
+
+    /// <summary>
+    /// Under Npgsql's legacy timestamp behaviour a marked part is computed in memory only where 10.8.0 did, which is where Npgsql has no
+    /// translation for the value as it stands. Where it has one the part runs in SQL, as the operators around it do (#1055).
+    /// </summary>
+    internal sealed class Translator(IServiceProvider services) : IMethodCallTranslator
+    {
+        /// <inheritdoc />
+        public SqlExpression? Translate(SqlExpression? instance, MethodInfo method, IReadOnlyList<SqlExpression> arguments, IDiagnosticsLogger<DbLoggerCategory.Query> logger)
+        {
+            if (!TimestampAtUtc.Legacy || method.DeclaringType != typeof(DatePartInMemory) || arguments[^1] is not SqlConstantExpression { Value: int part }
+             || !Members.TryGetValue(part, out var marked) || !IsAsNpgsqlHasIt(marked.Member)) return null;
+
+            // A DateTimeOffset SQL returns has the local offset. One of a JSON document keeps its own, and UtcDateTime brought together with a
+            // clock time is the session's: their time of day is asked of SQL.
+            if (marked.Member.DeclaringType == typeof(DateTimeOffset)
+             && !TimestampAtUtc.Reads(arguments[0], part => part is JsonScalarExpression)
+             && !(TimestampAtUtc.ReadsBothKinds(arguments[0]) && TimestampAtUtc.Reads(arguments[0], part => part is ColumnExpression column && StoredInfinityPart.Underlying(column.Type) == typeof(DateTimeOffset)))) return null;
+
+            // EF Core reads a member of a condition arm by arm.
+            var condition = marked.OfACondition && arguments[0] is CaseExpression { Operand: null, ElseResult: not null } chosen ? chosen : null;
+            SqlExpression[] values = condition is null ? [arguments[0]] : [.. condition.WhenClauses.Select(clause => clause.Result), condition.ElseResult!];
+            IReadOnlyList<SqlExpression> given = [.. arguments.Skip(1).SkipLast(1)];
+
+            // In memory EF Core reads a value as what Npgsql types it, and has no conversion from the DateTimeOffset of UtcDateTime.
+            if (!values.All(value => StoredInfinityPartTranslator.IsNpgsqls(services, value, marked.Member, given, logger))
+             && !(marked.Member.DeclaringType == typeof(DateTime) && values.Any(value => StoredInfinityPart.Underlying(value.Type) == typeof(DateTimeOffset)))) return null;
+
+            // A step of one of both kinds of timestamp is converted in the session's time zone, where a step from the first or last clock
+            // time leaves what a DateTime holds: it stays as 10.8.0 asked it.
+            var parts = values.Select(value => StoredInfinityPartTranslator.Translated(services, value, marked.Member, given, logger, asNpgsql: marked.Member is MethodInfo step && IsStep(step) && TimestampAtUtc.ReadsBothKinds(arguments[0])))
+                              .OfType<SqlExpression>().ToList();
+            return parts.Count != values.Length ? null
+                 : condition is null            ? parts[0]
+                 : services.GetRequiredService<ISqlExpressionFactory>().Case([.. condition.WhenClauses.Select((clause, i) => new CaseWhenClause(clause.Test, parts[i]))], parts[^1]);
+        }
+    }
 
     // ---- which members --------------------------------------------------------------------------------------------
 
@@ -118,7 +162,10 @@ internal static class DatePartInMemory
         /// <summary>Of a bound or a step of one, in a final <c>Select</c> only.</summary>
         BeyondTheStore,
 
-        /// <summary>Of a value that may be a bound or a <c>timestamptz</c>, in a final <c>Select</c> under Npgsql's legacy timestamp behaviour only.</summary>
+        /// <summary>
+        /// Of a value that reads a bound, in a final <c>Select</c> under Npgsql's legacy timestamp behaviour only: in memory where Npgsql does not
+        /// translate it, as in 10.8.0, which <see cref="Translator"/> says (#1055).
+        /// </summary>
         LocalPart
     }
 
@@ -130,12 +177,22 @@ internal static class DatePartInMemory
         // An overload that takes a zone has no SQL: EF Core computes it itself, from the value as it reads it, with the Kind it has (#1055).
         MethodInfo { Name: var name } m when m.DeclaringType == typeof(TimeZoneInfo) && name.StartsWith("ConvertTime", StringComparison.Ordinal)
                                           && m.GetParameters().All(p => p.ParameterType != typeof(TimeZoneInfo)) => Kind.ZoneOrPeriod,
-        // There a DateTime is the process's local clock time, and SQL reads the parts of a timestamptz column in UTC: 10.8.0
-        // computed a part of test ? r.CreatedAt : bound in memory (#1055).
+        // There a DateTime is the process's local clock time, and SQL reads the parts of a timestamptz column in UTC (#1055).
         PropertyInfo p when TimestampAtUtc.Legacy && p.DeclaringType == typeof(DateTime) => Kind.LocalPart,
+        MethodInfo m when TimestampAtUtc.Legacy && IsStep(m) => Kind.LocalPart,
         PropertyInfo { Name: nameof(DateTime.TimeOfDay) } p when p.DeclaringType == typeof(DateTime) || p.DeclaringType == typeof(DateTimeOffset) => Kind.BeyondTheStore,
         _ => Registered.TryGetValue(member, out var registered) ? registered : Kind.None
     };
+
+    /// <summary>Whether <paramref name="member"/> is computed in memory only where 10.8.0 did, under Npgsql's legacy timestamp behaviour (<see cref="Translator"/>).</summary>
+    private static bool IsAsNpgsqlHasIt(MemberInfo member)
+        => TimestampAtUtc.Legacy && (member.DeclaringType == typeof(DateTime) || member.DeclaringType == typeof(DateTimeOffset)) 
+        && (member is PropertyInfo || member.Name == nameof(DateTime.ToLocalTime) || member is MethodInfo method && IsStep(method));
+
+    /// <summary>Whether <paramref name="method"/> moves a <see cref="DateTime"/> by a span of time.</summary>
+    private static bool IsStep(MethodInfo method)
+        => method.DeclaringType == typeof(DateTime) && method.ReturnType == typeof(DateTime)
+        && (method.Name.StartsWith("Add", StringComparison.Ordinal) || method.Name == nameof(DateTime.Subtract));
 
     /// <summary>The members a satellite adds: NodaTime's <c>LocalDate - LocalDate</c> and <c>At(time)</c>.</summary>
     private static readonly ConcurrentDictionary<MemberInfo, Kind> Registered = new();
@@ -147,18 +204,24 @@ internal static class DatePartInMemory
 
     /// <summary>
     /// The selector of the query's last <c>Select</c>, past the operators that keep its rows as they are. Under Npgsql's legacy timestamp
-    /// behaviour also past <c>Distinct()</c> and <c>DefaultIfEmpty()</c>, which EF Core runs over the values a part is computed from: there
-    /// <paramref name="valuesFirst"/> is set, and only a <see cref="Kind.LocalPart"/> is computed in memory, as in 10.8.0 (#1055).
+    /// behaviour also past <c>Distinct()</c>, <c>DefaultIfEmpty()</c>, <c>Reverse()</c> and an ordering by something else, which EF Core runs over the values a part is computed from: there
+    /// <paramref name="valuesFirst"/> is set, and only what 10.8.0 computed in memory is (#1055).
     /// </summary>
     private static LambdaExpression? Final(Expression query, out bool valuesFirst)
     {
         valuesFirst = false;
+        var keys = new List<LambdaExpression>();
         for (var depth = 0; depth < 64; depth++)
         {
             if (query is not MethodCallExpression { Method: { } method } call || method.DeclaringType != typeof(Queryable) && method.DeclaringType != typeof(Enumerable) || call.Arguments.Count == 0)
                 return null;
-            if (method.Name == nameof(Queryable.Select) && call.Arguments.Count == 2 && Unquote(call.Arguments[1]) is { Parameters.Count: 1 } lambda) return lambda;
-            if (TimestampAtUtc.Legacy && method.Name is (nameof(Queryable.Distinct) or nameof(Queryable.DefaultIfEmpty)) && call.Arguments.Count == 1)
+            if (method.Name == nameof(Queryable.Select) && call.Arguments.Count == 2 && Unquote(call.Arguments[1]) is { Parameters.Count: 1 } lambda)
+                return keys.Any(key => new PlaceSearch().Finds(new ProjectionMember().Visit(new Substitute(key.Parameters[0], lambda.Body).Visit(key.Body)))) ? null : lambda;
+            // A key is asked in SQL: one that reads what the selector would compute in memory leaves all of it there.
+            if (TimestampAtUtc.Legacy && call.Arguments.Count == 2 && Unquote(call.Arguments[1]) is { Parameters.Count: 1 } key
+             && method.Name is nameof(Queryable.OrderBy) or nameof(Queryable.OrderByDescending) or nameof(Queryable.ThenBy) or nameof(Queryable.ThenByDescending))
+                keys.Add(key);
+            else if (TimestampAtUtc.Legacy && method.Name is (nameof(Queryable.Distinct) or nameof(Queryable.DefaultIfEmpty) or nameof(Queryable.Reverse)) && call.Arguments.Count == 1)
                 valuesFirst = true;
             else if (method.Name is not (nameof(Queryable.First) or nameof(Queryable.FirstOrDefault) or nameof(Queryable.Single) or nameof(Queryable.SingleOrDefault)
                                     or nameof(Queryable.Last) or nameof(Queryable.LastOrDefault) or nameof(Queryable.ElementAt) or nameof(Queryable.ElementAtOrDefault)
@@ -186,17 +249,17 @@ internal static class DatePartInMemory
             _                                                 => []
         };
 
-    /// <summary>The first of the values <c>??</c> or an array picks from, whose mapping the pick has; none of a condition's.</summary>
-    private static Expression? First(Expression value)
+    /// <summary>Whether <paramref name="value"/> is <c>bound ?? other</c>, which EF Core reads as the <see cref="DateTime"/> the bound is.</summary>
+    private static bool IsTypedByABound(Expression value)
     {
         while (value is UnaryExpression { NodeType: ExpressionType.Convert, Operand: var converted }) value = converted;
-        return value is BinaryExpression { NodeType: ExpressionType.Coalesce, Left: var left } ? left : Listed(value) is [var first, ..] ? first : null;
+        return value is BinaryExpression { NodeType: ExpressionType.Coalesce, Left: var first } && !new InstantSearch().Finds(first) && new PlaceSearch().Finds(first);
     }
 
     /// <summary>Whether <paramref name="value"/> is read through a <see cref="DateTimeOffset"/>, as <c>UtcDateTime</c>, whose SQL Npgsql types as one.</summary>
     private static bool IsOfAnInstant(Expression value) => value is MemberExpression { Expression.Type: var through } && through == typeof(DateTimeOffset);
 
-    private sealed class Marker(LambdaExpression? final, IModel model, bool valuesFirst) : ExpressionVisitor
+    private sealed class Marker(LambdaExpression? final, bool valuesFirst, IReadOnlyList<LambdaExpression> asked) : ExpressionVisitor
     {
         /// <summary>The most alternatives a value is followed through, one per side of each set operation it reads.</summary>
         private const int MostAlternatives = 32;
@@ -337,39 +400,38 @@ internal static class DatePartInMemory
             if (value is null || rest.Count > 2) return null;
 
             var sides = Resolve(value, 0);
-            if (kind == Kind.LocalPart && !sides.Any(LocalClockValue.IsAChoice))
-            {
-                if (member.Name != nameof(DateTime.TimeOfDay)) return null;
-                kind = Kind.BeyondTheStore;
-            }
+            if (IsAsNpgsqlHasIt(member) && (AskedInSql.Contains(asked, node) || valuesFirst && member.DeclaringType == typeof(DateTimeOffset))) return null;
+            if (IsAsNpgsqlHasIt(member))
+                return sides.Any(side => new PlaceSearch().Finds(side)) ? Call() : null;
 
-            if (valuesFirst && kind != Kind.LocalPart) return null;
-
-            // Typed by UtcDateTime, or by a first value that a JSON document keeps in UTC, the part ran in SQL in 10.8.0, in UTC as the value is.
-            if (kind == Kind.LocalPart && (new InstantSearch().Finds(value) || First(value) is { } decides && new DocumentSearch(model).Finds(decides))) return null;
+            if (valuesFirst) return null;
 
             if (!sides.Any(side => new PlaceSearch().Finds(side) && (kind != Kind.ZoneOrPeriod || IsStep(side)))) return null;
 
             // A value computed by an operator, LocalDate - Period, or read through a DateTimeOffset's DateTime (AT TIME ZONE, which
             // Npgsql reads as NodaTime's LocalDateTime) is one Npgsql cannot read back as its type: it stays in SQL.
-            if (kind == Kind.BeyondTheStore && (sides.Any(side => new OperatorSearch().Finds(side)) || IsOfAnInstant(value)))
+            if (kind == Kind.BeyondTheStore && (sides.Any(side => new OperatorSearch().Finds(side)) || IsOfAnInstant(value)
+             || value is MethodCallExpression { Method.Name: nameof(DateTime.SpecifyKind) } && new InstantSearch().Finds(value)))
                 return null;
 
-            // Under the legacy timestamp behaviour a DateTimeOffset SQL returns has the local offset, where one of a JSON document
-            // keeps its own: its time of day is asked of SQL, as in 10.8.0 (#1055).
-            if (TimestampAtUtc.Legacy && kind == Kind.BeyondTheStore && value.Type.IsAssignableFrom(typeof(DateTimeOffset)) && sides.Any(side => new DocumentSearch(model).Finds(side))) return null;
-
             // A step of UtcDateTime ?? bound is the session's clock time, which the conversion in SQL reads on that clock too (#1055).
-            if ((LocalClockValue.IsMarked(value) || TimestampAtUtc.Legacy && member.Name == nameof(DateTime.ToLocalTime)) && new InstantSearch().Finds(value)) return null;
+            if (LocalClockValue.IsMarked(value) && new InstantSearch().Finds(value)) return null;
 
             // The greatest of an array, or a step of it, is typed by its first value: where that is one of them, EF Core cannot read it as a DateTime either (#1055).
             if (Listed(value) is [var first, ..] && IsOfAnInstant(first)) return null;
 
-            // The value is read in SQL as a nullable, so a row whose bound is NULL reads (a conditional around the part skips the call).
-            var read = value.Type.IsValueType && Nullable.GetUnderlyingType(value.Type) is null ? typeof(Nullable<>).MakeGenericType(value.Type) : value.Type;
-            var part = Number(member, [read, .. rest.Select(r => r.Type), node.Type], () => Compile(node, value.Type, read, rest));
-            var of   = OfMethods[rest.Count].MakeGenericMethod([read, .. rest.Select(r => r.Type), node.Type]);
-            return Expression.Call(of, [read == value.Type ? value : Expression.Convert(value, read), .. rest, Expression.Constant(part)]);
+            return Call();
+
+            Expression Call()
+            {
+                // The value is read in SQL as a nullable, so a row whose bound is NULL reads (a conditional around the part skips the call).
+                // One typed by UtcDateTime is read as what it is: EF Core has no conversion from a DateTimeOffset to a DateTime? (#1055).
+                var read = TimestampAtUtc.Legacy && new InstantSearch().Finds(value) && (kind != Kind.Text || IsTypedByABound(value)) ? value.Type
+                         : value.Type.IsValueType && Nullable.GetUnderlyingType(value.Type) is null ? typeof(Nullable<>).MakeGenericType(value.Type) : value.Type;
+                var part = Number(member, TimestampAtUtc.Legacy && LocalClockValue.IsACondition(value), [read, .. rest.Select(r => r.Type), node.Type], () => Compile(node, value.Type, read, rest));
+                var call = OfMethods[rest.Count].MakeGenericMethod([read, .. rest.Select(r => r.Type), node.Type]);
+                return Expression.Call(call, [read == value.Type ? value : Expression.Convert(value, read), .. rest, Expression.Constant(part)]);
+            }
         }
 
         /// <summary><paramref name="node"/> as a delegate of the value it reads, as <paramref name="read"/>, and its other arguments.</summary>
@@ -517,6 +579,54 @@ internal static class DatePartInMemory
         System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
+    /// <summary>
+    /// The members a query asks of a bound in SQL, outside its final selector: EF Core makes <c>Where(r => r.X.Hour == 3)</c> of
+    /// <c>Select(r => r.X.Hour).First(h => h == 3)</c>. Computed in memory as well, the selector would return another value than the one found (#1055).
+    /// </summary>
+    private sealed class AskedInSql(LambdaExpression final) : ExpressionVisitor
+    {
+        private readonly List<LambdaExpression> _asked = [];
+
+        private ParameterExpression? _row;
+
+        public static IReadOnlyList<LambdaExpression> In(Expression query, LambdaExpression final)
+        {
+            if (!TimestampAtUtc.Legacy) return [];
+            var search = new AskedInSql(final);
+            search.Visit(query);
+            return search._asked;
+        }
+
+        public static bool Contains(IReadOnlyList<LambdaExpression> asked, Expression member)
+            => asked.Count > 0 && new ParameterSearch().In(member) is [var row] && Expression.Lambda(member, row) is var one && asked.Any(other => ExpressionEqualityComparer.Instance.Equals(one, other));
+
+        protected override Expression VisitLambda<T>(Expression<T> node)
+        {
+            if (ReferenceEquals(node, final)) return node;
+            var row = _row;
+            _row = node.Parameters is [var only] ? only : null;
+            try { return base.VisitLambda(node); }
+            finally { _row = row; }
+        }
+
+        protected override Expression VisitMember(MemberExpression node)
+        {
+            Ask(node, node.Member);
+            return base.VisitMember(node);
+        }
+
+        protected override Expression VisitMethodCall(MethodCallExpression node)
+        {
+            Ask(node, node.Method);
+            return base.VisitMethodCall(node);
+        }
+
+        private void Ask(Expression node, MemberInfo member)
+        {
+            if (_row is not null && IsAsNpgsqlHasIt(member) && new PlaceSearch().Finds(node)) _asked.Add(Expression.Lambda(node, _row));
+        }
+    }
+
     /// <summary>The parameters an expression reads, each once, outside the lambdas it holds.</summary>
     private sealed class ParameterSearch : ExpressionVisitor
     {
@@ -585,28 +695,6 @@ internal static class DatePartInMemory
         }
     }
 
-    /// <summary>Whether an expression reads an object the model stores in a JSON document.</summary>
-    private sealed class DocumentSearch(IModel model) : ExpressionVisitor
-    {
-        private bool _found;
-
-        public bool Finds(Expression expression)
-        {
-            Visit(expression);
-            return _found;
-        }
-
-        public override Expression? Visit(Expression? node)
-        {
-            _found |= node is not null && IsInADocument(node.Type);
-            return _found ? node : base.Visit(node);
-        }
-
-        private bool IsInADocument(Type type)
-            => model.FindEntityTypes(type).Any(entity => entity.IsMappedToJson())
-            || model.GetEntityTypes().Any(entity => entity.GetFlattenedComplexProperties().Any(property => property.ComplexType.ClrType == type && property.ComplexType.IsMappedToJson()));
-    }
-
     /// <summary>Whether an expression reads the clock time of a <see cref="DateTimeOffset"/>, as <c>UtcDateTime</c> does.</summary>
     private sealed class InstantSearch : ExpressionVisitor
     {
@@ -624,6 +712,9 @@ internal static class DatePartInMemory
             return _found ? node : base.Visit(node);
         }
     }
+
+    /// <summary>Whether <paramref name="value"/> reads a bound, <c>Clamp</c> or an element.</summary>
+    internal static bool ReadsAPlace(Expression value) => new PlaceSearch().Finds(value);
 
     /// <summary>Whether an expression reads a bound, <c>Clamp</c> or an element.</summary>
     private sealed class PlaceSearch : ExpressionVisitor

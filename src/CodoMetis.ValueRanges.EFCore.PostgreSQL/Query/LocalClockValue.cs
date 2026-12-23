@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using System.Reflection;
 using CodoMetis.ValueRanges.Core;
+using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Internal;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Query;
@@ -33,7 +34,15 @@ internal static class LocalClockValue
     /// <summary>Stands for <paramref name="value"/> in a query, for <see cref="Translator"/>.</summary>
     public static T Of<T>(T value) => value;
 
+    /// <summary>
+    /// Stands for <paramref name="value"/>, <c>test ? r.CreatedAt : bound</c>, whose member is asked. EF Core asks it of each arm by itself, where
+    /// nothing says that the other is a bound: a column's last value has no year in SQL, and the query failed (#1055).
+    /// </summary>
+    public static T Whole<T>(T value) => value;
+
     private static readonly MethodInfo OfMethod = typeof(LocalClockValue).GetMethod(nameof(Of))!;
+
+    private static readonly MethodInfo WholeMethod = typeof(LocalClockValue).GetMethod(nameof(Whole))!;
 
     /// <summary><paramref name="query"/> with the values those members read marked, where it asks a type of this library something.</summary>
     public static Expression Mark(Expression query)
@@ -53,27 +62,23 @@ internal static class LocalClockValue
     /// <summary>Whether <paramref name="expression"/> is a mark in a query.</summary>
     public static bool IsMarked(Expression expression) => !ReferenceEquals(Unmarked(expression), expression);
 
-    /// <summary>Whether <paramref name="value"/> itself is one of several values, which may be of both kinds: not a conversion of one, or a step.</summary>
-    public static bool IsAChoice(Expression value)
+    /// <summary>Whether <paramref name="value"/> itself is <c>test ? a : b</c>: not a conversion of one, or a step.</summary>
+    public static bool IsACondition(Expression value)
     {
         while (true)
         {
             switch (value)
             {
-                case UnaryExpression { NodeType: ExpressionType.Convert, Operand: var converted }:                             value = converted; break;
-                case MemberExpression { Member.Name: nameof(Nullable<int>.Value), Expression: { } nullable }:                  value = nullable;  break;
-                case BinaryExpression { NodeType: ExpressionType.Coalesce } or ConditionalExpression:                          return true;
-                // new[] { a, b }.Max(), as it is written or as EF Core hands it on.
-                case MethodCallExpression { Method.DeclaringType: var of, Arguments: [var source] } when of == typeof(Queryable) || of == typeof(Enumerable):
-                    return source is NewArrayExpression or InlineQueryRootExpression or MethodCallExpression { Arguments: [NewArrayExpression or InlineQueryRootExpression] };
-                default:                                                                                                       return false;
+                case UnaryExpression { NodeType: ExpressionType.Convert, Operand: var converted }:           value = converted; break;
+                case MemberExpression { Member.Name: nameof(Nullable<int>.Value), Expression: { } nullable }: value = nullable;  break;
+                default:                                                                                      return value is ConditionalExpression;
             }
         }
     }
 
     /// <summary>What <paramref name="expression"/> marks in a query, or itself.</summary>
     public static Expression Unmarked(Expression expression)
-        => expression is MethodCallExpression { Method: { IsGenericMethod: true } method, Arguments: [var value] } && method.GetGenericMethodDefinition() == OfMethod ? value : expression;
+        => expression is MethodCallExpression { Method: { IsGenericMethod: true } method, Arguments: [var value] } && (method.GetGenericMethodDefinition() == OfMethod || method.GetGenericMethodDefinition() == WholeMethod) ? value : expression;
 
     private sealed class Marker : ExpressionVisitor
     {
@@ -92,6 +97,16 @@ internal static class LocalClockValue
                 return visited.Update(visited.Object!, [Marked(value), .. visited.Arguments.Skip(1)]);
 
             return visited;
+        }
+
+        protected override Expression VisitMember(MemberExpression node)
+        {
+            var visited = base.VisitMember(node);
+            // Under the legacy timestamp behaviour a condition is read as 10.8.0 read it.
+            return !TimestampAtUtc.Legacy && visited is MemberExpression { Expression: { } instance } access && StoredInfinity.For(Underlying(instance.Type)) is not null
+                && Nullable.GetUnderlyingType(instance.Type) is null && IsACondition(instance) && DatePartInMemory.ReadsAPlace(instance)
+                       ? access.Update(Expression.Call(WholeMethod.MakeGenericMethod(instance.Type), instance))
+                       : visited;
         }
 
         protected override Expression VisitUnary(UnaryExpression node)
@@ -127,7 +142,9 @@ internal static class LocalClockValue
             return Found ? node : base.Visit(node);
         }
 
-        private static bool IsOfTheLibrary(Type type) => type.GetInterfaces().Any(i => i.Assembly == typeof(IRange<>).Assembly);
+        // A multirange implements none.
+        private static bool IsOfTheLibrary(Type type)
+            => type.IsGenericType && type.GetGenericTypeDefinition() == typeof(RangeSet<,>) || type.GetInterfaces().Any(i => i.Assembly == typeof(IRange<>).Assembly);
     }
 
     /// <summary>Whether an expression picks one of several values, which may be of both kinds: <c>??</c>, <c>?:</c>, an array written out.</summary>
@@ -170,7 +187,9 @@ internal static class LocalClockValue
         /// <inheritdoc />
         public SqlExpression? Translate(SqlExpression? instance, MethodInfo method, IReadOnlyList<SqlExpression> arguments, IDiagnosticsLogger<DbLoggerCategory.Query> logger)
         {
-            if (!method.IsGenericMethod || method.GetGenericMethodDefinition() != OfMethod) return null;
+            if (!method.IsGenericMethod) return null;
+            if (method.GetGenericMethodDefinition() == WholeMethod) return arguments[0];
+            if (method.GetGenericMethodDefinition() != OfMethod) return null;
             var value = sqlExpressionFactory.ApplyDefaultTypeMapping(arguments[0]);
             return new SqlFunctionExpression(Placeholder, [value], nullable: true, argumentsPropagateNullability: [true], value.Type, value.TypeMapping);
         }
