@@ -34,9 +34,13 @@ public sealed class LegacyTimestampParityTests
         ("set Add of UtcDateTime or the bound", r => r.Walls.Add(r.Id < 0 ? r.Later.UtcDateTime : r.Wall.LowerBound()!.Value) == r.Walls),
         // UtcDateTime is a UTC clock time in either mode: the range was asked with the timestamptz it is in SQL (42883).
         ("range Contains the offset of its bound, in UTC", r => r.Id > 0 && !r.Wall.Contains(((DateTimeOffset)r.Wall.LowerBound()!.Value).UtcDateTime.AddDays(1))),
+        // The clock time of a timestamp(3) with time zone is declared as a moment. It was converted in UTC once more (42883).
+        ("range Contains the clock time of the least of a timestamptz(3) and a bound", r => Year.Contains(new[] { r.Later3, r.Span.LowerBound()!.Value }.Min().DateTime)),
         ("offset bound a day on == the instant a day later", r => r.Span.LowerBound()!.Value.AddDays(1) == r.Later),
         ("control: timestamp column", r => r.Walls.Contains(r.Clock) && r.Wall.LowerBound() == r.Clock)
     ];
+
+    private static readonly DateTimeRange Year = DateTimeRange.CreateFinite(new DateTime(2026, 1, 1), new DateTime(2027, 1, 1), true, false);
 
     /// <summary>
     /// What 10.7.0 refuses here too, and how: a <c>tsrange</c> has no operator or constructor for a <c>timestamptz</c>
@@ -243,7 +247,7 @@ public sealed class LegacyTimestampParityTests
         {
             Id = id, Created = DateTime.SpecifyKind(created, DateTimeKind.Local), Moved = DateTime.SpecifyKind(created, DateTimeKind.Local), Clock = bound,
             Wall = DateTimeRange.CreateFinite(bound, bound.AddHours(1), true, false), Walls = DateTimeSet.From([bound, bound.AddMinutes(30)]),
-            Span = DateTimeOffsetRange.CreateFinite(Instant(created), Instant(created).AddHours(1), true, false), Later = Instant(created).AddHours(24),
+            Span = DateTimeOffsetRange.CreateFinite(Instant(created), Instant(created).AddHours(1), true, false), Later = Instant(created).AddHours(24), Later3 = Instant(created).AddHours(24),
             Note = new LegacyNote { At = DateTime.SpecifyKind(created, DateTimeKind.Utc), Span = DateTimeOffsetRange.CreateFinite(Instant(created), Instant(created).AddHours(1), true, false) }
         };
         DateTimeOffset Instant(DateTime clock) => new(DateTime.SpecifyKind(clock, DateTimeKind.Unspecified), TimeSpan.Zero);
@@ -285,6 +289,9 @@ public sealed class LegacyTimestampParityTests
 
         /// <summary>The instant 24 hours after <see cref="Span"/>'s lower bound.</summary>
         public DateTimeOffset Later { get; set; }
+
+        /// <summary><see cref="Later"/> as a <c>timestamp(3) with time zone</c>.</summary>
+        public DateTimeOffset Later3 { get; set; }
     }
 
     public sealed class LegacyNote
@@ -306,6 +313,7 @@ public sealed class LegacyTimestampParityTests
             rows.Property(r => r.Id).ValueGeneratedNever();
             rows.Property(r => r.Created).HasColumnType("timestamp with time zone");
             rows.Property(r => r.Moved).HasColumnType("timestamp with time zone");
+            rows.Property(r => r.Later3).HasColumnType("timestamp(3) with time zone");
             rows.OwnsOne(r => r.Note, note =>
             {
                 note.ToJson();

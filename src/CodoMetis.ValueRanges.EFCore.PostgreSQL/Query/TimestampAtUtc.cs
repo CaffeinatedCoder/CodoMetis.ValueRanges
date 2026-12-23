@@ -54,10 +54,11 @@ internal static class TimestampAtUtc
     /// Whether <paramref name="value"/> is the <c>UtcDateTime</c> of a <see cref="DateTimeOffset"/>, for which Npgsql gives the instant itself. It is a
     /// UTC clock time under the legacy timestamp behaviour too, where a <see cref="DateTime"/> column is the process's, and so is one brought
     /// together with a clock time (#1055). <c>SpecifyKind(x.DateTime, Utc)</c>, whose AT TIME ZONE Npgsql types as a <see cref="DateTimeOffset"/> too, is none.
+    /// Nor is the <c>DateTime</c> of a <c>timestamp(3) with time zone</c>, a clock time declared as a moment.
     /// </summary>
     private static bool IsUtcDateTimeOfAnOffset(SqlExpression value)
         => value is not AtTimeZoneExpression
-        && ((Nullable.GetUnderlyingType(value.Type) ?? value.Type) == typeof(DateTimeOffset) || value.TypeMapping is SessionZoneTimestampMapping)
+        && (value.TypeMapping is SessionZoneTimestampMapping mapping ? !mapping.OfAClockTime : (Nullable.GetUnderlyingType(value.Type) ?? value.Type) == typeof(DateTimeOffset))
         && !ReadsBothKinds(value);
 
     /// <summary>Whether <paramref name="value"/> reads one that brings a <c>timestamp</c> and a <c>timestamptz</c> together.</summary>

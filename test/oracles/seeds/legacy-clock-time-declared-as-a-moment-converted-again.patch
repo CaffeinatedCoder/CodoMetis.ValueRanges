@@ -1,0 +1,18 @@
+Seed: under the legacy timestamp behaviour the DateTime of a timestamp(3) with time zone or a bound, a clock time declared as a moment, is converted in UTC a second time where a range is asked for it
+Oracles: LegacyTimestampParityTests
+Fails: ATimestamptzValue_IsComparedAsPostgreSqlConvertsIt_InTheProcessZone: range Contains the clock time of the least of a timestamptz(3) and a bound: 42883
+History: #1055, found by a sweep against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index 2d6c72f7..b86a3e15 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -58,7 +58,7 @@ internal static class TimestampAtUtc
+     /// </summary>
+     private static bool IsUtcDateTimeOfAnOffset(SqlExpression value)
+         => value is not AtTimeZoneExpression
+-        && (value.TypeMapping is SessionZoneTimestampMapping mapping ? !mapping.OfAClockTime : (Nullable.GetUnderlyingType(value.Type) ?? value.Type) == typeof(DateTimeOffset))
++        && (value.TypeMapping is SessionZoneTimestampMapping mapping ? true : (Nullable.GetUnderlyingType(value.Type) ?? value.Type) == typeof(DateTimeOffset))
+         && !ReadsBothKinds(value);
+ 
+     /// <summary>Whether <paramref name="value"/> reads one that brings a <c>timestamp</c> and a <c>timestamptz</c> together.</summary>

@@ -22,7 +22,7 @@ internal sealed class SessionZoneTimestampMapping : RelationalTypeMapping
     private readonly RelationalTypeMapping _provider;
 
     /// <summary>Whether it types a clock time Npgsql declares as a moment: a value compared with it is sent by its ticks, whatever its kind (#1055).</summary>
-    private readonly bool _ofAClockTime;
+    internal bool OfAClockTime { get; }
 
     public SessionZoneTimestampMapping(RelationalTypeMapping provider, bool ofAClockTime = false)
         : this(new RelationalTypeMappingParameters(new CoreTypeMappingParameters(provider.ClrType), provider.StoreType, StoreTypePostfix.None, provider.DbType), provider, ofAClockTime)
@@ -30,13 +30,13 @@ internal sealed class SessionZoneTimestampMapping : RelationalTypeMapping
     }
 
     private SessionZoneTimestampMapping(RelationalTypeMappingParameters parameters, RelationalTypeMapping provider, bool ofAClockTime) : base(parameters)
-        => (_provider, _ofAClockTime) = (provider, ofAClockTime);
+        => (_provider, OfAClockTime) = (provider, ofAClockTime);
 
     /// <summary>Npgsql's mapping of the type and store type.</summary>
     internal RelationalTypeMapping Provider => _provider;
 
     /// <inheritdoc />
-    protected override RelationalTypeMapping Clone(RelationalTypeMappingParameters parameters) => new SessionZoneTimestampMapping(parameters, _provider, _ofAClockTime);
+    protected override RelationalTypeMapping Clone(RelationalTypeMappingParameters parameters) => new SessionZoneTimestampMapping(parameters, _provider, OfAClockTime);
 
     /// <inheritdoc />
     protected override string GenerateNonNullSqlLiteral(object value) => _provider.GenerateSqlLiteral(OfItsKind(value));
@@ -51,7 +51,7 @@ internal sealed class SessionZoneTimestampMapping : RelationalTypeMapping
         => value is not DateTime time                                                         ? value
          : _provider.StoreType.StartsWith("timestamp without", StringComparison.Ordinal) ? time.Kind == DateTimeKind.Utc ? DateTime.SpecifyKind(time, DateTimeKind.Unspecified) : time
          // Under the legacy timestamp behaviour Npgsql takes any other for local time (#1055).
-         : !_ofAClockTime || time.Kind == DateTimeKind.Utc || TimestampAtUtc.Legacy ? time : DateTime.SpecifyKind(time, DateTimeKind.Utc);
+         : !OfAClockTime || time.Kind == DateTimeKind.Utc || TimestampAtUtc.Legacy ? time : DateTime.SpecifyKind(time, DateTimeKind.Utc);
 
     /// <inheritdoc />
     public override MethodInfo GetDataReaderMethod() => _provider.GetDataReaderMethod();

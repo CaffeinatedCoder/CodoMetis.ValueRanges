@@ -4,7 +4,7 @@ Fails: AMemberThatTakesAClockTimeForLocalTime_GetsTheLastReleasesValue_InEverySe
 History: #1055, found by the generated sweep against 10.8.0
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SessionZoneTimestampMapping.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SessionZoneTimestampMapping.cs
-index 3ffacf03..2f40ae6a 100644
+index 098873f8..4c33114d 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SessionZoneTimestampMapping.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SessionZoneTimestampMapping.cs
 @@ -49,7 +49,7 @@ internal sealed class SessionZoneTimestampMapping : RelationalTypeMapping
@@ -14,5 +14,5 @@ index 3ffacf03..2f40ae6a 100644
 -         : _provider.StoreType.StartsWith("timestamp without", StringComparison.Ordinal) ? time.Kind == DateTimeKind.Utc ? DateTime.SpecifyKind(time, DateTimeKind.Unspecified) : time
 +         : _provider.StoreType.StartsWith("timestamp without", StringComparison.Ordinal) ? time
           // Under the legacy timestamp behaviour Npgsql takes any other for local time (#1055).
-          : !_ofAClockTime || time.Kind == DateTimeKind.Utc || TimestampAtUtc.Legacy ? time : DateTime.SpecifyKind(time, DateTimeKind.Utc);
+          : !OfAClockTime || time.Kind == DateTimeKind.Utc || TimestampAtUtc.Legacy ? time : DateTime.SpecifyKind(time, DateTimeKind.Utc);
  
