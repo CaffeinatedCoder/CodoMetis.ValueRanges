@@ -4,15 +4,15 @@ Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/Ne
 History: #1105, the generated sweep of the review of PR #1092
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index 6d572eae..f3e9d375 100644
+index e8ea1ac1..bfd4639e 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-@@ -442,7 +442,7 @@ internal static class TimestampAtUtc
+@@ -702,7 +702,7 @@ internal static class TimestampAtUtc
          private SqlExpression Array(SqlExpression target, SqlExpression value)
          {
              return value is PgNewArrayExpression array && ElementOf(target.TypeMapping) is { } wanted && Kind(wanted) is { } zone
 -                && (IsOurs(array) || IsOurs(target)) && (Kind(ElementOf(array.TypeMapping)) != zone || array.Expressions.Any(element => kinds.Of(element) is { } held && held != zone))
 +                && (IsOurs(array) || IsOurs(target)) && Kind(ElementOf(array.TypeMapping)) != zone
-                        ? new PgNewArrayExpression([.. array.Expressions.Select(element => Converted(wanted, element))], array.Type, target.TypeMapping)
+                        ? new PgNewArrayExpression([.. array.Expressions.Select(element => InAnArray(wanted, element))], array.Type, target.TypeMapping)
                         : value;
          }

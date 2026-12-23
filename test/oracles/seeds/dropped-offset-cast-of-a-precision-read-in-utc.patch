@@ -4,14 +4,14 @@ Fails: AMemberThatTakesAClockTimeForLocalTime_GetsTheLastReleasesValue_InEverySe
 History: #1139, found by the generated sweep against 11.0.0
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index 448f4184..8ef0c6eb 100644
+index e8ea1ac1..17d88301 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-@@ -417,7 +417,6 @@ internal static class TimestampAtUtc
+@@ -479,7 +479,6 @@ internal static class TimestampAtUtc
              {
                  // A plain column's clock time read as local time whose conversion Npgsql dropped, as of (DateTimeOffset)x.At3.DateTime: PostgreSQL
                  // makes it here, as in 11.0.0 (#1139).
--                _ when IsPlainLocalClock(left) || IsPlainLocalClock(right) => (left, right),
+-                _ when IsReadAsLocalTime(left, right) || IsReadAsLocalTime(right, left) => (left, right),
                  (false, true) => ReadsAColumn(right) ? (As(left, right), right) : (left, As(right, left)),
                  (true, false) => ReadsAColumn(left) ? (left, As(right, left)) : (As(left, right), right),
                  _             => (left, right)

@@ -1,0 +1,17 @@
+Seed: DateOnly.FromDateTime(x.ToLocalTime()) of bound ?? column is the UTC day
+Oracles: BothKindsReleaseParityTests
+Fails: WhatTheLastReleaseAnsweredAsMemory_IsStillAnsweredSo: day of the local time of bound ?? value
+History: #1139, found by the review of its sweep against 11.0.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index 684e0a51..38296336 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -389,7 +389,6 @@ internal static class TimestampAtUtc
+             }
+ 
+             // A date or a time of day of it, DateOnly.FromDateTime(x.ToLocalTime()), is read of the value as it was given.
+-            if (node is SqlUnaryExpression { OperatorType: ExpressionType.Convert, Operand: var cast } && LocalClockValue.In(cast) is not null) return base.VisitExtension(node);
+ 
+             if (texts && !_besideText && node is SqlBinaryExpression { OperatorType: ExpressionType.Equal or ExpressionType.NotEqual } && Reads(node, kinds.IsTextOfBoth))
+             {

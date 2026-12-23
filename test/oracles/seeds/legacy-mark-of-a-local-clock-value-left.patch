@@ -1,0 +1,18 @@
+Seed: under the legacy timestamp behaviour the mark of a value that is read as local time reaches the server
+Oracles: LegacyBothKindsReleaseParityTests
+Fails: WhatTheLastReleaseAnsweredAsMemory_IsStillAnsweredSo: time of day of value or bound in universal time: 42883
+History: #1139, found by the review of its sweep against 11.0.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index 684e0a51..fef22caa 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -68,7 +68,7 @@ internal static class TimestampAtUtc
+         // as the process's clock, so only a DateTimeOffset's step is (#1092).
+         var bound   = !Legacy && Reads(statement, IsOwn);
+         var stepped = StepInUtc.Rewrite(statement, sql, typeMappingSource, dateTimes: !Legacy, bound);
+-        if (Legacy) return LocalClockValue.Remove(stepped);
++        if (Legacy) return stepped;
+         // One clock for the whole statement where it reads a bound or its steps are in UTC. Any other statement keeps its own SQL
+         // but for the operands of a range or a set, which has one kind of timestamp (#1139).
+         var kinds = Kinds.In(stepped);

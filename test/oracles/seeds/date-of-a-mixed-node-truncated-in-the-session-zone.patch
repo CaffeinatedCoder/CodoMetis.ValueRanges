@@ -3,10 +3,10 @@ Oracles: TimestamptzOperandParityTests
 Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/New_York] date of bound ?? value == date of value: memory [1,2,3,4,5,6], the query [...]
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index e3c8c63c..3e7d8b5d 100644
+index e8ea1ac1..03e51261 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-@@ -440,7 +440,7 @@ internal static class TimestampAtUtc
+@@ -500,7 +500,7 @@ internal static class TimestampAtUtc
                  ("COALESCE" or "GREATEST" or "LEAST", _) when kinds.Mixes(function)
                                                                          => Brought(((SqlFunctionExpression)function.Update(function.Instance, [.. arguments.Select(Zoned)])).ApplyTypeMapping(KindMapping(true))),
                  // Npgsql truncates a timestamptz in UTC, with a third argument; a value of both kinds was declared as its first arm (#1092).
@@ -14,4 +14,4 @@ index e3c8c63c..3e7d8b5d 100644
 +                ("date_trunc", [var unit, var truncated]) when false
                                                                          => (SqlFunctionExpression)sql.Function("date_trunc", [unit, truncated, sql.Constant("UTC", typeMappingSource.FindMapping(typeof(string))!)],
                                                                                 nullable: true, argumentsPropagateNullability: [false, true, false], function.Type, KindMapping(true)),
-                 ("date_trunc", [var unit, var truncated, var zone]) when kinds.Of(truncated) == false
+                 // The date of x.ToUniversalTime() is read of the value as it was given, which PostgreSQL converts in the session's time zone.

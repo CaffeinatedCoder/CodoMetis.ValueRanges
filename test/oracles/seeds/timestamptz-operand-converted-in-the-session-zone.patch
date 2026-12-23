@@ -3,7 +3,7 @@ Oracles: TimestamptzOperandParityTests
 Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/New_York] set Contains: memory [1,2,3], the query [4]
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index e3c8c63c..43366c81 100644
+index e8ea1ac1..e001f31f 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 @@ -47,7 +47,7 @@ internal static class TimestampAtUtc
@@ -14,4 +14,4 @@ index e3c8c63c..43366c81 100644
 +               ? value
                 : value;
  
-     /// <summary><paramref name="statement"/> with every mixed pair EF Core built over a bound or an element converted in UTC.</summary>
+     /// <summary>

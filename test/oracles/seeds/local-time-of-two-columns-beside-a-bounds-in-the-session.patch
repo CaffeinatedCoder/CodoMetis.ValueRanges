@@ -1,0 +1,18 @@
+Seed: the local time of the greatest of two columns is compared with a bound's in the session's time zone, the bound's as it stands
+Oracles: BothKindsReleaseParityTests
+Fails: WhatTheLastReleaseAnsweredAsMemory_IsStillAnsweredSo: the local time of the greatest of two columns == the bound's
+History: #1139, found by the review of its sweep against 11.0.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index 684e0a51..bcc01ff1 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -490,7 +490,7 @@ internal static class TimestampAtUtc
+         /// Whether PostgreSQL brings <paramref name="value"/>, read as local time, and <paramref name="other"/> together in the session's time zone. Not one
+         /// of both kinds beside a bound: <c>ToLocalTime()</c> of the bound is its clock time as it is, and so is the value's in UTC.
+         /// </summary>
+-        private bool IsReadAsLocalTime(SqlExpression value, SqlExpression other) => IsPlainLocalClock(value) && !(HoldsBoth(value) && Reads(other, IsOwn));
++        private bool IsReadAsLocalTime(SqlExpression value, SqlExpression other) => IsPlainLocalClock(value) && other is not null;
+ 
+         /// <summary>Whether <paramref name="value"/> is read as local time (<see cref="LocalClockValue"/>) and reads no value of this library.</summary>
+         private static bool IsPlainLocalClock(SqlExpression value) => Reads(value, part => LocalClockValue.In(part) is not null) && !Reads(value, IsOwn);

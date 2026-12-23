@@ -1,0 +1,18 @@
+Seed: under the legacy timestamp behaviour ToUniversalTime() of a step of the greatest of UtcDateTime and a bound is asked in SQL, whose value EF Core cannot read
+Oracles: LegacyBothKindsReleaseParityTests
+Fails: WhatTheLastReleaseAnsweredAsMemory_IsStillAnsweredSo: a day after the greatest of UtcDateTime and bound, in universal time: InvalidOperationException
+History: #1139, found by the review of its sweep against 11.0.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+index 8bbb5ad5..d38c495e 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+@@ -322,7 +322,7 @@ internal static class DatePartInMemory
+ 
+             // The greatest of an array, or a step of it, is typed by its first value: where that is one of them, EF Core cannot read it as a DateTime either (#1139).
+             // Under the legacy timestamp behaviour it reads a step.
+-            if ((!TimestampAtUtc.Legacy || !IsStep(value)) && Listed(value) is [var first, ..] && IsOfAnInstant(first)) return null;
++            if (Listed(value) is [var first, ..] && IsOfAnInstant(first)) return null;
+ 
+             // The value is read in SQL as a nullable, so a row whose bound is NULL reads (a conditional around the part skips the call).
+             var read = value.Type.IsValueType && Nullable.GetUnderlyingType(value.Type) is null ? typeof(Nullable<>).MakeGenericType(value.Type) : value.Type;

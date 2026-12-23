@@ -1,0 +1,18 @@
+Seed: beside the text of a bound or a timestamptz column, a plain column is written with its offset, so two equal values have different texts
+Oracles: BothKindsReleaseParityTests
+Fails: WhatTheLastReleaseAnsweredAsMemory_IsStillAnsweredSo: text of bound ?? value == text of the value
+History: #1139, found by the review of its sweep against 11.0.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index 684e0a51..431d7e5f 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -417,7 +417,7 @@ internal static class TimestampAtUtc
+                 SqlUnaryExpression unary when !_local && Kinds.IsUtcDateTime(unary) => InUtc(unary),
+                 // A date and a time of day are the clock time's: a timestamptz would give the session's. So is a text, of every
+                 // DateTime of a statement that asks one of a value of both kinds, or two texts of one value would differ (#1139).
+-                SqlUnaryExpression { OperatorType: ExpressionType.Convert } unary when kinds.Of(unary.Operand) == true && (TakesAClock(unary.TypeMapping) || texts && Kinds.IsText(unary) && IsClockText(unary.Operand))
++                SqlUnaryExpression { OperatorType: ExpressionType.Convert } unary when kinds.Of(unary.Operand) == true && (TakesAClock(unary.TypeMapping) || Kinds.IsText(unary) && HoldsBoth(unary.Operand))
+                     => unary.Update(As(unary.Operand, KindMapping(false))),
+                 SqlBinaryExpression { OperatorType: ExpressionType.Equal or ExpressionType.NotEqual or ExpressionType.LessThan or ExpressionType.LessThanOrEqual
+                                                  or ExpressionType.GreaterThan or ExpressionType.GreaterThanOrEqual or ExpressionType.Subtract } pair => Pair(pair),

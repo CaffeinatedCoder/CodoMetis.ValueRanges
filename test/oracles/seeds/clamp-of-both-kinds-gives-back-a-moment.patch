@@ -1,0 +1,18 @@
+Seed: Clamp gives back a bound as a moment, which ToUniversalTime() no longer converts
+Oracles: BothKindsReleaseParityTests
+Fails: WhatTheLastReleaseAnsweredAsMemory_IsStillAnsweredSo: universal time of a clamped bound
+History: #1139, found by the review of its sweep against 11.0.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs
+index 6742d37f..e9fc598c 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs
+@@ -353,7 +353,7 @@ internal sealed class ValueRangesMethodCallTranslator(
+             // It gives back an element of the range, a clock time for a DateTimeRange, whichever kind of timestamp it was given (#1139).
+             return MixesTimeZones(Unwrap(arguments[1]), definition)
+                        ? null
+-                       : ClampFunction(Range(0), ApplyElementMapping(TimestampAtUtc.AsElement(Unwrap(arguments[1]), ElementMapping(definition), sqlExpressionFactory), definition), definition);
++                       : ClampFunction(Range(0), ApplyElementMapping(Unwrap(arguments[1]), definition), definition);
+         }
+ 
+         return null;

@@ -3,13 +3,13 @@ Oracles: TimestamptzOperandParityTests
 Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/New_York] bound ?? value, a day on == value a day on: memory [1,2,3,4,5], the query [...]
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index e3c8c63c..5799f031 100644
+index e8ea1ac1..fc98f044 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-@@ -200,7 +200,7 @@ internal static class TimestampAtUtc
+@@ -245,7 +245,7 @@ internal static class TimestampAtUtc
                  // The other kind than its operand's. Npgsql finds the mapping of the node by the operand's store type and knows
                  // none with a precision, so AT TIME ZONE over a timestamp(3) with time zone is declared as one with a zone (#1139).
-                 AtTimeZoneExpression zone                                                        => Made.TryGetValue(zone, out _) ? declared : !Handed(zone.Operand) ?? declared,
+                 AtTimeZoneExpression zone                                                        => IsMade(zone) ? declared : !Handed(zone.Operand) ?? declared,
 -                _ when Arms(value) is { } arms                                                   => arms.Select(Of).ToList() is var held && held.Contains(true) || !held.Contains(false) && declared,
 +                _ when Arms(value) is { } arms                                                   => declared,
                  SqlFunctionExpression { Name: "max" or "min", Arguments: [var argument] }        => Of(argument) ?? declared,

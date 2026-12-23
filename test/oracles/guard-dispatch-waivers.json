@@ -668,14 +668,14 @@
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs",
     "member": "TimestampAtUtc.AsHeld",
-    "arm": "value is AtTimeZoneExpression zone && Kinds.None.Of(zone) is { } held && Kind(zone.TypeMapping) != held && typeMappingSource.FindMapping(held ? \"timestamp with time zone\" : \"timestamp without time zone\") is { } mapping ? … : value",
+    "arm": "!Legacy && value is AtTimeZoneExpression zone && Kinds.None.Of(zone) is { } held && Kind(zone.TypeMapping) != held && typeMappingSource.FindMapping(held ? \"timestamp with time zone\" : \"timestamp without time zone\") is { } mapping ? … : value",
     "verdict": "complete",
-    "reason": "Corrects the mapping of an AT TIME ZONE that names the wrong kind. Every other node is typed by Npgsql as what it holds, and Kinds.Of reads the kind again in the finished statement."
+    "reason": "Corrects the mapping of an AT TIME ZONE that names the wrong kind. Every other node is typed by Npgsql as what it holds, one under the legacy timestamp behaviour is read as Npgsql types it, and Kinds.Of reads the kind again in the finished statement."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs",
     "member": "LocalClockValue.Unmarked",
-    "arm": "expression is MethodCallExpression { Method: { IsGenericMethod: true } method, Arguments: [var value] } && method.GetGenericMethodDefinition() == OfMethod ? … : expression",
+    "arm": "expression is MethodCallExpression { Method: { IsGenericMethod: true } method, Arguments: [var value] } && (method.GetGenericMethodDefinition() == OfMethod || method.GetGenericMethodDefinition() == ForLocalTimeMethod) ? … : expression",
     "verdict": "complete",
     "reason": "Only this package's own mark is taken off; any other expression is read as it is written (#1139)."
   }

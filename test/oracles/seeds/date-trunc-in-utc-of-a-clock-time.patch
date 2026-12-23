@@ -4,13 +4,13 @@ Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/Ne
 History: #1139, found by the review of PR #1138, which has the same code
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index 0995dc14..2ef7bfd9 100644
+index e8ea1ac1..c326eb37 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-@@ -438,7 +438,7 @@ internal static class TimestampAtUtc
-                 ("date_trunc", [var unit, var truncated]) when kinds.Of(truncated) == true && Kind(function.TypeMapping) == false
-                                                                         => (SqlFunctionExpression)sql.Function("date_trunc", [unit, truncated, sql.Constant("UTC", typeMappingSource.FindMapping(typeof(string))!)],
+@@ -505,7 +505,7 @@ internal static class TimestampAtUtc
                                                                                 nullable: true, argumentsPropagateNullability: [false, true, false], function.Type, KindMapping(true)),
+                 // The date of x.ToUniversalTime() is read of the value as it was given, which PostgreSQL converts in the session's time zone.
+                 ("date_trunc", [_, _, _]) when Reads(before[1], part => LocalClockValue.In(part) is not null) => function,
 -                ("date_trunc", [var unit, var truncated, var zone]) when kinds.Of(truncated) == false
 +                ("date_trunc", [var unit, var truncated, var zone]) when false && kinds.Of(truncated) == false
                                                                          => function.Update(function.Instance, [unit, As(truncated, KindMapping(true)), zone]),

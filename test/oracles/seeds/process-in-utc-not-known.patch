@@ -1,0 +1,18 @@
+Seed: local time is the session's in a process that runs in UTC
+Oracles: BothKindsReleaseParityTests
+Fails: WhatTheLastReleaseAnsweredAsMemory_IsStillAnsweredSo: set Contains the local time of the value, in a process in UTC beside a Berlin session
+History: #1139, found by the review of its sweep against 11.0.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index 684e0a51..35fb09ec 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -125,7 +125,7 @@ internal static class TimestampAtUtc
+         /// Whether the process's time zone is UTC. Local time is UTC then, whatever the session's time zone, so <c>ToLocalTime()</c> and
+         /// <c>ToUniversalTime()</c> change no clock time (#1139).
+         /// </summary>
+-        public static bool ProcessIsInUtc => TimeZoneInfo.Local is { SupportsDaylightSavingTime: false } local && local.BaseUtcOffset == TimeSpan.Zero;
++        public static bool ProcessIsInUtc => false;
+ 
+         /// <summary>Whether <paramref name="cast"/> is <c>x.ToLocalTime()</c> or <c>x.LocalDateTime</c>, a clock time an operand of a range or a set keeps the cast of (#1139).</summary>
+         public static bool IsLocalTime(SqlExpression cast) => Is(cast.TypeMapping) && Kind(cast.TypeMapping) == false && !ProcessIsInUtc;

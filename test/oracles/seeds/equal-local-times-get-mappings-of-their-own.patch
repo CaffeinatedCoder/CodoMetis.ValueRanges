@@ -1,0 +1,18 @@
+Seed: every ToLocalTime() of a query gets a mapping of its own, so EF Core compares a value with itself in SQL
+Oracles: BothKindsReleaseParityTests
+Fails: TwoEqualLocalTimes_AreOneValue: the query asks for the local times
+History: #1139, found by the review of its sweep against 11.0.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index 684e0a51..dd3f4243 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -143,7 +143,7 @@ internal static class TimestampAtUtc
+                 _                                                                => value
+             };
+ 
+-            RelationalTypeMapping Marked() => Marks.GetValue(mapping, own => (RelationalTypeMapping)own.WithComposedConverter(null, Mark));
++            RelationalTypeMapping Marked() => (RelationalTypeMapping)mapping.WithComposedConverter(null, Mark);
+         }
+     }
+ 

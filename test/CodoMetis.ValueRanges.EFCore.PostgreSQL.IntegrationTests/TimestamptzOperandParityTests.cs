@@ -350,7 +350,6 @@ public sealed class TimestamptzOperandParityTests
         ("greatest of value and bound", q => q.OrderBy(r => r.Id).Select(r => new[] { r.Wall.LowerBound()!.Value, r.Utc }.Max())),
         ("SpecifyKind of the least of two plain columns, beside a bound", q => q.Where(r => r.Id != 6 && r.Wall.LowerBound() != null).OrderBy(r => r.Id).Select(r => DateTime.SpecifyKind(new[] { r.Ts, r.Utc }.Min(), DateTimeKind.Utc))),
         ("SpecifyKind of bound ?? value", q => q.OrderBy(r => r.Id).Select(r => DateTime.SpecifyKind(r.Open.LowerBound() ?? r.Utc, DateTimeKind.Utc))),
-        ("Clamp of bound ?? value", q => q.OrderBy(r => r.Id).Select(r => r.Wall.Clamp(r.Open.LowerBound() ?? r.Utc)!.Value)),
         ("Concat, bound first", q => q.Select(r => r.Wall.LowerBound()!.Value).Concat(q.Select(r => r.Utc)).OrderBy(v => v)),
         ("Union, bound first", q => q.Select(r => r.Wall.LowerBound()!.Value).Union(q.Select(r => r.Utc)).OrderBy(v => v)),
         ("Except, bound first", q => q.Select(r => r.Wall.LowerBound()!.Value).Except(q.Where(r => r.Id < 3).Select(r => r.Utc)).OrderBy(v => v)),

@@ -4,15 +4,15 @@ Fails: AMemberThatTakesAClockTimeForLocalTime_GetsTheLastReleasesValue_InEverySe
 History: #1139, found by the generated sweep against 11.0.0
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index 87178343..4e930bbc 100644
+index 684e0a51..f01375da 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-@@ -363,7 +363,7 @@ internal static class TimestampAtUtc
-                 AtTimeZoneExpression converted when SessionClock.Is(converted.TypeMapping) => visited,
+@@ -414,7 +414,7 @@ internal static class TimestampAtUtc
+                     => zone.Update(SessionClock.ProcessIsInUtc ? As(zone.Operand, KindMapping(true)) : SessionClock.Cast(zone.Operand, KindMapping(true)), zone.TimeZone),
                  AtTimeZoneExpression zone when node is AtTimeZoneExpression { Operand: not AtTimeZoneExpression and var given }
                      => zone.Update(Given(given, zone.Operand), zone.TimeZone),
 -                SqlUnaryExpression unary when !_local && Kinds.IsUtcDateTime(unary) => InUtc(unary),
 +                SqlUnaryExpression unary when Kinds.IsUtcDateTime(unary) => InUtc(unary),
-                 // A date, a time of day and a text are the clock time's: a timestamptz would give the session's. The text of a
-                 // moment alone, a column or a bound of a range of them, is Npgsql's own.
-                 SqlUnaryExpression { OperatorType: ExpressionType.Convert } unary when kinds.Of(unary.Operand) == true && (TakesAClock(unary.TypeMapping) || Kind(unary.TypeMapping) is null && HoldsBoth(unary.Operand))
+                 // A date and a time of day are the clock time's: a timestamptz would give the session's. So is a text, of every
+                 // DateTime of a statement that asks one of a value of both kinds, or two texts of one value would differ (#1139).
+                 SqlUnaryExpression { OperatorType: ExpressionType.Convert } unary when kinds.Of(unary.Operand) == true && (TakesAClock(unary.TypeMapping) || texts && Kinds.IsText(unary) && IsClockText(unary.Operand))

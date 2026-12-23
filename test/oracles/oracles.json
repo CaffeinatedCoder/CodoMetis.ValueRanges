@@ -1002,6 +1002,33 @@
     ]
   },
   {
+    "class": "BothKindsReleaseParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTests",
+    "kind": "differential",
+    "against": "memory over the loaded rows, for what 11.0.0 answered so (#1139): values of a DateTimeRange bound or a timestamptz column, their texts, steps, parts, local and universal times, in filters, selections, set operations and ExecuteUpdate, with the process and the session in one time zone, in two, and with the process in UTC beside a Berlin session",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
+    "class": "LegacyBothKindsReleaseParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.LegacyTimestamp.IntegrationTests",
+    "kind": "differential",
+    "against": "memory over the loaded rows, for what 11.0.0 answered so with Npgsql.EnableLegacyTimestampBehavior set (#1139): parts and steps of values of a bound or a timestamptz column, with Distinct, an ordering and a predicate on top, with the process and the session in Europe/Berlin, in UTC, and the process in UTC beside a Berlin session",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
+    "class": "BothKindsExtremeParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "memory over the loaded rows (#1139): members of a condition of a timestamptz column and a DateTimeRange bound, and clock times taken for UTC in a JSON document, at the first and last DateTime, in UTC, Europe/Berlin and America/New_York sessions",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
     "class": "LegacyTimestampParityTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.LegacyTimestamp.IntegrationTests",
     "kind": "differential",
