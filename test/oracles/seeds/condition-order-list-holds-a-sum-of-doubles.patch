@@ -4,7 +4,7 @@ Fails: EveryEntry_NeverRaises_AtTheExtremes, AFormThatCanRaise_KeepsPostgreSqlsC
 History: never shipped; the fourth review of PR #1145 found it as a mutant no test caught
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
-index 5f696e07..c992b396 100644
+index 0abe5946..bc5f7088 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
 @@ -402,7 +402,7 @@ internal static class Harmless

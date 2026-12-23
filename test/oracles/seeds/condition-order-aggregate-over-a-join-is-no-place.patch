@@ -4,7 +4,7 @@ Fails: AStatementThatCanRaise_KeepsItsSqlByteForByte_AndAnyOtherIsConverted (cou
 History: never shipped (#1074)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
-index 5f696e07..24b71a45 100644
+index 0abe5946..4da2d937 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
 @@ -83,7 +83,7 @@ internal static class ConditionOrder

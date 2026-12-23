@@ -406,7 +406,8 @@ internal static class Harmless
         ["abs"] = StoreKind.Numeric | StoreKind.Double | StoreKind.Real, ["sign"] = StoreKind.Numeric | StoreKind.Double | StoreKind.Real,
         ["round"] = StoreKind.Numeric | StoreKind.Double | StoreKind.Real, ["trunc"] = StoreKind.Numeric | StoreKind.Double | StoreKind.Real,
         ["floor"] = StoreKind.Numeric | StoreKind.Double | StoreKind.Real, ["ceiling"] = StoreKind.Numeric | StoreKind.Double | StoreKind.Real,
-        ["atan"] = StoreKind.Double | StoreKind.Real, ["atan2"] = StoreKind.Double | StoreKind.Real,
+        // The conversion casts a float's result back to real, which has no room for the atan2 of the least and the greatest one.
+        ["atan"] = StoreKind.Double | StoreKind.Real, ["atan2"] = StoreKind.Double,
         ["scale"] = StoreKind.Numeric, ["trim_scale"] = StoreKind.Numeric,
         ["lower"] = StoreKind.Range | StoreKind.Multirange | StoreKind.Text, ["upper"] = StoreKind.Range | StoreKind.Multirange | StoreKind.Text,
         ["isempty"] = StoreKind.Range | StoreKind.Multirange,

@@ -4,7 +4,7 @@ Fails: AFormThatCanRaise_KeepsPostgreSqlsCast_AndItsHarmlessSiblingDoesNot (a pa
 History: never shipped; the fourth review of PR #1145 found it as a mutant no test caught
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
-index 5f696e07..0e00bdd0 100644
+index 0abe5946..f3c44b70 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
 @@ -180,7 +180,7 @@ internal static class ConditionOrder

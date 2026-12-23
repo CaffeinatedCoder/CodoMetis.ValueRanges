@@ -71,6 +71,7 @@ public static class ConditionOrderCases
         ("a decimal by a constant", false, o => o.A / 3m > 1m), ("a decimal by a parameter", true, o => o.A / o.B > 1m), ("rounded to two digits", false, o => Math.Round(o.A, 2) > 1m && Math.Floor(o.A) + Math.Ceiling(o.A) + Math.Truncate(o.A) > 1m), ("rounded to a column's digits", true, o => Math.Round(o.A, o.At) > 1m),
         ("a question of a range", false, o => o.Prices.Overlaps(o.Prices) && !o.Prices.IsEmpty()), ("bounds of decimals", false, o => o.Prices.LowerBound() < o.Prices.UpperBound()), ("the upper bound of integers", true, o => o.Whole.UpperBound() > 1), ("the lower bound of integers", false, o => o.Whole.LowerBound() > 1),
         ("a set's count", false, o => o.Set.Count > 1), ("a range set's count", true, o => o.Several.Count > 1), ("a question of a set", false, o => o.Set.Contains(o.A) && o.Several.Contains(3)),
+        ("an arc tangent of two floats", true, o => (decimal)MathF.Atan2(o.Small, o.Small) > 0m), ("an arc tangent of a float", false, o => (decimal)MathF.Atan(o.Small) > 0m), ("an arc tangent of two doubles", false, o => (decimal)Math.Atan2(o.Small, 2.0) > 0m),
         ("a constant start", false, o => o.Text.StartsWith("50%")), ("a constant end", false, o => o.Text.EndsWith("a\\")), ("a constant part", false, o => o.Text.Contains("a_b")), ("a column's start", true, o => o.Text.StartsWith(o.Pattern))
     ];
 

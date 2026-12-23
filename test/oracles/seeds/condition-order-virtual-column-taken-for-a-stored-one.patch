@@ -4,7 +4,7 @@ Fails: AQueryNobodyHasRead_AndAVirtualColumn_KeepPostgreSqlsCast (VirtualColumn,
 History: never shipped (#1074)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
-index 5f696e07..fddc3511 100644
+index 0abe5946..191c7580 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
 @@ -178,7 +178,7 @@ internal static class ConditionOrder

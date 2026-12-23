@@ -4,7 +4,7 @@ Fails: AComputationInAnUnknownType_KeepsPostgreSqlsCast
 History: never shipped; the first form of the rule (#1074)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
-index 5f696e07..e034d233 100644
+index 0abe5946..6ebff914 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
 @@ -210,10 +210,10 @@ internal static class ConditionOrder

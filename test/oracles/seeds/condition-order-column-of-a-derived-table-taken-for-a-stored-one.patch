@@ -4,7 +4,7 @@ Fails: ACastComparedInDoublePrecision_KeepsPostgreSqlsCast (a column of a derive
 History: never shipped; the first form of the rule, found by HarmlessListTests (#1074)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
-index 5f696e07..b5775a33 100644
+index 0abe5946..895fd894 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
 @@ -279,7 +279,7 @@ internal static class ConditionOrder
