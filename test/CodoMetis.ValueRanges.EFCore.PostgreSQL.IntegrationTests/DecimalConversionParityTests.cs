@@ -100,8 +100,16 @@ public sealed class DecimalConversionParityTests
         ("Round of a cast", r => Math.Round((decimal)r.Single)), ("Round of a cast, one digit", r => Math.Round((decimal)r.Double, 1)), ("Floor of a cast", r => Math.Floor((decimal)r.Double)), ("(int) of a cast", r => (int)(decimal)r.Single), ("Convert.ToInt32 of a cast", r => Convert.ToInt32((decimal)r.Single)),
         ("Document.Amount", r => r.Document.Amount), ("(decimal)Document.Double", r => (decimal)r.Document.Double), ("(decimal)Values[0]", r => (decimal)r.Values[0]),
         ("(decimal)Kept", r => (decimal)r.Kept), ("(decimal)KeptSingle", r => (decimal)r.KeptSingle), ("(decimal)(double)Amount", r => (decimal)(double)r.Amount),
-        ("a Length", r => DecimalRange.CreateFinite((decimal)r.Double, (decimal)r.Double + 1.1m, true, true).Length!.Value), ("a bound", r => DecimalRange.CreateFinite((decimal)r.Double, 1_000_000_000m, true, true).LowerBound()!.Value * 1.1m)
+        ("a Length", r => DecimalRange.CreateFinite((decimal)r.Double, (decimal)r.Double + 1.1m, true, true).Length!.Value), ("a bound", r => DecimalRange.CreateFinite((decimal)r.Double, 1_000_000_000m, true, true).LowerBound()!.Value * 1.1m),
+        ("(decimal)(Nullable ?? Single) as a library builds it", Unconverted())
     ];
+
+    /// <summary>The C# compiler converts <c>Single</c> to <c>double</c> here. <c>Expression.Coalesce</c> does not ask for it, and EF Core then calls the whole a <c>float</c>.</summary>
+    private static Expression<Func<Row, decimal>> Unconverted()
+    {
+        var row = Expression.Parameter(typeof(Row), "r");
+        return Expression.Lambda<Func<Row, decimal>>(Expression.Convert(Expression.Coalesce(Expression.Property(row, nameof(Row.Nullable)), Expression.Property(row, nameof(Row.Single))), typeof(decimal)), row);
+    }
 
     /// <summary>
     /// Those that can raise themselves, so a filter that asks about one keeps PostgreSQL's cast (<c>ConditionOrder</c>): computed in

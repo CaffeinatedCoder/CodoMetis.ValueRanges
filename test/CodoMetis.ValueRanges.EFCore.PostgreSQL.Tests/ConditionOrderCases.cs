@@ -67,8 +67,21 @@ public static class ConditionOrderCases
         ("a question of a range", false, o => o.Prices.Overlaps(o.Prices) && !o.Prices.IsEmpty()), ("bounds of decimals", false, o => o.Prices.LowerBound() < o.Prices.UpperBound()), ("the upper bound of integers", true, o => o.Whole.UpperBound() > 1), ("the lower bound of integers", false, o => o.Whole.LowerBound() > 1),
         ("a set's count", false, o => o.Set.Count > 1), ("a range set's count", true, o => o.Several.Count > 1), ("a question of a set", false, o => o.Set.Contains(o.A) && o.Several.Contains(3)),
         ("an arc tangent of two floats", true, o => (decimal)MathF.Atan2(o.Small, o.Small) > 0m), ("an arc tangent of a float", false, o => (decimal)MathF.Atan(o.Small) > 0m), ("an arc tangent of two doubles", false, o => (decimal)Math.Atan2(o.Small, 2.0) > 0m),
-        ("a constant start", false, o => o.Text.StartsWith("50%")), ("a constant end", false, o => o.Text.EndsWith("a\\")), ("a constant part", false, o => o.Text.Contains("a_b")), ("a column's start", true, o => o.Text.StartsWith(o.Pattern))
+        ("a constant start", false, o => o.Text.StartsWith("50%")), ("a constant end", false, o => o.Text.EndsWith("a\\")), ("a constant part", false, o => o.Text.Contains("a_b")), ("a column's start", true, o => o.Text.StartsWith(o.Pattern)),
+        ("a real picked beside a long, and a product", true, Unconverted())
     ];
+
+    /// <summary>
+    /// <c>Math.Abs(o.Maybe ?? (long)o.Id) &lt; o.Vast * o.Vast</c> as a library builds it. The C# compiler converts the <c>long</c> to
+    /// <c>decimal</c>, and without that EF Core calls what is picked a <c>long</c>, though PostgreSQL picks it in <c>real</c>.
+    /// </summary>
+    private static Expression<Func<Odd, bool>> Unconverted()
+    {
+        var odd    = Expression.Parameter(typeof(Odd), "o");
+        var vast   = Expression.Property(odd, nameof(ConditionOrderCases.Odd.Vast));
+        var picked = Expression.Coalesce(Expression.Property(odd, nameof(ConditionOrderCases.Odd.Maybe)), Expression.Convert(Expression.Property(odd, nameof(ConditionOrderCases.Odd.Id)), typeof(long)));
+        return Expression.Lambda<Func<Odd, bool>>(Expression.LessThan(Expression.Call(typeof(Math), nameof(Math.Abs), null, picked), Expression.Multiply(vast, vast)), odd);
+    }
 
     public delegate IQueryable<int> Asked(IQueryable<Item> items, IQueryable<Part> parts, One guard, One second, One both);
 
@@ -218,6 +231,9 @@ public static class ConditionOrderCases
         /// <summary>Kept as <c>real</c>.</summary>
         public decimal Lesser { get; set; }
 
+        /// <summary>Kept as <c>real</c>.</summary>
+        public decimal? Maybe { get; set; }
+
         public decimal Vast { get; set; }
 
         public string Text { get; set; } = "5";
@@ -287,6 +303,7 @@ public static class ConditionOrderCases
             {
                 odd.Property(o => o.Id).ValueGeneratedNever();
                 odd.Property(o => o.Lesser).HasConversion<float>();
+                odd.Property(o => o.Maybe).HasConversion<float?>();
                 odd.OwnsOne(o => o.Doc, doc =>
                 {
                     doc.ToJson();
@@ -303,7 +320,7 @@ public static class ConditionOrderCases
             var bad = id % 3 == 0;
             yield return new Odd
             {
-                Id = id, Small = bad ? 500.5f : 2.5f, A = 2.5m, B = 3m, At = bad ? -1 : 1, Many = bad ? System.Numerics.BigInteger.Pow(10, 100_000) : 5, Lesser = 2.5m, Vast = bad ? 1e25m : 2m, Pattern = bad ? "5\\" : "5%", Patterns = bad ? ["5\\"] : ["5%"],
+                Id = id, Small = bad ? 500.5f : 2.5f, A = 2.5m, B = 3m, At = bad ? -1 : 1, Maybe = id % 2 == 0 ? 2.5m : null, Many = bad ? System.Numerics.BigInteger.Pow(10, 100_000) : 5, Lesser = 2.5m, Vast = bad ? 1e25m : 2m, Pattern = bad ? "5\\" : "5%", Patterns = bad ? ["5\\"] : ["5%"],
                 Integers = bad ? [int.MaxValue, int.MaxValue] : [1, 2], Doubles = bad ? [double.MaxValue, double.MaxValue] : [1, 2.5], Floats = bad ? [float.MaxValue, float.MaxValue] : [1, 2],
                 Doc = new Paper { Price = bad ? 1234567890123m : 2m, Plain = 2m, Exact = 2, Number = 2, Text = "x", Day = new DateOnly(2020, 1, 1), Whole = Int32Range.CreateFinite(1, bad ? int.MaxValue : 9, true, true), Long = Int64Range.CreateFinite(1, bad ? long.MaxValue : 9, true, true) }
             };
