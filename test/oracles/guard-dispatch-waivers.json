@@ -8,13 +8,6 @@
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs",
-    "member": "FloatArithmetic.InReal.VisitExtension",
-    "arm": "case SqlExpression value when isAlone && DecimalConversion.IsWider(value): return base.VisitExtension(node);",
-    "verdict": "descends",
-    "reason": "A double that EF Core calls a float is walked and not cast to real. Only beside a cast to decimal, so a statement with a float question keeps its SQL (#1078)."
-  },
-  {
-    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs",
     "member": "FloatArithmetic.InReal.As",
     "arm": "_ => Cast(real, value.Type, mapping!)",
     "verdict": "complete",
