@@ -1,0 +1,18 @@
+Seed: an OFFSET that is a column is harmless, but it raises 2201X for a negative one
+Oracles: ConditionOrderSqlTests, ConditionOrderParityTests
+Fails: AFormThatCanRaise_KeepsPostgreSqlsCast_AndItsHarmlessSiblingDoesNot (an element by a column), EveryForm_AnswersAsBefore
+History: never shipped; the fourth review of PR #1145 found it (B5)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
+index 5f696e07..79500448 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
+@@ -172,7 +172,7 @@ internal static class ConditionOrder
+                };
+ 
+         /// <summary><c>LIMIT</c> and <c>OFFSET</c> raise for a negative number, which a column can hold.</summary>
+-        private static bool IsCount(SqlExpression? rows) => rows is null or SqlConstantExpression or SqlParameterExpression;
++        private static bool IsCount(SqlExpression? rows) => rows is null or SqlConstantExpression or SqlParameterExpression or ColumnExpression;
+ 
+         private static bool IsHarmless(SqlExpression value)
+             => value switch

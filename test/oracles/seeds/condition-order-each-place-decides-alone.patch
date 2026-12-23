@@ -4,15 +4,15 @@ Fails: AStatementThatCanRaise_KeepsItsSqlByteForByte_AndAnyOtherIsConverted (two
 History: never shipped; the second and third review of PR #1145 found queries that raised because the converted condition ran later
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
-index 5064e1b6..d4251908 100644
+index 5f696e07..ffa7b78d 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
-@@ -36,7 +36,7 @@ internal static class ConditionOrder
+@@ -60,7 +60,7 @@ internal static class ConditionOrder
+     /// <param name="statement">The statement before the conversion.</param>
+     /// <param name="convert">The conversion: it returns the very node it was given where it changes nothing.</param>
      public static bool IsFree(Expression statement, Func<Expression, Expression?> convert)
-     {
-         var places = Places.Of(statement);
--        return places.All(place => ReferenceEquals(convert(place), place)) || !places.Any(place => Raises.In(place, convert));
-+        return places.All(place => ReferenceEquals(convert(place), place) || !Raises.In(place, convert));
-     }
+-        => Converted(statement).All(part => ReferenceEquals(convert(part), part)) || !Places(statement).Any(place => Raises.In(place, convert));
++        => Places(statement).All(place => ReferenceEquals(convert(place), place) || !Raises.In(place, convert));
  
-     /// <summary>The parts of a statement PostgreSQL can run in another order than they are written in.</summary>
+     /// <summary>The parts of a statement whose cost PostgreSQL chooses a plan by.</summary>
+     private static IEnumerable<Expression> Converted(Expression statement)

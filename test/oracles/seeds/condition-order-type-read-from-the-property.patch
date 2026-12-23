@@ -4,13 +4,13 @@ Fails: AStatementThatCanRaise_KeepsItsSqlByteForByte_AndAnyOtherIsConverted (a p
 History: never shipped; the second and third review of PR #1145 found queries that raised because the converted condition ran later (A7)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
-index 5064e1b6..be0dce91 100644
+index 5f696e07..a7d44af2 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
-@@ -205,7 +205,7 @@ internal static class ConditionOrder
-         private static StoreKind Of(SqlExpression value)
-         {
-             var held = value.TypeMapping is { StoreType: var name } ? StoreKinds.Of(name) : StoreKind.Other;
+@@ -339,7 +339,7 @@ internal static class ConditionOrder
+             // A BigInteger has more digits than anything the list was shown for.
+             if (held is StoreKind.Numeric && !Harmless.IsBounded(value.TypeMapping!)) return StoreKind.Other;
+ 
 -            return held is not StoreKind.Other && IsFractional(value.Type) && Harmless.Numbers.HasFlag(held) ? DecimalConversion.StoreKindOf(value) : held;
 +            return held is not StoreKind.Other && IsFractional(value.Type) && Harmless.Numbers.HasFlag(held) ? Nullable.GetUnderlyingType(value.Type) == typeof(decimal) || value.Type == typeof(decimal) ? StoreKind.Numeric : DecimalConversion.StoreKindOf(value) : held;
          }

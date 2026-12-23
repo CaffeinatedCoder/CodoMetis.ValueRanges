@@ -1,27 +1,18 @@
 Seed: a column of a derived table is taken for a decimal a table stores, where it is the largest double cast to numeric, which has no room in a double precision
 Oracles: ConditionOrderSqlTests
 Fails: ACastComparedInDoublePrecision_KeepsPostgreSqlsCast (a column of a derived table)
-History: never shipped; the first form of the rule, found by HarmlessListTests (#1078)
+History: never shipped; the first form of the rule, found by HarmlessListTests (#1074)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
-index 5064e1b6..6e4bb534 100644
+index 5f696e07..b5775a33 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
-@@ -172,7 +172,7 @@ internal static class ConditionOrder
-         }
- 
-         /// <summary>A number a <c>decimal</c> holds. A column of a derived table can be a <c>double</c> cast there.</summary>
--        private static bool IsStored(SqlExpression value) => value is ColumnExpression { Column: not null } or SqlParameterExpression or SqlConstantExpression || value is SqlUnaryExpression { OperatorType: ExpressionType.Convert, Operand: ColumnExpression column } && Of(column) is StoreKind.Integer;
-+        private static bool IsStored(SqlExpression value) => value is ColumnExpression or SqlParameterExpression or SqlConstantExpression || value is SqlUnaryExpression { OperatorType: ExpressionType.Convert, Operand: ColumnExpression column } && Of(column) is StoreKind.Integer;
- 
-         /// <summary>
-         /// Whether PostgreSQL brings a <c>double</c> cast to <c>numeric</c> back to <c>double precision</c>, to compare it with one or pick
-@@ -224,7 +224,7 @@ internal static class ConditionOrder
- 
-             protected override Expression VisitExtension(Expression node)
-             {
--                _found |= node is SqlUnaryExpression { OperatorType: ExpressionType.Convert, Operand: var from } && Of(from) is StoreKind.Double or StoreKind.Real || node is ColumnExpression { Column: null };
-+                _found |= node is SqlUnaryExpression { OperatorType: ExpressionType.Convert, Operand: var from } && Of(from) is StoreKind.Double or StoreKind.Real;
-                 return _found ? node : base.VisitExtension(node);
-             }
-         }
+@@ -279,7 +279,7 @@ internal static class ConditionOrder
+         private static bool IsStored(SqlExpression value)
+             => value switch
+                {
+-                   ColumnExpression { Column: not null } or SqlParameterExpression or SqlConstantExpression               => true,
++                   ColumnExpression or SqlParameterExpression or SqlConstantExpression               => true,
+                    JsonScalarExpression scalar                                                                            => IsReadable(scalar),
+                    SqlUnaryExpression { OperatorType: ExpressionType.Convert, Operand: ColumnExpression column }          => Of(column) is StoreKind.Integer,
+                    SqlFunctionExpression { IsBuiltIn: true, Arguments: { } picked } pick when Harmless.Picks.Contains(pick.Name) => picked.All(IsStored),

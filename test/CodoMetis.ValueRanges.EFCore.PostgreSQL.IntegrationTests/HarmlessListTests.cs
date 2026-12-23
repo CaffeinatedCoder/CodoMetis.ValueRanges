@@ -106,12 +106,18 @@ public class HarmlessListTests
                 yield return ($"{nameof(Harmless.Functions)} {name} {type.Kind}", name.ToLowerInvariant() switch
                 {
                     "coalesce" or "nullif" or "greatest" or "least" or "atan2" => $"SELECT count({name}(x.v, y.v)), count({name}(y.v, x.v)) FROM {type.Many} x, {type.Few} y",
-                    "count" or "min" or "max" or "sum" or "avg"                => $"SELECT {name}(v) FROM {type.Many}; SELECT {name}(DISTINCT v) FROM {type.Few}",
+                    "count" or "min" or "max" or "sum" or "avg"                => $"SELECT {name}(v) FROM {type.Many}; SELECT {name}(DISTINCT v) FROM {type.Few}"
+                                                                                  // A sum that holds an infinity is one, and hides that the others have no room.
+                                                                                  + (type.Kind is StoreKind.Numeric or StoreKind.Double or StoreKind.Real ? $"; SELECT {name}(v) FROM {type.Many} x, generate_series(1, 9) WHERE v > 0 AND v < 'Infinity'" : ""),
                     _                                                         => $"SELECT count({name}(v)) FROM {type.Many}"
                 });
 
         foreach (var name in Harmless.Rounding)
             yield return ($"{nameof(Harmless.Rounding)} {name}", $"SELECT count({name}(x.v, y.v)) FROM {Of("numeric").Many} x, {Of("integer").Few} y");
+
+        // The largest decimal has room in a double precision and in a real, and so has one of two.
+        foreach (var name in Harmless.Picks)
+            yield return ($"{nameof(Harmless.Picks)} {name}", name is "min" or "max" ? $"SELECT {name}(v)::float8, {name}(v)::real FROM stored" : $"SELECT count({name}(x.v, y.v)::float8), count({name}(x.v, y.v)::real) FROM stored x, stored y");
 
         var numbers = tables.Where(type => Harmless.Numbers.HasFlag(type.Kind)).Select(type => type.Kind is StoreKind.Numeric ? type with { Few = "stored", Many = "stored" } : type).ToList();
         foreach (var (operation, symbol) in new[] { (ExpressionType.Equal, "="), (ExpressionType.NotEqual, "<>"), (ExpressionType.LessThan, "<"), (ExpressionType.LessThanOrEqual, "<="), (ExpressionType.GreaterThan, ">"), (ExpressionType.GreaterThanOrEqual, ">=") })
@@ -156,18 +162,59 @@ public class HarmlessListTests
                      ("SqlConstantExpression", "SELECT 1.5"), ("SqlParameterExpression", "SELECT 1.5"), ("CaseExpression", $"SELECT count(CASE WHEN x.v > y.v THEN x.v ELSE y.v END) FROM {numeric.Many} x, {numeric.Few} y"),
                      ("InExpression", $"SELECT count(v IN (1.0, NULL, 'NaN')), count(v IN (SELECT v FROM {numeric.Few})), count(v NOT IN (SELECT v FROM {numeric.Few})) FROM {numeric.Many}"), ("ExistsExpression", $"SELECT count(*) FROM {numeric.Few} x WHERE EXISTS (SELECT 1 FROM {numeric.Many} y WHERE y.v = x.v)"),
                      ("DistinctExpression", $"SELECT count(DISTINCT v) FROM {numeric.Many}"), ("RowValueExpression", $"SELECT count(*) FROM (VALUES (1, 'NaN'::numeric), (NULL, 'Infinity')) q(a, b) WHERE (a, b) IS NOT NULL"), ("RowNumberExpression", $"SELECT count(q.n) FROM (SELECT row_number() OVER (PARTITION BY v ORDER BY v) AS n FROM {numeric.Many}) q"),
-                     ("JsonScalarExpression", "SELECT count((j ->> 'x')::double precision), count((j ->> 'x')::numeric) FROM (VALUES ('{\"x\":1.7976931348623157E+308}'::jsonb), ('{\"x\":-5E-324}'), ('{\"x\":\"NaN\"}'), ('{\"x\":null}'), ('{}'), (NULL)) q(j)"), ("PgNewArrayExpression", $"SELECT count(ARRAY[x.v, y.v]) FROM {numeric.Many} x, {numeric.Few} y"),
-                     ("PgArrayIndexExpression", $"SELECT count(a.v[i.v]) FROM {Of("numeric[]").Few} a, {Of("integer").Few} i"), ("PgAnyExpression", $"SELECT count(x.v = ANY(a.v)) FROM {numeric.Many} x, {Of("numeric[]").Few} a")
+                     ("PgNewArrayExpression", $"SELECT count(ARRAY[x.v, y.v]) FROM {numeric.Many} x, {numeric.Few} y"),
+                     ("PgArrayIndexExpression", $"SELECT count(a.v[i.v]) FROM {Of("numeric[]").Few} a, {Of("integer").Few} i")
                  })
             yield return ($"{nameof(Harmless.Nodes)} {node}", sql);
 
         // What the rule tells by its shape.
         yield return ("a range of ordered bounds", $"SELECT count(CASE WHEN x.v <= y.v THEN numrange(x.v, y.v, '[]') ELSE 'empty'::numrange END), count(CASE WHEN x.v <= y.v THEN numrange(x.v, y.v, '()') END) FROM {numeric.Many} x, {numeric.Few} y");
         yield return ("a number of digits", $"SELECT count(power(10.0, 29 - length(trunc(v)::text))), count(power(10.0, scale(v) + length(v::text))), count(28 - length(v::text) - scale(v)) FROM {numeric.Many}");
-        yield return ("a pattern without an escape", $"SELECT count(v LIKE '%5%'), count(v LIKE '_%') FROM {Of("text").Many}");
+        yield return ("a pattern that does not end in its escape", $"SELECT count(v LIKE '%5%'), count(v LIKE '_%'), count(v LIKE '%\\\\'), count(v LIKE 'x\\%%') FROM {Of("text").Many}; SELECT count(v LIKE p ESCAPE '') FROM (VALUES ('x\\'), ('\\'), ('x\\\\\\'), ('x')) x(v), (VALUES ('x\\'), ('\\'), ('_\\'), ('%'), (NULL)) y(p)");
+        yield return ("one of an array", $"SELECT count(x.v = ANY(a.v)) FROM {numeric.Many} x, {Of("numeric[]").Few} a; SELECT count(x.v = ANY(a.v)) FROM {Of("double precision").Many} x, {Of("numeric[]").Few} a; SELECT count(x.v = ANY(ARRAY[y.v, 1.5])) FROM stored x, stored y");
+        foreach (var (type, text) in new[]
+                 {
+                     ("numeric", "79228162514264337593543950335,-0.0000000000000000000000000001"), ("double precision", "1.7976931348623157E+308,-5E-324,NaN,Infinity,3.4028235E+38"), ("real", "3.4028235E+38,-1E-45,NaN,-Infinity"), ("smallint", "-32768,255"), ("integer", "-2147483648,2147483647"),
+                     ("bigint", "9223372036854775807,-2147483648"), ("text", "5"), ("character varying(2)", "long"), ("boolean", "true"), ("uuid", "ffffffff-ffff-ffff-ffff-ffffffffffff"), ("date", "0001-01-01,9999-12-31"), ("time without time zone", "23:59:59.9999999"), ("timestamp without time zone", "0001-01-01T00:00:00,9999-12-31T23:59:59.9999999"), ("timestamp with time zone", "9999-12-31T23:59:59.9999999+00:00,0001-01-01T00:00:00Z")
+                 })
+            yield return ("a value of a document", $"SELECT count(CAST(j ->> 'x' AS {type})) FROM (SELECT jsonb_build_object('x', v) FROM unnest('{{{text},NULL}}'::text[]) v UNION ALL SELECT '{{}}'::jsonb UNION ALL SELECT NULL) q(j)");
+        yield return ("a constant LIMIT", "SELECT count(*) FROM (SELECT 1 LIMIT 0 OFFSET 5) q");
         yield return ("one row", $"SELECT count((SELECT y.v FROM {numeric.Many} y WHERE y.v > x.v ORDER BY y.v LIMIT 1)), count((SELECT max(y.v) FROM {numeric.Few} y WHERE y.v > x.v)) FROM {numeric.Few} x");
 
         (StoreKind Kind, string Type, string Few, string Many) Of(string type) => tables.Single(table => table.Type == type);
+    }
+
+    /// <summary>What is left out raises: a reason that has gone would leave a question at 15 digits for nothing.</summary>
+    [TestMethod]
+    public async Task WhatIsLeftOut_Raises()
+    {
+        ContainerLifecycle.RequireServer();
+        await using var connection = new NpgsqlConnection(await CompositionDatabase.Create("left_out"));
+        await connection.OpenAsync();
+        var found = new List<string>();
+
+        foreach (var (what, state, sql) in new[]
+                 {
+                     ("a sum of doubles", "22003", "SELECT sum(v) FROM (VALUES (1.7976931348623157e308::float8), (1.7976931348623157e308)) q(v)"), ("a sum of reals", "22003", "SELECT sum(v) FROM (VALUES (3.4028235e38::real), (3.4028235e38)) q(v)"), ("an average of doubles", "22003", "SELECT avg(v) FROM (VALUES (1.7976931348623157e308::float8), (1.7976931348623157e308)) q(v)"),
+                     ("a sum of integers cast back", "22003", "SELECT sum(v)::integer FROM (VALUES (2147483647), (1)) q(v)"), ("the absolute value of the least integer", "22003", "SELECT abs((-2147483648)::integer)"), ("the least integer negated", "22003", "SELECT -((-2147483648)::integer)"), ("the least integer divided by -1", "22003", "SELECT (-2147483648)::integer / -1"),
+                     ("a sum of two integers", "22003", "SELECT 2147483647 + 1"), ("a product of doubles", "22003", "SELECT 1e300::float8 * 1e300::float8"), ("a double divided by a constant", "22003", "SELECT 5e-324::float8 / 3"), ("a product of numbers without an end", "22003", "SELECT power(10::numeric, 100000) * power(10::numeric, 100000)"),
+                     ("a cast to a number with a precision", "22003", "SELECT 1234567890123::numeric(10,2)"), ("a cast to an unsigned number", "22003", "SELECT 1e21::numeric(20,0)"), ("a cast to an integer", "22003", "SELECT 1e10::numeric::integer"), ("a cast to a smaller integer", "22003", "SELECT 2147483648::bigint::integer"),
+                     ("a cast of many digits to double", "22003", "SELECT power(10::numeric, 400)::float8"), ("a cast of a double to real", "22003", "SELECT 1e300::float8::real"), ("a product beside a double", "22003", "SELECT power(10::numeric, 400) > 1::float8"), ("a pick between a product and a real", "22003", "SELECT greatest(1::real, 1e50::numeric)"),
+                     ("a document's number with a precision", "22003", """SELECT ('{"x":1234567890123}'::jsonb ->> 'x')::numeric(10,2)"""), ("a document's range that ends with the largest int", "22003", """SELECT ('{"x":"[1,2147483647]"}'::jsonb ->> 'x')::int4range"""), ("a document's double as a real", "22003", """SELECT ('{"x":1e300}'::jsonb ->> 'x')::real"""),
+                     ("a negative OFFSET", "2201X", "SELECT 1 OFFSET -1"), ("a negative LIMIT", "2201W", "SELECT 1 LIMIT -1"), ("a pattern that ends with its escape", "22025", "SELECT '5x' LIKE '5\\'"), ("such a pattern in an array", "22025", "SELECT '5x' LIKE ANY (ARRAY['5\\'])"), ("a range with its bounds exchanged", "22000", "SELECT numrange(9, 1)"),
+                     ("ranges with a gap", "22000", "SELECT int4range(1, 2) + int4range(5, 6)"), ("a range with a piece cut out", "22000", "SELECT int4range(1, 9) - int4range(3, 4)"), ("two rows for one", "21000", "SELECT (SELECT v FROM generate_series(1, 2) v)")
+                 })
+            try
+            {
+                await using var command = new NpgsqlCommand(sql, connection);
+                await command.ExecuteScalarAsync();
+                found.Add($"{what}: no longer raises");
+            }
+            catch (PostgresException e) when (e.SqlState == state) { }
+            catch (PostgresException e) { found.Add($"{what}: {e.SqlState} {e.MessageText}"); }
+
+        Assert.IsEmpty(found, string.Join(Environment.NewLine, found));
+        NpgsqlConnection.ClearPool(connection);
     }
 
     [TestMethod]

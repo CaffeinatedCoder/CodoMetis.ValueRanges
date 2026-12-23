@@ -1,0 +1,18 @@
+Seed: a subquery that is shown is not counted, but one that reads no outer row runs before the first row in a parallel plan
+Oracles: ConditionOrderSqlTests, ConditionOrderParityTests
+Fails: AStatementThatCanRaise_KeepsItsSqlByteForByte_AndAnyOtherIsConverted (shown by a subquery), AnotherPlan_ComputesNothingThatRaises (shown by a subquery of its own)
+History: never shipped; the fourth review of PR #1145 found it (B3)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
+index 5f696e07..033cad68 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
+@@ -75,7 +75,7 @@ internal static class ConditionOrder
+                SelectExpression select =>
+                [
+                    .. select.Tables, .. select.GroupBy, .. select.Orderings, .. ((SqlExpression?[])[select.Predicate, select.Having, select.Offset, select.Limit]).OfType<Expression>(),
+-                   .. IsEarly(select) ? select.Projection : select.Projection.SelectMany(shown => Subqueries.Of(shown.Expression))
++                   .. IsEarly(select) ? select.Projection : []
+                ],
+                _ => [statement]
+            };

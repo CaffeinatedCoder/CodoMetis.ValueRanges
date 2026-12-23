@@ -468,7 +468,7 @@
     "class": "ConditionOrderParityTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
     "kind": "differential",
-    "against": "memory, and the statement without the conversion: six conditions over a converted double or float in front of seventeen that raise for exactly the rows the first excludes and of nine that can't, in 24 places of a query, in ExecuteUpdate, ExecuteDelete and a setter; what the published SQL answers rightly must stay right, and what is converted must equal memory; and the queries the reviews of #1145 found, over views, raw SQL, outer rows, lists, groups and set operations",
+    "against": "memory, and the statement without the conversion: six conditions over a converted double or float in front of seventeen that raise for exactly the rows the first excludes and of nine that can't, in 31 places of a query, in ExecuteUpdate, ExecuteDelete and a setter; what the published SQL answers rightly must stay right, and what is converted must equal memory; the queries the reviews of #1145 found, over views, raw SQL, outer rows, lists, groups and set operations; a document's values, patterns, big integers and lists that raise by their form; and 20,000 rows where the dearer condition changes the plan",
     "needs": [
       "docker"
     ]
@@ -477,7 +477,7 @@
     "class": "ConditionOrderSqlTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests",
     "kind": "differential",
-    "against": "the SQL of the same statement with the conversion switched off, byte for byte: some 4,500 generated statements, each kept exactly when both conditions stand where PostgreSQL can move them and the second can raise; statements with nothing to convert; views, raw SQL and generated columns; store types nobody listed"
+    "against": "the SQL of the same statement with the conversion switched off, byte for byte: some 5,400 generated statements, each kept exactly when it holds a conversion and the second condition can raise where PostgreSQL may compute it for a row that is dropped; what the list tells by a form, and what the guide names; statements with nothing to convert; views, raw SQL and generated columns; store types nobody listed"
   },
   {
     "class": "HarmlessListTests",

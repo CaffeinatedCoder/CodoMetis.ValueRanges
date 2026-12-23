@@ -1219,19 +1219,28 @@ Good to know:
   the range excludes those rows. PostgreSQL runs the cheaper condition first, and the exact conversion costs more
   than the division. So such a query is sent as before, and it can miss a value that sits exactly on a bound. What
   counts is a filter, a join, a sorting or grouping key, and a subquery in one of them.
-- **These can't fail:** comparisons, `&&`, `||`, `?:`, `??` and tests for `null`; `+`, `-` and `*` with `decimal`; a
-  `decimal` or an integer divided by a constant other than zero, as in `r.Total / 3m`; `Math.Round`, `Floor`, `Ceiling`,
-  `Truncate`, `Abs`, `Max` and `Min`; a question you ask a range or set, its bounds and the `Count` of a value set;
-  `Sum` and `Average` of a `decimal`, `Max`, `Min` and `Count`; and `StartsWith` with a constant.
+- **These can't fail:** a comparison of numbers, text, `bool`, `Guid`, dates or times; `&&`, `||`, `?:`, `??` and tests for
+  `null`; `+`, `-` and `*` with `decimal`; a `decimal` or an integer divided by a constant other than zero, as in
+  `r.Total / 3m`; `Math.Round` to a constant number of digits, `Floor`, `Ceiling`, `Truncate`, `Abs`, `Max` and `Min`; a question you ask a
+  range or set and its bounds; the `Count` of a value set; `Sum` and `Average` of a `decimal`, `Max`, `Min` and
+  `Count`; and `StartsWith`, `EndsWith` and `Contains` with a constant text.
 - **Everything else counts as something that can fail:** a division by a column or a parameter, a calculation with
   `double`, `float`, `int` or `long` or with a `decimal` stored as a `double`, `Math.Sqrt` and most other functions of
-  `Math`, a cast to `int`, a text converted to a number, and a database function of your own.
+  `Math`, a cast to `int`, a text converted to a number, a database function of your own, a comparison of `TimeSpan`
+  or `byte[]`, `UpperBound()` of an integer range, the `Count` of a range set, and in a JSON document a `decimal` with
+  a precision or a range.
 - **Calculate after the cast, not inside it.** `r.Prices.Contains((decimal)(r.Weight * 1.1))` keeps PostgreSQL's digits,
   because the product of two `double` values can overflow. `r.Prices.Contains((decimal)r.Weight * 1.1m)` uses every
   digit, because `decimal` arithmetic can't fail in the database. The two are not the same number: the first is rounded
   as a `double`, the second as a `decimal`.
-- **What you select, and what `ExecuteUpdate` writes, doesn't count either.** It is computed for the rows that are
-  left, so `Where(r => r.Prices.Contains((decimal)r.Weight)).Select(r => r.Total / r.Count)` uses every digit.
+- **A division you select counts beside a `Take`.** PostgreSQL may compute it for rows that it drops later. So
+  `….Take(10).Select(r => r.Total / r.Count)` keeps PostgreSQL's digits. The same goes for `Skip` and `First`, for a filter on
+  groups, for an aggregate over a join, and for a subquery you select. Without these,
+  `Where(r => r.Prices.Contains((decimal)r.Weight)).Select(r => r.Total / r.Count)` uses every digit, because the division only
+  runs for the rows that are left.
+- **A cast counts wherever you write it.** `Where(r => r.Total / r.Count > 1m).Select(r => (decimal)r.Weight)` keeps
+  PostgreSQL's digits too: with the longer calculation in the `Select`, PostgreSQL can choose another plan for the filter. Only what
+  `ExecuteUpdate` writes doesn't count.
 - **An entity mapped with `ToView`, `ToSqlQuery` or `ToFunction` keeps PostgreSQL's digits, and so does `FromSql`.** The query
   behind it can fail, and nobody but the database knows what it holds.
 - **If you map a view with `ToTable` and the view itself can fail, map it with `ToView` instead.** Say the view

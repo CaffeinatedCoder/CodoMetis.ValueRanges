@@ -1,0 +1,18 @@
+Seed: every cast to numeric has room, but numeric(20,0) has none for a larger number
+Oracles: ConditionOrderSqlTests
+Fails: AFormThatCanRaise_KeepsPostgreSqlsCast_AndItsHarmlessSiblingDoesNot (a cast to an unsigned one)
+History: never shipped; the fourth review of PR #1145 found it as a mutant no test caught
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
+index 5f696e07..33772149 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
+@@ -245,7 +245,7 @@ internal static class ConditionOrder
+             return Of(cast) switch
+             {
+                 // numeric(10,2) has no room for 1e9. The conversion of a double drops the scale.
+-                StoreKind.Numeric                   => Harmless.Casts.Contains((Of(from), StoreKind.Numeric)) && (to == "numeric" || DecimalConversion.IsConversion(cast)),
++                StoreKind.Numeric                   => Harmless.Casts.Contains((Of(from), StoreKind.Numeric)) && to is not null,
+                 // 15 digits of the largest double are more than a double holds, and a product has more digits still.
+                 StoreKind.Double or StoreKind.Real  => Harmless.Casts.Contains((Of(from), Of(cast))) && (Of(from) is not StoreKind.Numeric || IsStored(from)),
+                 StoreKind.Integer                   => (from.TypeMapping?.StoreType, to) is ("smallint", "integer" or "bigint") or ("integer", "bigint"),

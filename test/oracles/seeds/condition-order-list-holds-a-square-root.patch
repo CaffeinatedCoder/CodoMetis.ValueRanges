@@ -4,10 +4,10 @@ Fails: EveryEntry_NeverRaises_AtTheExtremes, AStatementThatCanRaise_KeepsItsSqlB
 History: never shipped; the second and third review of PR #1145 found queries that raised because the converted condition ran later
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
-index 5064e1b6..cce31681 100644
+index 5f696e07..73712c07 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
-@@ -311,7 +311,7 @@ internal static class Harmless
+@@ -407,7 +407,7 @@ internal static class Harmless
          ["round"] = StoreKind.Numeric | StoreKind.Double | StoreKind.Real, ["trunc"] = StoreKind.Numeric | StoreKind.Double | StoreKind.Real,
          ["floor"] = StoreKind.Numeric | StoreKind.Double | StoreKind.Real, ["ceiling"] = StoreKind.Numeric | StoreKind.Double | StoreKind.Real,
          ["atan"] = StoreKind.Double | StoreKind.Real, ["atan2"] = StoreKind.Double | StoreKind.Real,

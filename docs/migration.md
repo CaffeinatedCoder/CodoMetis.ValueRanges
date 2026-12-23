@@ -2085,7 +2085,9 @@ a value that `ExecuteUpdate` writes. A value that is exact in binary, such as 1.
 fails for a `Count` of zero, and it could run before the range excludes the row. So adding such a condition
 can change whether a value exactly on a bound is found. The guide lists
 [what can fail](efcore.md#what-runs-where): a division by a column or a parameter, a calculation with
-`double` or `int`, `Math.Sqrt`, a cast to `int`, and a function of your own. What you select doesn't count.
+`double` or `int`, `Math.Sqrt`, a cast to `int`, and a function of your own. A division
+you select counts beside a `Take`, as in `….Take(10).Select(r => r.Total / r.Count)`, and the cast counts wherever
+you write it.
 An entity mapped with `ToView`, `ToSqlQuery` or `ToFunction`, and `FromSql`, keep PostgreSQL's cast as well.
 
 **If you map a view with `ToTable` and the view itself can fail, map it with `ToView`.** Say the view divides by a

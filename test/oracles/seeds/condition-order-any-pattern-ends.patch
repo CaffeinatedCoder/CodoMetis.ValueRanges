@@ -1,0 +1,18 @@
+Seed: LIKE is harmless whatever its pattern, but one that ends in its escape character raises 22025
+Oracles: ConditionOrderSqlTests
+Fails: AFormThatCanRaise_KeepsPostgreSqlsCast_AndItsHarmlessSiblingDoesNot (a pattern with an escape of its own)
+History: never shipped; the fourth review of PR #1145 found it as a mutant no test caught
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
+index 5f696e07..0e00bdd0 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
+@@ -180,7 +180,7 @@ internal static class ConditionOrder
+                    // A virtual generated column is computed where it is read.
+                    ColumnExpression column                                                  => column.Column is not IColumn { ComputedColumnSql: not null, IsStored: not true },
+                    SqlFragmentExpression fragment                                           => fragment.Sql is "*" or "1",
+-                   LikeExpression like                                                      => IsClosed(like),
++                   LikeExpression like                                                      => true,
+                    JsonScalarExpression scalar                                              => IsReadable(scalar),
+                    PgAnyExpression any                                                      => any.OperatorType is PgAnyOperatorType.Equal && (any.Array is PgNewArrayExpression { Expressions: var written } ? written.All(one => AreComparable(any.Item, one)) : AreElementsComparable(any.Item, any.Array)),
+                    ScalarSubqueryExpression { Subquery: var one }                           => one.Limit is SqlConstantExpression { Value: 1 } || one is { GroupBy.Count: 0, Projection: [var only] } && Aggregates.In(only.Expression),

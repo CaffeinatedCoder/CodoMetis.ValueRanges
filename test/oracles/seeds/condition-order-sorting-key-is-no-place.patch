@@ -1,18 +1,18 @@
 Seed: a sorting key is not counted, though PostgreSQL can compute one as it reads its table, before a join
 Oracles: ConditionOrderSqlTests
 Fails: AStatementThatCanRaise_KeepsItsSqlByteForByte_AndAnyOtherIsConverted (a sorting key)
-History: never shipped (#1078)
+History: never shipped (#1074)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
-index 5064e1b6..5ce180d4 100644
+index 5f696e07..64b9e70b 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
-@@ -55,7 +55,7 @@ internal static class ConditionOrder
-         {
-             if (node is not SelectExpression select) return base.VisitExtension(node);
- 
--            _places.AddRange([.. select.Tables, .. select.GroupBy, .. select.Orderings]);
-+            _places.AddRange([.. select.Tables, .. select.GroupBy]);
-             _places.AddRange(((SqlExpression?[])[select.Predicate, select.Having, select.Offset, select.Limit]).OfType<Expression>());
- 
-             // A subquery in what is shown has places of its own.
+@@ -74,7 +74,7 @@ internal static class ConditionOrder
+                DeleteExpression delete => Places(delete.SelectExpression),
+                SelectExpression select =>
+                [
+-                   .. select.Tables, .. select.GroupBy, .. select.Orderings, .. ((SqlExpression?[])[select.Predicate, select.Having, select.Offset, select.Limit]).OfType<Expression>(),
++                   .. select.Tables, .. select.GroupBy, .. ((SqlExpression?[])[select.Predicate, select.Having, select.Offset, select.Limit]).OfType<Expression>(),
+                    .. IsEarly(select) ? select.Projection : select.Projection.SelectMany(shown => Subqueries.Of(shown.Expression))
+                ],
+                _ => [statement]

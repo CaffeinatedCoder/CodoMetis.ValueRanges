@@ -349,7 +349,7 @@ public sealed class DecimalConversionParityTests
         await Agree("a quotient of a float", q => q.Where(r => r.Id != 13).Select(r => new { r.Id, X = (decimal)r.Single / 3m }));
         // Half of the 28th digit, to the even one, and 34 digits, which no decimal holds.
         await Agree("a product of a float with a half", q => q.Where(r => r.Id != 13).Select(r => new { r.Id, X = (decimal)r.Single * 1.0000000000000000000000000001m }));
-        Assert.AreEqual("0.5", (await context.Rows.Where(r => Wide.Contains(r.Target) && r.Id == 15).Select(r => 0.5m % (decimal)r.Single).SingleAsync()).ToString(CultureInfo.InvariantCulture), "a remainder smaller than its divisor");
+        Assert.AreEqual("0.5", (await context.Rows.Where(r => Wide.Contains(r.Target) && r.Id == 15).Select(r => 0.5m % (decimal)r.Single).ToListAsync()).Single().ToString(CultureInfo.InvariantCulture), "a remainder smaller than its divisor");
         await Agree("Round and integers of a float", q => q.Where(r => r.Id != 11 && r.Id != 13).Select(r => new { r.Id, X = Math.Round((decimal)r.Single), Y = Math.Round((decimal)r.Single, 1), A = (int)(decimal)r.Single, C = Convert.ToInt32((decimal)r.Single), E = (int)((decimal)r.Single * 1.5m) }));
         // On .NET 10 a double keeps PostgreSQL's cast, and so what is around it, as in 10.8.0.
         if (IsExact) await Agree("Round of a cast", q => q.Select(r => new { r.Id, X = Math.Round((decimal)r.Single), Y = Math.Round((decimal)r.Double, 1) }));

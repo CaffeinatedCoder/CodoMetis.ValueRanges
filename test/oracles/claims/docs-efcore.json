@@ -1582,7 +1582,7 @@
     "id": "E99-condition-that-can-fail-keeps-postgresqls-cast",
     "source": "docs/efcore.md#what-runs-where",
     "quote": "**A query with a condition that can fail keeps PostgreSQL's digits.**",
-    "claim": "A statement that holds a converted value and something that can raise in a filter, a join, a HAVING, a sorting or grouping key, a derived table or a subquery there sends the SQL it sent without the conversion, byte for byte; every query the published package answered rightly in 24 places, in ExecuteUpdate and in ExecuteDelete still is, on every server version CI runs on.",
+    "claim": "A statement that holds a converted value and something that can raise in a filter, a join, a HAVING, a sorting or grouping key, a derived table or a subquery there sends the SQL it sent without the conversion, byte for byte; every query the published package answered rightly in 31 places, in ExecuteUpdate and in ExecuteDelete still is, on every server version CI runs on.",
     "oracle": "differential",
     "surfaces": [
       "RangeExtensions.Contains",
@@ -2226,6 +2226,35 @@
     ]
   },
   {
+    "id": "E99-shown-beside-a-take-counts",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "**A division you select counts beside a `Take`.**",
+    "claim": "A value that can raise and is shown beside a LIMIT, an OFFSET or a HAVING, by an aggregate over joined tables or by a subquery leaves the statement's SQL as it was without the conversion, and on 20,000 rows with an index each answers as memory does, where the converted statement gets a plan that computes it for a row that is dropped; shown in any other final Select, counted by a group of one table or written by a setter it leaves the statement converted.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Contains",
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "ConditionOrderParityTests",
+      "ConditionOrderSqlTests"
+    ]
+  },
+  {
+    "id": "E99-shown-cast-counts",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "**A cast counts wherever you write it.**",
+    "claim": "A converted value that is only shown leaves the statement's SQL as it was when a condition can raise; one a setter writes does not.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Contains",
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "ConditionOrderSqlTests"
+    ]
+  },
+  {
     "id": "E99-string-set-column-type-collation-counts",
     "source": "docs/efcore.md#store-a-value-set-in-an-array-column",
     "quote": "A collation the column type declares, `HasColumnType(\"text COLLATE \\\"ci\\\"\")`, counts as the column's, also for a property of a collection inside a JSON column, which PostgreSQL reads under it.",
@@ -2299,21 +2328,6 @@
     "heldBy": [
       "ConditionOrderSqlTests",
       "HarmlessListTests"
-    ]
-  },
-  {
-    "id": "E99-what-is-selected-does-not-count",
-    "source": "docs/efcore.md#what-runs-where",
-    "quote": "**What you select, and what `ExecuteUpdate` writes, doesn't count either.**",
-    "claim": "A value that can raise in the final Select, in what a scalar subquery shows, in a filtered count of a group or in a setter leaves the statement converted, and answers as memory does for the rows that are left.",
-    "oracle": "differential",
-    "surfaces": [
-      "RangeExtensions.Contains",
-      "ValueSetExtensions.Contains"
-    ],
-    "heldBy": [
-      "ConditionOrderParityTests",
-      "ConditionOrderSqlTests"
     ]
   }
 ]
