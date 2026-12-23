@@ -1,0 +1,19 @@
+Seed: under the legacy timestamp behaviour SpecifyKind(x.DateTime, Utc) is taken for UtcDateTime and converted in UTC
+Oracles: LegacyBothKindsReleaseParityTests
+Fails: WhatTheLastReleaseAnsweredAsMemory_IsStillAnsweredSo: set Add of SpecifyKind of an offset's clock time
+History: #1055, found by the review of its sweep against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index f6a07e41..b12d7ca1 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -56,8 +56,7 @@ internal static class TimestampAtUtc
+     /// together with a clock time (#1055). <c>SpecifyKind(x.DateTime, Utc)</c>, whose AT TIME ZONE Npgsql types as a <see cref="DateTimeOffset"/> too, is none.
+     /// </summary>
+     private static bool IsUtcDateTimeOfAnOffset(SqlExpression value)
+-        => value is not AtTimeZoneExpression
+-        && ((Nullable.GetUnderlyingType(value.Type) ?? value.Type) == typeof(DateTimeOffset) || value.TypeMapping is SessionZoneTimestampMapping)
++        => ((Nullable.GetUnderlyingType(value.Type) ?? value.Type) == typeof(DateTimeOffset) || value.TypeMapping is SessionZoneTimestampMapping)
+         && !ReadsBothKinds(value);
+ 
+     /// <summary>Whether <paramref name="value"/> reads one that brings a <c>timestamp</c> and a <c>timestamptz</c> together.</summary>

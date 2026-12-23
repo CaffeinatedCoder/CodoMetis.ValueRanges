@@ -1,0 +1,18 @@
+Seed: SpecifyKind of a JSON property is no longer the property itself, so ExecuteUpdate writes it in the session's time zone
+Oracles: BothKindsExtremeParityTests
+Fails: TheFirstAndTheLastValue_AnswerAsMemory_AndADocumentLoads: a document's value, taken for UTC, in another document
+History: #1055, found by the review of its sweep against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+index 0a17c6a6..cbf5029d 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+@@ -209,7 +209,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
+ 
+         // Npgsql gives a moment itself for SpecifyKind(x, Utc). One that may be a plain value stays it, and an ExecuteUpdate copies a
+         // property of a JSON document as it stands there (#1055).
+-        if (!reading.Arms.Library && reading.Arms.Steps == 0 && ReferenceEquals(finite, asked) && member.Name == nameof(DateTime.SpecifyKind)) return instance;
++        if (!reading.Arms.Library && reading.Arms.Steps == 0 && ReferenceEquals(finite, asked) && member.Name == "-") return instance;
+ 
+         var plain = Ask(Declared(reading.Plain));
+         if (plain is null) return null;

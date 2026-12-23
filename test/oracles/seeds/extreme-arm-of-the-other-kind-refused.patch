@@ -1,0 +1,18 @@
+Seed: the clock time of (DateTimeOffset)(bound ?? UtcDateTime) and of its extremes are of different kinds, which Npgsql refuses
+Oracles: BothKindsExtremeParityTests
+Fails: TheOffsetOfABoundOrUtcDateTime_HasAYearAndAClockTime: clock time: NotSupportedException
+History: #1055, found by the review of its sweep against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+index 0a17c6a6..1219d143 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+@@ -262,7 +262,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
+ 
+         // (DateTimeOffset)(bound ?? x.UtcDateTime) is mapped as the bound, a timestamp, and its last and first value are moments: .DateTime
+         // of one is the other kind than of the other (#1055).
+-        SqlExpression? AsFinite(SqlExpression? arm) => arm is null ? null : TimestampAtUtc.AsKindOf(mapping, arm, sqlExpressionFactory);
++        SqlExpression? AsFinite(SqlExpression? arm) => arm;
+ 
+         SqlExpression? Mapped(SqlExpression? value) => value is null ? null : sqlExpressionFactory.ApplyTypeMapping(value, mapping);
+ 

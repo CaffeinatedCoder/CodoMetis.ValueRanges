@@ -1,18 +1,18 @@
-Seed: a part Npgsql writes as AT TIME ZONE over a timestamp(3) with time zone keeps the mapping of a timestamptz, and its arms are written for that kind, which Npgsql refuses beside the clock time
-Oracles: TimestamptzOperandParityTests
-Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [UTC] SpecifyKind of timestamptz(3) or bound == bound: memory [1,2,3], the query [NotSupportedException ...]
-History: #1055, found by the review of PR #1138
+Seed: the clock time of a timestamptz(3) or a bound is packed as the moment Npgsql declares it as, and refused beside a clock time
+Oracles: BothKindsReleaseParityTests
+Fails: WhatTheLastReleaseAnsweredAsMemory_IsStillAnsweredSo: SpecifyKind of timestamptz(3) or bound == a clock time column: NotSupportedException
+History: #1055, found by the review of its sweep against 10.8.0
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
-index b992f401..7f893f7c 100644
+index 0a17c6a6..7322f9a4 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
-@@ -120,7 +120,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
-         SqlExpression? Ask(SqlExpression value, IReadOnlyList<SqlExpression>? given = null)
-         {
-             _asking = true;
--            try { return TimestampAtUtc.AsHeld(translate(value, given ?? arguments), typeMappingSource); }
-+            try { return translate(value, given ?? arguments); }
-             finally { _asking = false; }
-         }
- 
+@@ -178,7 +178,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
+             try
+             {
+                 var answer = translate(value, given ?? arguments);
+-                var typed  = TimestampAtUtc.AsHeld(answer, typeMappingSource);
++                var typed  = answer;
+                 if (!ReferenceEquals(answer, typed)) declared = answer!.TypeMapping;
+                 return typed;
+             }

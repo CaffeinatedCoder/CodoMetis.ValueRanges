@@ -1,0 +1,18 @@
+Seed: in a process in UTC a set is asked for ToUniversalTime() of a clock time as the session converts it
+Oracles: BothKindsReleaseParityTests
+Fails: WhatTheLastReleaseAnsweredAsMemory_IsStillAnsweredSo: set Contains the universal time of a timestamptz(3)'s clock time
+History: #1055, found by the review of its sweep against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index f6a07e41..5005c394 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -138,7 +138,7 @@ internal static class TimestampAtUtc
+         /// Whether <paramref name="cast"/> is <c>x.ToUniversalTime()</c> of a clock time, which is <c>x</c> where the process's time zone is UTC. 10.8.0
+         /// gave a set that in every session: the cast to its element's type undid this one (#1055).
+         /// </summary>
+-        public static bool IsUniversalTimeOfAClockTime(SqlUnaryExpression cast) => ProcessIsInUtc && Is(cast.TypeMapping) && Kind(cast.TypeMapping) == true && Kinds.None.Of(cast.Operand) == false;
++        public static bool IsUniversalTimeOfAClockTime(SqlUnaryExpression cast) => false && Is(cast.TypeMapping) && Kind(cast.TypeMapping) == true && Kinds.None.Of(cast.Operand) == false;
+ 
+         /// <summary><paramref name="value"/> as the other kind of timestamp, in the session's time zone.</summary>
+         public static SqlExpression Cast(SqlExpression value, RelationalTypeMapping mapping) => On(new SqlUnaryExpression(ExpressionType.Convert, value, value.Type, mapping))!;

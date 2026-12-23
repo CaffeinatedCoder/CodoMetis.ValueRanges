@@ -1,0 +1,18 @@
+Seed: under the legacy timestamp behaviour a value compared with the date of a converted bound is sent as a moment
+Oracles: LegacyBothKindsReleaseParityTests
+Fails: WhatTheLastReleaseAnsweredAsMemory_IsStillAnsweredSo: date of the offset of a bound, in UTC
+History: #1055, found by the review of its sweep against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+index 0a17c6a6..c4c0e3f4 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+@@ -255,7 +255,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
+ 
+         // Under the legacy timestamp behaviour Npgsql gives a date the type of a DateTime there, a timestamp, where nothing types what it is asked
+         // of: a DateTime converted to a DateTimeOffset. What is compared with it, or with a step of it, is sent as one, a day of the session's clock (#1055).
+-        if (TimestampAtUtc.Legacy && StoredInfinityPart.Underlying(returnType) == typeof(DateTime) && StoredInfinityPart.IsAConvertedDateTime(reading.Value)
++        if (TimestampAtUtc.Legacy && StoredInfinityPart.Underlying(returnType) == typeof(Type) && StoredInfinityPart.IsAConvertedDateTime(reading.Value)
+          && (member.Name == nameof(DateTime.Date) || instance.TypeMapping is SessionZoneTimestampMapping { StoreType: "timestamp without time zone" })
+          && typeMappingSource.FindMapping(StoredInfinityPart.Underlying(returnType), "timestamp without time zone") is { } ofADateTime)
+             declared = ofADateTime;

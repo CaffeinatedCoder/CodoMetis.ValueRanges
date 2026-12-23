@@ -4,11 +4,11 @@ Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/Ne
 History: #1055, found by the review of PR #1138
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index 63d0799b..9512b6d4 100644
+index f6a07e41..032a6f04 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-@@ -63,7 +63,7 @@ internal static class TimestampAtUtc
-         var rewriter = new Rewriter(Kinds.In(stepped), sql, typeMappingSource);
+@@ -77,7 +77,7 @@ internal static class TimestampAtUtc
+         var rewriter = new Rewriter(kinds, Reads(stepped, kinds.IsTextOfBoth), sql, typeMappingSource);
          // One clock for the whole statement where it reads a bound or its steps are in UTC. Any other statement keeps its own SQL
          // but for the operands of a range or a set, which has one kind of timestamp (#1055).
 -        return LocalClockValue.Remove(bound || !ReferenceEquals(stepped, statement) ? rewriter.Visit(stepped) : new Operands(rewriter).Visit(stepped)!);

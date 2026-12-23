@@ -4,13 +4,13 @@ Fails: APartOfAColumnOrABound_IsSelectedAsIn10_8_0: hour in an object, Distinct 
 History: #1054 and #1070, found by running every operator of Queryable over the part against 10.8.0
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
-index 7a746e0e..2bee4dc5 100644
+index d311756f..681dadf1 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
-@@ -159,7 +159,7 @@ internal static class DatePartInMemory
-                 return null;
-             if (method.Name == nameof(Queryable.Select) && call.Arguments.Count == 2 && Unquote(call.Arguments[1]) is { Parameters.Count: 1 } lambda) return lambda;
-             if (TimestampAtUtc.Legacy && method.Name is (nameof(Queryable.Distinct) or nameof(Queryable.DefaultIfEmpty)) && call.Arguments.Count == 1)
+@@ -222,7 +222,7 @@ internal static class DatePartInMemory
+              && method.Name is nameof(Queryable.OrderBy) or nameof(Queryable.OrderByDescending) or nameof(Queryable.ThenBy) or nameof(Queryable.ThenByDescending))
+                 keys.Add(key);
+             else if (TimestampAtUtc.Legacy && method.Name is (nameof(Queryable.Distinct) or nameof(Queryable.DefaultIfEmpty) or nameof(Queryable.Reverse)) && call.Arguments.Count == 1)
 -                valuesFirst = true;
 +                return null;
              else if (method.Name is not (nameof(Queryable.First) or nameof(Queryable.FirstOrDefault) or nameof(Queryable.Single) or nameof(Queryable.SingleOrDefault)

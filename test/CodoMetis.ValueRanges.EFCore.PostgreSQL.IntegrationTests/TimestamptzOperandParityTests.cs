@@ -149,6 +149,7 @@ public sealed class TimestamptzOperandParityTests
         ("UtcDateTime ?? bound, a day on == value a day on", r => r.Id != 6 && ((r.Id > 0 ? (DateTime?)r.Moment.UtcDateTime : null) ?? r.Wall.LowerBound()!.Value).AddDays(1) == r.Utc.AddDays(1)),
         // EF Core reads UtcDateTime of a condition over an owned JSON property arm by arm, and types the condition as an offset (#1055).
         ("date of UtcDateTime of an owned JSON property or bound == date of value", r => r.Id != 6 && (r.Id > 1 ? r.Note.Off : r.Span.LowerBound()!.Value).UtcDateTime.Date == r.Utc.Date),
+        ("date of UtcDateTime or bound == date of a clock time", r => r.Id != 6 && (r.Id > 1 ? r.Moment.UtcDateTime : r.Wall.LowerBound()!.Value).Date == r.Ts.Date),
         // The elements of a list are typed by the first question about them, and compared with the other kind after it (#1055).
         ("an element of a list in the range and <= greatest of value and bound", r => Clocks.Any(c => c <= new[] { r.Utc, r.Wall.LowerBound()!.Value }.Max() && r.Wall.Contains(c))),
         // The operand of a range or a set is converted by itself, where the statement reads no bound (#1055).

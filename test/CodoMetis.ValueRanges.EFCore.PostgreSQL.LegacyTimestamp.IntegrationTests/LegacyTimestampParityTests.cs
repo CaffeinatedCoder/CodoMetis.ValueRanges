@@ -110,7 +110,7 @@ public sealed class LegacyTimestampParityTests
         ("date", q => q.OrderBy(r => r.Id).Select(r => (r.Id % 2 == 0 ? r.Created : r.Wall.LowerBound()!.Value).Date)),
         ("time of day", q => q.OrderBy(r => r.Id).Select(r => (r.Id % 2 == 0 ? r.Created : r.Wall.LowerBound()!.Value).TimeOfDay)),
         ("hour of ??", q => q.OrderBy(r => r.Id).Select(r => (r.Open.LowerBound() ?? r.Created).Hour)),
-        ("hour of the greatest", q => q.OrderBy(r => r.Id).Select(r => new[] { r.Created, r.Wall.LowerBound()!.Value }.Max().Hour)),
+        ("hour of the greatest", q => q.OrderBy(r => r.Id).Select(r => new[] { r.Wall.LowerBound()!.Value, r.Created }.Max().Hour)),
         // Of a conversion 10.8.0 read a part in SQL, on the clock it names.
         ("hour of the universal time", q => q.OrderBy(r => r.Id).Select(r => (r.Open.LowerBound() ?? r.Created).ToUniversalTime().Hour)),
         ("hour compared with the bound's", q => q.OrderBy(r => r.Id).Select(r => (r.Id % 2 == 0 ? r.Created : r.Wall.LowerBound()!.Value).Hour == r.Wall.LowerBound()!.Value.Hour)),

@@ -4,15 +4,15 @@ Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/Ne
 History: #1055, the seed run of PR #1138, whose sweep differs in 64 cells without the condition
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index 37aa8ced..feb49e2e 100644
+index f6a07e41..06bc4083 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-@@ -346,7 +346,7 @@ internal static class TimestampAtUtc
+@@ -405,7 +405,7 @@ internal static class TimestampAtUtc
                  SqlUnaryExpression unary when Kinds.IsUtcDateTime(unary) => InUtc(unary),
-                 // A date, a time of day and a text are the clock time's: a timestamptz would give the session's. The text of a
-                 // moment alone, a column or a bound of a range of them, is Npgsql's own.
--                SqlUnaryExpression { OperatorType: ExpressionType.Convert } unary when kinds.Of(unary.Operand) == true && (TakesAClock(unary.TypeMapping) || Kind(unary.TypeMapping) is null && HoldsBoth(unary.Operand))
-+                SqlUnaryExpression { OperatorType: ExpressionType.Convert } unary when kinds.Of(unary.Operand) == true && Kind(unary.TypeMapping) is null && HoldsBoth(unary.Operand)
+                 // A date and a time of day are the clock time's: a timestamptz would give the session's. So is a text, of every
+                 // DateTime of a statement that asks one of a value of both kinds, or two texts of one value would differ (#1055).
+-                SqlUnaryExpression { OperatorType: ExpressionType.Convert } unary when kinds.Of(unary.Operand) == true && (TakesAClock(unary.TypeMapping) || texts && Kinds.IsText(unary) && IsClockText(unary.Operand))
++                SqlUnaryExpression { OperatorType: ExpressionType.Convert } unary when kinds.Of(unary.Operand) == true && texts && Kinds.IsText(unary) && IsClockText(unary.Operand)
                      => unary.Update(As(unary.Operand, KindMapping(false))),
                  SqlBinaryExpression { OperatorType: ExpressionType.Equal or ExpressionType.NotEqual or ExpressionType.LessThan or ExpressionType.LessThanOrEqual
                                                   or ExpressionType.GreaterThan or ExpressionType.GreaterThanOrEqual or ExpressionType.Subtract } pair => Pair(pair),

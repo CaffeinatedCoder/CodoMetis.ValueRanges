@@ -4,10 +4,10 @@ Fails: in a Berlin session Where(r => r.Inst.Contains(r.Dto.AddDays(1)) && r.Dto
 History: #1013, the first form of its fix, found by the review of PR #1043
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
-index 0f34a63a..35c0308d 100644
+index 32f751d0..9e0a34a6 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
-@@ -86,8 +86,8 @@ internal static class StepInUtc
+@@ -96,8 +96,8 @@ internal static class StepInUtc
                  case SqlExpression expression and not ScalarSubqueryExpression:
                      if (IsStep(expression, out var step))
                      {
@@ -18,15 +18,15 @@ index 0f34a63a..35c0308d 100644
                      }
  
                      Meet(Parts(expression), IsOwn(expression));
-@@ -100,18 +100,18 @@ internal static class StepInUtc
+@@ -110,7 +110,6 @@ internal static class StepInUtc
          /// <summary>Values that come together in one node: a step one of them is computed from is this library's where another is.</summary>
          private void Meet(IReadOnlyList<SqlExpression> values, bool own = false)
          {
--            if (Found || !own && !values.Any(value => IsValue(value) && IsLibrary(value))) return;
-+            if (!own && !values.Any(value => IsValue(value) && IsLibrary(value))) return;
-             foreach (var value in values)
-                 if (IsValue(value)) Reach(value);
-         }
+-            if (Found) return;
+             // A clock time and a moment are converted in UTC where they meet, and the step of either is made there too (#1055).
+             own |= _converted && values.Where(IsValue).Select(_kinds.Of).ToList() is var held && held.Contains(true) && held.Contains(false);
+             if (!own && !values.Any(value => IsValue(value) && IsLibrary(value))) return;
+@@ -120,11 +119,11 @@ internal static class StepInUtc
  
          private void Reach(SqlExpression value)
          {

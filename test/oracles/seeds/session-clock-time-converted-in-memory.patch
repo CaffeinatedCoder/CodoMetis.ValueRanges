@@ -4,14 +4,14 @@ Fails: AMemberThatTakesAClockTimeForLocalTime_GetsTheLastReleasesValue_InEverySe
 History: #1070, found by the generated sweep of #1055 against 10.8.0
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
-index 21cbae2a..45cddd29 100644
+index d311756f..bdf2f540 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
-@@ -360,7 +360,6 @@ internal static class DatePartInMemory
-             if (TimestampAtUtc.Legacy && kind == Kind.BeyondTheStore && value.Type.IsAssignableFrom(typeof(DateTimeOffset)) && sides.Any(side => new DocumentSearch(model).Finds(side))) return null;
+@@ -415,7 +415,6 @@ internal static class DatePartInMemory
+                 return null;
  
              // A step of UtcDateTime ?? bound is the session's clock time, which the conversion in SQL reads on that clock too (#1055).
--            if ((LocalClockValue.IsMarked(value) || TimestampAtUtc.Legacy && member.Name == nameof(DateTime.ToLocalTime)) && new InstantSearch().Finds(value)) return null;
+-            if (LocalClockValue.IsMarked(value) && new InstantSearch().Finds(value)) return null;
  
              // The greatest of an array, or a step of it, is typed by its first value: where that is one of them, EF Core cannot read it as a DateTime either (#1055).
              if (Listed(value) is [var first, ..] && IsOfAnInstant(first)) return null;

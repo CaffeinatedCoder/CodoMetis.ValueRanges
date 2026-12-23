@@ -1,0 +1,18 @@
+Seed: ToString("U") is given a value of both kinds as its ticks, where .NET converts it from local time
+Oracles: BothKindsReleaseParityTests
+Fails: WhatTheLastReleaseAnsweredAsMemory_IsStillAnsweredSo: bound ?? value as 'U'
+History: #1055, found by the review of its sweep against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs
+index 9ba231ca..8bea73e1 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs
+@@ -87,7 +87,7 @@ internal static class LocalClockValue
+             var visited = (MethodCallExpression)base.VisitMethodCall(node);
+             var method  = visited.Method;
+             if (method.DeclaringType == typeof(DateTime) && visited.Object is { } instance
+-             && (method.Name is nameof(DateTime.ToUniversalTime) or nameof(DateTime.ToFileTime) || method.Name == nameof(ToString) && visited.Arguments is [ConstantExpression { Value: "U" }, ..]))
++             && (method.Name is nameof(DateTime.ToUniversalTime) or nameof(DateTime.ToFileTime) || method.Name == nameof(ToString) && visited.Arguments is [ConstantExpression { Value: "-" }, ..]))
+                 return visited.Update(Marked(instance), visited.Arguments);
+ 
+             // With no zone of its own given, a clock time is the process's.

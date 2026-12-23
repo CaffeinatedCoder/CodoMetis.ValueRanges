@@ -1,0 +1,18 @@
+Seed: under the legacy timestamp behaviour a part the filter asks in SQL is computed in memory for the final Select, so First(h => h == 12) returns another hour
+Oracles: LegacyBothKindsReleaseParityTests
+Fails: WhatTheLastReleaseAnsweredAsMemory_IsStillAnsweredSo: the first hour that is 12
+History: #1055, found by the review of its sweep against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+index d311756f..d932a31e 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+@@ -400,7 +400,7 @@ internal static class DatePartInMemory
+             if (value is null || rest.Count > 2) return null;
+ 
+             var sides = Resolve(value, 0);
+-            if (IsAsNpgsqlHasIt(member) && (AskedInSql.Contains(asked, node) || valuesFirst && member.DeclaringType == typeof(DateTimeOffset))) return null;
++            if (IsAsNpgsqlHasIt(member) && (asked.Count < 0 || valuesFirst && member.DeclaringType == typeof(DateTimeOffset))) return null;
+             if (IsAsNpgsqlHasIt(member))
+                 return sides.Any(side => new PlaceSearch().Finds(side)) ? Call() : null;
+ 

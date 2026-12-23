@@ -1,0 +1,18 @@
+Seed: compared with the text of a bound or a timestamptz column, the text of UtcDateTime keeps its offset
+Oracles: BothKindsReleaseParityTests
+Fails: WhatTheLastReleaseAnsweredAsMemory_IsStillAnsweredSo: text of bound ?? value == text of UtcDateTime
+History: #1055, found by the review of its sweep against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index f6a07e41..06151236 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -441,7 +441,7 @@ internal static class TimestampAtUtc
+         private static bool IsNamed(SqlExpression zone) => zone is not SqlConstantExpression { Value: "UTC" };
+ 
+         /// <summary>Whether the text of <paramref name="value"/> is a clock time's. A <see cref="DateTimeOffset"/>'s says its offset, and is one only beside the text of a value of both kinds.</summary>
+-        private bool IsClockText(SqlExpression value) => _besideText || (Nullable.GetUnderlyingType(value.Type) ?? value.Type) != typeof(DateTimeOffset) || HoldsBoth(value);
++        private bool IsClockText(SqlExpression value) => (Nullable.GetUnderlyingType(value.Type) ?? value.Type) != typeof(DateTimeOffset) || HoldsBoth(value);
+ 
+         /// <summary>Whether the comparison being visited reads the text of a value of both kinds.</summary>
+         private bool _besideText;

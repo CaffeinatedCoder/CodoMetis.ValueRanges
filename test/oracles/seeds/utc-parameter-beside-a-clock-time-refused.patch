@@ -4,15 +4,15 @@ Fails: AMemberThatTakesAClockTimeForLocalTime_GetsTheLastReleasesValue_InEverySe
 History: #1055, found by the generated sweep against 10.8.0
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SessionZoneTimestampMapping.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SessionZoneTimestampMapping.cs
-index 1d1f536b..99b98598 100644
+index 3ffacf03..2f40ae6a 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SessionZoneTimestampMapping.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SessionZoneTimestampMapping.cs
-@@ -37,7 +37,7 @@ internal sealed class SessionZoneTimestampMapping : RelationalTypeMapping
-     /// <inheritdoc />
-     public override DbParameter CreateParameter(DbCommand command, string name, object? value, bool? nullable = null, ParameterDirection direction = ParameterDirection.Input)
-         // Npgsql refuses a Utc DateTime for a timestamp. 10.7.0 sent its ticks, as the library's mapping of a bound does (#1055).
--        => _provider.CreateParameter(command, name, value is DateTime { Kind: DateTimeKind.Utc } moment && _provider.StoreType.StartsWith("timestamp without", StringComparison.Ordinal) ? DateTime.SpecifyKind(moment, DateTimeKind.Unspecified) : value, nullable, direction);
-+        => _provider.CreateParameter(command, name, false && value is DateTime { Kind: DateTimeKind.Utc } moment && _provider.StoreType.StartsWith("timestamp without", StringComparison.Ordinal) ? DateTime.SpecifyKind(moment, DateTimeKind.Unspecified) : value, nullable, direction);
+@@ -49,7 +49,7 @@ internal sealed class SessionZoneTimestampMapping : RelationalTypeMapping
+     /// <summary>A <see cref="DateTime"/> of the kind Npgsql writes in the store type; the ticks are the value.</summary>
+     private object? OfItsKind(object? value)
+         => value is not DateTime time                                                         ? value
+-         : _provider.StoreType.StartsWith("timestamp without", StringComparison.Ordinal) ? time.Kind == DateTimeKind.Utc ? DateTime.SpecifyKind(time, DateTimeKind.Unspecified) : time
++         : _provider.StoreType.StartsWith("timestamp without", StringComparison.Ordinal) ? time
+          // Under the legacy timestamp behaviour Npgsql takes any other for local time (#1055).
+          : !_ofAClockTime || time.Kind == DateTimeKind.Utc || TimestampAtUtc.Legacy ? time : DateTime.SpecifyKind(time, DateTimeKind.Utc);
  
-     /// <inheritdoc />
-     public override MethodInfo GetDataReaderMethod() => _provider.GetDataReaderMethod();

@@ -1,0 +1,18 @@
+Seed: under the legacy timestamp behaviour a part Npgsql has SQL for is computed in memory, so Distinct() runs over the values it is computed from
+Oracles: LegacyBothKindsReleaseParityTests
+Fails: WhatTheLastReleaseAnsweredAsMemory_IsStillAnsweredSo: hours of the greatest, Distinct
+History: #1055, found by the review of its sweep against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+index d311756f..a2d49e7d 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+@@ -133,7 +133,7 @@ internal static class DatePartInMemory
+             IReadOnlyList<SqlExpression> given = [.. arguments.Skip(1).SkipLast(1)];
+ 
+             // In memory EF Core reads a value as what Npgsql types it, and has no conversion from the DateTimeOffset of UtcDateTime.
+-            if (!values.All(value => StoredInfinityPartTranslator.IsNpgsqls(services, value, marked.Member, given, logger))
++            if (values.All(value => value is not null)
+              && !(marked.Member.DeclaringType == typeof(DateTime) && values.Any(value => StoredInfinityPart.Underlying(value.Type) == typeof(DateTimeOffset)))) return null;
+ 
+             // A step of one of both kinds of timestamp is converted in the session's time zone, where a step from the first or last clock

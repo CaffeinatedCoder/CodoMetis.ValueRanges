@@ -1,0 +1,18 @@
+Seed: the extremes of (DateTimeOffset)(bound ?? UtcDateTime) are written as offsets with the bound's mapping, which reads a DateTime
+Oracles: BothKindsExtremeParityTests
+Fails: TheOffsetOfABoundOrUtcDateTime_HasAYearAndAClockTime: year: InvalidCastException
+History: #1055, found by the review of its sweep against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
+index bb25a631..204b05e4 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
+@@ -441,7 +441,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
+     {
+         var (value, arms, type) = (reading.Value, reading.Arms, reading.Arms.Type);
+         // (DateTimeOffset)(bound ?? x.UtcDateTime) is one the bound's mapping reads as a DateTime (#1055).
+-        var of       = Underlying(value.Type) is var typed && typed == typeof(DateTimeOffset) && value.TypeMapping?.ClrType == typeof(DateTime) ? typeof(DateTime) : typed;
++        var of       = Underlying(value.Type);
+         var answered = Stored(reading.Finite, fromMax: false, fromMin: false);
+ 
+         SqlExpression Stored(SqlExpression part, bool fromMax, bool fromMin) => arms.Temporal ? AsStored(part, type, fromMax, fromMin) : part;

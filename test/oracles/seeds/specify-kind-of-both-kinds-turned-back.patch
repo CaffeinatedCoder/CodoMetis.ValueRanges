@@ -4,15 +4,15 @@ Fails: AValueOfBothKinds_IsReturnedAsATimestamptz_InEverySession: [UTC] SpecifyK
 History: #1055, found by the review of PR #1138
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index 37aa8ced..54beffc2 100644
+index f6a07e41..5f903f14 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-@@ -342,7 +342,7 @@ internal static class TimestampAtUtc
-                 // Made by a step before this one, over what its operand holds.
-                 AtTimeZoneExpression when Made.TryGetValue((SqlExpression)node, out _) => visited,
+@@ -401,7 +401,7 @@ internal static class TimestampAtUtc
+                 AtTimeZoneExpression zone when node is AtTimeZoneExpression { Operand: var clock } && LocalClockValue.In(clock) is not null && IsNamed(zone.TimeZone) && kinds.Of(clock) == false
+                     => zone.Update(SessionClock.ProcessIsInUtc ? As(zone.Operand, KindMapping(true)) : SessionClock.Cast(zone.Operand, KindMapping(true)), zone.TimeZone),
                  AtTimeZoneExpression zone when node is AtTimeZoneExpression { Operand: not AtTimeZoneExpression and var given }
 -                    => zone.Update(Given(given, zone.Operand), zone.TimeZone),
 +                    => zone,
                  SqlUnaryExpression unary when Kinds.IsUtcDateTime(unary) => InUtc(unary),
-                 // A date, a time of day and a text are the clock time's: a timestamptz would give the session's. The text of a
-                 // moment alone, a column or a bound of a range of them, is Npgsql's own.
+                 // A date and a time of day are the clock time's: a timestamptz would give the session's. So is a text, of every
+                 // DateTime of a statement that asks one of a value of both kinds, or two texts of one value would differ (#1055).

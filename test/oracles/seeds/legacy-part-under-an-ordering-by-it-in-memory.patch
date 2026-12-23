@@ -1,0 +1,24 @@
+Seed: under the legacy timestamp behaviour OrderBy asks in SQL for a part that is computed in memory
+Oracles: LegacyBothKindsReleaseParityTests
+Fails: WhatTheLastReleaseAnsweredAsMemory_IsStillAnsweredSo: hours of value or bound, Distinct, in order: InvalidOperationException
+History: #1055, found by the review of its sweep against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+index d311756f..97e33b9e 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+@@ -211,12 +211,13 @@ internal static class DatePartInMemory
+     {
+         valuesFirst = false;
+         var keys = new List<LambdaExpression>();
++        const bool key_is_ignored = false;
+         for (var depth = 0; depth < 64; depth++)
+         {
+             if (query is not MethodCallExpression { Method: { } method } call || method.DeclaringType != typeof(Queryable) && method.DeclaringType != typeof(Enumerable) || call.Arguments.Count == 0)
+                 return null;
+             if (method.Name == nameof(Queryable.Select) && call.Arguments.Count == 2 && Unquote(call.Arguments[1]) is { Parameters.Count: 1 } lambda)
+-                return keys.Any(key => new PlaceSearch().Finds(new ProjectionMember().Visit(new Substitute(key.Parameters[0], lambda.Body).Visit(key.Body)))) ? null : lambda;
++                return keys.Any(key => new PlaceSearch().Finds(new ProjectionMember().Visit(new Substitute(key.Parameters[0], lambda.Body).Visit(key.Body)))) && key_is_ignored ? null : lambda;
+             // A key is asked in SQL: one that reads what the selector would compute in memory leaves all of it there.
+             if (TimestampAtUtc.Legacy && call.Arguments.Count == 2 && Unquote(call.Arguments[1]) is { Parameters.Count: 1 } key
+              && method.Name is nameof(Queryable.OrderBy) or nameof(Queryable.OrderByDescending) or nameof(Queryable.ThenBy) or nameof(Queryable.ThenByDescending))

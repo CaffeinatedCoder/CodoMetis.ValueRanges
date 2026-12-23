@@ -30,6 +30,8 @@
     <ItemGroup>
         <!-- The shared container's image and the 10.x floor, one definition for every integration project (#215). -->
         <Compile Include="..\CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests\PostgresServer.cs" Link="PostgresServer.cs" />
+        <!-- The rows of both timestamp kinds and the setups they are asked in, which need a process of their own (#1055). -->
+        <Compile Include="..\CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests\BothKinds.cs" Link="BothKinds.cs" />
     </ItemGroup>
 
     <ItemGroup>

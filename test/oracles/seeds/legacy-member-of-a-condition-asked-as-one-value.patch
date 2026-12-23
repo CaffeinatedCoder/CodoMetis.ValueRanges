@@ -1,0 +1,18 @@
+Seed: under the legacy timestamp behaviour the hour of test ? column : bound is asked as one value, which is typed as the column and read in UTC
+Oracles: LegacyTimestampParityTests
+Fails: APartOfAColumnOrABound_IsSelectedAsIn10_8_0: hour
+History: #1055, found by the review of its sweep against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+index d311756f..10c8f1b3 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+@@ -128,7 +128,7 @@ internal static class DatePartInMemory
+              && !(TimestampAtUtc.ReadsBothKinds(arguments[0]) && TimestampAtUtc.Reads(arguments[0], part => part is ColumnExpression column && StoredInfinityPart.Underlying(column.Type) == typeof(DateTimeOffset)))) return null;
+ 
+             // EF Core reads a member of a condition arm by arm.
+-            var condition = marked.OfACondition && arguments[0] is CaseExpression { Operand: null, ElseResult: not null } chosen ? chosen : null;
++            var condition = false && arguments[0] is CaseExpression { Operand: null, ElseResult: not null } chosen ? chosen : null;
+             SqlExpression[] values = condition is null ? [arguments[0]] : [.. condition.WhenClauses.Select(clause => clause.Result), condition.ElseResult!];
+             IReadOnlyList<SqlExpression> given = [.. arguments.Skip(1).SkipLast(1)];
+ 
