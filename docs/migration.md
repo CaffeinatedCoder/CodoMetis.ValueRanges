@@ -2909,10 +2909,13 @@ timestamps, and do one of these:
 | `Where(r => ((r.Id > 0 ? (DateTime?)r.At.UtcDateTime : null) ?? r.Wall.LowerBound()) == r.CreatedAt)` | matches | by the session's time zone | matches |
 | `Where(r => r.Times.Contains(r.At3.DateTime))`, `At3` a `timestamp(3) with time zone` | matches | by the session's time zone | matches |
 | `Where(r => r.Wall.Contains(r.At3.DateTime))` | matches | fails with `42883` | matches |
-| `Select(r => r.Wall.Clamp(r.Open.LowerBound() ?? r.CreatedAt))` | `Kind` is `Utc` | `Unspecified`, and saving it throws | `Utc` |
 | `Select(r => DateTimeRange.CreateUnboundedEnd((r.Open.LowerBound() ?? r.CreatedAt).Date, true).Overlaps(r.Wall))` | answers | fails with `42883` | answers |
 
 Those marked "the session's time zone" were right in 11.0.0 for sessions in UTC.
+
+In a filter or an ordering, `ToString()` of such a value ended with the session's offset, such as `+01`. Now it
+is the UTC time alone, and so is the text of every other `DateTime` in that query, so that two equal values
+still have equal texts.
 
 `ExecuteUpdate` of such a value into a `DateTime` property of a JSON document that you map to `timestamp without
 time zone` wrote it with an offset. An application whose own time zone isn't UTC read it back as another
