@@ -1,0 +1,18 @@
+Seed: what is shown beside a LIMIT or OFFSET is taken for computed only for the rows that are left, but the dearer condition brings PostgreSQL to sort, and it divides for every row it found
+Oracles: ConditionOrderSqlTests, ConditionOrderParityTests
+Fails: AStatementThatCanRaise_KeepsItsSqlByteForByte_AndAnyOtherIsConverted (shown beside a LIMIT), AnotherPlan_ComputesNothingThatRaises
+History: never shipped; the fourth review of PR #1145 found it (B2)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
+index 0abe5946..8ca5deb9 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
+@@ -82,7 +82,7 @@ internal static class ConditionOrder
+ 
+     /// <summary>Whether what a select shows may be computed for a row it drops: beside a <c>HAVING</c> or a <c>LIMIT</c>, and an aggregate over joined tables.</summary>
+     private static bool IsEarly(SelectExpression select)
+-        => select is not { Having: null, Limit: null, Offset: null }
++        => select is not { Having: null }
+         || !ReadsOneTable(select) && select.Projection.Any(shown => Aggregates.In(shown.Expression));
+ 
+     /// <summary>EF Core computes a grouping key in a derived table. A subquery in <c>WHERE</c> is a join to PostgreSQL.</summary>

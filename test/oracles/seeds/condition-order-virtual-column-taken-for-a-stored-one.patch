@@ -1,0 +1,18 @@
+Seed: a virtual generated column is taken for a stored one, and is computed where it is read
+Oracles: ConditionOrderSqlTests
+Fails: AQueryNobodyHasRead_AndAVirtualColumn_KeepPostgreSqlsCast (VirtualColumn, its quotient)
+History: never shipped (#1074)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
+index 0abe5946..191c7580 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
+@@ -178,7 +178,7 @@ internal static class ConditionOrder
+             => value switch
+                {
+                    // A virtual generated column is computed where it is read.
+-                   ColumnExpression column                                                  => column.Column is not IColumn { ComputedColumnSql: not null, IsStored: not true },
++                   ColumnExpression column                                                  => column.Column is not IColumn { ComputedColumnSql: not null, IsStored: null },
+                    SqlFragmentExpression fragment                                           => fragment.Sql is "*" or "1",
+                    LikeExpression like                                                      => IsClosed(like),
+                    JsonScalarExpression scalar                                              => IsReadable(scalar),

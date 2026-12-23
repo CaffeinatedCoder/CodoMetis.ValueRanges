@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Linq.Expressions;
 using CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests.Composition;
+using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
@@ -63,6 +64,9 @@ public sealed class FloatExitParityTests
                                           Expression.Bind(typeof(Kept<T>).GetProperty("Value")!, left.Body)),
                     left.Parameters);
                 await Agree($"{name}, {exit}, projected", q => q.Where(r => Wide.Contains(r.Small)).Select(kept));
+                // A float computed here can overflow, so the statement keeps the SQL and the six digits of 10.8.0. .NET 10 rounds these
+                // values to the same decimal, .NET 11 does not (#1074).
+                if (DecimalSql.IsExact && exit.Contains("(decimal)", StringComparison.Ordinal)) continue;
                 await Agree($"{name}, {exit}, a grouping key", q => q.Where(r => Wide.Contains(r.Small)).GroupBy(left).Select(g => new { g.Key, N = g.Count() }));
                 if (left is Expression<Func<Row, bool>> filter)
                     await Agree($"{name}, {exit}, a filter", q => q.Where(r => Wide.Contains(r.Small)).Where(filter).Select(r => r.Id));
@@ -96,9 +100,9 @@ public sealed class FloatExitParityTests
         await Exit("== Short", (r, x) => x == r.Short);
         await Exit("== Wider", (r, x) => x == r.Wider);
 
-        // Main holds a float kept as numeric beside a decimal, (decimal)Math.Max(r.Numeric, 0.3f) == r.Precise, to memory here.
-        // On 10.x memory is .NET 10, whose (decimal)float keeps seven significant digits, which no conversion PostgreSQL
-        // writes keeps; the rows whose seventh digit is not zero differ, as they did in 10.7.0 (#1074).
+        // (decimal)Math.Max(r.Numeric, 0.3f) == r.Precise is held to memory on main. Here it can raise, so it keeps the SQL of 10.7.0, whose
+        // six digits miss the rows whose seventh is not zero (#1074). A float kept as numeric that is only picked is converted.
+        await Agree("a condition over Numeric, (decimal) == a stored one", q => q.Where(r => Wide.Contains(r.Small) && (decimal)(r.Id % 2 == 0 ? r.Numeric : r.Small) == r.Precise).Select(r => r.Id));
 
         Assert.IsEmpty(found, $"{found.Count} of {compared} differ from memory:{Environment.NewLine}{string.Join(Environment.NewLine, found.Take(60))}");
         Assert.IsGreaterThanOrEqualTo(900, compared, "Too few queries ran.");
@@ -142,8 +146,8 @@ public sealed class FloatExitParityTests
         await Store("Small", r => r.Small, (r, x) => x);
         await Store("Numeric", r => r.Numeric, (r, x) => x);
         await Store("Decimal", r => r.Decimal, (r, x) => x);
-        // The float reaches numeric(10, 2) through double precision. Main rounds (decimal)x, which .NET 11 converts exactly; .NET 10
-        // keeps seven digits, so -0.70499998f is -0.705 and rounds away, where the stored value is -0.70, as in 10.7.0 (#1074).
+        // The float reaches a numeric column through double precision, so that the column gives it back, and not with the seven
+        // digits of .NET 10's (decimal)x: -0.70499998f is stored as -0.70, as in 10.7.0.
         await Store("Short", r => r.Short, (r, x) => x, x => (float)Math.Round(decimal.Parse(((double)x).ToString("G15", CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture), 2, MidpointRounding.AwayFromZero));
         await Store("Double", r => r.Double, (r, x) => x);
         await Store("Text", r => r.Text, (r, x) => x);

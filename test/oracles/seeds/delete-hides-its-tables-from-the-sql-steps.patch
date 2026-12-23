@@ -8,10 +8,10 @@ index 7cd91457..4ab46078 100644
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs
 @@ -111,7 +111,7 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
                                      FiniteFloatSql.Columns(
-                                         FloatArithmetic.Rewrite(
+                                         DecimalConversion.Rewrite(FloatArithmetic.Rewrite(
                                              TemporalOrigin.Resolve(
 -                                                TableColumns.Restore(FinalGroupingKey.Expand(DeleteStatement.Open(inner.Process(queryExpression, parametersDecorator))), model),
 +                                                TableColumns.Restore(FinalGroupingKey.Expand(inner.Process(queryExpression, parametersDecorator)), model),
                                                  Dependencies.SqlExpressionFactory,
                                                  Dependencies.TypeMappingSource),
-                                             Dependencies.TypeMappingSource),
+                                             Dependencies.TypeMappingSource), Dependencies.TypeMappingSource),

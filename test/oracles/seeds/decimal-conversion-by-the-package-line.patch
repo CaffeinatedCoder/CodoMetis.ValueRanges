@@ -1,0 +1,18 @@
+Seed: the conversion is .NET 11's on .NET 10 and .NET 10's on .NET 11, so on both a double or float is converted to a decimal the runtime does not give
+Oracles: DecimalConversionParityTests, DecimalConversionSqlTests, FloatStatementParityTests
+Fails: ADoubleOrFloat_IsTheDecimalTheRunningDotNetConvertsItTo, on either runtime
+History: never shipped; the package runs on both runtimes (#1074)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs
+index 3dc72e6..5759a85 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs
+@@ -21,7 +21,7 @@ internal sealed class DecimalSql(IRelationalTypeMappingSource mappings)
+     /// not. Asked of the runtime by converting one, since a package built for .NET 10 runs on both. The value is no constant: the
+     /// compiler would convert it with the runtime it runs on.
+     /// </summary>
+-    public static readonly bool IsExact = (decimal)BitConverter.Int64BitsToDouble(0x3FB999999999999A) != 0.1m;
++    public static readonly bool IsExact = (decimal)BitConverter.Int64BitsToDouble(0x3FB999999999999A) == 0.1m;
+ 
+     /// <summary>
+     /// The magnitudes below which a <see cref="decimal"/> has fewer than the seven digits .NET 10 keeps of a <c>float</c>, and the

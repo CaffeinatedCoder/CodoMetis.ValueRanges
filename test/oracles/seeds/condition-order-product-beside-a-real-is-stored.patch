@@ -1,0 +1,18 @@
+Seed: a product that PostgreSQL picks between beside a real is not looked at, but it has no room in one
+Oracles: ConditionOrderSqlTests, ConditionOrderParityTests
+Fails: AFormThatCanRaise_KeepsPostgreSqlsCast_AndItsHarmlessSiblingDoesNot (the larger of a real and a product), EveryForm_AnswersAsBefore
+History: never shipped; the fourth review of PR #1145 found it (B7)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
+index 0abe5946..dc13f4f6 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
+@@ -296,7 +296,7 @@ internal static class ConditionOrder
+         {
+             var met = Met(value);
+             if (met.Any(one => Of(one) is StoreKind.Array) && met.Select(one => one.TypeMapping?.StoreType).Distinct().Count() > 1) return true;
+-            if (!IsMixed(met, one => !IsStored(one))) return false;
++            if (!IsMixed(met, one => one is SqlUnaryExpression)) return false;
+             return convert(value) is not SqlExpression converted || ReferenceEquals(converted, value) || Met(converted).Count == 0 || IsMixed(Met(converted), _ => true);
+ 
+             static IReadOnlyList<SqlExpression> Met(SqlExpression node)

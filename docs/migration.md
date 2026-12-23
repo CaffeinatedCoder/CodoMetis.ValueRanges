@@ -1304,7 +1304,7 @@ database computed `r.Small + EF.Constant(k)` in `double precision` for any float
 set, one ulp away for some values. And it computed a `float` value you hand to a `Float64Range`,
 `RangeSet<Float64Range, double>` or `Float64Set` in `double precision`, where .NET computes it in `float` and then
 widens it to `double`, which gives another `double` for almost every value. 10.8.0 sends both as `real`.
-A value you convert to `decimal` or an integer on the way is computed as before, as EF Core writes it:
+A value you convert to an integer on the way is computed as before, as EF Core writes it:
 
 | Query | Before | Now |
 |---|---|---|
@@ -1331,10 +1331,9 @@ too, to what memory computes:
 
 Three things to know:
 
-- **A `float` you convert to `decimal` is converted as EF Core writes it.** PostgreSQL keeps six significant
-  digits of a `real`, where .NET 10 keeps seven, so a value whose seventh digit isn't zero can differ, as in 10.7.0
-  ([#1074](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/1074)). 11.0.0 converts it through
-  `double precision` instead, as .NET 11 converts it exactly.
+- **A `float` you convert to `decimal` was converted as EF Core writes it until 10.9.0.** PostgreSQL keeps six
+  significant digits of a `real`, where .NET 10 keeps seven. 10.9.0 converts it as .NET does
+  ([details](#check-double-and-float-values-cast-to-decimal-in-queries)).
 - **A result that doesn't fit a `float` fails the query.** `r.Small * 10f` at `3e38f` and `r.Small * 1e-10f` at
   `1e-38f` raise `22003` (`PostgresException`), where the database computed them in `double precision` before and .NET
   gives infinity or a very small number. `r.Small * r.Small` already failed this way. Compute in `double` to let
@@ -2058,3 +2057,82 @@ later step goes on from there. On a range ending on 9999-12-30, with `n = 2`:
   so does the SQL of a step. `Month` of a `DateRange`'s lower bound threw `UnreachableException` in
   10.8.0, and runs now.
 - **A plain date column is unchanged.** It is Npgsql's own, and reads nothing from an infinity.
+
+### Check `double` and `float` values cast to `decimal` in queries
+
+A query over a decimal or float range or set now converts a `float` or a `double` to `decimal` as the
+.NET your application runs on does. PostgreSQL's own cast, which 10.8.0 used, gives other digits:
+
+| | .NET 10 | .NET 11 | PostgreSQL's cast |
+|---|---|---|---|
+| `(decimal)0.1` | `0.1` | `0.1000000000000000055511151231` | `0.1` |
+| `(decimal)0.1f` | `0.1` | `0.100000001490116119384765625` | `0.1` |
+| `(decimal)1.234567f` | `1.234567` | `1.23456704616546630859375` | `1.23457` |
+
+So a value that sits exactly on a bound can move to the other side of it. These queries can select
+other rows than on 10.8.0, and now select the rows that the same code selects in memory:
+
+- `Where(r => r.Prices.Contains((decimal)r.Weight))`, with `Weight` a `float` column, or a `double`
+  column when you run on .NET 11
+- `Where(r => r.Discounts.Contains(r.Amount))`, on a `DecimalSet`, with `Amount` a `decimal` stored
+  through `HasConversion<float>()`, or through `HasConversion<double>()` when you run on .NET 11
+
+The cast is converted wherever such a query holds one: in a comparison, a `Select`, a grouping key, and
+a value that `ExecuteUpdate` writes. A value that is exact in binary, such as 1.25, answers as before.
+
+**A query with a condition that can fail keeps PostgreSQL's cast.** With
+`r.Prices.Contains((decimal)r.Weight) && r.Total / r.Count > 1m` you get the rows you got from 10.8.0. The division
+fails for a `Count` of zero, and it could run before the range excludes the row. So adding such a condition
+can change whether a value exactly on a bound is found. The guide lists
+[what can fail](efcore.md#what-runs-where): a division by a column or a parameter, a calculation with
+`double` or `int`, `Math.Sqrt`, a cast to `int`, and a function of your own. A division
+you select counts beside a `Take`, as in `….Take(10).Select(r => r.Total / r.Count)`, and the cast counts wherever
+you write it.
+An entity mapped with `ToView`, `ToSqlQuery` or `ToFunction`, and `FromSql`, keep PostgreSQL's cast as well.
+
+**If you map a view with `ToTable` and the view itself can fail, map it with `ToView`.** Say the view divides by a
+column. The query now uses the exact value, and the division in the view can run before your filter excludes a
+zero. The query then throws `22012`. Declare a virtual generated column with `HasComputedColumnSql(…, stored: false)`.
+For `ExecuteDelete` through such a view no mapping helps.
+
+Two things around such a cast now follow .NET too, for a `float`, and on .NET 11 also for a `double`.
+`Math.Round((decimal)r.Weight)` rounds a half to the even number, so 2.5 gives 2 and not 3.
+`(int)(decimal)r.Weight`, selected or written, cuts the fraction off, where the database rounded it.
+
+**A calculation with a column stored as a `double` answers as before.** `r.Amount + 0.5m` runs in
+`double precision`, and a set gets the sum with 15 digits. With 0.1 in the column, memory on .NET 11 has
+`0.6000000000000000055511151231` and the query `0.6`.
+
+**On .NET 10, look for a `float` with seven digits.** A `double` is converted as before, because
+PostgreSQL rounds it to 15 digits as .NET 10 does.
+
+**On .NET 11, look for every `double` and `float`** that meets a decimal range or set in a query. .NET 11
+converts them exactly. If you want the short number, round it yourself, as in
+`Math.Round((decimal)r.Weight, 2)`, or store the column as a `decimal` without the converter, which
+PostgreSQL keeps as `numeric`.
+
+Good to know:
+
+- **The last digit of a long `double` can still differ on .NET 10.** .NET 10 scales a `double` before it
+  rounds, so the 15th digit is one off from PostgreSQL's for about 3% of the values with 16 digits or
+  more. `(decimal)(25 / 3.0)` is `8.33333333333334` in memory and `8.33333333333333` in the database, as in
+  10.8.0.
+- **An index on the cast is no longer used where the SQL changed.** An index on `("Weight"::numeric)`
+  doesn't help such a query any more, and PostgreSQL can't index the new expression. Store the column
+  as `numeric`, and index that. An index on the range column is used as before.
+- **Such a filter takes longer.** On .NET 11, over 200,000 rows that no index narrows down,
+  `r.Prices.Contains((decimal)r.Weight)` with a `double` took 56 ms, and 30 on 10.8.0. With a product of the cast in
+  `Contains` it took 448 ms instead of 32, and with a quotient 894 instead of 32, because each result is rounded as
+  `decimal` rounds it. On .NET 10 a `double` takes as long as before. The indexes on your other conditions are used as
+  before, and so is one on the range where another condition can use it.
+- **On .NET 11, `Math.Acos` and its kind show other last digits than memory.** PostgreSQL and .NET each compute them with the
+  math library of the machine they run on. `Math.Acos(0.5)` was `1.0471975511965976` in .NET on macOS and
+  `1.0471975511965979` in PostgreSQL on Alpine Linux. If you select `(decimal)Math.Acos(r.X)`, you now see every
+  digit, where the 15 digits of 10.8.0 hid most of these differences. The guide [lists the
+  functions](efcore.md#what-runs-where). Round the result before you compare it.
+- **A query without a decimal or float range or set keeps PostgreSQL's cast.** EF Core writes that
+  query by itself.
+- **A value outside `decimal`'s range doesn't fail the query.** In memory the cast throws
+  `OverflowException`. The query compares the number as PostgreSQL's cast gives it.
+- **EF Core drops a cast there and back.** `(decimal)(float)r.Price` over a `decimal` is sent as
+  `r.Price`, so the query doesn't cut it to a `float`.

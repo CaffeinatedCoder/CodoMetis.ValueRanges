@@ -144,6 +144,21 @@
     ]
   },
   {
+    "id": "M35-query-converts-double-to-decimal-as-the-running-dotnet",
+    "source": "docs/migration.md#check-double-and-float-values-cast-to-decimal-in-queries",
+    "quote": "A query over a decimal or float range or set now converts a `float` or a `double` to `decimal` as the\n.NET your application runs on does.",
+    "claim": "The conversion equals the running .NET's over the generated values, a statement without such a range or set keeps EF Core's cast, and a NaN, an infinity and a value above decimal.MaxValue raise nothing.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Contains",
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "DecimalConversionParityTests",
+      "DecimalConversionSqlTests"
+    ]
+  },
+  {
     "id": "M35-string-set-beside-two-collations-runs",
     "source": "docs/migration.md#check-string-sets-compared-with-a-collated-value-from-a-list",
     "quote": "PostgreSQL compares bytes where a `Concat` puts a case-insensitive column beside one under `UseCollation(\"C\")`, so it answers as memory does. A list of two such columns ran before and still runs. A `Concat` that adds a column typed with a domain is still refused, since the domain may bring a collation of its own.",

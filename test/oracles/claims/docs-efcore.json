@@ -1520,6 +1520,51 @@
     ]
   },
   {
+    "id": "E99-calculation-with-a-decimal-kept-as-double-stays-in-double",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "`r.Amount + 0.5m` and `Math.Round(r.Amount)` run in\n  `double precision`, and a set gets the result with 15 digits.",
+    "claim": "What is computed from a column that keeps a decimal as double precision has the SQL it had: a sum with a constant and with a numeric column, Math.Round, a comparison with a constant or a parameter, and a sum in a derived table; rounded halves, a quotient's text and Math.Min compared with the column answer as memory.",
+    "oracle": "claim",
+    "surfaces": [
+      "RangeExtensions.Contains",
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "DecimalConversionParityTests",
+      "DecimalConversionSqlTests"
+    ]
+  },
+  {
+    "id": "E99-cast-over-a-volatile-function-keeps-its-sql",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "**Some casts keep PostgreSQL's digits:**",
+    "claim": "A cast over a mapped function and over EF.Functions.Random() is written once: a volatile function that counts its calls is called once a row and cast, and each row gets a random number of its own.",
+    "oracle": "claim",
+    "surfaces": [
+      "RangeExtensions.Contains",
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "DecimalConversionParityTests",
+      "DecimalConversionSqlTests"
+    ]
+  },
+  {
+    "id": "E99-computed-from-a-converted-double-is-rounded-as-decimal",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "Where the cast gives another\n  number than PostgreSQL's, sums, products, quotients and `Math.Round` over it are rounded as `decimal` rounds them.",
+    "claim": "A sum, difference, product and quotient of a cast, a Sum and an Average, a sum by count(*) and by a filtered count, a computed grouping key, a Distinct, a value over a derived table, Math.Round with and without digits, casts to int and long and Convert.ToInt32 equal memory's decimal with its zeros, halves included, and are read, where numeric holds more digits than Npgsql takes.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Contains",
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "DecimalConversionParityTests",
+      "DecimalConversionSqlTests"
+    ]
+  },
+  {
     "id": "E99-computed-start-before-the-first-day-fails",
     "source": "docs/efcore.md#store-timestamp-ranges",
     "quote": "The statement fails the same way (`PostgresException`, `22P02`), and the row stays as it was.",
@@ -1531,6 +1576,21 @@
     "heldBy": [
       "UnloadableDateRangeTests",
       "UnloadableDateRangeInfinityDisabledTests"
+    ]
+  },
+  {
+    "id": "E99-condition-that-can-fail-keeps-postgresqls-cast",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "**A query with a condition that can fail keeps PostgreSQL's digits.**",
+    "claim": "A statement that holds a converted value and something that can raise in a filter, a join, a HAVING, a sorting or grouping key, a derived table or a subquery there sends the SQL it sent without the conversion, byte for byte; every query the published package answered rightly in 31 places, in ExecuteUpdate and in ExecuteDelete still is, on every server version CI runs on.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Contains",
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "ConditionOrderParityTests",
+      "ConditionOrderSqlTests"
     ]
   },
   {
@@ -1651,6 +1711,36 @@
     ]
   },
   {
+    "id": "E99-decimal-kept-as-double-meets-a-numeric",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "**A column that stores a `decimal` as a `double` or `float` has that value where it meets a set or a `numeric`.**",
+    "claim": "A column kept as double precision or real, bare or picked by ??, a condition, Math.Max or Math.Min, answers as memory on the running .NET at exactly its value, in a set, in every comparison with a numeric column (swapped, unequal, denied, NULL on either side, selected) and in a setter; on .NET 11 the comparison still uses the column's index and still runs before a division it guards.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Contains",
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "DecimalConversionParityTests",
+      "DecimalConversionSqlTests"
+    ]
+  },
+  {
+    "id": "E99-double-to-decimal-is-dotnets",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "**A `double` or `float` you cast to `decimal` has the value your .NET gives it.**",
+    "claim": "Beside a decimal or float question a cast and Convert.ToDecimal give the decimal the running .NET gives, digit by digit over a generated set of doubles and floats, on .NET 10 and .NET 11 (a double of 16 digits or more within one of the 15th on .NET 10), and answer as memory at a bound of exactly that value, in a filter, a projection, a list, a comparison, a set's array, a factory, a subquery, a setter into a column, a range, a set and a JSON property, and a delete; a value with no decimal keeps PostgreSQL's cast and raises nothing.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Contains",
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "DecimalConversionParityTests",
+      "DecimalConversionSqlTests"
+    ]
+  },
+  {
     "id": "E99-execute-delete-over-foreign-nan-deletes-what-the-query-selects",
     "source": "docs/efcore.md#keep-nan-and-infinity-out-of-a-float-column",
     "quote": "`ExecuteDelete` deletes the rows that the same query selects.",
@@ -1710,7 +1800,7 @@
   {
     "id": "E99-float-constant-in-real-arithmetic-is-real",
     "source": "docs/efcore.md#float64range-and-the-custom-float8range-type",
-    "quote": "A `float` constant in such a value, as in `r.Small + 0.1f` or `r.Small + EF.Constant(k)`, is sent as `real`, also when the value goes to a `double` range or set, so the database computes `float` arithmetic in it as .NET does. A value you convert to `decimal` or an integer on the way is computed as EF Core writes it.",
+    "quote": "A `float` constant in such a value, as in `r.Small + 0.1f` or `r.Small + EF.Constant(k)`, is sent as `real`, also when the value goes to a `double` range or set, so the database computes `float` arithmetic in it as .NET does. A value you convert to an integer on the way is computed as EF Core writes it.",
     "claim": "Float32Range.Contains, Float32Set.Contains and a Float32Range factory over r.Small + 0.1f, r.Small + 0.3f and r.Small * 0.1f, for values a search found one ulp apart when computed in double precision, answer what memory answers with a bound and an element at the value memory computes and one ulp above it. A sweep of twelve constants in four magnitude bands, 400 float operands each, the four operators, the constant alone and (float)(r.Dec + (decimal)k), each written as a literal and as EF.Constant, answers what memory answers through Contains on Float32Range, RangeSet<Float32Range, float>, Float32Set, Float64Range, RangeSet<Float64Range, double> and Float64Set, Float32Range.Overlaps and Float64Range == with a CreateFinite factory, and Float64Set.Add(v).Count, each row holding exactly the value memory computes; ExecuteUpdate stores the CreateFinite singleton at memory's value and Float64Set.Add adds it. The decimal form is held to the value EF Core computes for it in a projection, which the operand test leaves as it is: EF Core writes the inlined float as its shortest round-trip text, which is not the decimal .NET converts it to (exact on .NET 11, rounded to seven digits on .NET 10) (#927). A family sweep of thirteen conversion chains (none, double, double?, Convert.ToDouble, decimal, decimal?, int, long, short, Convert.ToDecimal, Convert.ToInt32, (double)(decimal), (decimal)(double)) over k, k + Small, k * Small, Small + k and Small * k, as a literal and as EF.Constant, through Contains on the six types, answers what memory answers where every conversion is to a float type, and what EF Core computes in a projection for the same expression below any other conversion.",
     "oracle": "differential",
     "surfaces": [
@@ -1836,7 +1926,7 @@
     "id": "E99-float-statement-computes-as-dotnet",
     "source": "docs/efcore.md#float64range-and-the-custom-float8range-type",
     "quote": "The rest of such a query computes `float` as .NET does too, so `x.V == x.Small + 0.1f` beside `x.Ratio.Contains(x.V)` finds the rows memory finds, and a `Sum` of `float` values adds in `double` and rounds once.",
-    "claim": "Beside a float range question, every other comparison answers as memory: 29 conditions on a value, a stored float, a stored double and constants, over nine row sources (limited, Distinct, Concat in both orders, Union, GroupBy key, array element, join, stored column), with the question in the filter or only returned; joins, correlated subqueries, Intersect, Except, GroupBy and the values themselves; Concat arms that mix real and double precision. Sum over a column, a product, a nullable column, no rows, a condition, Distinct, a constant and a subquery equals Enumerable.Sum and is real on the server. ExecuteUpdate stores memory's float, double, text and range, and a decimal at fifteen digits; ExecuteDelete removes memory's rows. A comparison with an indexed real or double precision column keeps its index. A statement without a question has no typed constant.",
+    "claim": "Beside a float range question, every other comparison answers as memory: 29 conditions on a value, a stored float, a stored double and constants, over nine row sources (limited, Distinct, Concat in both orders, Union, GroupBy key, array element, join, stored column), with the question in the filter or only returned; joins, correlated subqueries, Intersect, Except, GroupBy and the values themselves; Concat arms that mix real and double precision. Sum over a column, a product, a nullable column, no rows, a condition, Distinct, a constant and a subquery equals Enumerable.Sum and is real on the server. ExecuteUpdate stores memory's float, double, text and range, and a decimal as the running .NET converts it; ExecuteDelete removes memory's rows. A comparison with an indexed real or double precision column keeps its index. A statement without a question has no typed constant.",
     "oracle": "differential",
     "surfaces": [
       "RangeExtensions.Contains",
@@ -2136,6 +2226,35 @@
     ]
   },
   {
+    "id": "E99-shown-beside-a-take-counts",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "**A division you select counts beside a `Take`.**",
+    "claim": "A value that can raise and is shown beside a LIMIT, an OFFSET or a HAVING, by an aggregate over joined tables or by a subquery leaves the statement's SQL as it was without the conversion, and on 20,000 rows with an index each answers as memory does, where the converted statement gets a plan that computes it for a row that is dropped; shown in any other final Select, counted by a group of one table or written by a setter it leaves the statement converted.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Contains",
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "ConditionOrderParityTests",
+      "ConditionOrderSqlTests"
+    ]
+  },
+  {
+    "id": "E99-shown-cast-counts",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "**A cast counts wherever you write it.**",
+    "claim": "A converted value that is only shown leaves the statement's SQL as it was when a condition can raise; one a setter writes does not.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Contains",
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "ConditionOrderSqlTests"
+    ]
+  },
+  {
     "id": "E99-string-set-column-type-collation-counts",
     "source": "docs/efcore.md#store-a-value-set-in-an-array-column",
     "quote": "A collation the column type declares, `HasColumnType(\"text COLLATE \\\"ci\\\"\")`, counts as the column's, also for a property of a collection inside a JSON column, which PostgreSQL reads under it.",
@@ -2164,6 +2283,51 @@
       "StringSetCollationTests",
       "StringSetCollationIntegrationTests",
       "StringSetCollationDerivationTests"
+    ]
+  },
+  {
+    "id": "E99-view-keeps-postgresqls-cast",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "**An entity mapped with `ToView`, `ToSqlQuery` or `ToFunction` keeps PostgreSQL's digits, and so does `FromSql`.**",
+    "claim": "A statement over an entity mapped with ToView, ToSqlQuery or ToFunction, or over FromSql, sends the SQL it sent without the conversion, and a view, a query and a function that divide answer as before.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Contains",
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "ConditionOrderParityTests",
+      "ConditionOrderSqlTests"
+    ]
+  },
+  {
+    "id": "E99-view-that-divides-needs-toview",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "**If you map a view with `ToTable` and the view itself can fail, map it with `ToView` instead.**",
+    "claim": "The documented limit: a view that divides raises 22012 for a row the query excludes when it is mapped with ToTable, and a virtual generated column the model does not declare does too; mapped with ToView, or declared with HasComputedColumnSql, both answer as before.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Contains",
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "ConditionOrderParityTests",
+      "ConditionOrderSqlTests"
+    ]
+  },
+  {
+    "id": "E99-what-cannot-fail-is-a-list",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "**These can't fail:**",
+    "claim": "Every function, operator, cast and node on the list runs over every store type it is admitted for at the extremes, NULL, NaN, the infinities, the greatest and least values and every binary magnitude, and never raises; a node, a type or a function that is not on it keeps the published SQL.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Contains",
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "ConditionOrderSqlTests",
+      "HarmlessListTests"
     ]
   }
 ]

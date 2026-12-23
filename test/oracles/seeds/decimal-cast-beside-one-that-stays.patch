@@ -1,0 +1,18 @@
+Seed: a cast beside one over the consumer's own function is converted alone, so (decimal)Own(r.Weight) == (decimal)r.Weight compares 0.1 with 0.1000000000000000055511151231, where 10.8.0 and memory find them equal
+Oracles: DecimalConversionParityTests
+Fails: WhatComputesWithAConvertedValue_AnswersAsBefore (a float beside a mapped function)
+History: never shipped; found by FloatExitParityTests (#1074)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+index 784685c..74a28c9 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+@@ -664,7 +664,7 @@ internal static class DecimalConversion
+ 
+         protected override Expression VisitExtension(Expression node)
+         {
+-            _found |= node is SqlUnaryExpression { OperatorType: ExpressionType.Convert } cast && IsDecimal(cast.Type) && IsFloatingPoint(cast.Operand.Type) && !Repeatable.Is(cast.Operand);
++            _found |= node is SqlUnaryExpression { OperatorType: ExpressionType.Convert } cast && cast.Type == typeof(string) && IsFloatingPoint(cast.Operand.Type) && !Repeatable.Is(cast.Operand);
+             return _found || node is ScalarSubqueryExpression or SelectExpression ? node : base.VisitExtension(node);
+         }
+     }

@@ -1,0 +1,18 @@
+Seed: a HAVING is not counted among what PostgreSQL can move, where it moves a condition over the keys into the WHERE
+Oracles: ConditionOrderParityTests
+Fails: WhatTheReviewsFound_IsRight (a HAVING, a HAVING over keys)
+History: never shipped; the second and third review of PR #1145 found queries that raised because the converted condition ran later
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
+index 0abe5946..06496aa1 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
+@@ -74,7 +74,7 @@ internal static class ConditionOrder
+                DeleteExpression delete => Places(delete.SelectExpression),
+                SelectExpression select =>
+                [
+-                   .. select.Tables, .. select.GroupBy, .. select.Orderings, .. ((SqlExpression?[])[select.Predicate, select.Having, select.Offset, select.Limit]).OfType<Expression>(),
++                   .. select.Tables, .. select.GroupBy, .. select.Orderings, .. ((SqlExpression?[])[select.Predicate, select.Offset, select.Limit]).OfType<Expression>(),
+                    .. IsEarly(select) ? select.Projection : select.Projection.SelectMany(shown => Subqueries.Of(shown.Expression))
+                ],
+                _ => [statement]

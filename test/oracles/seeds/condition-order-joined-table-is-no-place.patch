@@ -1,0 +1,18 @@
+Seed: only the first table of a FROM is counted, so the filter of a joined one is not looked at
+Oracles: ConditionOrderSqlTests, ConditionOrderParityTests
+Fails: AStatementThatCanRaise_KeepsItsSqlByteForByte_AndAnyOtherIsConverted (an inner join, a left join), EveryPlaceOfAStatement_AnswersAsBefore_AndAsMemoryWhereItIsConverted
+History: never shipped; the second and third review of PR #1145 found queries that raised because the converted condition ran later
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
+index 0abe5946..45b47537 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
+@@ -74,7 +74,7 @@ internal static class ConditionOrder
+                DeleteExpression delete => Places(delete.SelectExpression),
+                SelectExpression select =>
+                [
+-                   .. select.Tables, .. select.GroupBy, .. select.Orderings, .. ((SqlExpression?[])[select.Predicate, select.Having, select.Offset, select.Limit]).OfType<Expression>(),
++                   .. select.Tables.Take(1), .. select.GroupBy, .. select.Orderings, .. ((SqlExpression?[])[select.Predicate, select.Having, select.Offset, select.Limit]).OfType<Expression>(),
+                    .. IsEarly(select) ? select.Projection : select.Projection.SelectMany(shown => Subqueries.Of(shown.Expression))
+                ],
+                _ => [statement]

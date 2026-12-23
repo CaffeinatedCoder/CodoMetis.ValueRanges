@@ -1,0 +1,18 @@
+Seed: a NaN is printed as well, and its text is no numeric, so a query raises 22P02 for a row that 10.8.0 compared
+Oracles: DecimalConversionParityTests
+Fails: ADoubleOrFloat_IsTheDecimalTheRunningDotNetConvertsItTo (it throws)
+History: never shipped (#1074)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs
+index 3dc72e6..e3d1830 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs
+@@ -111,7 +111,7 @@ internal sealed class DecimalSql(IRelationalTypeMappingSource mappings)
+             var width     = new PgArrayIndexExpression(Fragment(SingleWidths, typeof(int[])), Binary(ExpressionType.Add, Function("width_bucket", typeof(int), _int, Cast(magnitude, typeof(double), _float8), Fragment(SingleThresholds, typeof(double[]))), Fragment("1", typeof(int), _int), typeof(int), _int), nullable: true, typeof(int), _int);
+             var format    = Function("concat", typeof(string), _text, Function("rpad", typeof(string), _text, Fragment("'9.'", typeof(string), _text), width, Fragment("'9'", typeof(string), _text)), Fragment("'EEEE'", typeof(string), _text));
+             return new CaseExpression(
+-                [new CaseWhenClause(Binary(ExpressionType.LessThan, magnitude, Fragment(Limit, x.Type, x.TypeMapping), typeof(bool), _bool), Function("trim_scale", type, mapping ?? Numeric, Function("round", typeof(decimal), Numeric, Printed(x, format), Fragment("28", typeof(int), _int))))],
++                [new CaseWhenClause(Binary(ExpressionType.GreaterThanOrEqual, magnitude, Fragment("0", x.Type, x.TypeMapping), typeof(bool), _bool), Function("trim_scale", type, mapping ?? Numeric, Function("round", typeof(decimal), Numeric, Printed(x, format), Fragment("28", typeof(int), _int))))],
+                 Cast(x, type, mapping ?? Numeric));
+         }
+ 

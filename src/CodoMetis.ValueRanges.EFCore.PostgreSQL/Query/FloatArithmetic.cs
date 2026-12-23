@@ -29,10 +29,8 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// </para>
 /// <para>
 /// So a <c>float</c> is a <c>real</c> everywhere in the statement, and wherever it leaves <c>float</c> it is converted as .NET
-/// converts it. To <c>decimal</c>, or into a column that keeps a <c>float</c> as <c>numeric</c>, it is converted as EF Core
-/// writes it, <c>real</c> to <c>numeric</c>, which keeps six digits where .NET 10 keeps seven: main goes through <c>double
-/// precision</c>, as .NET 11 converts exactly, which on .NET 10 changes answers 10.7.0 gets right (#1051). To an integer it is
-/// truncated, where PostgreSQL rounds.
+/// converts it. To <c>decimal</c>, or into a column that keeps a <c>float</c> as <c>numeric</c>, <see cref="DecimalConversion"/>
+/// writes the digits the running .NET keeps (#1074). To an integer it is truncated, where PostgreSQL rounds.
 /// What a function computes in <c>double precision</c>, <c>sqrt</c>, is rounded to <c>real</c>, as <c>MathF</c> rounds it.
 /// <c>sum(real)</c> adds in <c>real</c>, where .NET adds in <c>double</c> and rounds once, so the values are added in
 /// <c>double precision</c>. A property kept as <c>numeric</c>, <c>double precision</c> or text is a <c>real</c> once it is
@@ -48,6 +46,9 @@ internal static class FloatArithmetic
         return question.Asked ? new InReal(mappings).Visit(command) : command;
     }
 
+    /// <summary>One <c>float</c> or <c>double</c> with each <c>float</c> in it computed in <c>real</c>, whatever its statement asks (#1078).</summary>
+    public static SqlExpression Alone(SqlExpression value, IRelationalTypeMappingSource mappings) => new InReal(mappings, isAlone: true).Real(value);
+
     /// <summary>Whether the command holds an operand <see cref="FiniteFloatSql.Operand"/> decided or left to be decided.</summary>
     private sealed class Question : ExpressionVisitor
     {
@@ -60,7 +61,7 @@ internal static class FloatArithmetic
         }
     }
 
-    private sealed class InReal(IRelationalTypeMappingSource mappings) : ExpressionVisitor
+    private sealed class InReal(IRelationalTypeMappingSource mappings, bool isAlone = false) : ExpressionVisitor
     {
         private readonly RelationalTypeMapping _real    = mappings.FindMapping(typeof(float), "real")!;
         // Named float4, so the SQL generator writes the cast (see FiniteFloatSql.Tested).
@@ -75,6 +76,10 @@ internal static class FloatArithmetic
             {
                 case SqlExpression value when FiniteFloatSql.IsDecided(value):
                     return Asked(value);
+
+                // A double that EF Core calls a float. Only beside a cast to decimal: a statement with a float question keeps its SQL.
+                case SqlExpression value when isAlone && DecimalConversion.IsWider(value):
+                    return base.VisitExtension(node);
 
                 // Inside an operand, a constant below a conversion to another type stays as EF Core writes it, its shortest
                 // round-trip text, (decimal)(EF.Constant(k) + r.Small): real to numeric keeps six digits of it (#927).
@@ -157,10 +162,10 @@ internal static class FloatArithmetic
         /// children: the two would hand it to each other until the stack is full, which ends the process. Were one to slip
         /// through, the check here fails the query instead.
         /// </remarks>
-        private SqlExpression Real(SqlExpression value)
+        public SqlExpression Real(SqlExpression value)
         {
             RuntimeHelpers.EnsureSufficientExecutionStack();
-            if (!IsFloat(value)) return (SqlExpression)Visit(value);
+            if (!IsFloat(value) || isAlone && DecimalConversion.IsWider(value)) return (SqlExpression)Visit(value);
             if (FiniteFloatSql.IsDecided(value)) return Asked(value);
 
             switch (value)
@@ -176,6 +181,10 @@ internal static class FloatArithmetic
 
                 case SqlUnaryExpression { OperatorType: ExpressionType.Negate } negated:
                     return new SqlUnaryExpression(ExpressionType.Negate, Real(negated.Operand), negated.Type, _real);
+
+                // Typed already: a value converted to decimal is computed by itself (Alone), in a statement that was rewritten too.
+                case SqlUnaryExpression { OperatorType: ExpressionType.Convert, Operand: SqlConstantExpression { Value: float }, TypeMapping.StoreType: "float4" }:
+                    return value;
 
                 case SqlUnaryExpression { OperatorType: ExpressionType.Convert } conversion:
                     return conversion.Operand is SqlConstantExpression { Value: float } || Held(conversion) is not Kind.Real
@@ -265,10 +274,8 @@ internal static class FloatArithmetic
         }
 
         /// <summary>
-        /// A float as <c>numeric</c>, computed in <c>real</c> and converted as EF Core converts it. On main it goes through
-        /// <c>double precision</c>, as .NET 11 converts a <c>float</c> to <c>decimal</c> exactly; .NET 10 keeps seven
-        /// significant digits, so <c>(decimal)0.2f</c> is <c>0.2</c>, which that way would answer as <c>0.200000002980232</c> where
-        /// 10.7.0 answered as memory does (#1051).
+        /// A float as <c>numeric</c>, computed in <c>real</c> and converted by <see cref="DecimalConversion"/>, which has to see
+        /// that it is a <c>real</c>: .NET 10 keeps seven digits of it, and 15 of a <c>double</c> (#1074).
         /// </summary>
         private SqlUnaryExpression Decimal(SqlUnaryExpression conversion, SqlExpression value)
             => (SqlUnaryExpression)conversion.Update(Real(value));

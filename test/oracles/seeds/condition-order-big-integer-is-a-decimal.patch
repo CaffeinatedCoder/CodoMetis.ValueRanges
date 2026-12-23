@@ -1,0 +1,18 @@
+Seed: a numeric column is taken for one a decimal holds, but a BigInteger there has more digits than a double precision has room for
+Oracles: ConditionOrderSqlTests, ConditionOrderParityTests
+Fails: AFormThatCanRaise_KeepsPostgreSqlsCast_AndItsHarmlessSiblingDoesNot (a big integer as a double, a product of big integers), EveryForm_AnswersAsBefore
+History: never shipped; the fourth review of PR #1145 found it (B6)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
+index 0abe5946..f2e2fa54 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
+@@ -337,7 +337,7 @@ internal static class ConditionOrder
+         {
+             var held = value.TypeMapping is { StoreType: var name } ? StoreKinds.Of(name) : StoreKind.Other;
+             // A BigInteger has more digits than anything the list was shown for.
+-            if (held is StoreKind.Numeric && !Harmless.IsBounded(value.TypeMapping!)) return StoreKind.Other;
++            if (held is StoreKind.Numeric && value.TypeMapping is null) return StoreKind.Other;
+ 
+             return held is not StoreKind.Other && IsFractional(value.Type) && Harmless.Numbers.HasFlag(held) ? DecimalConversion.StoreKindOf(value) : held;
+         }

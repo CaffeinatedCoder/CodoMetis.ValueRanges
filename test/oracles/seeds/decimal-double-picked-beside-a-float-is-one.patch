@@ -1,0 +1,18 @@
+Seed: a double picked beside a float is converted as a float, where a library built the pick without the conversion the C# compiler writes, so 24.7333333333333 is 24.73333
+Oracles: DecimalConversionParityTests
+Fails: AConvertedDecimal_AnswersAsMemoryDoes_InEveryForm ((decimal)(Nullable ?? Single) as a library builds it)
+History: never shipped; found by the fourth reviewer's sweep of the list (#1074)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+index 16afcc94..38fa9e86 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+@@ -445,7 +445,7 @@ internal static class DecimalConversion
+         /// Whether .NET computes a value as a <c>float</c>. EF Core gives <c>r.MaybeDouble ?? r.Single</c> the type of its right side, but it
+         /// is a <c>double</c>. <c>Expression.Coalesce</c> builds it so, where the C# compiler converts that side first.
+         /// </summary>
+-        public static bool IsSingle(SqlExpression value) => Underlying(value.Type) == typeof(float) && !HoldsWider(value);
++        public static bool IsSingle(SqlExpression value) => Underlying(value.Type) == typeof(float);
+ 
+         /// <summary>Whether .NET computes a value as a <c>double</c> that EF Core calls a <c>float</c>, see <see cref="IsSingle"/>.</summary>
+         public static bool IsWider(SqlExpression value) => Underlying(value.Type) == typeof(float) && HoldsWider(value);

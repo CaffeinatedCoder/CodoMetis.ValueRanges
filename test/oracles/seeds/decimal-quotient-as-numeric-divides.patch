@@ -1,0 +1,18 @@
+Seed: a quotient of a converted double is PostgreSQL's, which keeps 16 digits or more and its zeros, where decimal has 28 and none
+Oracles: DecimalConversionParityTests
+Fails: WhatIsComputedFromAConvertedDouble_IsRoundedAsDecimalRoundsIt (a quotient)
+History: shipped until 10.8.0; #1074
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+index 784685c..693a9e0 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+@@ -233,7 +233,7 @@ internal static class DecimalConversion
+                 case SqlBinaryExpression { OperatorType: ExpressionType.Add or ExpressionType.Subtract or ExpressionType.Multiply } binary:
+                     return Sql.Fitted(binary.Update((SqlExpression)Visit(binary.Left), (SqlExpression)Visit(binary.Right))) ?? value;
+ 
+-                case SqlBinaryExpression { OperatorType: ExpressionType.Divide } quotient:
++                case SqlBinaryExpression { OperatorType: ExpressionType.Divide, Left: SqlFragmentExpression } quotient:
+                     return Sql.Divided((SqlBinaryExpression)quotient.Update((SqlExpression)Visit(quotient.Left), (SqlExpression)Visit(quotient.Right))) ?? value;
+ 
+                 case SqlBinaryExpression { OperatorType: ExpressionType.Modulo } remainder:

@@ -1,0 +1,18 @@
+Seed: a column of a derived table is taken for a decimal a table stores, where it is the largest double cast to numeric, which has no room in a double precision
+Oracles: ConditionOrderSqlTests
+Fails: ACastComparedInDoublePrecision_KeepsPostgreSqlsCast (a column of a derived table)
+History: never shipped; the first form of the rule, found by HarmlessListTests (#1074)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
+index 0abe5946..895fd894 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
+@@ -279,7 +279,7 @@ internal static class ConditionOrder
+         private static bool IsStored(SqlExpression value)
+             => value switch
+                {
+-                   ColumnExpression { Column: not null } or SqlParameterExpression or SqlConstantExpression               => true,
++                   ColumnExpression or SqlParameterExpression or SqlConstantExpression               => true,
+                    JsonScalarExpression scalar                                                                            => IsReadable(scalar),
+                    SqlUnaryExpression { OperatorType: ExpressionType.Convert, Operand: ColumnExpression column }          => Of(column) is StoreKind.Integer,
+                    SqlFunctionExpression { IsBuiltIn: true, Arguments: { } picked } pick when Harmless.Picks.Contains(pick.Name) => picked.All(IsStored),
