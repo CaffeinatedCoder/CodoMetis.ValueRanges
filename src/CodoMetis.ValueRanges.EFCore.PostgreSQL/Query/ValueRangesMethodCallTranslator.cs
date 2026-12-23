@@ -350,7 +350,10 @@ internal sealed class ValueRangesMethodCallTranslator(
         // A value whose time zone differs from the range's elements runs in memory (MixesTimeZones).
         if (generic == ClampMethod)
         {
-            return MixesTimeZones(Unwrap(arguments[1]), definition) ? null : ClampFunction(Range(0), ApplyElementMapping(arguments[1], definition), definition);
+            // It gives back an element of the range, a clock time for a DateTimeRange, whichever kind of timestamp it was given (#1139).
+            return MixesTimeZones(Unwrap(arguments[1]), definition)
+                       ? null
+                       : ClampFunction(Range(0), ApplyElementMapping(TimestampAtUtc.AsElement(Unwrap(arguments[1]), ElementMapping(definition), sqlExpressionFactory), definition), definition);
         }
 
         return null;
@@ -957,7 +960,7 @@ internal sealed class ValueRangesMethodCallTranslator(
     private static SqlExpression Unwrap(SqlExpression expression)
     {
         while (expression is SqlUnaryExpression { OperatorType: ExpressionType.Convert } unary
-               && unary.Type.IsAssignableFrom(unary.Operand.Type))
+               && unary.Type.IsAssignableFrom(unary.Operand.Type) && !TimestampAtUtc.SessionClock.IsLocalTime(unary))
         {
             expression = unary.Operand;
         }
@@ -977,9 +980,7 @@ internal sealed class ValueRangesMethodCallTranslator(
         ?? typeMappingSource.FindMapping(definition.ElementClrType, definition.ElementStoreType);
 
     /// <summary>
-    /// Applies the range subtype mapping to a bound or element expression. <c>Clamp</c> gives its value back, so there one of
-    /// both timestamp kinds, <c>r.Open.LowerBound() ?? r.CreatedAt</c>, is not converted here:
-    /// <see cref="TimestampAtUtc"/> brings the bounds to it in the finished statement, and it keeps its <c>Kind</c> (#1139).
+    /// Applies the range subtype mapping to a bound or element expression.
     /// </summary>
     private SqlExpression ApplyElementMapping(SqlExpression expression, IRangeTypeDefinition definition)
     {

@@ -122,7 +122,10 @@ internal static class StepInUtc
         /// <summary>Values that come together in one node: a step one of them is computed from is this library's where another is.</summary>
         private void Meet(IReadOnlyList<SqlExpression> values, bool own = false)
         {
-            if (Found || !own && !values.Any(value => IsValue(value) && IsLibrary(value))) return;
+            if (Found) return;
+            // A clock time and a moment are converted in UTC where they meet, and the step of either is made there too (#1139).
+            own |= _converted && values.Where(IsValue).Select(_kinds.Of).ToList() is var held && held.Contains(true) && held.Contains(false);
+            if (!own && !values.Any(value => IsValue(value) && IsLibrary(value))) return;
             foreach (var value in values)
                 if (IsValue(value)) Reach(value);
         }

@@ -30,10 +30,18 @@ internal static class LocalClockValue
     /// <summary>The function a marked value is until <see cref="Remove"/> takes it out. PostgreSQL has none, so it fails closed.</summary>
     public const string Placeholder = "valueranges_local_clock_value_without_sql_guard";
 
+    /// <summary>What <see cref="Placeholder"/> is for <c>ToLocalTime()</c>, whose cast EF Core drops from a value declared as a clock time.</summary>
+    public const string LocalTimePlaceholder = "valueranges_local_time_without_sql_guard";
+
     /// <summary>Stands for <paramref name="value"/> in a query, for <see cref="Translator"/>.</summary>
     public static T Of<T>(T value) => value;
 
+    /// <summary><see cref="Of{T}"/> for <c>ToLocalTime()</c>.</summary>
+    public static T ForLocalTime<T>(T value) => value;
+
     private static readonly MethodInfo OfMethod = typeof(LocalClockValue).GetMethod(nameof(Of))!;
+
+    private static readonly MethodInfo ForLocalTimeMethod = typeof(LocalClockValue).GetMethod(nameof(ForLocalTime))!;
 
     /// <summary><paramref name="query"/> with the values those members read marked, where it asks a type of this library something.</summary>
     public static Expression Mark(Expression query)
@@ -48,11 +56,14 @@ internal static class LocalClockValue
 
     /// <summary>What <paramref name="expression"/> marks, or <see langword="null"/> where it is no mark.</summary>
     public static SqlExpression? In(Expression? expression)
-        => expression is SqlFunctionExpression { Name: Placeholder, Arguments: [var value] } ? value : null;
+        => expression is SqlFunctionExpression { Name: Placeholder or LocalTimePlaceholder, Arguments: [var value] } ? value : null;
+
+    /// <summary>Whether <paramref name="expression"/> is the mark of a value that <c>ToLocalTime()</c> reads.</summary>
+    public static bool IsLocalTime(Expression expression) => expression is SqlFunctionExpression { Name: LocalTimePlaceholder };
 
     /// <summary>What <paramref name="expression"/> marks in a query, or itself.</summary>
     public static Expression Unmarked(Expression expression)
-        => expression is MethodCallExpression { Method: { IsGenericMethod: true } method, Arguments: [var value] } && method.GetGenericMethodDefinition() == OfMethod ? value : expression;
+        => expression is MethodCallExpression { Method: { IsGenericMethod: true } method, Arguments: [var value] } && (method.GetGenericMethodDefinition() == OfMethod || method.GetGenericMethodDefinition() == ForLocalTimeMethod) ? value : expression;
 
     private sealed class Marker : ExpressionVisitor
     {
@@ -62,7 +73,7 @@ internal static class LocalClockValue
             var method  = visited.Method;
             if (method.DeclaringType == typeof(DateTime) && visited.Object is { } instance
              && (method.Name is nameof(DateTime.ToUniversalTime) or nameof(DateTime.ToLocalTime) or nameof(DateTime.ToFileTime) || method.Name == nameof(ToString) && visited.Arguments is [ConstantExpression { Value: "U" }, ..]))
-                return visited.Update(Marked(instance), visited.Arguments);
+                return visited.Update(Marked(instance, method.Name == nameof(DateTime.ToLocalTime) ? ForLocalTimeMethod : OfMethod), visited.Arguments);
 
             // With no zone of its own given, a clock time is the process's.
             if (method.DeclaringType == typeof(TimeZoneInfo) && visited.Arguments is [{ } value, ..] && Underlying(value.Type) == typeof(DateTime)
@@ -91,8 +102,8 @@ internal static class LocalClockValue
 
         private static Type Underlying(Type type) => Nullable.GetUnderlyingType(type) ?? type;
 
-        private static Expression Marked(Expression value)
-            => IsAClockTime(value) || new ChoiceSearch().Finds(value) ? Expression.Call(OfMethod.MakeGenericMethod(value.Type), value) : value;
+        private static Expression Marked(Expression value, MethodInfo? mark = null)
+            => IsAClockTime(value) || new ChoiceSearch().Finds(value) ? Expression.Call((mark ?? OfMethod).MakeGenericMethod(value.Type), value) : value;
     }
 
     /// <summary>Whether a query reads a range, a multirange or a value set, of a satellite too: each implements an interface of the core.</summary>
@@ -129,12 +140,11 @@ internal static class LocalClockValue
 
     /// <summary>
     /// Whether <paramref name="value"/> is the clock time of a moment, <c>x.At.DateTime</c> or <c>DateTime.SpecifyKind(…)</c>. Of a <c>timestamp(3) with time
-    /// zone</c> Npgsql declares it as a moment, a step of it too, and drops the conversion around it as one between equal types.
+    /// zone</c> Npgsql declares it as a moment, and drops the conversion around it as one between equal types.
     /// </summary>
     private static bool IsAClockTime(Expression value)
     {
         while (value is UnaryExpression { NodeType: ExpressionType.Convert, Operand: var converted } && Nullable.GetUnderlyingType(value.Type) == converted.Type) value = converted;
-        while (value is MethodCallExpression { Object: { } from, Method: { Name: var name } step } && step.DeclaringType == typeof(DateTime) && name.StartsWith("Add", StringComparison.Ordinal)) value = from;
         return value is MethodCallExpression { Method: { Name: nameof(DateTime.SpecifyKind) } method } && method.DeclaringType == typeof(DateTime)
             || value is MemberExpression { Member.Name: nameof(DateTimeOffset.DateTime), Expression.Type: var of } && of == typeof(DateTimeOffset);
     }
@@ -150,9 +160,11 @@ internal static class LocalClockValue
         /// <inheritdoc />
         public SqlExpression? Translate(SqlExpression? instance, MethodInfo method, IReadOnlyList<SqlExpression> arguments, IDiagnosticsLogger<DbLoggerCategory.Query> logger)
         {
-            if (!method.IsGenericMethod || method.GetGenericMethodDefinition() != OfMethod) return null;
+            if (!method.IsGenericMethod) return null;
+            var isLocalTime = method.GetGenericMethodDefinition() == ForLocalTimeMethod;
+            if (!isLocalTime && method.GetGenericMethodDefinition() != OfMethod) return null;
             var value = sqlExpressionFactory.ApplyDefaultTypeMapping(arguments[0]);
-            return new SqlFunctionExpression(Placeholder, [value], nullable: true, argumentsPropagateNullability: [true], value.Type, value.TypeMapping);
+            return new SqlFunctionExpression(isLocalTime ? LocalTimePlaceholder : Placeholder, [value], nullable: true, argumentsPropagateNullability: [true], value.Type, value.TypeMapping);
         }
     }
 }

@@ -321,7 +321,8 @@ internal static class DatePartInMemory
                 return null;
 
             // The greatest of an array, or a step of it, is typed by its first value: where that is one of them, EF Core cannot read it as a DateTime either (#1139).
-            if (Listed(value) is [var first, ..] && IsOfAnInstant(first)) return null;
+            // Under the legacy timestamp behaviour it reads a step.
+            if ((!TimestampAtUtc.Legacy || !IsStep(value)) && Listed(value) is [var first, ..] && IsOfAnInstant(first)) return null;
 
             // The value is read in SQL as a nullable, so a row whose bound is NULL reads (a conditional around the part skips the call).
             var read = value.Type.IsValueType && Nullable.GetUnderlyingType(value.Type) is null ? typeof(Nullable<>).MakeGenericType(value.Type) : value.Type;
