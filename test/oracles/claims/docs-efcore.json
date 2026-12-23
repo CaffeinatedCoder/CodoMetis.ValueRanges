@@ -1696,6 +1696,21 @@
     ]
   },
   {
+    "id": "E99-condition-that-can-fail-keeps-postgresqls-cast",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "**A query with a condition that can fail keeps PostgreSQL's 15 digits.**",
+    "claim": "A statement that holds a converted value and something that can raise in a filter, a join, a HAVING, a sorting or grouping key, a derived table or a subquery there sends the SQL it sent without the conversion, byte for byte; every query the published package answered rightly in 24 places, in ExecuteUpdate and in ExecuteDelete still is, on every server version CI runs on.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Contains",
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "ConditionOrderParityTests",
+      "ConditionOrderSqlTests"
+    ]
+  },
+  {
     "id": "E99-continuous-length-runs-as-sql",
     "source": "docs/efcore.md#what-runs-where",
     "quote": "**`Length` on `TimeRange` and `DecimalRange` measures in the database as it does in memory.** `[09:00,17:30)` measures eight and a half hours and `[1.0,5.00)` measures `4.00`. The empty range measures zero, and a range unbounded on either side `null`.",
@@ -1710,36 +1725,6 @@
       "ContinuousLengthTranslationTests",
       "ContinuousLengthParityTests",
       "TranslationSupportProbeTests"
-    ]
-  },
-  {
-    "id": "E99-converted-condition-in-an-update-is-one-with-the-others",
-    "source": "docs/efcore.md#what-runs-where",
-    "quote": "**`ExecuteUpdate` and `ExecuteDelete` can't use such a join.**",
-    "claim": "In ExecuteUpdate and ExecuteDelete, over an aggregate and over raw SQL the conditions on a row run as one CASE in the order of their cost, and answer as memory; of all SQL nodes of EF Core and Npgsql only seven listed kinds can stay beside it.",
-    "oracle": "differential",
-    "surfaces": [
-      "RangeExtensions.Contains",
-      "ValueSetExtensions.Contains"
-    ],
-    "heldBy": [
-      "DecimalConversionSqlTests",
-      "PublishedOrderParityTests"
-    ]
-  },
-  {
-    "id": "E99-converted-condition-keeps-its-place",
-    "source": "docs/efcore.md#what-runs-where",
-    "quote": "**The conditions of a filter run in the same order as with the cast.**",
-    "claim": "A converted condition runs before one that raises for the rows it excludes, in a filter, a chained one, an inner and a left join, a DISTINCT, inside and after a UNION and UNION ALL, inside Any and Count, over the keys and over an aggregate of a group, after a LIMIT and over raw SQL; EXPLAIN gives the statement the cost it had with the cast, on every server version CI runs on; the GiST index of the converted condition, the index of the one beside it and the key of a join are used, and Any stays a join.",
-    "oracle": "differential",
-    "surfaces": [
-      "RangeExtensions.Contains",
-      "ValueSetExtensions.Contains"
-    ],
-    "heldBy": [
-      "DecimalConversionSqlTests",
-      "PublishedOrderParityTests"
     ]
   },
   {
@@ -2965,6 +2950,66 @@
       "SetElementQuestionTranslationTests",
       "FirstCopyQuestionTests",
       "LetQuestionTests"
+    ]
+  },
+  {
+    "id": "E99-view-keeps-postgresqls-cast",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "**An entity mapped with `ToView`, `ToSqlQuery` or `ToFunction` keeps the 15 digits, and so does `FromSql`.**",
+    "claim": "A statement over an entity mapped with ToView, ToSqlQuery or ToFunction, or over FromSql, sends the SQL it sent without the conversion, and a view, a query and a function that divide answer as before.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Contains",
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "ConditionOrderParityTests",
+      "ConditionOrderSqlTests"
+    ]
+  },
+  {
+    "id": "E99-view-that-divides-needs-toview",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "**If you map a view with `ToTable` and the view itself can fail, map it with `ToView` instead.**",
+    "claim": "The documented limit: a view that divides raises 22012 for a row the query excludes when it is mapped with ToTable, and a virtual generated column the model does not declare does too; mapped with ToView, or declared with HasComputedColumnSql, both answer as before.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Contains",
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "ConditionOrderParityTests",
+      "ConditionOrderSqlTests"
+    ]
+  },
+  {
+    "id": "E99-what-cannot-fail-is-a-list",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "**These can't fail:**",
+    "claim": "Every function, operator, cast and node on the list runs over every store type it is admitted for at the extremes, NULL, NaN, the infinities, the greatest and least values and every binary magnitude, and never raises; a node, a type or a function that is not on it keeps the published SQL.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Contains",
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "ConditionOrderSqlTests",
+      "HarmlessListTests"
+    ]
+  },
+  {
+    "id": "E99-what-is-selected-does-not-count",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "**What you select, and what `ExecuteUpdate` writes, doesn't count either.**",
+    "claim": "A value that can raise in the final Select, in what a scalar subquery shows, in a filtered count of a group or in a setter leaves the statement converted, and answers as memory does for the rows that are left.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Contains",
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "ConditionOrderParityTests",
+      "ConditionOrderSqlTests"
     ]
   }
 ]

@@ -4,15 +4,15 @@ Fails: WhatComputesWithAConvertedValue_AnswersAsBefore (Math.Max of a cast and a
 History: never shipped; found by the reviewer's grid (#1078)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-index facdbda..d44beca 100644
+index 679cf9df..82b4cbf0 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-@@ -201,7 +201,7 @@ internal static class DecimalConversion
+@@ -202,7 +202,7 @@ internal static class DecimalConversion
                  // (double)((decimal)r.Weight / 3m) written into a column that keeps the double as numeric, or compared with one:
                  // EF Core sees numeric on both sides and writes no cast, so the column would get the decimal's digits.
                  if (IsFloatingPoint(to) && IsDecimal(of.Type) && IsConverted(of))
--                    return Known(Sql.Exact(DecimalSql.Cast(IsKept(of) && IsPicked(of) ? Picked(of) : (SqlExpression)Visit(of), to, to == typeof(float) ? _float4 : _float8), to == typeof(float), conversion.Type, Sql.Numeric) ?? conversion, conversion);
-+                    return Known(Sql.Exact(DecimalSql.Cast(IsKept(of) && IsPicked(of) && Parameters.Count < 0 ? Picked(of) : (SqlExpression)Visit(of), to, to == typeof(float) ? _float4 : _float8), to == typeof(float), conversion.Type, Sql.Numeric) ?? conversion, conversion);
+-                    return Sql.Exact(DecimalSql.Cast(IsKept(of) && IsPicked(of) ? Picked(of) : (SqlExpression)Visit(of), to, to == typeof(float) ? _float4 : _float8), to == typeof(float), conversion.Type, Sql.Numeric) ?? conversion;
++                    return Sql.Exact(DecimalSql.Cast(IsKept(of) && IsPicked(of) && Parameters.Count < 0 ? Picked(of) : (SqlExpression)Visit(of), to, to == typeof(float) ? _float4 : _float8), to == typeof(float), conversion.Type, Sql.Numeric) ?? conversion;
              }
  
              // (double)(r.Small ?? r.Stored): PostgreSQL picks between a real and a numeric in real, so the stored one loses digits.

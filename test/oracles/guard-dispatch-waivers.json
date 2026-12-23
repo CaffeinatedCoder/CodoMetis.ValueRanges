@@ -682,7 +682,7 @@
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs",
     "member": "DecimalConversion.Held",
-    "arm": "_ => held == typeof(decimal) ? Kind.Numeric : held == typeof(double) ? Kind.Double : Kind.Real",
+    "arm": "_ => held == typeof(decimal) ? StoreKind.Numeric : held == typeof(double) ? StoreKind.Double : StoreKind.Real",
     "verdict": "decided",
     "reason": "A domain or float(53): the store type has a name no list foresees, so the type its converter writes decides, as in FiniteFloatSql.Holds (#871)."
   },
@@ -724,99 +724,78 @@
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs",
     "member": "DecimalConversion.AsDotNet.VisitExtension",
-    "arm": "case SqlExpression value when IsDecimal(value.Type) && IsConverted(value) && Repeatable.Is(value): return Computed(value) is { } computed ? Known(computed, value) : base.VisitExtension(node);",
+    "arm": "case SqlExpression value when IsDecimal(value.Type) && IsConverted(value) && Repeatable.Is(value): return Computed(value) is { } computed ? computed : base.VisitExtension(node);",
     "verdict": "descends",
     "reason": "What computes with a converted value is walked, and rounded and divided as decimal does it (#1078). It refuses nothing: the step changes how a value is converted, not which are allowed."
   },
   {
-    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs",
-    "member": "DecimalConversion.AsDotNet.IsBinaryNumber",
-    "arm": "_ => null",
-    "verdict": "complete",
-    "reason": "Neither a double precision nor a numeric: no cast between the two is added beside it."
-  },
-  {
-    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs",
-    "member": "DecimalConversion.Repeatable.VisitExtension",
-    "arm": "case SqlExpression known when _converted?.ContainsKey(known) == true: return node;",
-    "verdict": "complete",
-    "reason": "A converted value was found repeatable before it was converted; its SQL holds fragments the list does not know."
-  },
-  {
-    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/PublishedOrder.cs",
-    "member": "Costs.VisitExtension",
-    "arm": "if (node is not SqlExpression value || value is ColumnExpression or SqlConstantExpression or SqlParameterExpression or SqlFragmentExpression) return node;",
-    "verdict": "complete",
-    "reason": "A column, a constant and a parameter cost PostgreSQL nothing; what is no expression is not counted."
-  },
-  {
-    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/PublishedOrder.cs",
-    "member": "Costs.VisitExtension",
-    "arm": "if (value is SqlFunctionExpression aggregate && DecimalSql.IsAggregate(aggregate) || !Reads.Column(value)) return node;",
-    "verdict": "complete",
-    "reason": "An aggregate and a value without a column are computed before the condition runs and cost it nothing."
-  },
-  {
-    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/PublishedOrder.cs",
-    "member": "Costs.VisitExtension",
-    "arm": "_ => 1",
-    "verdict": "decided",
-    "reason": "PostgreSQL gives an operator and a built-in function the cost 1 unless its catalogue says otherwise. The estimate orders conditions of an UPDATE, a DELETE and a HAVING only; PublishedOrderParityTests compares it with EXPLAIN."
-  },
-  {
-    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/PublishedOrder.cs",
-    "member": "Costs.Name",
-    "arm": "_ => type",
-    "verdict": "complete",
-    "reason": "Only three names of one type each are brought to the other; any other name stands for itself."
-  },
-  {
-    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/PublishedOrder.cs",
-    "member": "PublishedOrder.VisitExtension",
-    "arm": "case SqlExpression value when converted.TryGetValue(value, out var was): return Placed(value, was) ?? value;",
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs",
+    "member": "ConditionOrder.Raises.VisitExtension",
+    "arm": "TableExpressionBase table => !IsHarmless(table)",
     "verdict": "fails-closed",
-    "reason": "A value no join can compute stays in its condition, and that condition runs as one with the others of its row."
+    "reason": "A row source is taken for one that can raise unless IsHarmless lists it, and what it holds is walked next."
   },
   {
-    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/PublishedOrder.cs",
-    "member": "PublishedOrder.Derived",
-    "arm": "_ => (TableExpressionBase)Visit(table)",
-    "verdict": "descends",
-    "reason": "A table, a function or raw SQL is walked; whether a value may be computed beside it is decided by IsGathered."
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs",
+    "member": "ConditionOrder.Raises.VisitExtension",
+    "arm": "SqlExpression value when _ordered.Contains(value) => false",
+    "verdict": "complete",
+    "reason": "The range CreateFinite builds behind its own test of the bounds; HarmlessListTests runs it."
   },
   {
-    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/PublishedOrder.cs",
-    "member": "PublishedOrder.IsPlain",
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs",
+    "member": "ConditionOrder.Raises.VisitExtension",
+    "arm": "SqlExpression value => !IsHarmless(value) || Narrows(value)",
+    "verdict": "fails-closed",
+    "reason": "A value is taken for one that can raise unless IsHarmless lists it, and what it holds is walked next."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs",
+    "member": "ConditionOrder.Raises.VisitExtension",
+    "arm": "_ => true",
+    "verdict": "fails-closed",
+    "reason": "What is neither a table, a value, a projection nor an ordering is taken for something that can raise."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs",
+    "member": "ConditionOrder.Raises.IsHarmless",
     "arm": "_ => false",
     "verdict": "fails-closed",
-    "reason": "A condition nobody has listed does not stay beside the others."
+    "reason": "A row source nobody has listed, raw SQL and a function of the consumer's among them, can raise, so the statement keeps the published SQL."
   },
   {
-    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/PublishedOrder.cs",
-    "member": "PublishedOrder.Showing",
-    "arm": "default: return null;",
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs",
+    "member": "ConditionOrder.Raises.IsHarmless",
+    "arm": "_ => Harmless.Nodes.Contains(value.GetType())",
     "verdict": "fails-closed",
-    "reason": "Only a query and a set operation can show one more column. The value stays in its condition otherwise."
+    "reason": "A node that is not among the twelve listed can raise. ConditionOrderSqlTests names the twelve of all nodes EF Core and Npgsql have."
   },
   {
-    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/PublishedOrder.cs",
-    "member": "PublishedOrder.With",
-    "arm": "_ => derived",
-    "verdict": "complete",
-    "reason": "A table without a join around it is replaced by the derived one."
-  },
-  {
-    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/PublishedOrder.cs",
-    "member": "PublishedOrder.Bare",
-    "arm": "table is JoinExpressionBase join ? … : table",
-    "verdict": "complete",
-    "reason": "A table that is no join is the table itself."
-  },
-  {
-    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/PublishedOrder.cs",
-    "member": "PublishedOrder.Safe.VisitExtension",
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs",
+    "member": "ConditionOrder.Raises.IsDigits",
     "arm": "_ => false",
     "verdict": "fails-closed",
-    "reason": "A value nobody has listed can raise, so it is computed only in the condition of its own rows."
+    "reason": "An integer that is not a number of digits can overflow."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs",
+    "member": "ConditionOrder.Raises.IsWide",
+    "arm": "_ => false",
+    "verdict": "fails-closed",
+    "reason": "A cast to a type that is not listed can raise."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs",
+    "member": "ConditionOrder.Raises.Met",
+    "arm": "_ => []",
+    "verdict": "complete",
+    "reason": "Any other node compares and picks nothing, so no two values are brought to one type in it."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs",
+    "member": "StoreKinds.Of",
+    "arm": "_ => StoreKind.Other",
+    "verdict": "fails-closed",
+    "reason": "A domain, money, an extension's type: Other is admitted nowhere, and IsAdmitted asks for it before the flags."
   }
 ]

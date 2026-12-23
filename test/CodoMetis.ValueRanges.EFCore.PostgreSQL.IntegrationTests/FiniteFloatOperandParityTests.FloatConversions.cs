@@ -9,9 +9,10 @@ public sealed partial class FiniteFloatOperandParityTests
 {
     /// <summary>
     /// A <c>float</c> constant is typed <c>real</c> only where .NET computes it as a <c>float</c>: in <c>float</c>
-    /// arithmetic and under a conversion to <c>float</c>, <c>double</c> or, since the conversion is .NET's own (#1078),
-    /// <c>decimal</c>, never below a conversion to an integer (#927). Below <c>(int)</c> or <c>Convert.ToInt32</c>, the
-    /// value is what EF Core computes for the expression.
+    /// arithmetic and under a conversion to <c>float</c> or <c>double</c>, never below a conversion to any other type
+    /// (#927). Below <c>(decimal)</c>, <c>(int)</c> or <c>Convert.ToInt32</c>, the value is what EF Core computes for the
+    /// expression; typed <c>real</c> there, <c>CAST(0.1234567::float4 + r."Small" AS numeric)</c> kept six digits
+    /// where EF Core's <c>0.1234567 + r."Small"</c> keeps the sum.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -24,10 +25,12 @@ public sealed partial class FiniteFloatOperandParityTests
     /// 200 operands each; each row holds the value memory computes.
     /// </para>
     /// <para>
-    /// The reference: memory where the chain holds no conversion to an integer, since there .NET computes in <c>float</c>
-    /// and the operand must too. Below a conversion to an integer, the value EF Core computes for the same expression in a
-    /// projection: the operand test must not change it. That value is not always memory's (PostgreSQL rounds where .NET
-    /// truncates), but it is the value EF Core sends, and the guard has no business changing it.
+    /// The reference: memory where the chain holds no conversion to a type that is not a float, since there .NET
+    /// computes in <c>float</c> and the operand must too. Below any other conversion, the value EF Core computes for the
+    /// same expression in a projection: the operand test must not change it. That value is not always memory's (EF
+    /// Core writes a <c>float</c> constant as its shortest round-trip text, which is not the exact <c>decimal</c>
+    /// .NET converts it to, and PostgreSQL rounds where .NET truncates to an integer), but it is the value
+    /// <c>main</c> sent, and the guard has no business changing it.
     /// </para>
     /// <para>
     /// A cell cannot fail where no <c>float</c> constant reaches the operand test: a literal constant alone, which EF
@@ -146,22 +149,22 @@ public sealed partial class FiniteFloatOperandParityTests
         ("Small * k", k => Expression.Multiply(Expression.Property(FamilyRow, nameof(SweepRow.Small)), k))
     ];
 
-    /// <summary>The conversion chains, and whether one converts to an integer.</summary>
+    /// <summary>The conversion chains, and whether one converts to a type that is not a float.</summary>
     private static readonly (string Name, bool Converts, Func<Expression, Expression> Build)[] Chains =
     [
         ("none", false, x => x),
         ("(double)", false, x => Expression.Convert(x, typeof(double))),
         ("(double?)", false, x => Expression.Convert(x, typeof(double?))),
         ("Convert.ToDouble", false, x => Expression.Call(typeof(Convert).GetMethod(nameof(Convert.ToDouble), [typeof(float)])!, x)),
-        ("(decimal)", false, x => Expression.Convert(x, typeof(decimal))),
-        ("(decimal?)", false, x => Expression.Convert(x, typeof(decimal?))),
+        ("(decimal)", true, x => Expression.Convert(x, typeof(decimal))),
+        ("(decimal?)", true, x => Expression.Convert(x, typeof(decimal?))),
         ("(int)", true, x => Expression.Convert(x, typeof(int))),
         ("(long)", true, x => Expression.Convert(x, typeof(long))),
         ("(short)", true, x => Expression.Convert(x, typeof(short))),
-        ("Convert.ToDecimal", false, x => Expression.Call(typeof(Convert).GetMethod(nameof(Convert.ToDecimal), [typeof(float)])!, x)),
+        ("Convert.ToDecimal", true, x => Expression.Call(typeof(Convert).GetMethod(nameof(Convert.ToDecimal), [typeof(float)])!, x)),
         ("Convert.ToInt32", true, x => Expression.Call(typeof(Convert).GetMethod(nameof(Convert.ToInt32), [typeof(float)])!, x)),
-        ("(double)(decimal)", false, x => Expression.Convert(Expression.Convert(x, typeof(decimal)), typeof(double))),
-        ("(decimal)(double)", false, x => Expression.Convert(Expression.Convert(x, typeof(double)), typeof(decimal)))
+        ("(double)(decimal)", true, x => Expression.Convert(Expression.Convert(x, typeof(decimal)), typeof(double))),
+        ("(decimal)(double)", true, x => Expression.Convert(Expression.Convert(x, typeof(double)), typeof(decimal)))
     ];
 
     /// <summary><c>r =&gt; (float)chain(under(k))</c>, with <c>k</c> written as a literal or as <c>EF.Constant</c>.</summary>

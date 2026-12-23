@@ -136,15 +136,16 @@ internal sealed class DecimalSql(IRelationalTypeMappingSource mappings)
 
     /// <summary>
     /// <paramref name="quotient"/> as <see cref="decimal"/> divides: 28 fraction digits at most, half to even, without zeros at the
-    /// end but for the scale the dividend has more than the divisor, <c>1.00m / 2m</c> is <c>0.50</c>.
+    /// end but for the scale the dividend has more than the divisor, <c>1.00m / 2m</c> is <c>0.50</c>. An infinity and a <c>NaN</c> have no
+    /// scale, and stay what they are.
     /// </summary>
     public SqlExpression? Divided(SqlBinaryExpression quotient)
         => Movable(quotient) is SqlBinaryExpression { Left: var dividend, Right: var divisor }
                ? Subquery(
                    [new ProjectionExpression(dividend, "x"), new ProjectionExpression(divisor, "y")],
                    Fragment(
-                       "(SELECT CASE WHEN vq.z * vd.y = vd.x THEN round(trim_scale(vq.z), greatest(scale(trim_scale(vq.z)), "
-                     + $"{Scale(dividend, "vd.x")} - {Scale(divisor, "vd.y")})) ELSE trim_scale(vq.z) END "
+                       "(SELECT CASE WHEN vq.z * vd.y = vd.x THEN COALESCE(round(trim_scale(vq.z), greatest(scale(trim_scale(vq.z)), "
+                     + $"{Scale(dividend, "vd.x")} - {Scale(divisor, "vd.y")})), vq.z) ELSE trim_scale(vq.z) END "
                      + $"FROM (SELECT {Fit("vp.p")} AS z FROM (SELECT round(vd.x, 60) / vd.y AS p) AS vp OFFSET 0) AS vq)", quotient.Type, Numeric))
                : null;
 
@@ -156,7 +157,7 @@ internal sealed class DecimalSql(IRelationalTypeMappingSource mappings)
         => Movable(remainder) is SqlBinaryExpression { Left: var dividend, Right: var divisor }
                ? Subquery(
                    [new ProjectionExpression(dividend, "x"), new ProjectionExpression(divisor, "y")],
-                   Fragment($"CASE WHEN abs(vd.x) < abs(vd.y) THEN round(vd.x, {Scale(dividend, "vd.x")}) ELSE round(vd.x % vd.y, greatest({Scale(dividend, "vd.x")}, {Scale(divisor, "vd.y")})) END", remainder.Type, Numeric))
+                   Fragment($"CASE WHEN abs(vd.x) < abs(vd.y) THEN round(vd.x, {Scale(dividend, "vd.x")}) ELSE COALESCE(round(vd.x % vd.y, greatest({Scale(dividend, "vd.x")}, {Scale(divisor, "vd.y")})), vd.x % vd.y) END", remainder.Type, Numeric))
                : null;
 
     /// <summary>The average of <paramref name="values"/>: .NET divides their sum by their number.</summary>

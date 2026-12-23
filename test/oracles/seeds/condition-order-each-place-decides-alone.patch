@@ -1,0 +1,18 @@
+Seed: each condition decides by itself, not the statement, so the guard is converted and the division beside it is not looked at
+Oracles: ConditionOrderSqlTests, ConditionOrderParityTests
+Fails: AStatementThatCanRaise_KeepsItsSqlByteForByte_AndAnyOtherIsConverted (two filters, an inner join), EveryPlaceOfAStatement_AnswersAsBefore_AndAsMemoryWhereItIsConverted
+History: never shipped; the second and third review of PR #1144 found queries that raised because the converted condition ran later
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
+index ae40914f..aa1a3c71 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
+@@ -36,7 +36,7 @@ internal static class ConditionOrder
+     public static bool IsFree(Expression statement, Func<Expression, Expression?> convert)
+     {
+         var places = Places.Of(statement);
+-        return places.All(place => ReferenceEquals(convert(place), place)) || !places.Any(place => Raises.In(place, convert));
++        return places.All(place => ReferenceEquals(convert(place), place) || !Raises.In(place, convert));
+     }
+ 
+     /// <summary>The parts of a statement PostgreSQL can run in another order than they are written in.</summary>

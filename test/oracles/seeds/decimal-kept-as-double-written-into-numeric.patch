@@ -4,15 +4,15 @@ Fails: AConvertedDecimal_AnswersAsMemoryDoes_InEveryForm (Amount, a decimal)
 History: shipped until 11.0.0; #1078
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-index facdbda..a39e907 100644
+index 679cf9df..7d8a4653 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-@@ -267,7 +267,7 @@ internal static class DecimalConversion
+@@ -268,7 +268,7 @@ internal static class DecimalConversion
          private SqlExpression Written(ColumnExpression column, SqlExpression value)
          {
              _target = column;
--            var written = value is SqlConstantExpression or SqlParameterExpression || Held(column.TypeMapping) is not Kind.Numeric ? (SqlExpression)Visit(value)
-+            var written = value is SqlConstantExpression or SqlParameterExpression || Held(column.TypeMapping) is not Kind.Numeric || column.Name.Length > 0 ? (SqlExpression)Visit(value)
+-            var written = value is SqlConstantExpression or SqlParameterExpression || Held(column.TypeMapping) is not StoreKind.Numeric ? (SqlExpression)Visit(value)
++            var written = value is SqlConstantExpression or SqlParameterExpression || Held(column.TypeMapping) is not StoreKind.Numeric || column.Name.Length > 0 ? (SqlExpression)Visit(value)
                          : IsKept(value) && IsPicked(value)                                                                        ? Picked(value)
                          : IsFloatingPoint(value.Type) && IsBinary(value)                                                         ? Converted(value, value.Type, null)
                                                                                                                                   : (SqlExpression)Visit(value);

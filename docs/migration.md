@@ -2472,9 +2472,22 @@ a value that `ExecuteUpdate` writes. `ExecuteUpdate` now stores `0.1000000000000
 `(decimal)r.Weight` where it stored `0.1`. A value that is exact in binary, such as 1.25, answers as
 before. A `float` changes in the same way: `(decimal)0.1f` is `0.100000001490116119384765625`.
 
+**A query with a condition that can fail keeps PostgreSQL's cast.** With
+`r.Prices.Contains((decimal)r.Weight) && r.Total / r.Count > 1m` you get the rows you got from 11.0.0. The division
+fails for a `Count` of zero, and it could run before the range excludes the row. So adding such a condition
+can change whether a value exactly on a bound is found. The guide lists
+[what can fail](efcore.md#what-runs-where): a division by a column or a parameter, a calculation with
+`double` or `int`, `Math.Sqrt`, a cast to `int`, and a function of your own. What you select doesn't count.
+An entity mapped with `ToView`, `ToSqlQuery` or `ToFunction`, and `FromSql`, keep PostgreSQL's cast as well.
+
+**If you map a view with `ToTable` and the view itself can fail, map it with `ToView`.** Say the view divides by a
+column. The query now uses the exact value, and the division in the view can run before your filter excludes a
+zero. The query then throws `22012`. Declare a virtual generated column with `HasComputedColumnSql(…, stored: false)`.
+For `ExecuteDelete` through such a view no mapping helps.
+
 Two things around a cast now follow .NET too. `Math.Round((decimal)r.Weight)` rounds a half to the even
-number, so 2.5 gives 2 and not 3. `(int)(decimal)r.Weight` cuts the fraction off, where the database
-rounded it.
+number, so 2.5 gives 2 and not 3. `(int)(decimal)r.Weight`, selected or written, cuts the fraction off, where the
+database rounded it.
 
 **A calculation with a column stored as a `double` answers as before.** `r.Amount + 0.5m` runs in
 `double precision`, and a range gets the sum with 15 digits. With 0.1 in the column, memory has
@@ -2489,10 +2502,15 @@ Good to know:
 - **An index on the cast is no longer used.** An index on `("Weight"::numeric)` doesn't help such a
   query any more, and PostgreSQL can't index the new expression. Store the column as `numeric`, and
   index that. An index on the range column, and one on a column stored as a `double`, are used as before.
-- **Such a filter takes longer.** `r.Prices.Contains((decimal)r.Weight) && r.Total / r.Count > 1m` took 187 ms
-  over 200,000 rows, and 95 ms on 11.0.0. With a product or a quotient of the cast in `Contains` it was about five
-  times as long, 566 and 655 ms, because each result is rounded as `decimal` rounds it. The indexes on the other
-  conditions are used as before.
+- **Such a filter takes longer.** Over 200,000 rows that no index narrows down, `r.Prices.Contains((decimal)r.Weight)`
+  took 61 ms, and 30 on 11.0.0. With a product of the cast in `Contains` it took 483 ms instead of 32, and with a
+  quotient 904 instead of 33, because each result is rounded as `decimal` rounds it. The indexes on your other
+  conditions are used as before, and so is one on the range where another condition can use it.
+- **`Math.Acos` and its kind show other last digits than memory.** PostgreSQL and .NET each compute them with the
+  math library of the machine they run on. `Math.Acos(0.5)` was `1.0471975511965976` in .NET on macOS and
+  `1.0471975511965979` in PostgreSQL on Alpine Linux. If you select `(decimal)Math.Acos(r.X)`, you now see every
+  digit, where the 15 digits of 11.0.0 hid most of these differences. The guide [lists the
+  functions](efcore.md#what-runs-where). Round the result before you compare it.
 - **A query without a decimal or float range or set keeps PostgreSQL's cast.** EF Core writes that
   query by itself.
 - **A value outside `decimal`'s range doesn't fail the query.** In memory the cast throws
