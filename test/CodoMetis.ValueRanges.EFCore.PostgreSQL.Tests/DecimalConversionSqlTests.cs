@@ -76,7 +76,7 @@ public sealed class DecimalConversionSqlTests
                      ("a range tested for NULL", context.Rows.Where(r => r.Maybe != null && (decimal)r.Weight == r.Stored)),
                      ("a range of integers", context.Rows.Where(r => r.Days.Contains(r.Id) && (decimal)r.Weight == r.Stored)),
                      // Its sum was computed in double precision; converted as one value it is another number than memory's.
-                     ("a derived table that computed one", context.Rows.OrderBy(r => r.Id).Select(r => new { r.Prices, r.Stored, X = r.Amount + 0.5m }).Distinct().Take(9).Select(x => x.X >= x.Stored && x.Prices.Contains(x.X)))
+                     ("a derived table that rounded one", context.Rows.OrderBy(r => r.Id).Select(r => new { r.Prices, r.Stored, X = Math.Floor(r.Amount) }).Distinct().Take(9).Select(x => x.X >= x.Stored && x.Prices.Contains(x.X)))
                  })
             Assert.DoesNotContain(Exact, query.ToQueryString(), what);
     }

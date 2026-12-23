@@ -338,7 +338,7 @@ public sealed class DecimalConversionParityTests
         await Agree("the smaller of a stored one and a cast", q => q.Select(r => new { r.Id, X = Math.Min(r.Stored, (decimal)r.Double), Y = Math.Min((decimal)r.Double, r.Stored) }));
         // Equal in double precision, and smaller by a digit that numeric holds.
         await Agree("a kept one just below a stored one", q => q.Select(r => new { r.Id, A = r.Tenth < r.Next, B = r.Tenth <= r.Next, C = r.Next > r.Tenth, D = r.Tenth >= r.Next, E = r.Tenth == r.Next }));
-        await Agree("a stored one rounded, compared with a kept one", q => q.Where(r => Math.Round(r.Stored) == r.Amount).Select(r => r.Id));
+        await Agree("a stored one rounded, compared with a kept one", q => q.Select(r => new { r.Id, X = Math.Round(r.Stored) == r.Amount }));
         await Agree("a stored one cast to an integer, in a list with a kept one", q => q.Where(r => new[] { r.Divisor - 7m, r.Amount }.Contains((decimal)(long)r.Stored)).Select(r => r.Id));
         await Agree("a real or a stored one, as a double", q => q.Select(r => new { r.Id, X = (decimal)(double)(r.Id % 2 == 0 ? r.Small : r.Stored) }));
         await Agree("a condition that guards a division", q => q.Where(r => r.Amount <= r.Stored && r.Divisor > 0m && r.From.Contains(r.Stored / r.Divisor)).Select(r => r.Id));
