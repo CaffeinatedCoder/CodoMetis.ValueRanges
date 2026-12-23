@@ -2118,10 +2118,11 @@ Good to know:
 - **An index on the cast is no longer used where the SQL changed.** An index on `("Weight"::numeric)`
   doesn't help such a query any more, and PostgreSQL can't index the new expression. Store the column
   as `numeric`, and index that. An index on the range column is used as before.
-- **Such a filter takes longer.** Over 200,000 rows that no index narrows down, `r.Prices.Contains((decimal)r.Weight)`
-  took 61 ms, and 30 on 10.8.0. With a product of the cast in `Contains` it took 483 ms instead of 32, and with a
-  quotient 904 instead of 33, because each result is rounded as `decimal` rounds it. The indexes on your other
-  conditions are used as before, and so is one on the range where another condition can use it. Measured on .NET 11 with a `double`.
+- **Such a filter takes longer.** On .NET 11, over 200,000 rows that no index narrows down,
+  `r.Prices.Contains((decimal)r.Weight)` with a `double` took 56 ms, and 30 on 10.8.0. With a product of the cast in
+  `Contains` it took 448 ms instead of 32, and with a quotient 894 instead of 32, because each result is rounded as
+  `decimal` rounds it. On .NET 10 a `double` takes as long as before. The indexes on your other conditions are used as
+  before, and so is one on the range where another condition can use it.
 - **On .NET 11, `Math.Acos` and its kind show other last digits than memory.** PostgreSQL and .NET each compute them with the
   math library of the machine they run on. `Math.Acos(0.5)` was `1.0471975511965976` in .NET on macOS and
   `1.0471975511965979` in PostgreSQL on Alpine Linux. If you select `(decimal)Math.Acos(r.X)`, you now see every

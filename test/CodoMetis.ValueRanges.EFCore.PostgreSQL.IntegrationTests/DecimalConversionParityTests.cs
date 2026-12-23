@@ -432,12 +432,13 @@ public sealed class DecimalConversionParityTests
         await using var plain   = new FormsContext(connectionString, isPlain: true);
         await Seed(context);
         foreach (var (id, value) in new[] { (1, double.PositiveInfinity), (2, double.NegativeInfinity), (3, double.NaN), (4, double.MaxValue) })
-            await context.Rows.Where(r => r.Id == id).ExecuteUpdateAsync(s => s.SetProperty(r => r.Double, value));
+            await context.Rows.Where(r => r.Id == id).ExecuteUpdateAsync(s => s.SetProperty(r => r.Double, value).SetProperty(r => r.Single, (float)value));
 
         foreach (var (what, of) in new (string, Expression<Func<Row, bool>>)[]
                  {
                      ("/", r => Wide.Contains((decimal)r.Double / 3m)), ("%", r => Wide.Contains((decimal)r.Double % 3m)), ("*", r => Wide.Contains((decimal)r.Double * 1.1m)), ("+", r => Wide.Contains((decimal)r.Double + 1.1m)), ("-", r => Wide.Contains(-(decimal)r.Double)),
-                     ("% of itself", r => Wide.Contains((decimal)r.Double % (decimal)r.Double)), ("Round", r => Wide.Contains(Math.Round((decimal)r.Double, 2)))
+                     ("% of itself", r => Wide.Contains((decimal)r.Double % (decimal)r.Double)), ("Round", r => Wide.Contains(Math.Round((decimal)r.Double, 2))),
+                     ("/ of a float", r => Wide.Contains((decimal)r.Single / 3m)), ("% of a float", r => Wide.Contains((decimal)r.Single % 3m)), ("* of a float", r => Wide.Contains((decimal)r.Single * 1.1m)), ("Round of a float", r => Wide.Contains(Math.Round((decimal)r.Single, 2)))
                  })
         {
             var now = await context.Rows.Where(r => r.Id <= 4).OrderBy(r => r.Id).Select(of).ToListAsync();
