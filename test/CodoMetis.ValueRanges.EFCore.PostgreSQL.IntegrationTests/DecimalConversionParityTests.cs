@@ -3,6 +3,7 @@ using System.Linq.Expressions;
 using CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests.Composition;
 using CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Query;
 using Npgsql;
 
 namespace CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests;
@@ -117,14 +118,15 @@ public sealed class DecimalConversionParityTests
         ("Document.Amount", r => r.Document.Amount), ("(decimal)Document.Double", r => (decimal)r.Document.Double), ("(decimal)Values[0]", r => (decimal)r.Values[0]),
         ("(decimal)Kept", r => (decimal)r.Kept), ("(decimal)KeptSingle", r => (decimal)r.KeptSingle), ("(decimal)(double)Amount", r => (decimal)(double)r.Amount),
         ("a bound", r => DecimalRange.CreateFinite((decimal)r.Double, 1_000_000_000m, true, true).LowerBound()!.Value * 1.1m),
-        ("(decimal)(Nullable ?? Single) as a library builds it", Unconverted())
+        ("(decimal)(Nullable ?? Single) as a library builds it", Unconverted((_, picked) => picked)), ("such a pick in a condition", Unconverted((r, picked) => r.Id % 2 == 0 ? picked : r.Double))
     ];
 
     /// <summary>The C# compiler converts <c>Single</c> to <c>double</c> here. <c>Expression.Coalesce</c> does not ask for it, and EF Core then calls the whole a <c>float</c>.</summary>
-    private static Expression<Func<Row, decimal>> Unconverted()
+    private static Expression<Func<Row, decimal>> Unconverted(Expression<Func<Row, double, double>> within)
     {
-        var row = Expression.Parameter(typeof(Row), "r");
-        return Expression.Lambda<Func<Row, decimal>>(Expression.Convert(Expression.Coalesce(Expression.Property(row, nameof(Row.Nullable)), Expression.Property(row, nameof(Row.Single))), typeof(decimal)), row);
+        var row    = within.Parameters[0];
+        var picked = Expression.Coalesce(Expression.Property(row, nameof(Row.Nullable)), Expression.Property(row, nameof(Row.Single)));
+        return Expression.Lambda<Func<Row, decimal>>(Expression.Convert(ReplacingExpressionVisitor.Replace(within.Parameters[1], picked, within.Body), typeof(decimal)), row);
     }
 
     private static readonly HashSet<string> LongOnDotNet10 =
@@ -301,6 +303,14 @@ public sealed class DecimalConversionParityTests
         await Agree("Distinct and ordered", q => q.Select(r => (decimal)r.Double * 1.1m).Distinct().OrderBy(x => x).Take(50));
 
         await Agree("a cast", q => q.Select(r => new { r.Id, X = (decimal)r.Double, Y = (decimal)r.Single }));
+
+        // Nullable ?? Single without the compiler's conversion is a double that EF Core calls a float, also after an aggregate, a subquery or a DISTINCT.
+        var row    = Expression.Parameter(typeof(Row), "r");
+        var picked = Expression.Lambda<Func<Row, double>>(Expression.Coalesce(Expression.Property(row, nameof(Row.Nullable)), Expression.Property(row, nameof(Row.Single))), row);
+        await Agree("the largest of such picks", q => q.GroupBy(r => r.Id % 7).Select(g => new { g.Key, X = (decimal)g.AsQueryable().Max(picked) }));
+        await Agree("such a pick of another row", q => q.Select(r => new { r.Id, X = (decimal)q.Where(o => o.Id == r.Id).Select(picked).FirstOrDefault() }));
+        await Agree("such picks, each once", q => q.Select(picked).Distinct().Select(x => (decimal)x));
+        await Agree("such picks of a derived table", q => q.OrderBy(r => r.Id).Take(60).Select(picked).OrderBy(x => x).Take(50).Select(x => (decimal)x + 0.5m));
         await Agree("the text of a cast and a quotient", q => q.Select(r => new { r.Id, X = ((decimal)r.Double).ToString() + "/" + ((decimal)r.Double / 4m).ToString() }));
         if (IsExact) await Agree("a quotient of two casts", q => q.Where(r => r.Id % 8 != 4).Select(r => new { r.Id, X = (decimal)r.Double / (decimal)r.Id }));
         if (IsExact) await Agree("rounded", q => q.Select(r => new { r.Id, X = Math.Round((decimal)r.Double), Y = Math.Floor((decimal)r.Double), Z = (int)(decimal)(r.Double / 1e4), Q = Convert.ToInt64((decimal)r.Double) }));

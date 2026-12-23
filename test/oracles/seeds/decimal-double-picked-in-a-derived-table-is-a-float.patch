@@ -1,0 +1,18 @@
+Seed: a column of a derived table that holds such a pick is converted as a float
+Oracles: DecimalConversionParityTests
+Fails: WhatIsComputedFromAConvertedDouble_IsRoundedAsDecimalRoundsIt (such picks, each once)
+History: never shipped; found by the fourth reviewer's sweep of the list (#1074)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+index 16afcc94..082a3485 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+@@ -462,7 +462,7 @@ internal static class DecimalConversion
+                 ScalarSubqueryExpression { Subquery.Projection: [var only] }                => Is(only.Expression),
+                 SqlFunctionExpression { IsBuiltIn: true, Arguments: { } arguments, Name: var name } when OfItsArguments.Contains(name) => arguments.Any(Is),
+                 // A derived table's column: of the pick's type, with the mapping of its left side.
+-                _                                                                           => value.TypeMapping?.ClrType == typeof(double)
++                _                                                                           => false
+             };
+ 
+             static bool Is(SqlExpression value) => Underlying(value.Type) == typeof(double) || IsWider(value);

@@ -4,7 +4,7 @@ Fails: AConvertedDecimal_AnswersAsMemoryDoes_InEveryForm ((decimal)(Nullable ?? 
 History: never shipped; found by the fourth reviewer's sweep of the list (#1074)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
-index 06d908c0..0718de90 100644
+index 16afcc94..38fa9e86 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
 @@ -445,7 +445,7 @@ internal static class DecimalConversion
@@ -14,5 +14,5 @@ index 06d908c0..0718de90 100644
 -        public static bool IsSingle(SqlExpression value) => Underlying(value.Type) == typeof(float) && !HoldsWider(value);
 +        public static bool IsSingle(SqlExpression value) => Underlying(value.Type) == typeof(float);
  
-         private static bool HoldsWider(SqlExpression value)
-             => value switch
+         /// <summary>Whether .NET computes a value as a <c>double</c> that EF Core calls a <c>float</c>, see <see cref="IsSingle"/>.</summary>
+         public static bool IsWider(SqlExpression value) => Underlying(value.Type) == typeof(float) && HoldsWider(value);

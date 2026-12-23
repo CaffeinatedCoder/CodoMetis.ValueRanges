@@ -447,14 +447,26 @@ internal static class DecimalConversion
         /// </summary>
         public static bool IsSingle(SqlExpression value) => Underlying(value.Type) == typeof(float) && !HoldsWider(value);
 
+        /// <summary>Whether .NET computes a value as a <c>double</c> that EF Core calls a <c>float</c>, see <see cref="IsSingle"/>.</summary>
+        public static bool IsWider(SqlExpression value) => Underlying(value.Type) == typeof(float) && HoldsWider(value);
+
+        /// <summary>Whether a <c>double</c> is among what a value EF Core calls a <c>float</c> is computed or picked from.</summary>
         private static bool HoldsWider(SqlExpression value)
-            => value switch
-               {
-                   SqlFunctionExpression { IsBuiltIn: true, Arguments: { } picked } pick when IsPick(pick) => picked.Any(one => Underlying(one.Type) == typeof(double) || HoldsWider(one)),
-                   SqlBinaryExpression binary                                                             => HoldsWider(binary.Left) || HoldsWider(binary.Right),
-                   SqlUnaryExpression { OperatorType: ExpressionType.Negate } negated                     => HoldsWider(negated.Operand),
-                   _                                                                                      => false
-               };
+        {
+            return value switch
+            {
+                SqlBinaryExpression binary                                                  => Is(binary.Left) || Is(binary.Right),
+                SqlUnaryExpression { OperatorType: ExpressionType.Negate } negated          => Is(negated.Operand),
+                DistinctExpression distinct                                                 => Is(distinct.Operand),
+                CaseExpression choice                                                       => choice.WhenClauses.Any(clause => Is(clause.Result)) || choice.ElseResult is { } otherwise && Is(otherwise),
+                ScalarSubqueryExpression { Subquery.Projection: [var only] }                => Is(only.Expression),
+                SqlFunctionExpression { IsBuiltIn: true, Arguments: { } arguments, Name: var name } when OfItsArguments.Contains(name) => arguments.Any(Is),
+                // A derived table's column: of the pick's type, with the mapping of its left side.
+                _                                                                           => value.TypeMapping?.ClrType == typeof(double)
+            };
+
+            static bool Is(SqlExpression value) => Underlying(value.Type) == typeof(double) || IsWider(value);
+        }
 
         /// <summary>Whether a <c>double</c> or <c>float</c> cast to <c>decimal</c> is among what a value is computed from.</summary>
         private bool IsConverted(Expression value)
@@ -585,6 +597,9 @@ internal static class DecimalConversion
 
     /// <summary>What PostgreSQL holds a <c>decimal</c>, <c>double</c> or <c>float</c> as.</summary>
     public static StoreKind StoreKindOf(SqlExpression value) => AsDotNet.Of(value);
+
+    /// <summary>Whether .NET computes a value as a <c>double</c> that EF Core calls a <c>float</c>: <c>r.MaybeDouble ?? r.Single</c>, built without the conversion the C# compiler writes.</summary>
+    public static bool IsWider(SqlExpression value) => AsDotNet.IsWider(value);
 
     /// <summary>
     /// Whether an expression is the same value wherever and however often it is written: built from columns, constants and
