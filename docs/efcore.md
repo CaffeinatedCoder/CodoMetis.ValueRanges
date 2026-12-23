@@ -1472,9 +1472,12 @@ Good to know:
   `Truncate`, `Abs`, `Max` and `Min`; a question you ask a range or set, its bounds, its `Count` and `DecimalRange.Length`; `Sum` and
   `Average` of a `decimal`, `Max`, `Min` and `Count`; and `StartsWith` with a constant.
 - **Everything else counts as something that can fail:** a division by a column or a parameter, a calculation with
-  `double`, `float`, `int` or `long`, also inside the cast, as in `(decimal)(r.Weight * 1.1)`, or with a `decimal` stored
-  as a `double`, `Math.Sqrt` and most other functions of `Math`, a cast to `int`, a text converted to a number, and a
-  database function of your own.
+  `double`, `float`, `int` or `long` or with a `decimal` stored as a `double`, `Math.Sqrt` and most other functions of
+  `Math`, a cast to `int`, a text converted to a number, and a database function of your own.
+- **Calculate after the cast, not inside it.** `r.Prices.Contains((decimal)(r.Weight * 1.1))` keeps PostgreSQL's 15 digits,
+  because the product of two `double` values can overflow. `r.Prices.Contains((decimal)r.Weight * 1.1m)` uses every
+  digit, because `decimal` arithmetic can't fail in the database. The two are not the same number: the first is rounded
+  as a `double`, the second as a `decimal`.
 - **What you select, and what `ExecuteUpdate` writes, doesn't count either.** It is computed for the rows that are
   left, so `Where(r => r.Prices.Contains((decimal)r.Weight)).Select(r => r.Total / r.Count)` uses every digit.
 - **An entity mapped with `ToView`, `ToSqlQuery` or `ToFunction` keeps the 15 digits, and so does `FromSql`.** The query
