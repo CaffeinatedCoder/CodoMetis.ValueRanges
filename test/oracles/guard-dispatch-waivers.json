@@ -8,6 +8,13 @@
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs",
+    "member": "FloatArithmetic.InReal.VisitExtension",
+    "arm": "case SqlExpression value when isAlone && DecimalConversion.IsWider(value): return base.VisitExtension(node);",
+    "verdict": "descends",
+    "reason": "A double that EF Core calls a float is walked and not cast to real. Only beside a cast to decimal, so a statement with a float question keeps its SQL (#1078)."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs",
     "member": "FloatArithmetic.InReal.As",
     "arm": "_ => Cast(real, value.Type, mapping!)",
     "verdict": "complete",
@@ -678,6 +685,13 @@
     "arm": "_ => Held(value.TypeMapping)",
     "verdict": "decided",
     "reason": "A column, a parameter, a constant, a cast and a function hold what their mapping says; what is computed or picked is told by its operands above."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs",
+    "member": "DecimalConversion.AsDotNet.HoldsWider",
+    "arm": "_ => value.TypeMapping?.ClrType == typeof(double)",
+    "verdict": "decided",
+    "reason": "A column, a parameter, a constant, a cast and any other function are the float EF Core calls them, unless their mapping is a double's; what is computed or picked is told by its operands above."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs",

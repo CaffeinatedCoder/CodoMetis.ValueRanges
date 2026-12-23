@@ -4,10 +4,10 @@ Fails: AQuestionInsideTheOperandOfAnother_IsWritten (a condition: InsufficientEx
 History: the second form of PR #1044; found by its review (#1016)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
-index 5ce6f8be..83cbda88 100644
+index e599c8d5..85cbf040 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
-@@ -71,7 +71,7 @@ internal static class FloatArithmetic
+@@ -74,7 +74,7 @@ internal static class FloatArithmetic
          {
              switch (node)
              {
@@ -15,11 +15,11 @@ index 5ce6f8be..83cbda88 100644
 +                case SqlExpression value when !_inOperand && FiniteFloatSql.IsDecided(value):
                      return Asked(value);
  
-                 // Inside an operand, a constant below a conversion to another type stays as EF Core writes it, its shortest
-@@ -157,7 +157,7 @@ internal static class FloatArithmetic
+                 // A double that EF Core calls a float. Only beside a cast to decimal: a statement with a float question keeps its SQL.
+@@ -166,7 +166,7 @@ internal static class FloatArithmetic
          {
              RuntimeHelpers.EnsureSufficientExecutionStack();
-             if (!IsFloat(value)) return (SqlExpression)Visit(value);
+             if (!IsFloat(value) || isAlone && DecimalConversion.IsWider(value)) return (SqlExpression)Visit(value);
 -            if (FiniteFloatSql.IsDecided(value)) return Asked(value);
 +            if (FiniteFloatSql.IsDecided(value)) return (SqlExpression)Visit(value);
  

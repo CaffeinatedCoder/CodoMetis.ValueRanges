@@ -47,7 +47,7 @@ internal static class FloatArithmetic
     }
 
     /// <summary>One <c>float</c> or <c>double</c> with each <c>float</c> in it computed in <c>real</c>, whatever its statement asks (#1078).</summary>
-    public static SqlExpression Alone(SqlExpression value, IRelationalTypeMappingSource mappings) => new InReal(mappings).Real(value);
+    public static SqlExpression Alone(SqlExpression value, IRelationalTypeMappingSource mappings) => new InReal(mappings, isAlone: true).Real(value);
 
     /// <summary>Whether the command holds an operand <see cref="FiniteFloatSql.Operand"/> decided or left to be decided.</summary>
     private sealed class Question : ExpressionVisitor
@@ -61,7 +61,7 @@ internal static class FloatArithmetic
         }
     }
 
-    private sealed class InReal(IRelationalTypeMappingSource mappings) : ExpressionVisitor
+    private sealed class InReal(IRelationalTypeMappingSource mappings, bool isAlone = false) : ExpressionVisitor
     {
         private readonly RelationalTypeMapping _real    = mappings.FindMapping(typeof(float), "real")!;
         // Named float4, so the SQL generator writes the cast (see FiniteFloatSql.Tested).
@@ -76,6 +76,10 @@ internal static class FloatArithmetic
             {
                 case SqlExpression value when FiniteFloatSql.IsDecided(value):
                     return Asked(value);
+
+                // A double that EF Core calls a float. Only beside a cast to decimal: a statement with a float question keeps its SQL.
+                case SqlExpression value when isAlone && DecimalConversion.IsWider(value):
+                    return base.VisitExtension(node);
 
                 // Inside an operand, a constant below a conversion to another type stays as EF Core writes it, its shortest
                 // round-trip text, (decimal)(EF.Constant(k) + r.Small): real to numeric keeps six digits of it (#927).
@@ -161,7 +165,7 @@ internal static class FloatArithmetic
         public SqlExpression Real(SqlExpression value)
         {
             RuntimeHelpers.EnsureSufficientExecutionStack();
-            if (!IsFloat(value)) return (SqlExpression)Visit(value);
+            if (!IsFloat(value) || isAlone && DecimalConversion.IsWider(value)) return (SqlExpression)Visit(value);
             if (FiniteFloatSql.IsDecided(value)) return Asked(value);
 
             switch (value)
