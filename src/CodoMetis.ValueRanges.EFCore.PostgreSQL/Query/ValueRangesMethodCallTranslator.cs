@@ -347,12 +347,20 @@ internal sealed class ValueRangesMethodCallTranslator(
         if (generic == ClampMethod)
         {
             // Asked before the value's converter is: in memory one that changes the value does no harm (#1012).
-            if (MixesTimeZones(Unwrap(arguments[1]), definition)) return null;
+            if (MixesTimeZones(TimestampAtUtc.SessionClock.Clamped(Unwrap(arguments[1])), definition) && !IsAStepOfADerivedMoment(arguments[1])) return null;
             return ClampFunction(Range(0), ApplyElementMapping(arguments[1], definition), definition);
         }
 
         return null;
     }
+
+    /// <summary>
+    /// Whether <paramref name="value"/> is a part or a step of a <c>UtcDateTime</c> read from a derived table, or of a moment made of a clock time,
+    /// <c>((DateTimeOffset)bound).UtcDateTime</c>. Neither has a type that says it is a moment, so it was clamped in SQL, where a filter can ask it (#1055).
+    /// </summary>
+    private static bool IsAStepOfADerivedMoment(SqlExpression value) => value is SqlBinaryExpression { OperatorType: ExpressionType.Add or ExpressionType.Subtract, Left: var from } ? IsAStepOfADerivedMoment(from)
+         : StoredInfinityPart.Unpack(value) is { } part
+        && (StoredInfinityPartTranslator.IsReadAsTheMoment(part.Value) || StoredInfinityPart.IsAConvertedDateTime(part.Value) || !ReferenceEquals(TimestampAtUtc.SessionClock.Clamped(part.Value), part.Value));
 
     private static bool TryResolveDefinition(
         MethodInfo                              method,
@@ -933,9 +941,9 @@ internal sealed class ValueRangesMethodCallTranslator(
     private static SqlExpression Unwrap(SqlExpression expression)
     {
         while (expression is SqlUnaryExpression { OperatorType: ExpressionType.Convert } unary
-               && unary.Type.IsAssignableFrom(unary.Operand.Type) && !TimestampAtUtc.SessionClock.IsLocalTime(unary))
+               && unary.Type.IsAssignableFrom(unary.Operand.Type) && TimestampAtUtc.SessionClock.Below(unary) is { } below)
         {
-            expression = unary.Operand;
+            expression = below;
         }
 
         return expression;

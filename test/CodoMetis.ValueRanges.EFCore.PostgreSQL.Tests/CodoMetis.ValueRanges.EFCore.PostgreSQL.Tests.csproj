@@ -37,4 +37,9 @@
       <ProjectReference Include="..\..\src\CodoMetis.ValueRanges.EFCore.PostgreSQL\CodoMetis.ValueRanges.EFCore.PostgreSQL.csproj" />
     </ItemGroup>
 
+  <!-- What the published package writes for ReleaseSqlQueries (ReleaseSqlTests). -->
+  <ItemGroup>
+    <EmbeddedResource Include="ReleaseSql.10.8.0.txt" LogicalName="ReleaseSql.10.8.0.txt" />
+  </ItemGroup>
+
 </Project>

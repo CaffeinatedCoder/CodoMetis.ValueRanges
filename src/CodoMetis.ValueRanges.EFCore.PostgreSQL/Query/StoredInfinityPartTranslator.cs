@@ -85,6 +85,8 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
         if (value is SqlFunctionExpression { Arguments: { } parts, ArgumentsPropagateNullability: { } propagate, TypeMapping: SessionZoneTimestampMapping { Provider: var provider } } part)
             value = new SqlFunctionExpression(part.Name, parts, part.IsNullable, propagate, part.Type, provider);
 
+        if (value is ColumnExpression { TypeMapping: SessionZoneTimestampMapping { Provider: var typed } } column) value = column.ApplyTypeMapping(typed);
+
         _npgsqlOnly = true;
         try { return Translated(services, value, member, arguments, logger); }
         finally { _npgsqlOnly = false; }
@@ -111,6 +113,9 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
     /// <inheritdoc />
     public SqlExpression? Translate(SqlExpression? instance, MemberInfo member, Type returnType, IDiagnosticsLogger<DbLoggerCategory.Query> logger)
         => _npgsqlOnly ? null
+         // Under the legacy timestamp behaviour the DateTime such an offset is made of is on the process's clock. The conversion alone is given, as in 10.8.0: what reads it
+         // says which kind of timestamp it is cast to (#1055).
+         : TimestampAtUtc.Legacy && member.Name == nameof(DateTimeOffset.UtcDateTime) && instance is { TypeMapping: null } && StoredInfinityPart.IsAConvertedDateTime(instance) ? instance
          // DateTimeOffset.LocalDateTime is a change of time zone, as ToLocalTime() is: an arm would be built in the process's zone (review of PR #1102).
          : member is PropertyInfo { Name: nameof(DateTimeOffset.LocalDateTime) } local && local.DeclaringType == typeof(DateTimeOffset)
                ? Local(() => services.GetRequiredService<IMemberTranslatorProvider>().Translate(instance, member, returnType, logger))
@@ -167,6 +172,13 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
          || (StoredInfinityPart.Unpack(instance) ?? (Unfinished.TryGetValue(instance, out var pending) ? pending : Begin(instance))) is not { } reading
             // The difference of two timestamps is an interval, which Npgsql gives its left side's type: TotalDays is no part of a date.
          || StoredInfinityPart.As(reading, member is MethodInfo { IsStatic: true } from ? from.GetParameters()[0].ParameterType : member.DeclaringType) is not { } read) return null;
+        // Under the legacy timestamp behaviour the clock time of a timestamp(3) with time zone, which Npgsql declares as a moment, and a step of it are Npgsql's own, as in
+        // 10.8.0: with the arms of a moment the part was one, in the session's time zone (#1055).
+        if (TimestampAtUtc.Legacy && TimestampAtUtc.IsAClockTimeDeclaredAsAMoment(reading.Value)) return null;
+        // So is a member of x.V of a derived table that EF Core converts to a DateTime: what it is compared with says which kind of timestamp it is cast to.
+        if (TimestampAtUtc.Legacy && member.DeclaringType == typeof(DateTime) && instance is SqlUnaryExpression { OperatorType: ExpressionType.Convert, TypeMapping: null }) return null;
+        // So is every member of the UtcDateTime of a converted DateTime, and of a step of it: what reads one says which kind of timestamp it is cast to.
+        if (TimestampAtUtc.Legacy && member.DeclaringType == typeof(DateTime) && IsOfAConvertedDateTime(instance)) return null;
         var viewed = !ReferenceEquals(read, reading);
         reading = read;
 
@@ -177,13 +189,20 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
             _asking = true;
             try
             {
-                var answer = translate(value, given ?? arguments);
+                var answer = translate(AsAsked(value), given ?? arguments);
                 var typed  = TimestampAtUtc.AsHeld(answer, typeMappingSource);
                 if (!ReferenceEquals(answer, typed)) declared = answer!.TypeMapping;
                 return typed;
             }
             finally { _asking = false; }
         }
+
+        // Npgsql types a step as what it steps from. A month after ((DateTimeOffset)x).UtcDateTime is counted in UTC, and one after the offset itself on its
+        // own clock, which the type then says (StepInUtc).
+        SqlExpression AsAsked(SqlExpression value)
+            => member.Name is nameof(DateTime.AddMonths) or nameof(DateTime.AddYears) && member.DeclaringType == typeof(DateTime) && value is SqlUnaryExpression cast && StoredInfinityPart.IsAConvertedDateTime(cast)
+                   ? new SqlUnaryExpression(cast.OperatorType, cast.Operand, typeof(DateTime), cast.TypeMapping)
+                   : value;
 
         // A value on the way is held in the domain, so the next step goes on from its edge.
         SqlExpression Held(SqlExpression value) => reading.Arms.Steps == 0 ? value : _part.Within(value, reading.Arms.Type);
@@ -201,6 +220,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
 
         var asked = Declared(reading.Arms.TooLarge ? reading.Plain : Held(reading.Finite));
         if (Ask(asked, reading.Arms.TooLarge ? null : In(part => part.Finite)) is not { } finite) return null;
+        if (TimestampAtUtc.Legacy && member.Name == nameof(DateTimeOffset.DateTime) && reading.Arms.Library && TimestampAtUtc.IsAClockTimeDeclaredAsAMoment(finite, asGiven: true)) return null;
 
         // The same value under another .NET type, as Instant.InUtc() gives: it stays the node it was. Any other member Npgsql
         // answers with the value itself, DateTimeOffset.UtcDateTime, is packed like every part, so it is read with the provider's
@@ -209,7 +229,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
 
         // Npgsql gives a moment itself for SpecifyKind(x, Utc). One that may be a plain value stays it, and an ExecuteUpdate copies a
         // property of a JSON document as it stands there (#1055).
-        if (!reading.Arms.Library && reading.Arms.Steps == 0 && ReferenceEquals(finite, asked) && member.Name == nameof(DateTime.SpecifyKind)) return instance;
+        if ((!reading.Arms.Library || TimestampAtUtc.Legacy) && reading.Arms.Steps == 0 && ReferenceEquals(finite, asked) && member.Name == nameof(DateTime.SpecifyKind)) return instance;
 
         var plain = Ask(Declared(reading.Plain));
         if (plain is null) return null;
@@ -274,7 +294,13 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
             },
             // Of a timestamp(3) with time zone Npgsql declares the clock time as a moment, and compares it with one and writes it into its column.
             // It still does: what is around the part sees that type, and TimestampAtUtc what the part holds (#1055).
-            declared is null ? Kept(reading, returnType, mapping) : new SessionZoneTimestampMapping(typeMappingSource.FindMapping(StoredInfinityPart.Underlying(returnType), declared.StoreType) ?? declared, ofAClockTime: true));
+            declared is null ? Kept(instance, reading, returnType, mapping) : new SessionZoneTimestampMapping(typeMappingSource.FindMapping(StoredInfinityPart.Underlying(returnType), declared.StoreType) ?? declared, ofAClockTime: true));
+    }
+
+    private static bool IsOfAConvertedDateTime(SqlExpression value)
+    {
+        while (value is SqlBinaryExpression { OperatorType: System.Linq.Expressions.ExpressionType.Add or System.Linq.Expressions.ExpressionType.Subtract, Left: var from }) value = from;
+        return StoredInfinityPart.IsAConvertedDateTime(value);
     }
 
     /// <summary>
@@ -285,19 +311,37 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
     /// 10.7.0 answered. <see cref="TimestampAtUtc"/> then brings the pair to one type in UTC. Only the two timestamp types
     /// are refused so; every other part keeps the provider's mapping.
     /// </summary>
-    private static RelationalTypeMapping Kept(StoredInfinityPart.Reading reading, Type returnType, RelationalTypeMapping mapping)
+    private RelationalTypeMapping Kept(SqlExpression instance, StoredInfinityPart.Reading reading, Type returnType, RelationalTypeMapping mapping)
         => reading.Arms.Library && reading.Value.TypeMapping is { } own && ConvertedElement.IsOwn(own)
-        && StoredInfinityPart.Underlying(reading.Value.Type) == returnType && own.ClrType == mapping.ClrType
+        && (StoredInfinityPart.Underlying(reading.Value.Type) == returnType || returnType == typeof(DateTime) && own.ClrType == returnType && StoredInfinityPart.Underlying(reading.Value.Type) == typeof(DateTimeOffset)) && own.ClrType == mapping.ClrType
         && string.Equals(own.StoreType, mapping.StoreType, StringComparison.OrdinalIgnoreCase)
         && own.StoreType.StartsWith("timestamp", StringComparison.OrdinalIgnoreCase)
                ? own
+             // A step of a value of both kinds, or of UtcDateTime, is beside either kind too: Npgsql would refuse it where it answered for the value (#1055).
+             : !TimestampAtUtc.Legacy && mapping is not SessionZoneTimestampMapping && (mapping.Converter is null || mapping.ClrType == typeof(DateTime) && mapping.Converter.ProviderClrType == typeof(DateTime)) && mapping.StoreType.StartsWith("timestamp", StringComparison.OrdinalIgnoreCase)
+            && (instance.TypeMapping is SessionZoneTimestampMapping || IsReadAsTheMoment(reading.Value) || TimestampAtUtc.ReadsBothKinds(reading.Value)
+             || StoredInfinityPart.IsAConvertedDateTime(reading.Value)
+             // One picked from a bound and a column with a converter has that column's mapping.
+             || mapping.Converter is not null && reading.Arms.Library)
+               ? new SessionZoneTimestampMapping(mapping.Converter is not null ? mapping : typeMappingSource.FindMapping(StoredInfinityPart.Underlying(returnType), mapping.StoreType) ?? mapping)
                : mapping;
+
+    /// <summary>
+    /// Whether <paramref name="value"/> is a <c>DateTime</c> EF Core reads of a <see cref="DateTimeOffset"/>: <c>x.V</c>, the <c>UtcDateTime</c> of a bound in a derived table,
+    /// which Npgsql types as the moment (#1055).
+    /// </summary>
+    internal static bool IsReadAsTheMoment(SqlExpression value)
+        => value is SqlUnaryExpression { OperatorType: System.Linq.Expressions.ExpressionType.Convert, Operand.Type: var from } && StoredInfinityPart.Underlying(value.Type) == typeof(DateTime) && StoredInfinityPart.Underlying(from) == typeof(DateTimeOffset);
 
     /// <summary>The start of a chain: <paramref name="instance"/> as a temporal value of this library, or one that may be; <see langword="null"/> for any other.</summary>
     private StoredInfinityPart.Reading? Begin(SqlExpression instance)
     {
         var type = StoredInfinityPart.Underlying(instance.Type);
-        if ((StoredInfinity.For(type, instance.TypeMapping?.StoreType) ?? StoredInfinity.For(type)) is not { } extremes) return null;
+        // x.V.ToString(), V a DateTime of a derived table: EF Core reads the column through a conversion with no type, and gives it the provider's for a DateTime later. Typed as a bound
+        // is, its text had no offset beside a timestamptz column's (#1055).
+        var stored = instance.TypeMapping?.StoreType
+                  ?? (!TimestampAtUtc.Legacy && type == typeof(DateTime) && instance is SqlUnaryExpression { OperatorType: System.Linq.Expressions.ExpressionType.Convert } ? typeMappingSource.FindMapping(typeof(DateTime))?.StoreType : null);
+        if ((StoredInfinity.For(type, stored) ?? StoredInfinity.For(type)) is not { } extremes) return null;
 
         var origin = TemporalOrigin.Of(instance);
         if (origin == Origin.Plain) return null;

@@ -11,6 +11,12 @@ public sealed class BothKindsExtremeParityTests
 {
     private static IEnumerable<(string Name, Func<IQueryable<BothRow>, IEnumerable> Ask)> Questions() =>
     [
+        // A step past the first value from a column of a derived table, which has no type of its own.
+        ("year of an hour after a DateTimeOffset bound's UtcDateTime, Distinct", q => q.Select(r => new { r.Id, V = r.Moments.LowerBound()!.Value.UtcDateTime }).Distinct().OrderBy(x => x.Id).Select(x => x.V.AddHours(1).Year)),
+        ("date of three hours after a DateTimeOffset bound's clock time", q => q.OrderBy(r => r.Id).Select(r => (r.Moments.LowerBound()!.Value.DateTime + TimeSpan.FromHours(3)).Date)),
+        // Npgsql reads an infinity as the first or the last value of no kind.
+        ("offset of a DateTimeOffset bound's UtcDateTime", q => q.OrderBy(r => r.Id).Select(r => ((DateTimeOffset)r.Moments.LowerBound()!.Value.UtcDateTime).Offset)),
+        ("Kind of a DateTimeOffset bound's UtcDateTime", q => q.OrderBy(r => r.Id).Select(r => r.Moments.LowerBound()!.Value.UtcDateTime.AddDays(0).Kind)),
         ("year of value or bound", q => q.OrderBy(r => r.Id).Select(r => (r.Id > 2 ? r.At : r.Wall.LowerBound()!.Value).Year)),
         ("month of bound or value", q => q.OrderBy(r => r.Id).Select(r => (r.Id > 3 ? r.Wall.LowerBound()!.Value : r.At).Month)),
         ("a day before timestamptz(3) or bound == a day before the bound", q => q.Where(r => r.Id > 4 && (r.Id > 5 ? r.At3 : r.Wall.LowerBound()!.Value).AddDays(-1) == r.Wall.LowerBound()!.Value.AddDays(-1)).OrderBy(r => r.Id).Select(r => r.Id)),
@@ -44,7 +50,8 @@ public sealed class BothKindsExtremeParityTests
         await BothKinds.Ask(differences, "session UTC", connectionString, "UTC",
         [
             ("year", q => q.OrderBy(r => r.Id).Select(r => ((DateTimeOffset)(r.Open.LowerBound() ?? r.Offset.UtcDateTime)).Year)),
-            ("clock time", q => q.OrderBy(r => r.Id).Select(r => ((DateTimeOffset)(r.Open.LowerBound() ?? r.Offset.UtcDateTime)).DateTime))
+            ("clock time", q => q.OrderBy(r => r.Id).Select(r => ((DateTimeOffset)(r.Open.LowerBound() ?? r.Offset.UtcDateTime)).DateTime)),
+            ("year of the greatest of a converted offset and a bound", q => q.OrderBy(r => r.Id).Select(r => new[] { r.Stored.UtcDateTime, r.Wall.LowerBound()!.Value }.Max().Year))
         ]);
         Assert.IsEmpty(differences, string.Join(Environment.NewLine, differences));
     }

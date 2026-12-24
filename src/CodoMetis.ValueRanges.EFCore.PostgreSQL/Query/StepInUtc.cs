@@ -37,36 +37,41 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 internal static class StepInUtc
 {
     /// <summary>
-    /// <paramref name="statement"/> with every step made in UTC, where one of them is this library's; a step of a
-    /// <see cref="DateTime"/> only where <paramref name="dateTimes"/>, which it is not under Npgsql's legacy switch.
+    /// <paramref name="statement"/> with every step made in UTC, where one of them is this library's.
     /// Where <paramref name="converted"/>, <see cref="TimestampAtUtc"/> brings a <c>timestamp</c> and a <c>timestamptz</c> column
     /// together in UTC, so a step of the two is made there too: on the session's clock it was an hour off across a change (#1055).
     /// </summary>
-    public static Expression Rewrite(Expression statement, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource, bool dateTimes = true, bool converted = false)
+    public static Expression Rewrite(Expression statement, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource, bool converted = false, HashSet<Expression>? kept = null)
     {
-        var finder = new Finder(statement, converted);
-        // bound ?? x.UtcDateTime is a DateTime whose SQL Npgsql types as a DateTimeOffset (#1055).
-        if (!dateTimes) finder.Steps.RemoveWhere(step => step is SqlExpression { Type: var type } value && ((Nullable.GetUnderlyingType(type) ?? type) == typeof(DateTime) || TimestampAtUtc.IsReadAsADateTime(value) || finder.IsOfBothKinds(value)));
-        return !finder.Found || finder.Steps.Count == 0 ? statement : new Rewriter(finder.Steps, sql, typeMappingSource).Visit(statement)!;
+        var finder = new Finder(statement, converted, kept);
+        return !finder.Found || finder.Steps.Count == 0 ? statement : new Rewriter(finder.Steps, finder.Kinds, sql, typeMappingSource).Visit(statement)!;
     }
 
     /// <summary>Finds the steps, and whether one is this library's. Every answer is kept by node: a tree whose nodes are shared is walked once.</summary>
     private sealed class Finder : ExpressionVisitor
     {
         private readonly bool                                         _converted;
+
+        /// <summary>What stays in the session's time zone, as a derived column that is read as local time only (#1055).</summary>
+        private readonly HashSet<Expression>?                         _kept;
+
         private readonly TimestampAtUtc.Kinds                         _kinds;
         private readonly Dictionary<string, List<TableExpressionBase>> _sources;
         private readonly Dictionary<Expression, bool>                  _library = new(ReferenceEqualityComparer.Instance);
         private readonly HashSet<Expression>                           _visited = new(ReferenceEqualityComparer.Instance);
         private readonly HashSet<Expression>                           _reached = new(ReferenceEqualityComparer.Instance);
 
+        /// <summary>What the values of the statement hold, those of derived tables' columns among them.</summary>
+        public TimestampAtUtc.Kinds Kinds => _kinds;
+
         public HashSet<Expression> Steps { get; } = new(ReferenceEqualityComparer.Instance);
 
         /// <summary>Whether one of <see cref="Steps"/> is this library's.</summary>
         public bool Found { get; private set; }
 
-        public Finder(Expression statement, bool converted)
+        public Finder(Expression statement, bool converted, HashSet<Expression>? kept)
         {
+            _kept      = kept;
             _converted = converted;
             _kinds     = TimestampAtUtc.Kinds.In(statement);
             _sources   = RowSources.ByAlias(statement);
@@ -76,7 +81,7 @@ internal static class StepInUtc
         public override Expression? Visit(Expression? node)
         {
             // A step in ToUniversalTime() of a value of both kinds is made where that brings the two together (#1055).
-            if (node is null || !_visited.Add(node) || TimestampAtUtc.StaysInTheSessionsZone(node, _kinds)) return node;
+            if (node is null || !_visited.Add(node) || _kept?.Contains(node) == true || TimestampAtUtc.StaysInTheSessionsZone(node, _kinds)) return node;
 
             switch (node)
             {
@@ -140,13 +145,6 @@ internal static class StepInUtc
             return _library[value] = IsOwn(value) || _converted && IsConverted(value) || From(value).Any(part => IsValue(part) && IsLibrary(part));
         }
 
-        /// <summary>Whether <paramref name="step"/> goes on from a value that brings a <c>timestamp</c> and a <c>timestamptz</c> together.</summary>
-        public bool IsOfBothKinds(SqlExpression step)
-        {
-            while (step is SqlBinaryExpression { OperatorType: ExpressionType.Add or ExpressionType.Subtract, Left: var from }) step = from;
-            return IsConverted(step);
-        }
-
         /// <summary>Whether <paramref name="value"/> brings a <c>timestamp</c> and a <c>timestamptz</c> together: in one node, or in the rows of a derived column.</summary>
         private bool IsConverted(SqlExpression value)
             => _kinds.Mixes(value) || value is ColumnExpression column && From(column).Select(_kinds.Of).ToList() is var held && held.Contains(true) && held.Contains(false);
@@ -194,6 +192,18 @@ internal static class StepInUtc
         _                                                                         => true
     };
 
+    /// <summary>Whether an interval is of months or years, as <c>AddMonths(n)</c> and <c>AddYears(n)</c> write it.</summary>
+    private static bool CanHaveMonths(SqlExpression interval) => interval switch
+    {
+        SqlFragmentExpression { Sql: var text }                                                      => IsOfMonths(text),
+        SqlUnaryExpression { OperatorType: ExpressionType.Convert, Operand: var text }               => CanHaveMonths(text),
+        PgUnknownBinaryExpression { Right: SqlConstantExpression { Value: string unit } }            => IsOfMonths(unit + "'"),
+        SqlBinaryExpression { OperatorType: ExpressionType.Add, Right: SqlConstantExpression { Value: string unit } } => IsOfMonths(unit + "'"),
+        _                                                                                             => false
+    };
+
+    private static bool IsOfMonths(string text) => text.EndsWith(" months'", StringComparison.Ordinal) || text.EndsWith(" years'", StringComparison.Ordinal);
+
     private static bool OfHoursOrLess(string text)
         => HoursOrLess.Any(unit => text.EndsWith(unit, StringComparison.Ordinal));
 
@@ -227,9 +237,10 @@ internal static class StepInUtc
     }
 
     /// <summary>Writes the steps. The mapping of a node says its type, so what stands around a step stays as it is.</summary>
-    private sealed class Rewriter(HashSet<Expression> steps, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource) : ExpressionVisitor
+    private sealed class Rewriter(HashSet<Expression> steps, TimestampAtUtc.Kinds kinds, ISqlExpressionFactory sql, IRelationalTypeMappingSource typeMappingSource) : ExpressionVisitor
     {
         private readonly RelationalTypeMapping              _timestamp = typeMappingSource.FindMapping(typeof(DateTime), "timestamp without time zone")!;
+        private readonly RelationalTypeMapping              _interval  = typeMappingSource.FindMapping(typeof(TimeSpan), "interval")!;
         private readonly Dictionary<Expression, Expression> _written   = new(ReferenceEqualityComparer.Instance);
 
         public override Expression? Visit(Expression? node)
@@ -242,16 +253,36 @@ internal static class StepInUtc
             return _written[node] = written;
         }
 
+        /// <summary>
+        /// The clock time a <see cref="DateTimeOffset"/> made of a <see cref="DateTime"/> has: that one's, or of one of both kinds its clock time in UTC, which
+        /// <see cref="TimestampAtUtc"/> brings together. <see langword="null"/> for any other.
+        /// </summary>
+        private SqlExpression? ClockOf(SqlExpression offset)
+        {
+            var made = StoredInfinityPart.IsAConvertedDateTime(offset) ? ((SqlUnaryExpression)offset).Operand : LocalClockValue.In(offset) is not null ? offset : null;
+            return made is null ? null
+                 : (LocalClockValue.In(made) ?? made) is var clock && kinds.Of(clock) == false ? clock
+                 : kinds.Mixes(clock) ? TimestampAtUtc.Converted(clock, _timestamp, sql, kinds: kinds)
+                 : null;
+        }
+
         private SqlExpression InUtc(SqlBinaryExpression step)
         {
             // A step from a step goes on from its clock time.
             var from = step.Left is AtTimeZoneExpression { Operand: SqlBinaryExpression { TypeMapping: var held } before } && held == _timestamp
                            ? before
-                           : TimestampAtUtc.Converted(step.Left, _timestamp, sql);
+                           : TimestampAtUtc.Converted(step.Left, _timestamp, sql, kinds: kinds);
+            // (DateTimeOffset)bound has the local time's offset, and AddMonths() counts on that clock and keeps the offset: the days it comes to are counted there
+            // and added in UTC. Counted in UTC, a time within the offset of a month's end ended in another month (#1055).
+            var by = step.Right;
+            if (CanHaveMonths(by) && ClockOf(step.Left) is { } clock && !TimestampAtUtc.SessionClock.ProcessIsInUtc)
+                by = new SqlBinaryExpression(ExpressionType.Subtract, new SqlBinaryExpression(step.OperatorType, clock, by, clock.Type, _timestamp), clock, typeof(TimeSpan), _interval);
+            var operation = ReferenceEquals(by, step.Right) ? step.OperatorType : ExpressionType.Add;
+
             // What comes back is a timestamptz, whatever the step was declared as: a step of a node of both kinds is declared as
             // its first arm, and typed so, the comparison around it converted it again (#1092).
             var zoned = typeMappingSource.FindMapping(step.Type, "timestamp with time zone") ?? step.TypeMapping!;
-            return TimestampAtUtc.Converted(new SqlBinaryExpression(step.OperatorType, from, step.Right, step.Type, _timestamp), zoned, sql, TimestampAtUtc.Declared(step));
+            return TimestampAtUtc.Converted(new SqlBinaryExpression(operation, from, by, step.Type, _timestamp), zoned, sql, TimestampAtUtc.Declared(step), kinds);
         }
     }
 }

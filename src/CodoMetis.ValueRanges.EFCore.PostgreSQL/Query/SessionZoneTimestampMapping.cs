@@ -25,21 +25,21 @@ internal sealed class SessionZoneTimestampMapping : RelationalTypeMapping
     internal bool OfAClockTime { get; }
 
     public SessionZoneTimestampMapping(RelationalTypeMapping provider, bool ofAClockTime = false)
-        : this(new RelationalTypeMappingParameters(new CoreTypeMappingParameters(provider.ClrType), provider.StoreType, StoreTypePostfix.None, provider.DbType), provider, ofAClockTime)
+        : this(new RelationalTypeMappingParameters(new CoreTypeMappingParameters(provider.ClrType, provider.Converter), provider.StoreType, StoreTypePostfix.None, provider.DbType), provider, ofAClockTime)
     {
     }
 
     private SessionZoneTimestampMapping(RelationalTypeMappingParameters parameters, RelationalTypeMapping provider, bool ofAClockTime) : base(parameters)
         => (_provider, OfAClockTime) = (provider, ofAClockTime);
 
-    /// <summary>Npgsql's mapping of the type and store type.</summary>
+    /// <summary>Npgsql's mapping of the type and store type; a column's, with its converter, where a value read of that column has the part (#1055).</summary>
     internal RelationalTypeMapping Provider => _provider;
 
     /// <inheritdoc />
     protected override RelationalTypeMapping Clone(RelationalTypeMappingParameters parameters) => new SessionZoneTimestampMapping(parameters, _provider, OfAClockTime);
 
     /// <inheritdoc />
-    protected override string GenerateNonNullSqlLiteral(object value) => _provider.GenerateSqlLiteral(OfItsKind(value));
+    protected override string GenerateNonNullSqlLiteral(object value) => _provider.GenerateProviderValueSqlLiteral(OfItsKind(value));
 
     /// <inheritdoc />
     public override DbParameter CreateParameter(DbCommand command, string name, object? value, bool? nullable = null, ParameterDirection direction = ParameterDirection.Input)
@@ -57,5 +57,17 @@ internal sealed class SessionZoneTimestampMapping : RelationalTypeMapping
     public override MethodInfo GetDataReaderMethod() => _provider.GetDataReaderMethod();
 
     /// <inheritdoc />
-    public override Expression CustomizeDataReaderExpression(Expression expression) => _provider.CustomizeDataReaderExpression(expression);
+    public override Expression CustomizeDataReaderExpression(Expression expression)
+    {
+        var read = _provider.CustomizeDataReaderExpression(expression);
+        return !TimestampAtUtc.Legacy && !OfAClockTime && read.Type == typeof(DateTime) && _provider.StoreType.StartsWith("timestamp with ", StringComparison.Ordinal) ? Expression.Call(InUtcMethod, read) : read;
+    }
+
+    private static readonly MethodInfo InUtcMethod = typeof(SessionZoneTimestampMapping).GetMethod(nameof(InUtc), BindingFlags.NonPublic | BindingFlags.Static)!;
+
+    /// <summary>
+    /// A <c>timestamptz</c> as it is read. Npgsql gives every one <see cref="DateTimeKind.Utc"/> but the infinities, which it reads as the first and the last <see cref="DateTime"/> of
+    /// no kind: a conversion to a <see cref="DateTimeOffset"/> took those for local time and threw (#1055).
+    /// </summary>
+    private static DateTime InUtc(DateTime value) => value.Kind == DateTimeKind.Unspecified && (value == DateTime.MinValue || value == DateTime.MaxValue) ? DateTime.SpecifyKind(value, DateTimeKind.Utc) : value;
 }

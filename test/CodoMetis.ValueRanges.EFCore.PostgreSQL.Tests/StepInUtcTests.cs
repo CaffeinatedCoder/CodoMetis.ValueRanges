@@ -64,15 +64,19 @@ public sealed class StepInUtcTests
     [TestMethod]
     public void AConversionInTheSessionsTimeZone_StaysOne()
     {
-        StringAssert.Contains(Sql(q => q.Select(r => (r.Id > 1 ? (DateTime?)r.Dto.LocalDateTime : null) ?? r.Wall.LowerBound()!.Value)), "THEN r.\"Dto\"::timestamp\n");
-        StringAssert.Contains(Sql(q => q.Select(r => (r.Id > 1 ? (DateTime?)r.Dto.UtcDateTime.ToLocalTime() : null) ?? r.Wall.LowerBound()!.Value)), "THEN r.\"Dto\"::timestamp\n");
+        // Beside a bound local time is UTC where the process's time zone is.
+        var local = EntityFrameworkCore.PostgreSQL.Query.TimestampAtUtc.SessionClock.ProcessIsInUtc ? "THEN r.\"Dto\" AT TIME ZONE 'UTC'\n" : "THEN r.\"Dto\"::timestamp\n";
+        StringAssert.Contains(Sql(q => q.Select(r => (r.Id > 1 ? (DateTime?)r.Dto.LocalDateTime : null) ?? r.Wall.LowerBound()!.Value)), local);
+        StringAssert.Contains(Sql(q => q.Select(r => (r.Id > 1 ? (DateTime?)r.Dto.UtcDateTime.ToLocalTime() : null) ?? r.Wall.LowerBound()!.Value)), local);
         StringAssert.Contains(Sql(q => q.Select(r => (r.Id > 1 ? (DateTime?)r.Dto.UtcDateTime : null) ?? r.Wall.LowerBound()!.Value)), "THEN r.\"Dto\" AT TIME ZONE 'UTC'\n");
         // Both in a condition too, where nothing says that a value may be missing.
-        StringAssert.Contains(Sql(q => q.Where(r => (r.Id > 1 ? r.Dto.LocalDateTime : r.Wall.LowerBound()!.Value) == r.Clock)), "THEN r.\"Dto\"::timestamp\n");
-        StringAssert.Contains(Sql(q => q.Where(r => (r.Id > 2 ? (DateTime?)r.Dto.LocalDateTime : r.Id > 1 ? (DateTime?)r.Dto.UtcDateTime : r.Wall.LowerBound()) == r.Clock)), "THEN r.\"Dto\"::timestamp\n    WHEN r.\"Id\" > 1 THEN r.\"Dto\" AT TIME ZONE 'UTC'\n");
-        StringAssert.Contains(Sql(q => q.Where(r => (r.Wall.LowerBound() ?? r.Utc).ToUniversalTime() == r.Utc)), "COALESCE(lower(r.\"Wall\"), r.\"Utc\")::timestamptz");
+        StringAssert.Contains(Sql(q => q.Where(r => (r.Id > 1 ? r.Dto.LocalDateTime : r.Wall.LowerBound()!.Value) == r.Clock)), local);
+        StringAssert.Contains(Sql(q => q.Where(r => (r.Id > 2 ? (DateTime?)r.Dto.LocalDateTime : r.Id > 1 ? (DateTime?)r.Dto.UtcDateTime : r.Wall.LowerBound()) == r.Clock)), local + "    WHEN r.\"Id\" > 1 THEN r.\"Dto\" AT TIME ZONE 'UTC'\n");
+        // Local time is UTC where the process's time zone is.
+        var bound = EntityFrameworkCore.PostgreSQL.Query.TimestampAtUtc.SessionClock.ProcessIsInUtc ? "lower(r.\"Wall\") AT TIME ZONE 'UTC'" : "lower(r.\"Wall\")";
+        StringAssert.Contains(Sql(q => q.Where(r => (r.Wall.LowerBound() ?? r.Utc).ToUniversalTime() == r.Utc)), $"COALESCE({bound}, r.\"Utc\")::timestamptz");
         // A step in it is made there as well: in UTC it no longer agreed with what the conversion reads.
-        StringAssert.Contains(Sql(q => q.Where(r => r.Wall.LowerBound() != null && new[] { r.Clock, r.Utc }.Min().AddDays(1).ToUniversalTime() == r.Utc)), "CAST(LEAST(r.\"Clock\", r.\"Utc\") + INTERVAL '1 days' AS timestamp with time zone)");
+        if (!EntityFrameworkCore.PostgreSQL.Query.TimestampAtUtc.SessionClock.ProcessIsInUtc) StringAssert.Contains(Sql(q => q.Where(r => r.Wall.LowerBound() != null && new[] { r.Clock, r.Utc }.Min().AddDays(1).ToUniversalTime() == r.Utc)), "CAST(LEAST(r.\"Clock\", r.\"Utc\") + INTERVAL '1 days' AS timestamp with time zone)");
     }
 
     /// <summary>

@@ -1,0 +1,150 @@
+-- a range of clock times, a clock time
+SELECT r."Id"
+FROM "Rows" AS r
+WHERE r."Wall" @> r."Clock"
+
+-- a range of moments, a moment
+SELECT r."Id"
+FROM "Rows" AS r
+WHERE r."Moments" @> r."Offset"
+
+-- a bound and a moment
+SELECT r."Id"
+FROM "Rows" AS r
+WHERE lower(r."Moments") = r."Offset"
+
+-- a moment or a bound
+SELECT r."Id"
+FROM "Rows" AS r
+WHERE CASE
+    WHEN r."Id" > 1 THEN r."Offset"
+    ELSE lower(r."Moments")
+END = r."Offset"
+
+-- a moment or a bound in a range
+SELECT r."Id"
+FROM "Rows" AS r
+WHERE CASE
+    WHEN r."Id" > 1 THEN r."Offset"
+    ELSE lower(r."Moments")
+END IS NOT NULL AND r."Moments" @> CASE
+    WHEN r."Id" > 1 THEN r."Offset"
+    ELSE lower(r."Moments")
+END
+
+-- the greatest of a moment and a bound
+SELECT GREATEST(r."Offset", lower(r."Moments"))
+FROM "Rows" AS r
+
+-- a clock time or a bound
+SELECT r."Id"
+FROM "Rows" AS r
+WHERE COALESCE(lower(r."Wall"), r."Clock") = r."Clock"
+
+-- a set and a clock time
+SELECT r."Id"
+FROM "Rows" AS r
+WHERE r."Walls" @> ARRAY[r."Clock"]::timestamp without time zone[]
+
+-- a set without a bound
+SELECT CASE
+    WHEN lower(r."Wall") IS NULL THEN NULL
+    ELSE array_remove(r."Walls", lower(r."Wall"))
+END
+FROM "Rows" AS r
+
+-- a range clamps a clock time
+SELECT CASE
+    WHEN isempty(r."Wall") THEN NULL
+    ELSE LEAST(GREATEST(r."Clock", lower(r."Wall")), upper(r."Wall"))
+END
+FROM "Rows" AS r
+
+-- a range clamps a moment
+SELECT CASE
+    WHEN isempty(r."Moments") THEN NULL
+    ELSE LEAST(GREATEST(r."Offset", lower(r."Moments")), upper(r."Moments"))
+END
+FROM "Rows" AS r
+
+-- a moment's local time beside a bound
+SELECT r."At"::timestamp
+FROM "Rows" AS r
+WHERE lower(r."Wall") IS NOT NULL
+
+-- an offset's local time beside a bound
+SELECT r."Id"
+FROM "Rows" AS r
+WHERE lower(r."Wall") IS NOT NULL AND r."Offset"::timestamp = r."Clock"
+
+-- a moment's hour beside a range
+SELECT r."Id"
+FROM "Rows" AS r
+WHERE r."Wall" @> r."Clock" AND date_part('hour', r."At" AT TIME ZONE 'UTC')::int = 3
+
+-- a condition of two plain columns beside a range
+SELECT CASE
+    WHEN r."Id" > 1 THEN date_part('year', r."At" AT TIME ZONE 'UTC')::int
+    ELSE date_part('year', r."Other" AT TIME ZONE 'UTC')::int
+END
+FROM "Rows" AS r
+WHERE r."Wall" @> r."Clock"
+
+-- a plain condition's year beside a bound
+SELECT CASE
+    WHEN r."Id" > 1 THEN date_part('year', r."At" AT TIME ZONE 'UTC')::int
+    ELSE date_part('year', r."Other" AT TIME ZONE 'UTC')::int
+END
+FROM "Rows" AS r
+WHERE lower(r."Wall") IS NOT NULL
+
+-- the days of a moment's time of day beside a range
+SELECT floor(date_part('day', CAST(r."At" AT TIME ZONE 'UTC' AS time)))::int
+FROM "Rows" AS r
+WHERE r."Wall" @> r."Clock"
+
+-- the text of a moment beside a bound
+SELECT r."Id"
+FROM "Rows" AS r
+WHERE lower(r."Wall") IS NOT NULL AND r."At"::text = r."Other"::text
+
+-- the texts of a bound and a clock time
+SELECT r."Id"
+FROM "Rows" AS r
+WHERE COALESCE(lower(r."Wall")::text, '') = r."Clock"::text
+
+-- hours after a moment, into a range
+SELECT r."Id"
+FROM "Rows" AS r
+WHERE r."Moments" @> r."Offset" + INTERVAL '5 hours'
+
+-- a day after a moment beside a range of clock times
+SELECT r."Id"
+FROM "Rows" AS r
+WHERE r."Wall" @> r."Clock" AND r."At" + INTERVAL '1 days' = r."Other"
+
+-- a moment in a list beside a bound
+SELECT r."Id"
+FROM "Rows" AS r
+WHERE lower(r."Wall") IS NOT NULL AND r."At" IN (r."At", r."Other")
+
+-- a converted column beside a bound
+SELECT r."Id"
+FROM "Rows" AS r
+WHERE lower(r."Moments") = r."Stored"
+
+-- moments behind Distinct
+SELECT r0."Id"
+FROM (
+    SELECT DISTINCT r."Id", r."Moments", r."Offset" AS "V"
+    FROM "Rows" AS r
+    WHERE r."Moments" @> r."Offset"
+) AS r0
+
+-- offsets and bounds in one column
+SELECT r."Offset"
+FROM "Rows" AS r
+UNION
+SELECT lower(r0."Moments") AS "Offset"
+FROM "Rows" AS r0
+WHERE lower(r0."Moments") IS NOT NULL

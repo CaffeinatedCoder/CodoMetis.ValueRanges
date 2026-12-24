@@ -198,7 +198,7 @@ public sealed class TimestamptzOperandParityTests
 
             // ToUniversalTime() reads a clock time in the session's time zone, as memory does in the process's, and with it the step in
             // the value it converts: 60 days on are that on this clock, across a change of it too (#1055).
-            var clock = TimeZoneInfo.FindSystemTimeZoneById(zone);
+            var clock = LocalTime(zone);
             foreach (var row in rows.Where(r => r.Wall.LowerBound() is { } from && from.Year == 2026))
             {
                 var next = row.Wall.LowerBound()!.Value.AddDays(60);
@@ -259,7 +259,7 @@ public sealed class TimestamptzOperandParityTests
         {
             await using var context = new ClockContext(In(connectionString, zone));
             var rows  = await context.Rows.AsNoTracking().ToDictionaryAsync(r => r.Id);
-            var clock = TimeZoneInfo.FindSystemTimeZoneById(zone);
+            var clock = LocalTime(zone);
 
             // A query that reads no bound, whose step goes into a range: the pair is the session's.
             foreach (var read in await context.Rows.Where(r => r.Id != 6 && r.Span.Contains(r.Moment.AddDays(1))).Select(r => new { r.Id, File = new[] { r.Ts, r.Utc }.Min().ToFileTime() }).ToListAsync())
@@ -685,6 +685,10 @@ public sealed class TimestamptzOperandParityTests
 
     private static string In(string connectionString, string zone)
         => new NpgsqlConnectionStringBuilder(connectionString) { Options = $"-c TimeZone={zone}" }.ConnectionString;
+
+    /// <summary>The time zone a clock time is local time in: the session's, or UTC where the tests run in UTC, as CI does. SQL knows that one.</summary>
+    private static TimeZoneInfo LocalTime(string zone)
+        => TimeZoneInfo.Local is { SupportsDaylightSavingTime: false } local && local.BaseUtcOffset == TimeSpan.Zero ? TimeZoneInfo.Utc : TimeZoneInfo.FindSystemTimeZoneById(zone);
 
     private static DateTime Utc(DateTime clock) => DateTime.SpecifyKind(clock, DateTimeKind.Utc);
 
