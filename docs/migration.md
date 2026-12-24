@@ -2092,13 +2092,21 @@ Now the value is converted in UTC, in every session.
 - **A value that can be either is read in UTC, and so are its parts.** `(r.Open.LowerBound() ?? r.CreatedAt).Hour`
   followed the session's time zone in 10.8.0, or failed in a filter. The same goes for `?:`, `Min()`
   and `Max()` of a bound and such a column.
-- **The text of such a value has no offset.** In a filter or an ordering, `ToString()` of it ended with the
+- **`ToUniversalTime()` and `ToLocalTime()` in a question to a set are applied.**
+  `r.Times.Contains(r.Start.ToUniversalTime())`, with `Start` a clock time, asked for `r.Start` in 10.8.0. It is
+  right now where your application and the session use the same time zone, or your application runs in UTC.
+- **The text of such a value has no offset.** `ToString()` of it, written by PostgreSQL, ended with the
   session's offset, such as `+01`. Now it is the UTC time alone, and so is the text of every other `DateTime`
-  in that query, so that two equal values still have equal texts.
+  in that query. The text of a `DateTimeOffset` there is the UTC time and `+00`. Two equal values of one type
+  have equal texts, in `==`, `Contains` and a list, and in `GroupBy` and `Distinct()` too. Check queries that compare such a text with one you wrote yourself.
+- **`Clamp` gives such a value back with `Kind` `Utc`.** `r.Wall.Clamp(r.IsDraft ? r.CreatedAt :
+  r.Wall.LowerBound()!.Value)` came back from 10.8.0 without a `Kind` where the session's time zone had
+  moved the bound out of the range. The time was right for a session east of UTC, and off by the offset for
+  one west of it. Now it is right in every session, and `ToUniversalTime()` of it changes nothing.
 - **With Npgsql's `Npgsql.EnableLegacyTimestampBehavior` switch on, only the `UtcDateTime` of a
   `DateTimeOffset` changes.** `r.Times.Contains(r.At.UtcDateTime)` asked for the session's time in 10.8.0, and
   `r.Wall.Contains(r.At.UtcDateTime)` failed with `42883`. Both ask for the UTC time now. No `DateTime` is
-  converted, as before.
+  converted and no step is made in UTC, as before.
 
 ### Check steps of days or months in sessions outside UTC
 
@@ -2123,6 +2131,8 @@ right before.
 - **All steps of such a query change together.** In
   `Where(r => r.Booked.Contains(r.Start.AddDays(1))).Select(r => r.Seen.AddDays(1))` the second step is made
   in UTC too. A query whose steps meet no range or set is unchanged and still follows the session's clock.
+- **With Npgsql's `Npgsql.EnableLegacyTimestampBehavior` switch on, every step is unchanged.** It follows the
+  session's clock, as in 10.8.0.
 - **Steps inside raw SQL, a view or a database function of your own are unchanged.** If a query compares one
   with a step in LINQ, both followed the session's clock before and agreed. Now only the LINQ step is made in
   UTC, so the two can be an hour apart across a daylight-saving change. Make the step in your SQL in UTC:
