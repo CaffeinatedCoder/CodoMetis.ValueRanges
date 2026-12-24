@@ -778,5 +778,14 @@
     "needs": [
       "docker"
     ]
+  },
+  {
+    "class": "DatePartFinalSelectParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "memory, on ordinary rows whose seconds hold a fraction of a half or more, in a final Select, where 10.8.0 computed these in memory: Second of a bound and of a step of one, a date built from parts of a bound (new DateTime, new DateOnly) with a member after it, and a date or time read from a bound joined to a text with + or string.Concat, with the core plugin and with the NodaTime one (pre-tag review of 10.9.0, #1054)",
+    "needs": [
+      "docker"
+    ]
   }
 ]

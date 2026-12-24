@@ -1,0 +1,18 @@
+Seed: the parts of a bound inside new DateTime(…) are left in SQL, so the constructor is too: with the NodaTime plugin Npgsql reads it as a LocalDateTime, which no member that follows can take
+Oracles: DatePartFinalSelectParityTests
+Fails: SecondADateFromPartsAndADateInAText_InAFinalSelect_AnswerAsMemory (with the NodaTime plugin): first of the bound's month, a month on: the query [InvalidOperationException No coercion operator is defined between types 'NodaTime.LocalDateTime' and 'System.Nullable`1[System.DateTime]'.]
+History: #1054, pre-tag review of 10.9.0; 10.8.0 computed it in memory
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+index e98d06dd..07f4d212 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+@@ -301,7 +301,7 @@ internal static class DatePartInMemory
+         protected override Expression VisitNew(NewExpression node)
+         {
+             if (_inFinal == 0 || node.Arguments.Count == 0 || !IsBuiltFromParts(node.Type)) return base.VisitNew(node);
+-            _fromParts++;
++            _fromParts += 0;
+             try { return base.VisitNew(node); }
+             finally { _fromParts--; }
+         }

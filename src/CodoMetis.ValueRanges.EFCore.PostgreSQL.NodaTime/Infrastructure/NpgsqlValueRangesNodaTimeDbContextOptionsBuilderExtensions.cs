@@ -248,6 +248,9 @@ public static class NpgsqlValueRangesNodaTimeDbContextOptionsBuilderExtensions
         DatePartInMemory.Register(typeof(LocalDate).GetMethod(nameof(LocalDate.At), [typeof(LocalTime)])!, DatePartInMemory.Kind.BeyondTheStore);
         DatePartInMemory.Register(typeof(LocalDate).GetMethod("op_Addition", [typeof(LocalDate), typeof(LocalTime)])!, DatePartInMemory.Kind.BeyondTheStore);
 
+        // A NodaTime date or time joined to a text is NodaTime's text, and its parts inside new DateTime(…) are read in memory (#1054).
+        foreach (var type in new[] { typeof(LocalDate), typeof(LocalDateTime), typeof(LocalTime) }) DatePartInMemory.RegisterDateOrTime(type);
+
         // What a value converter on an operand's column is asked to read (#1012). A YearMonth keeps the first of a month only.
         ConvertedElement.RegisterSamples(new LocalDate(2026, 1, 1), new LocalDate(2026, 3, 1), new LocalDate(2024, 2, 29));
         ConvertedElement.RegisterSamples(new LocalDateTime(2026, 1, 1, 1, 2, 3), new LocalDateTime(2026, 7, 1, 13, 30), new LocalDateTime(2026, 7, 1, 13, 30, 5, 250));

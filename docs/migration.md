@@ -2058,3 +2058,51 @@ later step goes on from there. On a range ending on 9999-12-30, with `n = 2`:
   so does the SQL of a step. `Month` of a `DateRange`'s lower bound threw `UnreachableException` in
   10.8.0, and runs now.
 - **A plain date column is unchanged.** It is Npgsql's own, and reads nothing from an infinity.
+
+### Check a bound compared with a plain column at the first and last values
+
+Check EF Core queries that step a bound and a plain column the same way and compare the two, that
+pick one of them with `?:` or `??` and read a part of the result, or that subtract the dates of two
+bounds. A plain column is Npgsql's own, and
+PostgreSQL reads nothing from the `infinity` it stores for the last value. So at the first and last
+values the two sides no longer agree. Every other row answers as before.
+
+`r.Day` is a plain `date` column and `r.At` a plain `timestamp` column. Each holds the same value as
+the bound beside it:
+
+| Query | Row | 10.8.0 | 10.9.0 |
+|---|---|---|---|
+| `Where(r => r.Stay.UpperBound()!.Value.AddDays(1) == r.Day.AddDays(1))` | both are 9999-12-30 | matches | no match |
+| `Where(r => r.Stay.UpperBound()!.Value.AddDays(-1) == r.Day.AddDays(-1))` | both are `DateOnly.MaxValue` | matches | no match |
+| `Where(r => r.Slot.UpperBound()!.Value.AddHours(-1) == r.At.AddHours(-1))` | both are `DateTime.MaxValue` | matches | no match |
+| `Where(r => r.Moment.UpperBound()!.Value.AddDays(r.N).DateTime == DateTime.MaxValue)` | the bound is `DateTimeOffset.MaxValue`, `N` is 0 | matches | no match |
+| `Select(r => (r.N > 0 ? r.Slot.UpperBound()!.Value : r.At).Year)` | `r.At` is `DateTime.MaxValue` in one row | 9999 | the query throws `PostgresException` (`22003`) |
+| `Select(r => (r.Slot.UpperBound()!.Value.Date - r.Slot.LowerBound()!.Value.Date).TotalDays)` | the lower bound is `DateTime.MinValue` in one row | the days between them | the query throws `PostgresException` (`22008`) |
+
+- **Compare the values before you step them.** `r.Stay.UpperBound() == r.Day` matches at every value,
+  the last one included.
+- **A part of a plain column at its last value throws with or without this package.** PostgreSQL has
+  no year for `infinity`. 10.8.0 computed the two `Select`s of the table in memory, because it could
+  not write a part of a `DateTimeRange` bound as SQL.
+- **Or load the rows and compare in memory**, where both sides are .NET values.
+
+### Check `Second` and dates joined to a text in a final `Select`
+
+Check EF Core queries whose final `Select` reads `Second` of a `DateTimeOffsetRange` bound, or joins a
+bound to a text with `+`. 10.8.0 ran both as SQL and returned PostgreSQL's answer. 10.9.0 computes
+them in memory, so you get the value .NET gives. The upper bound here is 2026-03-31 12:00:30.75:
+
+| Query | 10.8.0 | 10.9.0, as in memory |
+|---|---|---|
+| `Select(r => r.Moment.UpperBound()!.Value.Second)` | 31 | 30 |
+| `Select(r => "until " + r.Slot.UpperBound()!.Value)` | `until 2026-03-31 12:00:30.75` | `until 03/31/2026 12:00:30` |
+| `Select(r => r.Slot.UpperBound()!.Value.ToString())` | `2026-03-31 12:00:30.75` | `03/31/2026 12:00:30` |
+
+The text is the current culture's, as `ToString()` gives it in your code; the table shows the invariant
+culture. A step of a bound, such as `AddDays(1)`, changes the same way, and so does a step of a
+`DateRange` bound joined to a text.
+
+- **A filter or an ordering is unchanged.** `Where(r => r.Moment.UpperBound()!.Value.Second == 31)`
+  still runs Npgsql's SQL, which rounds.
+- **`Second` of a `DateTimeRange` bound was already right.** 10.8.0 could not write it as SQL, so it
+  computed it in memory in a final `Select`. 10.9.0 keeps that.

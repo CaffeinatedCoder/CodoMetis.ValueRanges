@@ -2136,6 +2136,19 @@
     ]
   },
   {
+    "id": "E99-second-date-from-parts-and-text-in-memory",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "`Second` of a `DateTime`, `DateTimeOffset` or `TimeOnly` runs in memory too, because Npgsql's SQL rounds it: 30.75 seconds would be 31. A date you build from parts of a bound, `new DateTime(b.Year, b.Month, 1)`, is built in memory. A date or time you join to a text with `+` gets .NET's text, as `ToString()` does.",
+    "claim": "In a final Select, on ordinary rows whose seconds hold a fraction of a half or more, Second of a DateTimeRange or DateTimeOffsetRange bound and of a step or the time of one, a DateTime or DateOnly built from parts of a bound with a member after it, and a date or time read from a bound and joined to a text with + or string.Concat answer as memory does, with the core plugin and with the NodaTime one.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.UpperBound"
+    ],
+    "heldBy": [
+      "DatePartFinalSelectParityTests"
+    ]
+  },
+  {
     "id": "E99-string-set-column-type-collation-counts",
     "source": "docs/efcore.md#store-a-value-set-in-an-array-column",
     "quote": "A collation the column type declares, `HasColumnType(\"text COLLATE \\\"ci\\\"\")`, counts as the column's, also for a property of a collection inside a JSON column, which PostgreSQL reads under it.",

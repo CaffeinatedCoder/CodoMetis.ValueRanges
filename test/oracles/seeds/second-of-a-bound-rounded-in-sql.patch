@@ -1,0 +1,18 @@
+Seed: Second of a bound in a final Select is left to Npgsql's SQL, date_part('second', …)::int, which rounds where memory cuts the fraction off
+Oracles: DatePartFinalSelectParityTests
+Fails: SecondADateFromPartsAndADateInAText_InAFinalSelect_AnswerAsMemory: Second of a bound: memory [30 | 15 | 59 | 0], the query [31 | 15 | 60 | 1]
+History: #1054, pre-tag review of 10.9.0; 10.8.0 computed it in memory
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+index e98d06dd..46341ac7 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+@@ -136,7 +136,7 @@ internal static class DatePartInMemory
+         PropertyInfo { Name: nameof(DateTime.TimeOfDay) } p when p.DeclaringType == typeof(DateTime) || p.DeclaringType == typeof(DateTimeOffset) => Kind.BeyondTheStore,
+         // Npgsql's SQL rounds it, where memory cuts the fraction off.
+         PropertyInfo { Name: nameof(DateTime.Second) } p when p.DeclaringType == typeof(DateTime) || p.DeclaringType == typeof(DateTimeOffset) || p.DeclaringType == typeof(TimeOnly)
+-            => Kind.BeyondTheStore,
++            => Kind.None,
+         _ => Registered.TryGetValue(member, out var registered) ? registered : Kind.None
+     };
+ 
