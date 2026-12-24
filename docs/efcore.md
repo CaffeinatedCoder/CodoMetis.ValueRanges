@@ -276,14 +276,16 @@ column:
   from a bound is converted too, such as `r.Wall.LowerBound()!.Value.AddHours(1) == r.CreatedAt`. A column
   declared as a domain over `timestamptz` is still compared in the session's time zone. A value that can be
   either, such as `r.Open.LowerBound() ?? r.CreatedAt`, comes back as a `timestamptz` with `Kind` `Utc`, so you
-  can save it into such a column. Its parts, such as `Hour` or `Date`, are read in UTC too, and in a filter or an
-  ordering its `ToString()` is the UTC time without an offset, as is that of every other `DateTime` there. `LocalDateTime`,
+  can save it into such a column. Its parts, such as `Hour` or `Date`, are read in UTC too. A query that asks for
+  its `ToString()` writes every text in UTC: that of a `DateTime` without an offset, and that of a `DateTimeOffset`
+  with `+00`. Two equal values of one type have equal texts, whether you compare them with `==`,
+  `Contains` or a list. In the final
+  `Select`, a text you only return is .NET's, and one you compare with a column's text is PostgreSQL's. `LocalDateTime`,
   `ToLocalTime()`, `ToUniversalTime()` and the methods of `TimeZoneInfo` still use the session's time zone, where
   memory uses your application's, and .NET takes a clock time for local time in `ToFileTime()` and a conversion to
-  `DateTimeOffset` too. `r.Times.Contains(r.CreatedAt.ToLocalTime())` asks for the session's local time as well, or
-  for the time as it is when your application runs in UTC. `ToUniversalTime()` of a clock time, or of a value that
-  can be either, isn't applied in such a question: `r.Times.Contains(r.Start.ToUniversalTime())` asks for
-  `r.Start`. With Npgsql's `Npgsql.EnableLegacyTimestampBehavior` switch on, nothing is
+  `DateTimeOffset` too. `r.Times.Contains(r.CreatedAt.ToLocalTime())` and `r.Times.Contains(r.Start.ToUniversalTime())`
+  ask for the converted time as well. `ToUniversalTime()` of a value that can be either changes nothing there, because
+  that value is in UTC already. When your application runs in UTC, local time is UTC, so neither changes the time. With Npgsql's `Npgsql.EnableLegacyTimestampBehavior` switch on, nothing is
   converted and no step is made in UTC: Npgsql then reads the column as the process's local time, which
   PostgreSQL's own conversion matches when the session uses the same time zone.
 - **A step of days or months is made in UTC.** PostgreSQL adds days and months on the session's clock, so

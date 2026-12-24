@@ -2913,9 +2913,15 @@ timestamps, and do one of these:
 
 Those marked "the session's time zone" were right in 11.0.0 for sessions in UTC.
 
-In a filter or an ordering, `ToString()` of such a value ended with the session's offset, such as `+01`. Now it
-is the UTC time alone, and so is the text of every other `DateTime` in that query, so that two equal values
-still have equal texts.
+`ToString()` of such a value, written by PostgreSQL, ended with the session's offset, such as `+01`. Now it is
+the UTC time alone, and so is the text of every other `DateTime` in that query. The text of a `DateTimeOffset`
+there is the UTC time and `+00`. Two equal values of one type have equal texts, in `==`, `Contains` and a list, and
+in `GroupBy` and `Distinct()` too. Check queries that
+compare such a text with one you wrote yourself.
+
+`ToUniversalTime()` and `ToLocalTime()` in a question to a range or a set are applied now.
+`r.Times.Contains(r.Start.ToUniversalTime())`, with `Start` a clock time, asked for `r.Start` in 11.0.0. It is right
+where your application and the session use the same time zone, or your application runs in UTC.
 
 `ExecuteUpdate` of such a value into a `DateTime` property of a JSON document that you map to `timestamp without
 time zone` wrote it with an offset. An application whose own time zone isn't UTC read it back as another
