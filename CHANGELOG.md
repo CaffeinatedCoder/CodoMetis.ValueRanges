@@ -11,7 +11,17 @@ A version's section is the GitHub release's notes. Each line is one change: what
 to do about it, and a link to the guide with the detail. [CONTRIBUTING.md](CONTRIBUTING.md#changelog)
 has the rules.
 
-## [10.9.0]
+## [10.9.0] — 2026-12-25
+
+Some calls answer differently: [Changed answers in 10.9.0](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/v10.9.0/docs/migration.md#changed-answers-in-1090).
+
+### Changed answers
+
+- EF Core: a part of a bound, such as `Month`, `Year` or `AddDays(…)`, answers as memory does at the first and last values, however the query carries the bound. `UpperBound()!.Value.Month == 12` matched no row at `DateOnly.MaxValue` in 10.8.0, and `Year` threw ([#1054](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/1054), [#1056](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/1056), [Migration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/v10.9.0/docs/migration.md#check-date-parts-of-bounds-at-the-first-and-last-values)).
+
+### Fixed
+
+- EF Core: a part of a `DateTimeRange` or `DateTimeOffsetRange` bound, such as `Year` or `Hour`, and `DateTime.SpecifyKind` or `TimeOnly.FromDateTime` of one, runs in a query, where it threw `UnreachableException` or `InvalidOperationException` ([Guide](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/v10.9.0/docs/efcore.md#what-runs-where), [#1054](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/1054)).
 
 ## [10.8.0] — 2026-12-16
 
