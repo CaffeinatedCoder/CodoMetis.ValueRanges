@@ -2,17 +2,16 @@ Seed: ToFileTime() of UtcDateTime or a bound takes the UTC clock time for local 
 Oracles: TimestamptzOperandParityTests
 Fails: AMemberThatTakesAClockTimeForLocalTime_GetsTheLastReleasesValue_InEverySession: [America/New_York] row 1: ToFileTime() of UtcDateTime ?? bound is that of [...], not of [...]
 History: #1139, found by the generated sweep against 11.0.0
-
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index 684e0a51..f01375da 100644
+index 7645178a..3af55a0f 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-@@ -414,7 +414,7 @@ internal static class TimestampAtUtc
-                     => zone.Update(SessionClock.ProcessIsInUtc ? As(zone.Operand, KindMapping(true)) : SessionClock.Cast(zone.Operand, KindMapping(true)), zone.TimeZone),
-                 AtTimeZoneExpression zone when node is AtTimeZoneExpression { Operand: not AtTimeZoneExpression and var given }
-                     => zone.Update(Given(given, zone.Operand), zone.TimeZone),
--                SqlUnaryExpression unary when !_local && Kinds.IsUtcDateTime(unary) => InUtc(unary),
-+                SqlUnaryExpression unary when Kinds.IsUtcDateTime(unary) => InUtc(unary),
-                 // A date and a time of day are the clock time's: a timestamptz would give the session's. So is a text, of every
-                 // DateTime of a statement that asks one of a value of both kinds, or two texts of one value would differ (#1139).
-                 SqlUnaryExpression { OperatorType: ExpressionType.Convert } unary when kinds.Of(unary.Operand) == true && (TakesAClock(unary.TypeMapping) || texts && Kinds.IsText(unary) && IsClockText(unary.Operand))
+@@ -647,7 +647,7 @@ internal static class TimestampAtUtc
+                 // statement is made there, or two that agree in the session's time zone would not (#1139).
+                 SqlUnaryExpression { OperatorType: ExpressionType.Convert } converted when localIsUtc && node is SqlUnaryExpression { Operand: var source } && Converts(converted, source, kinds)
+                     => Converts(converted, converted.Operand, kinds) ? InUtc(converted) : converted,
+-                SqlUnaryExpression unary when !_local && node is SqlExpression given && kinds.IsUtcDateTime(given) => InUtc(unary),
++                SqlUnaryExpression unary when node is SqlExpression given && kinds.IsUtcDateTime(given) => InUtc(unary),
+                 // A moment written into a clock time column of a DateTimeOffset, which holds it in UTC.
+                 SqlUnaryExpression { OperatorType: ExpressionType.Convert } stored when !SessionClock.Is(stored.TypeMapping) && Kind(stored.TypeMapping) == false && StoredInfinityPart.Underlying(stored.Type) == typeof(DateTimeOffset)
+                                                                                      && node is SqlUnaryExpression { Operand: var written } && kinds.Of(written) == true && (HoldsBoth(written) || TimestampAtUtc.IsOfABoundOrBoth(written, kinds, sources)) => InUtc(stored),

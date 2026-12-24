@@ -2,12 +2,11 @@ Seed: the element of a set's Add that Npgsql declares as another kind of timesta
 Oracles: TimestamptzOperandParityTests
 Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/New_York] set Add of a timestamptz(3) clock time, half an hour on: memory [1,2,3,4,5], the query [...]
 History: #1139, a cleanup that removed the names, caught by comparing the SQL of the sweep
-
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index 87178343..ef0da492 100644
+index 2da7c55d..49030d5c 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-@@ -453,7 +453,7 @@ internal static class TimestampAtUtc
+@@ -756,7 +756,7 @@ internal static class TimestampAtUtc
                  ("tsrange" or "tstzrange", _) when RangeElement(function.TypeMapping) is { } zone && arguments.Any(argument => kinds.Of(argument) == !zone)
                                                                          => function.Update(function.Instance, [.. arguments.Select(argument => kinds.Of(argument) == !zone ? As(argument, KindMapping(zone)) : argument)]),
                  // Add is built after this step, by ValueSetSqlGuard, which casts the array it makes of the element (#1139).
@@ -15,4 +14,4 @@ index 87178343..ef0da492 100644
 +                ("array_position" or "array_append" or "array_remove", [var array, var item, ..])
                                                                          => function.Update(function.Instance, [array, Element(array, item), .. arguments.Skip(2)]),
                  ("array_prepend", [var item, var array])                => function.Update(function.Instance, [Element(array, item), array]),
-                 ("array_cat", [var left, var right])                    => function.Update(function.Instance, [Array(right, left), Array(left, right)]),
+                 // The text around it takes the value as it is held (Visited).

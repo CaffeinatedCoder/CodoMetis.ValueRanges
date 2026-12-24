@@ -1011,6 +1011,21 @@
     ]
   },
   {
+    "class": "BothKindsShapeParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.InfinityDisabled.IntegrationTests",
+    "kind": "differential",
+    "against": "memory over the loaded rows (#1139): values of a bound or a timestamptz column behind Distinct and Concat, as an offset, with a column a converter stores as a DateTime, clamped, joined, and two of their texts compared, with the process and the session in Europe/Berlin, in UTC, in two time zones, and the process in UTC beside a Berlin session",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
+    "class": "ReleaseSqlTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests",
+    "kind": "differential",
+    "against": "the SQL of the published package 11.0.0 (#1139), for statements that bring no timestamp and timestamptz together: plain columns, their parts, steps, texts and set operations"
+  },
+  {
     "class": "LegacyBothKindsReleaseParityTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.LegacyTimestamp.IntegrationTests",
     "kind": "differential",

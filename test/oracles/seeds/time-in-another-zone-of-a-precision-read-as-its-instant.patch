@@ -1,0 +1,18 @@
+Seed: TimeZoneInfo.ConvertTime… of a timestamptz(3) takes the moment for the clock time Npgsql asks for
+Oracles: BothKindsShapeParityTests
+Fails: EveryShape_AnswersAsMemory: range Contains a timestamptz(3) in New York: other rows
+History: #1139, the second review of the sweep against 11.0.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index 50c7fa19..6aff4fe5 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -627,7 +627,7 @@ internal static class TimestampAtUtc
+                 // TimeZoneInfo.ConvertTime(x, from, to) of a timestamp(3) with time zone, which Npgsql takes for a clock time: that is its clock time in UTC. The same
+                 // two of a SpecifyKind(x, …) stand in a third.
+                 AtTimeZoneExpression { Operand: AtTimeZoneExpression { Operand: var zoned } from } to when node is AtTimeZoneExpression { Operand: AtTimeZoneExpression { Operand: ColumnExpression column } source }
+-                                                                                                        && IsNamed(to.TimeZone) && !_converting.Contains(node) && kinds.Of(column) == true && !Made.TryGetValue(source, out _)
++                                                                                                        && IsNamed(to.TimeZone) && _converting.Contains(node) && kinds.Of(column) == true && !Made.TryGetValue(source, out _)
+                     => to.Update(new AtTimeZoneExpression(As(zoned, KindMapping(false)), from.TimeZone, from.Type, from.TypeMapping!), to.TimeZone),
+                 AtTimeZoneExpression zone when node is AtTimeZoneExpression { Operand: not AtTimeZoneExpression and var given }
+                     => zone.Update(Kinds.GivenAs(given) is { } wanted && kinds.Of(zone.Operand) is { } held && held != wanted ? As(zone.Operand, KindMapping(wanted)) : zone.Operand, zone.TimeZone),

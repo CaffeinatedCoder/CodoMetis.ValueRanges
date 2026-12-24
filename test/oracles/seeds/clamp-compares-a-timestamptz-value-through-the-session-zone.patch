@@ -3,14 +3,16 @@ Oracles: ClampDomainParityTests
 Fails: DateTimeRange_OfATimestamptzValue_RunsInMemory_WhateverTheSessionZone: the Where translates (no exception) in every session, and in a Europe/Berlin session the Select clamps 17:30Z to 17:00Z where memory keeps 17:30
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs
-index 6742d37f..af5f25e6 100644
+index 8586b0ad..4bed8b07 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs
-@@ -351,9 +351,7 @@ internal sealed class ValueRangesMethodCallTranslator(
+@@ -351,11 +351,7 @@ internal sealed class ValueRangesMethodCallTranslator(
          if (generic == ClampMethod)
          {
              // It gives back an element of the range, a clock time for a DateTimeRange, whichever kind of timestamp it was given (#1139).
--            return MixesTimeZones(Unwrap(arguments[1]), definition)
+-            return MixesTimeZones(TimestampAtUtc.SessionClock.Clamped(Unwrap(arguments[1])), definition) && !IsAStepOfADerivedMoment(arguments[1])
+-                // x.ToLocalTime().ToUniversalTime() is x, which has no type of a moment either.
+-                && TimestampAtUtc.SessionClock.Undone(arguments[1]) is null
 -                       ? null
 -                       : ClampFunction(Range(0), ApplyElementMapping(TimestampAtUtc.AsElement(Unwrap(arguments[1]), ElementMapping(definition), sqlExpressionFactory), definition), definition);
 +            return ClampFunction(Range(0), sqlExpressionFactory.ApplyTypeMapping(Unwrap(arguments[1]), ElementMapping(definition)), definition);

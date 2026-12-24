@@ -2,14 +2,13 @@ Seed: a clock time taken for UTC is written into a JSON document in the session'
 Oracles: BothKindsExtremeParityTests
 Fails: TheFirstAndTheLastValue_AnswerAsMemory_AndADocumentLoads: the greatest of two columns, taken for UTC, in a document
 History: #1139, found by the review of its sweep against 11.0.0
-
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index 684e0a51..57288f58 100644
+index 4d93dc30..c1851253 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-@@ -620,7 +620,7 @@ internal static class TimestampAtUtc
-             {
-                 if (kinds.Of(scalar) == !zone) written = json.Update(json.Instance, [zone ? UtcText(scalar) : As(scalar, KindMapping(false))]);
+@@ -861,7 +861,7 @@ internal static class TimestampAtUtc
+                  && !(moment is SqlUnaryExpression { OperatorType: ExpressionType.Convert, Operand: var origin } && kinds.Of(origin) == false)) written = json.Update(json.Instance, [moment]);
+                 else if (kinds.Of(scalar) == !zone) written = json.Update(json.Instance, [zone ? UtcText(scalar) : As(scalar, KindMapping(false))]);
                  // SpecifyKind(x, Utc) is a clock time taken for UTC, and is written as one too.
 -                else if (zone && scalar is AtTimeZoneExpression { TimeZone: SqlConstantExpression { Value: "UTC" }, Operand: var clock } && kinds.Of(clock) == false)
 +                else if (zone && scalar is AtTimeZoneExpression { TimeZone: SqlConstantExpression { Value: "UTC" }, Operand: var clock } && kinds.Of(clock) == null)

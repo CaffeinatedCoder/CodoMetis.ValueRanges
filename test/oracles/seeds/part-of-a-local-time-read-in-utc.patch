@@ -1,13 +1,13 @@
-Seed: ToLocalTime().Hour of the least of two plain columns is the hour in UTC, where 11.0.0 read it in the session's time zone
-Oracles: TimestamptzOperandParityTests
-Fails: AMemberThatTakesAClockTimeForLocalTime_GetsTheLastReleasesValue_InEverySession: [America/New_York] row 1: ToLocalTime().Hour of the least of two columns is 12, not 7
-History: #1139, found by the generated sweep against 11.0.0
+Seed: the hour of a local time is the hour in UTC, where 11.0.0 read it in the session's time zone
+Oracles: BothKindsShapeParityTests
+Fails: EveryShape_AnswersAsMemory: hour of the local time of the offset of bound ?? a converted offset: other hours
+History: #1139, the second review of the sweep against 11.0.0
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index 0995dc14..0c865e39 100644
+index 18a0f582..7e47cb6e 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-@@ -442,7 +442,6 @@ internal static class TimestampAtUtc
+@@ -757,7 +757,6 @@ internal static class TimestampAtUtc
                                                                          => function.Update(function.Instance, [unit, As(truncated, KindMapping(true)), zone]),
                  // Npgsql asks a part of a clock time only: of a timestamptz PostgreSQL gives the session's.
                  // One of ToLocalTime() is read of the value as it was given (#1139).

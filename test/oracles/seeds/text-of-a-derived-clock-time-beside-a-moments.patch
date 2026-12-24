@@ -1,0 +1,21 @@
+Seed: the text of bound ?? an offset's clock time read from a derived table is compared with a moment's in the session's time zone
+Oracles: BothKindsShapeParityTests
+Fails: EveryShape_AnswersAsMemory: text of bound ?? timestamptz(3)'s clock time == text of a value, Concat: no row
+History: #1139, the second review of the sweep against 11.0.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index 60ad4717..0842957a 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -74,10 +74,7 @@ internal static class TimestampAtUtc
+         // One clock for the whole statement where it reads a bound or its steps are in UTC. Any other statement keeps its own SQL
+         // but for the operands of a range or a set, which has one kind of timestamp (#1139).
+         var kinds = Kinds.In(stepped);
+-        var texts = Reads(stepped, node => kinds.IsTextOfBoth(node)
+-                                        // Behind a derived table the value is a column, and the clock time of an offset is declared as one.
+-                                        || node is SqlUnaryExpression { OperatorType: ExpressionType.Convert } cast && Kinds.IsText(cast) && Reads(cast.Operand, part => part is ColumnExpression column && sources.TryGetValue(column.TableAlias, out var tables)
+-                                        && tables.SelectMany(table => RowSources.Of(table, column.Name) ?? []).Any(value => Kinds.Arms(value) is { } arms && arms.Any(arm => arm is AtTimeZoneExpression) && !arms.All(arm => arm is AtTimeZoneExpression))));
++        var texts = Reads(stepped, node => kinds.IsTextOfBoth(node));
+         var localIsUtc = ConvertsInUtc(stepped, kinds, sources);
+         // An operand of a range or a set is beside one, whatever the rest of the statement reads.
+         return LocalClockValue.Remove(bound || !ReferenceEquals(stepped, statement)

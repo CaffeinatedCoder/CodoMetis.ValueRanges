@@ -1,0 +1,21 @@
+Seed: with the process in UTC the local time of a column beside a bound is the session's, not UTC
+Oracles: BothKindsShapeParityTests
+Fails: EveryShape_AnswersAsMemory: bound ?? a local time is no later than a value, selected: other answers
+History: #1139, the second review of the sweep against 11.0.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index 60ad4717..c6addd87 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -106,10 +106,7 @@ internal static class TimestampAtUtc
+     private static bool ConvertsInUtc(Expression statement, Kinds kinds, Dictionary<string, List<TableExpressionBase>> sources)
+         => SessionClock.ProcessIsInUtc
+         && Reads(statement, node => node is SqlUnaryExpression { Operand: var source } cast && (Converts(cast, source, kinds) || SessionClock.Is(cast.TypeMapping)) && IsOfABoundOrBoth(source, kinds, sources)
+-                                 || LocalClockValue.In(node) is { } local && IsOfABoundOrBoth(local, kinds, sources)
+-                                 // open ?? x.At.LocalDateTime: the bound beside the column's local time is a clock time in UTC.
+-                                 || node is SqlExpression pick && Kinds.Arms(pick) is { } arms && arms.Any(arm => IsOfABoundOrBoth(arm, kinds, sources))
+-                                 && arms.Any(arm => Reads(arm, part => part is SqlUnaryExpression { Operand: var column } cast && SessionClock.Is(cast.TypeMapping) && Converts(cast, column, kinds))));
++                                 || LocalClockValue.In(node) is { } local && IsOfABoundOrBoth(local, kinds, sources));
+ 
+     /// <summary>Whether <paramref name="value"/> reads a bound, an element or a value of both kinds, through the columns of derived tables too (#1139).</summary>
+     private static bool IsOfABoundOrBoth(SqlExpression value, Kinds kinds, Dictionary<string, List<TableExpressionBase>> sources)

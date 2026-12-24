@@ -1,0 +1,18 @@
+Seed: every text of a statement that reads a bound is written in UTC, also where none is of a value of both kinds
+Oracles: ReleaseSqlTests
+Fails: AStatementThatBringsNoTwoKindsTogether_HasTheLastReleasesSql: another SQL than 11.0.0 for a text of a plain column beside a bound
+History: #1139, the second review of the sweep against 11.0.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index 60ad4717..77928602 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -74,7 +74,7 @@ internal static class TimestampAtUtc
+         // One clock for the whole statement where it reads a bound or its steps are in UTC. Any other statement keeps its own SQL
+         // but for the operands of a range or a set, which has one kind of timestamp (#1139).
+         var kinds = Kinds.In(stepped);
+-        var texts = Reads(stepped, node => kinds.IsTextOfBoth(node)
++        var texts = bound || Reads(stepped, node => kinds.IsTextOfBoth(node)
+                                         // Behind a derived table the value is a column, and the clock time of an offset is declared as one.
+                                         || node is SqlUnaryExpression { OperatorType: ExpressionType.Convert } cast && Kinds.IsText(cast) && Reads(cast.Operand, part => part is ColumnExpression column && sources.TryGetValue(column.TableAlias, out var tables)
+                                         && tables.SelectMany(table => RowSources.Of(table, column.Name) ?? []).Any(value => Kinds.Arms(value) is { } arms && arms.Any(arm => arm is AtTimeZoneExpression) && !arms.All(arm => arm is AtTimeZoneExpression))));

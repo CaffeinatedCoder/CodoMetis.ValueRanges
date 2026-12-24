@@ -2,15 +2,14 @@ Seed: a constant arm is written with the mapping of the part it stands in for, w
 Oracles: TemporalMemberParityTests
 Fails: UpperBound()!.Value.DateTime.AddDays(1) of a DateTimeOffsetRange as a nullable or in a ?: (InvalidCastException: DateTime to LocalDateTime)
 History: #1081, found by the corrections of PR #1070
-
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
-index 9d14fbad..fe039378 100644
+index 7197631b..bbc5896e 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
-@@ -218,7 +218,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
- 
-     private SqlExpression Literal(object answer, Type type, RelationalTypeMapping? mapping)
-         => sqlExpressionFactory.Constant(answer, type,
+@@ -222,7 +222,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
+         => answer is DateTimeOffset moment && mapping?.ClrType == typeof(DateTime) && typeMappingSource.FindMapping(typeof(DateTimeOffset), mapping.StoreType) is null
+                ? sqlExpressionFactory.Constant(InItsStoresKind(moment.UtcDateTime, mapping), typeof(DateTime), mapping)
+          : sqlExpressionFactory.Constant(answer, type,
 -            mapping is null || mapping.ClrType == answer.GetType() ? mapping : typeMappingSource.FindMapping(answer.GetType(), mapping.StoreType) ?? mapping);
 +            mapping);
  

@@ -1,0 +1,17 @@
+Seed: Clamp of ToLocalTime().ToUniversalTime() of a moment is left to memory, which a filter does not have
+Oracles: BothKindsShapeParityTests
+Fails: EveryShape_AnswersAsMemory: a local time in universal time, clamped, Distinct: InvalidOperationException
+History: #1139, the second review of the sweep against 11.0.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs
+index 8586b0ad..b552892f 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs
+@@ -353,7 +353,6 @@ internal sealed class ValueRangesMethodCallTranslator(
+             // It gives back an element of the range, a clock time for a DateTimeRange, whichever kind of timestamp it was given (#1139).
+             return MixesTimeZones(TimestampAtUtc.SessionClock.Clamped(Unwrap(arguments[1])), definition) && !IsAStepOfADerivedMoment(arguments[1])
+                 // x.ToLocalTime().ToUniversalTime() is x, which has no type of a moment either.
+-                && TimestampAtUtc.SessionClock.Undone(arguments[1]) is null
+                        ? null
+                        : ClampFunction(Range(0), ApplyElementMapping(TimestampAtUtc.AsElement(Unwrap(arguments[1]), ElementMapping(definition), sqlExpressionFactory), definition), definition);
+         }

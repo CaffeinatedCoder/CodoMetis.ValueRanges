@@ -1,0 +1,17 @@
+Seed: AddMonths() of (DateTimeOffset)bound counts on the UTC clock, so a time within the offset of a month's end ends in another month
+Oracles: BothKindsShapeParityTests
+Fails: EveryShape_AnswersAsMemory: local time of a month after a bound's offset: another day
+History: #1139, the second review of the sweep against 11.0.0
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
+index 7db80e60..c586af48 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
+@@ -273,7 +273,7 @@ internal static class StepInUtc
+             // (DateTimeOffset)bound has the local time's offset, and AddMonths() counts on that clock and keeps the offset: the days it comes to are counted there
+             // and added in UTC. Counted in UTC, a time within the offset of a month's end ended in another month (#1139).
+             var by = step.Right;
+-            if (!TimestampAtUtc.Legacy && StoredInfinityPart.IsAConvertedDateTime(step.Left) && step.Left is SqlUnaryExpression { Operand: { } clock } && CanHaveMonths(by)
++            if (!TimestampAtUtc.Legacy && StoredInfinityPart.IsAConvertedDateTime(step.Left) && step.Left is SqlUnaryExpression { Operand: { } clock } && !CanHaveMonths(by)
+              && kinds.Of(clock) == false && !TimestampAtUtc.SessionClock.ProcessIsInUtc)
+                 by = new SqlBinaryExpression(ExpressionType.Subtract, new SqlBinaryExpression(step.OperatorType, clock, by, clock.Type, _timestamp), clock, typeof(TimeSpan), _interval);
+             var operation = ReferenceEquals(by, step.Right) ? step.OperatorType : ExpressionType.Add;

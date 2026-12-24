@@ -1,18 +1,18 @@
 Seed: a part Npgsql writes as AT TIME ZONE over a timestamp(3) with time zone keeps the mapping of a timestamptz, and its arms are written for that kind, which Npgsql refuses beside the clock time
-Oracles: TimestamptzOperandParityTests
-Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [UTC] SpecifyKind of timestamptz(3) or bound == bound: memory [1,2,3], the query [NotSupportedException ...]
+Oracles: BothKindsExtremeParityTests
+Fails: TheFirstAndTheLastValue_AnswerAsMemory_AndADocumentLoads: Kind of the clock time of the day after a chosen timestamptz(3): Utc
 History: #1139, found by the review of PR #1138, which has the same code
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
-index c011370e..a38026ce 100644
+index ba158eae..42cc37a4 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
 @@ -120,7 +120,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
          SqlExpression? Ask(SqlExpression value, IReadOnlyList<SqlExpression>? given = null)
          {
              _asking = true;
--            try { return TimestampAtUtc.AsHeld(translate(value, given ?? arguments), typeMappingSource); }
-+            try { return translate(value, given ?? arguments); }
+-            try { return TimestampAtUtc.AsHeld(translate(AsAsked(value), given ?? arguments), typeMappingSource); }
++            try { return translate(AsAsked(value), given ?? arguments); }
              finally { _asking = false; }
          }
  

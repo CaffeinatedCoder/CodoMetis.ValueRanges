@@ -1,0 +1,17 @@
+Seed: where the process is in UTC a clock time read as local time is converted on the session's clock
+Oracles: BothKindsShapeParityTests
+Fails: EveryShape_AnswersAsMemory: a clock time read as local time in a process in UTC and a session in Berlin: an hour or two off
+History: #1139, the second review of the sweep against 11.0.0
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index 7645178a..e4042eac 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -104,7 +104,7 @@ internal static class TimestampAtUtc
+     /// time with it (#1139).
+     /// </summary>
+     private static bool ConvertsInUtc(Expression statement, Kinds kinds, Dictionary<string, List<TableExpressionBase>> sources)
+-        => SessionClock.ProcessIsInUtc
++        => !SessionClock.ProcessIsInUtc
+         && Reads(statement, node => node is SqlUnaryExpression { Operand: var source } cast && (Converts(cast, source, kinds) || SessionClock.Is(cast.TypeMapping)) && IsOfABoundOrBoth(source, kinds, sources)
+                                  || LocalClockValue.In(node) is { } local && IsOfABoundOrBoth(local, kinds, sources)
+                                  // open ?? x.At.LocalDateTime: the bound beside the column's local time is a clock time in UTC.

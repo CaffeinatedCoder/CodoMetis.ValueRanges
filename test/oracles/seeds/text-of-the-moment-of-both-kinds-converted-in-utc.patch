@@ -1,0 +1,18 @@
+Seed: the text and the Kind of ((DateTimeOffset)(bound ?? column)).UtcDateTime are asked of its UTC clock time, where 11.0.0 asked them of the moment
+Oracles: BothKindsShapeParityTests
+Fails: EveryShape_AnswersAsMemory: time of day of the offset of bound ?? value in UTC: other times
+History: #1139, the second review of the sweep against 11.0.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index 4f84e899..0eeef6cd 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -536,7 +536,7 @@ internal static class TimestampAtUtc
+                     return SessionClock.ProcessIsInUtc ? As(clock, KindMapping(true)) : SessionClock.Cast(clock, KindMapping(true));
+                 // PostgreSQL's own conversion of the pair, in the session's time zone, takes its clock time for local time. A step in it is made in UTC, as in
+                 // 11.0.0: on the session's clock it would be an hour off across a daylight-saving change for the moment.
+-                if ((LocalClockValue.IsTheMomentItself(node) || _dated) && !SessionClock.ProcessIsInUtc && Reads(marked, part => part is SqlExpression pick && kinds.Mixes(pick))
++                if (_dated && !SessionClock.ProcessIsInUtc && Reads(marked, part => part is SqlExpression pick && kinds.Mixes(pick))
+                  // The greatest or least is found by the ticks, which that conversion changes: it is brought together in UTC, as in 11.0.0.
+                  && !Reads(marked, part => part is SqlFunctionExpression { Name: "GREATEST" or "LEAST" or "max" or "min" })
+                  && !Reads(marked, part => part is SqlBinaryExpression { OperatorType: ExpressionType.Add or ExpressionType.Subtract } step && kinds.Of(step) is not null)) return node;

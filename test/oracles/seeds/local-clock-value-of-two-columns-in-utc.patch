@@ -2,17 +2,16 @@ Seed: ToFileTime() of the least of two plain columns, in a query that steps into
 Oracles: TimestamptzOperandParityTests
 Fails: AMemberThatTakesAClockTimeForLocalTime_GetsTheLastReleasesValue_InEverySession: [America/New_York] row 1: ToFileTime() of the least of two columns is that of [...], not of [...]
 History: #1139, found by the generated sweep against 11.0.0
-
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index 87178343..2ec26387 100644
+index 6d31aa85..bee45375 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-@@ -338,7 +338,7 @@ internal static class TimestampAtUtc
-             // and the cast of UtcDateTime in the session's time zone (#1139).
-             if (LocalClockValue.In(node) is not null)
+@@ -477,7 +477,7 @@ internal static class TimestampAtUtc
+                 return _returned.Contains(node) && kinds.Of((SqlExpression)local) == false && IsDeclaredAsAClockTime(LocalClockValue.In(local)!) ? node : InLocalTime(LocalClockValue.In(local)!);
+             if (LocalClockValue.In(node) is { } marked)
              {
 -                if (!bound) return node;
 +                if (!bound && _local) return node;
-                 var local = _local;
-                 _local = true;
-                 try { return base.VisitExtension(node); }
+                 // Npgsql declares the DateTime of a timestamp(3) with time zone as a moment, and EF Core drops the conversion to one: it is written here.
+                 if (LocalClockValue.IsAMoment(node) && kinds.Of(marked) == false && IsTypedAsAMoment(marked) && (SqlExpression)Visit(marked)! is var clock)
+                     return SessionClock.ProcessIsInUtc ? As(clock, KindMapping(true)) : SessionClock.Cast(clock, KindMapping(true));

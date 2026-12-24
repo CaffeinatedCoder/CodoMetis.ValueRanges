@@ -1,0 +1,17 @@
+Seed: the text of a derived column that holds a value of both kinds is not taken for one, so it is written on the session's clock
+Oracles: BothKindsShapeParityTests
+Fails: EveryShape_AnswersAsMemory: text of bound ?? value == text of a clock time, Concat: other rows
+History: #1139, the second review of the sweep against 11.0.0
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index 7645178a..090ab837 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -398,7 +398,7 @@ internal static class TimestampAtUtc
+             => node is SqlUnaryExpression { OperatorType: ExpressionType.Convert } cast && IsText(cast)
+             // One declared as of both holds a clock time only: Npgsql types the DateTime of a timestamp(3) with time zone as a moment. Its text is a
+             // clock time's beside a moment's too (#1139).
+-            && (Of(cast.Operand) == true ? Reads(cast.Operand, part => part is SqlExpression value && Mixes(value) || part is ColumnExpression column && IsZoned(column))
++            && (Of(cast.Operand) == true ? Reads(cast.Operand, part => part is SqlExpression value && Mixes(value))
+                                          : Reads(cast.Operand, part => part is SqlExpression value && Arms(value) is { } arms && arms.Select(Declared).ToList() is var written && written.Contains(true) && written.Contains(false)));
+ 
+         /// <summary>Whether <paramref name="cast"/> is to a text: to no timestamp, date or time.</summary>

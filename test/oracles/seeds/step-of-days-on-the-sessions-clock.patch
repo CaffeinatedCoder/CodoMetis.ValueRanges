@@ -2,17 +2,16 @@ Seed: a step of days or months from a bound, or into a range, is left to Postgre
 Oracles: SessionZoneStepParityTests, SessionZoneStepInfinityDisabledTests
 Fails: in a Berlin session LowerBound()!.Value.AddDays(1) of a range from 2026-03-28 12:00Z is 11:00Z, and ExecuteUpdate stores CreateFinite(r.Dto, r.Dto + r.Step) an hour short
 History: #1013, on the session's clock through 10.7.0
-
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index 5c6a5dbc..f80c7509 100644
+index 7645178a..61429e8d 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-@@ -58,7 +58,7 @@ internal static class TimestampAtUtc
-         // A step from a bound is made in UTC before anything below compares it. Under the legacy switch a DateTime is read
+@@ -68,7 +68,7 @@ internal static class TimestampAtUtc
          // as the process's clock, so only a DateTimeOffset's step is (#1092).
-         var bound   = !Legacy && Reads(statement, IsOwn);
+         // The local time a range or a set is asked with is converted in the session's time zone, and reads as none of theirs, but is beside one all the same.
+         var bound   = !Legacy && (Reads(statement, IsOwn) || Operands.In(statement));
 -        var stepped = StepInUtc.Rewrite(statement, sql, typeMappingSource, dateTimes: !Legacy, bound);
 +        var stepped = statement;
+         var (sources, reads) = (RowSources.ByAlias(stepped), ColumnReads.In(stepped));
          if (Legacy) return LocalClockValue.Remove(stepped);
          // One clock for the whole statement where it reads a bound or its steps are in UTC. Any other statement keeps its own SQL
-         // but for the operands of a range or a set, which has one kind of timestamp (#1139).

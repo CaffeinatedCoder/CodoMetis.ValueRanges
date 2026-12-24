@@ -2,17 +2,16 @@ Seed: a member of UtcDateTime over a condition that EF Core typed as a DateTimeO
 Oracles: TimestamptzOperandParityTests
 Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [UTC] date of UtcDateTime of a bound or a column == date of value: the query [InvalidOperationException ...]
 History: #1139, found by the generated sweep against 10.8.0
-
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
-index efcb487a..11104d68 100644
+index 7197631b..d27e3fa1 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
-@@ -325,7 +325,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
+@@ -328,7 +328,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
          // A member of DateTime read from a DateTimeOffset's SQL is one of its UtcDateTime, for which Npgsql gives the value itself: EF
          // Core reads UtcDateTime of a condition over an owned JSON property arm by arm, and the condition has the arms' type (#1139).
          // One mapped as a bound, lower(x) ?? UtcDateTime, is a DateTime under that type and is left to Npgsql.
 -        if (type == typeof(DateTime) && reading.Arms.Type == typeof(DateTimeOffset)
 +        if (false && type == typeof(DateTime) && reading.Arms.Type == typeof(DateTimeOffset)
-          && reading.Value.TypeMapping is { } mapped && (mapped is SessionZoneTimestampMapping || !ConvertedElement.IsOwn(mapped)))
-             return reading with { Arms = reading.Arms with { Type = type, Temporal = false, Max = (reading.Arms.Max as DateTimeOffset?)?.UtcDateTime, Min = (reading.Arms.Min as DateTimeOffset?)?.UtcDateTime } };
- 
+          && reading.Value.TypeMapping is { } mapped && (mapped is SessionZoneTimestampMapping || !ConvertedElement.IsOwn(mapped))
+          // Under the legacy timestamp behaviour the DateTime of a timestamp(3) with time zone is a clock time Npgsql types as a moment, whose arms no clock time
+          // can be compared with: it is left to Npgsql, as in the last release (#1139).

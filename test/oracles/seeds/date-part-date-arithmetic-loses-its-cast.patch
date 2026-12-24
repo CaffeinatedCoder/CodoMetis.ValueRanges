@@ -2,12 +2,11 @@ Seed: the CASE around a DateOnly AddMonths or AddYears drops Npgsql's CAST(… A
 Oracles: DatePartExtremeParityTests
 Fails: a final Select of UpperBound()!.Value.AddMonths(n) or AddYears(n) of a DateRange throws InvalidCastException (Reading as 'System.DateOnly' is not supported for fields having DataTypeName 'timestamp…') on every row
 History: #940, found by the check of PR #996
-
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
-index 9d14fbad..1b0eb533 100644
+index 7197631b..37394584 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
-@@ -469,7 +469,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
+@@ -497,7 +497,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
          if (ExtremesOf(value, type) is not { } extremes || MappingOf(value, type, extremes) is not { } mapping)
              return value;
  
@@ -16,7 +15,7 @@ index 9d14fbad..1b0eb533 100644
          if (extremes.Min.Text is { } min) value = Of("GREATEST", value, Finite(min, type, mapping), type, mapping);
          if (extremes.Max.Text is { } max) value = Of("LEAST", value, Finite(max, type, mapping), type, mapping);
          return value;
-@@ -490,7 +490,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
+@@ -518,7 +518,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
          if ((value.TypeMapping is { StoreType: var storeType } ? StoredInfinity.For(type, storeType) : StoredInfinity.For(type)) is not { } extremes || MappingOf(value, type, extremes) is not { } mapping)
              return value;
  
@@ -26,11 +25,11 @@ index 9d14fbad..1b0eb533 100644
          if (extremes.Max.Text is { } max)
              clauses.Add(new CaseWhenClause(
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
-index c15edd22..94877c48 100644
+index 8ea8a03f..ac4aa08d 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
-@@ -165,7 +165,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
-             mapping = new SessionZoneTimestampMapping(provider);
+@@ -199,7 +199,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
+         SqlExpression? AsFinite(SqlExpression? arm) => arm is null ? null : TimestampAtUtc.AsKindOf(mapping, arm, sqlExpressionFactory);
  
          // Npgsql's cast back to date is kept, which EF Core would drop as one between equal types.
 -        SqlExpression? Mapped(SqlExpression? value) => value is null ? null : _part.Typed(sqlExpressionFactory.ApplyTypeMapping(value, mapping));

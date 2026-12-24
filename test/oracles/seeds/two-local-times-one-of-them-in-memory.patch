@@ -1,0 +1,17 @@
+Seed: of two local times compared in the final Select one is PostgreSQL's and the other .NET's
+Oracles: BothKindsShapeParityTests
+Fails: EveryShape_AnswersAsMemory: local time of a bound's local time == local time of a bound, selected: false for equal values
+History: #1139, the second review of the sweep against 11.0.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+index 7f36242f..1199f15b 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+@@ -321,7 +321,6 @@ internal static class DatePartInMemory
+             // Nor does that of one made of a DateTime, whose offset is local time's, equal a column's, whose is UTC's.
+             _compared.UnionWith(texts.Where(text => plain.Contains(text.Object!.Type) && !(text.Object is UnaryExpression { NodeType: ExpressionType.Convert, Operand.Type: var made } && made == typeof(DateTime) && !TimestampAtUtc.SessionClock.ProcessIsInUtc)));
+             // So are two conversions to local time or to UTC: one that stays in SQL is made on the session's clock, and .NET would make the other on the process's.
+-            if (search.Conversions.Count > 1) _compared.UnionWith(search.Conversions);
+         }
+ 
+         protected override Expression VisitBinary(BinaryExpression node)

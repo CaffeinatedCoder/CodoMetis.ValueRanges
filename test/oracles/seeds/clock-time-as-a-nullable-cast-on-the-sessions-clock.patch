@@ -1,0 +1,17 @@
+Seed: (DateTime?)x of the clock time of a timestamptz(3) is cast to a moment on the session's clock
+Oracles: BothKindsShapeParityTests
+Fails: EveryShape_AnswersAsMemory: bound ?? timestamptz(3)'s clock time as a nullable: other times
+History: #1139, the second review of the sweep against 11.0.0
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index 7645178a..f9d3c88e 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -652,7 +652,7 @@ internal static class TimestampAtUtc
+                 SqlUnaryExpression { OperatorType: ExpressionType.Convert } stored when !SessionClock.Is(stored.TypeMapping) && Kind(stored.TypeMapping) == false && StoredInfinityPart.Underlying(stored.Type) == typeof(DateTimeOffset)
+                                                                                      && node is SqlUnaryExpression { Operand: var written } && kinds.Of(written) == true && (HoldsBoth(written) || TimestampAtUtc.IsOfABoundOrBoth(written, kinds, sources)) => InUtc(stored),
+                 // (DateTime?)x of a clock time may be cast to a moment, the type EF Core has for a nullable: the clock time is meant, whose ticks are the moment's in UTC (#1139).
+-                SqlUnaryExpression { OperatorType: ExpressionType.Convert } same when !SessionClock.Is(same.TypeMapping) && Kind(same.TypeMapping) == true && StoredInfinityPart.Underlying(same.Type) == typeof(DateTime)
++                SqlUnaryExpression { OperatorType: ExpressionType.Convert } same when SessionClock.Is(same.TypeMapping) && Kind(same.TypeMapping) == true && StoredInfinityPart.Underlying(same.Type) == typeof(DateTime)
+                                                                                    && node is SqlUnaryExpression { Operand: var declaredAs } && kinds.Of(declaredAs) == false && IsOfAtTimeZone(declaredAs) && LocalClockValue.In(declaredAs) is null
+                                                                                    // Below ToUniversalTime() it is local time, and that conversion already.
+                                                                                    && !(ReferenceEquals(node, _marked) && !SessionClock.ProcessIsInUtc)

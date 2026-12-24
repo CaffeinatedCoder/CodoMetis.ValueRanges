@@ -2,17 +2,16 @@ Seed: the steps of a statement are made in UTC because one of them reaches a set
 Oracles: TimestamptzOperandParityTests
 Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/New_York] least of two plain columns, a day on == a constant, beside a step into a set of hours: memory [2], the query []
 History: #1139, found by the review of PR #1138, which has the same code
-
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index e8ea1ac1..c8051481 100644
+index 7645178a..a841771a 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-@@ -74,7 +74,7 @@ internal static class TimestampAtUtc
-         var kinds = Kinds.In(stepped);
-         var texts = Reads(stepped, kinds.IsTextOfBoth);
+@@ -80,7 +80,7 @@ internal static class TimestampAtUtc
+                                         && tables.SelectMany(table => RowSources.Of(table, column.Name) ?? []).Any(value => Kinds.Arms(value) is { } arms && arms.Any(arm => arm is AtTimeZoneExpression) && !arms.All(arm => arm is AtTimeZoneExpression))));
+         var localIsUtc = ConvertsInUtc(stepped, kinds, sources);
          // An operand of a range or a set is beside one, whatever the rest of the statement reads.
 -        return LocalClockValue.Remove(bound || !ReferenceEquals(stepped, statement)
 +        return LocalClockValue.Remove(bound
-                                           ? new Rewriter(kinds, texts, sql, typeMappingSource, bound).Visit(stepped)
-                                           : new Operands(new Rewriter(kinds, texts, sql, typeMappingSource, bound: true)).Visit(stepped)!);
+                                           ? new Rewriter(kinds, sources, reads, texts, localIsUtc, sql, typeMappingSource, bound).Visit(stepped)
+                                           : new Operands(new Rewriter(kinds, sources, reads, texts, localIsUtc, sql, typeMappingSource, bound: true)).Visit(stepped)!);
      }

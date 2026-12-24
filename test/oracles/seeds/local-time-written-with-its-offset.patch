@@ -1,0 +1,17 @@
+Seed: the local time of a moment is written into a JSON document's clock time as the moment, whose text has an offset, with seconds for an early year, and the row no longer loads
+Oracles: BothKindsExtremeParityTests
+Fails: TheFirstAndTheLastValue_AnswerAsMemory_AndADocumentLoads: the local time of a DateTimeOffset bound was written with an offset: FormatException
+History: #1139, the second review of the sweep against 11.0.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index 60ad4717..9a9f25bd 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -875,7 +875,6 @@ internal static class TimestampAtUtc
+                 // ToLocalTime() of a value of both kinds whose first arm is a clock time is written as the moment, whose text has the offset, as in 11.0.0: EF Core gives it back on the
+                 // process's clock, whichever the session's is. Any other is a clock time: an offset with seconds, from before the zone took a standard time, .NET doesn't read.
+                 if (!zone && scalar is SqlUnaryExpression { OperatorType: ExpressionType.Convert, Operand: var moment } local && SessionClock.IsLocalTime(local)
+-                 && (LocalClockValue.In(moment) ?? moment) is var chosen && kinds.Of(chosen) == true && (Declared(chosen) == false || BeginsWithAClockTime(chosen))
+                  // The local time of a clock time's moment is that clock time.
+                  && !(moment is SqlUnaryExpression { OperatorType: ExpressionType.Convert, Operand: var origin } && kinds.Of(origin) == false)) written = json.Update(json.Instance, [moment]);
+                 else if (kinds.Of(scalar) == !zone) written = json.Update(json.Instance, [zone ? UtcText(scalar) : As(scalar, KindMapping(false))]);

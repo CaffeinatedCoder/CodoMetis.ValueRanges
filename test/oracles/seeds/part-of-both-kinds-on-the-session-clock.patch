@@ -2,12 +2,11 @@ Seed: a part of a value that holds a timestamptz is asked of it as it is, and Po
 Oracles: TimestamptzOperandParityTests
 Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/New_York] hour of bound ?? value: memory [...], the query [...]
 History: #1139, found by the review of PR #1138, which has the same code
-
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index 0995dc14..7c4f55ef 100644
+index 18a0f582..2bbfa9aa 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-@@ -443,7 +443,7 @@ internal static class TimestampAtUtc
+@@ -758,7 +758,7 @@ internal static class TimestampAtUtc
                  // Npgsql asks a part of a clock time only: of a timestamptz PostgreSQL gives the session's.
                  // One of ToLocalTime() is read of the value as it was given (#1139).
                  ("date_part", [_, var given]) when LocalClockValue.In(given) is not null => function,

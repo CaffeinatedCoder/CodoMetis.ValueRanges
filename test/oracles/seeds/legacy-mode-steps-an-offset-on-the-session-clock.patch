@@ -1,9 +1,8 @@
 Seed: under Npgsql's legacy switch no step is made in UTC, a DateTimeOffset's neither, so a day step of an offset bound across a daylight-saving change lands an hour off the instant memory computes, without an error
 Oracles: LegacyTimestampParityTests
 Fails: ATimestamptzValue_IsComparedAsPostgreSqlConvertsIt_InTheProcessZone: offset bound a day on == the instant a day later: memory [1,2,3,4,5,6], the query [...]
-
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
-index c39755ad..43660829 100644
+index 7db80e60..cdf6c096 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
 @@ -47,7 +47,7 @@ internal static class StepInUtc
@@ -12,6 +11,6 @@ index c39755ad..43660829 100644
          if (finder.Local.Count > 0 && !new Finder(statement, converted: false).Found) finder.Steps.ExceptWith(finder.Local);
 -        if (!dateTimes) finder.Steps.RemoveWhere(step => step is SqlExpression { Type: var type } && (Nullable.GetUnderlyingType(type) ?? type) == typeof(DateTime));
 +        if (!dateTimes) finder.Steps.Clear();
-         return !finder.Found || finder.Steps.Count == 0 ? statement : new Rewriter(finder.Steps, sql, typeMappingSource).Visit(statement)!;
+         return !finder.Found || finder.Steps.Count == 0 ? statement : new Rewriter(finder.Steps, finder.Kinds, sql, typeMappingSource).Visit(statement)!;
      }
  

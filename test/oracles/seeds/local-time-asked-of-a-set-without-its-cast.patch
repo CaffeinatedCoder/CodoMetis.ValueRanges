@@ -2,17 +2,16 @@ Seed: a set is asked for ToLocalTime() of a column without the cast it is, and c
 Oracles: BothKindsReleaseParityTests
 Fails: WhatTheLastReleaseAnsweredAsMemory_IsStillAnsweredSo: set Contains the local time of the value
 History: #1139, found by the review of its sweep against 11.0.0
-
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index 684e0a51..cf999c00 100644
+index 6d31aa85..5d5c49f7 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-@@ -128,7 +128,7 @@ internal static class TimestampAtUtc
+@@ -179,7 +179,7 @@ internal static class TimestampAtUtc
          public static bool ProcessIsInUtc => TimeZoneInfo.Local is { SupportsDaylightSavingTime: false } local && local.BaseUtcOffset == TimeSpan.Zero;
  
          /// <summary>Whether <paramref name="cast"/> is <c>x.ToLocalTime()</c> or <c>x.LocalDateTime</c>, a clock time an operand of a range or a set keeps the cast of (#1139).</summary>
 -        public static bool IsLocalTime(SqlExpression cast) => Is(cast.TypeMapping) && Kind(cast.TypeMapping) == false && !ProcessIsInUtc;
 +        public static bool IsLocalTime(SqlExpression cast) => Is(cast.TypeMapping) && false;
  
-         /// <summary><paramref name="value"/> as the other kind of timestamp, in the session's time zone.</summary>
-         public static SqlExpression Cast(SqlExpression value, RelationalTypeMapping mapping) => On(new SqlUnaryExpression(ExpressionType.Convert, value, value.Type, mapping))!;
+         /// <summary>
+         /// What stands below a cast that changes no answer of an operand of a range or a set, or <see langword="null"/> where <paramref name="cast"/> is kept:

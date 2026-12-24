@@ -1,17 +1,16 @@
 Seed: a step of a node of both kinds is known by its declared type, its first arm's, so an hour step of it is converted again by the comparison around it, without an error
 Oracles: TimestamptzOperandParityTests
 Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/New_York] bound or value, an hour on == value an hour on: memory [1,2,3,4,5,6], the query []
-
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index cc97655a..c9d1bcda 100644
+index 4d93dc30..817d6fa3 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-@@ -250,7 +250,7 @@ internal static class TimestampAtUtc
+@@ -344,7 +344,7 @@ internal static class TimestampAtUtc
                  ScalarSubqueryExpression { Subquery.Projection: [var only] }                     => Of(only.Expression) ?? declared,
                  // A step holds what it steps from: a step of a node of both kinds is declared as its first arm (#1092).
                  SqlBinaryExpression { OperatorType: ExpressionType.Add or ExpressionType.Subtract, Left: var from, Right: var by } when Of(by) is null
 -                                                                                                 => Of(from) ?? declared,
 +                                                                                                 => declared,
-                 SqlFunctionExpression { Name: LocalClockValue.Placeholder or LocalClockValue.LocalTimePlaceholder, Arguments: [var marked] } => Of(marked) ?? declared,
+                 SqlFunctionExpression { Name: LocalClockValue.Placeholder or LocalClockValue.LocalTimePlaceholder or LocalClockValue.MomentPlaceholder or LocalClockValue.MomentItselfPlaceholder or LocalClockValue.OffsetPlaceholder, Arguments: [var marked] } => Of(marked) ?? declared,
                  // With a time zone given it takes a timestamptz only.
                  SqlFunctionExpression { Name: "date_trunc", Arguments: [_, _, _] }               => true,

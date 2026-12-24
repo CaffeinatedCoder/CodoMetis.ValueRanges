@@ -2,12 +2,11 @@ Seed: date_trunc with a time zone given takes a clock time, which PostgreSQL cas
 Oracles: TimestamptzOperandParityTests
 Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/New_York] date of the clock time of timestamptz(3), beside a bound: memory [2], the query []
 History: #1139, found by the review of PR #1138, which has the same code
-
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index e8ea1ac1..c326eb37 100644
+index 18a0f582..34f6068e 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-@@ -505,7 +505,7 @@ internal static class TimestampAtUtc
+@@ -753,7 +753,7 @@ internal static class TimestampAtUtc
                                                                                 nullable: true, argumentsPropagateNullability: [false, true, false], function.Type, KindMapping(true)),
                  // The date of x.ToUniversalTime() is read of the value as it was given, which PostgreSQL converts in the session's time zone.
                  ("date_trunc", [_, _, _]) when Reads(before[1], part => LocalClockValue.In(part) is not null) => function,

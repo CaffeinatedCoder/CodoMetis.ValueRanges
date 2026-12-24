@@ -1,0 +1,18 @@
+Seed: the text of an offset made of a bound, whose offset is local time's in .NET, is PostgreSQL's beside a column's
+Oracles: BothKindsShapeParityTests
+Fails: EveryShape_AnswersAsMemory: text of the offset of a bound == text of an offset, selected: true for two offsets
+History: #1139, the second review of the sweep against 11.0.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+index 7f36242f..9dc64936 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+@@ -319,7 +319,7 @@ internal static class DatePartInMemory
+             var plain = texts.Where(text => !Resolve(text.Object!, 0).Any(side => new PlaceSearch().Finds(side))).Select(text => text.Object!.Type).ToHashSet();
+             // A DateTimeOffset's text has an offset in .NET and a DateTime's has none, so two of those differ, as .NET's and PostgreSQL's do.
+             // Nor does that of one made of a DateTime, whose offset is local time's, equal a column's, whose is UTC's.
+-            _compared.UnionWith(texts.Where(text => plain.Contains(text.Object!.Type) && !(text.Object is UnaryExpression { NodeType: ExpressionType.Convert, Operand.Type: var made } && made == typeof(DateTime) && !TimestampAtUtc.SessionClock.ProcessIsInUtc)));
++            _compared.UnionWith(texts.Where(text => plain.Contains(text.Object!.Type)));
+             // So are two conversions to local time or to UTC: one that stays in SQL is made on the session's clock, and .NET would make the other on the process's.
+             if (search.Conversions.Count > 1) _compared.UnionWith(search.Conversions);
+         }

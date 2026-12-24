@@ -1,6 +1,6 @@
 Seed: a UTC parameter compared with UtcDateTime of a value declared as a timestamp is sent as it is, which Npgsql refuses
-Oracles: TimestamptzOperandParityTests
-Fails: AMemberThatTakesAClockTimeForLocalTime_GetsTheLastReleasesValue_InEverySession: ArgumentException: Cannot write DateTime with Kind=UTC to PostgreSQL type 'timestamp without time zone'
+Oracles: BothKindsShapeParityTests
+Fails: EveryShape_AnswersAsMemory: the moment of the offset of the clock time of a bound's offset == a moment: ArgumentException
 History: #1139, found by the generated sweep against 11.0.0
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SessionZoneTimestampMapping.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SessionZoneTimestampMapping.cs
