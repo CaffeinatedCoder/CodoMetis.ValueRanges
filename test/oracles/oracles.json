@@ -769,5 +769,14 @@
     "needs": [
       "docker"
     ]
+  },
+  {
+    "class": "BoundStepOperandParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "memory, on ordinary rows in a UTC session, where 10.8.0 answers as memory does: a step of a DateTimeRange or DateTimeOffsetRange bound beside a UTC DateTime as a parameter, an EF.Constant, DateTime.UtcNow and in a list, a DateTimeOffset with an offset, and a timestamptz column, in a filter, ExecuteDelete and ExecuteUpdate, with the core plugin and with the NodaTime one (pre-tag review of 10.9.0, #1054)",
+    "needs": [
+      "docker"
+    ]
   }
 ]

@@ -182,8 +182,25 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
                 Plain = Mapped(plain)!, Finite = Mapped(finite)!, AtMax = Mapped(atMax), AtMin = Mapped(atMin),
                 Arguments = [.. result.Arguments.Select(a => sqlExpressionFactory.ApplyDefaultTypeMapping(a))]
             },
-            mapping);
+            Kept(reading, returnType, mapping));
     }
+
+    /// <summary>
+    /// The mapping a part is packed with: the value's own where the part is a value of the same type, as a step of a bound
+    /// is (#1091 on <c>main</c>). 10.8.0 left a step of a bound with the library's element mapping, which binds a
+    /// <see cref="DateTime"/> of any <see cref="DateTimeKind"/> and a <see cref="DateTimeOffset"/> of any offset, and which
+    /// Npgsql compares with a <c>timestamptz</c> value. Typed as Npgsql types the step, with its own <c>timestamp</c> mapping,
+    /// <c>r.Slot.UpperBound()!.Value.AddDays(1) &lt; DateTime.UtcNow</c> threw for every row, where the bound itself is still
+    /// compared and where 10.8.0 answered (review of 10.9.0, #1054). Only the two timestamp types are refused so; every other
+    /// part keeps the provider's mapping.
+    /// </summary>
+    private static RelationalTypeMapping Kept(StoredInfinityPart.Reading reading, Type returnType, RelationalTypeMapping mapping)
+        => reading.Arms.Library && reading.Value.TypeMapping is { } own && ConvertedElement.IsOwn(own)
+        && StoredInfinityPart.Underlying(reading.Value.Type) == returnType && own.ClrType == mapping.ClrType
+        && string.Equals(own.StoreType, mapping.StoreType, StringComparison.OrdinalIgnoreCase)
+        && own.StoreType.StartsWith("timestamp", StringComparison.OrdinalIgnoreCase)
+               ? own
+               : mapping;
 
     /// <summary>The start of a chain: <paramref name="instance"/> as a temporal value of this library, or one that may be; <see langword="null"/> for any other.</summary>
     private StoredInfinityPart.Reading? Begin(SqlExpression instance)
