@@ -2,17 +2,16 @@ Seed: a change of time zone or a Period of a step of a bound is not kept in memo
 Oracles: DatePartReleaseParityTests
 Fails: a final Select of UpperBound()!.Value.Date.ToUniversalTime(), Date.ToLocalTime() or TimeZoneInfo.ConvertTimeToUtc(Date) of a DateTimeRange in a process in New York and a UTC or Berlin session, and LocalDateTime.Date - LocalDate
 History: #1081, regression 1 of the second review of PR #1070
-
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
-index d311756f..91f3b72d 100644
+index e38087ad..23c648cd 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
-@@ -397,7 +397,7 @@ internal static class DatePartInMemory
+@@ -438,7 +438,7 @@ internal static class DatePartInMemory
              // The value the member reads: the instance, or the first argument of a static one.
              var value = instance ?? (arguments.Count > 0 ? arguments[0] : null);
              List<Expression> rest = instance is null ? [.. arguments.Skip(1)] : [.. arguments];
 -            if (value is null || rest.Count > 2) return null;
 +            if (value is null || rest.Count > 2 || kind == Kind.ZoneOrPeriod) return null;
  
-             var sides = Resolve(value, 0);
-             if (IsAsNpgsqlHasIt(member) && (AskedInSql.Contains(asked, node) || valuesFirst && member.DeclaringType == typeof(DateTimeOffset))) return null;
+             // x.V of a derived table is a column, and 10.8.0 read a part of one in SQL under the legacy timestamp behaviour (#1055).
+             if (TimestampAtUtc.Legacy && LocalClockValue.Unmarked(value) is MemberExpression { Expression: ParameterExpression } && member is not PropertyInfo && member.DeclaringType != typeof(object) && kind != Kind.Text) return null;

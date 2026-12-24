@@ -1,12 +1,11 @@
 Seed: with Npgsql.DisableDateTimeInfinityConversions set, a part of a bound is written with the provider's mapping and nothing marks it as this library's, so neither the UTC conversion nor the UTC step runs and a date of a bound beside a timestamptz is read in the session's time zone, without an error
 Oracles: TimestamptzStepInfinityDisabledTests
 Fails: APartOrStepOfABound_AnswersAsInMemory_InSessionsOutsideUtc: [Europe/Berlin] Select date of the bound, or the value: memory [...], the query [...]
-
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
-index 0a340b4a..e147a284 100644
+index 3a5f066c..ecd388db 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
-@@ -416,7 +416,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
+@@ -636,7 +636,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
      private static readonly ConditionalWeakTable<SqlExpression, RelationalTypeMapping> Retyped = new();
  
      /// <summary>Whether <paramref name="value"/> is this library's value, written with the provider's mapping.</summary>
@@ -14,4 +13,4 @@ index 0a340b4a..e147a284 100644
 +    internal static bool WasOwn(SqlExpression value) => false;
  
      private RelationalTypeMapping? ProviderMapping(SqlExpression value, Type type)
-         => value.TypeMapping is { StoreType: "date" or "timestamp without time zone" or "timestamp with time zone" } mapping
+         // Npgsql asks the parts of what it types a DateTimeOffset, x.At.DateTime, by its own mapping, which no lookup by that type finds (#1055).

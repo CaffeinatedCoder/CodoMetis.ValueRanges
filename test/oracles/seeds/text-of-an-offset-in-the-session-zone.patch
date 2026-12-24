@@ -1,0 +1,18 @@
+Seed: the text of a DateTimeOffset beside one of a value of both kinds has the session's clock time, which that of the same DateTime does not begin with
+Oracles: BothKindsShapeParityTests
+Fails: EveryShape_AnswersAsMemory: text of offset or bound contains the text of bound or value: other rows
+History: #1055, the second review of the sweep against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index 74fbd457..93e57063 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -615,7 +615,7 @@ internal static class TimestampAtUtc
+                     => local.Update(As(local.Operand, KindMapping(true))),
+                 // The text of a DateTimeOffset has its offset in .NET too, which is UTC's for what a column or a bound gives: in the session's it would not begin with the
+                 // text of the same DateTime (#1055).
+-                SqlUnaryExpression { OperatorType: ExpressionType.Convert } dated when texts && Kinds.IsText(dated) && LocalClockValue.KeepsItsOffset(dated.Operand) && kinds.Of(dated.Operand) == true
++                SqlUnaryExpression { OperatorType: ExpressionType.Convert } dated when !texts && Kinds.IsText(dated) && LocalClockValue.KeepsItsOffset(dated.Operand) && kinds.Of(dated.Operand) == true
+                     => sql.Add(dated.Update(As(dated.Operand, KindMapping(false))), sql.Constant("+00"), dated.TypeMapping),
+                 // A date and a time of day are the clock time's: a timestamptz would give the session's. So is every text of
+                 // a statement that asks one of a value of both kinds, or two texts of one value would differ (#1055).

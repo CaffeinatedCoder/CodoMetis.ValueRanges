@@ -2,12 +2,11 @@ Seed: only the steps that come from or go into a range are made in UTC, and the 
 Oracles: SessionZoneStepParityTests, SessionZoneStepInfinityDisabledTests
 Fails: in a Berlin session Where(r => r.Inst.Contains(r.Dto.AddDays(1)) && r.Dto.AddDays(1) == r.Twin.AddDays(1)) loses the rows of 2026-03-28, and a join on the same step finds no partner
 History: #1013, the first form of its fix, found by the review of PR #1043
-
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
-index 32f751d0..9e0a34a6 100644
+index 03fdba94..34e33176 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
-@@ -96,8 +96,8 @@ internal static class StepInUtc
+@@ -98,8 +98,8 @@ internal static class StepInUtc
                  case SqlExpression expression and not ScalarSubqueryExpression:
                      if (IsStep(expression, out var step))
                      {
@@ -18,7 +17,7 @@ index 32f751d0..9e0a34a6 100644
                      }
  
                      Meet(Parts(expression), IsOwn(expression));
-@@ -110,7 +110,6 @@ internal static class StepInUtc
+@@ -112,7 +112,6 @@ internal static class StepInUtc
          /// <summary>Values that come together in one node: a step one of them is computed from is this library's where another is.</summary>
          private void Meet(IReadOnlyList<SqlExpression> values, bool own = false)
          {
@@ -26,7 +25,7 @@ index 32f751d0..9e0a34a6 100644
              // A clock time and a moment are converted in UTC where they meet, and the step of either is made there too (#1055).
              own |= _converted && values.Where(IsValue).Select(_kinds.Of).ToList() is var held && held.Contains(true) && held.Contains(false);
              if (!own && !values.Any(value => IsValue(value) && IsLibrary(value))) return;
-@@ -120,11 +119,11 @@ internal static class StepInUtc
+@@ -122,11 +121,11 @@ internal static class StepInUtc
  
          private void Reach(SqlExpression value)
          {

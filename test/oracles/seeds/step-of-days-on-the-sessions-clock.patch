@@ -2,17 +2,16 @@ Seed: a step of days or months from a bound, or into a range, is left to Postgre
 Oracles: SessionZoneStepParityTests, SessionZoneStepInfinityDisabledTests
 Fails: in a Berlin session LowerBound()!.Value.AddDays(1) of a range from 2026-03-28 12:00Z is 11:00Z, and ExecuteUpdate stores CreateFinite(r.Dto, r.Dto + r.Step) an hour short
 History: #1013, on the session's clock through 10.7.0
-
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index f6a07e41..f5d402d6 100644
+index f3c798d8..a3bdb3bd 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-@@ -71,7 +71,7 @@ internal static class TimestampAtUtc
-         // A step from a bound is made in UTC before anything below compares it. Under the legacy switch a DateTime is read
-         // as the process's clock, so only a DateTimeOffset's step is (#1092).
-         var bound   = !Legacy && Reads(statement, IsOwn);
--        var stepped = StepInUtc.Rewrite(statement, sql, typeMappingSource, dateTimes: !Legacy, bound);
-+        var stepped = statement;
-         if (Legacy) return LocalClockValue.Remove(stepped);
+@@ -106,7 +106,7 @@ internal static class TimestampAtUtc
+         if (Legacy) return LocalClockValue.Remove(new DerivedClocks(RowSources.ByAlias(statement)).Visit(statement)!);
+         // A step from a bound is made in UTC before anything below compares it.
+         var bound    = Reads(statement, IsOwn);
+-        var stepped  = StepInUtc.Rewrite(statement, sql, typeMappingSource, bound, SessionZoneColumns.In(statement, Kinds.In(statement)));
++        var stepped  = statement;
          var kinds    = Kinds.In(stepped);
-         var rewriter = new Rewriter(kinds, Reads(stepped, kinds.IsTextOfBoth), sql, typeMappingSource);
+         var sources  = RowSources.ByAlias(stepped);
+         var rewriter = new Rewriter(kinds, sources, ColumnReads.In(stepped), Reads(stepped, kinds.IsTextOfBoth), SessionZoneColumns.In(stepped, kinds), ConvertsInUtc(stepped, kinds, sources), sql, typeMappingSource);

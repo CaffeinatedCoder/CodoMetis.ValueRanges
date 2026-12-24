@@ -3,15 +3,15 @@ Oracles: ConvertedElementParityTests
 Fails: AConvertedElement_IsRefusedInExecuteUpdateAndExecuteDelete_BeforeAnyRowChanges: InvalidOperationException from Select(r => r.Shift.Clamp(r.LateUtc))
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs
-index d337c6cc..bcbb23a4 100644
+index 8a0b38c9..12719c88 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs
 @@ -347,7 +347,7 @@ internal sealed class ValueRangesMethodCallTranslator(
          if (generic == ClampMethod)
          {
              // Asked before the value's converter is: in memory one that changes the value does no harm (#1012).
--            if (MixesTimeZones(Unwrap(arguments[1]), definition)) return null;
-+            if (MixesTimeZones(ApplyElementMapping(arguments[1], definition), definition)) return null;
+-            if (MixesTimeZones(TimestampAtUtc.SessionClock.Clamped(Unwrap(arguments[1])), definition) && !IsAStepOfADerivedMoment(arguments[1])) return null;
++            if (MixesTimeZones(TimestampAtUtc.SessionClock.Clamped(ApplyElementMapping(arguments[1], definition)), definition) && !IsAStepOfADerivedMoment(arguments[1])) return null;
              return ClampFunction(Range(0), ApplyElementMapping(arguments[1], definition), definition);
          }
  

@@ -1,6 +1,6 @@
 Seed: under the legacy timestamp behaviour a value compared with the date of a converted bound is sent as a moment
 Oracles: LegacyBothKindsReleaseParityTests
-Fails: WhatTheLastReleaseAnsweredAsMemory_IsStillAnsweredSo: date of the offset of a bound, in UTC
+Fails: WhatTheLastReleaseAnsweredAsMemory_IsStillAnsweredSo: date of the clock time of a bound's offset, taken for UTC: other rows
 History: #1055, found by the review of its sweep against 10.8.0
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs

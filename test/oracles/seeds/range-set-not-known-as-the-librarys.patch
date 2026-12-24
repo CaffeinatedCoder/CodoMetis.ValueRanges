@@ -2,12 +2,11 @@ Seed: a query that reads a range set and no range is not known as one of the lib
 Oracles: BothKindsReleaseParityTests
 Fails: WhatTheLastReleaseAnsweredAsMemory_IsStillAnsweredSo: range set Contains the universal time of the greatest of two columns
 History: #1055, found by the review of its sweep against 10.8.0
-
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs
-index 9ba231ca..6ead4ae8 100644
+index a7072715..ca6ffed1 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs
-@@ -144,7 +144,7 @@ internal static class LocalClockValue
+@@ -186,7 +186,7 @@ internal static class LocalClockValue
  
          // A multirange implements none.
          private static bool IsOfTheLibrary(Type type)
@@ -15,4 +14,4 @@ index 9ba231ca..6ead4ae8 100644
 +            => type.IsGenericType && type.GetGenericTypeDefinition() == typeof(List<>) || type.GetInterfaces().Any(i => i.Assembly == typeof(IRange<>).Assembly);
      }
  
-     /// <summary>Whether an expression picks one of several values, which may be of both kinds: <c>??</c>, <c>?:</c>, an array written out.</summary>
+     /// <summary>Whether <paramref name="value"/> picks one of several values, which may be of both kinds.</summary>

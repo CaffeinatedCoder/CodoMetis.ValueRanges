@@ -4,14 +4,14 @@ Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/Ne
 History: #1055, found by the review of PR #1138
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index f6a07e41..8e1675eb 100644
+index 74fbd457..87e62dee 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-@@ -402,7 +402,6 @@ internal static class TimestampAtUtc
-                     => zone.Update(SessionClock.ProcessIsInUtc ? As(zone.Operand, KindMapping(true)) : SessionClock.Cast(zone.Operand, KindMapping(true)), zone.TimeZone),
-                 AtTimeZoneExpression zone when node is AtTimeZoneExpression { Operand: not AtTimeZoneExpression and var given }
-                     => zone.Update(Given(given, zone.Operand), zone.TimeZone),
--                SqlUnaryExpression unary when Kinds.IsUtcDateTime(unary) => InUtc(unary),
-                 // A date and a time of day are the clock time's: a timestamptz would give the session's. So is a text, of every
-                 // DateTime of a statement that asks one of a value of both kinds, or two texts of one value would differ (#1055).
-                 SqlUnaryExpression { OperatorType: ExpressionType.Convert } unary when kinds.Of(unary.Operand) == true && (TakesAClock(unary.TypeMapping) || texts && Kinds.IsText(unary) && IsClockText(unary.Operand))
+@@ -598,7 +598,6 @@ internal static class TimestampAtUtc
+                 // statement is made there, or two that agree in the session's time zone would not (#1055).
+                 SqlUnaryExpression { OperatorType: ExpressionType.Convert } converted when localIsUtc && node is SqlUnaryExpression { Operand: var source } && Converts(converted, source, kinds)
+                     => Converts(converted, converted.Operand, kinds) ? InUtc(converted) : converted,
+-                SqlUnaryExpression unary when node is SqlExpression given && kinds.IsUtcDateTime(given) => InUtc(unary),
+                 // (DateTime?)x of a clock time may be cast to a moment, the type EF Core has for a nullable: the clock time is meant, whose ticks are the moment's in UTC (#1055).
+                 SqlUnaryExpression { OperatorType: ExpressionType.Convert } same when !SessionClock.Is(same.TypeMapping) && Kind(same.TypeMapping) == true && StoredInfinityPart.Underlying(same.Type) == typeof(DateTime)
+                                                                                    && node is SqlUnaryExpression { Operand: var declaredAs } && kinds.Of(declaredAs) == false && IsOfAtTimeZone(declaredAs) && LocalClockValue.In(declaredAs) is null

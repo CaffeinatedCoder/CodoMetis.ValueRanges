@@ -2,17 +2,16 @@ Seed: a timestamp and a timestamptz column brought together beside a bound are c
 Oracles: TimestamptzOperandParityTests
 Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/New_York] least of two plain columns <= a constant, beside a bound: memory [...], the query [...]
 History: #1055, the generated grid of the port against 10.8.0
-
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index 31aa7647..e9c10ce6 100644
+index 4cd48393..a0466b85 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-@@ -631,7 +631,7 @@ internal static class TimestampAtUtc
+@@ -912,7 +912,7 @@ internal static class TimestampAtUtc
          /// <summary>Whether a pair is this library's to convert: one side reads a bound, or holds two plain columns it converted.</summary>
          private bool Mixed(SqlExpression left, SqlExpression right) => IsOurs(left) || IsOurs(right);
  
 -        private bool IsOurs(SqlExpression value) => Reads(value, node => IsOwn(node) || node is SqlExpression { TypeMapping: { StoreType: var store } own } && store.EndsWith("[]", StringComparison.Ordinal) && ConvertedElement.IsOwn(own) || BroughtTogether(node));
 +        private bool IsOurs(SqlExpression value) => Reads(value, node => IsOwn(node) || node is SqlExpression { TypeMapping: { StoreType: var store } own } && store.EndsWith("[]", StringComparison.Ordinal) && ConvertedElement.IsOwn(own));
  
-         /// <summary>Whether <paramref name="value"/> reads a clock time and a moment that were brought together.</summary>
-         private bool HoldsBoth(SqlExpression value) => Reads(value, BroughtTogether);
+         private bool BroughtTogether(Expression node) => _brought.Contains(node) || node is ColumnExpression column && kinds.IsZoned(column);
+ 

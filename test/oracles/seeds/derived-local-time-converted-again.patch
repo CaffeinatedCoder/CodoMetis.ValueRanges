@@ -1,0 +1,18 @@
+Seed: ToLocalTime() of a derived column that holds a local time in some rows converts those once more
+Oracles: BothKindsShapeParityTests
+Fails: EveryShape_AnswersAsMemory: local time of bound ?? a local time == that of a value, Concat: other rows
+History: #1055, the second review of the sweep against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index 71813bac..f0b0f3e9 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -552,7 +552,7 @@ internal static class TimestampAtUtc
+         /// and is not read as one (<see cref="LocalClockValue"/>).
+         /// </summary>
+         private bool TakesUtc(SqlExpression value)
+-            => kinds.Of(value) == false && LocalClockValue.In(value) is null && !Reads(value, part => part is SqlExpression { TypeMapping: { } mapping } && SessionClock.Is(mapping) || part is ColumnExpression column && IsLocal(column));
++            => kinds.Of(value) == false && LocalClockValue.In(value) is null && !Reads(value, part => part is SqlExpression { TypeMapping: { } mapping } && SessionClock.Is(mapping));
+ 
+         /// <summary>Whether <paramref name="column"/> is one of a derived table that holds a local time in some of its rows (#1055).</summary>
+         private bool IsLocal(ColumnExpression column)

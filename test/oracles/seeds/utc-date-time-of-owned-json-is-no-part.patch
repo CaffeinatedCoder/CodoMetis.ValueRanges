@@ -2,12 +2,11 @@ Seed: a member of UtcDateTime over a condition that EF Core typed as a DateTimeO
 Oracles: TimestamptzOperandParityTests
 Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [UTC] date of UtcDateTime of an owned JSON property or bound == date of value: the query [InvalidOperationException ...]
 History: #1054, found by the generated sweep of #1055 against 10.8.0
-
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
-index 2f24bd7f..d85432a1 100644
+index 0c764564..2a2ba3f4 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
-@@ -367,7 +367,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
+@@ -370,7 +370,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
          // A member of DateTime read from a DateTimeOffset's SQL is one of its UtcDateTime, for which Npgsql gives the value itself: EF
          // Core reads UtcDateTime of a condition over an owned JSON property arm by arm, and the condition has the arms' type (#1055).
          // One mapped as a bound, lower(x) ?? UtcDateTime, is a DateTime under that type and is left to Npgsql.

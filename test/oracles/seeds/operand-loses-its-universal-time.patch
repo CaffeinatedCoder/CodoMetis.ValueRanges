@@ -1,0 +1,18 @@
+Seed: ToUniversalTime() of a clock time is dropped from an operand of a range or a set as a cast that changes nothing
+Oracles: BothKindsShapeParityTests
+Fails: EveryShape_AnswersAsMemory: set Contains the universal time of a bound: other rows
+History: #1055, the second review of the sweep against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index 74fbd457..a3d2ac8c 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -221,7 +221,7 @@ internal static class TimestampAtUtc
+         /// <c>x.ToLocalTime()</c> of a moment is, and <c>ToUniversalTime()</c> of a clock time. The two around one another give the moment again (#1055).
+         /// </summary>
+         public static SqlExpression? Below(SqlUnaryExpression cast)
+-            => IsLocalTime(cast) || !ProcessIsInUtc && Is(cast.TypeMapping) && Kind(cast.TypeMapping) == true && Kinds.None.Of(cast.Operand) == false && !HasAKind(cast.Operand) && !Legacy ? null
++            => IsLocalTime(cast) || !ProcessIsInUtc && Is(cast.TypeMapping) && Kind(cast.TypeMapping) == true && Kinds.None.Of(cast.Operand) == false && !HasAKind(cast.Operand) && Legacy ? null
+              : cast.Operand is SqlUnaryExpression { OperatorType: ExpressionType.Convert } local && IsLocalTime(local) && Is(cast.TypeMapping) && Kinds.None.Of(local.Operand) is not null && !Legacy ? local.Operand
+              : cast.Operand;
+ 

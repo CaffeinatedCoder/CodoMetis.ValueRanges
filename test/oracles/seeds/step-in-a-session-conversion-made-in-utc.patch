@@ -4,15 +4,15 @@ Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/Ne
 History: #1055, found by the generated sweep against 10.8.0
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
-index 55339982..aab6100e 100644
+index 03fdba94..0e21fba9 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
-@@ -75,7 +75,7 @@ internal static class StepInUtc
+@@ -78,7 +78,7 @@ internal static class StepInUtc
          public override Expression? Visit(Expression? node)
          {
              // A step in ToUniversalTime() of a value of both kinds is made where that brings the two together (#1055).
--            if (node is null || !_visited.Add(node) || TimestampAtUtc.StaysInTheSessionsZone(node, _kinds)) return node;
-+            if (node is null || !_visited.Add(node)) return node;
+-            if (node is null || !_visited.Add(node) || _kept?.Contains(node) == true || TimestampAtUtc.StaysInTheSessionsZone(node, _kinds)) return node;
++            if (node is null || !_visited.Add(node) || _kept?.Contains(node) == true) return node;
  
              switch (node)
              {

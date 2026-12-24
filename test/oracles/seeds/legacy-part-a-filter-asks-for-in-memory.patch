@@ -2,15 +2,14 @@ Seed: under the legacy timestamp behaviour a part the filter asks in SQL is comp
 Oracles: LegacyBothKindsReleaseParityTests
 Fails: WhatTheLastReleaseAnsweredAsMemory_IsStillAnsweredSo: the first hour that is 12
 History: #1055, found by the review of its sweep against 10.8.0
-
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
-index d311756f..d932a31e 100644
+index e7789a75..d32c49f0 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
-@@ -400,7 +400,7 @@ internal static class DatePartInMemory
-             if (value is null || rest.Count > 2) return null;
+@@ -430,7 +430,7 @@ internal static class DatePartInMemory
+             // The time of day of a DateTime converted to a DateTimeOffset was SQL's under the legacy timestamp behaviour: read back, its offset is the process's.
+             if (TimestampAtUtc.Legacy && kind == Kind.BeyondTheStore && value is UnaryExpression { NodeType: ExpressionType.Convert, Operand.Type: var made } && value.Type == typeof(DateTimeOffset) && made == typeof(DateTime)) return null;
  
-             var sides = Resolve(value, 0);
 -            if (IsAsNpgsqlHasIt(member) && (AskedInSql.Contains(asked, node) || valuesFirst && member.DeclaringType == typeof(DateTimeOffset))) return null;
 +            if (IsAsNpgsqlHasIt(member) && (asked.Count < 0 || valuesFirst && member.DeclaringType == typeof(DateTimeOffset))) return null;
              if (IsAsNpgsqlHasIt(member))

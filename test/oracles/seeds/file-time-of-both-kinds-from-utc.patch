@@ -2,17 +2,16 @@ Seed: ToFileTime() of a value of both kinds is given the value as UTC converted 
 Oracles: TimestamptzOperandParityTests
 Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/New_York] row 1: ToFileTime() of bound ?? value is [...], not [...]
 History: #1055, found by the generated sweep against 10.8.0
-
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs
-index 02911e3f..5e9b2f48 100644
+index 0434ab82..4b8bfd9f 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs
-@@ -55,7 +55,7 @@ internal static class LocalClockValue
-             var visited = (MethodCallExpression)base.VisitMethodCall(node);
+@@ -150,7 +150,7 @@ internal static class LocalClockValue
+             _operand -= asked;
              var method  = visited.Method;
              if (method.DeclaringType == typeof(DateTime) && visited.Object is { } instance
 -             && (method.Name is nameof(DateTime.ToUniversalTime) or nameof(DateTime.ToFileTime) || method.Name == nameof(ToString) && visited.Arguments is [ConstantExpression { Value: "U" }, ..]))
 +             && (method.Name is nameof(DateTime.ToUniversalTime) || method.Name == nameof(ToString) && visited.Arguments is [ConstantExpression { Value: "U" }, ..]))
                  return visited.Update(Marked(instance), visited.Arguments);
  
-             // With no zone of its own given, a clock time is the process's.
+             if (texts && OfAText(visited) is { } dated && Underlying(dated.Type) == typeof(DateTimeOffset)) return visited.Update(OfItsOffset(dated), []);

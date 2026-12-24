@@ -1,0 +1,17 @@
+Seed: under the legacy timestamp behaviour the text of the greatest of UtcDateTime and a bound is computed in memory, from a value Npgsql types as a DateTimeOffset and EF Core cannot read as a DateTime
+Oracles: LegacyBothKindsReleaseParityTests
+Fails: WhatTheLastReleaseAnsweredAsMemory_IsStillAnsweredSo: text of the greatest of a converted offset and a bound: InvalidOperationException
+History: #1055, the second review of the sweep against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+index a5fb6759..f8c493df 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+@@ -468,7 +468,6 @@ internal static class DatePartInMemory
+             if (LocalClockValue.IsMarked(value) && new InstantSearch().Finds(value)) return null;
+ 
+             // Under the legacy timestamp behaviour the greatest of an array is typed by its first value: where that is a UtcDateTime, EF Core cannot read it as a DateTime (#1055).
+-            if (TimestampAtUtc.Legacy && Listed(value) is [var first, ..] && IsOfAnInstant(first)) return null;
+ 
+             return Call();
+ 

@@ -1,0 +1,18 @@
+Seed: a derived column that only ToUniversalTime() reads is brought together in UTC, so its clock times are no longer read as local time
+Oracles: BothKindsShapeParityTests
+Fails: EveryShape_AnswersAsMemory: universal time of bound ?? value, Distinct: an hour or two off
+History: #1055, the second review of the sweep against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index 74fbd457..6a79f6f2 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -965,7 +965,7 @@ internal static class TimestampAtUtc
+             foreach (var (table, column) in session)
+                 if (sources.TryGetValue(table, out var tables))
+                     foreach (var value in tables.SelectMany(source => RowSources.Of(source, column) ?? []))
+-                        if (Reads(value, part => IsOfBoth(part, kinds))) kept.Add(value);
++                        if (value is null) kept.Add(value!);
+             return kept;
+         }
+ 

@@ -1,0 +1,16 @@
+Seed: a derived column that holds the clock time of a timestamptz(3), which Npgsql declares as a moment, is taken for one
+Oracles: BothKindsShapeParityTests
+Fails: EveryShape_AnswersAsMemory: a timestamptz(3)'s clock time, clamped, Concat: other rows
+History: #1055, the second review of the sweep against 10.8.0
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index 4eb8cc73..ff3002c8 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -496,7 +496,6 @@ internal static class TimestampAtUtc
+                 if (IsSpan(projection.Expression)) _spans.Add((table, projection.Alias));
+                 else if (Of(projection.Expression) == true && Kind(projection.Expression.TypeMapping) == false) _zoned.Add((table, projection.Alias));
+                 else if (Of(projection.Expression) == true) _moments.Add((table, projection.Alias));
+-                else if (Of(projection.Expression) == false) _clocks.Add((table, projection.Alias));
+             }
+         }
+     }

@@ -1,0 +1,17 @@
+Seed: under the legacy timestamp behaviour a part of a moment read from a Concat is computed in memory, on the process's clock
+Oracles: LegacyBothKindsReleaseParityTests
+Fails: WhatTheLastReleaseAnsweredAsMemory_IsStillAnsweredSo: hour of the greatest of UtcDateTime and a bound, Concat: other hours
+History: #1055, the second review of the sweep against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+index f8746947..3423a21a 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+@@ -85,7 +85,6 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
+         if (value is SqlFunctionExpression { Arguments: { } parts, ArgumentsPropagateNullability: { } propagate, TypeMapping: SessionZoneTimestampMapping { Provider: var provider } } part)
+             value = new SqlFunctionExpression(part.Name, parts, part.IsNullable, propagate, part.Type, provider);
+ 
+-        if (value is ColumnExpression { TypeMapping: SessionZoneTimestampMapping { Provider: var typed } } column) value = column.ApplyTypeMapping(typed);
+ 
+         _npgsqlOnly = true;
+         try { return Translated(services, value, member, arguments, logger); }

@@ -1,0 +1,17 @@
+Seed: a part of the greatest of UtcDateTime and a bound read from a derived table is cast to a nullable, which EF Core's shaper cannot read
+Oracles: BothKindsShapeParityTests
+Fails: EveryShape_AnswersAsMemory: time of day of the greatest of UtcDateTime and a bound, Distinct: InvalidOperationException
+History: #1055, the second review of the sweep against 10.8.0
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+index e38087ad..b1aa671c 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+@@ -480,7 +480,7 @@ internal static class DatePartInMemory
+                          : value.Type.IsValueType && Nullable.GetUnderlyingType(value.Type) is null ? typeof(Nullable<>).MakeGenericType(value.Type) : value.Type;
+                 var part = Number(member, TimestampAtUtc.Legacy && LocalClockValue.IsACondition(value) && !(_comparing > 0 && value is MemberExpression { Member.Name: nameof(Nullable<int>.Value) }), _comparing > 0, [read, .. rest.Select(r => r.Type), node.Type], () => Compile(node, value.Type, read, rest));
+                 var call = OfMethods[rest.Count].MakeGenericMethod([read, .. rest.Select(r => r.Type), node.Type]);
+-                return Expression.Call(call, [read == value.Type ? value : IsReadThroughAnInstant(value) || value.Type == typeof(DateTime) && Resolve(value, 0).Any(IsReadThroughAnInstant) ? LocalClockValue.ReadAsNullable(value) : Expression.Convert(value, read), .. rest, Expression.Constant(part)]);
++                return Expression.Call(call, [read == value.Type ? value : IsReadThroughAnInstant(value) ? LocalClockValue.ReadAsNullable(value) : Expression.Convert(value, read), .. rest, Expression.Constant(part)]);
+             }
+         }
+ 

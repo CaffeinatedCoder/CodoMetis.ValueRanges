@@ -1,0 +1,16 @@
+Seed: the first and the last value of a UtcDateTime are read with no kind, so a conversion to a DateTimeOffset takes them for local time
+Oracles: BothKindsExtremeParityTests
+Fails: TheFirstAndTheLastValue_AnswerAsMemory_AndADocumentLoads: Kind of a DateTimeOffset bound's UtcDateTime: Unspecified
+History: #1055, the second review of the sweep against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SessionZoneTimestampMapping.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SessionZoneTimestampMapping.cs
+index 47b4a3a9..0f04d7fd 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SessionZoneTimestampMapping.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SessionZoneTimestampMapping.cs
+@@ -69,5 +69,5 @@ internal sealed class SessionZoneTimestampMapping : RelationalTypeMapping
+     /// A <c>timestamptz</c> as it is read. Npgsql gives every one <see cref="DateTimeKind.Utc"/> but the infinities, which it reads as the first and the last <see cref="DateTime"/> of
+     /// no kind: a conversion to a <see cref="DateTimeOffset"/> took those for local time and threw (#1055).
+     /// </summary>
+-    private static DateTime InUtc(DateTime value) => value.Kind == DateTimeKind.Unspecified && (value == DateTime.MinValue || value == DateTime.MaxValue) ? DateTime.SpecifyKind(value, DateTimeKind.Utc) : value;
++    private static DateTime InUtc(DateTime value) => value.Kind == DateTimeKind.Unspecified && (value == DateTime.MinValue || value == DateTime.MaxValue) ? DateTime.SpecifyKind(value, DateTimeKind.Unspecified) : value;
+ }

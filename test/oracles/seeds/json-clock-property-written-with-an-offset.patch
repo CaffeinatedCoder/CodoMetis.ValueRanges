@@ -2,14 +2,13 @@ Seed: a value of both timestamp kinds written into a timestamp property of a JSO
 Oracles: TimestamptzOperandParityTests
 Fails: ExecuteUpdate_StoresTheUtcClockTime_InEverySession: [America/New_York] row 1: Doc.Plain holds ..., memory 2026-01-15T12:30:00.0000000Z
 History: #1055, the generated grid of the port against 10.8.0
-
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index f6a07e41..3f54efea 100644
+index 1998d878..8b401bf6 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-@@ -594,7 +594,7 @@ internal static class TimestampAtUtc
-             if (JsonDocumentCopy.WrittenTo(column, function) is { } property && Kind(property.GetRelationalTypeMapping()) is { } zone
-              && JsonDocumentCopy.WithoutJsonNull(written) is SqlFunctionExpression { Name: "to_jsonb", Arguments: [var scalar] } json && IsOurs(scalar))
+@@ -801,7 +801,7 @@ internal static class TimestampAtUtc
+              // A clock time read as local time is a moment, whose text PostgreSQL writes with the offset (#1055).
+              && (!zone || LocalClockValue.In(scalar) is null))
              {
 -                var text = kinds.Of(scalar) == !zone ? zone ? UtcText(scalar) : As(scalar, KindMapping(false))
 +                var text = zone && kinds.Of(scalar) == false ? UtcText(scalar)

@@ -1,0 +1,18 @@
+Seed: under the legacy timestamp behaviour the part of a DateTimeOffset on one side of a comparison in the final Select is computed in memory, on the process's clock
+Oracles: LegacyBothKindsReleaseParityTests
+Fails: WhatTheLastReleaseAnsweredAsMemory_IsStillAnsweredSo: time of day of offset or bound == time of day of the offset, selected: false for equal values
+History: #1055, the second review of the sweep against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+index a5fb6759..17872fac 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+@@ -123,7 +123,7 @@ internal static class DatePartInMemory
+ 
+             // A DateTimeOffset SQL returns has the local offset. One of a JSON document keeps its own, and UtcDateTime brought together with a
+             // clock time is the session's: their time of day is asked of SQL. So is that of one side of a comparison, whose other side is SQL's.
+-            if (!marked.Compared && marked.Member.DeclaringType == typeof(DateTimeOffset)
++            if (marked.Member.DeclaringType == typeof(DateTimeOffset)
+              && !TimestampAtUtc.Reads(arguments[0], part => part is JsonScalarExpression or SqlParameterExpression or SqlConstantExpression { Value: DateTimeOffset })
+              && !(TimestampAtUtc.ReadsBothKinds(arguments[0]) && TimestampAtUtc.Reads(arguments[0], part => part is ColumnExpression column && StoredInfinityPart.Underlying(column.Type) == typeof(DateTimeOffset)))) return null;
+ 

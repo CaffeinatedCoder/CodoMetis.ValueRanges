@@ -1,0 +1,18 @@
+Seed: (DateTime?)x of the clock time of a timestamptz(3) is cast to a moment on the session's clock
+Oracles: BothKindsShapeParityTests
+Fails: EveryShape_AnswersAsMemory: bound ?? timestamptz(3)'s clock time as a nullable: other times
+History: #1055, the second review of the sweep against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index 74fbd457..b50cfe20 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -600,7 +600,7 @@ internal static class TimestampAtUtc
+                     => Converts(converted, converted.Operand, kinds) ? InUtc(converted) : converted,
+                 SqlUnaryExpression unary when node is SqlExpression given && kinds.IsUtcDateTime(given) => InUtc(unary),
+                 // (DateTime?)x of a clock time may be cast to a moment, the type EF Core has for a nullable: the clock time is meant, whose ticks are the moment's in UTC (#1055).
+-                SqlUnaryExpression { OperatorType: ExpressionType.Convert } same when !SessionClock.Is(same.TypeMapping) && Kind(same.TypeMapping) == true && StoredInfinityPart.Underlying(same.Type) == typeof(DateTime)
++                SqlUnaryExpression { OperatorType: ExpressionType.Convert } same when SessionClock.Is(same.TypeMapping) && Kind(same.TypeMapping) == true && StoredInfinityPart.Underlying(same.Type) == typeof(DateTime)
+                                                                                    && node is SqlUnaryExpression { Operand: var declaredAs } && kinds.Of(declaredAs) == false && IsOfAtTimeZone(declaredAs) && LocalClockValue.In(declaredAs) is null
+                                                                                    // Below ToUniversalTime() it is local time, and that conversion already.
+                                                                                    && !(ReferenceEquals(node, _marked) && !SessionClock.ProcessIsInUtc)

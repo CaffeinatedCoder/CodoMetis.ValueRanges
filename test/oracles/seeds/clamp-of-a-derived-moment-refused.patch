@@ -1,0 +1,18 @@
+Seed: Clamp of a moment made of a clock time in a derived table is left to memory, which a filter does not have
+Oracles: BothKindsShapeParityTests
+Fails: EveryShape_AnswersAsMemory: the moment of a bound's offset, clamped, Take: InvalidOperationException
+History: #1055, the second review of the sweep against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs
+index 8a0b38c9..b0e6af1f 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs
+@@ -347,7 +347,7 @@ internal sealed class ValueRangesMethodCallTranslator(
+         if (generic == ClampMethod)
+         {
+             // Asked before the value's converter is: in memory one that changes the value does no harm (#1012).
+-            if (MixesTimeZones(TimestampAtUtc.SessionClock.Clamped(Unwrap(arguments[1])), definition) && !IsAStepOfADerivedMoment(arguments[1])) return null;
++            if (MixesTimeZones(TimestampAtUtc.SessionClock.Clamped(Unwrap(arguments[1])), definition)) return null;
+             return ClampFunction(Range(0), ApplyElementMapping(arguments[1], definition), definition);
+         }
+ 

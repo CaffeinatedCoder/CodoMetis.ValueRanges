@@ -2,16 +2,15 @@ Seed: under Npgsql's legacy timestamp behaviour the time of day of a DateTimeOff
 Oracles: LegacyTimestampParityTests
 Fails: APartOfAColumnOrABound_IsSelectedAsIn10_8_0: time of day of an offset's bound in a document: memory [...], the query [...]
 History: #1070, found by the legacy sweep of #1055 against 10.8.0
-
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
-index d311756f..215640e5 100644
+index e38087ad..4e8b4e45 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
 @@ -124,7 +124,7 @@ internal static class DatePartInMemory
              // A DateTimeOffset SQL returns has the local offset. One of a JSON document keeps its own, and UtcDateTime brought together with a
-             // clock time is the session's: their time of day is asked of SQL.
-             if (marked.Member.DeclaringType == typeof(DateTimeOffset)
--             && !TimestampAtUtc.Reads(arguments[0], part => part is JsonScalarExpression)
+             // clock time is the session's: their time of day is asked of SQL. So is that of one side of a comparison, whose other side is SQL's.
+             if (!marked.Compared && marked.Member.DeclaringType == typeof(DateTimeOffset)
+-             && !TimestampAtUtc.Reads(arguments[0], part => part is JsonScalarExpression or SqlParameterExpression or SqlConstantExpression { Value: DateTimeOffset })
 +             && arguments.Count > 0
               && !(TimestampAtUtc.ReadsBothKinds(arguments[0]) && TimestampAtUtc.Reads(arguments[0], part => part is ColumnExpression column && StoredInfinityPart.Underlying(column.Type) == typeof(DateTimeOffset)))) return null;
  

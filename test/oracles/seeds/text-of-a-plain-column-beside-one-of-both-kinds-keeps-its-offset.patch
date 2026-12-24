@@ -4,15 +4,15 @@ Fails: WhatTheLastReleaseAnsweredAsMemory_IsStillAnsweredSo: text of bound ?? va
 History: #1055, found by the review of its sweep against 10.8.0
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index f6a07e41..600ddf4b 100644
+index 4cd48393..4911c1f1 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-@@ -405,7 +405,7 @@ internal static class TimestampAtUtc
-                 SqlUnaryExpression unary when Kinds.IsUtcDateTime(unary) => InUtc(unary),
-                 // A date and a time of day are the clock time's: a timestamptz would give the session's. So is a text, of every
-                 // DateTime of a statement that asks one of a value of both kinds, or two texts of one value would differ (#1055).
--                SqlUnaryExpression { OperatorType: ExpressionType.Convert } unary when kinds.Of(unary.Operand) == true && (TakesAClock(unary.TypeMapping) || texts && Kinds.IsText(unary) && IsClockText(unary.Operand))
-+                SqlUnaryExpression { OperatorType: ExpressionType.Convert } unary when kinds.Of(unary.Operand) == true && (TakesAClock(unary.TypeMapping) || Kinds.IsText(unary) && HoldsBoth(unary.Operand))
+@@ -613,7 +613,7 @@ internal static class TimestampAtUtc
+                     => sql.Add(dated.Update(As(dated.Operand, KindMapping(false))), sql.Constant("+00"), dated.TypeMapping),
+                 // A date and a time of day are the clock time's: a timestamptz would give the session's. So is every text of
+                 // a statement that asks one of a value of both kinds, or two texts of one value would differ (#1055).
+-                SqlUnaryExpression { OperatorType: ExpressionType.Convert } unary when kinds.Of(unary.Operand) == true && (TakesAClock(unary.TypeMapping) || texts && Kinds.IsText(unary) && !LocalClockValue.KeepsItsOffset(unary.Operand))
++                SqlUnaryExpression { OperatorType: ExpressionType.Convert } unary when kinds.Of(unary.Operand) == true && (TakesAClock(unary.TypeMapping) || Kinds.IsText(unary) && Reads(unary.Operand, BroughtTogether))
                      => unary.Update(As(unary.Operand, KindMapping(false))),
                  SqlBinaryExpression { OperatorType: ExpressionType.Equal or ExpressionType.NotEqual or ExpressionType.LessThan or ExpressionType.LessThanOrEqual
                                                   or ExpressionType.GreaterThan or ExpressionType.GreaterThanOrEqual or ExpressionType.Subtract } pair => Pair(pair),

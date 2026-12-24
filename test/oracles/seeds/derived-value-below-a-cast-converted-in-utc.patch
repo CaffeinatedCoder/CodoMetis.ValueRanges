@@ -1,0 +1,17 @@
+Seed: a derived column that ToFileTime() reads through EF Core's cast is brought together in UTC
+Oracles: BothKindsShapeParityTests
+Fails: EveryShape_AnswersAsMemory: file time of bound ?? UtcDateTime, Distinct: an hour or two off
+History: #1055, the second review of the sweep against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index 74fbd457..8850abd8 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -995,7 +995,6 @@ internal static class TimestampAtUtc
+             => (LocalClockValue.In(node) ?? (node is SqlUnaryExpression { OperatorType: ExpressionType.Convert, Operand: var read } cast && SessionClock.Is(cast.TypeMapping) && Kind(cast.TypeMapping) == true ? read : null)) switch
+             {
+                 ColumnExpression column                                                                                                   => column,
+-                SqlUnaryExpression { OperatorType: ExpressionType.Convert, Operand: ColumnExpression column, TypeMapping: { } to } when Kind(to) == true => column,
+                 _                                                                                                                          => null
+             };
+ 

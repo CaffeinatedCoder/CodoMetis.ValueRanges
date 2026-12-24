@@ -4,14 +4,15 @@ Fails: TheOffsetOfABoundOrUtcDateTime_HasAYearAndAClockTime: year: InvalidCastEx
 History: #1055, found by the review of its sweep against 10.8.0
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
-index bb25a631..204b05e4 100644
+index 0c764564..cc4c4dfb 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPart.cs
-@@ -441,7 +441,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
-     {
+@@ -445,8 +445,7 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
          var (value, arms, type) = (reading.Value, reading.Arms, reading.Arms.Type);
          // (DateTimeOffset)(bound ?? x.UtcDateTime) is one the bound's mapping reads as a DateTime (#1055).
--        var of       = Underlying(value.Type) is var typed && typed == typeof(DateTimeOffset) && value.TypeMapping?.ClrType == typeof(DateTime) ? typeof(DateTime) : typed;
+         // GREATEST(x.At, bound) of a DateTimeOffset that a converter stores as a DateTime is one its mapping reads as a DateTimeOffset.
+-        var of       = Underlying(value.Type) is var typed && (typed == typeof(DateTimeOffset) || typed == typeof(DateTime)) && value.TypeMapping?.ClrType is { } mapped
+-                    && (mapped == typeof(DateTime) || mapped == typeof(DateTimeOffset)) ? mapped : typed;
 +        var of       = Underlying(value.Type);
          var answered = Stored(reading.Finite, fromMax: false, fromMin: false);
  

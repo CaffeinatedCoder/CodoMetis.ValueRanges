@@ -1,0 +1,18 @@
+Seed: a step in a derived column that only ToUniversalTime() reads is made in UTC, and its value read on the session's clock
+Oracles: BothKindsShapeParityTests
+Fails: EveryShape_AnswersAsMemory: universal time of a month after bound ?? value, Distinct: an hour off
+History: #1055, the second review of the sweep against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
+index 03fdba94..0137feee 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
+@@ -78,7 +78,7 @@ internal static class StepInUtc
+         public override Expression? Visit(Expression? node)
+         {
+             // A step in ToUniversalTime() of a value of both kinds is made where that brings the two together (#1055).
+-            if (node is null || !_visited.Add(node) || _kept?.Contains(node) == true || TimestampAtUtc.StaysInTheSessionsZone(node, _kinds)) return node;
++            if (node is null || !_visited.Add(node) || TimestampAtUtc.StaysInTheSessionsZone(node, _kinds)) return node;
+ 
+             switch (node)
+             {

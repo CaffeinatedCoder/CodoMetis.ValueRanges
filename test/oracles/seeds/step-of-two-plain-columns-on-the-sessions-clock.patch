@@ -2,12 +2,11 @@ Seed: a timestamp and a timestamptz column brought together beside a bound are c
 Oracles: TimestamptzOperandParityTests
 Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/New_York] least of two plain columns, a day on == a constant, beside a bound: memory [2], the query []
 History: #1055, found while the generated grid's findings were fixed
-
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
-index cef268dc..04953d73 100644
+index 03fdba94..744981b4 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
-@@ -134,7 +134,7 @@ internal static class StepInUtc
+@@ -139,7 +139,7 @@ internal static class StepInUtc
              if (_library.TryGetValue(value, out var known)) return known;
  
              _library[value] = false; // a source that reads itself has no other answer
@@ -15,4 +14,4 @@ index cef268dc..04953d73 100644
 +            return _library[value] = IsOwn(value) || From(value).Any(part => IsValue(part) && IsLibrary(part));
          }
  
-         /// <summary>Whether <paramref name="step"/> goes on from a value that brings a <c>timestamp</c> and a <c>timestamptz</c> together.</summary>
+         /// <summary>Whether <paramref name="value"/> brings a <c>timestamp</c> and a <c>timestamptz</c> together: in one node, or in the rows of a derived column.</summary>

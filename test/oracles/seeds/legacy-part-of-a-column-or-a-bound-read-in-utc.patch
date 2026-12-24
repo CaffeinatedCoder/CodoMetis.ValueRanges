@@ -2,14 +2,13 @@ Seed: under Npgsql's legacy timestamp behaviour the hour of test ? column : boun
 Oracles: LegacyTimestampParityTests
 Fails: APartOfAColumnOrABound_IsSelectedAsIn10_8_0: hour: memory [...], the query [...]
 History: #1054 and #1070, found by the legacy sweep of #1055 against 10.8.0
-
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
-index d311756f..4e78fca6 100644
+index c42a7e54..e425bf34 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
-@@ -178,7 +178,6 @@ internal static class DatePartInMemory
-         MethodInfo { Name: var name } m when m.DeclaringType == typeof(TimeZoneInfo) && name.StartsWith("ConvertTime", StringComparison.Ordinal)
-                                           && m.GetParameters().All(p => p.ParameterType != typeof(TimeZoneInfo)) => Kind.ZoneOrPeriod,
+@@ -176,7 +176,6 @@ internal static class DatePartInMemory
+             => Kind.ZoneOrPeriod,
+         MethodInfo { Name: var name } m when m.DeclaringType == typeof(TimeZoneInfo) && name.StartsWith("ConvertTime", StringComparison.Ordinal) => Kind.ZoneOrPeriod,
          // There a DateTime is the process's local clock time, and SQL reads the parts of a timestamptz column in UTC (#1055).
 -        PropertyInfo p when TimestampAtUtc.Legacy && p.DeclaringType == typeof(DateTime) => Kind.LocalPart,
          MethodInfo m when TimestampAtUtc.Legacy && IsStep(m) => Kind.LocalPart,

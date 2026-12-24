@@ -1,0 +1,18 @@
+Seed: a text of a bound in an array written out in the final Select is computed in memory, where the operator over the array reads SQL
+Oracles: BothKindsShapeParityTests
+Fails: EveryShape_AnswersAsMemory: a list with the text of a bound Contains that of a clock time, selected: InvalidOperationException
+History: #1055, the second review of the sweep against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+index e7789a75..627be139 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+@@ -356,7 +356,7 @@ internal static class DatePartInMemory
+             if (_inFinal > 0 && IsOperator(node))
+             {
+                 if (!_read.Contains(node)) Chain(node);
+-                return node.Update(null, node.Arguments.Select((argument, i) => i == 0 && !IsWrittenOut(argument) || Unquote(argument) is not null ? Visit(argument)! : Operand(argument)));
++                return node.Update(null, node.Arguments.Select((argument, i) => i == 0 || Unquote(argument) is not null ? Visit(argument)! : Operand(argument)));
+             }
+ 
+             var visited = (MethodCallExpression)base.VisitMethodCall(node);

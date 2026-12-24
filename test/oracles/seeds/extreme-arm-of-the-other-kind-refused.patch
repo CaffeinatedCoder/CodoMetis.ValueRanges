@@ -1,6 +1,6 @@
 Seed: the clock time of (DateTimeOffset)(bound ?? UtcDateTime) and of its extremes are of different kinds, which Npgsql refuses
 Oracles: BothKindsExtremeParityTests
-Fails: TheOffsetOfABoundOrUtcDateTime_HasAYearAndAClockTime: clock time: NotSupportedException
+Fails: TheFirstAndTheLastValue_AnswerAsMemory_AndADocumentLoads: date of three hours after a DateTimeOffset bound's clock time: NotSupportedException
 History: #1055, found by the review of its sweep against 10.8.0
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs

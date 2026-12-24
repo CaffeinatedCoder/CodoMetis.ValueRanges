@@ -3,14 +3,14 @@ Oracles: TimestamptzOperandParityTests
 Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/New_York] set Contains: memory [1,2,3], the query [4]
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index db88cfb8..7adb7194 100644
+index 74fbd457..89178002 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-@@ -47,7 +47,7 @@ internal static class TimestampAtUtc
+@@ -48,7 +48,7 @@ internal static class TimestampAtUtc
      /// </summary>
      public static SqlExpression Operand(SqlExpression value, RelationalTypeMapping? element, ISqlExpressionFactory sql)
-         => (!Legacy || IsUtcDateTimeOfAnOffset(value)) && element is not null && Kinds.None.Of(value) is { } held && held == Declared(value) && Kind(element) is { } wanted && held != wanted
--               ? AtUtc(value, element, sql)
+         => (!Legacy || IsUtcDateTimeOfAnOffset(value)) && element is not null && Kinds.None.Of(value) is { } held && held == Declared(value) && Kind(element) is { } wanted && held != wanted && !(Legacy && wanted)
+-               ? ClockOf(value) ?? AtUtc(value, element, sql)
 +               ? value
                 : value;
  
