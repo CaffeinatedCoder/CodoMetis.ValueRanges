@@ -1227,6 +1227,10 @@ Good to know:
   read a step of a bound, `UpperBound()!.Value.Date.ToUniversalTime()`, and `ToString()` of a `DateTime`
   or `DateTimeOffset` bound too, also after `Distinct()`, `Concat`, `Take` or as the key of a `GroupBy`.
   It computes `TimeOfDay` of a `DateTime` bound and `At(time)` of a NodaTime date in memory as well.
+  `Second` of a `DateTime`, `DateTimeOffset` or `TimeOnly` runs in memory too, because Npgsql's SQL
+  rounds it: 30.75 seconds would be 31. A date you build from parts of a bound,
+  `new DateTime(b.Year, b.Month, 1)`, is built in memory. A date or time you join to a text with `+`
+  gets .NET's text, as `ToString()` does.
   A filter, an ordering or a grouping by one runs the SQL a plain column runs. Of the bound itself,
   `ToUniversalTime()`, `LocalDateTime` and the others are Npgsql's SQL.
 - **`UtcDateTime` of a `DateTimeOffsetRange` bound beside a `timestamp` column uses the session's time

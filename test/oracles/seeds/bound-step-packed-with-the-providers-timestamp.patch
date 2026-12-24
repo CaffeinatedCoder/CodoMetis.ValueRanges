@@ -1,0 +1,18 @@
+Seed: a step of a bound is packed with Npgsql's own timestamp mapping, not the bound's, so a UTC DateTime, a DateTimeOffset with an offset or a timestamptz column beside it is refused, where 10.8.0 answered
+Oracles: BoundStepOperandParityTests
+Fails: AStepOfABound_BesideAUtcValue_AnOffsetOrATimestamptzColumn_AnswersAsMemory: a day on < a UTC parameter: memory [1,2,3], the query [ArgumentException Cannot write DateTime with Kind=UTC to PostgreSQL type 'timestamp without time zone']
+History: #1054, pre-tag review of 10.9.0; #1091 on main
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+index ccb172ab..4228537a 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+@@ -182,7 +182,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
+                 Plain = Mapped(plain)!, Finite = Mapped(finite)!, AtMax = Mapped(atMax), AtMin = Mapped(atMin),
+                 Arguments = [.. result.Arguments.Select(a => sqlExpressionFactory.ApplyDefaultTypeMapping(a))]
+             },
+-            Kept(reading, returnType, mapping));
++            mapping);
+     }
+ 
+     /// <summary>

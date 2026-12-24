@@ -4,10 +4,10 @@ Fails: refusals (InvalidOperationException) of Where, OrderBy, GroupBy and joins
 History: review of PR #1102, finding 2
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
-index a69aa989..30da872f 100644
+index e98d06dd..29db8765 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
-@@ -249,7 +249,6 @@ internal static class DatePartInMemory
+@@ -281,7 +281,6 @@ internal static class DatePartInMemory
              }
  
              var visited = (MethodCallExpression)base.VisitMethodCall(node);
@@ -15,21 +15,21 @@ index a69aa989..30da872f 100644
              // An expression tree calls a DateTimeOffset's ToString() as Object.ToString().
              if (visited is { Method.Name: nameof(ToString), Object.Type: var type, Arguments.Count: 0 } && (type == typeof(DateTime) || type == typeof(DateTimeOffset))
               && Mark(visited, type.GetMethod(nameof(ToString), Type.EmptyTypes)!, Kind.Text, visited.Object, []) is { } text)
-@@ -260,7 +259,7 @@ internal static class DatePartInMemory
+@@ -321,7 +320,7 @@ internal static class DatePartInMemory
          protected override Expression VisitMember(MemberExpression node)
          {
              var visited = base.VisitMember(node);
--            return _inFinal > 0 && visited is MemberExpression { Expression: { } instance } access && KindOf(access.Member) is var kind and not Kind.None
-+            return visited is MemberExpression { Expression: { } instance } access && KindOf(access.Member) is var kind and not Kind.None
-                 && Mark(access, access.Member, kind, instance, []) is { } marked
-                        ? marked
-                        : visited;
-@@ -283,7 +282,7 @@ internal static class DatePartInMemory
+-            if (_inFinal == 0 || visited is not MemberExpression { Expression: { } instance } access) return visited;
++            if (visited is not MemberExpression { Expression: { } instance } access) return visited;
+             var kind = KindOf(access.Member);
+             // bound.Year inside new DateTime(…): a part of a date that is no date itself.
+             if (kind == Kind.None && _fromParts > 0 && IsDateOrTime(access.Member.DeclaringType) && !IsDateOrTime(access.Type)) kind = Kind.BeyondTheStore;
+@@ -345,7 +344,7 @@ internal static class DatePartInMemory
          protected override Expression VisitBinary(BinaryExpression node)
          {
              var visited = base.VisitBinary(node);
--            return _inFinal > 0 && visited is BinaryExpression { Method: { } method } binary && KindOf(method) is var kind and not Kind.None
-+            return visited is BinaryExpression { Method: { } method } binary && KindOf(method) is var kind and not Kind.None
-                 && Mark(binary, method, kind, null, [binary.Left, binary.Right]) is { } marked
-                        ? marked
-                        : visited;
+-            if (_inFinal == 0 || visited is not BinaryExpression { Method: { } method } binary) return visited;
++            if (visited is not BinaryExpression { Method: { } method } binary) return visited;
+             // "until " + bound.Date
+             if (binary.NodeType == ExpressionType.Add && method.Name == nameof(string.Concat) && method.DeclaringType == typeof(string))
+                 return binary.Update(Joined(binary.Left), binary.Conversion, Joined(binary.Right));

@@ -21,7 +21,18 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// PostgreSQL's text in SQL.</item>
 /// <item>Answers no store type holds: <c>TimeOfDay</c> of <see cref="DateTime.MaxValue"/> (seven fraction digits) and
 /// <c>At(time)</c> of NodaTime's first date (before 4713 BC).</item>
+/// <item><c>Second</c> of a <see cref="DateTime"/>, <see cref="DateTimeOffset"/> or <see cref="TimeOnly"/>: Npgsql writes
+/// <c>date_part('second', …)::int</c>, which rounds, so 30.75 is 31 and 59.5 is 60.</item>
+/// <item>A date built from parts, <c>new DateTime(bound.Year, bound.Month, 1)</c>: with the NodaTime plugin Npgsql reads the
+/// constructor as a <c>LocalDateTime</c>, which no member that follows can take. The parts are kept in memory, so the
+/// constructor is called there.</item>
+/// <item>A date or time joined to a text, <c>"until " + bound.Date</c>: the text is PostgreSQL's in SQL, as
+/// <c>ToString()</c>'s is.</item>
 /// </list>
+/// <para>
+/// The last three were found by the review of 10.9.0 (#1054): 10.8.0 computed them in memory, because it could not translate a
+/// part of a <see cref="DateTime"/> bound at all.
+/// </para>
 /// <para>
 /// They are kept in memory in a final <c>Select</c> only, where 10.7.0 had them. Elsewhere their SQL runs, as a plain column's
 /// does: 10.7.0 translated some of them there (a member of the bound itself, as Npgsql reads it) and refused the rest, so
@@ -123,6 +134,9 @@ internal static class DatePartInMemory
             => Kind.ZoneOrPeriod,
         MethodInfo { Name: var name } m when m.DeclaringType == typeof(TimeZoneInfo) && name.StartsWith("ConvertTime", StringComparison.Ordinal) => Kind.ZoneOrPeriod,
         PropertyInfo { Name: nameof(DateTime.TimeOfDay) } p when p.DeclaringType == typeof(DateTime) || p.DeclaringType == typeof(DateTimeOffset) => Kind.BeyondTheStore,
+        // Npgsql's SQL rounds it, where memory cuts the fraction off.
+        PropertyInfo { Name: nameof(DateTime.Second) } p when p.DeclaringType == typeof(DateTime) || p.DeclaringType == typeof(DateTimeOffset) || p.DeclaringType == typeof(TimeOnly)
+            => Kind.BeyondTheStore,
         _ => Registered.TryGetValue(member, out var registered) ? registered : Kind.None
     };
 
@@ -131,6 +145,25 @@ internal static class DatePartInMemory
 
     /// <summary>Registers <paramref name="member"/> as one of <paramref name="kind"/>. Idempotent.</summary>
     internal static void Register(MemberInfo member, Kind kind) => Registered[member] = kind;
+
+    /// <summary>
+    /// The date and time types: one joined to a text is written in memory, and a part of one inside a date built from parts is
+    /// read in memory. A satellite adds its own (<see cref="RegisterDateOrTime"/>).
+    /// </summary>
+    private static readonly ConcurrentDictionary<Type, bool> DatesAndTimes = new(
+        [new(typeof(DateTime), true), new(typeof(DateTimeOffset), true), new(typeof(DateOnly), true), new(typeof(TimeOnly), true)]);
+
+    /// <summary>Registers <paramref name="type"/> as a date or time type. Idempotent.</summary>
+    internal static void RegisterDateOrTime(Type type) => DatesAndTimes[type] = true;
+
+    private static bool IsDateOrTime(Type? type) => type is not null && DatesAndTimes.ContainsKey(Nullable.GetUnderlyingType(type) ?? type);
+
+    /// <summary>
+    /// The type whose constructor from parts is kept in memory: <see cref="DateTime"/>, which Npgsql writes as
+    /// <c>make_timestamp</c> and the NodaTime plugin reads as a <c>LocalDateTime</c>. A <see cref="DateOnly"/> from parts is a
+    /// <c>date</c> under both plugins and keeps its SQL, as in 10.8.0.
+    /// </summary>
+    private static bool IsBuiltFromParts(Type type) => type == typeof(DateTime);
 
     // ---- the final Select -----------------------------------------------------------------------------------------
 
@@ -166,6 +199,9 @@ internal static class DatePartInMemory
         private readonly Dictionary<ParameterExpression, Expression[]> _elements = [];
 
         private int _inFinal;
+
+        /// <summary>Above zero inside the arguments of a date built from parts, <c>new DateTime(…)</c>, of the final selector.</summary>
+        private int _fromParts;
 
         /// <summary>The operator calls inside the final selector that another operator reads: not the last of their chain.</summary>
         private readonly HashSet<Expression> _read = [];
@@ -254,16 +290,46 @@ internal static class DatePartInMemory
             if (visited is { Method.Name: nameof(ToString), Object.Type: var type, Arguments.Count: 0 } && (type == typeof(DateTime) || type == typeof(DateTimeOffset))
              && Mark(visited, type.GetMethod(nameof(ToString), Type.EmptyTypes)!, Kind.Text, visited.Object, []) is { } text)
                 return text;
+            // string.Concat("until ", bound.Date), which is what + of a text and a date is.
+            if (visited is { Object: null, Method.Name: nameof(string.Concat) } && visited.Method.DeclaringType == typeof(string))
+                return visited.Update(null, visited.Arguments.Select(Joined));
             return KindOf(visited.Method) is var kind and not Kind.None && Mark(visited, visited.Method, kind, visited.Object, visited.Arguments) is { } marked ? marked : visited;
+        }
+
+        /// <summary>
+        /// A date built from parts, <c>new DateTime(bound.Year, bound.Month, 1)</c>: its parts of a bound are read in memory, so
+        /// EF Core calls the constructor in memory too, as 10.8.0 did. In SQL the NodaTime plugin reads the constructor as a
+        /// <c>LocalDateTime</c>, and a member that follows it, <c>.AddMonths(1)</c>, fails while the query is compiled (review of
+        /// 10.9.0, #1054).
+        /// </summary>
+        protected override Expression VisitNew(NewExpression node)
+        {
+            if (_inFinal == 0 || node.Arguments.Count == 0 || !IsBuiltFromParts(node.Type)) return base.VisitNew(node);
+            _fromParts++;
+            try { return base.VisitNew(node); }
+            finally { _fromParts--; }
+        }
+
+        /// <summary>
+        /// An operand of a text's <c>+</c>, boxed as the compiler writes it: where it is a date or time read from a bound, its text
+        /// is made in memory, as <c>ToString()</c>'s is; any other operand is left as it is.
+        /// </summary>
+        private Expression Joined(Expression operand)
+        {
+            if (operand is not UnaryExpression { NodeType: ExpressionType.Convert, Operand: { } value } boxed || boxed.Type != typeof(object) || !IsDateOrTime(value.Type)) return operand;
+            if (value.Type.GetMethod(nameof(ToString), Type.EmptyTypes) is not { } toText) return operand;
+            var text = Expression.Call(value, toText);
+            return Mark(text, toText, Kind.BeyondTheStore, value, []) is { } marked ? Expression.Convert(marked, typeof(object)) : operand;
         }
 
         protected override Expression VisitMember(MemberExpression node)
         {
             var visited = base.VisitMember(node);
-            return _inFinal > 0 && visited is MemberExpression { Expression: { } instance } access && KindOf(access.Member) is var kind and not Kind.None
-                && Mark(access, access.Member, kind, instance, []) is { } marked
-                       ? marked
-                       : visited;
+            if (_inFinal == 0 || visited is not MemberExpression { Expression: { } instance } access) return visited;
+            var kind = KindOf(access.Member);
+            // bound.Year inside new DateTime(…): a part of a date that is no date itself.
+            if (kind == Kind.None && _fromParts > 0 && IsDateOrTime(access.Member.DeclaringType) && !IsDateOrTime(access.Type)) kind = Kind.BeyondTheStore;
+            return kind != Kind.None && Mark(access, access.Member, kind, instance, []) is { } marked ? marked : visited;
         }
 
         protected override Expression VisitUnary(UnaryExpression node)
@@ -283,10 +349,11 @@ internal static class DatePartInMemory
         protected override Expression VisitBinary(BinaryExpression node)
         {
             var visited = base.VisitBinary(node);
-            return _inFinal > 0 && visited is BinaryExpression { Method: { } method } binary && KindOf(method) is var kind and not Kind.None
-                && Mark(binary, method, kind, null, [binary.Left, binary.Right]) is { } marked
-                       ? marked
-                       : visited;
+            if (_inFinal == 0 || visited is not BinaryExpression { Method: { } method } binary) return visited;
+            // "until " + bound.Date
+            if (binary.NodeType == ExpressionType.Add && method.Name == nameof(string.Concat) && method.DeclaringType == typeof(string))
+                return binary.Update(Joined(binary.Left), binary.Conversion, Joined(binary.Right));
+            return KindOf(method) is var kind and not Kind.None && Mark(binary, method, kind, null, [binary.Left, binary.Right]) is { } marked ? marked : visited;
         }
 
         /// <summary>The call of <see cref="Of{T, TOut}"/> that stands for <paramref name="node"/>, or <see langword="null"/> where it is not marked.</summary>

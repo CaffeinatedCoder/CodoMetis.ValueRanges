@@ -1,0 +1,18 @@
+Seed: a date read from a bound and joined to a text with + is left in SQL, where its text is PostgreSQL's, 2026-03-31 00:00:00, and not .NET's
+Oracles: DatePartFinalSelectParityTests
+Fails: SecondADateFromPartsAndADateInAText_InAFinalSelect_AnswerAsMemory: text + date of a bound: memory [x03/31/2026 00:00:00 | …], the query [x2026-03-31 00:00:00 | …]
+History: #1054, pre-tag review of 10.9.0; 10.8.0 computed it in memory
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+index e98d06dd..97d5ea82 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+@@ -312,7 +312,7 @@ internal static class DatePartInMemory
+         /// </summary>
+         private Expression Joined(Expression operand)
+         {
+-            if (operand is not UnaryExpression { NodeType: ExpressionType.Convert, Operand: { } value } boxed || boxed.Type != typeof(object) || !IsDateOrTime(value.Type)) return operand;
++            if (operand is not UnaryExpression { NodeType: ExpressionType.Convert, Operand: { } value } boxed || boxed.Type != typeof(object) || IsDateOrTime(value.Type)) return operand;
+             if (value.Type.GetMethod(nameof(ToString), Type.EmptyTypes) is not { } toText) return operand;
+             var text = Expression.Call(value, toText);
+             return Mark(text, toText, Kind.BeyondTheStore, value, []) is { } marked ? Expression.Convert(marked, typeof(object)) : operand;
