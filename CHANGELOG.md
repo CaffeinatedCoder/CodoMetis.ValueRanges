@@ -11,9 +11,28 @@ A version's section is the GitHub release's notes. Each line is one change: what
 to do about it, and a link to the guide with the detail. [CONTRIBUTING.md](CONTRIBUTING.md#changelog)
 has the rules.
 
-## [11.1.0]
+## [11.1.0] — 2026-12-25
 
-No change in this package.
+Some calls answer differently: [Changed answers in 11.1.0](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#changed-answers-in-1110).
+
+### Changed answers
+
+- EF Core: a query over `Split(step)` of an unbounded range `(,)` your code passes in, with the step from the row, fails as memory does, where it returned `0` or `false`. So does one over the empty range with a step of zero or less ([Migration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#check-split-of-an-unbounded-or-empty-range-your-code-passes-in), [#1146](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/1146)).
+
+### Added
+
+- EF Core: a lambda in `Overlaps` that SchemaKit can't write as SQL, such as `Overlaps(b => b.Period.Intersect(b.Blocked))`, is a build error on that line (`SK2005`), where it failed when the model was built ([Guide](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/efcore.md#reject-overlapping-rows-with-an-exclusion-constraint), [#1141](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/1141)).
+
+### Changed
+
+- Literals: `TryFormat`, which string interpolation and `Utf8.TryWrite` call, no longer allocates for a range, range set or value set of numbers, `Guid`, text or .NET's date and time types. It built the whole literal as a string first. `$"{range}"` over a `DateRange` takes a third of the time it did. The text is the same ([Guide](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/serialization.md#print-a-range-as-a-literal), [#656](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/656)).
+- Packaging: CodoMetis.ValueRanges.EFCore.PostgreSQL.SchemaKit references `CodoMetis.EFCore.SchemaKit.PostgreSQL` 11.0.0-preview.7 exactly, the version it was compiled and tested against, where 11.0.0-preview.6 referenced preview.5. A constraint you already have scaffolds no migration ([#1129](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/1129), [#1141](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/1141)).
+
+### Fixed
+
+- Literals: `TryFormat` into UTF-8 leaves a destination that is too small as it was. It returned `false`, as it does now, but had already written the part that fit ([Guide](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/serialization.md#print-a-range-as-a-literal), [#656](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/656)).
+- EF Core: a range or set query over a column whose value converter of your own stores another type answers again where PostgreSQL reads the stored value as the converter does, such as a `Guid` or a date stored as text. 11.0.0 threw `InvalidOperationException`; 10.8.0 answers them ([Migration](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#check-value-converters-on-columns-you-compare-with-a-range-or-set), [#1073](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/1073)).
+- EF Core: `Any`, `All` and `Count` over `Split(step)` or `Values(step)` of a range your code passes in answer when the step comes from the row, as in memory. They threw `PostgresException` for a positive step too: for `Int32Range` and `Int64Range` on every PostgreSQL version, and for the other range types on PostgreSQL 18 ([Guide](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/efcore.md#what-runs-where), [#1146](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/1146)).
 
 ## [11.0.0] — 2026-12-21
 
