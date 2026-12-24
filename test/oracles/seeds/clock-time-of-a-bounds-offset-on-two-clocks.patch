@@ -1,0 +1,18 @@
+Seed: ((DateTimeOffset)bound).DateTime in a derived table is converted to a moment on the session's clock and back in UTC
+Oracles: BothKindsShapeParityTests
+Fails: EveryShape_AnswersAsMemory: set Contains the local time of the clock time of a bound's offset, Distinct: other rows
+History: #1055, the second review of the sweep against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs
+index 17d0d064..f68cf79e 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs
+@@ -166,7 +166,7 @@ internal static class LocalClockValue
+             // As an operand of a range or a set, ((DateTimeOffset)x).DateTime of a bound x is x, on whichever clock the conversion to a moment and back are made. PostgreSQL makes the one in the session's time
+             // zone and Npgsql the other in UTC (#1055).
+             if (visited is MemberExpression { Member.Name: nameof(DateTimeOffset.DateTime), Expression: UnaryExpression { NodeType: ExpressionType.Convert, Operand: { } converted } moment }
+-             && !TimestampAtUtc.Legacy && (_operand > 0 || _projected.Contains(node) && !TimestampAtUtc.SessionClock.ProcessIsInUtc) && !_converted.Contains(node) && moment.Type == typeof(DateTimeOffset) && Unmarked(converted) is var same && DatePartInMemory.IsOfABound(same))
++             && !TimestampAtUtc.Legacy && _operand > 0 && !_converted.Contains(node) && moment.Type == typeof(DateTimeOffset) && Unmarked(converted) is var same && DatePartInMemory.IsOfABound(same))
+                 return Expression.Call(typeof(DateTime).GetMethod(nameof(DateTime.SpecifyKind))!, same, Expression.Constant(DateTimeKind.Unspecified));
+ 
+             // DateTime gives the clock time of the value back, whichever clock the moment is read on: the value needs no mark.

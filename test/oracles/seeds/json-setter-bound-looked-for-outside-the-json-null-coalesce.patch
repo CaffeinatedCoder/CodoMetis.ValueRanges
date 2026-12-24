@@ -1,0 +1,17 @@
+Seed: the to_jsonb of a bound written into a timestamptz JSON property is looked for only bare, so inside the COALESCE(…, 'null'::jsonb) of Npgsql's provider 10 it is written without an offset and read in the session's time zone, without an error
+Oracles: TimestamptzOperandParityTests
+Fails: ExecuteUpdate_StoresTheUtcClockTime_InEverySession: [America/New_York] the JSON property equals its bound and the column in 0 of 3 rows
+History: #1055, a difference of Npgsql's provider 10 that main does not have
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index 1998d878..65344df0 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -797,7 +797,7 @@ internal static class TimestampAtUtc
+ 
+             var written = arguments[2];
+             if (JsonDocumentCopy.WrittenTo(column, function) is { } property && Kind(property.GetRelationalTypeMapping()) is { } zone
+-             && JsonDocumentCopy.WithoutJsonNull(written) is SqlFunctionExpression { Name: "to_jsonb", Arguments: [var scalar] } json && IsOurs(scalar)
++             && written is SqlFunctionExpression { Name: "to_jsonb", Arguments: [var scalar] } json && IsOurs(scalar)
+              // A clock time read as local time is a moment, whose text PostgreSQL writes with the offset (#1055).
+              && (!zone || LocalClockValue.In(scalar) is null))
+             {

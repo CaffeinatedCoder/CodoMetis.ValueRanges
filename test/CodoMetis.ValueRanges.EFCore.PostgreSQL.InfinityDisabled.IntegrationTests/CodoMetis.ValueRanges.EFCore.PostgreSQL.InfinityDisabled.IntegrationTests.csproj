@@ -34,8 +34,11 @@
                  Link="WrapperElements.cs" />
         <!-- The shared container's image and the 10.x floor, one definition for both projects (#215). -->
         <Compile Include="..\CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests\PostgresServer.cs" Link="PostgresServer.cs" />
+        <!-- The rows of both timestamp kinds and the setups they are asked in, which need a process of their own (#1055). -->
+        <Compile Include="..\CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests\BothKinds.cs" Link="BothKinds.cs" />
         <Compile Include="..\CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests\DatePartExtremeGrid.cs" Link="DatePartExtremeGrid.cs" />
         <Compile Include="..\CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests\DatePartCarrierGrid.cs" Link="DatePartCarrierGrid.cs" />
+        <Compile Include="..\CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests\SessionZoneStepGrid.cs" Link="SessionZoneStepGrid.cs" />
         <Compile Include="..\oracles\Candidates.cs" Link="Candidates.cs" />
         <!-- Both ends of "a date range written loads again", run here with no infinity sent (#976, #1015, #1019). -->
         <Compile Include="..\CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests\UnloadableDateRangeGrid.cs" Link="UnloadableDateRangeGrid.cs" />

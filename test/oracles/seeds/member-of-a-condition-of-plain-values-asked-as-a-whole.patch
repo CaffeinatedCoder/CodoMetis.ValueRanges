@@ -1,0 +1,18 @@
+Seed: a member of a condition that reads no bound is asked of the whole condition, not of each result as EF Core does
+Oracles: ReleaseSqlTests
+Fails: AStatementThatBringsNoTwoKindsTogether_HasTheLastReleasesSql: another SQL than 10.8.0
+History: #1055, the second review of the sweep against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs
+index 0434ab82..d17e3254 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs
+@@ -180,7 +180,7 @@ internal static class LocalClockValue
+ 
+             // Under the legacy timestamp behaviour a condition is read as 10.8.0 read it.
+             return !TimestampAtUtc.Legacy && visited is MemberExpression { Expression: { } instance } access && StoredInfinity.For(Underlying(instance.Type)) is not null
+-                && Nullable.GetUnderlyingType(instance.Type) is null && IsACondition(instance) && DatePartInMemory.ReadsAPlace(instance)
++                && Nullable.GetUnderlyingType(instance.Type) is null && IsACondition(instance)
+                        ? access.Update(Expression.Call(WholeMethod.MakeGenericMethod(instance.Type), instance))
+                        : visited;
+         }

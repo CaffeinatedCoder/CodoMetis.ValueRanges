@@ -1,0 +1,17 @@
+Seed: a set is asked for ToLocalTime() of a column without the cast it is, and converts the column in UTC
+Oracles: BothKindsReleaseParityTests
+Fails: WhatTheLastReleaseAnsweredAsMemory_IsStillAnsweredSo: set Contains the local time of the value
+History: #1055, found by the review of its sweep against 10.8.0
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index 4cd48393..3ac23685 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -208,7 +208,7 @@ internal static class TimestampAtUtc
+         public static bool ProcessIsInUtc => TimeZoneInfo.Local is { SupportsDaylightSavingTime: false } local && local.BaseUtcOffset == TimeSpan.Zero;
+ 
+         /// <summary>Whether <paramref name="cast"/> is <c>x.ToLocalTime()</c> or <c>x.LocalDateTime</c>, a clock time an operand of a range or a set keeps the cast of (#1055).</summary>
+-        public static bool IsLocalTime(SqlExpression cast) => Is(cast.TypeMapping) && Kind(cast.TypeMapping) == false && !ProcessIsInUtc;
++        public static bool IsLocalTime(SqlExpression cast) => Is(cast.TypeMapping) && false;
+ 
+         /// <summary>
+         /// What stands below a cast that changes no answer of an operand of a range or a set, or <see langword="null"/> where <paramref name="cast"/> is kept:

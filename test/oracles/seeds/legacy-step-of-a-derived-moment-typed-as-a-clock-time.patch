@@ -1,0 +1,17 @@
+Seed: under the legacy timestamp behaviour a step of the UtcDateTime of a DateTimeOffset bound read from a derived table is cast to a clock time beside a moment
+Oracles: LegacyBothKindsReleaseParityTests
+Fails: WhatTheLastReleaseAnsweredAsMemory_IsStillAnsweredSo: hours after a DateTimeOffset bound's UtcDateTime == hours after a value, Distinct: other rows
+History: #1055, the second review of the sweep against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+index f8746947..5c68c982 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+@@ -176,7 +176,6 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
+         // 10.8.0: with the arms of a moment the part was one, in the session's time zone (#1055).
+         if (TimestampAtUtc.Legacy && TimestampAtUtc.IsAClockTimeDeclaredAsAMoment(reading.Value)) return null;
+         // So is a member of x.V of a derived table that EF Core converts to a DateTime: what it is compared with says which kind of timestamp it is cast to.
+-        if (TimestampAtUtc.Legacy && member.DeclaringType == typeof(DateTime) && instance is SqlUnaryExpression { OperatorType: ExpressionType.Convert, TypeMapping: null }) return null;
+         // So is every member of the UtcDateTime of a converted DateTime, and of a step of it: what reads one says which kind of timestamp it is cast to.
+         if (TimestampAtUtc.Legacy && member.DeclaringType == typeof(DateTime) && IsOfAConvertedDateTime(instance)) return null;
+         var viewed = !ReferenceEquals(read, reading);

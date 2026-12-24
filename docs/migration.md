@@ -2058,3 +2058,82 @@ later step goes on from there. On a range ending on 9999-12-30, with `n = 2`:
   so does the SQL of a step. `Month` of a `DateRange`'s lower bound threw `UnreachableException` in
   10.8.0, and runs now.
 - **A plain date column is unchanged.** It is Npgsql's own, and reads nothing from an infinity.
+
+### Check `DateTime` columns with a time zone compared with clock times
+
+Check EF Core queries that compare a `DateTime` column with a `DateTimeSet`, or with a bound of a
+`DateTimeRange`. Check `ExecuteUpdate` calls that add one to a `DateTimeSet` too, or that write a bound into
+a column with a time zone. Npgsql stores a `DateTime` as `timestamp with time zone` unless you map it
+otherwise, and `DateTime.UtcNow` in a query has that type too. Columns are affected only if your database
+sessions use a time zone other than UTC. JSON properties can be affected in a UTC session as well, see below.
+
+PostgreSQL converted the value in the session's time zone. With `TimeZone = 'Europe/Berlin'`, `Times` =
+`{2026-01-15 12:30}`, `Wall` starting then, and `CreatedAt` = 12:30 UTC:
+
+| Query | Memory | 10.8.0 | 10.9.0 |
+|---|---|---|---|
+| `Where(r => r.Times.Contains(r.CreatedAt))` | matches | no match | matches |
+| `Where(r => r.Wall.LowerBound() == r.CreatedAt)` | matches | no match | matches |
+| `SetProperty(r => r.Times, r => r.Times.Add(r.CreatedAt))` | `{12:30}` | `{12:30,13:30}` | `{12:30}` |
+| `SetProperty(r => r.StartedAt, r => r.Wall.LowerBound()!.Value)` | 12:30 UTC | 11:30 UTC | 12:30 UTC |
+| `Where(r => r.Wall.Contains(r.CreatedAt))` | matches | throws `PostgresException` (`42883`) | matches |
+
+Now the value is converted in UTC, in every session.
+
+- **Rows an `ExecuteUpdate` changed may be off by the session's offset.** The set or the column doesn't say
+  which times those are, so write it again from its source.
+- **A `DateTime` property of a JSON document may be off in a UTC session too.** `SetProperty(r => r.Doc.At,
+  r => r.Wall.LowerBound()!.Value)` wrote the time without an offset, and EF Core reads such a text in your
+  application's time zone. An application outside UTC is enough: 12:30 came back as 15:30 in São Paulo. Now
+  the text is `2026-01-15T12:30:00+00:00`. Write such properties again from their bounds.
+- **An index on the column with the time zone is still used,** because the bound is the side that is
+  converted. One on the bound, such as `upper("Wall")`, isn't. Compared with `DateTime.UtcNow`, the index on
+  the bound is used.
+- **A value that can be either is read in UTC, and so are its parts.** `(r.Open.LowerBound() ?? r.CreatedAt).Hour`
+  followed the session's time zone in 10.8.0, or failed in a filter. The same goes for `?:`, `Min()`
+  and `Max()` of a bound and such a column.
+- **`ToUniversalTime()` and `ToLocalTime()` in a question to a set are applied.**
+  `r.Times.Contains(r.Start.ToUniversalTime())`, with `Start` a clock time, asked for `r.Start` in 10.8.0. It is
+  right now where your application and the session use the same time zone, or your application runs in UTC.
+- **The text of such a value has no offset.** `ToString()` of it, written by PostgreSQL, ended with the
+  session's offset, such as `+01`. Now it is the UTC time alone, and so is the text of every other `DateTime`
+  in that query. The text of a `DateTimeOffset` there is the UTC time and `+00`. Two equal values of one type
+  have equal texts, in `==`, `Contains` and a list, and in `GroupBy` and `Distinct()` too. Check queries that compare such a text with one you wrote yourself.
+- **`Clamp` gives such a value back with `Kind` `Utc`.** `r.Wall.Clamp(r.IsDraft ? r.CreatedAt :
+  r.Wall.LowerBound()!.Value)` came back from 10.8.0 without a `Kind` where the session's time zone had
+  moved the bound out of the range. The time was right for a session east of UTC, and off by the offset for
+  one west of it. Now it is right in every session, and `ToUniversalTime()` of it changes nothing.
+- **With Npgsql's `Npgsql.EnableLegacyTimestampBehavior` switch on, only the `UtcDateTime` of a
+  `DateTimeOffset` changes.** `r.Times.Contains(r.At.UtcDateTime)` asked for the session's time in 10.8.0, and
+  `r.Wall.Contains(r.At.UtcDateTime)` failed with `42883`. Both ask for the UTC time now. No `DateTime` is
+  converted and no step is made in UTC, as before.
+
+### Check steps of days or months in sessions outside UTC
+
+This applies only if your database sessions use a time zone with daylight saving. Check EF Core queries
+that add days, months, years or a `TimeSpan` to a bound of a `DateTimeOffsetRange` or an `InstantRange`,
+and `ExecuteUpdate` calls that build such a range from a column and a step.
+
+PostgreSQL adds the days of an interval on the session's clock. With `TimeZone = 'Europe/Berlin'`, whose
+clocks change on 2026-03-29, `Booked` = `[2026-03-28 12:00Z, 2026-03-30 12:00Z)`, `Start` = its start and
+`Planned` two days:
+
+| Query | Memory | 10.8.0 | 10.9.0 |
+|---|---|---|---|
+| `Select(r => r.Booked.LowerBound()!.Value.AddDays(1))` | `03-29 12:00Z` | `03-29 11:00Z` | `03-29 12:00Z` |
+| `Where(r => r.Booked.LowerBound()!.Value + r.Planned == r.Booked.UpperBound()!.Value)` | matches | no match | matches |
+| `SetProperty(r => r.Booked, r => DateTimeOffsetRange.CreateFinite(r.Start, r.Start + r.Planned))` | ends `03-30 12:00Z` | ends `03-30 11:00Z` | ends `03-30 12:00Z` |
+
+Now the step is made in UTC, in every session. A range that `ExecuteUpdate` stored this way may be an hour
+short or long. The range doesn't say so: write it again from its columns. `AddHours` and smaller steps were
+right before.
+
+- **All steps of such a query change together.** In
+  `Where(r => r.Booked.Contains(r.Start.AddDays(1))).Select(r => r.Seen.AddDays(1))` the second step is made
+  in UTC too. A query whose steps meet no range or set is unchanged and still follows the session's clock.
+- **With Npgsql's `Npgsql.EnableLegacyTimestampBehavior` switch on, every step is unchanged.** It follows the
+  session's clock, as in 10.8.0.
+- **Steps inside raw SQL, a view or a database function of your own are unchanged.** If a query compares one
+  with a step in LINQ, both followed the session's clock before and agreed. Now only the LINQ step is made in
+  UTC, so the two can be an hour apart across a daylight-saving change. Make the step in your SQL in UTC:
+  `(at AT TIME ZONE 'UTC' + interval '1 day') AT TIME ZONE 'UTC'`.

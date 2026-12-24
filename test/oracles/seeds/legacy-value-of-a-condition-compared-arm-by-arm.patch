@@ -1,0 +1,18 @@
+Seed: under the legacy timestamp behaviour a part of (test ? a : b).Value in a comparison is asked of each arm
+Oracles: LegacyBothKindsReleaseParityTests
+Fails: WhatTheLastReleaseAnsweredAsMemory_IsStillAnsweredSo: hour of the value of value or bound == hour of the value, selected: other answers
+History: #1055, the second review of the sweep against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+index a5fb6759..f26fd50f 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+@@ -478,7 +478,7 @@ internal static class DatePartInMemory
+                 // One typed by UtcDateTime is read as what it is: EF Core has no conversion from a DateTimeOffset to a DateTime? (#1055).
+                 var read = TimestampAtUtc.Legacy && new InstantSearch().Finds(value) && (kind != Kind.Text || IsTypedByABound(value)) ? value.Type
+                          : value.Type.IsValueType && Nullable.GetUnderlyingType(value.Type) is null ? typeof(Nullable<>).MakeGenericType(value.Type) : value.Type;
+-                var part = Number(member, TimestampAtUtc.Legacy && LocalClockValue.IsACondition(value) && !(_comparing > 0 && value is MemberExpression { Member.Name: nameof(Nullable<int>.Value) }), _comparing > 0, [read, .. rest.Select(r => r.Type), node.Type], () => Compile(node, value.Type, read, rest));
++                var part = Number(member, TimestampAtUtc.Legacy && LocalClockValue.IsACondition(value), _comparing > 0, [read, .. rest.Select(r => r.Type), node.Type], () => Compile(node, value.Type, read, rest));
+                 var call = OfMethods[rest.Count].MakeGenericMethod([read, .. rest.Select(r => r.Type), node.Type]);
+                 return Expression.Call(call, [read == value.Type ? value : IsReadThroughAnInstant(value) || value.Type == typeof(DateTime) && Resolve(value, 0).Any(IsReadThroughAnInstant) ? LocalClockValue.ReadAsNullable(value) : Expression.Convert(value, read), .. rest, Expression.Constant(part)]);
+             }

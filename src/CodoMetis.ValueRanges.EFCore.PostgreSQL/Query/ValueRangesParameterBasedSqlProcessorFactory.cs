@@ -98,7 +98,9 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
         // EF Core renumbers table aliases and drops the table's column, or a function's mapping, from what it renumbers: each
         // gets it back before the first step, so a step that asks for a column's property is answered in every statement (#1060).
         // A part of a date or time is written after that, where a derived table's column shows whether it holds a bound (#1054, #1056),
-        // so that each later step judges the SQL that is sent.
+        // so that each later step judges the SQL that is sent. TimestampAtUtc does it first, then makes a step of days or months
+        // from a bound in UTC, and converts a bound or an element EF Core compared with a timestamptz value in UTC, not in the
+        // session's zone (#1055, #1056).
         // A range or range set an ExecuteUpdate writes into a JSON document is printed as under the defaults, whatever the
         // session's DateStyle, TimeZone or extra_float_digits says (#938). It runs after the guards, which know to_jsonb(range).
         public override Expression Process(Expression queryExpression, ParametersCacheDecorator parametersDecorator)
@@ -110,7 +112,7 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
                                 LastDateUpdateRefusal.Check(
                                     FiniteFloatSql.Columns(
                                         FloatArithmetic.Rewrite(
-                                            TemporalOrigin.Resolve(
+                                            TimestampAtUtc.Rewrite(
                                                 TableColumns.Restore(FinalGroupingKey.Expand(DeleteStatement.Open(inner.Process(queryExpression, parametersDecorator))), model),
                                                 Dependencies.SqlExpressionFactory,
                                                 Dependencies.TypeMappingSource),

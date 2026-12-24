@@ -1,0 +1,18 @@
+Seed: a date of a column with a converter or a bound is packed with that column's mapping, which Npgsql refuses beside a clock time
+Oracles: BothKindsShapeParityTests
+Fails: EveryShape_AnswersAsMemory: date of a converted value or a bound == date of a clock time, selected: NotSupportedException
+History: #1055, the second review of the sweep against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+index 3bc8214c..5a0d0f0c 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+@@ -314,7 +314,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
+         && own.StoreType.StartsWith("timestamp", StringComparison.OrdinalIgnoreCase)
+                ? own
+              // A step of a value of both kinds, or of UtcDateTime, is beside either kind too: Npgsql would refuse it where it answered for the value (#1055).
+-             : !TimestampAtUtc.Legacy && mapping is not SessionZoneTimestampMapping && (mapping.Converter is null || mapping.ClrType == typeof(DateTime) && mapping.Converter.ProviderClrType == typeof(DateTime)) && mapping.StoreType.StartsWith("timestamp", StringComparison.OrdinalIgnoreCase)
++             : !TimestampAtUtc.Legacy && mapping is not SessionZoneTimestampMapping && mapping.Converter is null && mapping.StoreType.StartsWith("timestamp", StringComparison.OrdinalIgnoreCase)
+             && (instance.TypeMapping is SessionZoneTimestampMapping || IsReadAsTheMoment(reading.Value) || TimestampAtUtc.ReadsBothKinds(reading.Value)
+              || StoredInfinityPart.IsAConvertedDateTime(reading.Value)
+              // One picked from a bound and a column with a converter has that column's mapping.

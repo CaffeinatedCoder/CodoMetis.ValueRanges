@@ -1,0 +1,17 @@
+Seed: a member of test ? column : bound is asked of the column by itself, whose last value has no year in SQL
+Oracles: BothKindsExtremeParityTests
+Fails: TheFirstAndTheLastValue_AnswerAsMemory_AndADocumentLoads: year of value or bound: 22003
+History: #1055, found by the review of its sweep against 10.8.0
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs
+index a7072715..4453d2ab 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs
+@@ -138,7 +138,7 @@ internal static class LocalClockValue
+                 return clocked.Update(offset.Update(chosen));
+ 
+             // Under the legacy timestamp behaviour a condition is read as 10.8.0 read it.
+-            return !TimestampAtUtc.Legacy && visited is MemberExpression { Expression: { } instance } access && StoredInfinity.For(Underlying(instance.Type)) is not null
++            return TimestampAtUtc.Legacy && !TimestampAtUtc.Legacy && visited is MemberExpression { Expression: { } instance } access && StoredInfinity.For(Underlying(instance.Type)) is not null
+                 && Nullable.GetUnderlyingType(instance.Type) is null && IsACondition(instance) && DatePartInMemory.ReadsAPlace(instance)
+                        ? access.Update(Expression.Call(WholeMethod.MakeGenericMethod(instance.Type), instance))
+                        : visited;

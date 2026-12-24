@@ -1,0 +1,17 @@
+Seed: under the legacy timestamp behaviour ToUniversalTime() of a derived table's column is computed in memory
+Oracles: LegacyBothKindsReleaseParityTests
+Fails: WhatTheLastReleaseAnsweredAsMemory_IsStillAnsweredSo: universal time of a DateTimeOffset bound's clock time, Distinct: an hour less
+History: #1055, the second review of the sweep against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+index a5fb6759..c61981e0 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+@@ -441,7 +441,6 @@ internal static class DatePartInMemory
+             if (value is null || rest.Count > 2) return null;
+ 
+             // x.V of a derived table is a column, and 10.8.0 read a part of one in SQL under the legacy timestamp behaviour (#1055).
+-            if (TimestampAtUtc.Legacy && LocalClockValue.Unmarked(value) is MemberExpression { Expression: ParameterExpression } && member is not PropertyInfo && member.DeclaringType != typeof(object) && kind != Kind.Text) return null;
+ 
+             var sides = Resolve(value, 0);
+             // The time of day of a DateTime converted to a DateTimeOffset was SQL's under the legacy timestamp behaviour: read back, its offset is the process's.

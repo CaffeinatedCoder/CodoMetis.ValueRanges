@@ -3,13 +3,14 @@ Oracles: ClampDomainParityTests
 Fails: DateTimeRange_OfATimestamptzValue_RunsInMemory_WhateverTheSessionZone: the Where translates (no exception) in every session, and in a Europe/Berlin session the Select clamps 17:30Z to 17:00Z where memory keeps 17:30
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs
+index 8a0b38c9..df3be29c 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesMethodCallTranslator.cs
-@@ -347,7 +347,6 @@
+@@ -347,7 +347,6 @@ internal sealed class ValueRangesMethodCallTranslator(
          if (generic == ClampMethod)
          {
              // Asked before the value's converter is: in memory one that changes the value does no harm (#1012).
--            if (MixesTimeZones(Unwrap(arguments[1]), definition)) return null;
+-            if (MixesTimeZones(TimestampAtUtc.SessionClock.Clamped(Unwrap(arguments[1])), definition) && !IsAStepOfADerivedMoment(arguments[1])) return null;
              return ClampFunction(Range(0), ApplyElementMapping(arguments[1], definition), definition);
          }
  

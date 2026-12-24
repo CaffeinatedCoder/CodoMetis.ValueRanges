@@ -1,0 +1,16 @@
+Seed: where a clock time and a moment meet beside a bound, the step of the moment stays on the session's clock
+Oracles: BothKindsReleaseParityTests
+Fails: WhatTheLastReleaseAnsweredAsMemory_IsStillAnsweredSo: a month after a timestamptz(3)'s clock time == a month after the value
+History: #1055, found by the review of its sweep against 10.8.0
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
+index 03fdba94..6ff6c013 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
+@@ -114,7 +114,6 @@ internal static class StepInUtc
+         {
+             if (Found) return;
+             // A clock time and a moment are converted in UTC where they meet, and the step of either is made there too (#1055).
+-            own |= _converted && values.Where(IsValue).Select(_kinds.Of).ToList() is var held && held.Contains(true) && held.Contains(false);
+             if (!own && !values.Any(value => IsValue(value) && IsLibrary(value))) return;
+             foreach (var value in values)
+                 if (IsValue(value)) Reach(value);

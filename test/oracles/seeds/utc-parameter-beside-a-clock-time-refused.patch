@@ -1,0 +1,18 @@
+Seed: a UTC parameter compared with UtcDateTime of a value declared as a timestamp is sent as it is, which Npgsql refuses
+Oracles: BothKindsShapeParityTests
+Fails: EveryShape_AnswersAsMemory: the moment of the offset of the clock time of a bound's offset == a moment: ArgumentException
+History: #1055, found by the generated sweep against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SessionZoneTimestampMapping.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SessionZoneTimestampMapping.cs
+index 098873f8..4c33114d 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SessionZoneTimestampMapping.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/SessionZoneTimestampMapping.cs
+@@ -49,7 +49,7 @@ internal sealed class SessionZoneTimestampMapping : RelationalTypeMapping
+     /// <summary>A <see cref="DateTime"/> of the kind Npgsql writes in the store type; the ticks are the value.</summary>
+     private object? OfItsKind(object? value)
+         => value is not DateTime time                                                         ? value
+-         : _provider.StoreType.StartsWith("timestamp without", StringComparison.Ordinal) ? time.Kind == DateTimeKind.Utc ? DateTime.SpecifyKind(time, DateTimeKind.Unspecified) : time
++         : _provider.StoreType.StartsWith("timestamp without", StringComparison.Ordinal) ? time
+          // Under the legacy timestamp behaviour Npgsql takes any other for local time (#1055).
+          : !OfAClockTime || time.Kind == DateTimeKind.Utc || TimestampAtUtc.Legacy ? time : DateTime.SpecifyKind(time, DateTimeKind.Utc);
+ 

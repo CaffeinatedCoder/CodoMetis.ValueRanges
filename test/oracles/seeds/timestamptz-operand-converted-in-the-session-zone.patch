@@ -1,0 +1,17 @@
+Seed: a timestamptz DateTime passed to a DateTimeSet is cast to timestamp in the session's time zone, so Walls.Contains(r.Utc) answers by the connection and Walls.Add(r.Utc) stores another time, without an error
+Oracles: TimestamptzOperandParityTests
+Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/New_York] set Contains: memory [1,2,3], the query [4]
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index 74fbd457..89178002 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -48,7 +48,7 @@ internal static class TimestampAtUtc
+     /// </summary>
+     public static SqlExpression Operand(SqlExpression value, RelationalTypeMapping? element, ISqlExpressionFactory sql)
+         => (!Legacy || IsUtcDateTimeOfAnOffset(value)) && element is not null && Kinds.None.Of(value) is { } held && held == Declared(value) && Kind(element) is { } wanted && held != wanted && !(Legacy && wanted)
+-               ? ClockOf(value) ?? AtUtc(value, element, sql)
++               ? value
+                : value;
+ 
+     /// <summary>

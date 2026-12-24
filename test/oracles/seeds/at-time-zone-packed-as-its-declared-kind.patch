@@ -1,0 +1,17 @@
+Seed: the clock time of a timestamptz(3) or a bound is packed as the moment Npgsql declares it as, and refused beside a clock time
+Oracles: BothKindsReleaseParityTests
+Fails: WhatTheLastReleaseAnsweredAsMemory_IsStillAnsweredSo: SpecifyKind of timestamptz(3) or bound == a clock time column: NotSupportedException
+History: #1055, found by the review of its sweep against 10.8.0
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+index d1ad8b69..1efe2e1e 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+@@ -178,7 +178,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
+             try
+             {
+                 var answer = translate(AsAsked(value), given ?? arguments);
+-                var typed  = TimestampAtUtc.AsHeld(answer, typeMappingSource);
++                var typed  = answer;
+                 if (!ReferenceEquals(answer, typed)) declared = answer!.TypeMapping;
+                 return typed;
+             }

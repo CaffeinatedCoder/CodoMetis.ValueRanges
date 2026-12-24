@@ -1,0 +1,18 @@
+Seed: under the legacy timestamp behaviour a step from a bound is made in UTC, where 10.8.0 made it on the session's clock
+Oracles: LegacyTimestampParityTests
+Fails: APartOfAColumnOrABound_IsSelectedAsIn10_8_0: an hour off across a change of the clocks
+History: #1055, the second review of the sweep against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index f3c798d8..378b4954 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -103,7 +103,7 @@ internal static class TimestampAtUtc
+         // Nothing is converted under the legacy timestamp behaviour, and no step is moved: there a DateTime and a DateTimeOffset are read on the process's clock, on which
+         // 10.8.0's steps gave memory's clock time (#1055).
+         // What a derived table's column holds is known here: one that is a clock time was asked of a range as if it were a UtcDateTime.
+-        if (Legacy) return LocalClockValue.Remove(new DerivedClocks(RowSources.ByAlias(statement)).Visit(statement)!);
++        if (Legacy) return LocalClockValue.Remove(StepInUtc.Rewrite(statement, sql, typeMappingSource));
+         // A step from a bound is made in UTC before anything below compares it.
+         var bound    = Reads(statement, IsOwn);
+         var stepped  = StepInUtc.Rewrite(statement, sql, typeMappingSource, bound, SessionZoneColumns.In(statement, Kinds.In(statement)));

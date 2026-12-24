@@ -1,0 +1,18 @@
+Seed: the extremes of a store type are looked up by its whole name, so a timestamp(3) with time zone has none
+Oracles: BothKindsExtremeParityTests
+Fails: TheFirstAndTheLastValue_AnswerAsMemory_AndADocumentLoads: a day before timestamptz(3) or bound == a day before the bound
+History: #1055, found by the review of its sweep against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/StoredInfinity.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/StoredInfinity.cs
+index 49802913..6fe28c3d 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/StoredInfinity.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Internal/StoredInfinity.cs
+@@ -72,7 +72,7 @@ internal static class StoredInfinity
+     /// </remarks>
+     internal static Extremes? For(Type clrType, string? storeType = null)
+     {
+-        var name = WithoutPrecision(storeType);
++        var name = storeType;
+         return Registered.FirstOrDefault(e => e.ClrType == clrType && (name is null || e.StoreType == name));
+     }
+ 

@@ -255,6 +255,49 @@ column:
   you wrote, because `DateTimeOffset` equality compares instants.
 - **A single value you pass is converted the same way.** `range.Contains(dto)` takes a
   `DateTimeOffset` with any offset, and `range.Contains(dt)` takes a `DateTime` of any `Kind`.
+- **A `DateTime` column with a time zone is read as its UTC time.** Npgsql stores a `DateTime` property as
+  `timestamp with time zone` unless you map it otherwise. When you compare one with a `DateTimeRange` or a
+  `DateTimeSet`, the query converts it with `AT TIME ZONE 'UTC'`. So `r.Wall.Contains(r.CreatedAt)`,
+  `r.Times.Add(r.CreatedAt)` and `r.Wall.UpperBound() < DateTime.UtcNow` give memory's answer whatever the
+  session's time zone is. `Clamp` is the exception: it
+  [runs in memory](#what-runs-where) for such a column. Two plain columns, one with a time zone and one
+  without, are Npgsql's own, which refuses most such comparisons (`NotSupportedException`). When the query
+  also reads a bound and brings the two together, in a list, `??`, `Max` or a `Union`, they are converted in
+  UTC, and so is what you compare the result with. A value you compute from a bound is converted too, such
+  as `r.Wall.LowerBound()!.Value.AddHours(1) == r.CreatedAt`. A column declared as a domain over
+  `timestamptz` is still compared in the session's time zone.
+- **A value that can be either comes back in UTC.** `r.Open.LowerBound() ?? r.CreatedAt` is a `timestamptz`
+  with `Kind` `Utc`, so you can save it into such a column. Its parts, such as `Hour` or `Date`, are read in
+  UTC too. `Clamp` of such a value gives it back with `Kind` `Utc` as well, also where the bound was picked.
+- **A query that asks for the text of such a value writes every text in UTC.** `ToString()` of a `DateTime`
+  is the UTC time without an offset, and that of a `DateTimeOffset` is the UTC time and `+00`. Two
+  equal values of one type have equal texts, whether you compare them with `==`, `Contains` or a list. In the
+  final `Select`, a text you only return is .NET's, and one you compare with a column's text is
+  PostgreSQL's.
+- **What asks for the local time still gets the session's.** `LocalDateTime`, `ToLocalTime()`,
+  `ToUniversalTime()` and the methods of `TimeZoneInfo` use the session's time zone, where memory uses your
+  application's. The two agree when both use the same one. The same holds for `ToFileTime()` and a conversion
+  to `DateTimeOffset`, of a value that can be either: .NET takes a clock time for local time there.
+  `r.Times.Contains(r.CreatedAt.ToLocalTime())` and `r.Times.Contains(r.Start.ToUniversalTime())` ask for the
+  converted time as well. When your application runs in UTC, local time is UTC, so neither changes the
+  time.
+- **A step of days or months is made in UTC.** PostgreSQL adds days and months on the session's clock, so
+  across a daylight-saving change the day after `2026-03-28 12:00+00` is `11:00+00` in a Berlin session. A
+  query that steps from a bound or `Clamp` with `AddDays`, `AddMonths`, `AddYears` or a `TimeSpan` makes
+  the step in UTC, as memory does. So does one whose step goes into a range or a set, or is compared with
+  a bound: `DateTimeOffsetRange.CreateFinite(r.Start, r.Start + r.Planned)` stores the same range in every
+  session. Such a query makes all its steps in UTC, those on plain columns too, so that two that are equal
+  stay equal. A query whose steps meet no range or set leaves them to Npgsql, and they follow the session's
+  time zone, also where the query asks a range something else. With `AsSplitQuery()` each collection is a
+  query of its own here: its steps follow the session unless one of them meets a range.
+  A step this package can't see stays on the session's clock: one inside raw SQL, a view or a database
+  function of your own. Compared with a step in LINQ, it can be an hour off across the change. Write such
+  a step as `(at AT TIME ZONE 'UTC' + interval '1 day') AT TIME ZONE 'UTC'`.
+- **With Npgsql's `Npgsql.EnableLegacyTimestampBehavior` switch on, no `DateTime` is converted.** Npgsql then
+  reads the column as the process's local time. PostgreSQL's own conversion matches that when the session
+  uses the same time zone. Only the `UtcDateTime` of a `DateTimeOffset` is read in UTC, when you ask a range or
+  a set for it. A `DateTimeOffset` property that a value converter stores as a `DateTime` counts as a
+  `DateTime` here. Steps of days and months follow the session's clock, those of a `DateTimeOffset` too.
 - **`DateTime.MaxValue` becomes `infinity`.** By default Npgsql maps `DateTime.MinValue` and
   `MaxValue` to PostgreSQL's `-infinity` and `infinity`. So a *finite* bound of `DateTime.MaxValue`
   becomes an explicit `infinity` bound in the database. That is still different from an

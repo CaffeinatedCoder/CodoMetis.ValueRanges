@@ -1,0 +1,16 @@
+Seed: ToUniversalTime() of a step of UtcDateTime or a bound is computed in memory, in the process's time zone, from the session's clock time, where 10.8.0 computed it in SQL
+Oracles: TimestamptzOperandParityTests
+Fails: AMemberThatTakesAClockTimeForLocalTime_GetsTheLastReleasesValue_InEverySession: [America/New_York] row 1: ToUniversalTime() of UtcDateTime ?? bound, a day on, is [...], not [...]
+History: #1070, found by the generated sweep of #1055 against 10.8.0
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+index a5fb6759..f464b978 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+@@ -465,7 +465,6 @@ internal static class DatePartInMemory
+             if (member.Name == nameof(DateTime.ToLocalTime) && !TimestampAtUtc.Legacy && LocalClockValue.IsTheMomentOfAClockTime(value)) return null;
+ 
+             // A step of UtcDateTime ?? bound is the session's clock time, which the conversion in SQL reads on that clock too (#1055).
+-            if (LocalClockValue.IsMarked(value) && new InstantSearch().Finds(value)) return null;
+ 
+             // Under the legacy timestamp behaviour the greatest of an array is typed by its first value: where that is a UtcDateTime, EF Core cannot read it as a DateTime (#1055).
+             if (TimestampAtUtc.Legacy && Listed(value) is [var first, ..] && IsOfAnInstant(first)) return null;

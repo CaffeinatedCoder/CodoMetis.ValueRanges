@@ -2,17 +2,16 @@ Seed: a part of a bound no translator knows fails the query instead of running i
 Oracles: DatePartExtremeParityTests
 Fails: Select(r => r.Range.UpperBound()!.Value.Nanosecond), and ToOffset, AddTicks and Ticks of a DateTimeOffsetRange's bound
 History: #1011, found by the review of PR #1041
-
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
-index d91e8415..2a8d32f9 100644
+index 3bc8214c..96870427 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
-@@ -120,7 +120,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
-             return reading.Arms.Library ? Ask(reading.Arms.Steps == 0 ? reading.Finite : instance) : null;
+@@ -215,7 +215,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
+         SqlExpression Declared(SqlExpression value) => TimestampAtUtc.Legacy && returnType != typeof(DateTime) && instance.TypeMapping is SessionZoneTimestampMapping { Provider: var moment } ? _part.DeclaredAs(moment, value) : value;
  
-         var asked = reading.Arms.TooLarge ? reading.Plain : Held(reading.Finite);
+         var asked = Declared(reading.Arms.TooLarge ? reading.Plain : Held(reading.Finite));
 -        if (Ask(asked, reading.Arms.TooLarge ? null : In(part => part.Finite)) is not { } finite) return null;
 +        if (Ask(asked, reading.Arms.TooLarge ? null : In(part => part.Finite)) is not { } finite) throw new InvalidOperationException("No translator knows this part.");
+         if (TimestampAtUtc.Legacy && member.Name == nameof(DateTimeOffset.DateTime) && reading.Arms.Library && TimestampAtUtc.IsAClockTimeDeclaredAsAMoment(finite, asGiven: true)) return null;
  
          // The same value under another .NET type, as Instant.InUtc() gives: it stays the node it was. Any other member Npgsql
-         // answers with the value itself, DateTimeOffset.UtcDateTime, is packed like every part, so it is read with the provider's

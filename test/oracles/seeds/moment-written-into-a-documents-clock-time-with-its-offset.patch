@@ -1,0 +1,18 @@
+Seed: ((DateTimeOffset)x).UtcDateTime written into a timestamp property of a JSON document keeps its offset, and EF Core reads another time
+Oracles: BothKindsShapeParityTests
+Fails: EveryShape_AnswersAsMemory: the moment of bound ?? a converted offset, into a document's clock time: another time
+History: #1055, the second review of the sweep against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index 1998d878..0e928141 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -799,7 +799,7 @@ internal static class TimestampAtUtc
+             if (JsonDocumentCopy.WrittenTo(column, function) is { } property && Kind(property.GetRelationalTypeMapping()) is { } zone
+              && JsonDocumentCopy.WithoutJsonNull(written) is SqlFunctionExpression { Name: "to_jsonb", Arguments: [var scalar] } json && IsOurs(scalar)
+              // A clock time read as local time is a moment, whose text PostgreSQL writes with the offset (#1055).
+-             && (!zone || LocalClockValue.In(scalar) is null))
++             && LocalClockValue.In(scalar) is null)
+             {
+                 var text = kinds.Of(scalar) == !zone ? zone ? UtcText(scalar) : As(scalar, KindMapping(false))
+                          // SpecifyKind(x, Utc) is a clock time taken for UTC, and is written as one too.

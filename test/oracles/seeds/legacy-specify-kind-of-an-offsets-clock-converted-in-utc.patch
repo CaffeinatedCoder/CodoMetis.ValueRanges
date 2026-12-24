@@ -1,0 +1,19 @@
+Seed: under the legacy timestamp behaviour SpecifyKind(x.DateTime, Utc) is taken for UtcDateTime and converted in UTC
+Oracles: LegacyBothKindsReleaseParityTests
+Fails: WhatTheLastReleaseAnsweredAsMemory_IsStillAnsweredSo: set Add of SpecifyKind of an offset's clock time
+History: #1055, found by the review of its sweep against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index 1998d878..537d7825 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -58,8 +58,7 @@ internal static class TimestampAtUtc
+     /// Nor is the <c>DateTime</c> of a <c>timestamp(3) with time zone</c>, a clock time declared as a moment.
+     /// </summary>
+     private static bool IsUtcDateTimeOfAnOffset(SqlExpression value)
+-        => !IsAStepOfAClockTime(StoredInfinityPart.Unpack(value)?.Finite ?? value)
+-        && (value.TypeMapping is SessionZoneTimestampMapping || (Nullable.GetUnderlyingType(value.Type) ?? value.Type) == typeof(DateTimeOffset))
++        => (value.TypeMapping is SessionZoneTimestampMapping || (Nullable.GetUnderlyingType(value.Type) ?? value.Type) == typeof(DateTimeOffset))
+         && (StoredInfinityPart.Unpack(value)?.Value ?? value) is var moment && !IsReadAsADateTime(moment) && !ReadsBothKinds(value) && IsItOrAStepOfIt(value);
+ 
+     /// <summary>Whether <paramref name="value"/>, where it is a part, is the value it is read from or a step of it: a date of one is a clock time already.</summary>

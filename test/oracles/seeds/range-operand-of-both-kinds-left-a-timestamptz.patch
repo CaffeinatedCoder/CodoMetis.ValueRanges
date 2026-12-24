@@ -1,0 +1,18 @@
+Seed: the operand of a range's Contains that holds a timestamptz is not brought to the range's element type
+Oracles: TimestamptzOperandParityTests
+Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [UTC] range Contains a step of bound ?? value: memory [1,2,3], the query [PostgresException 42883: operator does not exist: tsrange @> timestamp with time zone]
+History: #1105, the generated sweep of the review of PR #1092
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index af5442ba..6043ee17 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -624,7 +624,7 @@ internal static class TimestampAtUtc
+         /// <c>timestamptz</c> that its translation did not know of (#1105).
+         /// </summary>
+         private SqlExpression InRange(SqlExpression range, SqlExpression value)
+-            => RangeElement(range.TypeMapping) is { } zone && kinds.Of(value) is { } held && held != zone ? As(value, KindMapping(zone)) : value;
++            => RangeElement(range.TypeMapping) is { } zone && kinds.Of(value) is { } held && held == zone ? As(value, KindMapping(zone)) : value;
+ 
+         private static bool? RangeElement(RelationalTypeMapping? range)
+             => range?.StoreType.ToLowerInvariant() switch

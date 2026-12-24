@@ -1,0 +1,18 @@
+Seed: a step from a plain column whose result is an argument of a range's factory, or of Contains, is taken for a plain one
+Oracles: SessionZoneStepParityTests
+Fails: in a Berlin session CreateFinite(r.Dto, r.Dto + r.Step, true, true) == r.Inst keeps no row of 2026-03-28
+History: #1013, on the session's clock through 10.7.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
+index 32f751d0..b9520d3e 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
+@@ -113,7 +113,7 @@ internal static class StepInUtc
+             if (Found) return;
+             // A clock time and a moment are converted in UTC where they meet, and the step of either is made there too (#1055).
+             own |= _converted && values.Where(IsValue).Select(_kinds.Of).ToList() is var held && held.Contains(true) && held.Contains(false);
+-            if (!own && !values.Any(value => IsValue(value) && IsLibrary(value))) return;
++            if (own || !values.Any(value => IsValue(value) && IsLibrary(value))) return;
+             foreach (var value in values)
+                 if (IsValue(value)) Reach(value);
+         }

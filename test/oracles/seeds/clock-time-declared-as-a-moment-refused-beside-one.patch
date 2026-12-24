@@ -1,0 +1,18 @@
+Seed: the clock time of a chosen timestamptz(3) is declared as the clock time it is, which Npgsql refuses beside a moment
+Oracles: BothKindsShapeParityTests
+Fails: EveryShape_AnswersAsMemory: clock time of a chosen timestamptz(3) == a value: NotSupportedException
+History: #1055, the second review of the sweep against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+index c1a01db7..5a8764e5 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+@@ -290,7 +290,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
+             },
+             // Of a timestamp(3) with time zone Npgsql declares the clock time as a moment, and compares it with one and writes it into its column.
+             // It still does: what is around the part sees that type, and TimestampAtUtc what the part holds (#1055).
+-            declared is null ? Kept(instance, reading, returnType, mapping) : new SessionZoneTimestampMapping(typeMappingSource.FindMapping(StoredInfinityPart.Underlying(returnType), declared.StoreType) ?? declared, ofAClockTime: true));
++            declared is null || !TimestampAtUtc.Legacy ? Kept(instance, reading, returnType, mapping) : new SessionZoneTimestampMapping(typeMappingSource.FindMapping(StoredInfinityPart.Underlying(returnType), declared.StoreType) ?? declared, ofAClockTime: true));
+     }
+ 
+     private static bool IsOfAConvertedDateTime(SqlExpression value)

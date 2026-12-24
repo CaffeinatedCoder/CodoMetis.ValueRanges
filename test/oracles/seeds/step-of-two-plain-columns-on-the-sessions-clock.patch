@@ -1,0 +1,17 @@
+Seed: a timestamp and a timestamptz column brought together beside a bound are converted in UTC, and a day step of the pair is made on the session's clock, an hour off across a daylight-saving change, where 10.8.0 made both on one clock
+Oracles: TimestamptzOperandParityTests
+Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/New_York] least of two plain columns, a day on == a constant, beside a bound: memory [2], the query []
+History: #1055, found while the generated grid's findings were fixed
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
+index 03fdba94..744981b4 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
+@@ -139,7 +139,7 @@ internal static class StepInUtc
+             if (_library.TryGetValue(value, out var known)) return known;
+ 
+             _library[value] = false; // a source that reads itself has no other answer
+-            return _library[value] = IsOwn(value) || _converted && IsConverted(value) || From(value).Any(part => IsValue(part) && IsLibrary(part));
++            return _library[value] = IsOwn(value) || From(value).Any(part => IsValue(part) && IsLibrary(part));
+         }
+ 
+         /// <summary>Whether <paramref name="value"/> brings a <c>timestamp</c> and a <c>timestamptz</c> together: in one node, or in the rows of a derived column.</summary>

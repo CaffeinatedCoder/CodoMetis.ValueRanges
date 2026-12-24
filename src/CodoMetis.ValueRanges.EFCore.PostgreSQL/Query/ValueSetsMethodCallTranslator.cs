@@ -289,7 +289,9 @@ internal sealed class ValueSetsMethodCallTranslator(
     private SqlExpression ApplyElementMapping(SqlExpression expression, ISetTypeDefinition definition)
         // A float element that is computed keeps the mapping it has, so the finite check runs in SQL (#827).
         => FiniteFloatSql.Operand(
-            sqlExpressionFactory.ApplyTypeMapping(ConvertedElement.Require(Unwrap(expression), ElementMapping(definition)), ElementMapping(definition)),
+            sqlExpressionFactory.ApplyTypeMapping(
+                TimestampAtUtc.Operand(ConvertedElement.Require(Unwrap(expression), ElementMapping(definition)), ElementMapping(definition), sqlExpressionFactory),
+                ElementMapping(definition)),
             definition.ElementStoreType, sqlExpressionFactory, typeMappingSource);
 
     private RelationalTypeMapping? ElementMapping(ISetTypeDefinition definition)
@@ -303,9 +305,10 @@ internal sealed class ValueSetsMethodCallTranslator(
     private static SqlExpression Unwrap(SqlExpression expression)
     {
         while (expression is SqlUnaryExpression { OperatorType: ExpressionType.Convert } unary
-               && unary.Type.IsAssignableFrom(unary.Operand.Type))
+               && unary.Type.IsAssignableFrom(unary.Operand.Type)
+               && TimestampAtUtc.SessionClock.Below(unary) is { } below)
         {
-            expression = unary.Operand;
+            expression = below;
         }
 
         return expression;

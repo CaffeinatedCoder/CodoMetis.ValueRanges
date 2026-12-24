@@ -1,0 +1,17 @@
+Seed: the conversion to DateTimeOffset of a value of both kinds is given the value as UTC converted it, and takes a clock time in it for UTC, where 10.8.0 read it as local time
+Oracles: TimestamptzOperandParityTests
+Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/New_York] row 1: (DateTimeOffset)(bound ?? value) is [...], not [...]
+History: #1055, found by the generated sweep against 10.8.0
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs
+index 0434ab82..6eb8b432 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs
+@@ -197,7 +197,7 @@ internal static class LocalClockValue
+             var visited = base.VisitUnary(node);
+             if (texts && visited is UnaryExpression { Operand: var dated } put && _put.Contains(node) && Underlying(dated.Type) == typeof(DateTimeOffset)) return put.Update(OfItsOffset(dated));
+             return visited is UnaryExpression { NodeType: ExpressionType.Convert, Operand: { } clock } cast && Underlying(cast.Type) == typeof(DateTimeOffset) && Underlying(clock.Type) == typeof(DateTime)
+-                       ? cast.Update(Marked(clock))
++                       ? cast
+                        : visited;
+         }
+ 

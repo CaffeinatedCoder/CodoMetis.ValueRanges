@@ -1,0 +1,17 @@
+Seed: ToString("U") is given a value of both kinds as its ticks, where .NET converts it from local time
+Oracles: BothKindsReleaseParityTests
+Fails: WhatTheLastReleaseAnsweredAsMemory_IsStillAnsweredSo: bound ?? value as 'U'
+History: #1055, found by the review of its sweep against 10.8.0
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs
+index 0434ab82..f06c2adf 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs
+@@ -150,7 +150,7 @@ internal static class LocalClockValue
+             _operand -= asked;
+             var method  = visited.Method;
+             if (method.DeclaringType == typeof(DateTime) && visited.Object is { } instance
+-             && (method.Name is nameof(DateTime.ToUniversalTime) or nameof(DateTime.ToFileTime) || method.Name == nameof(ToString) && visited.Arguments is [ConstantExpression { Value: "U" }, ..]))
++             && (method.Name is nameof(DateTime.ToUniversalTime) or nameof(DateTime.ToFileTime) || method.Name == nameof(ToString) && visited.Arguments is [ConstantExpression { Value: "-" }, ..]))
+                 return visited.Update(Marked(instance), visited.Arguments);
+ 
+             if (texts && OfAText(visited) is { } dated && Underlying(dated.Type) == typeof(DateTimeOffset)) return visited.Update(OfItsOffset(dated), []);

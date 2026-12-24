@@ -1,0 +1,17 @@
+Seed: new DateTimeOffset(…) of a value of both kinds is given the value as UTC converted it, and takes a clock time in it for UTC, where 10.8.0 read it as local time
+Oracles: TimestamptzOperandParityTests
+Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/New_York] row 1: new DateTimeOffset(bound ?? value) is [...], not [...]
+History: #1055, found by the generated sweep against 10.8.0
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs
+index 0434ab82..c4cd56cb 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs
+@@ -215,7 +215,7 @@ internal static class LocalClockValue
+             if (node.Members is not null) _projected.UnionWith(node.Arguments);
+             var visited = base.VisitNew(node);
+             return visited is NewExpression { Arguments: [{ } clock] } created && created.Type == typeof(DateTimeOffset) && clock.Type == typeof(DateTime)
+-                       ? created.Update([Marked(clock)])
++                       ? created
+                        : visited;
+         }
+ 

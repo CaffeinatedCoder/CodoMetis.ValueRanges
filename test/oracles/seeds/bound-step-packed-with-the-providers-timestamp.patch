@@ -1,0 +1,17 @@
+Seed: a step of a bound is packed with Npgsql's own timestamp mapping, not the bound's, so beside a timestamptz value Npgsql refuses it while it translates (NotSupportedException), where 10.7.0 answered
+Oracles: TimestamptzOperandParityTests
+Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [UTC] bound a day on == value a day on: memory [1,2,3], the query [NotSupportedException Cannot apply binary operation on types 'timestamp with time zone' and 'timestamp without time zone', convert one of the operands first.]
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+index 3bc8214c..0cccb240 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+@@ -290,7 +290,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
+             },
+             // Of a timestamp(3) with time zone Npgsql declares the clock time as a moment, and compares it with one and writes it into its column.
+             // It still does: what is around the part sees that type, and TimestampAtUtc what the part holds (#1055).
+-            declared is null ? Kept(instance, reading, returnType, mapping) : new SessionZoneTimestampMapping(typeMappingSource.FindMapping(StoredInfinityPart.Underlying(returnType), declared.StoreType) ?? declared, ofAClockTime: true));
++            declared is null ? mapping : new SessionZoneTimestampMapping(typeMappingSource.FindMapping(StoredInfinityPart.Underlying(returnType), declared.StoreType) ?? declared, ofAClockTime: true));
+     }
+ 
+     private static bool IsOfAConvertedDateTime(SqlExpression value)

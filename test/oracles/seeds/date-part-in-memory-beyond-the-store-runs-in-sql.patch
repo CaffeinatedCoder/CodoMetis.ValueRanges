@@ -4,15 +4,14 @@ Fails: Clamp(DateTime.MaxValue).Value.TimeOfDay reads 23:59:59.999999 for 23:59:
 History: #1081, regressions 4 and 5 of the second review of PR #1070
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
-index a69aa989..e31f8cb3 100644
+index a5fb6759..0009fa1f 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
-@@ -292,6 +292,8 @@ internal static class DatePartInMemory
-         /// <summary>The call of <see cref="Of{T, TOut}"/> that stands for <paramref name="node"/>, or <see langword="null"/> where it is not marked.</summary>
-         private Expression? Mark(Expression node, MemberInfo member, Kind kind, Expression? instance, IReadOnlyList<Expression> arguments)
-         {
+@@ -444,6 +444,7 @@ internal static class DatePartInMemory
+             if (TimestampAtUtc.Legacy && LocalClockValue.Unmarked(value) is MemberExpression { Expression: ParameterExpression } && member is not PropertyInfo && member.DeclaringType != typeof(object) && kind != Kind.Text) return null;
+ 
+             var sides = Resolve(value, 0);
 +            if (kind == Kind.BeyondTheStore) return null;
-+
-             // The value the member reads: the instance, or the first argument of a static one.
-             var value = instance ?? (arguments.Count > 0 ? arguments[0] : null);
-             List<Expression> rest = instance is null ? [.. arguments.Skip(1)] : [.. arguments];
+             // The time of day of a DateTime converted to a DateTimeOffset was SQL's under the legacy timestamp behaviour: read back, its offset is the process's.
+             if (TimestampAtUtc.Legacy && kind == Kind.BeyondTheStore && value is UnaryExpression { NodeType: ExpressionType.Convert, Operand.Type: var made } && value.Type == typeof(DateTimeOffset) && made == typeof(DateTime)) return null;
+ 

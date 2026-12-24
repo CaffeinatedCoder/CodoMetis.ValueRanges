@@ -1,0 +1,18 @@
+Seed: under the legacy timestamp behaviour the hour of SpecifyKind of a timestamptz(3) or a bound is read of the clock time it is, in UTC
+Oracles: LegacyBothKindsReleaseParityTests
+Fails: WhatTheLastReleaseAnsweredAsMemory_IsStillAnsweredSo: hour of SpecifyKind of timestamptz(3) or bound
+History: #1055, found by the review of its sweep against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+index 0a17c6a6..2c2879a1 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+@@ -197,7 +197,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
+ 
+         // SpecifyKind of a timestamp(3) with time zone is a clock time that Npgsql declares as a moment (AsHeld). Under the legacy timestamp
+         // behaviour its numbers are a moment's, as in 10.8.0: Npgsql reads them on the process's clock (#1055).
+-        SqlExpression Declared(SqlExpression value) => TimestampAtUtc.Legacy && returnType != typeof(DateTime) && instance.TypeMapping is SessionZoneTimestampMapping { Provider: var moment } ? _part.DeclaredAs(moment, value) : value;
++        SqlExpression Declared(SqlExpression value) => TimestampAtUtc.Legacy && returnType == typeof(Type) && instance.TypeMapping is SessionZoneTimestampMapping { Provider: var moment } ? _part.DeclaredAs(moment, value) : value;
+ 
+         var asked = Declared(reading.Arms.TooLarge ? reading.Plain : Held(reading.Finite));
+         if (Ask(asked, reading.Arms.TooLarge ? null : In(part => part.Finite)) is not { } finite) return null;

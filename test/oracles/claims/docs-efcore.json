@@ -2136,6 +2136,25 @@
     ]
   },
   {
+    "id": "E99-step-of-days-is-made-in-utc",
+    "source": "docs/efcore.md#store-timestamp-ranges",
+    "quote": "A query that steps from a bound or `Clamp` with `AddDays`, `AddMonths`, `AddYears` or a `TimeSpan` makes the step in UTC, as memory does.",
+    "claim": "Every step SessionZoneStepGrid asks, from a bound, a range set's bound, Clamp and a carried value, and from a column whose result goes into a factory, a range, a set or a comparison with a bound, answers as memory does under UTC, Europe/Berlin and America/New_York across both daylight-saving changes, in every shape a query gives it, with the infinity conversions on and off; an ExecuteUpdate stores what memory builds; two steps of plain columns beside one that meets a range agree as in memory, over another column, alias, constant, parameter, join, set operation, correlated subquery, group key and setter; the SQL of steps over plain columns that meet no range is what it is without the range the query reads; and a split query's collection follows the session (#1056).",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.LowerBound",
+      "RangeExtensions.UpperBound",
+      "RangeExtensions.Clamp",
+      "DateTimeOffsetRange.CreateFinite",
+      "InstantRange.CreateFinite"
+    ],
+    "heldBy": [
+      "SessionZoneStepParityTests",
+      "SessionZoneStepInfinityDisabledTests",
+      "StepInUtcTests"
+    ]
+  },
+  {
     "id": "E99-string-set-column-type-collation-counts",
     "source": "docs/efcore.md#store-a-value-set-in-an-array-column",
     "quote": "A collation the column type declares, `HasColumnType(\"text COLLATE \\\"ci\\\"\")`, counts as the column's, also for a property of a collection inside a JSON column, which PostgreSQL reads under it.",
@@ -2164,6 +2183,47 @@
       "StringSetCollationTests",
       "StringSetCollationIntegrationTests",
       "StringSetCollationDerivationTests"
+    ]
+  },
+  {
+    "id": "E99-timestamptz-datetime-is-read-in-utc",
+    "source": "docs/efcore.md#store-timestamp-ranges",
+    "quote": "When you compare one with a `DateTimeRange` or a `DateTimeSet`, the query converts it with `AT TIME ZONE 'UTC'`.",
+    "claim": "A DateTime stored as timestamptz (a column, nullable, computed, a DateTimeOffset's UtcDateTime, UtcNow, a wrapper's) meets a DateTimeSet, its wrapper arity, a DateTimeRange, its range set and their bounds as its UTC clock time: every operation, comparison, list, ?? and condition answers as memory does under three session time zones, and ExecuteUpdate stores what memory builds, in a column and in a JSON document (#1055).",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Contains",
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "TimestamptzOperandParityTests"
+    ]
+  },
+  {
+    "id": "E99-timestamptz-legacy-mode-is-not-converted",
+    "source": "docs/efcore.md#store-timestamp-ranges",
+    "quote": "With Npgsql's `Npgsql.EnableLegacyTimestampBehavior` switch on, no `DateTime` is converted.",
+    "claim": "Under Npgsql.EnableLegacyTimestampBehavior, a timestamptz column compared with a DateTimeSet or a DateTimeRange, or stepped beside one, is converted by PostgreSQL in the session's time zone and not in UTC, so with the process and the session in one zone every filter, ExecuteUpdate and ExecuteDelete answers as memory over the loaded row (#1055).",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.Contains",
+      "ValueSetExtensions.Contains"
+    ],
+    "heldBy": [
+      "LegacyTimestampParityTests"
+    ]
+  },
+  {
+    "id": "E99-value-of-both-timestamp-kinds-is-utc",
+    "source": "docs/efcore.md#store-timestamp-ranges",
+    "quote": "`r.Open.LowerBound() ?? r.CreatedAt` is a `timestamptz` with `Kind` `Utc`, so you can save it into such a column.",
+    "claim": "A value a query returns that brings a DateTimeRange bound and a timestamptz column together, through ??, ?:, GREATEST, a set operation, Max of a group or a group key, has memory's ticks and Kind Utc under three session time zones, and saves back into a timestamptz column (#1055).",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.LowerBound"
+    ],
+    "heldBy": [
+      "TimestamptzOperandParityTests"
     ]
   }
 ]

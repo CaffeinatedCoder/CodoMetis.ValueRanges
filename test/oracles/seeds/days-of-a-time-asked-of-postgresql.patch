@@ -1,0 +1,18 @@
+Seed: TimeOfDay.Days is asked of a time, which PostgreSQL refuses
+Oracles: BothKindsReleaseParityTests
+Fails: WhatTheLastReleaseAnsweredAsMemory_IsStillAnsweredSo: days of a bound's time of day, Distinct: 0A000
+History: #1055, found by the review of its sweep against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+index 0a17c6a6..8b83a337 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+@@ -115,7 +115,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
+          : member is PropertyInfo { Name: nameof(DateTimeOffset.LocalDateTime) } local && local.DeclaringType == typeof(DateTimeOffset)
+                ? Local(() => services.GetRequiredService<IMemberTranslatorProvider>().Translate(instance, member, returnType, logger))
+          // PostgreSQL has no days of a time, which x.TimeOfDay.Days asks for: an interval of it has none (#1055).
+-         : member.Name == nameof(TimeSpan.Days) && member.DeclaringType == typeof(TimeSpan) && instance?.TypeMapping?.StoreType.StartsWith("time", StringComparison.Ordinal) == true
++         : member.Name == "-" && member.DeclaringType == typeof(TimeSpan) && instance?.TypeMapping?.StoreType.StartsWith("time", StringComparison.Ordinal) == true
+         && !_asking && TemporalOrigin.Of(instance) != Origin.Plain
+                ? services.GetRequiredService<IMemberTranslatorProvider>().Translate(
+                    sqlExpressionFactory.Convert(instance, typeof(TimeSpan), typeMappingSource.FindMapping(typeof(TimeSpan), "interval")), member, returnType, logger)

@@ -1,0 +1,18 @@
+Seed: x.TimeOfDay.Days of a plain column is asked of an interval, as that of a bound is
+Oracles: ReleaseSqlTests
+Fails: AStatementThatBringsNoTwoKindsTogether_HasTheLastReleasesSql: another SQL than 10.8.0
+History: #1055, the second review of the sweep against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+index 3bc8214c..11057a52 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+@@ -119,7 +119,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
+                ? Local(() => services.GetRequiredService<IMemberTranslatorProvider>().Translate(instance, member, returnType, logger))
+          // PostgreSQL has no days of a time, which x.TimeOfDay.Days asks for: an interval of it has none (#1055).
+          : member.Name == nameof(TimeSpan.Days) && member.DeclaringType == typeof(TimeSpan) && instance?.TypeMapping?.StoreType.StartsWith("time", StringComparison.Ordinal) == true
+-        && !_asking && TemporalOrigin.Of(instance) != Origin.Plain
++        && !_asking
+                ? services.GetRequiredService<IMemberTranslatorProvider>().Translate(
+                    sqlExpressionFactory.Convert(instance, typeof(TimeSpan), typeMappingSource.FindMapping(typeof(TimeSpan), "interval")), member, returnType, logger)
+          : Part(instance, member, [], returnType, (value, _) => services.GetRequiredService<IMemberTranslatorProvider>().Translate(value, member, returnType, logger));

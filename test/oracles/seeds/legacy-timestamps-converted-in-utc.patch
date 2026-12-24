@@ -1,0 +1,16 @@
+Seed: under Npgsql.EnableLegacyTimestampBehavior a timestamptz column is still converted in UTC and stepped in UTC, where Npgsql reads it as the process's local time, so a value an hour from its bound matches it and a day added across a daylight-saving change lands an hour off, without an error
+Oracles: LegacyTimestampParityTests
+Fails: ATimestamptzValue_IsComparedAsPostgreSqlConvertsIt_InTheProcessZone: set Contains: memory [1,3,4,6], the query [1,2,3,4,5,6]
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index f3c798d8..ceb22ecc 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -103,7 +103,6 @@ internal static class TimestampAtUtc
+         // Nothing is converted under the legacy timestamp behaviour, and no step is moved: there a DateTime and a DateTimeOffset are read on the process's clock, on which
+         // 10.8.0's steps gave memory's clock time (#1055).
+         // What a derived table's column holds is known here: one that is a clock time was asked of a range as if it were a UtcDateTime.
+-        if (Legacy) return LocalClockValue.Remove(new DerivedClocks(RowSources.ByAlias(statement)).Visit(statement)!);
+         // A step from a bound is made in UTC before anything below compares it.
+         var bound    = Reads(statement, IsOwn);
+         var stepped  = StepInUtc.Rewrite(statement, sql, typeMappingSource, bound, SessionZoneColumns.In(statement, Kinds.In(statement)));

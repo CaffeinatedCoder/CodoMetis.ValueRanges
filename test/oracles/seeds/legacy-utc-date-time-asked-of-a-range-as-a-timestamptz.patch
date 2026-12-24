@@ -1,0 +1,18 @@
+Seed: under Npgsql's legacy timestamp behaviour a range is asked with UtcDateTime as the timestamptz it is in SQL, for which PostgreSQL has no operator, where 10.8.0 answered
+Oracles: LegacyTimestampParityTests
+Fails: ATimestamptzValue_IsComparedAsPostgreSqlConvertsIt_InTheProcessZone: range Contains the UtcDateTime of an offset: the query [PostgresException 42883]
+History: #1054 and #1070, found by the legacy sweep of #1055 against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index 74fbd457..133e65f5 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -47,7 +47,7 @@ internal static class TimestampAtUtc
+     /// kind than it is declared as is left to <see cref="Rewrite"/>, which knows what it holds once its arms are brought to one type.
+     /// </summary>
+     public static SqlExpression Operand(SqlExpression value, RelationalTypeMapping? element, ISqlExpressionFactory sql)
+-        => (!Legacy || IsUtcDateTimeOfAnOffset(value)) && element is not null && Kinds.None.Of(value) is { } held && held == Declared(value) && Kind(element) is { } wanted && held != wanted && !(Legacy && wanted)
++        => !Legacy && element is not null && Kinds.None.Of(value) is { } held && held == Declared(value) && Kind(element) is { } wanted && held != wanted && !(Legacy && wanted)
+                ? ClockOf(value) ?? AtUtc(value, element, sql)
+                : value;
+ 

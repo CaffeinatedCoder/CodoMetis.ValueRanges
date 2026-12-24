@@ -1,0 +1,18 @@
+Seed: under the legacy timestamp behaviour a step from the first value of bound ?? column is a moment before the first DateTime, and the rows cannot be read
+Oracles: LegacyBothKindsReleaseParityTests
+Fails: WhatTheLastReleaseAnsweredAsMemory_IsStillAnsweredSo: year of a minute after bound ?? value: ArgumentOutOfRangeException
+History: #1055, found by the review of its sweep against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+index d311756f..1d3a54a1 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+@@ -138,7 +138,7 @@ internal static class DatePartInMemory
+ 
+             // A step of one of both kinds of timestamp is converted in the session's time zone, where a step from the first or last clock
+             // time leaves what a DateTime holds: it stays as 10.8.0 asked it.
+-            var parts = values.Select(value => StoredInfinityPartTranslator.Translated(services, value, marked.Member, given, logger, asNpgsql: marked.Member is MethodInfo step && IsStep(step) && TimestampAtUtc.ReadsBothKinds(arguments[0])))
++            var parts = values.Select(value => StoredInfinityPartTranslator.Translated(services, value, marked.Member, given, logger, asNpgsql: false))
+                               .OfType<SqlExpression>().ToList();
+             return parts.Count != values.Length ? null
+                  : condition is null            ? parts[0]

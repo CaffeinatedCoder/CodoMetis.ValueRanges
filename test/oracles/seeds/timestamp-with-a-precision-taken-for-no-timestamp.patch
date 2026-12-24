@@ -1,0 +1,17 @@
+Seed: a store type with a precision, timestamp(3) with time zone, is taken for no timestamp, so a column declared with HasPrecision(3) is compared with a bound in the session's time zone, without an error
+Oracles: TimestamptzOperandParityTests
+Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/New_York] set Contains, timestamptz(3): memory [1,2,3,4,5], the query [...]
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index d7123cd8..6aa4515a 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -132,7 +132,7 @@ internal static class TimestampAtUtc
+ 
+     private static bool? Kind(string name)
+     {
+-        if (name.IndexOf('(') is var open and >= 0 && name.IndexOf(')') is var close && close > open) name = name[..open].TrimEnd() + name[(close + 1)..];
++
+         return name.ToLowerInvariant() switch
+         {
+             "timestamp with time zone" or "timestamptz"    => true,

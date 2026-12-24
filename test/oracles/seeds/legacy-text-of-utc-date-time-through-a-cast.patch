@@ -1,0 +1,18 @@
+Seed: under the legacy timestamp behaviour the text of bound ?? UtcDateTime is made of the value cast in the session's time zone
+Oracles: LegacyBothKindsReleaseParityTests
+Fails: WhatTheLastReleaseAnsweredAsMemory_IsStillAnsweredSo: text of bound ?? UtcDateTime
+History: #1055, found by the review of its sweep against 10.8.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+index a5fb6759..d148adf9 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+@@ -476,7 +476,7 @@ internal static class DatePartInMemory
+             {
+                 // The value is read in SQL as a nullable, so a row whose bound is NULL reads (a conditional around the part skips the call).
+                 // One typed by UtcDateTime is read as what it is: EF Core has no conversion from a DateTimeOffset to a DateTime? (#1055).
+-                var read = TimestampAtUtc.Legacy && new InstantSearch().Finds(value) && (kind != Kind.Text || IsTypedByABound(value)) ? value.Type
++                var read = TimestampAtUtc.Legacy && new InstantSearch().Finds(value) && kind != Kind.Text ? value.Type
+                          : value.Type.IsValueType && Nullable.GetUnderlyingType(value.Type) is null ? typeof(Nullable<>).MakeGenericType(value.Type) : value.Type;
+                 var part = Number(member, TimestampAtUtc.Legacy && LocalClockValue.IsACondition(value) && !(_comparing > 0 && value is MemberExpression { Member.Name: nameof(Nullable<int>.Value) }), _comparing > 0, [read, .. rest.Select(r => r.Type), node.Type], () => Compile(node, value.Type, read, rest));
+                 var call = OfMethods[rest.Count].MakeGenericMethod([read, .. rest.Select(r => r.Type), node.Type]);

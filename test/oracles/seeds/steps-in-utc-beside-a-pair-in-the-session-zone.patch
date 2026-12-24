@@ -1,0 +1,17 @@
+Seed: the steps of a statement are made in UTC because one of them reaches a set of hours, and two plain columns it brings together are left to the session
+Oracles: TimestamptzOperandParityTests
+Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/New_York] least of two plain columns, a day on == a constant, beside a step into a set of hours: memory [2], the query []
+History: #1055, found by the review of PR #1138
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index f3c798d8..6452b2f5 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -112,7 +112,7 @@ internal static class TimestampAtUtc
+         var rewriter = new Rewriter(kinds, sources, ColumnReads.In(stepped), Reads(stepped, kinds.IsTextOfBoth), SessionZoneColumns.In(stepped, kinds), ConvertsInUtc(stepped, kinds, sources), sql, typeMappingSource);
+         // One clock for the whole statement where it reads a bound or its steps are in UTC. Any other statement keeps its own SQL
+         // but for the operands of a range or a set, which has one kind of timestamp (#1055).
+-        return LocalClockValue.Remove(bound || !ReferenceEquals(stepped, statement) ? rewriter.Visit(stepped) : new Operands(rewriter).Visit(stepped)!);
++        return LocalClockValue.Remove(bound ? rewriter.Visit(stepped) : new Operands(rewriter).Visit(stepped)!);
+     }
+ 
+     /// <summary>
