@@ -31,7 +31,10 @@ public static class BothKinds
         Maybe = id % 3 == 0 ? null : Utc(moment), Moved = Utc(Values[0].Clock), Clock = Values[0].Clock,
         Wall = clock == DateTime.MaxValue ? DateTimeRange.CreateFinite(clock, clock, true, true) : DateTimeRange.CreateUnboundedEnd(clock, true),
         Open = id % 2 == 0 ? DateTimeRange.Infinite : DateTimeRange.CreateUnboundedEnd(clock, true),
-        Walls = DateTimeSet.From([clock]), Shifts = DateTimeRangeSet.From([DateTimeRange.CreateFinite(clock.Date == DateTime.MaxValue.Date ? clock.Date.AddDays(-1) : clock.Date, clock.Date == DateTime.MaxValue.Date ? clock.Date : clock.Date.AddDays(1), true, false)]), Doc = new BothDocument { At = Utc(Values[0].Clock), Clock = Values[0].Clock }, Note = new BothNote { At = Utc(moment) }
+        Walls = DateTimeSet.From([clock]), Shifts = DateTimeRangeSet.From([DateTimeRange.CreateFinite(clock.Date == DateTime.MaxValue.Date ? clock.Date.AddDays(-1) : clock.Date, clock.Date == DateTime.MaxValue.Date ? clock.Date : clock.Date.AddDays(1), true, false)]), Doc = new BothDocument { At = Utc(Values[0].Clock), Clock = Values[0].Clock, Offset = new DateTimeOffset(Values[0].Clock, TimeSpan.Zero) },
+        // No local time is before the first value, so no converter reads that back.
+        Stored = new DateTimeOffset(moment.Year is 1 or 9999 ? Values[0].Clock : moment, TimeSpan.Zero), StoredClock = new DateTimeOffset(Values[0].Clock, TimeSpan.Zero), Added = DateTimeSet.Empty, Converted = Utc(moment),
+        Moments = DateTimeOffsetRange.CreateUnboundedEnd(new DateTimeOffset(clock == DateTime.MaxValue ? new DateTime(9999, 12, 30) : clock, TimeSpan.Zero), true), Note = new BothNote { At = Utc(moment) }
     };
 
     private static DateTime Utc(DateTime clock) => DateTime.SpecifyKind(clock, DateTimeKind.Utc);
@@ -114,6 +117,15 @@ public sealed class BothRow
     public DateTime Clock { get; set; }
     public DateTimeOffset Offset { get; set; }
     public DateTimeOffset Offset3 { get; set; }
+
+    /// <summary>Stored as a <see cref="DateTime"/> by a converter: a moment, and a clock time in UTC.</summary>
+    public DateTimeOffset Stored { get; set; }
+    public DateTimeOffset StoredClock { get; set; }
+
+    /// <summary>A moment a converter gives its <see cref="DateTime.Kind"/>.</summary>
+    public DateTime Converted { get; set; }
+    public DateTimeOffsetRange Moments { get; set; } = DateTimeOffsetRange.Empty;
+    public DateTimeSet Added { get; set; } = DateTimeSet.Empty;
     public DateTimeRange Wall { get; set; } = DateTimeRange.Empty;
     public DateTimeRange Open { get; set; } = DateTimeRange.Empty;
     public DateTimeSet Walls { get; set; } = DateTimeSet.Empty;
@@ -133,6 +145,7 @@ public sealed class BothDocument
 {
     public DateTime At { get; set; }
     public DateTime Clock { get; set; }
+    public DateTimeOffset Offset { get; set; }
 }
 
 public sealed class BothContext(string connectionString, string session) : DbContext
@@ -155,13 +168,17 @@ public sealed class BothContext(string connectionString, string session) : DbCon
         rows.Property(r => r.At3).HasColumnType("timestamp(3) with time zone");
         rows.Property(r => r.Offset3).HasColumnType("timestamp(3) with time zone");
         rows.Property(r => r.Ts).HasColumnType(clock);
+        rows.Property(r => r.Stored).HasColumnType(moment).HasConversion(value => value.UtcDateTime, value => new DateTimeOffset(value));
+        rows.Property(r => r.StoredClock).HasColumnType(clock).HasConversion(value => DateTime.SpecifyKind(value.UtcDateTime, DateTimeKind.Unspecified), value => new DateTimeOffset(value, TimeSpan.Zero));
         rows.Property(r => r.Clock).HasColumnType(clock);
+        rows.Property(r => r.Converted).HasColumnType(moment).HasConversion(value => DateTime.SpecifyKind(value, DateTimeKind.Utc), value => DateTime.SpecifyKind(value, DateTimeKind.Utc));
         rows.OwnsOne(r => r.Note, note => { note.ToJson(); note.Property(n => n.At).HasColumnType(moment); });
         rows.ComplexProperty(r => r.Doc, doc =>
         {
             doc.ToJson();
             doc.Property(d => d.At).HasColumnType(moment);
             doc.Property(d => d.Clock).HasColumnType(clock);
+            doc.Property(d => d.Offset).HasColumnType(moment);
         });
     }
 }

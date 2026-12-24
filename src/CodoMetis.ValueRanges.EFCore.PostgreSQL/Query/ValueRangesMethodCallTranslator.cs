@@ -351,13 +351,23 @@ internal sealed class ValueRangesMethodCallTranslator(
         if (generic == ClampMethod)
         {
             // It gives back an element of the range, a clock time for a DateTimeRange, whichever kind of timestamp it was given (#1139).
-            return MixesTimeZones(Unwrap(arguments[1]), definition)
+            return MixesTimeZones(TimestampAtUtc.SessionClock.Clamped(Unwrap(arguments[1])), definition) && !IsAStepOfADerivedMoment(arguments[1])
+                // x.ToLocalTime().ToUniversalTime() is x, which has no type of a moment either.
+                && TimestampAtUtc.SessionClock.Undone(arguments[1]) is null
                        ? null
                        : ClampFunction(Range(0), ApplyElementMapping(TimestampAtUtc.AsElement(Unwrap(arguments[1]), ElementMapping(definition), sqlExpressionFactory), definition), definition);
         }
 
         return null;
     }
+
+    /// <summary>
+    /// Whether <paramref name="value"/> is a part or a step of a <c>UtcDateTime</c> read from a derived table, or of a moment made of a clock time,
+    /// <c>((DateTimeOffset)bound).UtcDateTime</c>. Neither has a type that says it is a moment, so it was clamped in SQL, where a filter can ask it (#1139).
+    /// </summary>
+    private static bool IsAStepOfADerivedMoment(SqlExpression value) => value is SqlBinaryExpression { OperatorType: ExpressionType.Add or ExpressionType.Subtract, Left: var from } ? IsAStepOfADerivedMoment(from)
+         : StoredInfinityPart.Unpack(value) is { } part
+        && (StoredInfinityPartTranslator.IsReadAsTheMoment(part.Value) || StoredInfinityPart.IsAConvertedDateTime(part.Value) || !ReferenceEquals(TimestampAtUtc.SessionClock.Clamped(part.Value), part.Value));
 
     private static bool TryResolveDefinition(
         MethodInfo                              method,
@@ -960,9 +970,9 @@ internal sealed class ValueRangesMethodCallTranslator(
     private static SqlExpression Unwrap(SqlExpression expression)
     {
         while (expression is SqlUnaryExpression { OperatorType: ExpressionType.Convert } unary
-               && unary.Type.IsAssignableFrom(unary.Operand.Type) && !TimestampAtUtc.SessionClock.IsLocalTime(unary))
+               && unary.Type.IsAssignableFrom(unary.Operand.Type) && TimestampAtUtc.SessionClock.Below(unary) is { } below)
         {
-            expression = unary.Operand;
+            expression = below;
         }
 
         return expression;

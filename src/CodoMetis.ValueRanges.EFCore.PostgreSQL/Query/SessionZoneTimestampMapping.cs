@@ -21,6 +21,9 @@ internal sealed class SessionZoneTimestampMapping : RelationalTypeMapping
 {
     private readonly RelationalTypeMapping _provider;
 
+    /// <summary>Npgsql's mapping of the type and store type.</summary>
+    internal RelationalTypeMapping Provider => _provider;
+
     public SessionZoneTimestampMapping(RelationalTypeMapping provider)
         : this(new RelationalTypeMappingParameters(new CoreTypeMappingParameters(provider.ClrType), provider.StoreType, StoreTypePostfix.None, provider.DbType), provider)
     {

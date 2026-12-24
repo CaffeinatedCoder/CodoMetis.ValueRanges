@@ -172,6 +172,9 @@ internal static class DatePartInMemory
     /// <summary>Whether <paramref name="value"/> is read through a <see cref="DateTimeOffset"/>, as <c>UtcDateTime</c>, whose SQL Npgsql types as one.</summary>
     private static bool IsOfAnInstant(Expression value) => value is MemberExpression { Expression.Type: var through } && through == typeof(DateTimeOffset);
 
+    /// <summary>Whether <paramref name="value"/> is a <see cref="DateTime"/> Npgsql may type as the <see cref="DateTimeOffset"/> it is read from (#1139).</summary>
+    private static bool IsReadThroughAnInstant(Expression value) => !TimestampAtUtc.Legacy && value.Type == typeof(DateTime) && new InstantSearch().Finds(value);
+
     private sealed class Marker(LambdaExpression? final) : ExpressionVisitor
     {
         /// <summary>The most alternatives a value is followed through, one per side of each set operation it reads.</summary>
@@ -219,6 +222,10 @@ internal static class DatePartInMemory
             finally { _inFinal = inFinal; }
         }
 
+        /// <summary>Whether <paramref name="source"/> is an array written out in the query, whose values the operator over it reads in SQL.</summary>
+        private static bool IsWrittenOut(Expression source)
+            => source is NewArrayExpression or InlineQueryRootExpression || source is MethodCallExpression { Method.Name: nameof(Queryable.AsQueryable), Arguments: [var written] } && IsWrittenOut(written);
+
         /// <summary>Notes what <paramref name="last"/>, the last operator of a chain inside the final selector, projects.</summary>
         private void Chain(MethodCallExpression last)
         {
@@ -257,14 +264,16 @@ internal static class DatePartInMemory
                     if (Unquote(argument) is { Parameters.Count: > 0 } lambda) _elements[lambda.Parameters[0]] = source;
             }
 
+            if (_inFinal > 0 && node.Arguments.Count(argument => argument.Type == typeof(string)) + (node.Object?.Type == typeof(string) ? 1 : 0) > 1) Compared(node);
+
             if (_inFinal > 0 && IsOperator(node))
             {
                 if (!_read.Contains(node)) Chain(node);
-                return node.Update(null, node.Arguments.Select((argument, i) => i == 0 || Unquote(argument) is not null ? Visit(argument)! : Operand(argument)));
+                return node.Update(null, node.Arguments.Select((argument, i) => i == 0 && !IsWrittenOut(argument) || Unquote(argument) is not null ? Visit(argument)! : Operand(argument)));
             }
 
             var visited = (MethodCallExpression)base.VisitMethodCall(node);
-            if (_inFinal == 0) return visited;
+            if (_inFinal == 0 || _compared.Contains(node)) return visited;
             // An expression tree calls a DateTimeOffset's ToString() as Object.ToString().
             if (visited is { Method.Name: nameof(ToString), Object.Type: var type, Arguments.Count: 0 } && (type == typeof(DateTime) || type == typeof(DateTimeOffset))
              && Mark(visited, type.GetMethod(nameof(ToString), Type.EmptyTypes)!, Kind.Text, visited.Object, []) is { } text)
@@ -295,8 +304,29 @@ internal static class DatePartInMemory
                        : visited;
         }
 
+        /// <summary>The texts of a bound that are compared with a plain column's: PostgreSQL writes both, as in 10.8.0 (#1139).</summary>
+        private readonly HashSet<Expression> _compared = new(ReferenceEqualityComparer.Instance);
+
+        /// <summary>
+        /// Notes the texts <paramref name="comparison"/> reads, where one is a plain column's. PostgreSQL writes that one, and .NET would write the bound's:
+        /// two texts of one value were never equal then (#1139).
+        /// </summary>
+        private void Compared(Expression comparison)
+        {
+            if (TimestampAtUtc.Legacy) return;
+            var search = new TextSearch();
+            var texts  = search.In(comparison);
+            var plain = texts.Where(text => !Resolve(text.Object!, 0).Any(side => new PlaceSearch().Finds(side))).Select(text => text.Object!.Type).ToHashSet();
+            // A DateTimeOffset's text has an offset in .NET and a DateTime's has none, so two of those differ, as .NET's and PostgreSQL's do.
+            // Nor does that of one made of a DateTime, whose offset is local time's, equal a column's, whose is UTC's.
+            _compared.UnionWith(texts.Where(text => plain.Contains(text.Object!.Type) && !(text.Object is UnaryExpression { NodeType: ExpressionType.Convert, Operand.Type: var made } && made == typeof(DateTime) && !TimestampAtUtc.SessionClock.ProcessIsInUtc)));
+            // So are two conversions to local time or to UTC: one that stays in SQL is made on the session's clock, and .NET would make the other on the process's.
+            if (search.Conversions.Count > 1) _compared.UnionWith(search.Conversions);
+        }
+
         protected override Expression VisitBinary(BinaryExpression node)
         {
+            if (_inFinal > 0 && node.NodeType is ExpressionType.Equal or ExpressionType.NotEqual or ExpressionType.LessThan or ExpressionType.LessThanOrEqual or ExpressionType.GreaterThan or ExpressionType.GreaterThanOrEqual) Compared(node);
             var visited = base.VisitBinary(node);
             return _inFinal > 0 && visited is BinaryExpression { Method: { } method } binary && KindOf(method) is var kind and not Kind.None
                 && Mark(binary, method, kind, null, [binary.Left, binary.Right]) is { } marked
@@ -312,6 +342,8 @@ internal static class DatePartInMemory
             List<Expression> rest = instance is null ? [.. arguments.Skip(1)] : [.. arguments];
             if (value is null || rest.Count > 2) return null;
 
+            // Computed in memory, ToLocalTime() is asked of the value itself.
+            value = LocalClockValue.WithoutLocalTime(value);
             var sides = Resolve(value, 0);
             if (!sides.Any(side => new PlaceSearch().Finds(side) && (kind != Kind.ZoneOrPeriod || IsStep(side)))) return null;
 
@@ -320,15 +352,14 @@ internal static class DatePartInMemory
             if (kind == Kind.BeyondTheStore && (sides.Any(side => new OperatorSearch().Finds(side)) || IsOfAnInstant(value)))
                 return null;
 
-            // The greatest of an array, or a step of it, is typed by its first value: where that is one of them, EF Core cannot read it as a DateTime either (#1139).
-            // Under the legacy timestamp behaviour it reads a step.
-            if ((!TimestampAtUtc.Legacy || !IsStep(value)) && Listed(value) is [var first, ..] && IsOfAnInstant(first)) return null;
+            // Under the legacy timestamp behaviour the greatest of an array is typed by its first value: where that is a UtcDateTime, EF Core cannot read it as a DateTime. It reads a step (#1139).
+            if (TimestampAtUtc.Legacy && !IsStep(value) && Listed(value) is [var first, ..] && IsOfAnInstant(first)) return null;
 
             // The value is read in SQL as a nullable, so a row whose bound is NULL reads (a conditional around the part skips the call).
             var read = value.Type.IsValueType && Nullable.GetUnderlyingType(value.Type) is null ? typeof(Nullable<>).MakeGenericType(value.Type) : value.Type;
             var part = Number(member, [read, .. rest.Select(r => r.Type), node.Type], () => Compile(node, value.Type, read, rest));
             var of   = OfMethods[rest.Count].MakeGenericMethod([read, .. rest.Select(r => r.Type), node.Type]);
-            return Expression.Call(of, [read == value.Type ? value : Expression.Convert(value, read), .. rest, Expression.Constant(part)]);
+            return Expression.Call(of, [read == value.Type ? value : IsReadThroughAnInstant(value) ? LocalClockValue.ReadAsNullable(value) : Expression.Convert(value, read), .. rest, Expression.Constant(part)]);
         }
 
         /// <summary><paramref name="node"/> as a delegate of the value it reads, as <paramref name="read"/>, and its other arguments.</summary>
@@ -541,6 +572,50 @@ internal static class DatePartInMemory
         {
             _found |= node.Method is not null && node.NodeType is ExpressionType.Add or ExpressionType.Subtract;
             return base.VisitBinary(node);
+        }
+    }
+
+    /// <summary>Whether <paramref name="value"/> is a <see cref="DateTime"/> read of a range or a set alone, chosen from no other and through no <see cref="DateTimeOffset"/> (#1139).</summary>
+    internal static bool IsOfABound(Expression value)
+        => value.Type == typeof(DateTime) && new PlaceSearch().Finds(value) && !new InstantSearch().Finds(value) && !LocalClockValue.IsChosen(value);
+
+    /// <summary>Whether an expression reads the clock time of a <see cref="DateTimeOffset"/>, as <c>UtcDateTime</c> does.</summary>
+    private sealed class InstantSearch : ExpressionVisitor
+    {
+        private bool _found;
+
+        public bool Finds(Expression expression)
+        {
+            Visit(expression);
+            return _found;
+        }
+
+        public override Expression? Visit(Expression? node)
+        {
+            _found |= node is not null && IsOfAnInstant(node);
+            return _found ? node : base.Visit(node);
+        }
+    }
+
+    /// <summary>The texts of a <see cref="DateTime"/> or <see cref="DateTimeOffset"/> an expression reads: PostgreSQL writes them in SQL.</summary>
+    private sealed class TextSearch : ExpressionVisitor
+    {
+        private readonly List<MethodCallExpression> _found = [];
+
+        /// <summary>The conversions between local time and UTC, <c>x.ToLocalTime()</c> and <c>x.ToUniversalTime()</c>.</summary>
+        public List<MethodCallExpression> Conversions { get; } = [];
+
+        public List<MethodCallExpression> In(Expression expression)
+        {
+            Visit(expression);
+            return _found;
+        }
+
+        protected override Expression VisitMethodCall(MethodCallExpression node)
+        {
+            if (node is { Method.Name: nameof(ToString), Object: { Type: var type }, Arguments.Count: 0 } && (type == typeof(DateTime) || type == typeof(DateTimeOffset))) _found.Add(node);
+            if (node is { Method.Name: nameof(DateTime.ToLocalTime) or nameof(DateTime.ToUniversalTime), Object: not null }) Conversions.Add(node);
+            return base.VisitMethodCall(node);
         }
     }
 

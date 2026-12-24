@@ -32,6 +32,23 @@ public sealed class LegacyBothKindsReleaseParityTests
         }
 
 
+        // The clock time of a chosen timestamptz(3), which Npgsql types as a moment: a step of it is Npgsql's own.
+        yield return ("range Contains the day after the clock time of a chosen timestamptz(3)", q => q.Where(r => r.Wall.Contains((r.Id > 4 ? r.Offset3 : r.Moments.LowerBound()!.Value).DateTime.AddDays(1))).OrderBy(r => r.Id).Select(r => r.Id));
+        // Two steps on one clock are equal where the values are, whichever clock it is.
+        yield return ("a day after a converted offset == a day after a DateTimeOffset bound", q => q.Where(r => r.Stored.AddDays(1) == r.Moments.LowerBound()!.Value.AddDays(1)).OrderBy(r => r.Id).Select(r => r.Id));
+        yield return ("minutes of the time of day of the greatest of a converted offset and a bound", q => q.OrderBy(r => r.Id).Select(r => new[] { r.Stored.UtcDateTime, r.Wall.LowerBound()!.Value }.Max().TimeOfDay.Minutes));
+        yield return ("text of an offset beside the text of bound ?? value", q => q.Where(r => (r.Open.LowerBound() ?? r.At).ToString() != "" && r.Offset.ToString() != "").OrderBy(r => r.Id).Select(r => r.Id));
+        yield return ("year of the greatest of a converted offset and a bound", q => q.OrderBy(r => r.Id).Select(r => new[] { r.Stored.UtcDateTime, r.Wall.LowerBound()!.Value }.Max().Year == 2026));
+        if (process == session)
+        {
+            yield return ("day of the day after the clock time of a chosen timestamptz(3)", q => q.Where(r => r.Id != 2 && r.Id != 6).OrderBy(r => r.Id).Select(r => (r.Id > 4 ? r.Offset3 : r.Moments.LowerBound()!.Value).DateTime.AddDays(1).Day));
+            yield return ("day of the clock time of the offset of bound ?? a converted offset", q => q.Where(r => r.Id != 2 && r.Id != 8).OrderBy(r => r.Id).Select(r => ((DateTimeOffset)(r.Open.LowerBound() ?? r.Stored.UtcDateTime)).DateTime.Day));
+            yield return ("hour of the clock time of the offset of a bound, chosen beside a converted offset", q => q.Where(r => r.Id % 2 == 1).OrderBy(r => r.Id).Select(r => ((DateTimeOffset)(r.Open.LowerBound() ?? r.Stored.UtcDateTime)).DateTime.Hour));
+            yield return ("a clamped local time in New York", q => q.OrderBy(r => r.Id).Select(r => TimeZoneInfo.ConvertTimeBySystemTimeZoneId(r.Wall.Clamp(r.At.ToLocalTime())!.Value, "America/New_York")));
+            yield return ("universal time of a clamped local time", q => q.OrderBy(r => r.Id).Select(r => r.Wall.Clamp(r.At.ToLocalTime())!.Value.ToUniversalTime()));
+        }
+        if (process == "UTC" && session == "UTC") yield return ("day of the clock time of offset or bound", q => q.OrderBy(r => r.Id).Select(r => (r.Id > 4 ? r.Offset : r.Moments.LowerBound()!.Value).DateTime.Day));
+
         // Read in memory, on the process's clock, whatever the session's is.
         yield return ("day of three hours before bound ?? value", q => q.OrderBy(r => r.Id).Select(r => (r.Open.LowerBound() ?? r.At).Subtract(TimeSpan.FromHours(3)).Day));
     }

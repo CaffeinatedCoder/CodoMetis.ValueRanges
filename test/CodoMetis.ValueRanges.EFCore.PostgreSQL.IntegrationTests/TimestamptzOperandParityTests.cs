@@ -222,14 +222,16 @@ public sealed class TimestamptzOperandParityTests
         {
             await using var context = new ClockContext(In(connectionString, zone));
             var rows  = await context.Rows.AsNoTracking().ToDictionaryAsync(r => r.Id);
-            var clock = TimeZoneInfo.FindSystemTimeZoneById(zone);
+            // What reads no bound is Npgsql's own, on the session's clock.
+            var clock   = LocalTime(zone);
+            var session = TimeZoneInfo.FindSystemTimeZoneById(zone);
 
             // A query that reads no bound, whose step goes into a range: the pair is the session's.
             foreach (var read in await context.Rows.Where(r => r.Id != 6 && r.Span.Contains(r.Moment.AddDays(1))).Select(r => new { r.Id, File = new[] { r.Ts, r.Utc }.Min().ToFileTime() }).ToListAsync())
             {
                 var row = rows[read.Id];
-                if (clock.IsInvalidTime(row.Ts) || clock.IsAmbiguousTime(row.Ts)) continue;
-                var least = new[] { TimeZoneInfo.ConvertTimeToUtc(row.Ts, clock), row.Utc }.Min();
+                if (session.IsInvalidTime(row.Ts) || session.IsAmbiguousTime(row.Ts)) continue;
+                var least = new[] { TimeZoneInfo.ConvertTimeToUtc(row.Ts, session), row.Utc }.Min();
                 if (read.File != least.ToFileTimeUtc()) differences.Add($"[{zone}] row {row.Id}: ToFileTime() of the least of two columns is that of {DateTime.FromFileTimeUtc(read.File):O}, not of {least:O}");
             }
 
@@ -244,7 +246,7 @@ public sealed class TimestamptzOperandParityTests
             foreach (var read in await context.Rows.Where(r => r.Id != 6 && r.Wall.LowerBound() != null).Select(r => new { r.Id, File = new[] { r.Ts, r.Utc }.Min().AddDays(1).ToFileTime() }).ToListAsync())
             {
                 var row  = rows[read.Id];
-                var next = TimeZoneInfo.ConvertTimeToUtc(TimeZoneInfo.ConvertTimeFromUtc(new[] { Utc(row.Ts), row.Utc }.Min(), clock).AddDays(1), clock);
+                var next = TimeZoneInfo.ConvertTimeToUtc(TimeZoneInfo.ConvertTimeFromUtc(new[] { Utc(row.Ts), row.Utc }.Min(), session).AddDays(1), session);
                 if (read.File != next.ToFileTimeUtc()) differences.Add($"[{zone}] row {row.Id}: ToFileTime() of the least of two columns, a day on, is that of {DateTime.FromFileTimeUtc(read.File):O}, not of {next:O}");
             }
 
@@ -261,7 +263,7 @@ public sealed class TimestamptzOperandParityTests
             foreach (var row in rows.Values.Where(r => r.Id is 1 or 4 or 5))
             {
                 // Npgsql drops the conversion of a timestamp(3) with time zone's clock time, which PostgreSQL then makes.
-                var moment = TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(row.Moment3.DateTime, DateTimeKind.Unspecified), clock);
+                var moment = TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(row.Moment3.DateTime, DateTimeKind.Unspecified), session);
                 if (!await context.Rows.AnyAsync(r => r.Id == row.Id && r.Wall.LowerBound() != null && ((DateTimeOffset)r.Moment3.DateTime).UtcDateTime == moment))
                     differences.Add($"[{zone}] row {row.Id}: (DateTimeOffset)Moment3.DateTime is not {moment:O}");
 
@@ -657,6 +659,10 @@ public sealed class TimestamptzOperandParityTests
 
     private static string In(string connectionString, string zone)
         => new NpgsqlConnectionStringBuilder(connectionString) { Options = $"-c TimeZone={zone}" }.ConnectionString;
+
+    /// <summary>The time zone a clock time is local time in: the session's, or UTC where the tests run in UTC, as CI does. SQL knows that one.</summary>
+    private static TimeZoneInfo LocalTime(string zone)
+        => TimeZoneInfo.Local is { SupportsDaylightSavingTime: false } local && local.BaseUtcOffset == TimeSpan.Zero ? TimeZoneInfo.Utc : TimeZoneInfo.FindSystemTimeZoneById(zone);
 
     private static DateTime Utc(DateTime clock) => DateTime.SpecifyKind(clock, DateTimeKind.Utc);
 
