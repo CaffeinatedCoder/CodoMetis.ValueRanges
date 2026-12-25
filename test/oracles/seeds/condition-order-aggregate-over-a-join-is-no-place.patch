@@ -1,0 +1,18 @@
+Seed: an aggregate that is shown over joined tables is not counted, where PostgreSQL 19 can compute it before the join
+Oracles: ConditionOrderSqlTests
+Fails: AStatementThatCanRaise_KeepsItsSqlByteForByte_AndAnyOtherIsConverted (counted by a group of a join)
+History: never shipped (#1078)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
+index 49445ff2..94e03684 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
+@@ -83,7 +83,7 @@ internal static class ConditionOrder
+     /// <summary>Whether what a select shows may be computed for a row it drops: beside a <c>HAVING</c> or a <c>LIMIT</c>, and an aggregate over joined tables.</summary>
+     private static bool IsEarly(SelectExpression select)
+         => select is not { Having: null, Limit: null, Offset: null }
+-        || !ReadsOneTable(select) && select.Projection.Any(shown => Aggregates.In(shown.Expression));
++        ;
+ 
+     /// <summary>EF Core computes a grouping key in a derived table. A subquery in <c>WHERE</c> is a join to PostgreSQL.</summary>
+     private static bool ReadsOneTable(SelectExpression select)

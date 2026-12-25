@@ -1,0 +1,18 @@
+Seed: ExecuteUpdate writes a decimal kept as double precision, or a float, into a numeric column as it is, and PostgreSQL converts it in the assignment, at 15 digits or six
+Oracles: DecimalConversionParityTests
+Fails: AConvertedDecimal_AnswersAsMemoryDoes_InEveryForm (Amount, a decimal)
+History: shipped until 11.0.0; #1078
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+index 679cf9df..7d8a4653 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+@@ -268,7 +268,7 @@ internal static class DecimalConversion
+         private SqlExpression Written(ColumnExpression column, SqlExpression value)
+         {
+             _target = column;
+-            var written = value is SqlConstantExpression or SqlParameterExpression || Held(column.TypeMapping) is not StoreKind.Numeric ? (SqlExpression)Visit(value)
++            var written = value is SqlConstantExpression or SqlParameterExpression || Held(column.TypeMapping) is not StoreKind.Numeric || column.Name.Length > 0 ? (SqlExpression)Visit(value)
+                         : IsKept(value) && IsPicked(value)                                                                        ? Picked(value)
+                         : IsFloatingPoint(value.Type) && IsBinary(value)                                                         ? Converted(value, value.Type, null)
+                                                                                                                                  : (SqlExpression)Visit(value);

@@ -1,0 +1,18 @@
+Seed: a NaN is printed as well, and its text is no numeric, so a query raises 22P02 for a row that 11.0.0 compared
+Oracles: DecimalConversionParityTests
+Fails: ADoubleOrFloat_IsTheDecimalTheRunningDotNetConvertsItTo (it throws)
+History: never shipped (#1078)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs
+index 183ab02..aa32c12 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs
+@@ -100,7 +100,7 @@ internal sealed class DecimalSql(IRelationalTypeMappingSource mappings)
+             return new CaseExpression(
+                 [
+                     // NaN is above every number in PostgreSQL.
+-                    new CaseWhenClause(Is(ExpressionType.GreaterThanOrEqual, magnitude, Limit), Cast(x, type, mapping ?? Numeric)),
++                    new CaseWhenClause(Is(ExpressionType.LessThan, magnitude, Limit == "" ? "" : "0"), Cast(x, type, mapping ?? Numeric)),
+                     // Below the last digit of a decimal: half of it is rounded to even, to zero.
+                     new CaseWhenClause(Is(ExpressionType.LessThanOrEqual, magnitude, "5e-29"), Fragment("0", type, mapping ?? Numeric)),
+                     new CaseWhenClause(Is(ExpressionType.LessThan, magnitude, "1.0000000000000001e-28"), Binary(ExpressionType.Multiply, Cast(Function("sign", x.Type, x.TypeMapping, x), type, Numeric), Fragment("0.0000000000000000000000000001", type, Numeric), type, mapping ?? Numeric)),

@@ -1106,7 +1106,7 @@ Good to know:
   `double` range or set, which the query converts in SQL. A `float` constant in such a value, as in
   `r.Small + 0.1f` or `r.Small + EF.Constant(k)`, is sent as `real`, also when the value goes to a `double`
   range or set, so the database computes `float` arithmetic in it as .NET does. A value you convert to
-  `decimal` or an integer on the way is computed as EF Core writes it.
+  an integer on the way is computed as EF Core writes it.
   The rest of such a query computes `float` as .NET does too, so `x.V == x.Small + 0.1f` beside
   `x.Ratio.Contains(x.V)` finds the rows memory finds, and a `Sum` of `float` values adds in `double` and rounds once.
   `(int)x.V` truncates, as C# does, where PostgreSQL rounds. For `MathF.Pow`, `Exp`, `Sin`, `Cos`, `Asin` and
@@ -1441,9 +1441,61 @@ Good to know:
 - **Read a UTC `DateTime` back with its offset.** Write `v => new DateTimeOffset(v.Ticks, TimeSpan.Zero)`.
   `new DateTimeOffset(v)` reads `DateTimeOffset.MaxValue` back as another moment outside a UTC process, so
   memory misses a value that the database finds.
-- **Don't store a `decimal` as a `double` if you compare it.** From .NET 11 on, `(decimal)0.1` is
-  `0.1000000000000000055511151231`, where PostgreSQL reads `0.1`. A converter of your own throws, and
-  `HasConversion<double>()` compares the two.
+- **A `double` or `float` you cast to `decimal` has the value .NET gives it.** That holds in a query,
+  `ExecuteUpdate` or `ExecuteDelete` that asks a decimal or float range or set. On .NET 11, `(decimal)0.1` is
+  `0.1000000000000000055511151231`, so `r.Prices.Contains((decimal)r.Weight)` finds the rows that memory finds.
+  Sums, products, quotients and `Math.Round` over such a cast are rounded as `decimal` rounds them.
+- **`Math.Acos` and its kind can differ from memory in the last digits.** PostgreSQL and .NET each compute them with
+  the math library of the machine they run on. If you select `(decimal)Math.Acos(r.X)`, you get every digit, and you
+  see the difference. This goes for `Acos`, `Asin`, `Atan`, `Atan2`, `Cos`, `Exp`, `Log`, `Log10`, `Pow`, `Sin` and `Tan`.
+  `Sqrt`, `Abs`, `Floor`, `Ceiling`, `Truncate`, `Round`, `Min` and `Max` of a `double` give the same on both sides.
+  Round the result before you compare it, as in `Math.Round((decimal)Math.Acos(r.X), 10)`.
+- **A column that stores a `decimal` as a `double` has that value where it meets a range, a set or a `numeric`.**
+  Take `Amount` with `HasConversion<double>()`. `r.Prices.Contains(r.Amount)`, `r.Amount == r.Price` and
+  `r.Maybe ?? r.Price` use the exact value.
+- **A calculation with such a column doesn't.** `r.Amount + 0.5m` and `Math.Round(r.Amount)` run in
+  `double precision`, and a range or set gets the result with 15 digits. So
+  `r.Prices.Contains(r.Amount + 0.5m)` can miss a value that sits exactly on a bound. The database also compares
+  the stored `double` with a constant or a parameter, so `r.Amount == 0.1m` finds a stored `0.1`. Store a
+  `decimal` as `numeric` if you compare it or calculate with it. A converter of your own between `decimal`
+  and `double` throws.
+- **Some casts keep PostgreSQL's 15 digits:** one over a database function you mapped or
+  `EF.Functions.Random()`, which would be called several times, one over a function this package doesn't know,
+  such as `similarity()`, one over a window function, and the range and the step of a `Split`.
+- **A query with a condition that can fail keeps PostgreSQL's 15 digits.** Take
+  `r.Prices.Contains((decimal)r.Weight) && r.Total / r.Count > 1m`. The division fails for a `Count` of zero, and
+  the range excludes those rows. PostgreSQL runs the cheaper condition first, and the exact conversion costs more
+  than the division. So such a query is sent as before, and it can miss a value that sits exactly on a bound. What
+  counts is a filter, a join, a sorting or grouping key, and a subquery in one of them.
+- **These can't fail:** a comparison of numbers, text, `bool`, `Guid`, dates or times; `&&`, `||`, `?:`, `??` and tests for
+  `null`; `+`, `-` and `*` with `decimal`; a `decimal` or an integer divided by a constant other than zero, as in
+  `r.Total / 3m`; `Math.Round` to a constant number of digits, `Floor`, `Ceiling`, `Truncate`, `Abs`, `Max` and `Min`; a question you ask a
+  range or set, its bounds and `DecimalRange.Length`; the `Count` of a value set; `Sum` and `Average` of a `decimal`, `Max`, `Min` and
+  `Count`; and `StartsWith`, `EndsWith` and `Contains` with a constant text.
+- **Everything else counts as something that can fail:** a division by a column or a parameter, a calculation with
+  `double`, `float`, `int` or `long` or with a `decimal` stored as a `double`, `Math.Sqrt` and most other functions of
+  `Math`, a cast to `int`, a text converted to a number, a database function of your own, a comparison of `TimeSpan`
+  or `byte[]`, `UpperBound()` of an integer range, the `Count` of a range set, and in a JSON document a `decimal` with
+  a precision or a range.
+- **Calculate after the cast, not inside it.** `r.Prices.Contains((decimal)(r.Weight * 1.1))` keeps PostgreSQL's 15 digits,
+  because the product of two `double` values can overflow. `r.Prices.Contains((decimal)r.Weight * 1.1m)` uses every
+  digit, because `decimal` arithmetic can't fail in the database. The two are not the same number: the first is rounded
+  as a `double`, the second as a `decimal`.
+- **A division you select counts beside a `Take`.** PostgreSQL may compute it for rows that it drops later. So
+  `….Take(10).Select(r => r.Total / r.Count)` keeps the 15 digits. The same goes for `Skip` and `First`, for a filter on
+  groups, for an aggregate over a join, and for a subquery you select. Without these,
+  `Where(r => r.Prices.Contains((decimal)r.Weight)).Select(r => r.Total / r.Count)` uses every digit, because the division only
+  runs for the rows that are left.
+- **A cast counts wherever you write it.** `Where(r => r.Total / r.Count > 1m).Select(r => (decimal)r.Weight)` keeps the
+  15 digits too: with the longer calculation in the `Select`, PostgreSQL can choose another plan for the filter. Only what
+  `ExecuteUpdate` writes doesn't count.
+- **An entity mapped with `ToView`, `ToSqlQuery` or `ToFunction` keeps the 15 digits, and so does `FromSql`.** The query
+  behind it can fail, and nobody but the database knows what it holds.
+- **If you map a view with `ToTable` and the view itself can fail, map it with `ToView` instead.** Say the view
+  divides by a column. EF Core takes it for a table, so the query uses the exact value, and the division in the view
+  can run before your filter excludes a zero. The query then throws. The same goes for a foreign table over such a
+  view. Declare a virtual generated column with `HasComputedColumnSql(…, stored: false)`, for the same reason. For
+  `ExecuteDelete` through such a view no mapping helps, because EF Core needs a table there.
 - **EF Core handles two cases of a converted column itself, and uses the stored value there.** They are a
   comparison such as `r.Price.LowerBound() == r.Amount`, and a column that a `Concat` or `Union` of two
   queries builds from columns with different converters.

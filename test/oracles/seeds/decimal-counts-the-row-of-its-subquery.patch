@@ -1,0 +1,18 @@
+Seed: a value with count(*) in it moves into the subquery that names it, where count(*) counts its one row, so the average of a group is its sum
+Oracles: DecimalConversionParityTests
+Fails: WhatComputesWithAConvertedValue_AnswersAsBefore (a sum by count(*))
+History: never shipped; the first form of PR #1144, found by its review
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs
+index 183ab02..e5cec33 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs
+@@ -193,7 +193,7 @@ internal sealed class DecimalSql(IRelationalTypeMappingSource mappings)
+     {
+         var aggregates = new Aggregates();
+         aggregates.Visit(value);
+-        if (aggregates.Untied.Count == 0) return value;
++        if (aggregates.Untied.Count >= 0) return value;
+         return aggregates.Column is { } column && aggregates.Untied.All(IsCountOfRows)
+                    ? (SqlExpression)new Tied(aggregates.Untied, new SqlUnaryExpression(ExpressionType.Equal, column, typeof(bool), _bool)).Visit(value)
+                    : null;

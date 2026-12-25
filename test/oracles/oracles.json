@@ -642,6 +642,45 @@
     ]
   },
   {
+    "class": "DecimalConversionParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "the running .NET's own conversion, digits and scale, for some 7,000 generated doubles and as many floats (every magnitude, halves, exact ties at the 28th digit, each threshold where the number of digits changes, what has no decimal); memory row by row for some 35 decimals of a row, cast from or kept as double precision or real, each at a range bound, a set element and a stored decimal of exactly memory's value, in 21 positions of a filter, a projection, a setter, a subquery and a delete; and memory's text for what computes with one: arithmetic, quotients, rounding of halves, integer casts, aggregates with count(*), every comparison, a guarded division, a column of doubles kept as numeric, the calls of a volatile function and the plan of an indexed join",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
+    "class": "DecimalConversionSqlTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests",
+    "kind": "exception",
+    "against": "the SQL of a statement that converts a double to decimal: every conversion beside a decimal or float question, constants converted by .NET, a column compared with a constant or parameter as it is kept, a derived table's sum and a statement without a question as EF Core writes them, and a Length that names its range once"
+  },
+  {
+    "class": "ConditionOrderParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "memory, and the statement without the conversion: six conditions over a converted double or float in front of eighteen that raise for exactly the rows the first excludes and of ten that can't, in 31 places of a query, in ExecuteUpdate, ExecuteDelete and a setter; what the published SQL answers rightly must stay right, and what is converted must equal memory; the queries the reviews of #1144 found, over views, raw SQL, outer rows, lists, groups and set operations; a document's values, patterns, big integers and lists that raise by their form; and 20,000 rows where the dearer condition changes the plan",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
+    "class": "ConditionOrderSqlTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests",
+    "kind": "differential",
+    "against": "the SQL of the same statement with the conversion switched off, byte for byte: some 5,900 generated statements, each kept exactly when it holds a conversion and the second condition can raise where PostgreSQL may compute it for a row that is dropped; what the list tells by a form, and what the guide names; statements with nothing to convert; views, raw SQL and generated columns; store types nobody listed"
+  },
+  {
+    "class": "HarmlessListTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "exhaustive",
+    "against": "PostgreSQL itself: every entry of the list of what cannot raise, read from its fields by reflection, over every store type it is admitted for, at NULL, NaN, the infinities, the greatest and least values and every binary magnitude",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
     "class": "FiniteFloatOperandParityTests",
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
     "kind": "differential",

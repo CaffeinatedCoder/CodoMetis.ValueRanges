@@ -1,0 +1,18 @@
+Seed: ExecuteUpdate writes a decimal kept as double precision into a JSON document as the double's text
+Oracles: DecimalConversionParityTests
+Fails: AConvertedDecimal_AnswersAsMemoryDoes_InEveryForm (Amount, a JSON property)
+History: shipped until 11.0.0; #1078
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+index facdbda..47c6058 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+@@ -256,7 +256,7 @@ internal static class DecimalConversion
+         private SqlExpression AsJson(SqlExpression value)
+             => value switch
+                {
+-                   SqlFunctionExpression { Name: "to_jsonb", Arguments: [var written] } json when IsKept(written) && IsPicked(written) => json.Update(json.Instance, [Picked(written)]),
++                   SqlFunctionExpression { Name: "to_json", Arguments: [var written] } json when IsKept(written) && IsPicked(written) => json.Update(json.Instance, [Picked(written)]),
+                    SqlFunctionExpression { Name: "COALESCE", Arguments: [var written, var otherwise] } nullable                        => nullable.Update(nullable.Instance, [AsJson(written), otherwise]),
+                    _                                                                                                                   => (SqlExpression)Visit(value)
+                };

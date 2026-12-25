@@ -1,0 +1,18 @@
+Seed: a value a derived table computed in double precision is converted as one value, which can be another number than memory's
+Oracles: DecimalConversionSqlTests
+Fails: WhatNeedsNoNumeric_AndAStatementWithoutAQuestion_StayAsEfCoreWritesThem (a derived table that rounded one)
+History: never shipped (#1078)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+index facdbda..f3fad54 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+@@ -492,7 +492,7 @@ internal static class DecimalConversion
+         /// is not converted as one value: memory converts each <c>decimal</c> in it.
+         /// </summary>
+         private bool IsStored(ColumnExpression column, HashSet<(string, string)> seen)
+-            => !seen.Add((column.TableAlias, column.Name)) || Sources(column) is not { } sources || sources.All(source => source switch
++            => !seen.Add((column.TableAlias, column.Name)) || Sources(column) is not { } sources || sources.Count > 0 || sources.All(source => source switch
+                {
+                    ColumnExpression inner                                                                            => IsStored(inner, seen),
+                    JsonScalarExpression                                                                              => true,

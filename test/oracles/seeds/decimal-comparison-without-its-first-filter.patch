@@ -1,0 +1,18 @@
+Seed: a column kept as double precision is compared by its converted value alone, which is dear, so a division it guards runs first and raises, and its index is not used
+Oracles: DecimalConversionParityTests, DecimalConversionSqlTests
+Fails: WhatComputesWithAConvertedValue_AnswersAsBefore (a condition that guards a division), AKeptColumnComparedWithANumericOne_UsesItsIndex
+History: never shipped; the first form of PR #1144, found by its review
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+index facdbda..7df7a1e 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+@@ -293,7 +293,7 @@ internal static class DecimalConversion
+ 
+             var exact = comparison.Update(AsNumeric(left), AsNumeric(right));
+             var other = IsKept(left) ? right : left;
+-            if (comparison.OperatorType is ExpressionType.NotEqual || !(IsKept(left) || IsKept(right)) || !IsDecimal(other.Type) || IsConverted(other)) return exact;
++            if (comparison.OperatorType is ExpressionType.NotEqual || !(IsKept(left) || IsKept(right)) || !IsDecimal(other.Type) || IsConverted(other) || exact.Type == typeof(bool)) return exact;
+ 
+             var weak = comparison.OperatorType switch
+             {

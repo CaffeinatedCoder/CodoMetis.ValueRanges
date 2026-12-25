@@ -1,0 +1,18 @@
+Seed: a double computed from a decimal is written into a column that keeps it as numeric with the decimal's digits, more than Npgsql reads back
+Oracles: DecimalConversionParityTests
+Fails: WhatComputesWithAConvertedValue_AnswersAsBefore (it throws)
+History: never shipped; the first form of PR #1144, found by its review
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+index 679cf9df..67125ac6 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+@@ -201,7 +201,7 @@ internal static class DecimalConversion
+ 
+                 // (double)((decimal)r.Weight / 3m) written into a column that keeps the double as numeric, or compared with one:
+                 // EF Core sees numeric on both sides and writes no cast, so the column would get the decimal's digits.
+-                if (IsFloatingPoint(to) && IsDecimal(of.Type) && IsConverted(of))
++                if (IsFloatingPoint(to) && to == typeof(Half) && IsDecimal(of.Type) && IsConverted(of))
+                     return Sql.Exact(DecimalSql.Cast(IsKept(of) && IsPicked(of) ? Picked(of) : (SqlExpression)Visit(of), to, to == typeof(float) ? _float4 : _float8), to == typeof(float), conversion.Type, Sql.Numeric) ?? conversion;
+             }
+ 

@@ -1,0 +1,18 @@
+Seed: what PostgreSQL computes in is read from the CLR type, so a product of two decimals kept as real is taken for numeric, and overflows
+Oracles: ConditionOrderSqlTests
+Fails: AStatementThatCanRaise_KeepsItsSqlByteForByte_AndAnyOtherIsConverted (a product of decimals kept as real)
+History: never shipped; the second and third review of PR #1144 found queries that raised because the converted condition ran later (A7)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
+index 49445ff2..d74ed8db 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
+@@ -339,7 +339,7 @@ internal static class ConditionOrder
+             // A BigInteger has more digits than anything the list was shown for.
+             if (held is StoreKind.Numeric && !Harmless.IsBounded(value.TypeMapping!)) return StoreKind.Other;
+ 
+-            return held is not StoreKind.Other && IsFractional(value.Type) && Harmless.Numbers.HasFlag(held) ? DecimalConversion.StoreKindOf(value) : held;
++            return held is not StoreKind.Other && IsFractional(value.Type) && Harmless.Numbers.HasFlag(held) ? Nullable.GetUnderlyingType(value.Type) == typeof(decimal) || value.Type == typeof(decimal) ? StoreKind.Numeric : DecimalConversion.StoreKindOf(value) : held;
+         }
+ 
+         private static bool IsFractional(Type type) => (Nullable.GetUnderlyingType(type) ?? type) is var one && (one == typeof(decimal) || one == typeof(double) || one == typeof(float));

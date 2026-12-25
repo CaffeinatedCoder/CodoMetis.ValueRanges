@@ -24,7 +24,7 @@ public sealed class FloatStatementSqlTests
                      ("an inlined parameter", context.Rows.Where(r => r.Ratio.Contains(r.Small) && r.Other == r.Small * EF.Constant(k)), ["r.\"Small\" * 0.7::float4"]),
                      ("the question in the last Select", context.Rows.Where(r => r.Other == r.Small + 0.1f).Select(r => r.Ratio.Contains(r.Small)), ["+ 0.1::float4"]),
                      ("below a conversion", context.Rows.Where(r => r.Ratio.Contains(r.Small)).Select(r => (r.Small + 0.1f).ToString()), ["(r.\"Small\" + 0.1::float4)::text"]),
-                     ("decimal", context.Rows.Where(r => r.Ratio.Contains(r.Small)).Select(r => (decimal)(r.Small + 0.1f)), ["(r.\"Small\" + 0.1::float4)::double precision::numeric"]),
+                     ("decimal", context.Rows.Where(r => r.Ratio.Contains(r.Small)).Select(r => (decimal)(r.Small + 0.1f)), ["to_char((r.\"Small\" + 0.1::float4)::double precision, "]),
                      ("sum", context.Rows.Where(r => r.Ratio.Contains(r.Small)).GroupBy(r => r.K).Select(g => g.Sum(r => r.Small * 0.1f)), ["sum((r.\"Small\" * 0.1::float4)::double precision)::float4"]),
                      ("an integer", context.Rows.Where(r => r.Ratio.Contains(r.Small)).Select(r => (int)(r.Small * 10f)), ["trunc(r.\"Small\" * 10::float4)::int"]),
                      ("a rounded integer", context.Rows.Where(r => r.Ratio.Contains(r.Small)).Select(r => Convert.ToInt32(r.Small)), ["SELECT r.\"Small\"::int"]),

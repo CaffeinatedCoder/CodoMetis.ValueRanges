@@ -1,0 +1,18 @@
+Seed: (decimal)r.Double beside a numeric(10,2) column is converted to numeric(10,2), so 2.675 equals 2.68 and 1e13 raises 22003
+Oracles: DecimalConversionParityTests
+Fails: WhatComputesWithAConvertedValue_AnswersAsBefore (a cast beside a column with a scale)
+History: never shipped this way; found by the second review of PR #1144
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+index 679cf9df..c3d16cd0 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+@@ -423,7 +423,7 @@ internal static class DecimalConversion
+ 
+             // Kept as numeric or as text, or a conversion to float EF Core saw no need to write, (float)(r.Maybe ?? r.Price).
+             if (held is not StoreKind.Real && (single || held is not StoreKind.Double)) visited = DecimalSql.Cast(visited, value.Type, single ? _float4 : _float8);
+-            return Sql.Exact(visited, single || held is StoreKind.Real, type, Sql.Numeric) ?? cast;
++            return Sql.Exact(visited, single || held is StoreKind.Real, type, conversion?.TypeMapping ?? Sql.Numeric) ?? cast;
+         }
+ 
+         /// <summary>The <c>Length</c> of a decimal range as <see cref="ValueRangesMemberTranslator"/> writes it, zero for an empty one.</summary>

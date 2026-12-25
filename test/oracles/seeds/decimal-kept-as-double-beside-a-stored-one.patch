@@ -1,0 +1,18 @@
+Seed: a decimal kept as double precision is compared with one kept as numeric in double precision, where PostgreSQL finds two equal that memory tells apart
+Oracles: DecimalConversionSqlTests
+Fails: AStatementThatAsksADecimalOrFloatRangeOrSet_ConvertsEveryDoubleItBringsToDecimal (two columns kept as different types)
+History: shipped until 11.0.0; #1078
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+index facdbda..8e1c00f 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs
+@@ -289,7 +289,7 @@ internal static class DecimalConversion
+         private SqlExpression? Compared(SqlBinaryExpression comparison)
+         {
+             var (left, right) = (comparison.Left, comparison.Right);
+-            if (!Meet([left, right])) return null;
++            if (!Meet([left, right]) || left.Type != typeof(string)) return null;
+ 
+             var exact = comparison.Update(AsNumeric(left), AsNumeric(right));
+             var other = IsKept(left) ? right : left;

@@ -1,0 +1,18 @@
+Seed: such a pick inside another value, of a subquery, is cast to real before it is converted
+Oracles: DecimalConversionParityTests
+Fails: WhatIsComputedFromAConvertedDouble_IsRoundedAsDecimalRoundsIt (such a pick of another row)
+History: never shipped; found by the fourth reviewer's sweep of the list (#1078)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
+index e599c8d5..e9a11e01 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/FloatArithmetic.cs
+@@ -78,7 +78,7 @@ internal static class FloatArithmetic
+                     return Asked(value);
+ 
+                 // A double that EF Core calls a float. Only beside a cast to decimal: a statement with a float question keeps its SQL.
+-                case SqlExpression value when isAlone && DecimalConversion.IsWider(value):
++                case SqlExpression value when false && DecimalConversion.IsWider(value):
+                     return base.VisitExtension(node);
+ 
+                 // Inside an operand, a constant below a conversion to another type stays as EF Core writes it, its shortest

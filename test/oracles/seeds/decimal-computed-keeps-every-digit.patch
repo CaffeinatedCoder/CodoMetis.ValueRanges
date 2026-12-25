@@ -1,0 +1,18 @@
+Seed: a product of a converted double keeps every digit numeric computes, up to 56, which Npgsql refuses to read and memory does not compare
+Oracles: DecimalConversionParityTests
+Fails: WhatIsComputedFromAConvertedDouble_IsRoundedAsDecimalRoundsIt (it throws)
+History: never shipped (#1078)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs
+index 183ab02..3b30380 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs
+@@ -132,7 +132,7 @@ internal sealed class DecimalSql(IRelationalTypeMappingSource mappings)
+     /// the same rule (#669).
+     /// </remarks>
+     public SqlExpression? Fitted(SqlExpression value)
+-        => Movable(value) is { } moved ? Named(moved, _ => Fragment(Fit("vd.x"), value.Type, Numeric)) : null;
++        => value;
+ 
+     /// <summary>
+     /// <paramref name="quotient"/> as <see cref="decimal"/> divides: 28 fraction digits at most, half to even, without zeros at the

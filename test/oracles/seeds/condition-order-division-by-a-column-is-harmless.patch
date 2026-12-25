@@ -1,0 +1,16 @@
+Seed: the list takes a division by a column for one that can't raise, so R.Contains((decimal)W) && St / Div > 1m is converted, the division runs first, and the query throws 22012
+Oracles: ConditionOrderSqlTests, ConditionOrderParityTests
+Fails: AStatementThatCanRaise_KeepsItsSqlByteForByte_AndAnyOtherIsConverted (a quotient), EveryPlaceOfAStatement_AnswersAsBefore_AndAsMemoryWhereItIsConverted, WhatTheReviewsFound_IsRight
+History: never shipped; the second and third review of PR #1144 found queries that raised because the converted condition ran later
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
+index 49445ff2..d5af7f92 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
+@@ -469,5 +469,5 @@ internal static class Harmless
+     public static bool IsBounded(CoreTypeMapping mapping) => Provided(mapping) is var type && (type == typeof(decimal) || type == typeof(double) || type == typeof(float) || type == typeof(ulong) || type == typeof(long) || type == typeof(int));
+ 
+     /// <summary>A constant other than zero. The least integer divided by -1 has no room either.</summary>
+-    public static bool IsDivisor(SqlExpression value) => value is SqlConstantExpression { Value: decimal and not 0m or int and not (0 or -1) or long and not (0L or -1L) or short and not ((short)0 or (short)-1) };
++    public static bool IsDivisor(SqlExpression value) => value is ColumnExpression or SqlConstantExpression { Value: decimal and not 0m or int and not (0 or -1) or long and not (0L or -1L) or short and not ((short)0 or (short)-1) };
+ }

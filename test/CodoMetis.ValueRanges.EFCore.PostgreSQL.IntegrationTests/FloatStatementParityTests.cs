@@ -153,8 +153,8 @@ public sealed class FloatStatementParityTests
             Assert.AreEqual(row.Small + 0.7f, now.Maybe, $"row {row.Id}, a nullable float");
             Assert.AreEqual((double)product, now.Wider, $"row {row.Id}, a float widened");
             Assert.AreEqual(row.Small * 0.3, now.Computed, $"row {row.Id}, a double");
-            Assert.AreEqual(FifteenDigits(product), now.Dec, $"row {row.Id}, a computed decimal");
-            Assert.AreEqual(FifteenDigits(row.Small), now.Plain, $"row {row.Id}, a stored float as decimal");
+            Assert.AreEqual((decimal)product, now.Dec, $"row {row.Id}, a computed decimal");
+            Assert.AreEqual((decimal)row.Small, now.Plain, $"row {row.Id}, a stored float as decimal");
             Assert.AreEqual(product, float.Parse(now.Text, CultureInfo.InvariantCulture), $"row {row.Id}, text");
             Assert.AreEqual(Float32Range.CreateFinite(product, product, true, true), now.Ratio, $"row {row.Id}, a range");
         }
@@ -167,16 +167,13 @@ public sealed class FloatStatementParityTests
         foreach (var row in rows)
         {
             var sum = row.Small + 0.1f;
-            Assert.AreEqual((sum, (double)sum, FifteenDigits(sum)), (stored[row.Id].Sum, stored[row.Id].Wider, stored[row.Id].Dec), $"row {row.Id}, joined");
+            Assert.AreEqual((sum, (double)sum, (decimal)sum), (stored[row.Id].Sum, stored[row.Id].Wider, stored[row.Id].Dec), $"row {row.Id}, joined");
         }
 
         await context.Rows.Where(r => Wide.Contains(r.Small) && r.Wider <= r.Small + 0.1f && r.Small <= 0.2f).ExecuteDeleteAsync();
         CollectionAssert.AreEqual(
             rows.Where(r => !(r.Small <= 0.2f)).Select(r => r.Id).Order().ToList(),
             await context.Rows.Select(r => r.Id).OrderBy(id => id).ToListAsync(), "ExecuteDelete");
-
-        // PostgreSQL converts double precision to numeric at fifteen significant digits, real at six.
-        static decimal FifteenDigits(float value) => decimal.Parse(((double)value).ToString("G15", CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture);
     }
 
     /// <summary>

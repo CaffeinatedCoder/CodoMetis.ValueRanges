@@ -1,0 +1,18 @@
+Seed: a value read from a document is harmless whatever its type, but numeric(10,2) has no room for what the text holds, nor int4range for the one after the largest int
+Oracles: ConditionOrderSqlTests, ConditionOrderParityTests
+Fails: AFormThatCanRaise_KeepsPostgreSqlsCast_AndItsHarmlessSiblingDoesNot (a document's number with a precision, a document's range of integers), EveryForm_AnswersAsBefore
+History: never shipped; the fourth review of PR #1144 found it (B4)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
+index 49445ff2..1c8b44c2 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
+@@ -181,7 +181,7 @@ internal static class ConditionOrder
+                    ColumnExpression column                                                  => column.Column is not IColumn { ComputedColumnSql: not null, IsStored: not true },
+                    SqlFragmentExpression fragment                                           => fragment.Sql is "*" or "1",
+                    LikeExpression like                                                      => IsClosed(like),
+-                   JsonScalarExpression scalar                                              => IsReadable(scalar),
++                   JsonScalarExpression scalar                                              => true,
+                    PgAnyExpression any                                                      => any.OperatorType is PgAnyOperatorType.Equal && (any.Array is PgNewArrayExpression { Expressions: var written } ? written.All(one => AreComparable(any.Item, one)) : AreElementsComparable(any.Item, any.Array)),
+                    ScalarSubqueryExpression { Subquery: var one }                           => one.Limit is SqlConstantExpression { Value: 1 } || one is { GroupBy.Count: 0, Projection: [var only] } && Aggregates.In(only.Expression),
+                    SqlUnaryExpression { OperatorType: ExpressionType.Convert } cast         => IsWide(cast),

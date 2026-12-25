@@ -1,0 +1,18 @@
+Seed: the list holds sum of a double precision, which overflows over finite values; the infinity in the test table hid it
+Oracles: HarmlessListTests, ConditionOrderSqlTests
+Fails: EveryEntry_NeverRaises_AtTheExtremes, AFormThatCanRaise_KeepsPostgreSqlsCast_AndItsHarmlessSiblingDoesNot (a sum of its doubles)
+History: never shipped; the fourth review of PR #1144 found it as a mutant no test caught
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
+index 49445ff2..81f0a151 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs
+@@ -402,7 +402,7 @@ internal static class Harmless
+     {
+         ["coalesce"] = Any, ["nullif"] = Any, ["greatest"] = Any, ["least"] = Any, ["count"] = Any,
+         ["min"] = Numbers | StoreKind.Text, ["max"] = Numbers | StoreKind.Text,
+-        ["sum"] = StoreKind.Numeric | StoreKind.Integer, ["avg"] = StoreKind.Numeric | StoreKind.Integer,
++        ["sum"] = Numbers, ["avg"] = StoreKind.Numeric | StoreKind.Integer,
+         ["abs"] = StoreKind.Numeric | StoreKind.Double | StoreKind.Real, ["sign"] = StoreKind.Numeric | StoreKind.Double | StoreKind.Real,
+         ["round"] = StoreKind.Numeric | StoreKind.Double | StoreKind.Real, ["trunc"] = StoreKind.Numeric | StoreKind.Double | StoreKind.Real,
+         ["floor"] = StoreKind.Numeric | StoreKind.Double | StoreKind.Real, ["ceiling"] = StoreKind.Numeric | StoreKind.Double | StoreKind.Real,

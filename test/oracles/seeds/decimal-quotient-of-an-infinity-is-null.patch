@@ -1,0 +1,20 @@
+Seed: a quotient of an infinity or a NaN is NULL, because neither has a scale, so a bool selected from it throws where 11.0.0 returned one
+Oracles: DecimalConversionParityTests
+Fails: AnInfinityAndANaN_StayWhatTheyAre_WhateverIsComputedFromThem
+History: never shipped; found while the rule was tested at the extremes (#1078)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs
+index a6474109..19adaedf 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalSql.cs
+@@ -144,8 +144,8 @@ internal sealed class DecimalSql(IRelationalTypeMappingSource mappings)
+                ? Subquery(
+                    [new ProjectionExpression(dividend, "x"), new ProjectionExpression(divisor, "y")],
+                    Fragment(
+-                       "(SELECT CASE WHEN vq.z * vd.y = vd.x THEN COALESCE(round(trim_scale(vq.z), greatest(scale(trim_scale(vq.z)), "
+-                     + $"{Scale(dividend, "vd.x")} - {Scale(divisor, "vd.y")})), vq.z) ELSE trim_scale(vq.z) END "
++                       "(SELECT CASE WHEN vq.z * vd.y = vd.x THEN (round(trim_scale(vq.z), greatest(scale(trim_scale(vq.z)), "
++                     + $"{Scale(dividend, "vd.x")} - {Scale(divisor, "vd.y")}))) ELSE trim_scale(vq.z) END "
+                      + $"FROM (SELECT {Fit("vp.p")} AS z FROM (SELECT round(vd.x, 60) / vd.y AS p) AS vp OFFSET 0) AS vq)", quotient.Type, Numeric))
+                : null;
+ 

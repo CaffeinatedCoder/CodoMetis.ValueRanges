@@ -650,5 +650,187 @@
     "arm": "_ => true",
     "verdict": "fails-closed",
     "reason": "An interval it cannot read is taken for one with days: stepping it in UTC is right for every interval, and needless for hours."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs",
+    "member": "DecimalConversion.AsDotNet.VisitExtension",
+    "arm": "default: return base.VisitExtension(node);",
+    "verdict": "descends",
+    "reason": "Every other node is walked. A conversion the step does not know stays PostgreSQL's cast, the answer of 11.0.0."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs",
+    "member": "DecimalConversion.AsDotNet.Converted",
+    "arm": "no default: switch (value)",
+    "verdict": "descends",
+    "reason": "Only a constant and a subquery are converted in another place; any other value goes on to DecimalSql.Exact below the switch."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs",
+    "member": "DecimalConversion.AsDotNet.IsStored",
+    "arm": "_ => false",
+    "verdict": "fails-closed",
+    "reason": "A derived column computed in any other way is not taken for one value that memory converts, and keeps the SQL of 11.0.0."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs",
+    "member": "DecimalConversion.AsDotNet.Of",
+    "arm": "_ => Held(value.TypeMapping)",
+    "verdict": "decided",
+    "reason": "A column, a parameter, a constant, a cast and a function hold what their mapping says; what is computed or picked is told by its operands above."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs",
+    "member": "DecimalConversion.AsDotNet.HoldsWider",
+    "arm": "_ => value.TypeMapping?.ClrType == typeof(double)",
+    "verdict": "decided",
+    "reason": "A column, a parameter, a constant, a cast and any other function are the float EF Core calls them, unless their mapping is a double's; what is computed or picked is told by its operands above."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs",
+    "member": "DecimalConversion.Held",
+    "arm": "_ => held == typeof(decimal) ? StoreKind.Numeric : held == typeof(double) ? StoreKind.Double : StoreKind.Real",
+    "verdict": "decided",
+    "reason": "A domain or float(53): the store type has a name no list foresees, so the type its converter writes decides, as in FiniteFloatSql.Holds (#871)."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs",
+    "member": "DecimalConversion.AsDotNet.Computed",
+    "arm": "default: return null;",
+    "verdict": "complete",
+    "reason": "Every other operation gives the same in numeric as in decimal, so the caller walks it as it is."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs",
+    "member": "DecimalConversion.AsDotNet.IsPicked",
+    "arm": "_ when !IsKept(value) => true",
+    "verdict": "complete",
+    "reason": "PostgreSQL holds the value as numeric already, so there is nothing to convert."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs",
+    "member": "DecimalConversion.AsDotNet.IsPicked",
+    "arm": "_ => false",
+    "verdict": "fails-closed",
+    "reason": "What is computed from a column kept as double precision keeps the SQL of 11.0.0: PostgreSQL's cast, or its own comparison in double precision."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs",
+    "member": "DecimalConversion.Repeatable.VisitExtension",
+    "arm": "default: _is = false; return node;",
+    "verdict": "fails-closed",
+    "reason": "A node or function nobody has listed is taken for one that may answer anew, so the cast over it keeps the SQL of 11.0.0 and is written once."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs",
+    "member": "DecimalConversion.AsDotNet.AsJson",
+    "arm": "_ => (SqlExpression)Visit(value)",
+    "verdict": "descends",
+    "reason": "Anything else written into the document is walked as every other expression. This step changes how a value is converted, not which are allowed."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DecimalConversion.cs",
+    "member": "DecimalConversion.AsDotNet.VisitExtension",
+    "arm": "case SqlExpression value when IsDecimal(value.Type) && IsConverted(value) && Repeatable.Is(value): return Computed(value) is { } computed ? computed : base.VisitExtension(node);",
+    "verdict": "descends",
+    "reason": "What computes with a converted value is walked, and rounded and divided as decimal does it (#1078). It refuses nothing: the step changes how a value is converted, not which are allowed."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs",
+    "member": "ConditionOrder.Raises.VisitExtension",
+    "arm": "TableExpressionBase table => !IsHarmless(table) || Narrows(table)",
+    "verdict": "fails-closed",
+    "reason": "A row source is taken for one that can raise unless IsHarmless lists it, and what it holds is walked next."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs",
+    "member": "ConditionOrder.Raises.VisitExtension",
+    "arm": "SqlExpression value when _ordered.Contains(value) => false",
+    "verdict": "complete",
+    "reason": "The range CreateFinite builds behind its own test of the bounds; HarmlessListTests runs it."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs",
+    "member": "ConditionOrder.Raises.VisitExtension",
+    "arm": "SqlExpression value => !IsHarmless(value) || Narrows(value)",
+    "verdict": "fails-closed",
+    "reason": "A value is taken for one that can raise unless IsHarmless lists it, and what it holds is walked next."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs",
+    "member": "ConditionOrder.Raises.VisitExtension",
+    "arm": "_ => true",
+    "verdict": "fails-closed",
+    "reason": "What is neither a table, a value, a projection nor an ordering is taken for something that can raise."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs",
+    "member": "ConditionOrder.Raises.IsHarmless",
+    "arm": "_ => false",
+    "verdict": "fails-closed",
+    "reason": "A row source nobody has listed, raw SQL and a function of the consumer's among them, can raise, so the statement keeps the published SQL."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs",
+    "member": "ConditionOrder.Raises.IsHarmless",
+    "arm": "_ => Harmless.Nodes.Contains(value.GetType())",
+    "verdict": "fails-closed",
+    "reason": "A node that is not among the ten listed can raise. ConditionOrderSqlTests names the ten of all nodes EF Core and Npgsql have."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs",
+    "member": "ConditionOrder.Raises.IsDigits",
+    "arm": "_ => false",
+    "verdict": "fails-closed",
+    "reason": "An integer that is not a number of digits can overflow."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs",
+    "member": "ConditionOrder.Raises.IsWide",
+    "arm": "_ => false",
+    "verdict": "fails-closed",
+    "reason": "A cast to a type that is not listed can raise."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs",
+    "member": "ConditionOrder.Raises.Met",
+    "arm": "_ => []",
+    "verdict": "complete",
+    "reason": "Lists the nodes that bring values to one type. The rest hold one value, or are asked elsewhere: a stored array by AreElementsComparable, a VALUES list and a set operation by Columns, and AND and OR hold conditions."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs",
+    "member": "ConditionOrder.Places",
+    "arm": "_ => [statement]",
+    "verdict": "fails-closed",
+    "reason": "Of a statement that is neither a query nor an UPDATE nor a DELETE every part counts, what it shows as well."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs",
+    "member": "ConditionOrder.Raises.IsReadable",
+    "arm": "_ => false",
+    "verdict": "fails-closed",
+    "reason": "A range, an array or a type nobody listed, read from a document's text, can raise."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs",
+    "member": "ConditionOrder.Raises.IsStored",
+    "arm": "_ => false",
+    "verdict": "fails-closed",
+    "reason": "What is computed can have more digits than a decimal holds."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs",
+    "member": "ConditionOrder.Raises.Columns",
+    "arm": "_ => []",
+    "verdict": "complete",
+    "reason": "Of the row sources only a VALUES list and a set operation have a column built from several values. A list bound as a parameter has none here, and an array of one type there."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ConditionOrder.cs",
+    "member": "StoreKinds.Of",
+    "arm": "_ => StoreKind.Other",
+    "verdict": "fails-closed",
+    "reason": "A domain, money, an extension's type: Other is admitted nowhere, and IsAdmitted asks for it before the flags."
   }
 ]

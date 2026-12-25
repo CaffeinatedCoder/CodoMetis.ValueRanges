@@ -158,7 +158,8 @@ public sealed partial class FiniteFloatOperandParityTests
                 if (row.Op == converted && form == "literal") continue;
 
                 var before  = rows[row.Id - 1];
-                var v       = reference[row.Id];
+                // What a setter writes is converted as .NET does (#1078). A filter casts the sum back to float, which can raise, and keeps its SQL.
+                var v       = Compute(operators[row.Op], before.Small, constants[row.K]);
                 var ratio   = Float32Range.CreateFinite(v, v, true, true);
                 var score   = Float64Range.CreateFinite(v, v, true, true);
                 var weights = before.Weights.Add(v);
