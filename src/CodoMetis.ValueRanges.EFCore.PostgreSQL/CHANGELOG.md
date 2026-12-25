@@ -3,6 +3,10 @@
 The changes that affect the EF Core (Npgsql) package. The [root changelog](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/CHANGELOG.md)
 covers all five packages, which share one version number and release together.
 
+## [11.2.0]
+
+No change in this package.
+
 ## [11.1.0] — 2026-12-25
 
 Some calls answer differently: [Changed answers in 11.1.0](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/migration.md#changed-answers-in-1110).
