@@ -1,0 +1,18 @@
+Seed: the operand of a range or a set that brings two plain columns together is left as PostgreSQL reads it, on the session's clock, where the statement reads no bound
+Oracles: TimestamptzOperandParityTests
+Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/New_York] set Contains the least of two plain columns: memory [...], the query [...]
+History: #1139, found by the review of PR #1138
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index 50c7fa19..55b5b774 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -78,7 +78,7 @@ internal static class TimestampAtUtc
+         // An operand of a range or a set is beside one, whatever the rest of the statement reads.
+         return LocalClockValue.Remove(bound || !ReferenceEquals(stepped, statement)
+                                           ? new Rewriter(kinds, sources, reads, texts, localIsUtc, sql, typeMappingSource, bound).Visit(stepped)
+-                                          : new Operands(new Rewriter(kinds, sources, reads, texts, localIsUtc, sql, typeMappingSource, bound: true)).Visit(stepped)!);
++                                          : stepped);
+     }
+ 
+     /// <summary>Whether Npgsql's legacy timestamp behaviour is on: read once, as Npgsql itself reads it.</summary>

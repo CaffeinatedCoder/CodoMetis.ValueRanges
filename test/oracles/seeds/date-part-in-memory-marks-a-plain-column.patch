@@ -2,12 +2,11 @@ Seed: a part of a plain column is marked as one of a bound, so a query that read
 Oracles: DatePartInMemoryShapeTests
 Fails: r.PT!.Value.ToString() of a plain column is computed in memory where Npgsql writes it in SQL
 History: review of PR #1102, finding 1
-
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
-index a69aa989..9ea4d33c 100644
+index 787056bc..49f7227a 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
-@@ -97,7 +97,7 @@ internal static class DatePartInMemory
+@@ -98,7 +98,7 @@ internal static class DatePartInMemory
      /// <summary><paramref name="query"/> with the members above marked where they read a bound.</summary>
      public static Expression Mark(Expression query)
          // A query that reads no bound is left as it is, and so is one whose last operator is no Select.
@@ -16,9 +15,9 @@ index a69aa989..9ea4d33c 100644
  
      // ---- which members --------------------------------------------------------------------------------------------
  
-@@ -298,7 +298,7 @@ internal static class DatePartInMemory
-             if (value is null || rest.Count > 2) return null;
- 
+@@ -334,7 +334,7 @@ internal static class DatePartInMemory
+             // Computed in memory, ToLocalTime() is asked of the value itself.
+             value = LocalClockValue.WithoutLocalTime(value);
              var sides = Resolve(value, 0);
 -            if (!sides.Any(side => new PlaceSearch().Finds(side) && (kind != Kind.ZoneOrPeriod || IsStep(side)))) return null;
 +            if (!sides.Any(side => kind != Kind.ZoneOrPeriod || IsStep(side))) return null;

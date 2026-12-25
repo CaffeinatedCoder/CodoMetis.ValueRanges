@@ -1,0 +1,18 @@
+Seed: the cast EF Core writes below ToUniversalTime() of a clock time from a derived table is made in UTC, so the clock time is not read as local time
+Oracles: BothKindsShapeParityTests
+Fails: EveryShape_AnswersAsMemory: universal time of bound ?? an offset's clock time, Distinct: other times
+History: #1139, the second review of the sweep against 11.0.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index 50c7fa19..9bf92322 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -643,7 +643,7 @@ internal static class TimestampAtUtc
+                 SqlUnaryExpression { OperatorType: ExpressionType.Convert } same when !SessionClock.Is(same.TypeMapping) && Kind(same.TypeMapping) == true && StoredInfinityPart.Underlying(same.Type) == typeof(DateTime)
+                                                                                    && node is SqlUnaryExpression { Operand: var declaredAs } && kinds.Of(declaredAs) == false && IsOfAtTimeZone(declaredAs) && LocalClockValue.In(declaredAs) is null
+                                                                                    // Below ToUniversalTime() it is local time, and that conversion already.
+-                                                                                   && !(ReferenceEquals(node, _marked) && !SessionClock.ProcessIsInUtc)
++                                                                                   && node is not null
+                     => same.Update(As(same.Operand, KindMapping(true))),
+                 // ToUniversalTime() of a local time is the value ToLocalTime() was asked of. Converted twice, a time within an hour of a change of the clock was another.
+                 SqlUnaryExpression { OperatorType: ExpressionType.Convert } back when !_local && SessionClock.Is(back.TypeMapping) && Kind(back.TypeMapping) == true && node is SqlUnaryExpression { Operand: var gone } && SessionClock.LocalTimeOf(gone) is { } there

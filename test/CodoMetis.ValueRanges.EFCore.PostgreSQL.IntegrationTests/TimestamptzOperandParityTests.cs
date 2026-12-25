@@ -20,19 +20,32 @@ public sealed class TimestamptzOperandParityTests
 
     private static readonly DateTime Noon = new(2026, 1, 15, 12, 30, 0);
 
-    private static IEnumerable<(string Name, Expression<Func<ClockRow, bool>> Where)> Questions() =>
+    private static readonly List<DateTime> Clocks = [Noon.AddMinutes(15), new DateTime(2026, 3, 8, 2, 30, 0)];
+
+    private static IEnumerable<(string Name, Expression<Func<ClockRow, bool>> Where)> Questions(List<DateTime> captured) =>
     [
+        ("an element of a parameter in the range and <= greatest of value and bound", r => captured.Any(c => c <= new[] { r.Utc, r.Wall.LowerBound()!.Value }.Max() && r.Wall.Contains(c))),
         ("set Contains", r => r.Walls.Contains(r.Utc)),
         ("set Contains, nullable", r => r.Walls.Contains(r.MaybeUtc!.Value)),
         ("set Contains, timestamptz(3)", r => r.Walls.Contains(r.Milli)),
         ("set Contains, computed", r => r.Walls.Contains(r.Utc.AddMinutes(30))),
         ("set Contains, UtcDateTime", r => r.Walls.Contains(r.Moment.UtcDateTime)),
         ("set Add", r => r.Walls.Add(r.Utc).Count == r.Walls.Count),
+        ("set Add of a timestamptz(3) clock time, half an hour on", r => r.Id != 6 && r.Walls.Add(r.Moment3.DateTime.AddMinutes(30)) == r.Walls),
+        ("set Add of a timestamptz(3) clock time", r => r.Id != 6 && r.Walls.Add(r.Moment3.DateTime) == r.Walls),
+        // The operand converted for the set makes the statement one that reads a clock time in UTC, plain columns brought together too (#1139).
+        ("hour of the least of two plain columns, beside set Contains", r => r.Walls.Contains(r.Utc) && new[] { r.Ts, r.Utc }.Min().Hour == 12),
+        ("least of two plain columns in a list, beside a bound", r => r.Id != 6 && new[] { r.Ts, r.Wall.UpperBound()!.Value }.Contains(new[] { r.Ts, r.Utc }.Min())),
         ("set Add, compared", r => r.Walls.Add(r.Utc) == r.Walls),
         ("set Remove", r => r.Walls.Remove(r.Utc).Count == r.Walls.Count),
         ("set Remove, compared", r => r.Walls.Remove(r.Utc) == r.Walls),
         ("wrapper set Contains", r => r.Stamps.Contains(r.Stamp)),
         ("element ==", r => r.Walls.Values.Any(v => v == r.Utc)),
+        ("set Add of a step of bound ?? value", r => r.Id != 6 && r.Walls.Add((r.Open.LowerBound() ?? r.Utc).AddMinutes(30)) == r.Walls),
+        ("least of two plain columns <= a constant, beside a bound", r => r.Wall.LowerBound() != null && new[] { r.Ts, r.Utc }.Min() <= new DateTime(2026, 1, 15, 12, 30, 0)),
+        ("least of two plain columns, a day on == a constant, beside a bound", r => r.Wall.LowerBound() != null && new[] { r.Ts, r.Utc }.Min().AddDays(1) == new DateTime(2026, 3, 9, 2, 30, 0)),
+        ("range from the date of bound ?? value", r => r.Id != 6 && DateTimeRange.CreateFinite((r.Open.LowerBound() ?? r.Utc).Date, r.Utc.Date.AddDays(1), true, false).Contains(r.Ts)),
+        ("Clamp of bound ?? value == value", r => r.Wall.Clamp(r.Open.LowerBound() ?? r.Utc) == r.Utc),
         ("element <", r => r.Walls.Values.Count(v => v < r.Utc) == 1),
         ("range Contains", r => r.Wall.Contains(r.Utc)),
         ("range set Contains", r => r.Shifts.Contains(r.Utc)),
@@ -103,6 +116,54 @@ public sealed class TimestamptzOperandParityTests
         // GREATEST and LEAST of two plain columns beside a bound: the column without a zone is read in UTC too (#1055).
         ("least of two plain columns <= bound", r => new[] { r.Utc, r.Ts }.Min() <= r.Wall.LowerBound()),
         ("greatest of two plain columns == bound", r => new[] { r.Utc, r.Ts }.Max() == r.Wall.LowerBound()),
+        // A part is written for the kind a value is declared as, and gets the clock time in UTC where it holds a timestamptz (#1139).
+        ("hour of bound ?? value", r => (r.Open.LowerBound() ?? r.Utc).Hour == 12),
+        ("day of bound ?? value", r => r.Id != 6 && (r.Open.LowerBound() ?? r.Utc).AddHours(9).Day == 15),
+        ("day of the year of value ?? bound", r => (r.MaybeUtc ?? r.Wall.LowerBound()!.Value).DayOfYear == 15),
+        ("DateOnly of bound ?? value", r => r.Id != 6 && DateOnly.FromDateTime(r.Open.LowerBound() ?? r.Utc.AddHours(10)) == new DateOnly(2026, 1, 15)),
+        ("time of day of a timestamptz(3) clock time, beside a step into a range", r => r.Id != 6 && r.Span.Contains(r.Moment.AddDays(1)) && r.Moment3.DateTime.TimeOfDay == new TimeSpan(12, 30, 0)),
+        ("TimeOnly of a timestamptz(3) clock time, beside a step into a range", r => r.Id != 6 && r.Span.Contains(r.Moment.AddDays(1)) && TimeOnly.FromDateTime(r.Moment3.DateTime) == new TimeOnly(12, 30)),
+        ("time of day of bound ?? value", r => (r.Open.LowerBound() ?? r.Utc).TimeOfDay == new TimeSpan(12, 30, 0)),
+        ("TimeOnly of the least of two plain columns, beside a bound", r => r.Wall.LowerBound() != null && TimeOnly.FromDateTime(new[] { r.Ts, r.Utc }.Min()) == new TimeOnly(12, 30)),
+        ("hour of the least of two plain columns, beside a bound", r => r.Wall.LowerBound() != null && new[] { r.Ts, r.Utc }.Min().Hour == 12),
+        ("text of the least of two plain columns, beside a bound", r => r.Wall.LowerBound() != null && new[] { r.Ts, r.Utc }.Min().ToString().Contains("12:30")),
+        ("text of the least of two plain columns, put together", r => r.Wall.LowerBound() != null && ("at " + new[] { r.Ts, r.Utc }.Min()).Contains("12:30")),
+        ("text of bound ?? value, joined", r => r.Id != 6 && string.Join("|", new[] { "at", (r.Open.LowerBound() ?? r.Utc).ToString() }).Contains("12:30")),
+        // A part of a part: the inner one says what the outer one is asked of.
+        ("hour of the date of bound ?? value", r => (r.Open.LowerBound() ?? r.Utc).Date.Hour == 0),
+        ("day of the date of the least of two plain columns, beside a bound", r => r.Id != 6 && r.Wall.LowerBound() != null && new[] { r.Ts, r.Utc }.Min().AddHours(9).Date.Day == 15),
+        ("day of a day after bound ?? value", r => r.Id != 6 && (r.Open.LowerBound() ?? r.Utc).AddDays(1).Day == 16),
+        ("hour of a day after the least of two plain columns, beside a bound", r => r.Id != 6 && r.Wall.LowerBound() != null && new[] { r.Ts, r.Utc }.Min().AddDays(1).Hour == 2),
+        ("hour of SpecifyKind of bound ?? value", r => DateTime.SpecifyKind(r.Open.LowerBound() ?? r.Utc, DateTimeKind.Utc).Hour == 12),
+        ("a function of the consumer's over bound ?? value", r => ClockContext.HourText(r.Open.LowerBound() ?? r.Utc, "HH24") == "12"),
+        ("SpecifyKind of bound ?? value == value", r => DateTime.SpecifyKind(r.Open.LowerBound() ?? r.Utc, DateTimeKind.Utc) == r.Utc),
+        // Npgsql declares AT TIME ZONE over a column with a precision as the kind it is converted from (#1139).
+        ("range Contains the clock time of timestamptz(3)", r => r.Wall.Contains(r.Moment3.DateTime)),
+        ("set Contains the clock time of timestamptz(3)", r => r.Walls.Contains(r.Moment3.DateTime)),
+        ("bound == the clock time of timestamptz(3)", r => r.Wall.LowerBound() == r.Moment3.DateTime),
+        ("date of timestamptz(3), beside a bound", r => r.Wall.LowerBound() != null && r.Moment3.Date == new DateTime(2026, 3, 8)),
+        ("hour of the clock time of timestamptz(3), beside a bound", r => r.Wall.LowerBound() != null && r.Moment3.DateTime.Hour == 12),
+        ("day of the date of the clock time of timestamptz(3), beside a bound", r => r.Wall.LowerBound() != null && r.Moment3.DateTime.AddHours(9).Date.Day == 15),
+        ("SpecifyKind of timestamptz(3) or bound == bound", r => DateTime.SpecifyKind(r.Id > 0 ? r.Milli : r.Wall.LowerBound()!.Value, DateTimeKind.Unspecified) == r.Wall.LowerBound()),
+        // EF Core writes the conversion of UtcDateTime to DateTime? as a cast to what stands beside it (#1139).
+        ("UtcDateTime ?? bound == value", r => ((r.Id > 0 ? (DateTime?)r.Moment.UtcDateTime : null) ?? r.Wall.LowerBound()!.Value) == r.Utc),
+        ("hour of bound ?? UtcDateTime == hour of value", r => (r.Open.LowerBound() ?? r.Moment.UtcDateTime).Hour == r.Utc.Hour),
+        ("UtcDateTime ?? bound, a day on == value a day on", r => r.Id != 6 && ((r.Id > 0 ? (DateTime?)r.Moment.UtcDateTime : null) ?? r.Wall.LowerBound()!.Value).AddDays(1) == r.Utc.AddDays(1)),
+        // EF Core reads UtcDateTime of a condition over an owned JSON property arm by arm, and types the condition as an offset (#1139).
+        ("date of UtcDateTime of a bound or a column == date of value", r => r.Id != 6 && (r.Id > 1 ? r.Span.LowerBound()!.Value : r.Moment).UtcDateTime.Date == r.Utc.Date),
+        ("date of UtcDateTime of an owned JSON property or bound == date of value", r => r.Id != 6 && (r.Id > 1 ? r.Note.Off : r.Span.LowerBound()!.Value).UtcDateTime.Date == r.Utc.Date),
+        // The elements of a list are typed by the first question about them, and compared with the other kind after it (#1139).
+        ("an element of a list in the range and <= greatest of value and bound", r => Clocks.Any(c => c <= new[] { r.Utc, r.Wall.LowerBound()!.Value }.Max() && r.Wall.Contains(c))),
+        // The operand of a range or a set is converted by itself, where the statement reads no bound (#1139).
+        ("range Contains the least of two plain columns", r => r.Wall.Contains(new[] { r.Ts, r.Utc }.Min())),
+        ("range Contains the least of two plain columns, an hour on", r => r.Id != 6 && r.Wall.Contains(new[] { r.Ts, r.Utc }.Min().AddMinutes(30))),
+        ("set Contains the least of two plain columns", r => r.Walls.Contains(new[] { r.Ts, r.Utc }.Min())),
+        ("set Contains UtcDateTime or a clock time", r => r.Walls.Contains((r.Id > 3 ? (DateTime?)r.Moment.UtcDateTime : null) ?? r.Ts)),
+        ("set Add of the least of two plain columns", r => r.Walls.Add(new[] { r.Ts, r.Utc }.Min()) == r.Walls),
+        ("range from the least of two plain columns", r => r.Id != 6 && DateTimeRange.CreateFinite(new[] { r.Ts, r.Utc }.Min(), r.Ts.AddHours(1), true, false) == r.Wall),
+        // A step into a range is made in UTC, and so is what the statement brings together, though it reads no bound (#1139).
+        ("least of two plain columns, a day on == a constant, beside a step into a range", r => r.Span.Contains(r.Moment.AddDays(1)) && new[] { r.Ts, r.Utc }.Min().AddDays(1) == new DateTime(2026, 3, 9, 2, 30, 0)),
+        ("least of two plain columns, a day on == a constant, beside a step into a set of hours", r => r.Hours.Contains(r.Moment.AddDays(1).Hour) && new[] { r.Ts, r.Utc }.Min().AddDays(1) == new DateTime(2026, 3, 9, 2, 30, 0)),
         ("greatest of value and bound == value", r => new[] { r.Utc, r.Wall.LowerBound()!.Value }.Max() == r.Utc),
         ("coalesce of bound and value == value", r => (r.Open.LowerBound() ?? r.Utc) == r.Utc),
         ("bounds all in an array column", r => new[] { r.Wall.LowerBound()!.Value }.All(x => r.Utcs.Contains(x))),
@@ -126,7 +187,7 @@ public sealed class TimestamptzOperandParityTests
         {
             await using var context = new ClockContext(In(connectionString, zone));
             var rows = await context.Rows.AsNoTracking().OrderBy(r => r.Id).ToListAsync();
-            foreach (var (name, where) in Questions())
+            foreach (var (name, where) in Questions(Clocks))
             {
                 var compiled = where.Compile();
                 var expected = string.Join(",", rows.Where(r => Memory(compiled, r)).Select(r => r.Id));
@@ -134,6 +195,82 @@ public sealed class TimestamptzOperandParityTests
                 try { answered = string.Join(",", await context.Rows.Where(where).OrderBy(r => r.Id).Select(r => r.Id).ToListAsync()); }
                 catch (Exception error) { answered = $"{error.GetBaseException().GetType().Name} {error.GetBaseException().Message.Split('\n')[0]}"; }
                 if (answered != expected) differences.Add($"[{zone}] {name}: memory [{expected}], the query [{answered}]");
+            }
+        }
+
+        Assert.IsEmpty(differences, string.Join(Environment.NewLine, differences));
+    }
+
+    /// <summary>
+    /// What takes a clock time for local time, <c>ToFileTime()</c> or the conversion to <see cref="DateTimeOffset"/>, is given the value 11.0.0
+    /// selected: read in UTC, it would no longer agree with memory where the session and the process share a time zone (#1139).
+    /// </summary>
+    [TestMethod]
+    public async Task AMemberThatTakesAClockTimeForLocalTime_GetsTheLastReleasesValue_InEverySession()
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await CompositionDatabase.Create("timestamptz_local_clock");
+        await using (var seed = new ClockContext(connectionString))
+        {
+            await seed.Database.EnsureCreatedAsync();
+            seed.Rows.AddRange(Rows());
+            await seed.SaveChangesAsync();
+        }
+
+        var differences = new List<string>();
+        foreach (var zone in Zones)
+        {
+            await using var context = new ClockContext(In(connectionString, zone));
+            var rows  = await context.Rows.AsNoTracking().ToDictionaryAsync(r => r.Id);
+            // What reads no bound is Npgsql's own, on the session's clock.
+            var clock   = LocalTime(zone);
+            var session = TimeZoneInfo.FindSystemTimeZoneById(zone);
+
+            // A query that reads no bound, whose step goes into a range: the pair is the session's.
+            foreach (var read in await context.Rows.Where(r => r.Id != 6 && r.Span.Contains(r.Moment.AddDays(1))).Select(r => new { r.Id, File = new[] { r.Ts, r.Utc }.Min().ToFileTime() }).ToListAsync())
+            {
+                var row = rows[read.Id];
+                if (session.IsInvalidTime(row.Ts) || session.IsAmbiguousTime(row.Ts)) continue;
+                var least = new[] { TimeZoneInfo.ConvertTimeToUtc(row.Ts, session), row.Utc }.Min();
+                if (read.File != least.ToFileTimeUtc()) differences.Add($"[{zone}] row {row.Id}: ToFileTime() of the least of two columns is that of {DateTime.FromFileTimeUtc(read.File):O}, not of {least:O}");
+            }
+
+            // UtcDateTime beside a bound is the session's clock time.
+            foreach (var read in await context.Rows.Where(r => r.Id != 6).Select(r => new { r.Id, File = ((r.Id > 0 ? (DateTime?)r.Moment.UtcDateTime : null) ?? r.Wall.LowerBound()!.Value).ToFileTime() }).ToListAsync())
+            {
+                var local = DateTime.SpecifyKind(TimeZoneInfo.ConvertTimeFromUtc(rows[read.Id].Moment.UtcDateTime, clock), DateTimeKind.Unspecified);
+                if (read.File != local.ToFileTime()) differences.Add($"[{zone}] row {read.Id}: ToFileTime() of UtcDateTime ?? bound is that of {DateTime.FromFileTime(read.File):O}, not of {local:O}");
+            }
+
+            // Beside a bound the pair is one moment, and a step of it is made on the session's clock.
+            foreach (var read in await context.Rows.Where(r => r.Id != 6 && r.Wall.LowerBound() != null).Select(r => new { r.Id, File = new[] { r.Ts, r.Utc }.Min().AddDays(1).ToFileTime() }).ToListAsync())
+            {
+                var row  = rows[read.Id];
+                var next = TimeZoneInfo.ConvertTimeToUtc(TimeZoneInfo.ConvertTimeFromUtc(new[] { Utc(row.Ts), row.Utc }.Min(), session).AddDays(1), session);
+                if (read.File != next.ToFileTimeUtc()) differences.Add($"[{zone}] row {row.Id}: ToFileTime() of the least of two columns, a day on, is that of {DateTime.FromFileTimeUtc(read.File):O}, not of {next:O}");
+            }
+
+            // A part of ToLocalTime() is the session's too, and so is a day on from it.
+            foreach (var read in await context.Rows.Where(r => r.Id != 6 && r.Wall.LowerBound() != null).Select(r => new { r.Id, new[] { r.Ts, r.Utc }.Min().ToLocalTime().Hour, Day = DateTime.SpecifyKind(r.Id > 1 ? r.Moment.UtcDateTime : r.Wall.LowerBound()!.Value, DateTimeKind.Unspecified).Day }).ToListAsync())
+            {
+                var row   = rows[read.Id];
+                var local = TimeZoneInfo.ConvertTimeFromUtc(new[] { Utc(row.Ts), row.Utc }.Min(), clock);
+                if (read.Hour != local.Hour) differences.Add($"[{zone}] row {row.Id}: ToLocalTime().Hour of the least of two columns is {read.Hour}, not {local.Hour}");
+                var day = row.Id > 1 ? row.Moment.UtcDateTime.Day : row.Wall.LowerBound()!.Value.Day;
+                if (read.Day != day) differences.Add($"[{zone}] row {row.Id}: the day of UtcDateTime or bound, made Unspecified, is {read.Day}, not {day}");
+            }
+
+            foreach (var row in rows.Values.Where(r => r.Id is 1 or 4 or 5))
+            {
+                // Npgsql drops the conversion of a timestamp(3) with time zone's clock time, which PostgreSQL then makes.
+                var moment = TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(row.Moment3.DateTime, DateTimeKind.Unspecified), session);
+                if (!await context.Rows.AnyAsync(r => r.Id == row.Id && r.Wall.LowerBound() != null && ((DateTimeOffset)r.Moment3.DateTime).UtcDateTime == moment))
+                    differences.Add($"[{zone}] row {row.Id}: (DateTimeOffset)Moment3.DateTime is not {moment:O}");
+
+                // Npgsql refuses a Utc parameter beside a value declared as a timestamp: its ticks are sent.
+                var mixed = Utc(row.Wall.LowerBound()!.Value);
+                if (!await context.Rows.AnyAsync(r => r.Id == row.Id && ((DateTimeOffset)(r.Wall.LowerBound() ?? r.Moment.UtcDateTime)).UtcDateTime == mixed))
+                    differences.Add($"[{zone}] row {row.Id}: (DateTimeOffset)(bound ?? UtcDateTime) is not {mixed:O}");
             }
         }
 
@@ -213,6 +350,8 @@ public sealed class TimestamptzOperandParityTests
         ("condition, bound first", q => q.OrderBy(r => r.Id).Select(r => r.Id > 1 ? r.Wall.LowerBound()!.Value : r.Utc)),
         ("condition, value first", q => q.OrderBy(r => r.Id).Select(r => r.Id > 1 ? r.Utc : r.Wall.LowerBound()!.Value)),
         ("greatest of value and bound", q => q.OrderBy(r => r.Id).Select(r => new[] { r.Wall.LowerBound()!.Value, r.Utc }.Max())),
+        ("SpecifyKind of the least of two plain columns, beside a bound", q => q.Where(r => r.Id != 6 && r.Wall.LowerBound() != null).OrderBy(r => r.Id).Select(r => DateTime.SpecifyKind(new[] { r.Ts, r.Utc }.Min(), DateTimeKind.Utc))),
+        ("SpecifyKind of bound ?? value", q => q.OrderBy(r => r.Id).Select(r => DateTime.SpecifyKind(r.Open.LowerBound() ?? r.Utc, DateTimeKind.Utc))),
         ("Concat, bound first", q => q.Select(r => r.Wall.LowerBound()!.Value).Concat(q.Select(r => r.Utc)).OrderBy(v => v)),
         ("Union, bound first", q => q.Select(r => r.Wall.LowerBound()!.Value).Union(q.Select(r => r.Utc)).OrderBy(v => v)),
         ("Except, bound first", q => q.Select(r => r.Wall.LowerBound()!.Value).Except(q.Where(r => r.Id < 3).Select(r => r.Utc)).OrderBy(v => v)),
@@ -254,6 +393,24 @@ public sealed class TimestamptzOperandParityTests
                     differences.Add($"[{zone}] {name}: returned Kind {string.Join(", ", returned.Select(v => v.Kind).Distinct())}, where PostgreSQL returns a timestamptz");
             }
 
+            // A part EF Core computes in memory from a value it can read, and in SQL from the greatest of an array of UtcDateTime (#1139).
+            var times = await context.Rows.Where(r => r.Id < 6).OrderBy(r => r.Id).Select(r => new[] { r.Moment.UtcDateTime, r.Wall.LowerBound()!.Value }.Max().TimeOfDay).ToListAsync();
+            if (!times.SequenceEqual(rows.Where(r => r.Id < 6).OrderBy(r => r.Id).Select(r => new[] { r.Moment.UtcDateTime, r.Wall.LowerBound()!.Value }.Max().TimeOfDay)))
+                differences.Add($"[{zone}] time of day of the greatest of UtcDateTime and bound: the query [{string.Join(", ", times)}]");
+
+            // A text is computed in memory too. EF Core reads its value through a cast of its own, which is none on the session's clock (#1139).
+            var texts = await context.Rows.Where(r => r.Id < 6).OrderBy(r => r.Id).Select(r => string.Join("|", new[] { "at", ((r.Id > 1 ? r.Wall.LowerBound() : null) ?? r.Moment.UtcDateTime).ToString() })).ToListAsync();
+            var wanted = rows.Where(r => r.Id < 6).OrderBy(r => r.Id).Select(r => string.Join("|", "at", ((r.Id > 1 ? r.Wall.LowerBound() : null) ?? r.Moment.UtcDateTime).ToString())).ToList();
+            if (!texts.SequenceEqual(wanted)) differences.Add($"[{zone}] text of bound ?? UtcDateTime: memory [{string.Join(", ", wanted)}], the query [{string.Join(", ", texts)}]");
+
+            // So is the text of the least of an array whose first value EF Core can read, and a step of UtcDateTime of a condition (#1139).
+            var least = await context.Rows.Where(r => r.Id < 6).OrderBy(r => r.Id).Select(r => new[] { r.Wall.LowerBound()!.Value, r.Moment.UtcDateTime }.Min().ToString()).ToListAsync();
+            var smallest = rows.Where(r => r.Id < 6).OrderBy(r => r.Id).Select(r => new[] { r.Wall.LowerBound()!.Value, r.Moment.UtcDateTime }.Min().ToString()).ToList();
+            if (!least.SequenceEqual(smallest)) differences.Add($"[{zone}] text of the least of bound and UtcDateTime: memory [{string.Join(", ", smallest)}], the query [{string.Join(", ", least)}]");
+            var steps = await context.Rows.Where(r => r.Id < 6).OrderBy(r => r.Id).Select(r => (r.Id > 1 ? r.Span.LowerBound()!.Value : r.Moment).UtcDateTime.AddDays(1)).ToListAsync();
+            var next  = rows.Where(r => r.Id < 6).OrderBy(r => r.Id).Select(r => (r.Id > 1 ? r.Span.LowerBound()!.Value : r.Moment).UtcDateTime.AddDays(1)).ToList();
+            if (!steps.SequenceEqual(next)) differences.Add($"[{zone}] UtcDateTime of a condition, a day on: memory [{string.Join(", ", next)}], the query [{string.Join(", ", steps)}]");
+
             // What comes back is saved into a timestamptz column as it is.
             await using var transaction = await context.Database.BeginTransactionAsync();
             var row = await context.Rows.SingleAsync(r => r.Id == 1);
@@ -264,6 +421,70 @@ public sealed class TimestamptzOperandParityTests
         }
 
         Assert.IsEmpty(differences, string.Join(Environment.NewLine, differences));
+    }
+
+    /// <summary>The clock time of an <see cref="NodaTime.Instant"/> in a column with a precision, against NodaTime's ranges and sets (#1139).</summary>
+    [TestMethod]
+    public async Task TheClockTimeOfAnInstantWithAPrecision_MeetsNodaTimesTypes_InEverySession()
+    {
+        ContainerLifecycle.RequireServer();
+        var connectionString = await CompositionDatabase.Create("timestamptz_noda_precision");
+        await using (var seed = new NodaClockContext(connectionString))
+        {
+            await seed.Database.EnsureCreatedAsync();
+            NodaTime.LocalDateTime[] clocks = [new(2026, 1, 15, 12, 30), new(2026, 3, 8, 2, 30), new(2026, 7, 1, 23, 30)];
+            seed.AddRange(clocks.Select((clock, i) => new NodaClockRow
+            {
+                Id = i + 1, At3 = clock.InUtc().ToInstant(), Wall = LocalDateTimeRange.CreateFinite(clock, clock.PlusHours(1), true, false), Walls = LocalDateTimeSet.From([clock])
+            }));
+            await seed.SaveChangesAsync();
+        }
+
+        (string Name, Expression<Func<NodaClockRow, bool>> Where)[] questions =
+        [
+            ("range Contains", r => r.Wall.Contains(r.At3.InUtc().LocalDateTime)),
+            ("set Contains", r => r.Walls.Contains(r.At3.InUtc().LocalDateTime)),
+            ("bound ==", r => r.Wall.LowerBound() == r.At3.InUtc().LocalDateTime),
+            ("hour, beside a bound", r => r.Wall.LowerBound() != null && r.At3.InUtc().Hour == 12)
+        ];
+        var differences = new List<string>();
+        foreach (var zone in Zones)
+        {
+            await using var context = new NodaClockContext(In(connectionString, zone));
+            var rows = await context.Rows.AsNoTracking().OrderBy(r => r.Id).ToListAsync();
+            foreach (var (name, where) in questions)
+            {
+                var expected = string.Join(",", rows.Where(where.Compile()).Select(r => r.Id));
+                string answered;
+                try { answered = string.Join(",", await context.Rows.Where(where).OrderBy(r => r.Id).Select(r => r.Id).ToListAsync()); }
+                catch (Exception error) { answered = $"{error.GetBaseException().GetType().Name} {error.GetBaseException().Message.Split('\n')[0]}"; }
+                if (answered != expected) differences.Add($"[{zone}] {name}: memory [{expected}], the query [{answered}]");
+            }
+        }
+
+        Assert.IsEmpty(differences, string.Join(Environment.NewLine, differences));
+    }
+
+    public sealed class NodaClockRow
+    {
+        public int Id { get; set; }
+        public NodaTime.Instant At3 { get; set; }
+        public LocalDateTimeRange Wall { get; set; } = LocalDateTimeRange.Empty;
+        public LocalDateTimeSet Walls { get; set; } = LocalDateTimeSet.Empty;
+    }
+
+    private sealed class NodaClockContext(string connectionString) : DbContext
+    {
+        public DbSet<NodaClockRow> Rows => Set<NodaClockRow>();
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+            => optionsBuilder.UseNpgsql(connectionString, npgsql => npgsql.UseValueRangesNodaTime());
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.Entity<NodaClockRow>().Property(r => r.Id).ValueGeneratedNever();
+            modelBuilder.Entity<NodaClockRow>().Property(r => r.At3).HasColumnType("timestamp(3) with time zone");
+        }
     }
 
     [TestMethod]
@@ -305,6 +526,7 @@ public sealed class TimestamptzOperandParityTests
                 .SetProperty(r => r.Utcs, r => new[] { r.Wall.LowerBound()!.Value })
                 .SetProperty(r => r.Doc.At, r => r.Wall.LowerBound()!.Value)
                 .SetProperty(r => r.Doc.Maybe, r => r.Id > 1 ? r.Wall.LowerBound() : r.Utc)
+                .SetProperty(r => r.Doc.Plain, r => r.Open.LowerBound() ?? r.Utc)
                 .SetProperty(r => r.MaybeUtc, r => r.Utc - (r.Slot.UpperBound()!.Value - r.Slot.LowerBound()!.Value))
                 .SetProperty(r => r.Moved, r => r.Wall.LowerBound()!.Value)
                 .SetProperty(r => r.Milli, r => r.Wall.LowerBound()!.Value));
@@ -318,10 +540,21 @@ public sealed class TimestamptzOperandParityTests
                 if (row.Walls != old.Walls.Add(old.Utc)) differences.Add($"[{zone}] row {row.Id}: Walls holds {row.Walls}, memory {old.Walls.Add(old.Utc)}");
                 if (row.Open != DateTimeRange.CreateUnboundedEnd(old.Utc, true)) differences.Add($"[{zone}] row {row.Id}: Open holds {row.Open}");
                 if (!row.Utcs.SequenceEqual([old.Wall.LowerBound()!.Value])) differences.Add($"[{zone}] row {row.Id}: Utcs holds {string.Join(" ", row.Utcs)}");
+                if (row.Doc.Plain != old.Utc) differences.Add($"[{zone}] row {row.Id}: Doc.Plain holds {row.Doc.Plain:O}, memory {old.Utc:O}");
                 if (row.Doc.At != old.Wall.LowerBound() || row.Doc.Maybe != old.Utc) differences.Add($"[{zone}] row {row.Id}: Doc holds {row.Doc.At:O}, {row.Doc.Maybe:O}");
                 if (row.MaybeUtc != old.Utc.AddHours(-1)) differences.Add($"[{zone}] row {row.Id}: MaybeUtc holds {row.MaybeUtc:O}, memory {old.Utc.AddHours(-1):O}");
                 if (row.Moved != old.Wall.LowerBound()) differences.Add($"[{zone}] row {row.Id}: Moved holds {row.Moved:O}, the bound is {old.Wall.LowerBound():O}");
                 if (row.Milli != old.Wall.LowerBound()) differences.Add($"[{zone}] row {row.Id}: Milli holds {row.Milli:O}, the bound is {old.Wall.LowerBound():O}");
+            }
+
+            // A clock time Npgsql declares as a moment, a step of it too, is added as the clock time it is (#1139).
+            await using (var added = await context.Database.BeginTransactionAsync())
+            {
+                await context.Rows.Where(r => r.Id < 4).ExecuteUpdateAsync(s => s.SetProperty(r => r.Walls, r => r.Walls.Add(r.Moment3.DateTime.AddDays(1))));
+                var grown = await context.Rows.AsNoTracking().OrderBy(r => r.Id).ToListAsync();
+                await added.RollbackAsync();
+                foreach (var (old, row) in before.Zip(grown).Where(pair => pair.First.Id < 4))
+                    if (row.Walls != old.Walls.Add(old.Moment3.DateTime.AddDays(1))) differences.Add($"[{zone}] row {row.Id}: Walls.Add(Moment3.DateTime, a day on) holds {row.Walls}, memory {old.Walls.Add(old.Moment3.DateTime.AddDays(1))}");
             }
 
             // A step of a node of both kinds, written and matched (#1092).
@@ -427,6 +660,10 @@ public sealed class TimestamptzOperandParityTests
     private static string In(string connectionString, string zone)
         => new NpgsqlConnectionStringBuilder(connectionString) { Options = $"-c TimeZone={zone}" }.ConnectionString;
 
+    /// <summary>The time zone a clock time is local time in: the session's, or UTC where the tests run in UTC, as CI does. SQL knows that one.</summary>
+    private static TimeZoneInfo LocalTime(string zone)
+        => TimeZoneInfo.Local is { SupportsDaylightSavingTime: false } local && local.BaseUtcOffset == TimeSpan.Zero ? TimeZoneInfo.Utc : TimeZoneInfo.FindSystemTimeZoneById(zone);
+
     private static DateTime Utc(DateTime clock) => DateTime.SpecifyKind(clock, DateTimeKind.Utc);
 
     private static AuditStamp Stamp(DateTime clock) => AuditStamp.Parse(clock.ToString("O", System.Globalization.CultureInfo.InvariantCulture), null);
@@ -436,7 +673,9 @@ public sealed class TimestamptzOperandParityTests
         ClockRow Row(int id, DateTime clock, DateTime utc) => new()
         {
             Id = id, Walls = DateTimeSet.From([clock, clock.AddMinutes(30), clock.AddHours(-9)]), Utc = Utc(utc), Milli = Utc(utc), MaybeUtc = id % 2 == 0 ? null : Utc(utc), Moved = Utc(utc),
-            Moment = new DateTimeOffset(utc, TimeSpan.Zero), Ts = clock, Wall = DateTimeRange.CreateFinite(clock, clock.AddHours(1), true, false),
+            Moment = new DateTimeOffset(utc, TimeSpan.Zero), Moment3 = new DateTimeOffset(utc, TimeSpan.Zero), Ts = clock,
+            Hours = Int32Set.From([utc.Hour]), Note = new ClockNote { Off = new DateTimeOffset(utc, TimeSpan.Zero) },
+            Span = DateTimeOffsetRange.CreateFinite(new DateTimeOffset(utc, TimeSpan.Zero), new DateTimeOffset(utc, TimeSpan.Zero).AddDays(2), true, true), Wall = DateTimeRange.CreateFinite(clock, clock.AddHours(1), true, false),
             Slot = DateTimeRange.CreateFinite(clock, clock.AddHours(1), true, false),
             Shifts = DateTimeRangeSet.From([DateTimeRange.CreateFinite(clock, clock.AddHours(1), true, false)]),
             Stamps = DateTimeSet<AuditStamp>.From([Stamp(clock)]), Stamp = Stamp(utc), Utcs = [Utc(utc)], Doc = new ClockDocument { At = Utc(utc) }
@@ -484,11 +723,25 @@ public sealed class TimestamptzOperandParityTests
         public ClockDocument Doc { get; set; } = new();
         public DateTimeOffset Moment { get; set; }
 
+        /// <summary><c>timestamp(3) with time zone</c>.</summary>
+        public DateTimeOffset Moment3 { get; set; }
+
+        public DateTimeOffsetRange Span { get; set; } = DateTimeOffsetRange.Empty;
+        public Int32Set Hours { get; set; } = Int32Set.Empty;
+
+        /// <summary>An owned type stored as JSON, which EF Core reads member by member.</summary>
+        public ClockNote Note { get; set; } = new();
+
         /// <summary>A wrapper whose converter stores a UTC <see cref="DateTime"/>.</summary>
         public AuditStamp Stamp { get; set; }
 
         /// <summary><c>timestamp without time zone</c>.</summary>
         public DateTime Ts { get; set; }
+    }
+
+    public sealed class ClockNote
+    {
+        public DateTimeOffset Off { get; set; }
     }
 
     public sealed class ClockDocument
@@ -502,6 +755,9 @@ public sealed class TimestamptzOperandParityTests
 
     private sealed class ClockContext(string connectionString) : DbContext
     {
+        /// <summary><c>to_char(timestamp, text)</c>, mapped by the consumer for a <c>timestamp</c>.</summary>
+        public static string HourText(DateTime value, string format) => value.ToString("HH", System.Globalization.CultureInfo.InvariantCulture);
+
         public DbSet<ClockRow> Rows => Set<ClockRow>();
 
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
@@ -510,9 +766,16 @@ public sealed class TimestamptzOperandParityTests
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             var rows = modelBuilder.Entity<ClockRow>();
+            modelBuilder.HasDbFunction(typeof(ClockContext).GetMethod(nameof(HourText))!, function =>
+            {
+                function.HasName("to_char").IsBuiltIn();
+                function.HasParameter("value").HasStoreType("timestamp without time zone");
+            });
             rows.Property(r => r.Id).ValueGeneratedNever();
             rows.Property(r => r.Ts).HasColumnType("timestamp without time zone");
             rows.Property(r => r.Milli).HasPrecision(3);
+            rows.Property(r => r.Moment3).HasPrecision(3);
+            rows.OwnsOne(r => r.Note, note => note.ToJson());
             rows.ComplexProperty(r => r.Doc, doc =>
             {
                 doc.ToJson();

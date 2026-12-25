@@ -1,0 +1,17 @@
+Seed: the clock time of a timestamptz(3) is converted to another zone as if it were UTC, not local time
+Oracles: BothKindsReleaseParityTests
+Fails: WhatTheLastReleaseAnsweredAsMemory_IsStillAnsweredSo: a timestamptz(3)'s clock time in New York
+History: #1139, found by the review of its sweep against 11.0.0
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index 50c7fa19..08868096 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -622,7 +622,7 @@ internal static class TimestampAtUtc
+                 // Made by a step before this one, over what its operand holds.
+                 AtTimeZoneExpression when IsMade((AtTimeZoneExpression)node) => visited,
+                 // A clock time on the clock of another zone is local time first (LocalClockValue).
+-                AtTimeZoneExpression zone when node is AtTimeZoneExpression { Operand: var clock } && LocalClockValue.In(clock) is not null && IsNamed(zone.TimeZone) && kinds.Of(clock) == false
++                AtTimeZoneExpression zone when node is AtTimeZoneExpression { Operand: var clock } && LocalClockValue.In(clock) is not null && !IsNamed(zone.TimeZone) && IsNamed(zone.TimeZone) && kinds.Of(clock) == false
+                     => zone.Update(SessionClock.ProcessIsInUtc ? As(zone.Operand, KindMapping(true)) : SessionClock.Cast(zone.Operand, KindMapping(true)), zone.TimeZone),
+                 // TimeZoneInfo.ConvertTime(x, from, to) of a timestamp(3) with time zone, which Npgsql takes for a clock time: that is its clock time in UTC. The same
+                 // two of a SpecifyKind(x, …) stand in a third.

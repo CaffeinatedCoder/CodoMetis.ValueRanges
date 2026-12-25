@@ -1,0 +1,17 @@
+Seed: the DateTime of an offset made of a bound is packed as a value of both kinds is, whose text behind a derived table is a clock time's beside a moment's
+Oracles: BothKindsShapeParityTests
+Fails: EveryShape_AnswersAsMemory: text of the clock time of a bound's offset == text of a value, Concat: no row
+History: #1139, the second review of the sweep against 11.0.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+index 42423444..eb2f5abf 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+@@ -226,7 +226,6 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
+             && (instance.TypeMapping is SessionZoneTimestampMapping || IsReadAsTheMoment(reading.Value) || TimestampAtUtc.ReadsBothKinds(reading.Value)
+              || StoredInfinityPart.IsAConvertedDateTime(reading.Value))
+              // The DateTime of a converted DateTime is a clock time as Npgsql has it, whose text beside a moment's EF Core casts to one.
+-            && !(StoredInfinityPart.IsAConvertedDateTime(reading.Value) && mapping.StoreType == "timestamp without time zone")
+                ? new SessionZoneTimestampMapping(typeMappingSource.FindMapping(StoredInfinityPart.Underlying(returnType), mapping.StoreType) ?? mapping)
+                : mapping;
+ 

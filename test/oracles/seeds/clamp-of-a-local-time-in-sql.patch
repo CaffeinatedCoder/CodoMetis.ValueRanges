@@ -1,0 +1,17 @@
+Seed: Clamp of ToLocalTime() runs in SQL, whose clock time no longer says that it is local time
+Oracles: BothKindsShapeParityTests
+Fails: EveryShape_AnswersAsMemory: a clamped local time in New York: other times
+History: #1139, the second review of the sweep against 11.0.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index 50c7fa19..b6d639fc 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -218,7 +218,6 @@ internal static class TimestampAtUtc
+         /// </summary>
+         public static SqlExpression Clamped(SqlExpression value)
+             => value is not SqlUnaryExpression { OperatorType: ExpressionType.Convert } cast || !cast.Type.IsAssignableFrom(cast.Operand.Type) ? value
+-             : IsLocalTime(cast) ? Clamped(LocalClockValue.In(cast.Operand) ?? cast.Operand)
+              // ToUniversalTime() of a clock time is clamped in SQL as the clock time it is in UTC.
+              : Is(cast.TypeMapping) && Kinds.None.Of(cast.Operand) == false ? LocalClockValue.In(cast.Operand) ?? cast.Operand
+              : value;

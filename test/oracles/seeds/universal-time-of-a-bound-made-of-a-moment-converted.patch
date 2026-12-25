@@ -1,0 +1,18 @@
+Seed: ToUniversalTime() of a derived bound of a range made of a moment converts that moment once more
+Oracles: BothKindsShapeParityTests
+Fails: EveryShape_AnswersAsMemory: set Contains the universal time of a bound of a range made of a value, Concat: other rows
+History: #1139, the second review of the sweep against 11.0.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index 50c7fa19..e0b4694f 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -651,7 +651,7 @@ internal static class TimestampAtUtc
+                 // ToUniversalTime() of a bound that a range in the query took from a moment, read from a derived table: it is that moment.
+                 SqlUnaryExpression { OperatorType: ExpressionType.Convert } back when SessionClock.Is(back.TypeMapping) && Kind(back.TypeMapping) == true && node is SqlUnaryExpression { Operand: var bounded }
+                                                                                    && (LocalClockValue.In(bounded) ?? bounded) is ColumnExpression column && kinds.Of(column) == false
+-                                                                                   && sources.TryGetValue(column.TableAlias, out var tables) && tables.SelectMany(table => RowSources.Of(table, column.Name) ?? []).ToList() is { Count: > 0 } made && made.All(SessionClock.IsMadeOfAMoment)
++                                                                                   && sources.TryGetValue(column.TableAlias, out var tables) && tables.SelectMany(table => RowSources.Of(table, column.Name) ?? []).ToList() is { Count: > 0 } made && made.Count == 0
+                     => back.Update(As(LocalClockValue.In(back.Operand) ?? back.Operand, KindMapping(true))),
+                 // ToLocalTime() takes a clock time of no kind for one in UTC. Npgsql casts it to the type it has, which changes nothing (#1139).
+                 SqlUnaryExpression { OperatorType: ExpressionType.Convert } local when !SessionClock.ProcessIsInUtc && SessionClock.Is(local.TypeMapping) && Kind(local.TypeMapping) == false

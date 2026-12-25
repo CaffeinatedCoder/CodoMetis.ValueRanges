@@ -4,15 +4,15 @@ Fails: in a Berlin session CreateFinite(r.Dto, r.Dto + r.Step, true, true) == r.
 History: #1013, on the session's clock through 10.7.0
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
-index 0f34a63a..2ce0034a 100644
+index cb13cb56..d045728d 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
-@@ -100,7 +100,7 @@ internal static class StepInUtc
-         /// <summary>Values that come together in one node: a step one of them is computed from is this library's where another is.</summary>
-         private void Meet(IReadOnlyList<SqlExpression> values, bool own = false)
-         {
--            if (Found || !own && !values.Any(value => IsValue(value) && IsLibrary(value))) return;
-+            if (Found || own || !values.Any(value => IsValue(value) && IsLibrary(value))) return;
+@@ -125,7 +125,7 @@ internal static class StepInUtc
+             if (Found) return;
+             // A clock time and a moment are converted in UTC where they meet, and the step of either is made there too (#1139).
+             own |= _converted && values.Where(IsValue).Select(_kinds.Of).ToList() is var held && held.Contains(true) && held.Contains(false);
+-            if (!own && !values.Any(value => IsValue(value) && IsLibrary(value))) return;
++            if (own || !values.Any(value => IsValue(value) && IsLibrary(value))) return;
              foreach (var value in values)
                  if (IsValue(value)) Reach(value);
          }

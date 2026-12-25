@@ -1,0 +1,16 @@
+Seed: (DateTime?)x.UtcDateTime beside a bound is left the cast to timestamp EF Core writes, in the session's time zone, without an error
+Oracles: TimestamptzOperandParityTests
+Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/New_York] UtcDateTime ?? bound == value: memory [1,2,3], the query [...]
+History: #1139, found by the review of PR #1138, which has the same code
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index 7645178a..702cce30 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -647,7 +647,6 @@ internal static class TimestampAtUtc
+                 // statement is made there, or two that agree in the session's time zone would not (#1139).
+                 SqlUnaryExpression { OperatorType: ExpressionType.Convert } converted when localIsUtc && node is SqlUnaryExpression { Operand: var source } && Converts(converted, source, kinds)
+                     => Converts(converted, converted.Operand, kinds) ? InUtc(converted) : converted,
+-                SqlUnaryExpression unary when !_local && node is SqlExpression given && kinds.IsUtcDateTime(given) => InUtc(unary),
+                 // A moment written into a clock time column of a DateTimeOffset, which holds it in UTC.
+                 SqlUnaryExpression { OperatorType: ExpressionType.Convert } stored when !SessionClock.Is(stored.TypeMapping) && Kind(stored.TypeMapping) == false && StoredInfinityPart.Underlying(stored.Type) == typeof(DateTimeOffset)
+                                                                                      && node is SqlUnaryExpression { Operand: var written } && kinds.Of(written) == true && (HoldsBoth(written) || TimestampAtUtc.IsOfABoundOrBoth(written, kinds, sources)) => InUtc(stored),

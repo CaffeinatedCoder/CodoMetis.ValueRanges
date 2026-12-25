@@ -401,7 +401,7 @@
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs",
-    "member": "TimestampAtUtc.Rewriter.VisitExtension",
+    "member": "TimestampAtUtc.Rewriter.Visited",
     "arm": "var other => other",
     "verdict": "descends",
     "reason": "base.VisitExtension has visited its children. The nodes named are the ones found to bring two values to one type (comparisons, IN, ANY, arrays, COALESCE, CASE, VALUES, set operations, setters, #1026's review); a function with both as arguments takes each as it is declared."
@@ -474,7 +474,7 @@
     "member": "TimestampAtUtc.Rewriter.Function",
     "arm": "_ => function",
     "verdict": "descends",
-    "reason": "Only the functions named bring their arguments to one type; the arguments of every other are visited and taken as they are declared."
+    "reason": "An argument list whose length changed with the visit, which no function has."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs",
@@ -486,9 +486,9 @@
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs",
     "member": "TimestampAtUtc.Kinds.Of",
-    "arm": "_ when Arms(value) is { } arms => declared || arms.Any(arm => Of(arm) == true)",
+    "arm": "_ when Arms(value) is { } arms => arms.Select(Of).ToList() is var held && held.Contains(true) || !held.Contains(false) && declared",
     "verdict": "complete",
-    "reason": "A node that chooses between values holds a timestamptz when it is declared one or one of its arms holds one: PostgreSQL resolves a pair of both kinds to timestamptz, and the rewrite converts the timestamp arms to it (#1084)."
+    "reason": "A node that chooses between values holds a timestamptz when one of its arms does: PostgreSQL resolves a pair of both kinds so, and the rewrite brings the other arms to it. With no arm of a known kind it holds what it is declared as."
   },
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs",
@@ -507,7 +507,7 @@
   {
     "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs",
     "member": "TimestampAtUtc.Rewriter.Array",
-    "arm": "value is PgNewArrayExpression array && ElementOf(target.TypeMapping) is { } wanted && Kind(wanted) is { } zone && (FromLibrary(array) || FromLibrary(target)) && (Kind(ElementOf(array.TypeMapping)) != zone || array.Expressions.Any(element => kinds.Of(element) is { } held && held != zone)) ? … : value",
+    "arm": "value is PgNewArrayExpression array && ElementOf(target.TypeMapping) is { } wanted && Kind(wanted) is { } zone && (IsOurs(array) || IsOurs(target)) && (Kind(ElementOf(array.TypeMapping)) != zone || array.Expressions.Any(element => kinds.Of(element) is { } held && held != zone)) ? … : value",
     "verdict": "complete",
     "reason": "Only an array written out, ARRAY[…], can hold a bound: an array column holds what its table stores, and Npgsql refuses an array of both kinds."
   },
@@ -650,5 +650,110 @@
     "arm": "_ => true",
     "verdict": "fails-closed",
     "reason": "An interval it cannot read is taken for one with days: stepping it in UTC is right for every interval, and needless for hours."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs",
+    "member": "TimestampAtUtc.SessionClock.On",
+    "arm": "_ => value",
+    "verdict": "complete",
+    "reason": "Marks a cast and an AT TIME ZONE, the two nodes Npgsql writes for LocalDateTime, ToLocalTime and TimeZoneInfo; anything else reads as it did without the mark (#1139)."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs",
+    "member": "TimestampAtUtc.Rewriter.Function",
+    "arm": "_ when before.Count == arguments.Count => function.Update(function.Instance, [.. arguments.Select((argument, i) => before[i] is AtTimeZoneExpression ? argument : Given(before[i], argument))])",
+    "verdict": "complete",
+    "reason": "Any function not named above is given each timestamp as the kind its translation was written for; an argument of another type, and one that already holds that kind, is left as it is (#1139)."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs",
+    "member": "TimestampAtUtc.AsHeld",
+    "arm": "!Legacy && value is AtTimeZoneExpression zone && Kinds.None.Of(zone) is { } held && Kind(zone.TypeMapping) != held && typeMappingSource.FindMapping(held ? \"timestamp with time zone\" : \"timestamp without time zone\") is { } mapping ? … : value",
+    "verdict": "complete",
+    "reason": "Corrects the mapping of an AT TIME ZONE that names the wrong kind. Every other node is typed by Npgsql as what it holds, one under the legacy timestamp behaviour is read as Npgsql types it, and Kinds.Of reads the kind again in the finished statement."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs",
+    "member": "TimestampAtUtc.UtcClocks.VisitExtension",
+    "arm": "SqlExpression value when ClockOf(value, kinds) is { } clock => new AtTimeZoneExpression(clock, sql.ApplyDefaultTypeMapping(sql.Constant(\"UTC\")), value.Type, value.TypeMapping!)",
+    "verdict": "descends",
+    "reason": "Rewrites a clock time cast to a moment where the process is in UTC; every other expression is visited, and a table or a subquery is a statement of its own (#1139)."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs",
+    "member": "TimestampAtUtc.Rewriter.VisitExtension",
+    "arm": "if ((LocalClockValue.IsTheMomentItself(node) || _dated) && !SessionClock.ProcessIsInUtc && Reads(marked, part => part is SqlExpression pick && kinds.Mixes(pick)) // The greatest or least is found by the ticks, which that conversion changes: it is brought together in UTC, as in 11.0.0. && !Reads(marked, part => part is SqlFunctionExpression { Name: \"GREATEST\" or \"LEAST\" or \"max\" or \"min\" }) && !Reads(marked, part => part is SqlBinaryExpression { OperatorType: ExpressionType.Add or ExpressionType.Subtract } step && kinds.Of(step) is not null)) return node;",
+    "verdict": "decided",
+    "reason": "PostgreSQL's own conversion of the pair in the session's time zone is what ToUniversalTime() and its like ask, so the value stays as Npgsql wrote it; every other marked value is visited (#1139)."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs",
+    "member": "StepInUtc.CanHaveMonths",
+    "arm": "_ => false",
+    "verdict": "complete",
+    "reason": "Only AddMonths() and AddYears() write months, as one of the forms above; a TimeSpan and a span of two values have none, and are added as they are (#1139)."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs",
+    "member": "LocalClockValue.OfAText",
+    "arm": "_ => null",
+    "verdict": "complete",
+    "reason": "Asks whether a node is ToString() of a DateTime or a DateTimeOffset; any other node is none, and is translated as before (#1139)."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs",
+    "member": "LocalClockValue.PutIntoAText",
+    "arm": "_ => (IEnumerable<Expression>)[]",
+    "verdict": "complete",
+    "reason": "Asks for the values a string concatenation or a method of string takes; any other node puts none into a text (#1139)."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs",
+    "member": "LocalClockValue.Unmarked",
+    "arm": "expression is MethodCallExpression { Method: { IsGenericMethod: true } method, Arguments: [var value] } && (method.GetGenericMethodDefinition() == OfMethod || method.GetGenericMethodDefinition() == ForLocalTimeMethod || method.GetGenericMethodDefinition() == AsAMomentMethod || method.GetGenericMethodDefinition() == AsTheMomentItselfMethod) ? … : expression",
+    "verdict": "complete",
+    "reason": "Only this package's own mark is taken off; any other expression is read as it is written (#1139)."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs",
+    "member": "LocalClockValue.WithoutLocalTime",
+    "arm": "expression is MethodCallExpression { Method: { IsGenericMethod: true } method, Arguments: [var value] } && method.GetGenericMethodDefinition() == ForLocalTimeMethod ? … : expression",
+    "verdict": "complete",
+    "reason": "Only this package's own mark is taken off; any other expression is read as it is written (#1139)."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs",
+    "member": "LocalClockValue.Translator.Typed",
+    "arm": "_ => sqlExpressionFactory.Convert(value, typeof(DateTime), mapping)",
+    "verdict": "complete",
+    "reason": "A cast to the DateTime mapping of the value's own store type changes neither the SQL value nor its zone, whatever the node (#1139)."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs",
+    "member": "DatePartInMemory.KindOf",
+    "arm": "_ => Registered.TryGetValue(member, out var registered) ? registered : Kind.None",
+    "verdict": "fails-closed",
+    "reason": "A member that is not listed is no part that runs in memory: EF Core translates it, or refuses the query."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs",
+    "member": "DatePartInMemory.Listed",
+    "arm": "_ => []",
+    "verdict": "complete",
+    "reason": "Only an array written out has values to list; any other source is read in SQL."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs",
+    "member": "DatePartInMemory.Marker.IsStep",
+    "arm": "_ => true",
+    "verdict": "fails-closed",
+    "reason": "The bound itself, also carried by ?? or ?: or a subquery, is named above. Anything else computed from one is a step, which is computed in memory as memory does."
+  },
+  {
+    "file": "src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs",
+    "member": "DatePartInMemory.ProjectionMember.VisitMember",
+    "arm": "_ => node.Update(instance)",
+    "verdict": "descends",
+    "reason": "Any other member keeps the instance that was visited."
   }
 ]

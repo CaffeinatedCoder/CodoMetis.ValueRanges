@@ -2886,3 +2886,43 @@ This applies to `DecimalRange`, `TimeRange`, `DateTimeRange`, `DateTimeOffsetRan
 Look for `Split` on a range that isn't a column. Test it with `IsInfinity()` before you build the
 query, and leave out the rows whose step is zero or less. An empty range with a positive step still
 has no pieces.
+
+### Check queries that combine a clock time and a moment beside a range
+
+This applies to EF Core queries that read a bound or an element, or pass a value to a range or a set of
+timestamps, and do one of these:
+
+- Combine a `timestamp` with a `timestamp with time zone` column in `??`, `?:`, `Min()` or `Max()`. Npgsql
+  stores a `DateTime` as `timestamp with time zone` unless you map it otherwise.
+- Read the clock time of a column with a precision, such as `timestamp(3) with time zone`: `DateTime` or `Date`
+  of a `DateTimeOffset`, or `InUtc().LocalDateTime` of an `Instant`.
+
+11.0.0 read the two columns in UTC there, and what you compared them with in the session's time zone. With
+`Open` = `(,)`, so that `LowerBound()` is `null`:
+
+| Query | Memory | 11.0.0 | 11.1.0 |
+|---|---|---|---|
+| `Where(r => r.Wall.LowerBound() != null && new[] { r.Start, r.CreatedAt }.Min() <= clock)` | matches | by the session's time zone | matches |
+| the same with `.Min().AddDays(1) == clock` | matches | by the session's time zone | matches |
+| `SetProperty(r => r.Times, r => r.Times.Add((r.Open.LowerBound() ?? r.CreatedAt).AddDays(1)))` | that time in UTC | that time in the session's time zone | that time in UTC |
+| `Where(r => (r.Open.LowerBound() ?? r.CreatedAt).Hour == 12)`, also `Day`, `Date`, `TimeOfDay` | matches | by the session's time zone | matches |
+| `Where(r => ((r.Id > 0 ? (DateTime?)r.At.UtcDateTime : null) ?? r.Wall.LowerBound()) == r.CreatedAt)` | matches | by the session's time zone | matches |
+| `Where(r => r.Times.Contains(r.At3.DateTime))`, `At3` a `timestamp(3) with time zone` | matches | by the session's time zone | matches |
+| `Where(r => r.Wall.Contains(r.At3.DateTime))` | matches | fails with `42883` | matches |
+| `Select(r => DateTimeRange.CreateUnboundedEnd((r.Open.LowerBound() ?? r.CreatedAt).Date, true).Overlaps(r.Wall))` | answers | fails with `42883` | answers |
+
+Those marked "the session's time zone" were right in 11.0.0 for sessions in UTC.
+
+`ToString()` of such a value, written by PostgreSQL, ended with the session's offset, such as `+01`. Now it is
+the UTC time alone, and so is the text of every other `DateTime` in that query. The text of a `DateTimeOffset`
+there is the UTC time and `+00`. Two equal values of one type have equal texts, in `==`, `Contains` and a list, and
+in `GroupBy` and `Distinct()` too. Check queries that
+compare such a text with one you wrote yourself.
+
+`ToUniversalTime()` and `ToLocalTime()` in a question to a range or a set are applied now.
+`r.Times.Contains(r.Start.ToUniversalTime())`, with `Start` a clock time, asked for `r.Start` in 11.0.0. It is right
+where your application and the session use the same time zone, or your application runs in UTC.
+
+`ExecuteUpdate` of such a value into a `DateTime` property of a JSON document that you map to `timestamp without
+time zone` wrote it with an offset. An application whose own time zone isn't UTC read it back as another
+time. If you ran such an update, write those properties again.

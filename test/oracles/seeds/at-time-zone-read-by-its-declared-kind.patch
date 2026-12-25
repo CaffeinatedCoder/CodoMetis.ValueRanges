@@ -1,0 +1,18 @@
+Seed: what AT TIME ZONE gives is read from its mapping, which Npgsql takes for a timestamptz over a timestamp(3) with time zone, so the clock time is converted once more
+Oracles: TimestamptzOperandParityTests
+Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/New_York] range Contains the clock time of timestamptz(3): the query [PostgresException 42883: operator does not exist: tsrange @> timestamp with time zone]
+History: #1139, found by the review of PR #1138, which has the same code
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index e8ea1ac1..9baab200 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -244,7 +244,7 @@ internal static class TimestampAtUtc
+                 SqlConstantExpression { Value: null }                                            => null,
+                 // The other kind than its operand's. Npgsql finds the mapping of the node by the operand's store type and knows
+                 // none with a precision, so AT TIME ZONE over a timestamp(3) with time zone is declared as one with a zone (#1139).
+-                AtTimeZoneExpression zone                                                        => IsMade(zone) ? declared : !Handed(zone.Operand) ?? declared,
++                AtTimeZoneExpression zone                                                        => declared,
+                 _ when Arms(value) is { } arms                                                   => arms.Select(Of).ToList() is var held && held.Contains(true) || !held.Contains(false) && declared,
+                 SqlFunctionExpression { Name: "max" or "min", Arguments: [var argument] }        => Of(argument) ?? declared,
+                 ScalarSubqueryExpression { Subquery.Projection: [var only] }                     => Of(only.Expression) ?? declared,

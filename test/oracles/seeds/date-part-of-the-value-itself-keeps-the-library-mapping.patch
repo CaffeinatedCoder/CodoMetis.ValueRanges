@@ -2,12 +2,11 @@ Seed: a member Npgsql answers with the value itself, DateTimeOffset.UtcDateTime,
 Oracles: TemporalMemberParityTests
 Fails: UpperBound()!.Value.UtcDateTime of a DateTimeOffsetRange through TimeOnly.FromDateTime, and every step after it
 History: #1081, found by the corrections of PR #1070
-
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
-index c15edd22..0a79283c 100644
+index 42423444..7c784c03 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
-@@ -128,7 +128,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
+@@ -147,7 +147,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
          // The same value under another .NET type, as Instant.InUtc() gives: it stays the node it was. Any other member Npgsql
          // answers with the value itself, DateTimeOffset.UtcDateTime, is packed like every part, so it is read with the provider's
          // mapping and not the library's.

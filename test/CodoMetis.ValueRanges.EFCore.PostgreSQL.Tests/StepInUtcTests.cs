@@ -57,6 +57,63 @@ public sealed class StepInUtcTests
         } is var sql && sql.Contains("AT TIME ZONE", StringComparison.Ordinal), sql);
     }
 
+    /// <summary>
+    /// What means the session's clock keeps it (#1139): <c>LocalDateTime</c> and <c>ToLocalTime()</c>, which PostgreSQL is sent as the
+    /// same cast EF Core writes for <c>(DateTime?)x.UtcDateTime</c>. A value of both kinds is brought together in UTC first.
+    /// </summary>
+    [TestMethod]
+    public void AConversionInTheSessionsTimeZone_StaysOne()
+    {
+        // Beside a bound local time is UTC where the process's time zone is.
+        var local = EntityFrameworkCore.PostgreSQL.Query.TimestampAtUtc.SessionClock.ProcessIsInUtc ? "THEN r.\"Dto\" AT TIME ZONE 'UTC'\n" : "THEN r.\"Dto\"::timestamp\n";
+        StringAssert.Contains(Sql(q => q.Select(r => (r.Id > 1 ? (DateTime?)r.Dto.LocalDateTime : null) ?? r.Wall.LowerBound()!.Value)), local);
+        StringAssert.Contains(Sql(q => q.Select(r => (r.Id > 1 ? (DateTime?)r.Dto.UtcDateTime.ToLocalTime() : null) ?? r.Wall.LowerBound()!.Value)), local);
+        StringAssert.Contains(Sql(q => q.Select(r => (r.Id > 1 ? (DateTime?)r.Dto.UtcDateTime : null) ?? r.Wall.LowerBound()!.Value)), "THEN r.\"Dto\" AT TIME ZONE 'UTC'\n");
+        // Both in a condition too, where nothing says that a value may be missing.
+        StringAssert.Contains(Sql(q => q.Where(r => (r.Id > 1 ? r.Dto.LocalDateTime : r.Wall.LowerBound()!.Value) == r.Clock)), local);
+        StringAssert.Contains(Sql(q => q.Where(r => (r.Id > 2 ? (DateTime?)r.Dto.LocalDateTime : r.Id > 1 ? (DateTime?)r.Dto.UtcDateTime : r.Wall.LowerBound()) == r.Clock)), local + "    WHEN r.\"Id\" > 1 THEN r.\"Dto\" AT TIME ZONE 'UTC'\n");
+        StringAssert.Contains(Sql(q => q.Where(r => (r.Wall.LowerBound() ?? r.Utc).ToUniversalTime() == r.Utc)), "COALESCE(lower(r.\"Wall\") AT TIME ZONE 'UTC', r.\"Utc\")::timestamptz");
+    }
+
+    /// <summary>
+    /// A plain clause keeps its own SQL beside a range that is selected, or asked something without reading a bound: only the
+    /// range's operand is converted (#1139).
+    /// </summary>
+    [TestMethod]
+    public void APlainClauseBesideARange_KeepsItsSql()
+    {
+        const string plain = "LEAST(r.\"Clock\", r.\"Utc\") <= TIMESTAMP '2026-01-01T00:00:00'";
+        StringAssert.Contains(Sql(q => q.Where(r => new[] { r.Clock, r.Utc }.Min() <= new DateTime(2026, 1, 1))), plain);
+        StringAssert.Contains(Sql(q => q.Where(r => r.Wall.Contains(r.Clock) && new[] { r.Clock, r.Utc }.Min() <= new DateTime(2026, 1, 1))), plain);
+        var both = Sql(q => q.Where(r => r.Wall.Contains(new[] { r.Clock, r.Utc }.Min()) && new[] { r.Clock, r.Utc }.Min() <= new DateTime(2026, 1, 1)));
+        StringAssert.Contains(both, plain);
+        StringAssert.Contains(both, "r.\"Wall\" @> LEAST(r.\"Clock\" AT TIME ZONE 'UTC', r.\"Utc\") AT TIME ZONE 'UTC'");
+    }
+
+    /// <summary>
+    /// A query is this library's by the types it reads. This assembly's name begins with the library's, as a consumer's may, and a
+    /// query over types of its own alone was taken for one of the library's by that (#1139).
+    /// </summary>
+    [TestMethod]
+    public void AQueryWithoutARangeOrASet_IsNotTheLibrarys_WhateverItsAssemblyIsCalled()
+    {
+        StringAssert.StartsWith(typeof(Plain).Assembly.GetName().Name, "CodoMetis.ValueRanges.");
+        var plain = Enumerable.Empty<Plain>().AsQueryable().Select(r => (r.Id > 1 ? r.Clock : r.Utc).ToFileTime()).Expression;
+        Assert.AreSame(plain, EntityFrameworkCore.PostgreSQL.Query.LocalClockValue.Mark(plain));
+
+        var ranged = Enumerable.Empty<Stepped>().AsQueryable().Where(r => r.Wall.Contains(r.Clock)).Select(r => (r.Id > 1 ? r.Clock : r.Utc).ToFileTime()).Expression;
+        Assert.AreNotSame(ranged, EntityFrameworkCore.PostgreSQL.Query.LocalClockValue.Mark(ranged));
+    }
+
+    private sealed class Plain
+    {
+        public int Id { get; set; }
+
+        public DateTime Clock { get; set; }
+
+        public DateTime Utc { get; set; }
+    }
+
     private static string Sql<T>(Func<IQueryable<Stepped>, IQueryable<T>> query)
     {
         using var context = new StepContext();
@@ -74,6 +131,11 @@ public sealed class StepInUtcTests
         public DateTimeOffset Dto { get; set; }
 
         public DateTimeOffset Other { get; set; }
+
+        public DateTime Utc { get; set; }
+
+        [System.ComponentModel.DataAnnotations.Schema.Column(TypeName = "timestamp without time zone")]
+        public DateTime Clock { get; set; }
 
         public Int32Set Hours { get; set; } = Int32Set.Empty;
 

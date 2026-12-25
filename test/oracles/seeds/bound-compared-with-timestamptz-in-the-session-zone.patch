@@ -1,17 +1,18 @@
 Seed: a comparison EF Core builds between a range's bound or a set's element and a timestamptz DateTime is left to PostgreSQL, which converts the bound in the session's time zone, without an error
 Oracles: TimestamptzOperandParityTests
 Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/New_York] lower ==: memory [1,2,3], the query [4]
-
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index 6f824186..1787cdd3 100644
+index 7645178a..e225401b 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-@@ -54,7 +54,7 @@ internal static class TimestampAtUtc
-         // as the process's clock, so only a DateTimeOffset's step is (#1092).
-         statement = StepInUtc.Rewrite(statement, sql, typeMappingSource, dateTimes: !Legacy);
-         if (Legacy) return statement;
--        return FromLibrary(statement) ? new Rewriter(Kinds.In(statement), sql, typeMappingSource).Visit(statement) : statement;
-+        return statement;
+@@ -80,9 +80,7 @@ internal static class TimestampAtUtc
+                                         && tables.SelectMany(table => RowSources.Of(table, column.Name) ?? []).Any(value => Kinds.Arms(value) is { } arms && arms.Any(arm => arm is AtTimeZoneExpression) && !arms.All(arm => arm is AtTimeZoneExpression))));
+         var localIsUtc = ConvertsInUtc(stepped, kinds, sources);
+         // An operand of a range or a set is beside one, whatever the rest of the statement reads.
+-        return LocalClockValue.Remove(bound || !ReferenceEquals(stepped, statement)
+-                                          ? new Rewriter(kinds, sources, reads, texts, localIsUtc, sql, typeMappingSource, bound).Visit(stepped)
+-                                          : new Operands(new Rewriter(kinds, sources, reads, texts, localIsUtc, sql, typeMappingSource, bound: true)).Visit(stepped)!);
++        return LocalClockValue.Remove(stepped);
      }
  
      /// <summary>Whether Npgsql's legacy timestamp behaviour is on: read once, as Npgsql itself reads it.</summary>

@@ -1,0 +1,18 @@
+Seed: a list with Utc values, asked for a clock time made of a value of both kinds, is sent as clock times, which Npgsql refuses
+Oracles: BothKindsShapeParityTests
+Fails: EveryShape_AnswersAsMemory: a list of moments Contains SpecifyKind of timestamptz(3) or bound: ArgumentException
+History: #1139, the second review of the sweep against 11.0.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index 941b29dc..7b742b19 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -687,7 +687,7 @@ internal static class TimestampAtUtc
+                                                  or ExpressionType.GreaterThan or ExpressionType.GreaterThanOrEqual or ExpressionType.Subtract } pair => Pair(pair),
+                 InExpression { Values: { } values } list       => list.Update(list.Item, null, [.. Like(list.Item, values)], null),
+                 InExpression { Subquery: { } rows } membership  => Membership(membership, rows),
+-                PgAnyExpression any                            => any.Update(Element(any.Array, any.Item), ByTheirTicks(any)),
++                PgAnyExpression any                            => any.Update(Element(any.Array, any.Item), any.Array),
+                 PgAllExpression all                            => all.Update(Element(all.Array, all.Item), all.Array),
+                 PgBinaryExpression { OperatorType: PgExpressionType.Contains or PgExpressionType.ContainedBy or PgExpressionType.Overlaps } arrays
+                     => arrays.Update(InRange(arrays.Right, Array(arrays.Right, arrays.Left)), InRange(arrays.Left, Array(arrays.Left, arrays.Right))),

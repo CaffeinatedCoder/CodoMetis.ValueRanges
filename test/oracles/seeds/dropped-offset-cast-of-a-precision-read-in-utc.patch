@@ -1,0 +1,17 @@
+Seed: (DateTimeOffset)x.DateTime of a timestamp(3) with time zone, whose cast Npgsql drops, is compared as a UTC clock time, where 11.0.0 read it in the session's time zone
+Oracles: TimestamptzOperandParityTests
+Fails: AMemberThatTakesAClockTimeForLocalTime_GetsTheLastReleasesValue_InEverySession: [America/New_York] row 1: (DateTimeOffset)Moment3.DateTime is not [...]
+History: #1139, found by the generated sweep against 11.0.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index b02463ba..88709283 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -721,7 +721,6 @@ internal static class TimestampAtUtc
+             {
+                 // A plain column's clock time read as local time whose conversion Npgsql dropped, as of (DateTimeOffset)x.At3.DateTime: PostgreSQL
+                 // makes it here, as in 11.0.0. Not where the statement's conversions of local time are made in UTC, as the other side's is then (#1139).
+-                _ when !localIsUtc && (IsPlainLocalClock(left) || IsPlainLocalClock(right)) => (left, right),
+                 (false, true) => ReadsAColumn(right) ? (As(left, right), right) : (left, As(right, left)),
+                 (true, false) => ReadsAColumn(left) ? (left, As(right, left)) : (As(left, right), right),
+                 _             => (left, right)

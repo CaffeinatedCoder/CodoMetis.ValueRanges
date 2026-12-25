@@ -1,0 +1,17 @@
+Seed: a value of both timestamp kinds written into a timestamp property of a JSON document keeps its offset there, and EF Core reads the text as another clock time, without an error
+Oracles: TimestamptzOperandParityTests
+Fails: ExecuteUpdate_StoresTheUtcClockTime_InEverySession: [America/New_York] row 1: Doc.Plain holds ..., memory 2026-01-15T12:30:00.0000000Z
+History: #1139, the generated grid of the port against 10.8.0
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index 18a0f582..0dc15aac 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -880,7 +880,7 @@ internal static class TimestampAtUtc
+                  && (LocalClockValue.In(moment) ?? moment) is var chosen && kinds.Of(chosen) == true && (Declared(chosen) == false || BeginsWithAClockTime(chosen))
+                  // The local time of a clock time's moment is that clock time.
+                  && !(moment is SqlUnaryExpression { OperatorType: ExpressionType.Convert, Operand: var origin } && kinds.Of(origin) == false)) written = json.Update(json.Instance, [moment]);
+-                else if (kinds.Of(scalar) == !zone) written = json.Update(json.Instance, [zone ? UtcText(scalar) : As(scalar, KindMapping(false))]);
++                else if (zone && kinds.Of(scalar) == false) written = json.Update(json.Instance, [zone ? UtcText(scalar) : As(scalar, KindMapping(false))]);
+                 // SpecifyKind(x, Utc) is a clock time taken for UTC, and is written as one too.
+                 else if (zone && scalar is AtTimeZoneExpression { TimeZone: SqlConstantExpression { Value: "UTC" }, Operand: var clock } && kinds.Of(clock) == false)
+                     written = json.Update(json.Instance, [UtcText(clock)]);

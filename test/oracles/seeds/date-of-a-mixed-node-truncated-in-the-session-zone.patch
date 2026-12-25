@@ -3,15 +3,15 @@ Oracles: TimestamptzOperandParityTests
 Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/New_York] date of bound ?? value == date of value: memory [1,2,3,4,5,6], the query [...]
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index 6f824186..32c48b5d 100644
+index e8ea1ac1..03e51261 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-@@ -251,7 +251,7 @@ internal static class TimestampAtUtc
+@@ -500,7 +500,7 @@ internal static class TimestampAtUtc
                  ("COALESCE" or "GREATEST" or "LEAST", _) when kinds.Mixes(function)
-                                                                         => ((SqlFunctionExpression)function.Update(function.Instance, [.. arguments.Select(Zoned)])).ApplyTypeMapping(KindMapping(true)),
+                                                                         => Brought(((SqlFunctionExpression)function.Update(function.Instance, [.. arguments.Select(Zoned)])).ApplyTypeMapping(KindMapping(true))),
                  // Npgsql truncates a timestamptz in UTC, with a third argument; a value of both kinds was declared as its first arm (#1092).
 -                ("date_trunc", [var unit, var truncated]) when kinds.Of(truncated) == true && Kind(function.TypeMapping) == false
 +                ("date_trunc", [var unit, var truncated]) when false
                                                                          => (SqlFunctionExpression)sql.Function("date_trunc", [unit, truncated, sql.Constant("UTC", typeMappingSource.FindMapping(typeof(string))!)],
                                                                                 nullable: true, argumentsPropagateNullability: [false, true, false], function.Type, KindMapping(true)),
-                 ("array_position" or "array_append" or "array_remove", [var array, var item, ..])
+                 // The date of x.ToUniversalTime() is read of the value as it was given, which PostgreSQL converts in the session's time zone.

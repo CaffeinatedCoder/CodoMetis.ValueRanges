@@ -2,17 +2,16 @@ Seed: an array written out is converted by the element type it is declared with,
 Oracles: TimestamptzOperandParityTests
 Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/New_York] set Contains a step of bound ?? value: memory [1,2,3], the query [4]
 History: #1105, the generated sweep of the review of PR #1092
-
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index 474dbe9b..c0e9027a 100644
+index 6d31aa85..c13b51a3 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-@@ -380,7 +380,7 @@ internal static class TimestampAtUtc
+@@ -848,7 +848,7 @@ internal static class TimestampAtUtc
          private SqlExpression Array(SqlExpression target, SqlExpression value)
          {
              return value is PgNewArrayExpression array && ElementOf(target.TypeMapping) is { } wanted && Kind(wanted) is { } zone
--                && (FromLibrary(array) || FromLibrary(target)) && (Kind(ElementOf(array.TypeMapping)) != zone || array.Expressions.Any(element => kinds.Of(element) is { } held && held != zone))
-+                && (FromLibrary(array) || FromLibrary(target)) && Kind(ElementOf(array.TypeMapping)) != zone
+-                && (IsOurs(array) || IsOurs(target)) && (Kind(ElementOf(array.TypeMapping)) != zone || array.Expressions.Any(element => kinds.Of(element) is { } held && held != zone))
++                && (IsOurs(array) || IsOurs(target)) && Kind(ElementOf(array.TypeMapping)) != zone
                         ? new PgNewArrayExpression([.. array.Expressions.Select(element => Converted(wanted, element))], array.Type, target.TypeMapping)
                         : value;
          }

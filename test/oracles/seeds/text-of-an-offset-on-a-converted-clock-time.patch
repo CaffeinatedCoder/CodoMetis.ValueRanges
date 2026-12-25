@@ -1,0 +1,17 @@
+Seed: the text of (DateTimeOffset)(bound ?? a converted offset) is written of the value in UTC and has no offset
+Oracles: BothKindsShapeParityTests
+Fails: EveryShape_AnswersAsMemory: text of the offset of bound ?? a converted offset == text of an offset: other answers
+History: #1139, the second review of the sweep against 11.0.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index e108f89e..f3781ed2 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -760,7 +760,6 @@ internal static class TimestampAtUtc
+                                                                         => function.Update(function.Instance, [array, Element(array, item), .. arguments.Skip(2)]),
+                 ("array_prepend", [var item, var array])                => function.Update(function.Instance, [Element(array, item), array]),
+                 // The text around it takes the value as it is held (Visited).
+-                (LocalClockValue.OffsetPlaceholder, _)                  => function,
+                 ("array_cat", [var left, var right])                    => function.Update(function.Instance, [Array(right, left), Array(left, right)]),
+                 // These take either kind and give it back, ask nothing of the clock, or were given theirs above. to_jsonb is written by
+                 // the setter around it (Document).

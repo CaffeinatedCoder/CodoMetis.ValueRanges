@@ -1,0 +1,18 @@
+Seed: under the legacy timestamp behaviour an AT TIME ZONE is typed as the kind it holds, which Npgsql reads on another clock
+Oracles: LegacyBothKindsReleaseParityTests
+Fails: WhatTheLastReleaseAnsweredAsMemory_IsStillAnsweredSo: the clock time of a chosen timestamptz(3): other times
+History: #1139, the second review of the sweep against 11.0.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index 50c7fa19..e8bbb22f 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -154,7 +154,7 @@ internal static class TimestampAtUtc
+     /// </summary>
+     internal static SqlExpression? AsHeld(SqlExpression? value, IRelationalTypeMappingSource typeMappingSource)
+         // Under the legacy timestamp behaviour it is read as what Npgsql says, as in 11.0.0.
+-        => !Legacy && value is AtTimeZoneExpression zone && Kinds.None.Of(zone) is { } held && Kind(zone.TypeMapping) != held
++        => value is AtTimeZoneExpression zone && Kinds.None.Of(zone) is { } held && Kind(zone.TypeMapping) != held
+         && typeMappingSource.FindMapping(held ? "timestamp with time zone" : "timestamp without time zone") is { } mapping
+                ? new AtTimeZoneExpression(zone.Operand, zone.TimeZone, zone.Type, mapping)
+                : value;

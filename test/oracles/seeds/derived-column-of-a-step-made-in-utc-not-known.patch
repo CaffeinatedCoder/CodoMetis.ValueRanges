@@ -1,0 +1,17 @@
+Seed: a derived column over a step that was made in UTC, and declared anew as a moment, is still taken for the clock time it was declared as
+Oracles: BothKindsShapeParityTests
+Fails: EveryShape_AnswersAsMemory: days after the offset of bound ?? a converted offset, grouped: InvalidCastException
+History: #1139, the second review of the sweep against 11.0.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index c6245907..5f626d7b 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -472,7 +472,6 @@ internal static class TimestampAtUtc
+             {
+                 if (IsSpan(projection.Expression)) _spans.Add((table, projection.Alias));
+                 else if (Of(projection.Expression) == true && Kind(projection.Expression.TypeMapping) == false) _zoned.Add((table, projection.Alias));
+-                else if (Of(projection.Expression) == true) _moments.Add((table, projection.Alias));
+                 else if (Of(projection.Expression) == false) _clocks.Add((table, projection.Alias));
+             }
+         }

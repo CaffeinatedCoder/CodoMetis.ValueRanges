@@ -1,0 +1,18 @@
+Seed: a DateTimeOffset converted to an object, as a key of a join is, is taken for one put together with a text
+Oracles: BothKindsShapeParityTests
+Fails: EveryShape_AnswersAsMemory: rows joined on the offset of bound ?? an offset's clock time: other rows
+History: #1139, the second review of the sweep against 11.0.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs
+index 20197c17..9c9ff248 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/LocalClockValue.cs
+@@ -108,7 +108,7 @@ internal static class LocalClockValue
+            {
+                BinaryExpression { NodeType: ExpressionType.Add } sum when sum.Type == typeof(string)         => [sum.Left, sum.Right],
+                MethodCallExpression { Method.DeclaringType: var type } call when type == typeof(string)       => call.Arguments.SelectMany(argument => argument is NewArrayExpression array ? array.Expressions : (IEnumerable<Expression>)[argument]),
+-               _                                                                                              => (IEnumerable<Expression>)[]
++               _                                                                                              => (IEnumerable<Expression>)[node]
+            }).OfType<UnaryExpression>().Where(put => put.NodeType == ExpressionType.Convert && put.Type == typeof(object));
+ 
+     /// <summary><paramref name="statement"/> without the marks.</summary>

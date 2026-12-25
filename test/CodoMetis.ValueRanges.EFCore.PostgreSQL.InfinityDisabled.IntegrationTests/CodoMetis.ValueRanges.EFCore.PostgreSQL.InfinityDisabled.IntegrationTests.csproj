@@ -34,6 +34,8 @@
                  Link="WrapperElements.cs" />
         <!-- The shared container's image and the 10.x floor, one definition for both projects (#215). -->
         <Compile Include="..\CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests\PostgresServer.cs" Link="PostgresServer.cs" />
+        <!-- The rows of both timestamp kinds and the setups they are asked in, which need a process of their own (#1139). -->
+        <Compile Include="..\CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests\BothKinds.cs" Link="BothKinds.cs" />
         <!-- The SQL guard grid's steps and outcomes, and the candidate registry its last-day half reports through (#870). -->
         <Compile Include="..\CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests\SqlGuardGrid.cs" Link="SqlGuardGrid.cs" />
         <Compile Include="..\CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests\SqlGuardGridLastDay.cs" Link="SqlGuardGridLastDay.cs" />

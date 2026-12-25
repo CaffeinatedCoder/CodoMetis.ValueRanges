@@ -1,0 +1,18 @@
+Seed: of two texts compared in the final Select one is PostgreSQL's and the other .NET's
+Oracles: BothKindsShapeParityTests
+Fails: EveryShape_AnswersAsMemory: text of a bound == text of a column, selected: false for equal values
+History: #1139, the second review of the sweep against 11.0.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+index 0b909a3f..f6fba887 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+@@ -273,7 +273,7 @@ internal static class DatePartInMemory
+             }
+ 
+             var visited = (MethodCallExpression)base.VisitMethodCall(node);
+-            if (_inFinal == 0 || _compared.Contains(node)) return visited;
++            if (_inFinal == 0) return visited;
+             // An expression tree calls a DateTimeOffset's ToString() as Object.ToString().
+             if (visited is { Method.Name: nameof(ToString), Object.Type: var type, Arguments.Count: 0 } && (type == typeof(DateTime) || type == typeof(DateTimeOffset))
+              && Mark(visited, type.GetMethod(nameof(ToString), Type.EmptyTypes)!, Kind.Text, visited.Object, []) is { } text)

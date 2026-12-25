@@ -1,0 +1,18 @@
+Seed: of two texts whose lengths are compared in the final Select one is PostgreSQL's and the other .NET's
+Oracles: BothKindsShapeParityTests
+Fails: EveryShape_AnswersAsMemory: lengths of two texts, selected: false for equal values
+History: #1139, the second review of the sweep against 11.0.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+index 0b909a3f..c565e961 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+@@ -322,7 +322,7 @@ internal static class DatePartInMemory
+ 
+         protected override Expression VisitBinary(BinaryExpression node)
+         {
+-            if (_inFinal > 0 && node.NodeType is ExpressionType.Equal or ExpressionType.NotEqual or ExpressionType.LessThan or ExpressionType.LessThanOrEqual or ExpressionType.GreaterThan or ExpressionType.GreaterThanOrEqual) Compared(node);
++            if (_inFinal > 0 && node.NodeType is ExpressionType.Equal or ExpressionType.NotEqual && node.Left.Type == typeof(string)) Compared(node);
+             var visited = base.VisitBinary(node);
+             return _inFinal > 0 && visited is BinaryExpression { Method: { } method } binary && KindOf(method) is var kind and not Kind.None
+                 && Mark(binary, method, kind, null, [binary.Left, binary.Right]) is { } marked

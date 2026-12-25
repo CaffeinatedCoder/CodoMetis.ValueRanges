@@ -1,0 +1,18 @@
+Seed: a query that asks a set only with a local time leaves its other values to Npgsql, which casts them in the session's time zone
+Oracles: BothKindsShapeParityTests
+Fails: EveryShape_AnswersAsMemory: day of the greatest of two columns beside a set that Contains a local time: other days
+History: #1139, the second review of the sweep against 11.0.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index 60ad4717..8d80ca68 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -67,7 +67,7 @@ internal static class TimestampAtUtc
+         // A step from a bound is made in UTC before anything below compares it. Under the legacy switch a DateTime is read
+         // as the process's clock, so only a DateTimeOffset's step is (#1092).
+         // The local time a range or a set is asked with is converted in the session's time zone, and reads as none of theirs, but is beside one all the same.
+-        var bound   = !Legacy && (Reads(statement, IsOwn) || Operands.In(statement));
++        var bound   = !Legacy && (Reads(statement, IsOwn));
+         var stepped = StepInUtc.Rewrite(statement, sql, typeMappingSource, dateTimes: !Legacy, bound);
+         var (sources, reads) = (RowSources.ByAlias(stepped), ColumnReads.In(stepped));
+         if (Legacy) return LocalClockValue.Remove(stepped);

@@ -1,0 +1,18 @@
+Seed: ToLocalTime() of a bound in a derived table is left as it stands, as one the query returns is
+Oracles: BothKindsShapeParityTests
+Fails: EveryShape_AnswersAsMemory: set Contains the universal time of a bound's local time, Concat: other rows
+History: #1139, the second review of the sweep against 11.0.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index 50c7fa19..5b8a8fd5 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -517,7 +517,7 @@ internal static class TimestampAtUtc
+ 
+         protected override Expression VisitExtension(Expression node)
+         {
+-            if (node is SelectExpression select && !_answered)
++            if (node is SelectExpression select && (!_answered || _answered))
+             {
+                 // A derived table's or a subquery's are read in SQL.
+                 _answered = true;

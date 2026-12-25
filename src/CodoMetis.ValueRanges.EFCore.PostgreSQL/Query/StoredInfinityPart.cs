@@ -218,7 +218,10 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
                : answer;
 
     private SqlExpression Literal(object answer, Type type, RelationalTypeMapping? mapping)
-        => sqlExpressionFactory.Constant(answer, type,
+        // (DateTimeOffset)(bound ?? x.UtcDateTime) is mapped as the bound, a clock time, which writes no DateTimeOffset: the clock time in UTC is written (#1139).
+        => answer is DateTimeOffset moment && mapping?.ClrType == typeof(DateTime) && typeMappingSource.FindMapping(typeof(DateTimeOffset), mapping.StoreType) is null
+               ? sqlExpressionFactory.Constant(InItsStoresKind(moment.UtcDateTime, mapping), typeof(DateTime), mapping)
+         : sqlExpressionFactory.Constant(answer, type,
             mapping is null || mapping.ClrType == answer.GetType() ? mapping : typeMappingSource.FindMapping(answer.GetType(), mapping.StoreType) ?? mapping);
 
     private sealed class Inliner(SqlExpression value, Func<Reading, SqlExpression?> arm) : ExpressionVisitor
@@ -322,6 +325,16 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
     {
         if (type?.IsAssignableFrom(reading.Arms.Type) == true) return reading;
 
+        // A member of DateTime read from a DateTimeOffset's SQL is one of its UtcDateTime, for which Npgsql gives the value itself: EF
+        // Core reads UtcDateTime of a condition over an owned JSON property arm by arm, and the condition has the arms' type (#1139).
+        // One mapped as a bound, lower(x) ?? UtcDateTime, is a DateTime under that type and is left to Npgsql.
+        if (type == typeof(DateTime) && reading.Arms.Type == typeof(DateTimeOffset)
+         && reading.Value.TypeMapping is { } mapped && (mapped is SessionZoneTimestampMapping || !ConvertedElement.IsOwn(mapped))
+         // Under the legacy timestamp behaviour the DateTime of a timestamp(3) with time zone is a clock time Npgsql types as a moment, whose arms no clock time
+         // can be compared with: it is left to Npgsql, as in the last release (#1139).
+         && !(TimestampAtUtc.Legacy && TimestampAtUtc.Kinds.None.Of(reading.Value) == false))
+            return reading with { Arms = reading.Arms with { Type = type, Temporal = false, Max = (reading.Arms.Max as DateTimeOffset?)?.UtcDateTime, Min = (reading.Arms.Min as DateTimeOffset?)?.UtcDateTime } };
+
         Func<object, object>? view;
         lock (StoreValuesLock)
             if (type is null || !Views.TryGetValue((reading.Arms.Type, type), out view)) return null;
@@ -391,7 +404,10 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
     public SqlExpression Answer(Reading reading, IEnumerable<SqlExpression> nullable)
     {
         var (value, arms, type) = (reading.Value, reading.Arms, reading.Arms.Type);
-        var of       = Underlying(value.Type);
+        // (DateTimeOffset)(bound ?? x.UtcDateTime) is one the bound's mapping reads as a DateTime, and so is the DateTime of a chosen DateTimeOffset (#1139).
+        // GREATEST(x.At, bound) of a DateTimeOffset that a converter stores as a DateTime is one its mapping reads as a DateTimeOffset.
+        var of       = Underlying(value.Type) is var typed && (typed == typeof(DateTimeOffset) || typed == typeof(DateTime)) && value.TypeMapping?.ClrType is { } mapped
+                    && (mapped == typeof(DateTime) || mapped == typeof(DateTimeOffset)) ? mapped : typed;
         var answered = Stored(reading.Finite, fromMax: false, fromMin: false);
 
         SqlExpression Stored(SqlExpression part, bool fromMax, bool fromMin) => arms.Temporal ? AsStored(part, type, fromMax, fromMin) : part;
@@ -592,11 +608,17 @@ internal sealed class StoredInfinityPart(ISqlExpressionFactory sqlExpressionFact
     internal static bool WasOwn(SqlExpression value) => Retyped.TryGetValue(value, out _);
 
     private RelationalTypeMapping? ProviderMapping(SqlExpression value, Type type)
-        => value.TypeMapping is { StoreType: "date" or "timestamp without time zone" or "timestamp with time zone" } mapping
+        // Npgsql asks the parts of what it types a DateTimeOffset, x.At.DateTime, by its own mapping, which no lookup by that type finds (#1139).
+        => type == typeof(DateTimeOffset) && value.TypeMapping is SessionZoneTimestampMapping { Provider: { } wrapped } && wrapped.ClrType == typeof(DateTime) ? wrapped
+         : value.TypeMapping is { StoreType: "date" or "timestamp without time zone" or "timestamp with time zone" } mapping
         && typeMappingSource.FindMapping(type, mapping.StoreType) is { } provider
         && (provider.GetType() != mapping.GetType() || value.Type != type)
                ? provider
                : null;
 
     internal static Type Underlying(Type type) => Nullable.GetUnderlyingType(type) ?? type;
+
+    /// <summary>Whether <paramref name="value"/> is <c>(DateTimeOffset)x</c> of a <see cref="DateTime"/>.</summary>
+    internal static bool IsAConvertedDateTime(SqlExpression value)
+        => value is SqlUnaryExpression { OperatorType: ExpressionType.Convert, Operand: var clock } && Underlying(value.Type) == typeof(DateTimeOffset) && Underlying(clock.Type) == typeof(DateTime);
 }

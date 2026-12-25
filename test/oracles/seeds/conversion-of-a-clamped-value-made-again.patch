@@ -1,0 +1,18 @@
+Seed: the conversion Clamp's operand was given is taken for one of Npgsql's, and converted again
+Oracles: BothKindsReleaseParityTests
+Fails: WhatTheLastReleaseAnsweredAsMemory_IsStillAnsweredSo: universal time of a clamped bound
+History: #1139, found by the review of its sweep against 11.0.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index 684e0a51..e845be2d 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -154,7 +154,7 @@ internal static class TimestampAtUtc
+     /// Whether this step wrote <paramref name="zone"/>, over what its operand holds, or <see cref="AsElement"/> did before EF Core's passes made a
+     /// new node of it: a <c>timestamp</c> from one declared as a <c>timestamp</c>, which Npgsql writes nowhere.
+     /// </summary>
+-    private static bool IsMade(AtTimeZoneExpression zone) => Made.TryGetValue(zone, out _) || Kind(zone.TypeMapping) == false && Declared(zone.Operand) == false;
++    private static bool IsMade(AtTimeZoneExpression zone) => Made.TryGetValue(zone, out _);
+ 
+     /// <summary>
+     /// The kind of timestamp the SQL around <paramref name="value"/> was written for. Npgsql goes by the mapping of a

@@ -1,0 +1,17 @@
+Seed: the hour of a local time is the hour in UTC, where 11.0.0 read it in the session's time zone
+Oracles: BothKindsShapeParityTests
+Fails: EveryShape_AnswersAsMemory: hour of the local time of the offset of bound ?? a converted offset: other hours
+History: #1139, the second review of the sweep against 11.0.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index 18a0f582..7e47cb6e 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -757,7 +757,6 @@ internal static class TimestampAtUtc
+                                                                         => function.Update(function.Instance, [unit, As(truncated, KindMapping(true)), zone]),
+                 // Npgsql asks a part of a clock time only: of a timestamptz PostgreSQL gives the session's.
+                 // One of ToLocalTime() is read of the value as it was given (#1139).
+-                ("date_part", [_, var given]) when LocalClockValue.In(given) is not null => function,
+                 ("date_part", [var part, var asked]) when kinds.Of(asked) == true
+                                                                         => function.Update(function.Instance, [part, As(asked, KindMapping(false))]),
+                 // The constructor of a range: tsrange(timestamptz, …) does not exist, and a part of a value of both kinds,

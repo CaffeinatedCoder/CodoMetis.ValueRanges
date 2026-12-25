@@ -1,17 +1,16 @@
 Seed: a bound written into a timestamptz property of a JSON document goes to to_jsonb as a timestamptz, which PostgreSQL prints in the session's time zone: before the zone took a standard time the offset has seconds, which .NET does not read, so the row no longer loads
 Oracles: TimestamptzOperandParityTests
 Fails: ExecuteUpdate_WritesAJsonTimestamp_AsAUtcSessionDoes_InEverySession: [America/New_York] the rows no longer load (FormatException: String '1850-06-01T07:03:58-04:56:02' …)
-
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index 5dbb3bb7..4b12412a 100644
+index 18a0f582..11894552 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-@@ -346,7 +346,7 @@ internal static class TimestampAtUtc
-             var written = arguments[2];
-             if (JsonDocumentCopy.WrittenTo(column, function) is { } property && Kind(property.GetRelationalTypeMapping()) == true
-              && written is SqlFunctionExpression { Name: "to_jsonb", Arguments: [var scalar] } json && kinds.Of(scalar) == false && FromLibrary(scalar))
--                written = json.Update(json.Instance, [UtcText(scalar)]);
-+                written = json.Update(json.Instance, [AtUtc(scalar, property.GetRelationalTypeMapping(), sql)]);
- 
-             return function.Update(function.Instance, [Document(column, @base), arguments[1], written, .. arguments.Skip(3)]);
-         }
+@@ -880,7 +880,7 @@ internal static class TimestampAtUtc
+                  && (LocalClockValue.In(moment) ?? moment) is var chosen && kinds.Of(chosen) == true && (Declared(chosen) == false || BeginsWithAClockTime(chosen))
+                  // The local time of a clock time's moment is that clock time.
+                  && !(moment is SqlUnaryExpression { OperatorType: ExpressionType.Convert, Operand: var origin } && kinds.Of(origin) == false)) written = json.Update(json.Instance, [moment]);
+-                else if (kinds.Of(scalar) == !zone) written = json.Update(json.Instance, [zone ? UtcText(scalar) : As(scalar, KindMapping(false))]);
++                else if (kinds.Of(scalar) == !zone) written = json.Update(json.Instance, [zone ? AtUtc(scalar, property.GetRelationalTypeMapping()!, sql) : As(scalar, KindMapping(false))]);
+                 // SpecifyKind(x, Utc) is a clock time taken for UTC, and is written as one too.
+                 else if (zone && scalar is AtTimeZoneExpression { TimeZone: SqlConstantExpression { Value: "UTC" }, Operand: var clock } && kinds.Of(clock) == false)
+                     written = json.Update(json.Instance, [UtcText(clock)]);

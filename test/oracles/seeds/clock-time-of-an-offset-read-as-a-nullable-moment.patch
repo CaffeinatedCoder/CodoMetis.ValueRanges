@@ -1,0 +1,18 @@
+Seed: a part of the clock time of a DateTimeOffset bound is read through a cast to a moment on the session's clock
+Oracles: BothKindsShapeParityTests
+Fails: EveryShape_AnswersAsMemory: text of a DateTimeOffset bound's clock time, with a format: other times
+History: #1139, the second review of the sweep against 11.0.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+index 0b909a3f..52388c88 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/DatePartInMemory.cs
+@@ -356,7 +356,7 @@ internal static class DatePartInMemory
+             var read = value.Type.IsValueType && Nullable.GetUnderlyingType(value.Type) is null ? typeof(Nullable<>).MakeGenericType(value.Type) : value.Type;
+             var part = Number(member, [read, .. rest.Select(r => r.Type), node.Type], () => Compile(node, value.Type, read, rest));
+             var of   = OfMethods[rest.Count].MakeGenericMethod([read, .. rest.Select(r => r.Type), node.Type]);
+-            return Expression.Call(of, [read == value.Type ? value : IsReadThroughAnInstant(value) ? LocalClockValue.ReadAsNullable(value) : Expression.Convert(value, read), .. rest, Expression.Constant(part)]);
++            return Expression.Call(of, [read == value.Type ? value : false ? LocalClockValue.ReadAsNullable(value) : Expression.Convert(value, read), .. rest, Expression.Constant(part)]);
+         }
+ 
+         /// <summary><paramref name="node"/> as a delegate of the value it reads, as <paramref name="read"/>, and its other arguments.</summary>

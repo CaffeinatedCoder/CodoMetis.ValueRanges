@@ -1,14 +1,13 @@
 Seed: a timestamptz DateTime passed to a DateTimeSet is cast to timestamp in the session's time zone, so Walls.Contains(r.Utc) answers by the connection and Walls.Add(r.Utc) stores another time, without an error
-Oracles: TimestamptzOperandParityTests
-Fails: ATimestamptzValue_IsComparedAsItsUtcClockTime_InEverySession: [America/New_York] set Contains: memory [1,2,3], the query [4]
-
+Oracles: BothKindsShapeParityTests
+Fails: EveryShape_AnswersAsMemory: a list of moments Contains the universal time of the day after a clamped value of both kinds: other rows
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index e68193b4..a6286d92 100644
+index 42540ecd..77decf17 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-@@ -41,7 +41,7 @@ internal static class TimestampAtUtc
-     /// <summary><paramref name="value"/> as the element a range or set holds under <paramref name="element"/>.</summary>
-     public static SqlExpression Operand(SqlExpression value, RelationalTypeMapping? element, ISqlExpressionFactory sql)
+@@ -56,7 +56,7 @@ internal static class TimestampAtUtc
+     /// </summary>
+     public static SqlExpression AsElement(SqlExpression value, RelationalTypeMapping? element, ISqlExpressionFactory sql)
          => !Legacy && element is not null && Kinds.None.Of(value) is { } held && Kind(element) is { } wanted && held != wanted
 -               ? AtUtc(value, element, sql)
 +               ? value

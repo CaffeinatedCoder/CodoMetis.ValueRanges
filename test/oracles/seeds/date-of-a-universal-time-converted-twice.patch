@@ -1,0 +1,17 @@
+Seed: the date of ToUniversalTime() of a timestamptz(3)'s clock time is read of the clock time in UTC
+Oracles: BothKindsReleaseParityTests
+Fails: WhatTheLastReleaseAnsweredAsMemory_IsStillAnsweredSo: date of the universal time of a timestamptz(3)'s clock time, beside a bound
+History: #1139, found by the review of its sweep against 11.0.0
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+index 684e0a51..157a3c41 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
+@@ -505,7 +505,6 @@ internal static class TimestampAtUtc
+                                                                         => (SqlFunctionExpression)sql.Function("date_trunc", [unit, truncated, sql.Constant("UTC", typeMappingSource.FindMapping(typeof(string))!)],
+                                                                                nullable: true, argumentsPropagateNullability: [false, true, false], function.Type, KindMapping(true)),
+                 // The date of x.ToUniversalTime() is read of the value as it was given, which PostgreSQL converts in the session's time zone.
+-                ("date_trunc", [_, _, _]) when Reads(before[1], part => LocalClockValue.In(part) is not null) => function,
+                 ("date_trunc", [var unit, var truncated, var zone]) when kinds.Of(truncated) == false
+                                                                         => function.Update(function.Instance, [unit, As(truncated, KindMapping(true)), zone]),
+                 // Npgsql asks a part of a clock time only: of a timestamptz PostgreSQL gives the session's.

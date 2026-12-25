@@ -3,15 +3,15 @@ Oracles: TimestamptzOperandParityTests
 Fails: AValueOfBothKinds_IsReturnedAsATimestamptz_InEverySession: [UTC] condition, bound first: returned Kind Unspecified, Utc, where PostgreSQL returns a timestamptz
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-index ca17e23a..880cbb8d 100644
+index 6d572eae..27657f94 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/TimestampAtUtc.cs
-@@ -241,7 +241,7 @@ internal static class TimestampAtUtc
+@@ -290,7 +290,7 @@ internal static class TimestampAtUtc
          {
              if (!kinds.Mixes(condition)) return condition;
              SqlExpression[] results = [.. condition.WhenClauses.Select(clause => clause.Result), .. condition.ElseResult is { } rest ? new[] { rest } : []];
 -            var converted = results.Select(Zoned).ToArray();
 +            var converted = results.Select(result => Converted(results[0], result)).ToArray();
-             return condition.Update(
+             return Brought(condition.Update(
                  condition.Operand,
                  [.. condition.WhenClauses.Select((clause, index) => converted[index] == clause.Result ? clause : new CaseWhenClause(clause.Test, converted[index]))],

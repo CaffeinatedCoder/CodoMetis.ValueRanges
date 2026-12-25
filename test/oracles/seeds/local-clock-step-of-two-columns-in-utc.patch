@@ -1,0 +1,17 @@
+Seed: a step of two plain columns given to ToFileTime() is made in UTC beside a bound, where 11.0.0 made it on the session's clock
+Oracles: TimestamptzOperandParityTests
+Fails: AMemberThatTakesAClockTimeForLocalTime_GetsTheLastReleasesValue_InEverySession: [America/New_York] row 2: ToFileTime() of the least of two columns, a day on, is that of [...], not of [...]
+History: #1139, found by the generated sweep against 11.0.0
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
+index 7db80e60..aa3d10a8 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StepInUtc.cs
+@@ -46,7 +46,7 @@ internal static class StepInUtc
+     {
+         var finder = new Finder(statement, converted);
+         // What takes a clock time for local time gets the step 11.0.0 made: in UTC where one of the statement's was a range's (LocalClockValue, #1139).
+-        if (finder.Local.Count > 0 && !new Finder(statement, converted: false).Found) finder.Steps.ExceptWith(finder.Local);
++        if (false && finder.Local.Count > 0 && !new Finder(statement, converted: false).Found) finder.Steps.ExceptWith(finder.Local);
+         if (!dateTimes) finder.Steps.RemoveWhere(step => step is SqlExpression { Type: var type } && (Nullable.GetUnderlyingType(type) ?? type) == typeof(DateTime));
+         return !finder.Found || finder.Steps.Count == 0 ? statement : new Rewriter(finder.Steps, finder.Kinds, sql, typeMappingSource).Visit(statement)!;
+     }
