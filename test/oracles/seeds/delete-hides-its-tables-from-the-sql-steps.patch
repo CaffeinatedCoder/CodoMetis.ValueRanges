@@ -3,15 +3,15 @@ Oracles: StatementGuardParityTests
 Fails: every ExecuteDelete over a joined subquery whose step builds a placeholder or refuses (42883, or rows deleted where the SELECT refuses), and every ExecuteDelete over a stored NaN in a float column (22P02)
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs
-index 7cd91457..4ab46078 100644
+index 8e0879e6..868c5364 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/ValueRangesParameterBasedSqlProcessorFactory.cs
-@@ -111,7 +111,7 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
+@@ -108,7 +108,7 @@ internal sealed class ValueRangesParameterBasedSqlProcessorFactory(
+                                 LastDateUpdateRefusal.Check(
                                      FiniteFloatSql.Columns(
                                          FloatArithmetic.Rewrite(
-                                             TemporalOrigin.Resolve(
--                                                TableColumns.Restore(FinalGroupingKey.Expand(DeleteStatement.Open(inner.Process(queryExpression, parametersDecorator))), model),
-+                                                TableColumns.Restore(FinalGroupingKey.Expand(inner.Process(queryExpression, parametersDecorator)), model),
-                                                 Dependencies.SqlExpressionFactory,
-                                                 Dependencies.TypeMappingSource),
+-                                            TableColumns.Restore(FinalGroupingKey.Expand(DeleteStatement.Open(inner.Process(queryExpression, parametersDecorator))), model),
++                                            TableColumns.Restore(FinalGroupingKey.Expand(inner.Process(queryExpression, parametersDecorator)), model),
                                              Dependencies.TypeMappingSource),
+                                         Dependencies.SqlExpressionFactory,
+                                         Dependencies.TypeMappingSource),
