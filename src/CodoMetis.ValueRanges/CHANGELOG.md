@@ -3,9 +3,15 @@
 The changes that affect the core package. The [root changelog](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/CHANGELOG.md)
 covers all five packages, which share one version number and release together.
 
-## [11.1.0]
+## [11.1.0] — 2026-12-25
 
-No change in this package.
+### Changed
+
+- Literals: `TryFormat`, which string interpolation and `Utf8.TryWrite` call, no longer allocates for a range, range set or value set of numbers, `Guid`, text or .NET's date and time types. It built the whole literal as a string first. `$"{range}"` over a `DateRange` takes a third of the time it did. The text is the same ([Guide](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/serialization.md#print-a-range-as-a-literal), [#656](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/656)).
+
+### Fixed
+
+- Literals: `TryFormat` into UTF-8 leaves a destination that is too small as it was. It returned `false`, as it does now, but had already written the part that fit ([Guide](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/serialization.md#print-a-range-as-a-literal), [#656](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/656)).
 
 ## [11.0.0] — 2026-12-21
 

@@ -3,9 +3,15 @@
 The changes that affect the SchemaKit package. The [root changelog](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/CHANGELOG.md)
 covers all five packages, which share one version number and release together.
 
-## [11.1.0]
+## [11.1.0] — 2026-12-25
 
-No change in this package.
+### Added
+
+- EF Core: a lambda in `Overlaps` that SchemaKit can't write as SQL, such as `Overlaps(b => b.Period.Intersect(b.Blocked))`, is a build error on that line (`SK2005`), where it failed when the model was built ([Guide](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/blob/main/docs/efcore.md#reject-overlapping-rows-with-an-exclusion-constraint), [#1141](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/1141)).
+
+### Changed
+
+- Packaging: references `CodoMetis.EFCore.SchemaKit.PostgreSQL` 11.0.0-preview.7 exactly, the version it was compiled and tested against, where 11.0.0-preview.6 referenced preview.5. A constraint you already have scaffolds no migration ([#1129](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/1129), [#1141](https://github.com/CaffeinatedCoder/CodoMetis.ValueRanges/issues/1141)).
 
 ## [11.0.0] — 2026-12-21
 
