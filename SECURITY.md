@@ -53,7 +53,7 @@ maintained.
 
 | Version | Supported |
 |---|---|
-| 11.0.x | ✅ |
+| 11.1.x | ✅ |
 | 10.8.x | ✅ |
 | < 10.8 | ❌ |
 
