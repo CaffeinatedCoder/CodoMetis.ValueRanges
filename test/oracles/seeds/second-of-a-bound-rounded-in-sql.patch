@@ -1,0 +1,18 @@
+Seed: Second of a bound is Npgsql's SQL as it is, date_part('second', x)::int, whose cast rounds
+Oracles: SecondOfABoundParityTests, SecondOfABoundTranslationTests
+Fails: 30.75 seconds are 31 and 59.5 are 60 in a final Select, a filter, an ordering, a grouping, a join, a set question, ExecuteUpdate and ExecuteDelete; the SQL has no floor
+History: #1156, #989; the review of PR #1157 moved the fix from memory into the SQL
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+index 5ed32b8b..ea5e6fbc 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+@@ -100,7 +100,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
+         => answer switch
+         {
+             SqlUnaryExpression { OperatorType: ExpressionType.Convert, Operand: SqlFunctionExpression { Name: "date_part", Arguments: [SqlConstantExpression { Value: "second" }, _] } seconds } cast
+-                => cast.Update(sqlExpressionFactory.Function("floor", [seconds], nullable: true, argumentsPropagateNullability: [true], seconds.Type, seconds.TypeMapping)),
++                => answer,
+             SqlUnaryExpression { OperatorType: ExpressionType.Convert, Operand: SqlFunctionExpression { Name: "floor", Arguments: [SqlFunctionExpression { Name: "date_part", Arguments: [SqlConstantExpression { Value: "second" }, _] }] } }
+                 => answer,
+             _ => throw new InvalidOperationException(

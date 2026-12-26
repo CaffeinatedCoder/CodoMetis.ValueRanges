@@ -1,0 +1,18 @@
+Seed: Second of a TimeOnly read out of a TimeRange or a TimeSet is left to Npgsql, as a plain time column's is
+Oracles: SecondOfABoundParityTests, SecondOfABoundTranslationTests
+Fails: Second of a TimeRange bound, of a step of one and of a TimeSet element rounds, 12:00:30.75 has second 31
+History: #1156; a time has no stored infinity, so the part translator did not take it
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+index 5ed32b8b..9989616a 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+@@ -116,7 +116,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
+     /// </summary>
+     private SqlExpression? SecondOfATime(SqlExpression? instance, Func<SqlExpression, IReadOnlyList<SqlExpression>, SqlExpression?> translate)
+     {
+-        if (_asking || instance is null || StoredInfinityPart.Underlying(instance.Type) != typeof(TimeOnly) || TemporalOrigin.Of(instance) != Origin.Library) return null;
++        if (_asking || instance is null || StoredInfinityPart.Underlying(instance.Type) != typeof(TimeOnly) || TemporalOrigin.Of(instance) == Origin.Library) return null;
+ 
+         _asking = true;
+         try { return translate(instance, []) is { } answer ? WholeSeconds(answer) : null; }

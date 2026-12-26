@@ -1051,5 +1051,20 @@
     "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests",
     "kind": "claim",
     "against": "the SQL of a part of a date or time, without a database: whose value is a bound's and whose a plain column's, through a query filter, a Concat, a replaced processor and a query compiled in between, and the size of steps within steps (#1011, #1082)"
+  },
+  {
+    "class": "SecondOfABoundParityTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.IntegrationTests",
+    "kind": "differential",
+    "against": "memory, on rows whose seconds hold a fraction of a half or more: Second of a bound of a DateTimeRange, DateTimeOffsetRange and TimeRange, of a range set's bound, Clamp, a step of one and an element of a DateTimeSet, DateTimeOffsetSet and TimeSet, in a final Select, a filter, an ordering, a grouping, a join, ExecuteUpdate and ExecuteDelete, with the core plugin and with the NodaTime one, in a UTC session and one in Europe/Berlin (#1156, #989)",
+    "needs": [
+      "docker"
+    ]
+  },
+  {
+    "class": "SecondOfABoundTranslationTests",
+    "project": "CodoMetis.ValueRanges.EFCore.PostgreSQL.Tests",
+    "kind": "claim",
+    "against": "the SQL of Second, without a database: floored inside Npgsql's cast for a value of this library in every clause, Npgsql's own for a plain column, and refused where the provider writes it in a form the library does not know (#1156, #989)"
   }
 ]

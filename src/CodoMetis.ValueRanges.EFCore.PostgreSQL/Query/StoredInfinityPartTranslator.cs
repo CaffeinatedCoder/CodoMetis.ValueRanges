@@ -28,6 +28,10 @@ namespace CodoMetis.ValueRanges.EntityFrameworkCore.PostgreSQL.Query;
 /// (<see cref="StoredInfinityPart.Pack"/>), and the next one goes on from there.
 /// </para>
 /// <para>
+/// One answer of the provider is not kept as it is: <c>Second</c>, which it rounds where memory cuts the fraction off
+/// (<see cref="WholeSeconds"/>).
+/// </para>
+/// <para>
 /// It is the first plugin (<see cref="Register"/>): Npgsql's NodaTime plugin would take the parts of its types before it.
 /// </para>
 /// </remarks>
@@ -65,9 +69,59 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
 
     /// <inheritdoc />
     public SqlExpression? Translate(SqlExpression? instance, MemberInfo member, Type returnType, IDiagnosticsLogger<DbLoggerCategory.Query> logger)
+    {
         // DateTimeOffset.LocalDateTime is a change of time zone, as ToLocalTime() is: an arm would be built in the process's zone (review of PR #1102).
-        => member is PropertyInfo { Name: nameof(DateTimeOffset.LocalDateTime) } local && local.DeclaringType == typeof(DateTimeOffset) ? null
-         : Part(instance, member, [], returnType, (value, _) => services.GetRequiredService<IMemberTranslatorProvider>().Translate(value, member, returnType, logger));
+        if (member is PropertyInfo { Name: nameof(DateTimeOffset.LocalDateTime) } local && local.DeclaringType == typeof(DateTimeOffset)) return null;
+
+        var second = IsSecond(member);
+        return Part(instance, member, [], returnType, Provider, second ? WholeSeconds : null) ?? (second ? SecondOfATime(instance, Provider) : null);
+
+        SqlExpression? Provider(SqlExpression value, IReadOnlyList<SqlExpression> given)
+            => services.GetRequiredService<IMemberTranslatorProvider>().Translate(value, member, returnType, logger);
+    }
+
+    /// <summary><c>Second</c> of a <see cref="DateTime"/>, <see cref="DateTimeOffset"/> or <see cref="TimeOnly"/>, which Npgsql rounds (<see cref="WholeSeconds"/>).</summary>
+    private static bool IsSecond(MemberInfo member)
+        => member is PropertyInfo { Name: nameof(DateTime.Second) } property
+        && (property.DeclaringType == typeof(DateTime) || property.DeclaringType == typeof(DateTimeOffset) || property.DeclaringType == typeof(TimeOnly));
+
+    /// <summary>
+    /// Npgsql's SQL of <c>Second</c> with the fraction cut off, as memory answers it. Npgsql writes
+    /// <c>date_part('second', x)::int</c>, and PostgreSQL's cast to <c>integer</c> rounds: 30.75 seconds are 31, and 59.5 are 60,
+    /// a second no clock shows (#989, #1156). It becomes <c>floor(date_part('second', x))::int</c>, as Npgsql itself writes
+    /// <c>Millisecond</c> and the seconds of a <see cref="TimeSpan"/>.
+    /// </summary>
+    /// <remarks>
+    /// It is rewritten here and not in the query: in SQL it is right in a filter, an ordering and a grouping too, and nothing
+    /// around it has to run in memory (the review of PR #1157 lists what that broke). An answer that is neither Npgsql's cast
+    /// over <c>date_part('second', …)</c> nor floored already is not passed on: nobody has shown that it does not round.
+    /// </remarks>
+    private SqlExpression WholeSeconds(SqlExpression answer)
+        => answer switch
+        {
+            SqlUnaryExpression { OperatorType: ExpressionType.Convert, Operand: SqlFunctionExpression { Name: "date_part", Arguments: [SqlConstantExpression { Value: "second" }, _] } seconds } cast
+                => cast.Update(sqlExpressionFactory.Function("floor", [seconds], nullable: true, argumentsPropagateNullability: [true], seconds.Type, seconds.TypeMapping)),
+            SqlUnaryExpression { OperatorType: ExpressionType.Convert, Operand: SqlFunctionExpression { Name: "floor", Arguments: [SqlFunctionExpression { Name: "date_part", Arguments: [SqlConstantExpression { Value: "second" }, _] }] } }
+                => answer,
+            _ => throw new InvalidOperationException(
+                     $"Cannot read Second of a value of a range or set in the database: the provider wrote it as '{ExpressionPrinter.Print(answer)}', a form this version of "
+                   + "CodoMetis.ValueRanges.EFCore.PostgreSQL does not know, so it cannot tell whether the fraction of a second is cut off or rounded. "
+                   + "Read the value itself in the query and call Second on the loaded value.")
+        };
+
+    /// <summary>
+    /// <c>Second</c> of a <see cref="TimeOnly"/> read out of a type of this library, a bound of a <c>TimeRange</c> or an element
+    /// of a <c>TimeSet</c>: a time has no stored infinity, so <see cref="Part"/> does not take it, and Npgsql's SQL rounds
+    /// it as it does a timestamp's (<see cref="WholeSeconds"/>). A plain <c>time</c> column is left to Npgsql.
+    /// </summary>
+    private SqlExpression? SecondOfATime(SqlExpression? instance, Func<SqlExpression, IReadOnlyList<SqlExpression>, SqlExpression?> translate)
+    {
+        if (_asking || instance is null || StoredInfinityPart.Underlying(instance.Type) != typeof(TimeOnly) || TemporalOrigin.Of(instance) != Origin.Library) return null;
+
+        _asking = true;
+        try { return translate(instance, []) is { } answer ? WholeSeconds(answer) : null; }
+        finally { _asking = false; }
+    }
 
     /// <inheritdoc />
     public SqlExpression? Translate(SqlExpression? instance, MethodInfo method, IReadOnlyList<SqlExpression> arguments, IDiagnosticsLogger<DbLoggerCategory.Query> logger)
@@ -97,8 +151,14 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
     /// </summary>
     private static readonly ConditionalWeakTable<SqlExpression, StoredInfinityPart.Reading> Unfinished = [];
 
+    /// <summary>
+    /// The part of <paramref name="instance"/> the provider gives through <paramref name="translate"/>, at a finite value and at
+    /// each extreme. <paramref name="ofTheLibrary"/> is what its answer becomes where the value is this library's
+    /// (<see cref="WholeSeconds"/>); without one it is the answer itself.
+    /// </summary>
     private SqlExpression? Part(
-        SqlExpression? instance, MemberInfo member, IReadOnlyList<SqlExpression> arguments, Type returnType, Func<SqlExpression, IReadOnlyList<SqlExpression>, SqlExpression?> translate)
+        SqlExpression? instance, MemberInfo member, IReadOnlyList<SqlExpression> arguments, Type returnType, Func<SqlExpression, IReadOnlyList<SqlExpression>, SqlExpression?> translate,
+        Func<SqlExpression, SqlExpression>? ofTheLibrary = null)
     {
         if (_asking || instance is null
          || (StoredInfinityPart.Unpack(instance) ?? (Unfinished.TryGetValue(instance, out var pending) ? pending : Begin(instance))) is not { } reading
@@ -107,12 +167,17 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
         var viewed = !ReferenceEquals(read, reading);
         reading = read;
 
-        SqlExpression? Ask(SqlExpression value, IReadOnlyList<SqlExpression>? given = null)
+        // The provider's answer as it is: of a value that may turn out to be a plain column, which is Npgsql's to read. A part too
+        // large to write with its arms is this reading alone, so there a derived table's column keeps Npgsql's Second.
+        SqlExpression? AskPlain(SqlExpression value, IReadOnlyList<SqlExpression>? given = null)
         {
             _asking = true;
             try { return translate(value, given ?? arguments); }
             finally { _asking = false; }
         }
+
+        SqlExpression? Ask(SqlExpression value, IReadOnlyList<SqlExpression>? given = null)
+            => AskPlain(value, given) is { } answer ? ofTheLibrary is null ? answer : ofTheLibrary(answer) : null;
 
         // A value on the way is held in the domain, so the next step goes on from its edge.
         SqlExpression Held(SqlExpression value) => reading.Arms.Steps == 0 ? value : _part.Within(value, reading.Arms.Type);
@@ -132,7 +197,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
         // mapping and not the library's.
         if (viewed && ReferenceEquals(finite, asked)) return Ask(instance);
 
-        var plain = Ask(reading.Plain);
+        var plain = reading.Arms.Library ? Ask(reading.Plain) : AskPlain(reading.Plain);
         if (plain is null) return null;
 
         var atMax = reading.AtMax is { } max ? Ask(Held(max), In(part => _part.Arm(part, isMax: true))) : null;
