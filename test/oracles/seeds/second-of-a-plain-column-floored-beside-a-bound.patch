@@ -1,0 +1,18 @@
+Seed: the plain reading of a part is floored too, so a derived table's column that turns out to be a plain one no longer gets Npgsql's SQL
+Oracles: SecondOfABoundTranslationTests
+Fails: Second of a plain timestamp column projected beside a bound through Distinct() is written with floor
+History: #1156; a plain column is Npgsql's to read (#940's control)
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+index 5ed32b8b..5b5fb9da 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+@@ -197,7 +197,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
+         // mapping and not the library's.
+         if (viewed && ReferenceEquals(finite, asked)) return Ask(instance);
+ 
+-        var plain = reading.Arms.Library ? Ask(reading.Plain) : AskPlain(reading.Plain);
++        var plain = Ask(reading.Plain);
+         if (plain is null) return null;
+ 
+         var atMax = reading.AtMax is { } max ? Ask(Held(max), In(part => _part.Arm(part, isMax: true))) : null;

@@ -4,15 +4,15 @@ Fails: OrderBy(r => r.Inst.UpperBound()!.Value.LocalDateTime) orders the row at 
 History: review of PR #1102, finding 6
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
-index 18ec11bf..2ef6e27e 100644
+index 5ed32b8b..0addde25 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
-@@ -66,7 +66,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
-     /// <inheritdoc />
+@@ -71,7 +71,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
      public SqlExpression? Translate(SqlExpression? instance, MemberInfo member, Type returnType, IDiagnosticsLogger<DbLoggerCategory.Query> logger)
+     {
          // DateTimeOffset.LocalDateTime is a change of time zone, as ToLocalTime() is: an arm would be built in the process's zone (review of PR #1102).
--        => member is PropertyInfo { Name: nameof(DateTimeOffset.LocalDateTime) } local && local.DeclaringType == typeof(DateTimeOffset) ? null
-+        => member is PropertyInfo { Name: "LocalDateTimeOfNoType" } local && local.DeclaringType == typeof(DateTimeOffset) ? null
-          : Part(instance, member, [], returnType, (value, _) => services.GetRequiredService<IMemberTranslatorProvider>().Translate(value, member, returnType, logger));
+-        if (member is PropertyInfo { Name: nameof(DateTimeOffset.LocalDateTime) } local && local.DeclaringType == typeof(DateTimeOffset)) return null;
++        if (member is PropertyInfo { Name: "LocalDateTimeOfNoType" } local && local.DeclaringType == typeof(DateTimeOffset)) return null;
  
-     /// <inheritdoc />
+         var second = IsSecond(member);
+         return Part(instance, member, [], returnType, Provider, second ? WholeSeconds : null) ?? (second ? SecondOfATime(instance, Provider) : null);

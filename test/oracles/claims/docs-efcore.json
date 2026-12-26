@@ -1734,7 +1734,7 @@
     "id": "E99-date-parts-at-a-stored-infinity",
     "source": "docs/efcore.md#what-runs-where",
     "quote": "So where a query reads a part such as `Year`, `Month`, `Day`, `DayOfWeek`, `DayNumber`, `TimeOfDay` or `Date`, or adds to the value with `AddDays` or `AddHours`, from `LowerBound()`, `UpperBound()` or `Clamp` of a range, from a bound of a range set, or from an element of a set or of `Values()`, the plugin answers it as memory does: `r.Stay.UpperBound()!.Value.Month` of a range ending on `DateOnly.MaxValue` is 12.",
-    "claim": "Every property and translated arithmetic (with a constant or a parameter argument) of DateOnly, DateTime, DateTimeOffset, LocalDate, LocalDateTime and Instant, read from LowerBound(), UpperBound() and Clamp of the range, the bounds of its range set, an element of its value set and a value of Values(), answers in a filter as memory does over the loaded row, at the first value, the last value and away from both, with Npgsql's infinity conversions on and off, except the cells registered as candidates of #989.",
+    "claim": "Every property and translated arithmetic (with a constant or a parameter argument) of DateOnly, DateTime, DateTimeOffset, LocalDate, LocalDateTime and Instant, read from LowerBound(), UpperBound() and Clamp of the range, the bounds of its range set, an element of its value set and a value of Values(), answers in a filter as memory does over the loaded row, at the first value, the last value and away from both, with Npgsql's infinity conversions on and off.",
     "oracle": "differential",
     "surfaces": [
       "RangeExtensions.LowerBound",
@@ -1806,7 +1806,7 @@
     "id": "E99-date-parts-through-a-carrier",
     "source": "docs/efcore.md#what-runs-where",
     "quote": "It makes no difference what the query does with the value in between: a bound you project first, combine with a column in `??` or `?:`, or read from a subquery, a `Distinct()` or a `Concat` answers the same.",
-    "claim": "Every part the grid asks, over LowerBound(), UpperBound(), Clamp, the bounds of a range set and an element of a value set, answers as memory does in a filter and in a final Select, and where the carrier is an expression over the row in an ExecuteUpdate setter, when the value reaches it through any of the carriers of DatePartCarrierGrid (projection, named type, ?? and ?: with the bound on either side, First() and Max() of a subquery, a grouping's key and aggregate, Distinct, Take, Concat, Union, Intersect, a lateral join, and a derived table over another), at both extremes and away from them, with the conversions on and off, and over rows that share a bound with no id projected (Distinct, Distinct with Take and a grouping's key with Take, each ordered, filtered, grouped and joined by the part), where every row is compared, and as the key of a GroupBy that ends the query, alone and in an anonymous type, with a row that has no bound, except the cells registered as candidates of #989. A plain column through the same carriers has the SQL it has without a bound in the query, text for text, and where EF Core asks whether its part is NULL (!=, a negation, a projected test, text concatenation) the answer it has without one, at both extremes.",
+    "claim": "Every part the grid asks, over LowerBound(), UpperBound(), Clamp, the bounds of a range set and an element of a value set, answers as memory does in a filter and in a final Select, and where the carrier is an expression over the row in an ExecuteUpdate setter, when the value reaches it through any of the carriers of DatePartCarrierGrid (projection, named type, ?? and ?: with the bound on either side, First() and Max() of a subquery, a grouping's key and aggregate, Distinct, Take, Concat, Union, Intersect, a lateral join, and a derived table over another), at both extremes and away from them, with the conversions on and off, and over rows that share a bound with no id projected (Distinct, Distinct with Take and a grouping's key with Take, each ordered, filtered, grouped and joined by the part), where every row is compared, and as the key of a GroupBy that ends the query, alone and in an anonymous type, with a row that has no bound. A plain column through the same carriers has the SQL it has without a bound in the query, text for text, and where EF Core asks whether its part is NULL (!=, a negation, a projected test, text concatenation) the answer it has without one, at both extremes.",
     "oracle": "differential",
     "surfaces": [
       "RangeExtensions.LowerBound",
@@ -2628,6 +2628,37 @@
     "heldBy": [
       "LengthArithmeticParityTests",
       "RangeSplitQuestionTranslationTests"
+    ]
+  },
+  {
+    "id": "E99-second-of-a-bound-is-the-whole-second",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "`UpperBound()!.Value.Second` of a bound at 12:00:30.75 is 30 in a projection, a filter, an ordering and a grouping. This holds for the bounds of a `DateTimeRange`, a `DateTimeOffsetRange` and a `TimeRange`, for the bounds of their range sets, for `Clamp`, for a step such as `AddDays(1)`, and for the elements of a `DateTimeSet`, a `DateTimeOffsetSet` and a `TimeSet`.",
+    "claim": "Second of a DateTime, DateTimeOffset or TimeOnly read from a bound of a DateTimeRange, DateTimeOffsetRange or TimeRange, from a bound of a DateTimeRangeSet, from Clamp, from a step of one (AddDays, AddSeconds, + a TimeSpan, Date, UtcDateTime, DateTime, TimeOnly.FromDateTime, TimeOnly.AddHours and Add) and from an element of a DateTimeSet, DateTimeOffsetSet or TimeSet answers as memory does on rows whose seconds hold a fraction of a half or more: in a final Select (also as a nullable, a long, in ?: and in a sum, and null-guarded over a missing bound), a filter with a constant, a parameter and a column, an ordering, a GroupBy key, a join key, an aggregate, through Distinct(), in ExecuteUpdate and ExecuteDelete, with the core plugin and with the NodaTime one, in a UTC session and one in Europe/Berlin. Its SQL is Npgsql's with floor inside the cast, also where steps within steps are written without their arms.",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.LowerBound",
+      "RangeExtensions.UpperBound",
+      "RangeExtensions.Clamp",
+      "*RangeSet*.LowerBound",
+      "*RangeSet*.UpperBound"
+    ],
+    "heldBy": [
+      "SecondOfABoundParityTests",
+      "SecondOfABoundTranslationTests"
+    ]
+  },
+  {
+    "id": "E99-second-of-a-plain-column-is-npgsqls",
+    "source": "docs/efcore.md#what-runs-where",
+    "quote": "A plain `timestamp`, `timestamptz` or `time` column is Npgsql's: its SQL for `Second` rounds, so 30.75 seconds are 31 there. If a later Npgsql writes `Second` in a form this package doesn't know, the query throws (`InvalidOperationException`) and names the SQL.",
+    "claim": "Second of a plain timestamp, timestamptz or time column has the SQL Npgsql writes, date_part('second', x)::int with no floor, also where the column is projected beside a bound through Distinct(). Where the provider answers Second of a value of this library in a form that is neither its cast over date_part('second', …) nor floored, the query throws InvalidOperationException naming that SQL, for a timestamp bound and for a time bound.",
+    "oracle": "claim",
+    "surfaces": [
+      "RangeExtensions.UpperBound"
+    ],
+    "heldBy": [
+      "SecondOfABoundTranslationTests"
     ]
   },
   {

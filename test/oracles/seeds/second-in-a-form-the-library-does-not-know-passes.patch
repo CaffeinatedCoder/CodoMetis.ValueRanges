@@ -1,0 +1,21 @@
+Seed: an answer of the provider for Second that is neither its cast over date_part nor floored is passed on as it is
+Oracles: SecondOfABoundTranslationTests
+Fails: a provider that writes Second another way is not refused, so nobody knows whether its SQL rounds
+History: #1156, the design note on PR #1157
+
+diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+index 5ed32b8b..ab85f612 100644
+--- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
++++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
+@@ -103,10 +103,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
+                 => cast.Update(sqlExpressionFactory.Function("floor", [seconds], nullable: true, argumentsPropagateNullability: [true], seconds.Type, seconds.TypeMapping)),
+             SqlUnaryExpression { OperatorType: ExpressionType.Convert, Operand: SqlFunctionExpression { Name: "floor", Arguments: [SqlFunctionExpression { Name: "date_part", Arguments: [SqlConstantExpression { Value: "second" }, _] }] } }
+                 => answer,
+-            _ => throw new InvalidOperationException(
+-                     $"Cannot read Second of a value of a range or set in the database: the provider wrote it as '{ExpressionPrinter.Print(answer)}', a form this version of "
+-                   + "CodoMetis.ValueRanges.EFCore.PostgreSQL does not know, so it cannot tell whether the fraction of a second is cut off or rounded. "
+-                   + "Read the value itself in the query and call Second on the loaded value.")
++            _ => answer
+         };
+ 
+     /// <summary>

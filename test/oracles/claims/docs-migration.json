@@ -332,5 +332,18 @@
     "heldBy": [
       "ConstantRangeStepParityTests"
     ]
+  },
+  {
+    "id": "M37-second-of-a-bound-is-cut-off",
+    "source": "docs/migration.md#check-second-of-a-bound-in-queries",
+    "quote": "This applies to the bounds of a `DateTimeRange`, a `DateTimeOffsetRange` and a `TimeRange`, to the bounds of their range sets, to `Clamp`, to a step of one of these such as `AddDays(1)`, and to the elements of a `DateTimeSet`, a `DateTimeOffsetSet` and a `TimeSet`. An ordering, a join and `ExecuteUpdate` change the same way.",
+    "claim": "On rows whose seconds hold a fraction of a half or more, Second of a value read from those places answers as memory does in a final Select, a filter, an ordering, a GroupBy key, a join key, ExecuteUpdate and ExecuteDelete, where 11.1.0 returned the rounded second (31 for 30.75, 60 for 59.5).",
+    "oracle": "differential",
+    "surfaces": [
+      "RangeExtensions.UpperBound"
+    ],
+    "heldBy": [
+      "SecondOfABoundParityTests"
+    ]
   }
 ]

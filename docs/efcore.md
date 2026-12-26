@@ -1363,6 +1363,13 @@ Good to know:
   itself, such as `d.AddDays(1 - d.Day)`, reads it several times, so steps within steps grow: four deep
   took 200 ms where a plain column took 63 ms. Deeper than that the part is written as Npgsql writes it,
   as in 10.x: right, except for a bound at the first or last value.
+- **`Second` of a bound is the whole second, as in .NET.** `UpperBound()!.Value.Second` of a bound at
+  12:00:30.75 is 30 in a projection, a filter, an ordering and a grouping. This holds for the bounds of a
+  `DateTimeRange`, a `DateTimeOffsetRange` and a `TimeRange`, for the bounds of their range sets, for
+  `Clamp`, for a step such as `AddDays(1)`, and for the elements of a `DateTimeSet`, a
+  `DateTimeOffsetSet` and a `TimeSet`. A plain `timestamp`, `timestamptz` or `time` column is Npgsql's:
+  its SQL for `Second` rounds, so 30.75 seconds are 31 there. If a later Npgsql writes `Second` in a
+  form this package doesn't know, the query throws (`InvalidOperationException`) and names the SQL.
 - **Some parts of a bound run in memory, as in 10.x.** In SQL, `ToUniversalTime()`, `ToLocalTime()` and
   `TimeZoneInfo.ConvertTime…` read the session's time zone, `ToString()` gives PostgreSQL's text and
   `LocalDate - LocalDate` is a `Period` in days. So a final `Select` computes these in memory where they

@@ -4,11 +4,11 @@ Fails: AddDays(@n = 1).Day of DateOnly.MaxValue reads 1 (10000-01-01) where the 
 History: #940, found by the review of PR #996
 
 diff --git a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
-index 109e7895..3e938547 100644
+index 5ed32b8b..8d1dc07d 100644
 --- a/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
 +++ b/src/CodoMetis.ValueRanges.EFCore.PostgreSQL/Query/StoredInfinityPartTranslator.cs
-@@ -113,7 +113,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
-         }
+@@ -180,7 +180,7 @@ internal sealed class StoredInfinityPartTranslator(IServiceProvider services, IS
+             => AskPlain(value, given) is { } answer ? ofTheLibrary is null ? answer : ofTheLibrary(answer) : null;
  
          // A value on the way is held in the domain, so the next step goes on from its edge.
 -        SqlExpression Held(SqlExpression value) => reading.Arms.Steps == 0 ? value : _part.Within(value, reading.Arms.Type);

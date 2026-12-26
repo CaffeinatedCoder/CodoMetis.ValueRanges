@@ -2886,3 +2886,35 @@ This applies to `DecimalRange`, `TimeRange`, `DateTimeRange`, `DateTimeOffsetRan
 Look for `Split` on a range that isn't a column. Test it with `IsInfinity()` before you build the
 query, and leave out the rows whose step is zero or less. An empty range with a positive step still
 has no pieces.
+
+## Changed answers in 11.2.0
+
+Some calls answer differently. Your code stays the same, so the compiler can't show you where.
+
+### Check `Second` of a bound in queries
+
+Check EF Core queries that read `Second` of a date or time from a range or a set. Up to 11.1.0 they
+ran Npgsql's SQL for `Second`, which rounds to the nearest second. 11.2.0 cuts the fraction off, as
+.NET does. The answer changes for a value whose fraction is half a second or more. The upper bound
+here is 2026-03-31 12:00:30.75:
+
+| Query | 11.1.0 | 11.2.0, as in memory |
+|---|---|---|
+| `Select(r => r.Slot.UpperBound()!.Value.Second)` | 31 | 30 |
+| `Where(r => r.Slot.UpperBound()!.Value.Second == 30)` | no row | the row |
+| `Where(r => r.Slot.UpperBound()!.Value.Second == 31)` | the row | no row |
+| `GroupBy(r => r.Slot.UpperBound()!.Value.Second)` | key 31 | key 30 |
+
+A bound at 23:59:59.5 had `Second` 60, which no clock shows. It has 59 now.
+
+This applies to the bounds of a `DateTimeRange`, a `DateTimeOffsetRange` and a `TimeRange`, to the
+bounds of their range sets, to `Clamp`, to a step of one of these such as `AddDays(1)`, and to the
+elements of a `DateTimeSet`, a `DateTimeOffsetSet` and a `TimeSet`. An ordering, a join and
+`ExecuteUpdate` change the same way.
+
+- **A plain column is unchanged.** `Second` of a `timestamp`, `timestamptz` or `time` column runs
+  Npgsql's SQL, which still rounds.
+- **10.x returned 30 in a last `Select`.** It computed `Second` of a `DateTimeRange` bound in memory
+  there. 11.0.0 and 11.1.0 returned 31.
+- **An expression index on the old SQL is no longer used.** Build it on the expression
+  `ToQueryString()` prints now, which has `floor(…)` inside the cast.
