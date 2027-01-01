@@ -78,7 +78,7 @@
     -->
     <ItemGroup>
         <FrameworkReference Include="Microsoft.AspNetCore.App" />
-        <PackageReference Include="Microsoft.AspNetCore.TestHost" Version="10.0.15" />
+        <PackageReference Include="Microsoft.AspNetCore.TestHost" Version="10.0.16" />
         <Compile Include="..\..\samples\Bookings\**\*.cs" Exclude="..\..\samples\Bookings\Program.cs;..\..\samples\Bookings\obj\**;..\..\samples\Bookings\bin\**"
                  Link="Walkthrough\%(RecursiveDir)%(Filename)%(Extension)" />
     </ItemGroup>
